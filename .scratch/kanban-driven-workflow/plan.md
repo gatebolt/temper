@@ -293,6 +293,7 @@ test/*.test.mjs
     - `rm -rf <loop>/.claude/worktrees/x/node_modules`
     - `Read` of `<worktree>/.env`
     - `temper-board card-get --json …` for the context's project
+  - **The hook and the shim agree:** the test `hook and shim agree on gh`. For each of `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, `gh repo view`, `gh repo view --json name`, `gh auth token`, `gh auth status`, `gh pr create`, `gh pr merge 1`, `gh api user` and `gh repo clone o/r`, the hook allows the command if and only if `shims/gh` exits 0 on the same arguments. Only the first one is allowed. Both match the exact argument list, with no prefix match.
   - **Known pass-throughs:** the test `known pass-throughs left to the sandbox` asserts that `./push.sh`, `eval "$CMD"`, `sh -c "$X"` and `node -e '…'` are allowed. Its comment names the spec section that covers them.
 - [ ] **Step 2: Write `test/settings.test.mjs`.**
   - It runs `bin/temper-settings` into a temp dir, then asserts:
@@ -417,7 +418,7 @@ test/*.test.mjs
   - **3. The "go".**
     1. Show the tree and the setup proposal:
        - **New app:** name; stack and reason; bare repo (default `~/git/<app>.git`); clone (default `~/Developer/<app>`).
-       - **Existing repo with a remote:** the bare repo; the separate loop clone (default `~/Developer/<repo>-temper`); a note that the folder's remotes stay untouched, and that results arrive with `git pull temper <default>`.
+       - **Existing repo with a remote:** the bare repo (default `~/git/<repo>.git`); the separate loop clone, shown explicitly (default `~/Developer/<repo>-temper`, changeable); a note that the folder's remotes stay untouched, and that results arrive with `git pull temper <default>`.
     2. Ask once: *Go?* That is the last question of the run.
     3. **New app:** `temper-repo new-app`, then `project-rename`.
     4. **Existing repo:** `temper-repo attach`. Add the gates Chore first if the `Gates:` line falls short, and a Docker Chore if there's no compose file. Tell the user to commit the `Board:` and `Origin:` lines in their folder.
@@ -562,7 +563,7 @@ test/*.test.mjs
     5. Finish-equivalent. If no new tests were needed, log the run, move the epic to Done, and remove the empty worktree.
     6. A bug found becomes a Bug card that blocks the epic. Move the epic to In Progress, which counts as a fix round.
   - **Initiative (wrap-up):**
-    1. Write a wrap-up section: built, decisions, gaps.
+    1. Write a wrap-up section: built, decisions, gaps. In `temper-remote` mode (the `Origin:` line differs from the user's folder's `origin`), it ends with the line `To fetch the results into your own folder: git pull temper main` (using the real default branch).
     2. Create a Backlog card for each gap, never in Ready.
     3. The wrap-up says the gaps are waiting for the user's "go".
     4. Label the Initiative `wrapped`.
