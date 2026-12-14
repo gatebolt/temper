@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// Flags: --cwd (required); --gates '<value>' runs that line instead of the cwd's own Gates: line, as a lander
+// does with the default branch's; --compose-project names the compose project, whose containers, networks,
+// volumes and images are removed when the gates end; --timeout-ms per gate (default 20 min).
+//
+// Runs each gate as a plain shell command in the cwd, with the caller's environment less the Kaneo token.
+// Prints one line per gate. Exit 0 pass, 1 fail. SIGTERM stops the gate that is running, cleans up and exits.
+import { spawn } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const load = (name) => import(pathToFileURL(join(lib, name)).href);
+const { gatesValue, gateCommands } = await load('temper-md.mjs');
+const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.mjs');
+const { RUN_ID_VAR, newRunId, reapRun } = await load('reap.mjs');
+
+// A gate that runs longer than this fails: a hung test server must not hold up the board for ever.
+const GATE_TIMEOUT_MS = 20 * 60_000;
+const KILL_GRACE_MS = 5_000;
+
+function fail(message) {
+  process.stderr.write(`temper-gates: ${message}\n`);
+  process.exit(2);
+}
+
+const flags = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) {
+  if (!argv[i].startsWith('--') || argv[i + 1] === undefined) fail(`unexpected argument ${argv[i]}`);
+  flags[argv[i].slice(2)] = argv[i + 1];
+}
+if (!flags.cwd) fail('missing --cwd');
+const timeoutMs = flags['timeout-ms'] === undefined ? GATE_TIMEOUT_MS : Number(flags['timeout-ms']);
+if (!(timeoutMs > 0)) fail('--timeout-ms must be a positive number');
+const composeProject = flags['compose-project'];
+if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) fail('--compose-project must be lowercase letters, digits, - and _');
+
+let value = flags.gates?.trim();
+if (value === undefined) {
+  let text;
+  try { text = readFileSync(join(flags.cwd, '.claude', 'temper.md'), 'utf8'); } catch (err) { fail(err.message); }
+  value = gatesValue(text);
+  if (value === null) fail('no Gates: line in .claude/temper.md');
+}
+const commands = gateCommands(value);
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('TEMPER_KANEO_')));
+if (composeProject) env.COMPOSE_PROJECT_NAME = composeProject;
+
+// Each gate runs in its own process group, so a timeout or a stop takes whatever it started along with it.
+const running = new Set();
+const killGroup = (child, sig) => { try { process.kill(-child.pid, sig); } catch { /* already gone */ } };
+
+function runOne(command) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    // Marks every process the gate starts, so those that leave its process group are still found (reap.mjs).
+    const runId = newRunId();
+    const child = spawn('/bin/sh', ['-c', command], { cwd: flags.cwd, env: { ...env, [RUN_ID_VAR]: runId }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    child.runId = runId;
+    running.add(child);
+    let output = '';
+    let timedOut = false;
+    let grace;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup(child, 'SIGTERM');
+      grace = setTimeout(() => killGroup(child, 'SIGKILL'), KILL_GRACE_MS);
+    }, timeoutMs);
+    const end = (result) => {
+      clearTimeout(timer);
+      clearTimeout(grace);
+      running.delete(child);
+      // Nothing the gate started outlives it: its process group, and whatever left the group.
+      killGroup(child, 'SIGKILL');
+      reapRun({ rootPid: child.pid, runId });
+      resolve({ command, ...result, ms: Date.now() - started, ...(timedOut ? { timedOut } : {}) });
+    };
+    child.stdout.on('data', (d) => { output += d; });
+    child.stderr.on('data', (d) => { output += d; });
+    child.on('error', (err) => end({ code: 127, output: output + err.message }));
+    child.on('close', (code, signal) => end({ code: timedOut ? 124 : code ?? (signal ? 128 : 1), output }));
+  });
+}
+
+let cleaned = false;
+const cleanup = () => {
+  if (cleaned) return;
+  cleaned = true;
+  if (composeProject) removeComposeProject(composeProject, { env: process.env });
+};
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(sig, () => {
+    for (const child of running) {
+      killGroup(child, 'SIGKILL');
+      reapRun({ rootPid: child.pid, runId: child.runId });
+    }
+    cleanup();
+    process.exit(143);
+  });
+}
+
+const seconds = (ms) => `${Math.round(ms / 100) / 10}s`;
+for (const command of commands) {
+  const r = await runOne(command);
+  process.stdout.write(`land: gates — ${r.command}: ${r.timedOut ? 'timed out' : r.code === 0 ? 'pass' : 'fail'} (${seconds(r.ms)})\n`);
+  if (r.code !== 0) {
+    cleanup();
+    process.stderr.write(r.output);
+    process.exit(1);
+  }
+}
+cleanup();
