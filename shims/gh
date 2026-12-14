@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+// gh stand-in for card sessions only (never on bin/): answers start's default-branch query
+// from the bare repo and refuses everything else. Agrees with the guard via GH_ALLOWED.
+import { spawnSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const { ghAllowed } = await import(pathToFileURL(join(lib, 'guard.mjs')).href);
+
+const args = process.argv.slice(2);
+if (!ghAllowed(args)) {
+  process.stderr.write('temper plain-git mode: no GitHub\n');
+  process.exit(1);
+}
+const origin = process.env.TEMPER_ORIGIN;
+if (!origin) {
+  process.stderr.write('gh shim: TEMPER_ORIGIN is not set\n');
+  process.exit(1);
+}
+const r = spawnSync('git', ['--git-dir', origin, 'symbolic-ref', '--short', 'HEAD'], { stdio: 'inherit' });
+process.exit(r.status ?? 1);

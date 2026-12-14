@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// Flags: --cwd --origin --loop-folder (required); --gates '<value>' and --network '<hosts>' run those
+// instead of the cwd's own lines, as a lander does with the default branch's; --project names the run
+// homes' and the cache's project (default: default); --compose-project names the compose project, whose containers, networks,
+// volumes and images are removed when the gates end; --timeout-ms per gate (default 20 min).
+//
+// Prints one line per gate, and `land: gates — environment: <what was refused>` when a failure was the
+// sandbox refusing something rather than the code. Exit 0 pass, 1 fail, 3 no sandbox. SIGTERM stops the
+// gate that is running, cleans up and exits.
+import { readFileSync, realpathSync } from 'node:fs';
+import os from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const load = (name) => import(pathToFileURL(join(lib, name)).href);
+const { runSandboxed, SandboxUnavailable, detectDockerSocket, stopAll, GATE_TIMEOUT_MS } = await load('sandbox-run.mjs');
+const { sandboxPolicy } = await load('settings.mjs');
+const { applyRunHomeEnv, LinkedPath, makeRunHome, prepareCache, removeTree } = await load('run-home.mjs');
+const { gatesValue, gateCommands, networkHosts } = await load('temper-md.mjs');
+const { environmentRefusal } = await load('refusal.mjs');
+const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.mjs');
+
+function fail(message, code = 2) {
+  process.stderr.write(`temper-gates: ${message}\n`);
+  process.exit(code);
+}
+
+const flags = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) {
+  if (!argv[i].startsWith('--') || argv[i + 1] === undefined) fail(`unexpected argument ${argv[i]}`);
+  flags[argv[i].slice(2)] = argv[i + 1];
+}
+for (const f of ['cwd', 'origin', 'loop-folder']) if (!flags[f]) fail(`missing --${f}`);
+const timeoutMs = flags['timeout-ms'] === undefined ? GATE_TIMEOUT_MS : Number(flags['timeout-ms']);
+if (!(timeoutMs > 0)) fail('--timeout-ms must be a positive number');
+const composeProject = flags['compose-project'];
+if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) fail('--compose-project must be lowercase letters, digits, - and _');
+
+let text = null;
+const ownFile = () => {
+  if (text === null) {
+    try { text = readFileSync(join(flags.cwd, '.claude', 'temper.md'), 'utf8'); } catch (err) { fail(err.message); }
+  }
+  return text;
+};
+let value = flags.gates?.trim();
+if (value === undefined) {
+  value = gatesValue(ownFile());
+  if (value === null) fail('no Gates: line in .claude/temper.md');
+}
+const commands = gateCommands(value);
+let hosts;
+try { hosts = flags.network !== undefined ? networkHosts(`- Network: ${flags.network}`) : networkHosts(ownFile()); } catch (err) { fail(err.message); }
+
+const home = os.homedir();
+const dockerSocket = detectDockerSocket();
+const projectId = flags.project ?? 'default';
+let runHome, cache;
+try {
+  cache = prepareCache({ home, projectId });
+  runHome = makeRunHome({ home, projectId });
+} catch (err) {
+  process.stdout.write(`land: gates — environment: ${err.message}\n`);
+  process.exit(1);
+}
+const refuse = (err) => {
+  process.stdout.write(`land: gates — environment: ${err.message}\n`);
+  removeTree(runHome);
+  process.exit(1);
+};
+let policy;
+try { policy = sandboxPolicy({ role: 'gate', cwd: flags.cwd, loopFolder: flags['loop-folder'], originPath: flags.origin, runHome, cache, networkHosts: hosts, home, dockerSocket: dockerSocket ?? undefined }); } catch (err) { if (err instanceof LinkedPath) refuse(err); throw err; }
+const env = applyRunHomeEnv(process.env, policy.env);
+if (composeProject) env.COMPOSE_PROJECT_NAME = composeProject;
+
+let cleaned = false;
+const cleanup = () => {
+  if (cleaned) return;
+  cleaned = true;
+  if (composeProject) removeComposeProject(composeProject, { dockerSocket, env: process.env });
+  // The run is over, and what it started has been killed (sandbox-run.mjs): its home goes.
+  removeTree(runHome);
+};
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(sig, () => {
+    stopAll('SIGKILL');
+    cleanup();
+    process.exit(143);
+  });
+}
+
+const seconds = (ms) => `${Math.round(ms / 100) / 10}s`;
+try {
+  const { ok, results } = await runSandboxed({
+    commands,
+    cwd: flags.cwd,
+    writable: policy.filesystem.allowWrite,
+    denyWrite: policy.filesystem.denyWrite,
+    denyRead: policy.filesystem.denyRead,
+    readable: policy.filesystem.allowRead,
+    pinned: policy.pinned,
+    allowedDomains: policy.network.allowedDomains,
+    env,
+    dockerSocket,
+    timeoutMs,
+    onResult: (r) => process.stdout.write(`land: gates — ${r.command}: ${r.timedOut ? 'timed out' : r.code === 0 ? 'pass' : 'fail'} (${seconds(r.ms)})\n`),
+  });
+  cleanup();
+  if (!ok) {
+    const last = results[results.length - 1];
+    const refused = environmentRefusal(last.output, { allowed: policy.network.allowedDomains, writable: policy.filesystem.allowWrite, denied: policy.filesystem.denyWrite });
+    if (refused) process.stdout.write(`land: gates — environment: ${refused}\n`);
+    process.stderr.write(last.output);
+    process.exit(1);
+  }
+} catch (err) {
+  cleanup();
+  if (err instanceof SandboxUnavailable) fail(err.message, 3);
+  if (err instanceof LinkedPath) refuse(err);
+  throw err;
+}
