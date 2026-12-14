@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const load = (name) => import(pathToFileURL(join(lib, name)).href);
+const { createClient } = await load('kaneo.mjs');
+const { appendEvent, redact } = await load('events.mjs');
+const board = await load('board.mjs');
+
+const token = process.env.TEMPER_KANEO_TOKEN;
+
+function fail(message) {
+  process.stderr.write(`temper-board: ${redact(message, [token])}\n`);
+  process.exit(1);
+}
+
+function parseArgs(argv) {
+  const [verb, ...rest] = argv;
+  const flags = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    if (!rest[i].startsWith('--')) fail(`unexpected argument ${rest[i]}`);
+    flags[rest[i].slice(2)] = rest[i + 1];
+  }
+  let args = {};
+  if (flags.json !== undefined) {
+    try { args = JSON.parse(flags.json); } catch { fail('--json is not valid JSON'); }
+  }
+  return { verb, project: flags.project, workspace: flags.workspace, args };
+}
+
+async function main() {
+  const { verb, project, workspace, args } = parseArgs(process.argv.slice(2));
+  if (!verb) fail('missing verb');
+  const url = process.env.TEMPER_KANEO_URL;
+  if (!url || !token) fail('set TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN');
+  const need = (value, flag) => value ?? fail(`${verb} needs --${flag}`);
+  const client = createClient({ url: url.replace(/\/+$/, ''), token });
+  const log = (line) => appendEvent(project, line, { secrets: [token] });
+  // A project names its own workspace: --project without --workspace (a resume) uses the project's.
+  const workspaceOf = async () => workspace
+    ?? (project ? (await client.request('GET', `/project/${project}`)).workspaceId : need(workspace, 'workspace'));
+  const boardFor = () => board.createBoard({ client, projectId: need(project, 'project'), workspaceId: workspace, events: log });
+
+  const verbs = {
+    workspaces: () => board.listWorkspaces(client),
+    projects: async () => board.listProjects(client, await workspaceOf(), args),
+    'project-link': () => board.linkProject(client, need(project, 'project'), { workspaceId: workspace, ...args }),
+    'project-create': () => board.createProject(client, { workspaceId: need(workspace, 'workspace'), ...args }),
+    'project-rename': () => board.renameProject(client, need(project, 'project'), args.name),
+    'project-set-origin': () => board.setProjectOrigin(client, need(project, 'project'), args),
+    'project-find-by-repo': async () => board.findProjectsByRepo(client, await workspaceOf(), args),
+    'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
+    'columns-ensure': () => boardFor().ensureColumns(),
+    'card-create': () => boardFor().createCard(args),
+    'card-get': () => boardFor().getCard(args.ref),
+    'card-update': () => boardFor().updateCard(args.ref, args),
+    'card-move': () => boardFor().moveCard(args.ref, args.column, args.note),
+    'card-comment': () => boardFor().comment(args.ref, args.markdown),
+    'card-comments': () => boardFor().comments(args.ref),
+    'card-label': () => boardFor().label(args.ref, args.name),
+    'card-unlabel': () => boardFor().unlabel(args.ref, args.name),
+    'card-link': () => boardFor().link(args.source, args.target, args.type),
+    cards: () => boardFor().listCards(),
+    next: () => boardFor().nextCard(),
+    event: () => { need(project, 'project'); log(args.line); },
+  };
+  if (!verbs[verb]) fail(`unknown verb ${verb}`);
+  const result = await verbs[verb]();
+  process.stdout.write(`${JSON.stringify(result ?? null)}\n`);
+}
+
+main().catch((err) => fail(err.message));
