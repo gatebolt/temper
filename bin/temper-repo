@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const host = await import(pathToFileURL(join(lib, 'githost', 'plain.mjs')).href);
+
+function fail(message) {
+  process.stderr.write(`temper-repo: ${message}\n`);
+  process.exit(1);
+}
+
+const [verb, flag, json] = process.argv.slice(2);
+if (flag !== '--json' || json === undefined) fail('usage: temper-repo <new-app|attach|default-branch|publish> --json <args>');
+let args;
+try { args = JSON.parse(json); } catch { fail('--json is not valid JSON'); }
+
+const verbs = {
+  'new-app': () => host.createNewApp(args),
+  attach: () => host.attachExisting(args),
+  'default-branch': () => ({ defaultBranch: host.defaultBranch(args.originPath) }),
+  publish: () => { host.publish(args); return { published: true }; },
+};
+if (!verbs[verb]) fail(`unknown verb ${verb}`);
+try {
+  process.stdout.write(`${JSON.stringify(verbs[verb]())}\n`);
+} catch (err) {
+  fail((err.stderr || err.message).toString().trim());
+}
