@@ -1,0 +1,76 @@
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fakeBin } from './fake-bin.mjs';
+
+const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'temper-board');
+const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
+
+// A stand-in for `claude -p "/temper:card <ticket> [resume]"`. It appends {pid, argv, cwd, env} as one JSON
+// line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the ticket:
+// the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Actions:
+//   {emit: text}            an assistant text message, as stream-json
+//   {raw: text}             a raw stdout line
+//   {result: usage}         a result event carrying that usage
+//   {errorResult: usage}    an is_error result event
+//   {resultEvent: fields}   a result event with exactly these fields (modelUsage, total_cost_usd)
+//   {stderr: text}          a line on stderr
+//   {worktree: slug}        git worktree add .claude/worktrees/<slug> on feat/<slug>; later commits go there
+//   {commit: message}       a new file, committed in that worktree
+//   {move: column}          the real temper-board card-move for this card
+//   {label: name}           the real temper-board card-label for this card
+//   {board: [verb, args]}   any real temper-board verb
+//   {sh: command}           a /bin/sh command, its stdout appended to $FAKE_CLAUDE_SH_LOG
+//   {sleep: ms}
+//   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file
+//   {exit: code}
+export function fakeClaude(dir) {
+  return fakeBin(dir, 'claude', `#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+// Every git here goes through the tests' hermetic wrapper: a named repo under a temp root, no GIT_DIR.
+const { hermeticGit } = await import(pathToFileURL(${JSON.stringify(HERMETIC)}).href);
+
+const argv = process.argv.slice(2);
+const [, ticket] = argv[1].split(' ');
+const log = process.env.FAKE_CLAUDE_LOG;
+const previous = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
+const run = previous.filter((c) => c.argv[1].split(' ')[1] === ticket).length + 1;
+appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
+const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
+const actions = script[ticket + '#' + run] ?? script[ticket] ?? script['*'] ?? [];
+
+const out = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
+const board = (verb, args) => execFileSync(process.execPath, ['${BOARD}', verb, '--project', process.env.TEMPER_KANEO_PROJECT, '--json', JSON.stringify(args)], { stdio: 'ignore' });
+let worktree = process.cwd();
+
+for (const a of actions) {
+  if ('emit' in a) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: a.emit }] } });
+  else if ('raw' in a) process.stdout.write(a.raw + '\\n');
+  else if ('stderr' in a) process.stderr.write(a.stderr + '\\n');
+  else if ('result' in a) out({ type: 'result', subtype: 'success', is_error: false, usage: a.result });
+  else if ('resultEvent' in a) out({ type: 'result', subtype: 'success', is_error: false, ...a.resultEvent });
+  else if ('errorResult' in a) out({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: a.errorResult });
+  else if ('worktree' in a) {
+    worktree = join(process.cwd(), '.claude', 'worktrees', a.worktree);
+    if (!existsSync(worktree)) hermeticGit(['-C', process.cwd(), 'worktree', 'add', '-q', '-b', 'feat/' + a.worktree, worktree], { stdio: 'ignore' });
+  } else if ('commit' in a) {
+    writeFileSync(join(worktree, a.commit.replace(/\\W+/g, '-') + '.txt'), a.commit + '\\n');
+    hermeticGit([...ID, '-C', worktree, 'add', '-A'], { stdio: 'ignore' });
+    hermeticGit([...ID, '-C', worktree, 'commit', '-q', '-m', a.commit], { stdio: 'ignore' });
+  } else if ('move' in a) board('card-move', { ref: ticket, column: a.move });
+  else if ('label' in a) board('card-label', { ref: ticket, name: a.label });
+  else if ('board' in a) board(a.board[0], a.board[1]);
+  else if ('sh' in a) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, execFileSync('/bin/sh', ['-c', a.sh], { encoding: 'utf8', cwd: worktree }));
+  else if ('sleep' in a) await new Promise((r) => setTimeout(r, a.sleep));
+  else if ('daemon' in a) {
+    const d = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { detached: true, stdio: 'ignore' });
+    d.unref();
+    writeFileSync(a.daemon, String(d.pid));
+  }
+  else if ('exit' in a) process.exit(a.exit);
+}
+`);
+}
