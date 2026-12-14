@@ -1,0 +1,592 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+
+const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
+const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
+
+let fake, home, project, token;
+
+async function boot(opts = {}) {
+  token = opts.token ?? 'tok-SECRET-123';
+  fake = await startFakeKaneo({ token, pageSize: opts.pageSize, deferAbove: opts.deferAbove, relatedPageSize: opts.relatedPageSize, descriptionPageSize: opts.descriptionPageSize });
+  home = await mkdtemp(join(tmpdir(), 'temper-board-'));
+  project = fake.state.addProject({});
+}
+
+afterEach(async () => { await fake?.close(); fake = undefined; });
+
+function run(verb, json, { flags = ['--project', project.id, '--workspace', 'ws1'], env = {} } = {}) {
+  const args = [BIN, verb, ...flags];
+  if (json !== undefined) args.push('--json', JSON.stringify(json));
+  return new Promise((resolve) => {
+    execFile(process.execPath, args, {
+      env: { PATH: process.env.PATH, HOME: home, TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: token, ...env },
+    }, (error, stdout, stderr) => {
+      resolve({ code: error ? error.code : 0, stdout, stderr, json: stdout ? safeParse(stdout) : undefined });
+    });
+  });
+}
+const safeParse = (s) => { try { return JSON.parse(s); } catch { return undefined; } };
+const ok = async (...args) => {
+  const r = await run(...args);
+  assert.equal(r.code, 0, r.stderr);
+  return r.json;
+};
+const eventLog = () => readFile(join(home, '.claude', 'temper-auto', project.id, 'events.log'), 'utf8');
+const columnNames = () =>
+  fake.state.columns.filter((c) => c.projectId === project.id).sort((a, b) => a.position - b.position).map((c) => c.name);
+
+test('columns-ensure creates the eight columns in order', async () => {
+  await boot();
+  const slugs = await ok('columns-ensure');
+  assert.deepEqual(columnNames(), COLUMNS);
+  assert.deepEqual(Object.keys(slugs).sort(), [...COLUMNS].sort());
+  const finals = fake.state.columns.filter((c) => c.projectId === project.id && c.isFinal).map((c) => c.name);
+  assert.deepEqual(finals, ['Done']);
+  assert.equal(slugs.Backlog, 'to-do');
+});
+
+test('card-create labels the type and links the parent', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const parent = await ok('card-create', { type: 'epic', title: 'Parent' });
+  const child = await ok('card-create', { type: 'story', title: 'Child', description: 'd', parent: parent.id });
+  const label = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/label' && r.body.name === 'type:story');
+  assert.equal(label.body.taskId, child.id);
+  assert.equal(label.body.workspaceId, 'ws1');
+  const rel = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/task-relation');
+  assert.deepEqual(rel.body, { sourceTaskId: parent.id, targetTaskId: child.id, relationType: 'subtask' });
+  assert.equal(child.type, 'story');
+  assert.equal(child.ticket, 'KAN-2');
+  const got = await ok('card-get', { ref: '#2' });
+  assert.equal(got.parentId, parent.id);
+  assert.equal(got.column, 'Backlog');
+});
+
+test('card-move emits a column event and a milestone comment', async () => {
+  await boot();
+  await ok('columns-ensure');
+  for (let i = 0; i < 3; i++) await ok('card-create', { type: 'story', title: `c${i}`, column: 'Ready' });
+  await ok('card-move', { ref: '#3', column: 'In Progress' });
+  assert.match(await eventLog(), /^#3 board: column — Ready → In Progress$/m);
+  const posted = fake.requests.find((r) => r.method === 'POST' && r.path.startsWith('/api/comment/'));
+  assert.match(posted.body.content, /Moved to In Progress/);
+  assert.equal((await ok('card-get', { ref: 'KAN-3' })).column, 'In Progress');
+});
+
+test('every card write appends one event line, never a description or comment body', async () => {
+  await boot();
+  await ok('columns-ensure');
+  await ok('card-create', { type: 'story', title: 'c', column: 'Ready' });
+  await ok('card-update', { ref: '#1', description: 'a long secret-ish description' });
+  await ok('card-update', { ref: '#1', title: 't2', description: 'again' });
+  await ok('card-comment', { ref: '#1', markdown: 'a comment body' });
+  await ok('card-label', { ref: '#1', name: 'ready-to-land' });
+  await ok('card-label', { ref: '#1', name: 'ready-to-land' });
+  await ok('card-unlabel', { ref: '#1', name: 'ready-to-land' });
+  await ok('card-unlabel', { ref: '#1', name: 'ready-to-land' });
+  await ok('card-move', { ref: '#1', column: 'In Progress', note: 'a move note' });
+  const lines = (await eventLog()).trim().split('\n');
+  assert.deepEqual(lines, [
+    '#1 board: created — story: c',
+    '#1 board: updated — description',
+    '#1 board: updated — title, description',
+    '#1 board: commented',
+    '#1 board: labelled — ready-to-land',
+    '#1 board: unlabelled — ready-to-land',
+    '#1 board: column — Ready → In Progress',
+  ]);
+});
+
+async function seedColumns() {
+  await boot();
+  await ok('columns-ensure');
+}
+const cols = () => Object.fromEntries(fake.state.columns.filter((c) => c.projectId === project.id).map((c) => [c.name, c.slug]));
+const seed = (column, labels = ['type:story']) =>
+  fake.state.addTask({ projectId: project.id, column, labels });
+
+test('next picks lowest Ready card whose blockers are Done', async () => {
+  await seedColumns();
+  const t1 = seed('Backlog');
+  const t2 = seed('Ready');
+  seed('Backlog');
+  const t4 = seed('Ready');
+  const t5 = seed('Ready');
+  fake.state.addRelation(t5.id, t2.id, 'blocks');
+  assert.equal((await ok('next')).number, t4.number);
+  t5.status = cols().Done;
+  assert.equal((await ok('next')).number, t2.number);
+  assert.ok(t1);
+});
+
+test('next skips ready-to-land cards', async () => {
+  await seedColumns();
+  seed('Ready', ['type:story', 'ready-to-land']);
+  const t2 = seed('Ready');
+  assert.equal((await ok('next')).number, t2.number);
+});
+
+test('next prefers an interrupted In Progress card', async () => {
+  await seedColumns();
+  seed('Ready');
+  const t2 = seed('In Progress');
+  assert.equal((await ok('next')).number, t2.number);
+});
+
+test('next returns an epic in Testing', async () => {
+  await seedColumns();
+  seed('Backlog');
+  const t2 = seed('Testing', ['type:epic']);
+  seed('Testing', ['type:story', 'ready-to-land']);
+  assert.equal((await ok('next')).number, t2.number);
+});
+
+test('next resumes an unlabelled story stranded in In Review or Testing before Ready', async () => {
+  await seedColumns();
+  seed('Ready');
+  const t2 = seed('In Review');
+  seed('Testing', ['type:story', 'ready-to-land']);
+  assert.equal((await ok('next')).number, t2.number);
+  t2.status = cols().Done;
+  const t4 = seed('Testing');
+  assert.equal((await ok('next')).number, t4.number);
+});
+
+test('next treats a card as blocked while its epic has a blocker that is not Done', async () => {
+  await seedColumns();
+  const foundations = seed('Ready', ['type:chore']);
+  const epic = seed('Ready', ['type:epic']);
+  const story = seed('Ready');
+  fake.state.addRelation(epic.id, story.id, 'subtask');
+  fake.state.addRelation(foundations.id, epic.id, 'blocks');
+  assert.equal((await ok('next')).number, foundations.number);
+  foundations.status = cols().Done;
+  assert.equal((await ok('next')).number, story.number);
+});
+
+test('next never picks the Initiative or an epic before Testing', async () => {
+  await seedColumns();
+  seed('In Progress', ['type:initiative']);
+  seed('Ready', ['type:epic']);
+  const t3 = seed('Ready');
+  assert.equal((await ok('next')).number, t3.number);
+  t3.status = cols().Done;
+  assert.equal(await ok('next'), null);
+});
+
+test('next skips an epic In Progress while a child is unfinished, and resumes it once they are Done', async () => {
+  await seedColumns();
+  const epic = seed('In Progress', ['type:epic']);
+  const story = seed('Blocked');
+  fake.state.addRelation(epic.id, story.id, 'subtask');
+  assert.equal(await ok('next'), null);
+  story.status = cols().Done;
+  assert.equal((await ok('next')).number, epic.number);
+});
+
+test('the workspace verbs take the workspace from --project when --workspace is left out', async () => {
+  await boot();
+  const other = fake.state.addProject({ workspaceId: 'ws2', slug: 'oth', description: 'Origin: /home/me/o.git' });
+  fake.state.addProject({ workspaceId: 'ws1', slug: 'one', description: 'Origin: /home/me/o.git' });
+  const flags = ['--project', other.id];
+  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/o.git' }, { flags })).map((p) => p.id), [other.id]);
+  assert.ok(Array.isArray(await ok('project-find-grilling', undefined, { flags })));
+  assert.deepEqual((await ok('projects', {}, { flags })).map((p) => p.id), [other.id]);
+  const bare = await run('projects', {}, { flags: [] });
+  assert.notEqual(bare.code, 0);
+  assert.match(bare.stderr, /projects needs --workspace/);
+});
+
+test('next returns null when the initiative is Paused', async () => {
+  await seedColumns();
+  seed('Backlog', ['type:initiative', 'Paused']);
+  seed('Ready');
+  assert.equal(await ok('next'), null);
+});
+
+test('cards follows pagination', async () => {
+  await boot({ pageSize: 2 });
+  await ok('columns-ensure');
+  for (let i = 0; i < 5; i++) seed('Ready');
+  const all = await ok('cards');
+  assert.equal(all.length, 5);
+  assert.ok(fake.requests.filter((r) => r.path.startsWith('/api/task/tasks/')).length >= 3);
+});
+
+test('retries after 429 using Retry-After', async () => {
+  await boot();
+  fake.state.rateLimitOnce = true;
+  const r = await run('workspaces');
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fake.requests.filter((x) => x.path === '/api/workspace').length, 2);
+});
+
+test('card-comments lists a card\'s comments, ours and hand-written', async () => {
+  await seedColumns();
+  const t = seed('Done');
+  fake.state.comments.push({ id: 'm_hand', taskId: t.id, content: 'by hand' });
+  await ok('card-comment', { ref: `#${t.number}`, markdown: 'ours' });
+  const listed = await ok('card-comments', { ref: `#${t.number}` });
+  assert.deepEqual(listed.map((c) => c.content), ['by hand', '🔧 temper: ours']);
+});
+
+test('401 exits 1 without printing the token', async () => {
+  await boot();
+  const r = await run('workspaces', undefined, { env: { TEMPER_KANEO_TOKEN: 'wrong-token-999' } });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /temper-board: Kaneo rejected the token \(401\)/);
+  assert.ok(!r.stderr.includes('wrong-token-999'));
+  assert.ok(!r.stdout.includes('wrong-token-999'));
+});
+
+test('the token never reaches events.log or request bodies', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const a = await ok('card-create', { type: 'story', title: 'a', column: 'Ready' });
+  const b = await ok('card-create', { type: 'bug', title: 'b', parent: a.id });
+  await ok('card-update', { ref: a.id, title: 'a2' });
+  await ok('card-move', { ref: a.id, column: 'Testing', note: 'n' });
+  await ok('card-comment', { ref: a.id, markdown: 'hi' });
+  await ok('card-label', { ref: a.id, name: 'wrapped' });
+  await ok('card-unlabel', { ref: a.id, name: 'wrapped' });
+  await ok('card-link', { source: a.id, target: b.id, type: 'blocks' });
+  await ok('event', { line: `#1 loop: note — leaked ${token}` });
+  await ok('cards');
+  await ok('next');
+  await ok('workspaces');
+  await ok('project-create', { name: 'N', slug: 'nn' });
+  await ok('project-rename', { name: 'M' });
+  await ok('project-find-grilling');
+  assert.ok(!(await eventLog()).includes(token));
+  assert.match(await eventLog(), /leaked \*\*\*/);
+  for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(token));
+});
+
+test('card-create never sends the token, even in a description or title', async () => {
+  await boot();
+  await ok('columns-ensure');
+  await ok('card-create', { type: 'story', title: `t ${token}`, description: `the token is ${token}`, column: 'Ready' });
+  await ok('card-comment', { ref: '#1', markdown: `again ${token}` });
+  const created = fake.requests.find((r) => r.method === 'POST' && r.path === `/api/task/${project.id}`);
+  assert.equal(created.body.description, 'the token is ***');
+  assert.equal(created.body.title, 't ***');
+  for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(token), `${r.method} ${r.path}`);
+  assert.ok(fake.state.comments.some((c) => c.content.endsWith('again ***')));
+});
+
+test('a ticket whose project key has dashes is parsed by its trailing number', async () => {
+  await boot();
+  project = fake.state.addProject({ slug: 'link-shortener' });
+  await ok('columns-ensure');
+  for (let i = 1; i <= 12; i++) await ok('card-create', { type: 'story', title: `c${i}`, column: 'Ready' });
+  const got = await ok('card-get', { ref: 'LINK-SHORTENER-12' });
+  assert.equal(got.ticket, 'LINK-SHORTENER-12');
+  assert.equal(got.title, 'c12');
+  assert.equal((await ok('card-get', { ref: 'link-shortener-2' })).title, 'c2');
+});
+
+test('project-find-by-repo matches an origin path, and ssh and https remotes', async () => {
+  await boot();
+  const flags = ['--workspace', 'ws1'];
+  const a = await ok('project-create', { name: 'A', slug: 'aa', originPath: '/home/me/a', repoUrl: 'git@github.com:o/r.git' }, { flags });
+  await ok('project-create', { name: 'B', slug: 'bb', originPath: '/home/me/b' }, { flags });
+  const ids = (list) => list.map((p) => p.id);
+  assert.deepEqual(ids(await ok('project-find-by-repo', { originPath: '/home/me/a' }, { flags })), [a.id]);
+  assert.deepEqual(ids(await ok('project-find-by-repo', { remoteUrl: 'https://github.com/o/r' }, { flags })), [a.id]);
+  assert.deepEqual(ids(await ok('project-find-by-repo', { remoteUrl: 'https://github.com/o/r.git' }, { flags })), [a.id]);
+  assert.deepEqual(await ok('project-find-by-repo', { remoteUrl: 'git@github.com:o/other.git' }, { flags }), []);
+  const created = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/project');
+  assert.equal(created.body.description, undefined);
+  const stored = fake.state.projects.find((p) => p.id === a.id);
+  assert.match(stored.description, /^Origin: \/home\/me\/a$/m);
+  assert.match(stored.description, /^Repo: git@github.com:o\/r\.git$/m);
+});
+
+test('project-rename keeps slug, icon and description', async () => {
+  await boot();
+  const flags = ['--workspace', 'ws1'];
+  const a = await ok('project-create', { name: 'A', slug: 'aa', originPath: '/home/me/a' }, { flags });
+  await ok('project-rename', { name: 'Renamed' }, { flags: ['--project', a.id] });
+  const stored = fake.state.projects.find((p) => p.id === a.id);
+  assert.equal(stored.name, 'Renamed');
+  assert.equal(stored.slug, 'aa');
+  assert.equal(stored.icon, a.icon);
+  assert.match(stored.description, /Origin: \/home\/me\/a/);
+  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/a' }, { flags })).map((p) => p.id), [a.id]);
+});
+
+test('project-find-grilling returns projects with an initiative in Grilling', async () => {
+  await boot();
+  await ok('columns-ensure');
+  seed('Grilling', ['type:initiative']);
+  const other = fake.state.addProject({ name: 'Other', slug: 'oth' });
+  fake.state.addTask({ projectId: other.id, column: 'Done', labels: ['type:initiative'] });
+  const found = await ok('project-find-grilling', undefined, { flags: ['--workspace', 'ws1'] });
+  assert.deepEqual(found.map((p) => p.id), [project.id]);
+});
+
+test('every comment carries the temper marker', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const a = await ok('card-create', { type: 'story', title: 'a', column: 'Ready' });
+  await ok('card-move', { ref: a.id, column: 'Done', note: 'shipped' });
+  await ok('card-comment', { ref: a.id, markdown: 'plain note' });
+  const comments = fake.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/comment/'));
+  assert.equal(comments.length, 2);
+  for (const c of comments) assert.ok(c.body.content.startsWith('🔧 temper:'), c.body.content);
+});
+
+test('project-set-origin replaces the Origin and Repo lines and keeps the rest', async () => {
+  await boot();
+  const flags = ['--workspace', 'ws1'];
+  const a = await ok('project-create', { name: 'A', slug: 'aa', repoUrl: 'git@github.com:o/r.git' }, { flags });
+  fake.state.projects.find((p) => p.id === a.id).description += '\nNotes: keep me';
+  const pf = ['--project', a.id];
+  await ok('project-set-origin', { originPath: '/home/me/a.git', repoUrl: 'https://github.com/o/r' }, { flags: pf });
+  await ok('project-set-origin', { originPath: '/home/me/b.git', repoUrl: 'https://github.com/o/r' }, { flags: pf });
+  const stored = fake.state.projects.find((p) => p.id === a.id);
+  assert.equal(stored.description.match(/^Origin:/gm).length, 1);
+  assert.equal(stored.description.match(/^Repo:/gm).length, 1);
+  assert.match(stored.description, /^Origin: \/home\/me\/b\.git$/m);
+  assert.match(stored.description, /^Notes: keep me$/m);
+  assert.equal(stored.name, 'A');
+  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/b.git' }, { flags })).map((p) => p.id), [a.id]);
+});
+
+test('project-set-origin records the loop folder, and a resume finds the project by it', async () => {
+  await boot();
+  const flags = ['--workspace', 'ws1'];
+  const a = await ok('project-create', { name: 'A', slug: 'aa' }, { flags });
+  const pf = ['--project', a.id];
+  await ok('project-set-origin', { originPath: '/home/me/a.git', repoUrl: 'git@github.com:o/r.git', loopFolder: '/home/me/r-temper' }, { flags: pf });
+  await ok('project-set-origin', { originPath: '/home/me/a.git', repoUrl: 'git@github.com:o/r.git', loopFolder: '/home/me/r-loop' }, { flags: pf });
+  const stored = fake.state.projects.find((p) => p.id === a.id);
+  assert.equal(stored.description, 'Origin: /home/me/a.git\nRepo: git@github.com:o/r.git\nLoop: /home/me/r-loop');
+  assert.deepEqual((await ok('project-find-by-repo', { loopFolder: '/home/me/r-loop' }, { flags })).map((p) => p.id), [a.id]);
+  assert.deepEqual(await ok('project-find-by-repo', { loopFolder: '/home/me/r-temper' }, { flags }), []);
+});
+
+// A project the user already has: columns To Do, Doing and Done, three cards of their own, and notes in its description.
+function existingProject() {
+  const p = fake.state.addProject({ name: 'Mine', slug: 'mine', description: 'Our team board.\nAsk Sam before archiving.' });
+  fake.state.columns = fake.state.columns.filter((c) => c.projectId !== p.id);
+  ['To Do', 'Doing', 'Done'].forEach((name, position) => fake.state.columns.push({
+    id: `c_mine_${position}`, projectId: p.id, name, slug: name.toLowerCase().replace(/ /g, '-'), isFinal: name === 'Done', position,
+  }));
+  fake.state.addTask({ projectId: p.id, title: 'Fix login', column: 'To Do', description: 'by hand' });
+  fake.state.addTask({ projectId: p.id, title: 'Dark mode', column: 'Doing', description: 'half done', labels: ['ui'] });
+  fake.state.addTask({ projectId: p.id, title: 'Ship v1', column: 'Done' });
+  return p;
+}
+const snapshot = (projectId) => ({
+  columns: fake.state.columns.filter((c) => c.projectId === projectId).map((c) => ({ ...c })),
+  tasks: fake.state.tasks.filter((t) => t.projectId === projectId).map(({ id, status, title, description }) => ({ id, status, title, description })),
+});
+
+test('project-link adds the missing temper columns and labels, and leaves the cards and columns alone', async () => {
+  await boot();
+  const mine = existingProject();
+  const before = snapshot(mine.id);
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const sent = fake.requests.length;
+  const out = await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags });
+
+  assert.deepEqual(out.addedColumns, ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
+  const after = snapshot(mine.id);
+  for (const col of before.columns) assert.deepEqual(after.columns.find((c) => c.id === col.id), col);
+  const names = after.columns.sort((a, b) => a.position - b.position).map((c) => c.name);
+  assert.deepEqual(names, ['To Do', 'Doing', 'Done', 'Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
+  assert.equal(names.filter((n) => n === 'Done').length, 1);
+  assert.deepEqual(after.columns.filter((c) => c.isFinal).map((c) => c.name), ['Done']);
+  assert.deepEqual(after.tasks, before.tasks);
+
+  // The only write that isn't a POST of a new column or label is the project's description.
+  const writes = fake.requests.slice(sent).filter((r) => ['PATCH', 'PUT', 'DELETE'].includes(r.method));
+  assert.deepEqual(writes.map((r) => `${r.method} ${r.path}`), [`PUT /api/project/${mine.id}`]);
+  assert.ok(!fake.requests.slice(sent).some((r) => r.method === 'POST' && (r.path.startsWith('/api/task') || r.path.startsWith('/api/comment'))));
+
+  const stored = fake.state.projects.find((p) => p.id === mine.id);
+  assert.match(stored.description, /^Repo: git@github.com:o\/mine\.git$/m);
+  assert.match(stored.description, /^Our team board\.\nAsk Sam before archiving\.$/m);
+  assert.equal(stored.name, 'Mine');
+  assert.equal(stored.slug, 'mine');
+  assert.equal(out.project.id, mine.id);
+
+  const wsLabels = fake.state.labels.filter((l) => l.workspaceId === 'ws1').map((l) => l.name);
+  for (const name of ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore', 'type:improvement', 'Paused']) {
+    assert.ok(wsLabels.includes(name), name);
+  }
+  assert.deepEqual(out.addedLabels.length, 8);
+  assert.equal(wsLabels.filter((n) => n === 'ui').length, 1);
+  assert.deepEqual(fake.state.taskLabels.map((l) => l.name), ['ui']);
+});
+
+test('project-link a second time adds nothing', async () => {
+  await boot();
+  const mine = existingProject();
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags });
+  const before = snapshot(mine.id);
+  const labels = fake.state.labels.length;
+  const description = fake.state.projects.find((p) => p.id === mine.id).description;
+  const again = await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags });
+  assert.deepEqual(again.addedColumns, []);
+  assert.deepEqual(again.addedLabels, []);
+  assert.deepEqual(snapshot(mine.id), before);
+  assert.equal(fake.state.labels.length, labels);
+  assert.equal(fake.state.projects.find((p) => p.id === mine.id).description, description);
+});
+
+test('project-link keeps a project whose icon is null, and keeps a temper column it already has', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.projects.find((p) => p.id === mine.id).icon = null;
+  fake.state.columns.push({ id: 'c_mine_ready', projectId: mine.id, name: 'Ready', slug: 'ready', isFinal: true, position: 3 });
+  const out = await ok('project-link', { loopFolder: '/home/me/mine' }, { flags: ['--project', mine.id] });
+  assert.ok(!out.addedColumns.includes('Ready'));
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_mine_ready').isFinal, true);
+  assert.match(fake.state.projects.find((p) => p.id === mine.id).description, /^Loop: \/home\/me\/mine$/m);
+});
+
+test('projects lists the workspace\'s projects', async () => {
+  await boot();
+  const mine = existingProject();
+  const listed = await ok('projects', undefined, { flags: ['--workspace', 'ws1'] });
+  assert.deepEqual(listed.map((p) => p.id), [project.id, mine.id]);
+});
+
+test('next never picks a card in a column temper does not know, nor a card with no type', async () => {
+  await seedColumns();
+  fake.state.columns.push({ id: 'c_qa', projectId: project.id, name: 'QA', slug: 'qa', isFinal: false, position: 8 });
+  seed('QA');
+  seed('In Progress', []);
+  seed('Ready', []);
+  assert.equal(await ok('next'), null);
+  const cards = await ok('cards');
+  assert.deepEqual(cards.map((c) => c.column), ['QA', 'In Progress', 'Ready']);
+  const t4 = seed('Ready');
+  assert.equal((await ok('next')).number, t4.number);
+});
+
+test('card-update sets the title and the description through their own PUT routes', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  await ok('card-update', { ref: `#${t.number}`, title: 'New title', description: 'New body' });
+  const writes = fake.requests.filter((r) => ['PATCH', 'PUT'].includes(r.method) && r.path.startsWith('/api/task'));
+  assert.deepEqual(writes.map((r) => [r.method, r.path, r.body]), [
+    ['PUT', `/api/task/title/${t.id}`, { title: 'New title' }],
+    ['PUT', `/api/task/description/${t.id}`, { description: 'New body' }],
+  ]);
+  const got = await ok('card-get', { ref: `#${t.number}` });
+  assert.equal(got.title, 'New title');
+  assert.equal(got.description, 'New body');
+  await ok('card-update', { ref: `#${t.number}`, description: 'only this' });
+  assert.equal(fake.requests.filter((r) => r.path.startsWith(`/api/task/title/`)).length, 1);
+});
+
+test('a deferred description is read in full, page by page', async () => {
+  await boot({ deferAbove: 100, descriptionPageSize: 40 });
+  await ok('columns-ensure');
+  const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
+  const t = fake.state.addTask({ projectId: project.id, column: 'Ready', labels: ['type:story'], description: long });
+  const got = await ok('card-get', { ref: `#${t.number}` });
+  assert.equal(got.description, long);
+  assert.ok(fake.requests.filter((r) => r.path.startsWith(`/api/task/${t.id}/description`)).length > 2);
+});
+
+test('labels spread over related pages are all read', async () => {
+  await boot({ relatedPageSize: 2 });
+  await ok('columns-ensure');
+  const t1 = fake.state.addTask({ projectId: project.id, column: 'Ready', labels: ['type:story', 'ready-to-land'] });
+  const t2 = fake.state.addTask({ projectId: project.id, column: 'Ready', labels: ['type:bug', 'Paused', 'wrapped'] });
+  const cards = await ok('cards');
+  assert.deepEqual(cards.find((c) => c.id === t1.id).labels, ['type:story', 'ready-to-land']);
+  assert.deepEqual(cards.find((c) => c.id === t2.id).labels, ['type:bug', 'Paused', 'wrapped']);
+  assert.ok(fake.requests.some((r) => r.path.includes('relatedPage=3')));
+});
+
+test('a comment longer than Kaneo allows is cut to fit', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  await ok('card-comment', { ref: `#${t.number}`, markdown: 'x'.repeat(20_000) });
+  const posted = fake.state.comments.at(-1).content;
+  assert.ok(posted.length <= 10_000);
+  assert.match(posted, /cut to fit\]$/);
+});
+
+test('project-link refuses a project another repo is attached to, names the lines, and changes nothing', async () => {
+  await boot();
+  const cases = [
+    ['Origin: /home/me/other.git\nRepo: git@github.com:o/mine.git', /Origin: \/home\/me\/other\.git/],
+    ['Loop: /home/me/other-temper', /Loop: \/home\/me\/other-temper/],
+    ['Notes\nRepo: https://github.com/o/other', /Repo: https:\/\/github\.com\/o\/other/],
+  ];
+  for (const [description, named] of cases) {
+    const p = fake.state.addProject({ name: 'Taken', slug: 'tkn', description });
+    const sent = fake.requests.length;
+    const r = await run('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags: ['--project', p.id, '--workspace', 'ws1'] });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /already attached to another repo/);
+    assert.match(r.stderr, named);
+    assert.deepEqual(fake.requests.slice(sent).filter((x) => x.method !== 'GET'), []);
+    assert.equal(fake.state.projects.find((x) => x.id === p.id).description, description);
+  }
+});
+
+test('project-link takes back a project linked to the same remote, or to the same folder', async () => {
+  await boot();
+  const same = fake.state.addProject({ name: 'Same', slug: 'sam', description: 'Repo: https://github.com/o/mine' });
+  await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags: ['--project', same.id, '--workspace', 'ws1'] });
+  const here = fake.state.addProject({ name: 'Here', slug: 'her', description: 'Loop: /home/me/mine' });
+  await ok('project-link', { loopFolder: '/home/me/mine' }, { flags: ['--project', here.id, '--workspace', 'ws1'] });
+});
+
+test('projects marks the projects another repo is attached to, with their lines', async () => {
+  await boot();
+  const free = existingProject();
+  const mineToo = fake.state.addProject({ name: 'Ours', slug: 'our', description: 'Repo: git@github.com:o/mine.git' });
+  const taken = fake.state.addProject({ name: 'Taken', slug: 'tkn', description: 'Hi\nOrigin: /home/me/x.git\nLoop: /home/me/x' });
+  const listed = await ok('projects', { repoUrl: 'https://github.com/o/mine' }, { flags: ['--workspace', 'ws1'] });
+  const byId = Object.fromEntries(listed.map((p) => [p.id, p.attached]));
+  assert.equal(byId[free.id], null);
+  assert.equal(byId[mineToo.id], null);
+  assert.deepEqual(byId[taken.id], ['Origin: /home/me/x.git', 'Loop: /home/me/x']);
+  const bare = await ok('projects', undefined, { flags: ['--workspace', 'ws1'] });
+  assert.deepEqual(bare.find((p) => p.id === mineToo.id).attached, ['Repo: git@github.com:o/mine.git']);
+});
+
+test('column names match whatever their case and surrounding spaces, for linking and for the loop', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns.find((c) => c.id === 'c_mine_1').name = ' In progress ';
+  fake.state.columns.find((c) => c.id === 'c_mine_2').name = 'done';
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const out = await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags });
+  assert.ok(!out.addedColumns.includes('In Progress'));
+  assert.ok(!out.addedColumns.includes('Done'));
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_mine_1').name, ' In progress ');
+  const typed = fake.state.addTask({ projectId: mine.id, column: ' In progress ', labels: ['type:story'] });
+  const cards = await ok('cards', undefined, { flags });
+  assert.equal(cards.find((c) => c.id === typed.id).column, 'In Progress');
+  assert.equal(cards.find((c) => c.title === 'Ship v1').column, 'Done');
+  assert.equal((await ok('next', undefined, { flags })).id, typed.id);
+  await ok('card-move', { ref: `#${typed.number}`, column: 'Done' }, { flags });
+  assert.equal(fake.state.tasks.find((t) => t.id === typed.id).status, 'done');
+});
+
+test('a description whose pages stop advancing is an error, not a loop', async () => {
+  await boot({ deferAbove: 10, descriptionPageSize: 5 });
+  await ok('columns-ensure');
+  fake.state.addTask({ projectId: project.id, column: 'Ready', labels: ['type:story'], description: 'x'.repeat(50) });
+  fake.state.stuckDescription = true;
+  const r = await run('cards');
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /stopped advancing at offset 0/);
+});
