@@ -18,7 +18,7 @@ is good enough to propose.
 | Shaping the work | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `grilling`, `research`, `to-spec`, `to-tickets`, `code-review`, `codebase-design` |
 | Building it | [Superpowers](https://github.com/obra/superpowers) | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review` |
 | Isolation and security | Claude Code itself | `EnterWorktree`, `security-review` |
-| Gates, refactor steps, review panel, proposing, progress updates | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, and one agent: `comments-reviewer` |
+| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, and one agent: `comments-reviewer` |
 
 The rule behind every choice: if a skill already does the job, use it. temper
 has exactly one agent of its own, because the only existing comments pass
@@ -31,6 +31,8 @@ rewrites code instead of reviewing it.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
+- **For `/temper:auto` only:** Linux, Node 22.21+ or 24+, and `claude` as an
+  executable on your PATH (a shell alias isn't enough).
 
 If either is missing anyway — turned off by hand, or temper came from a marketplace
 that doesn't allow dependencies from other marketplaces — `/temper:setup` stops and
@@ -291,6 +293,101 @@ report says what stopped it and where it got to.
 
 temper never merges. The worktree stays for PR feedback; once the work lands,
 run `/temper:cleanup` from inside it to remove it and its branch.
+
+## `/temper:auto`
+
+```
+/temper:auto a small service that shortens links, with an admin page
+```
+
+For work bigger than one pull request. You answer a grill once; a loop then builds
+the work card by card on a Kaneo board (an open-source kanban you host) and merges
+each card itself.
+
+**Run it only on a dedicated Linux VM.** Cards run unsandboxed, with your rights.
+macOS is refused.
+
+### Before you start
+
+Export your Kaneo URL and API token in the shell that starts `claude`:
+
+```sh
+read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=https://kaneo.example.com
+claude
+```
+
+Never paste the token into the chat. It reaches temper only through that
+environment, and never appears in a file, the board or the logs. Give temper a Kaneo
+user that belongs to one workspace only.
+
+### How it runs
+
+1. **The grill.** One question at a time, each with a recommended answer. The cards
+   appear in Backlog as you go.
+2. **The "go".** You approve the card tree, and for a new app the setup, once.
+   That's the last thing you're asked.
+3. **The loop.** It builds one card at a time, in dependency order, each in a fresh
+   Claude session. Progress shows in your session, such as
+   `#12 check: gates — pass (41s)`.
+4. **Landing.** The loop's own code, never Claude, rebases the card's branch onto
+   `main`, runs the gates in a clean clone, and squash-merges. A red gate sends the
+   card back to In Progress.
+
+### Where the code goes
+
+There's no GitHub. `main` lives in a bare repo on your machine (default
+`~/git/<app>.git`), and each card lands as one squash commit; its branch is kept.
+
+- **A new app** gets the bare repo and a clone at `~/Developer/<app>`.
+- **A repo with no remote** gets the bare repo as its `origin`.
+- **A repo with its own remote** keeps it. The loop works in a separate clone
+  (`~/Developer/<repo>-temper`); fetch the results with `git pull temper main`.
+
+### The board
+
+| Column | What's in it |
+|---|---|
+| Grilling | the Initiative, while the grill runs |
+| Backlog | draft cards and follow-ups, waiting for your "go" |
+| Ready | approved, waiting to be built: the only column you move cards into |
+| In Progress, In Review, Testing | being built, checked, then tried live |
+| Done | merged into `main` |
+| Blocked | needs you: the card's latest comment says what |
+
+### Stopping, resuming, Blocked cards
+
+- **Pause:** add the `Paused` label to the Initiative. **Stop now:** close the
+  terminal.
+- **Resume:** run `/temper:auto` with no argument in the loop folder.
+- **A Blocked card:** do what its comment asks, then move it to Ready.
+- **Limits per card:** 20 minutes without progress, 1 hour in all, 3 fix rounds.
+  Past one, the card goes to Blocked.
+
+### What an unsandboxed card can do
+
+Anything your user can: write the bare repo and your files, read the Kaneo token,
+and reach any network your machine can. What temper does about it:
+
+- only the loop merges, and it runs `git fsck` and no git hooks while it lands;
+- a guard hook refuses `git push`, `gh`, cloud CLIs, secret files, privileged
+  Docker runs and writes outside the card's worktree; it matches command text, so a
+  script can get past it;
+- a card that changes anything under `.claude/` (other than `.claude/temper.md`) or
+  a `.mcp.json` goes to Blocked for you to review;
+- Docker containers and processes a card started are removed when it ends.
+
+Sandboxing is planned as follow-up work.
+
+### For your project
+
+- **Gates** run as plain commands, with your environment minus the Kaneo token.
+  Start the `Gates:` line with the install step, such as `npm ci`: they run in a
+  clean clone.
+- **Tests hit the running app from a container**, with `docker compose run --rm
+  e2e` against its service name, never `localhost`. No stack needs a host port, so
+  stacks never clash, and parallel runs will rely on that.
+- **`.claude/temper.md`** gains a `Board:` line (the Kaneo project) and an
+  `Origin:` line (the bare repo). Only `/temper:auto` reads them.
 
 ## Uninstall
 
@@ -609,6 +706,9 @@ It never merges.
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
 | Repo config | `.claude/temper.md` | permanent |
+| `/temper:auto` event log | `~/.claude/temper-auto/<project>/events.log` | permanent; appended to by every board write and the loop |
+| Loop folder | your own folder, or a separate clone (default `~/Developer/<repo>-temper`) when it kept its own remote | permanent |
+| Bare repo | default `~/git/<repo>.git` | permanent: it holds `main` and every card's branch |
 
 ## Design decisions
 
@@ -696,14 +796,20 @@ temper/
 │   ├── refactor.md
 │   ├── overhaul.md
 │   ├── review.md
-│   └── cleanup.md
+│   ├── cleanup.md
+│   └── auto.md              /temper:auto: grill to board, then the card loop
 ├── skills/
 │   ├── start/               worktree from main, branch named for the work
 │   ├── baseline/            a refactor's before: the gates, caching off
 │   ├── reshape/             the pin, then the move in green steps
 │   ├── check/               gates, review panel, fixes, verify, the decision
 │   ├── finish/              clear .scratch, gate again, open the PR
-│   └── progress/            one-line updates while a run works
-└── agents/
-    └── comments-reviewer.md
+│   ├── progress/            one-line updates while a run works
+│   └── card/                one board card, built unattended
+├── agents/
+│   └── comments-reviewer.md
+├── lib/                     /temper:auto's runner: board, loop, land, guard
+├── bin/                     its commands: temper-board, temper-loop, temper-gates and the rest
+├── shims/                   the gh stand-in card sessions get
+└── test/                    node --test suites for lib/ and bin/
 ```

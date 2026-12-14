@@ -16,11 +16,10 @@ import { createClient } from '../lib/kaneo.mjs';
 import { createBoard } from '../lib/board.mjs';
 import { appendEvent } from '../lib/events.mjs';
 import { runCycle } from '../lib/loop.mjs';
+import { landCard } from '../lib/land.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
-const systemNode = ['/usr/bin/node', '/bin/node'].find((p) => existsSync(p));
-const noSystemNode = systemNode ? `${systemNode} exists, so node on PATH would not prove the fnm dir is used` : false;
 
 sealProcessEnv();
 // The land's own git (the squash commit) runs in this process.
@@ -48,8 +47,7 @@ function systemTools(base) {
   return dir;
 }
 
-// <base>/fnm/node-versions/v22/installation/bin/node links to this Node; <base>/fnm_multishells/123_456
-// links to that installation, as fnm's per-shell dir does. PATH has that dir and the system tools only.
+// fnm-style layout: per-shell dir links to the installation.
 function fnmPath(base) {
   const installation = join(base, 'fnm', 'node-versions', 'v22', 'installation');
   mkdirSync(join(installation, 'bin'), { recursive: true });
@@ -104,7 +102,6 @@ async function setup(script, { gates = 'none' } = {}) {
   };
 }
 
-// The card session runs the board and gh by name, as the card skill does, through the loop's wrappers.
 const cardScript = (ticket) => [
   { emit: 'build: task 1/1 — node from fnm' },
   { sh: 'command -v node; gh repo view --json defaultBranchRef -q .defaultBranchRef.name' },
@@ -127,11 +124,30 @@ test('a loop cycle with node only on an fnm-style PATH runs the card, its hook a
   assert.equal(await t.column(), 'In Review');
   assert.ok((await t.board.getCard(t.card.id)).labels.includes('ready-to-land'));
 
-  // The hook names this Node by absolute path, and denies a push when run exactly as written, same PATH.
   const settings = JSON.parse(readFileSync(t.opts.settingsPath, 'utf8'));
   const command = settings.hooks.PreToolUse[0].hooks[0].command;
   assert.ok(command.startsWith(`"${process.execPath}" "${join(ROOT, 'bin', 'temper-guard')}" --context "`), command);
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin main' }, cwd: t.loop });
   const out = execFileSync('/bin/sh', ['-c', command], { input, encoding: 'utf8', cwd: t.loop, env: t.env });
   assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('landing runs the gates through temper-gates with node only on the fnm-style PATH', async () => {
+  const marker = '__SHELL__';
+  const t = await setup({ 'KAN-2': cardScript('KAN-2') }, { gates: `node -e 'process.exit(0)'; [ "$(command -v node)" = ${marker}/bin/node ]` });
+  // The fnm dir is only known once setup has made it, so the Gates line on main is fixed up after.
+  const text = readFileSync(join(t.loop, '.claude', 'temper.md'), 'utf8').replace(marker, t.fnm.shell);
+  writeFileSync(join(t.loop, '.claude', 'temper.md'), text);
+  hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-C', t.loop, 'commit', '-qam', 'gates']);
+  hermeticGit(['-C', t.loop, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
+  const lines = [];
+  t.opts.land = (card) => landCard({ card, board: t.board, loopFolder: t.loop, originPath: t.origin, projectId: t.opts.projectId, home: t.home,
+    env: t.env, events: (l) => { lines.push(l); appendEvent(t.opts.projectId, l, { home: t.home }); } });
+
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'landed');
+  assert.equal(await t.column(), 'Done', lines.join('\n'));
+  assert.match(lines.join('\n'), /^#2 land: gates — node -e 'process\.exit\(0\)': pass/m);
+  assert.match(lines.join('\n'), /^#2 land: gates — \[ "\$\(command -v node\)" = .*: pass/m);
+  assert.match(hermeticGit(['--git-dir', t.origin, 'log', '--format=%s', 'main']), /^thing \(KAN-2\)$/m);
 });
