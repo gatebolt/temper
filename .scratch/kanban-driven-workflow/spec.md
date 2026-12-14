@@ -34,8 +34,8 @@ The existing commands keep working exactly as they do now.
 ### Starting and grilling
 
 1. As a developer, I want to run `/temper:auto "<ask>"` in a project folder, so that I can describe a bug, feature, improvement or new app once and have it built end to end.
-2. As a developer, I want `/temper:auto` to check that Node is version 22 or newer when it starts and to stop with a clear message if not, so that I don't hit confusing failures later.
-3. As a developer, I want `/temper:auto` to ask for my Kaneo URL and API token at the start of every session and never store them, so that my credentials stay out of the repo, config, cards and logs.
+2. As a developer, I want `/temper:auto` to check that Node is 22.21+ or 24+ when it starts and to stop with a clear message if not, so that I don't hit confusing failures later.
+3. As a developer, I want to export `TEMPER_KANEO_URL` and `TEMPER_KANEO_TOKEN` in the shell that starts `claude`, so that `/temper:auto` and everything it starts inherit them, and they are never pasted into chat or stored: my credentials stay out of the transcript, the repo, config, cards and logs.
 4. As a developer with more than one Kaneo workspace, I want to be asked once per session which one to use, and not at all when I have only one, so that setup is quick.
 5. As a developer, I want the grill to be one question at a time with a recommended answer, so that I can answer quickly.
 6. As a developer, I want the grill written to the board live, with an Initiative card in Grilling and draft cards appearing in Backlog, so that I can watch the breakdown form.
@@ -101,7 +101,7 @@ The existing commands keep working exactly as they do now.
 52. As a developer, I want an epic whose last story is Done picked up as a card that writes whole-flow e2e tests, runs `check`, runs a live throwaway of the whole flow with the log on the epic, then `finish` and `land` (or skips the PR and only logs the run when no new tests are needed), so that each epic's flow is proven.
 53. As a developer, I want a bug found in an epic's whole-flow run to become a Bug card that blocks the epic, so that the epic waits for its fix.
 54. As a developer, I want an epic in Testing to hold up only cards blocked by it, so that other epics' stories keep moving.
-55. As a developer, I want a short wrap-up session, once every epic is Done, that writes the Initiative's wrap-up (what was built, decisions, gaps) and turns gaps into Backlog cards that are never moved to Ready automatically, so that follow-ups wait for my "go".
+55. As a developer, I want a short wrap-up session (which, when my folder has its own remote, tells me to run `git pull temper main` to fetch the results), once every epic is Done, that writes the Initiative's wrap-up (what was built, decisions, gaps) and turns gaps into Backlog cards that are never moved to Ready automatically, so that follow-ups wait for my "go".
 
 ### Landing
 
@@ -130,7 +130,7 @@ The existing commands keep working exactly as they do now.
 
 ### Docs and install
 
-68. As a developer, I want the README to have a `/temper:auto` section and to say that Node 22+ is needed only for `/temper:auto`, so that users of the other commands know nothing changed for them.
+68. As a developer, I want the README to have a `/temper:auto` section and to say that Node 22.21+ or 24+ is needed only for `/temper:auto`, so that users of the other commands know nothing changed for them.
 69. As a developer, I want the plugin version bumped, so that installs pick up the new command.
 
 ## Implementation Decisions
@@ -174,7 +174,7 @@ The existing commands keep working exactly as they do now.
     - permission deny rules, including `Read(...)` denies for secret paths;
     - the PreToolUse hook registration.
   - **A PreToolUse hook script** reads the hook JSON from stdin and returns allow or deny with a reason.
-  - **A `gh` shim** sits on card sessions' PATH only, never in the plugin's executables folder. It answers only `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, with the bare repo's default branch, so the unchanged `start` gets the right branch. Every other call is refused with `temper plain-git mode: no GitHub`.
+  - **A `gh` shim** sits on card sessions' PATH only, never in the plugin's executables folder. The hook and the shim agree exactly: the hook lets through only `start`'s default-branch query, to the shim, and denies every other `gh` call. The shim answers only `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, with the bare repo's default branch, so the unchanged `start` gets the right branch. Every other call is refused with `temper plain-git mode: no GitHub`.
   - None of them is registered as a plugin hook, because plugin hooks fire in every session and would break R3.
 - **Sandboxed gate runner.**
   - Runs a list of shell commands in a given directory under the same write and read rules as card sessions. The bare repo, the rest of the loop folder and secret paths are not writable; the scratch worktree is.
@@ -182,7 +182,7 @@ The existing commands keep working exactly as they do now.
   - With neither available, landing refuses and the card goes to Blocked with "Needs you: no sandbox for gates".
   - Docker gets the same narrowest exception as card sessions.
 - **Preflight.**
-  - **Node version check:** below 22 exits with a clear message.
+  - **Node version check:** below 22.21, or 23.x, exits with a clear message.
   - **The "go" checks** that the bare repo path is outside the loop folder, and that `.claude/worktrees/` is ignored there, through `.gitignore` or `.git/info/exclude`.
 - **Loop runner (`temper-loop` executable).**
   - Started by `/temper:auto` with Bash `run_in_background` after the "go". It runs from the loop folder.
@@ -232,7 +232,7 @@ The existing commands keep working exactly as they do now.
     5. End with the progress line `card: done — ready to land`.
   - It never pushes, and never edits the shared skills.
 - **Command (`/temper:auto`).**
-  - **Startup:** preflight Node, then ask for the URL and token (and the workspace if more than one).
+  - **Startup:** preflight Node, then the inherited Kaneo URL and token (`temper-preflight creds`), then ask for the workspace if there is more than one.
   - **With an ask:** find or create the board, then grill to the board. At "go":
     - new app: create the bare repo and clone, rename the project, and add Foundations (the gates Chore first);
     - existing repo: attach it, add Chores for missing gates or Docker, and write the `Board:` and `Origin:` lines uncommitted.
@@ -307,9 +307,9 @@ Deliberately left to layers 1 and 2: a script or Makefile target that pushes or 
 
 ### Credentials
 
-- `/temper:auto` asks for the Kaneo URL and API token at the start of every session.
+- `/temper:auto` takes the Kaneo URL and API token only from the environment of the shell that starts `claude` (`TEMPER_KANEO_URL`, `TEMPER_KANEO_TOKEN`); they are never asked for in chat.
 - They are never written to the repo, config, cards, logs or the settings file. They reach the loop and card sessions only through process environment variables.
-- Pasted tokens land in the local transcript; that is accepted for now, since everything is local.
+- The token is never pasted into chat, so it never lands in the transcript or in a command line (R26).
 
 ### Kaneo API facts relied on (from source v2.53.0; to be confirmed live and recorded in the PR)
 
@@ -329,7 +329,7 @@ Deliberately left to layers 1 and 2: a script or Makefile target that pushes or 
 
 ### Settled build choices
 
-- **Language:** Node 22 LTS or newer, with no dependencies.
+- **Language:** Node 22.21+ or 24+ (the releases with `NODE_USE_ENV_PROXY`, which card sessions need on Linux; 23 lacks it), with no dependencies.
 - **Gates:** `node --test` is added as a second gate in `.claude/temper.md`.
 - **Plain git only in this build.** Nothing calls `gh`. A GitHub backend comes later behind the git-host adapter.
 - **One PR,** with one commit per piece, in this order:
@@ -395,7 +395,7 @@ Deliberately left to layers 1 and 2: a script or Makefile target that pushes or 
   - **Land sends a red gate back:** the card goes to In Progress with the reason, the fix round is counted, and `main` is unchanged. Likewise for a rebase conflict.
   - **The runner runs gates sandboxed:** a gate that tries to write into the bare repo fails, and the land is refused.
 - **Card sessions cannot write the bare repo:** a live check runs `claude -p` with the generated settings and has it try `git push` and a direct write into the bare repo. Both are refused, and the bare repo's refs are unchanged.
-- **Preflight tests:** Node below 22 exits with the clear message.
+- **Preflight tests:** Node below 22.21 (including 22.20), or 23.x, exits with the clear message; 24.0 passes.
 - **Token secrecy test:**
   1. Run adapter writes and a loop cycle with a recognisable token.
   2. Assert it appears nowhere in `events.log`, the generated settings file, or any request body the fake board received.
