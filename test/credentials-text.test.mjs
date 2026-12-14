@@ -1,4 +1,4 @@
-// R26: the Kaneo token reaches temper's processes only by inheritance from the shell that starts
+// The Kaneo token reaches temper's processes only by inheritance from the shell that starts
 // claude. No prompt text may put it into a command, or ask for it in chat.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const FILES = ['commands/auto.md'];
+const FILES = ['commands/auto.md', 'skills/card/SKILL.md'];
 
 const NEGATED = /\b(never|not|don't|doesn't|no)\b/i;
 const RULES = [
@@ -25,7 +25,7 @@ function tokenLeaks(text) {
   return found;
 }
 
-test('the leak check catches the forms R26 forbids', () => {
+test('the leak check catches the forms the token rule forbids', () => {
   for (const line of [
     'TEMPER_KANEO_URL=<url> TEMPER_KANEO_TOKEN=<token> temper-board <verb> …',
     'export TEMPER_KANEO_TOKEN=abc',

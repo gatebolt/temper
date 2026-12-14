@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// Flags: --cwd (required); --gates '<value>' runs that line instead of the cwd's own Gates: line, as a lander
-// does with the default branch's; --compose-project names the compose project, whose containers, networks,
-// volumes and images are removed when the gates end; --timeout-ms per gate (default 20 min).
-//
-// Runs each gate as a plain shell command in the cwd, with the caller's environment less the Kaneo token.
-// Prints one line per gate. Exit 0 pass, 1 fail. SIGTERM stops the gate that is running, cleans up and exits.
+// --fresh runs the gates in a fresh clone of the cwd's committed HEAD, as a lander does, so a gate passes only on what is committed.
+// Exit 0 pass, 1 fail.
 import { spawn } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -15,10 +13,15 @@ const load = (name) => import(pathToFileURL(join(lib, name)).href);
 const { gatesValue, gateCommands } = await load('temper-md.mjs');
 const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.mjs');
 const { RUN_ID_VAR, newRunId, reapRun } = await load('reap.mjs');
+const { SAFE_GIT, safeGitEnv } = await load('safe-git.mjs');
 
 // A gate that runs longer than this fails: a hung test server must not hold up the board for ever.
 const GATE_TIMEOUT_MS = 20 * 60_000;
 const KILL_GRACE_MS = 5_000;
+
+function removeFresh() {
+  if (fresh) rmSync(fresh, { recursive: true, force: true });
+}
 
 function fail(message) {
   process.stderr.write(`temper-gates: ${message}\n`);
@@ -37,12 +40,33 @@ if (!(timeoutMs > 0)) fail('--timeout-ms must be a positive number');
 const composeProject = flags['compose-project'];
 if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) fail('--compose-project must be lowercase letters, digits, - and _');
 
+if (flags.fresh !== undefined && flags.fresh !== 'yes') fail('--fresh takes yes');
+
+// The fresh clone: no hooks, and none of the user's global config, as in a lander's scratch clone.
+let fresh;
+let cwd = flags.cwd;
+if (flags.fresh === 'yes') {
+  const gitEnv = { ...safeGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (args) => execFileSync('git', [...SAFE_GIT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv }).trim();
+  try {
+    if (git(['-C', flags.cwd, 'status', '--porcelain', '--untracked-files=no']) !== '') fail('the cwd has uncommitted changes: commit them first');
+    const head = git(['-C', flags.cwd, 'rev-parse', 'HEAD']);
+    fresh = mkdtempSync(join(tmpdir(), 'temper-gates-'));
+    git(['clone', '-q', '--no-hardlinks', '--no-checkout', flags.cwd, fresh]);
+    git(['-C', fresh, 'checkout', '-q', '--detach', head]);
+  } catch (err) {
+    if (fresh) rmSync(fresh, { recursive: true, force: true });
+    fail(`no fresh clone: ${(err.stderr || err.message).toString().trim()}`);
+  }
+  cwd = fresh;
+}
+
 let value = flags.gates?.trim();
 if (value === undefined) {
   let text;
-  try { text = readFileSync(join(flags.cwd, '.claude', 'temper.md'), 'utf8'); } catch (err) { fail(err.message); }
+  try { text = readFileSync(join(cwd, '.claude', 'temper.md'), 'utf8'); } catch (err) { removeFresh(); fail(err.message); }
   value = gatesValue(text);
-  if (value === null) fail('no Gates: line in .claude/temper.md');
+  if (value === null) { removeFresh(); fail('no Gates: line in .claude/temper.md'); }
 }
 const commands = gateCommands(value);
 
@@ -58,7 +82,7 @@ function runOne(command) {
     const started = Date.now();
     // Marks every process the gate starts, so those that leave its process group are still found (reap.mjs).
     const runId = newRunId();
-    const child = spawn('/bin/sh', ['-c', command], { cwd: flags.cwd, env: { ...env, [RUN_ID_VAR]: runId }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn('/bin/sh', ['-c', command], { cwd, env: { ...env, [RUN_ID_VAR]: runId }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     child.runId = runId;
     running.add(child);
     let output = '';
@@ -73,7 +97,6 @@ function runOne(command) {
       clearTimeout(timer);
       clearTimeout(grace);
       running.delete(child);
-      // Nothing the gate started outlives it: its process group, and whatever left the group.
       killGroup(child, 'SIGKILL');
       reapRun({ rootPid: child.pid, runId });
       resolve({ command, ...result, ms: Date.now() - started, ...(timedOut ? { timedOut } : {}) });
@@ -90,6 +113,7 @@ const cleanup = () => {
   if (cleaned) return;
   cleaned = true;
   if (composeProject) removeComposeProject(composeProject, { env: process.env });
+  removeFresh();
 };
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   process.on(sig, () => {
@@ -102,10 +126,11 @@ for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   });
 }
 
+const phase = fresh ? 'card' : 'land';
 const seconds = (ms) => `${Math.round(ms / 100) / 10}s`;
 for (const command of commands) {
   const r = await runOne(command);
-  process.stdout.write(`land: gates — ${r.command}: ${r.timedOut ? 'timed out' : r.code === 0 ? 'pass' : 'fail'} (${seconds(r.ms)})\n`);
+  process.stdout.write(`${phase}: gates — ${r.command}: ${r.timedOut ? 'timed out' : r.code === 0 ? 'pass' : 'fail'} (${seconds(r.ms)})\n`);
   if (r.code !== 0) {
     cleanup();
     process.stderr.write(r.output);

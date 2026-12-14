@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+// Runs the card loop for one board until it is stopped: it keeps building follow-ups and Ready cards after
+// the Initiative is Done. Started by /temper:auto in the background, with --claude the absolute path of
+// the claude binary (else the first claude on PATH); it refuses to start without one. It refuses macOS.
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
+const load = (name) => import(pathToFileURL(join(root, 'lib', name)).href);
+const { createClient } = await load('kaneo.mjs');
+const { createBoard } = await load('board.mjs');
+const { appendEvent, redact } = await load('events.mjs');
+const { MACOS_WARNING, runLoop } = await load('loop.mjs');
+
+const url = process.env.TEMPER_KANEO_URL;
+const token = process.env.TEMPER_KANEO_TOKEN;
+
+const flags = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) {
+  if (!argv[i].startsWith('--') || argv[i + 1] === undefined) {
+    process.stderr.write(`temper-loop: unexpected argument ${argv[i]}\n`);
+    process.exit(2);
+  }
+  flags[argv[i].slice(2)] = argv[i + 1];
+}
+const missing = ['project', 'loop-folder', 'origin', 'settings'].filter((f) => !flags[f]);
+if (missing.length) {
+  process.stderr.write(`temper-loop: missing ${missing.map((f) => `--${f}`).join(', ')}\n`);
+  process.exit(2);
+}
+const projectId = flags.project;
+const post = (line) => appendEvent(projectId, line, { secrets: [token] });
+
+function stop(message, code) {
+  post(`auto: stopped — ${redact(message, [token])}`);
+  process.exit(code);
+}
+if (!url || !token) stop('set TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN', 1);
+
+const pidFile = join(os.homedir(), '.claude', 'temper-auto', projectId, 'loop.pid');
+mkdirSync(dirname(pidFile), { recursive: true });
+writeFileSync(pidFile, `${process.pid}\n`);
+
+const controller = new AbortController();
+let signalled = null;
+for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) {
+  process.on(sig, () => { signalled ??= sig; controller.abort(); });
+}
+
+const client = createClient({ url: url.replace(/\/+$/, ''), token });
+const board = createBoard({ client, projectId, events: post });
+
+// Task 5's landCard replaces this stub.
+const stubbed = new Set();
+const land = async (card) => {
+  if (!stubbed.has(card.id)) post('auto: land — not built yet');
+  stubbed.add(card.id);
+};
+
+if (process.platform !== 'darwin') process.stderr.write(`temper-loop: ${MACOS_WARNING.replace(/^auto: /, '')}\n`);
+let code = 0;
+let message = null;
+try {
+  await runLoop({
+    board, projectId, land,
+    loopFolder: resolve(flags['loop-folder']),
+    originPath: resolve(flags.origin),
+    settingsPath: resolve(flags.settings),
+    pluginDir: flags['plugin-dir'] ? resolve(flags['plugin-dir']) : root,
+    env: process.env,
+    claude: flags.claude,
+    signal: controller.signal,
+  });
+  if (signalled) message = signalled;
+} catch (err) {
+  message = err.message;
+  if (err.detail) process.stderr.write(`temper-loop: ${err.message}: ${err.detail}\n`);
+  if (err.name === 'MacosRefused') process.stderr.write(`temper-loop: ${err.message}\n`);
+  code = 1;
+} finally {
+  rmSync(pidFile, { force: true });
+}
+if (message) stop(message, code);
+process.exit(code);
