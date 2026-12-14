@@ -211,3 +211,65 @@ Nice: webhooks, cross-project overview, mobile view, simple deployment.
 - Tests for temper: `node:test` with an in-test fake Kaneo server; live checks: hook deny under bypass, sandbox via --settings, Docker under sandbox, bin on PATH, Kaneo columns/MCP/webhooks.
 - Proof: `/temper:auto` on a throwaway new app, `temper-auto-demo` (single-endpoint HTTP service), created at "go", Foundations first, to merged PRs.
 - PR: exceeds ~400 lines on purpose — pieces are useless alone, one PR, one commit per piece; say so in the PR. Spec must be self-contained; add a `/temper:auto` section to the README. Kaneo findings recorded in the PR.
+
+## Plain-git mode (decided 2026-12-14)
+
+- **Key constraint: no GitHub for now. Still git.** `/temper:auto` gets a plain-git mode; GitHub stays as
+  a later backend. Added as a **second PR** after the current GitHub-shaped build, through a **git-host
+  adapter** (plain git now, GitHub later) that replaces only the parts that called `gh`.
+- **A "PR" becomes a kept branch plus a review record on the card.** Each Story keeps its branch
+  (`feat/KAN-12-…`, one commit per task); the card holds what changed, why, decisions, test results,
+  live-test log, and the review commands (`git log main..<branch>`, `git diff main...<branch>`). The
+  branch is **kept after merging** (it's the only home of the task commits); main gets one squash commit
+  per story titled with the card ID. Review is after the fact and never blocks (R1); comments on the card
+  become follow-up cards.
+- VM phase-1 tests then need **no fake `gh`**.
+- **Main lives in a local bare repo** acting as origin (e.g. `~/git/<project>.git`); the working folder is
+  a clone of it. **Card sessions cannot write to the bare repo** (sandbox write rules exclude it), which
+  replaces branch protection at the OS level. Card sessions only commit to their story branch and end with
+  "ready to land".
+- **The loop runner merges, never Claude.** In plain-git mode `land` becomes runner code: rebase the story
+  branch onto latest main in a scratch worktree, re-run the checks, squash-merge with the card ID in the
+  title, push to the bare repo, keep the branch, move the card to Done, write the review record.
+- **Local quality gates replace CI.** The repo's existing `Gates:` line in `.claude/temper.md` is the list
+  (build, lint, typecheck, committed test layers against `docker compose`, coverage); Foundations sets them
+  up and `/temper:setup` writes the line. The runner runs every gate on the rebased candidate before each
+  merge, **inside the same sandbox as card sessions** (Claude-written code must not be able to write the
+  bare repo); only then does the runner's own code merge and push. A failure sends the card back to In
+  Progress and counts as a fix round. The live throwaway test stays in the card session's Testing step.
+  How the runner applies the sandbox outside a Claude session is a build-time check.
+- **Where things live.** New app: at "go", bare repo `~/git/<app>.git` and working clone
+  `~/Developer/<app>` (both shown in the "go" proposal, changeable). Existing repo with no remote: "go"
+  creates the bare repo from it and sets it as `origin`. Existing repo with a GitHub remote: left alone;
+  the bare repo is added as a separate remote named `temper`, which the runner merges into; temper never
+  pushes to GitHub. The bare repo path is recorded in `.claude/temper.md` as `- Origin: <path>` next to
+  `Board:`, so the sandbox knows what to protect.
+
+## Plain-git mode in this build (2026-12-14, after the spec)
+
+Supersedes "second PR" above: this build is plain-git only. GitHub mode comes later behind the git-host adapter.
+
+- Dropped from this build: `gh repo create`, the branch-protection preflight, `temper-ci`, the fake-`gh` tests, anything that calls `gh`. Superseded grill answers: protection check at "go" (layer 1 is now the sandbox's write-deny on the bare repo), CI bootstrap with `temper-ci`, the `land` skill (now runner code).
+- Repo access goes through a small git-host adapter (plain git now; GitHub later).
+- `finish` always runs `gh pr create` and stays unchanged (R3), so card sessions don't load `finish`. The card skill does its own finish-equivalent without a PR: clear `.scratch/<slug>`, gates again, write the review record to the card, label it `ready-to-land`.
+- Recorded in `.claude/temper.md`: `- Origin: <bare repo path>` next to `- Board: kaneo project <id>`.
+- Foundations' first Chore brings the `Gates:` line up to standard (build, lint, typecheck, committed test layers against `docker compose`, coverage).
+- Tests added: the runner runs gates sandboxed (a gate that writes the bare repo fails); card sessions can't write the bare repo; an existing GitHub remote is untouched.
+- Proof (Task 7) is fully local: `temper-auto-demo` as `~/git/temper-auto-demo.git` plus a clone in `~/Developer/temper-auto-demo`.
+
+### Rulings made while updating the spec (for the user to confirm at the start line)
+
+- **The loop's working folder is always a clone whose `origin` is the bare repo.** `start` fetches `origin` and checks that `HEAD` descends from `origin/<default>`, and `check` diffs against `origin/<default>`. Both are unchanged (R3), so `origin` must be the bare repo.
+  - New app, or existing repo with no remote: the user's folder is that clone.
+  - Existing repo with any remote (GitHub or other): the user's folder is untouched except for a new remote `temper` pointing at the bare repo. The loop runs from a separate clone, `~/Developer/<repo>-temper` (shown in the "go" proposal, changeable). The user pulls results with `git pull temper main`.
+- **The default branch in card sessions.** `start` asks `gh repo view` for it and otherwise assumes `main`. Card sessions get a `gh` shim on their PATH (not the plugin's `bin/`, so ordinary sessions never see it). It answers only `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, with the bare repo's `HEAD` branch, and refuses everything else with `temper plain-git mode: no GitHub`. The guard denies any other `gh` call too.
+- **Card sessions never push.** The guard denies every `git push`, `git remote add` and `git remote set-url`; the sandbox denies writes to the bare repo. Story branches live in the clone's `.git`. The runner pushes both `main` and the kept story branch to the bare repo, so the bare repo is the durable home of the task commits.
+- **Runner land:**
+  1. Remove the card's worktree, keeping the branch.
+  2. Create a scratch worktree under `~/.claude/temper-auto/<project>/land/`, and rebase the story branch onto the fetched `origin/<default>` there. A conflict is a fix round, with the card's "Needs you" left empty and the note "rebase conflict".
+  3. Run every `Gates:` command sandboxed. A red gate is a fix round, back to In Progress.
+  4. Detach at `origin/<default>`, `git merge --squash`, and commit `<card title> (<ticket>)` with the review summary as the body.
+  5. Push `HEAD:<default>` and the story branch to the bare repo.
+  6. Fast-forward the loop folder's default branch when it's clean.
+  7. Move the card to Done, append the merge SHA and review commands to the review record, and run the epic roll-up.
+- **Gates outside a Claude session.** The runner uses Anthropic's sandbox runtime CLI (`srt`, `@anthropic-ai/sandbox-runtime`) with the same write and read rules if it's available. Otherwise, on macOS, it uses `sandbox-exec` with a generated profile. Which one works is a required live check in Task 2. Neither available means the loop refuses to merge, and the card goes to Blocked with "Needs you: no sandbox for gates".
