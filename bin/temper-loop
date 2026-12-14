@@ -14,6 +14,7 @@ const { createClient } = await load('kaneo.mjs');
 const { createBoard } = await load('board.mjs');
 const { appendEvent, redact } = await load('events.mjs');
 const { MACOS_WARNING, runLoop } = await load('loop.mjs');
+const { landCard } = await load('land.mjs');
 
 const url = process.env.TEMPER_KANEO_URL;
 const token = process.env.TEMPER_KANEO_TOKEN;
@@ -54,21 +55,22 @@ for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) {
 const client = createClient({ url: url.replace(/\/+$/, ''), token });
 const board = createBoard({ client, projectId, events: post });
 
-// Task 5's landCard replaces this stub.
-const stubbed = new Set();
-const land = async (card) => {
-  if (!stubbed.has(card.id)) post('auto: land — not built yet');
-  stubbed.add(card.id);
-};
+const loopFolder = resolve(flags['loop-folder']);
+const originPath = resolve(flags.origin);
+// A Repo: line on the project means the user's folder kept its own origin: the review record then also
+// gives commands for that folder, and the wrap-up says how to fetch the results into it.
+const remoteMode = async () => /^Repo:/m.test((await client.request('GET', `/project/${projectId}`)).description ?? '');
+const land = async (card) =>
+  landCard({ card, board, loopFolder, originPath, projectId, home: os.homedir(), events: post, signal: controller.signal, remoteMode: await remoteMode() });
 
 if (process.platform === 'darwin' && flags.macos === 'yes') process.stderr.write(`temper-loop: ${MACOS_WARNING.replace(/^auto: /, '')}\n`);
 let code = 0;
 let message = null;
 try {
   await runLoop({
-    board, projectId, land,
-    loopFolder: resolve(flags['loop-folder']),
-    originPath: resolve(flags.origin),
+    board, projectId, land, remoteMode,
+    loopFolder,
+    originPath,
     settingsPath: resolve(flags.settings),
     pluginDir: flags['plugin-dir'] ? resolve(flags['plugin-dir']) : root,
     env: process.env,

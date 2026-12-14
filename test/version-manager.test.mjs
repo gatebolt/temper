@@ -16,11 +16,12 @@ import { createClient } from '../lib/kaneo.mjs';
 import { createBoard } from '../lib/board.mjs';
 import { appendEvent } from '../lib/events.mjs';
 import { runCycle } from '../lib/loop.mjs';
+import { landCard } from '../lib/land.mjs';
+import { detectBackend } from '../lib/sandbox-run.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
-const systemNode = ['/usr/bin/node', '/bin/node'].find((p) => existsSync(p));
-const noSystemNode = systemNode ? `${systemNode} exists, so node on PATH would not prove the fnm dir is used` : false;
+const noSandbox = detectBackend() ? false : 'no sandbox backend on this machine (neither srt nor sandbox-exec)';
 
 sealProcessEnv();
 // The land's own git (the squash commit) runs in this process.
@@ -41,6 +42,11 @@ function systemTools(base) {
       if (/^node/.test(name) || existsSync(join(dir, name))) continue;
       symlinkSync(join(from, name), join(dir, name));
     }
+  }
+  // srt and what it runs may live elsewhere (npm's global bin, say); srt itself starts on the fnm node.
+  for (const name of ['srt', 'bwrap', 'socat', 'rg']) {
+    if (existsSync(join(dir, name))) continue;
+    try { symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(), join(dir, name)); } catch { /* not installed */ }
   }
   return dir;
 }
@@ -138,4 +144,24 @@ test('a loop cycle with node only on an fnm-style PATH runs the card, its hook a
     assert.ok(fs.allowRead.includes(p), `allowRead ${p}`);
     assert.ok(fs.denyWrite.includes(p), `denyWrite ${p}`);
   }
+});
+
+test('landing runs the gates through temper-gates with node only on the fnm-style PATH', { skip: noSandbox }, async () => {
+  const marker = '__SHELL__';
+  const t = await setup({ 'KAN-2': cardScript('KAN-2') }, { gates: `node -e 'process.exit(0)'; [ "$(command -v node)" = ${marker}/bin/node ]` });
+  // The fnm dir is only known once setup has made it, so the Gates line on main is fixed up after.
+  const text = readFileSync(join(t.loop, '.claude', 'temper.md'), 'utf8').replace(marker, t.fnm.shell);
+  writeFileSync(join(t.loop, '.claude', 'temper.md'), text);
+  hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-C', t.loop, 'commit', '-qam', 'gates']);
+  hermeticGit(['-C', t.loop, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
+  const lines = [];
+  t.opts.land = (card) => landCard({ card, board: t.board, loopFolder: t.loop, originPath: t.origin, projectId: t.opts.projectId, home: t.home,
+    env: t.env, events: (l) => { lines.push(l); appendEvent(t.opts.projectId, l, { home: t.home }); } });
+
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'landed');
+  assert.equal(await t.column(), 'Done', lines.join('\n'));
+  assert.match(lines.join('\n'), /^#2 land: gates — node -e 'process\.exit\(0\)': pass/m);
+  assert.match(lines.join('\n'), /^#2 land: gates — \[ "\$\(command -v node\)" = .*: pass/m);
+  assert.match(hermeticGit(['--git-dir', t.origin, 'log', '--format=%s', 'main']), /^thing \(KAN-2\)$/m);
 });

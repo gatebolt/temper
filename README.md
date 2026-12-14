@@ -18,7 +18,7 @@ is good enough to propose.
 | Shaping the work | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `grilling`, `research`, `to-spec`, `to-tickets`, `code-review`, `codebase-design` |
 | Building it | [Superpowers](https://github.com/obra/superpowers) | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review` |
 | Isolation and security | Claude Code itself | `EnterWorktree`, `security-review` |
-| Gates, refactor steps, review panel, proposing, progress updates | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, and one agent: `comments-reviewer` |
+| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, and one agent: `comments-reviewer` |
 
 The rule behind every choice: if a skill already does the job, use it. temper
 has exactly one agent of its own, because the only existing comments pass
@@ -31,6 +31,10 @@ rewrites code instead of reviewing it.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
+- **Node 22.21+ or 24+** (Node 23 lacks a proxy setting card sessions need) — only for `/temper:auto`, which also needs `claude` as an
+  executable on your PATH, not only a shell alias: its loop starts each card
+  session by absolute path, and stops with `auto: stopped — claude not found`
+  without one.
 
 If either is missing anyway — turned off by hand, or temper came from a marketplace
 that doesn't allow dependencies from other marketplaces — `/temper:setup` stops and
@@ -291,6 +295,372 @@ report says what stopped it and where it got to.
 
 temper never merges. The worktree stays for PR feedback; once the work lands,
 run `/temper:cleanup` from inside it to remove it and its branch.
+
+## `/temper:auto`
+
+```
+/temper:auto a small service that shortens links, with an admin page
+```
+
+For work bigger than one pull request: a new app, or a feature that takes several
+stories. You describe it once and answer a grill. After that, a loop builds it card
+by card on a Kaneo kanban board, with nobody at the keyboard,
+and merges each finished card itself.
+
+**Linux is the supported host for unattended runs.** On macOS the loop starts only
+with an explicit opt-in, which `/temper:auto` asks for at the go (`temper-loop
+--macos yes`), because a process a card or gate starts there in the background can
+outlive it: see the known gaps below.
+
+1. **The grill writes to the board as it goes.** It asks one question at a time,
+   each with a recommended answer. An Initiative card sits in the Grilling column,
+   and draft cards — epics, stories, bugs, spikes, chores, improvements — appear in
+   Backlog as the picture forms.
+2. **The "go".** It shows you the card tree and, for a new app, the setup: the name,
+   the stack, where the bare repo and the working clone go. You answer *Go?* once.
+   **That's the last thing you'll be asked.** Every card in the tree moves to Ready.
+3. **The loop builds the cards**, one at a time in dependency order, each in a fresh
+   unattended Claude session that runs temper's usual pipeline for its kind. Its
+   progress appears in your session as one-line updates, each starting with the
+   card's number, such as `#12 check: gates — pass (41s)`.
+4. **Come back to a board of Done cards**, and a wrap-up on the Initiative: what was
+   built, the decisions that mattered, and the gaps, which wait in Backlog for your
+   next "go". The loop keeps running after that, for follow-ups and any card you
+   move to Ready that carries a `type:` label, until you stop it.
+
+### Plain git: no GitHub
+
+`/temper:auto` never calls GitHub. `main` lives in a **bare repo** on your machine
+(by default `~/git/<app>.git`), and a "pull request" is a **kept branch** plus a
+**review record** on the card.
+
+- **A new app** gets the bare repo and a working clone (by default
+  `~/Developer/<app>`) whose `origin` is that bare repo.
+- **An existing repo without a remote** gets the bare repo as its `origin`.
+- **An existing repo with its own remote**, such as GitHub, keeps that remote
+  untouched. The loop works in a separate clone (by default
+  `~/Developer/<repo>-temper`), and your folder gains a second remote called
+  `temper`. Fetch the results into your own folder with `git pull temper main`
+  (or whatever your default branch is), and push them on yourself when you're
+  happy.
+
+Each card is merged into `main` as one squash commit titled
+`<card title> (<ticket>)`. Its branch stays on the bare repo for good. The card's
+review record says what changed, why, the decisions made on your behalf, how it was
+checked, and what wasn't. Once the card lands, the record also holds the merge
+commit and two commands to read the change with: `git log main..<branch>` for its
+commits and `git diff main...<branch>` for the whole change, run in the loop folder.
+When your folder kept its own remote, the record gives the same two for your
+folder as well: after `git fetch temper`, `git log temper/main..temper/<branch>` and
+`git diff temper/main...temper/<branch>`.
+
+A ticket is the Kaneo project's key and the card's number, such as `LINK-12`.
+`/temper:auto` asks for a key of 2 to 6 letters.
+
+### The board
+
+| Column | What's in it |
+|---|---|
+| Grilling | the Initiative, while the grill runs |
+| Backlog | draft cards, and gaps and follow-ups waiting for your "go" |
+| Ready | approved and waiting to be built — the only column you move cards into |
+| In Progress | being built |
+| In Review | being checked: gates and the review panel |
+| Testing | being tried live: the e2e tests, then a throwaway run against `docker compose`, from a container on the compose network |
+| Done | merged into `main` |
+| Blocked | needs you; the card's latest temper comment (`🔧 temper: Moved to Blocked`) holds a `Needs you:` note |
+
+Every card carries a type label (`type:story`, `type:bug` and so on) and is linked
+to its parent: Initiative, then epics, then stories and the rest. An epic moves to
+In Progress when its first child card starts, and to Testing when its last child
+card is Done, and then gets its own card session that
+proves the whole flow end to end. A card whose epic is blocked waits too: nothing in
+a feature epic starts before the Foundations epic, or the gates and Docker Chores of
+an existing repo, are Done.
+
+### A new project or one you already have
+
+The first time you run `/temper:auto` in a repo, before the grill, it lists the
+projects in your workspace and asks: *Use an existing project or create a new one?*
+
+- **A new project** gets the columns above, in that order.
+- **An existing project** keeps its columns, its order and its cards. temper adds
+  only the columns above that it lacks, by name, after yours, and the type labels
+  and `Paused` your workspace lacks, and tells you which it added. It writes your
+  repo's remote URL, or its folder when there is no remote, into the project's
+  description and keeps the rest of the description. It never renames, reorders or
+  deletes a column. A project another repo is already attached to is listed as
+  attached, with its path or URL, and can't be chosen. Your own cards stay where they are: the loop builds only cards
+  that carry a `type:` label and sit in one of temper's columns, so a card in a
+  column of yours, such as QA, is never picked up.
+
+Linking or creating the project doesn't touch your repo; the `Board:` and `Origin:`
+lines (see [The `Board:` and `Origin:` lines](#the-board-and-origin-lines)) are
+committed at the "go", always. With your own remote, they arrive with
+`git pull temper <default>`.
+
+### What runs unattended
+
+The loop checks the board every 30 to 60 seconds. Each time round it:
+
+1. does nothing while the Initiative has the `Paused` label;
+2. waits, and says why once, while the loop folder has uncommitted changes, is off
+   the default branch, or has git config that would make git run a program (see
+   below);
+3. lands any card labelled `ready-to-land`;
+4. moves an epic to In Progress once one of its child cards has started, and to
+   Testing once they are all Done;
+5. otherwise starts a fresh `claude -p` session on the next card whose blockers are
+   Done: an interrupted card first, then Ready cards, then epics in Testing. With
+   nothing to start, it says `auto: idle — nothing Ready` once, with the number of
+   Blocked cards when there are some.
+
+A card session plans, builds test-first, checks, tests live, writes the review
+record and labels the card `ready-to-land`. It never pushes and never merges.
+**Landing is the loop's own code, never Claude:** it rebases the branch onto `main`
+in a private scratch clone of the bare repo, runs every command on the `Gates:`
+line again in a sandbox — the line as it is on `main`, never the card branch's own
+copy — squash-merges, and pushes `main` and the branch from that clone to the bare
+repo in one step that lands both or neither. A rebase conflict or a red gate sends the card back to In Progress with
+the reason, and `main` doesn't change. Anything else that goes wrong while landing
+sends the card to Blocked, so one broken card never holds up the rest of the board.
+
+A comment you write on a Done card becomes a follow-up card in Backlog. Once the
+Initiative is Done, the loop keeps running for those and for any card you move to
+Ready, as long as it carries a `type:` label (a card without one gets a note in the
+progress lines and is left alone); a second ask in the same folder starts a new
+Initiative on the same board.
+
+A gate that runs longer than 20 minutes fails, as `gate timed out: <command>`, and
+stopping the loop stops a gate that is running.
+
+### Guardrails, three layers deep
+
+Nobody is watching a card session, so three independent layers keep it inside its
+card:
+
+1. **Only the loop can change `main`.** The bare repo is outside everything a card
+   session can write to, and the gates the loop runs before a merge are sandboxed
+   the same way. The loop also ignores the repo's git hooks while it lands, since a
+   card session could have written them.
+2. **A sandbox around every command.** A card session may write only to its own
+   worktree under `.claude/worktrees/`, the repo's `.git` (never its `config` or
+   `hooks`), and the temp folder. Secret files — other `.env` files, cloud CLI
+   configs, SSH and GPG keys, `gh`'s config — can't be read. If no sandbox is
+   available, nothing runs.
+3. **Deny rules and a guard hook.** These refuse every `git push`, changes to git
+   remotes, every `gh` call except one read-only query, `rm` outside the worktree, writes outside the worktree,
+   cloud and deploy CLIs, and Kaneo calls that don't go through temper.
+
+What the sandbox means for your project:
+
+- **Card sessions and gates run in the same sandbox.** Both are built from one
+  policy, so a gate that passes in the card session passes at land. Only a card
+  session reaches Kaneo, and only it writes its worktree and the repo's git dir.
+- **A fresh home for every run, and one cache folder per project.** Each card
+  session and each gate run gets a new home of its own, made in
+  `~/.local/share/temper/run-homes/<project>/`: its commands run with `HOME`, the
+  XDG config, data and state dirs and `DOCKER_CONFIG` pointed into it, and it is
+  removed when the run ends. temper seeds it, before the run starts, with your git
+  identity (`user.name`, `user.email`, `init.defaultBranch`) and where Docker's
+  cli-plugins live, and nothing else from `~/.gitconfig` or
+  `~/.docker/config.json`. Caches go to `~/.local/share/temper/cache/<project>/`
+  instead (`XDG_CACHE_HOME`, npm, the pnpm store, uv, pip, cargo, Go, Playwright,
+  corepack, Gradle), which lasts from run to run. Your real home stays read-only:
+  `brew install`, `npm i -g` and your own `~/.npm` or `~/.cache` are never written.
+  Toolchains (fnm, nvm, volta, rustup and the like) are used where they are,
+  read-only.
+- **The runner never renames, moves, cleans or follows links in a folder a sandbox
+  can write.** That is why every run gets a new home rather than a cleaned one, why
+  temper never touches anything inside the cache folder, and why the card session,
+  not temper, discards a stopped session's uncommitted work when it resumes. temper
+  removes a finished run's home, and a land's scratch clones, only after the run has
+  ended, without following links.
+- **No private registries or private images.** Because no credentials reach a
+  run home (no Docker `auths` or credential helper, no `.npmrc`, no git credential
+  helper), gates and card sessions can install only public packages and pull only
+  public images.
+- **The Docker socket is host-level access.** A card session or gate that can use
+  the Docker socket can do anything on your machine: `docker run -v /:/h …` mounts
+  your whole disk, and containers get unrestricted network. temper's guard refuses
+  the obvious forms (`--privileged`, `--pid=host`, `--network=host`, `--cap-add`,
+  and bind mounts from outside the card's worktree), but a compose file can still
+  declare a host mount, and a container can reach any host. Everything below about
+  network limits applies only to the sandboxed processes themselves, never to
+  containers they start. A filtering Docker-socket proxy, which would refuse host
+  mounts and host networking at the daemon, is the follow-up that would close this.
+- **The sandboxed processes reach only the package registries and your `Network:`
+  hosts.** Gates and card sessions may connect to `registry.npmjs.org`, `pypi.org`,
+  `files.pythonhosted.org` and the hosts on the default branch's `Network:` line
+  (see below); the sandbox refuses any other host. A card session also reaches the
+  Kaneo host; a gate doesn't, and never sees the Kaneo token.
+- **A refusal is yours, not the card's.** When a gate fails because the sandbox
+  refused a write or a host, the card goes to Blocked with
+  `Needs you: environment: <what was refused>`, and no fix round is spent. So does
+  a land whose gates fail on `main` alone as well as on the card. Moving a Blocked
+  card out of Blocked, to any column, gives it a fresh budget.
+- **Docker is cleaned up after every run.** Each gate run and card session gets
+  its own compose project name, and afterwards temper removes every container,
+  network, volume and image labelled with it. It uses the docker CLI's own commands
+  for that, never a plugin. A command that names its own project with `-p` escapes
+  this cleanup. Docker's build cache is shared across projects, so it is left
+  alone.
+- **Nothing a card session or gate started outlives it.** When one ends, temper
+  kills its process group, then every process below it and every process whose
+  environment holds the run's own `TEMPER_RUN_ID` marker, so a process that left the
+  group (with `setsid`, say) goes too. On Linux the sandbox already runs each command
+  in its own process namespace, which dies with it. See the known gaps for macOS.
+- **Tests reach the running service from a container, on macOS and Linux alike.**
+  On Linux each sandboxed command has its own loopback, so card sessions and
+  gates can't reach the host's `localhost` ports. So anything that hits the running
+  service runs as a container on the compose network, against the app by its
+  service name: e2e and integration layers, gates that test the stack, and a card's
+  live throwaway run. For example, an `e2e` service in the compose file and
+  `- Gates: … ; docker compose run --rm e2e`. On macOS a card session can reach
+  any service listening on `localhost` (the sandbox opens local ports so tests can
+  run a local server), so don't leave anything sensitive listening there unguarded.
+- **Linux opens Unix sockets for Docker.** Reaching the Docker socket on Linux
+  means allowing every Unix socket in the sandbox (`allowAllUnixSockets`): the
+  Linux sandbox can't allow one socket by its path, as macOS's can. temper sets
+  that only when it finds a Docker socket. It then hides your session bus,
+  systemd, GPG and keyring sockets and the SSH agent's socket from card sessions
+  and gates, and drops `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `DBUS_SESSION_BUS_ADDRESS`
+  and `GPG_AGENT_INFO` from their environment.
+- **Install `srt` for gates on macOS too.** Gates run under `srt` when it is
+  installed, which limits both their writes and their network. Without it, on
+  macOS, they fall back to `sandbox-exec`, which limits writes only: a gate's
+  network is then open. Containers a gate starts aren't limited either way.
+- **The bare repo shares no object with the loop folder.** A card session may
+  write the loop folder's `.git`, so temper clones with `--no-hardlinks`: an object
+  a card overwrote there can't change what `main` serves. A loop folder cloned the
+  old way has its sharing broken when the loop starts, and before every land
+  temper runs `git fsck` on the bare repo and refuses to land if it fails.
+- **Repo-local git config that runs a program makes the loop wait.** The loop
+  refuses to touch a loop folder whose own `.git/config` sets a filter, a diff or
+  merge driver, a credential helper, `core.fsmonitor`, `core.hooksPath` or the
+  like: it posts `auto: waiting — loop folder git config has <key>; remove it`, and
+  a land in that state goes to Blocked. Git LFS (`filter.lfs.*` set in the repo,
+  not globally) trips this; set it up globally, or remove it from the loop folder.
+  A `core.hooksPath` inside the repo, such as husky's `.husky/_`, is accepted; an
+  absolute one, or one that climbs out of the repo, makes the loop wait. The loop's
+  own git never runs hooks either way.
+- **Card sessions ignore your project's Claude Code settings.** A card session
+  loads only your user settings and temper's own: never a project or local
+  `.claude/settings.json` or `.claude/settings.local.json`, and no project MCP
+  servers from `.mcp.json`. A land whose card adds or changes one of those files, or
+  anything under `.claude/hooks/`, in any folder of the repo, or adds a symlink
+  under a `.claude` folder, goes to Blocked for you to review and merge.
+
+Known gaps:
+
+- **macOS, only with the `--macos yes` opt-in.** Linux kills everything a run
+  started through the sandbox's process namespace; macOS has none, so there:
+  - a process that double-forks and clears its environment escapes temper's kill,
+    and keeps writing what its run could write;
+  - a gate that moves its scratch clone away under `sandbox-exec` leaves that
+    clone's `.git` refs, objects and index writable to it;
+  - a leftover process can jam later runs by linking the cache folder: each run then
+    refuses until you delete the link by hand.
+- **On Linux a card session can create `.git/commondir` or `.git/gitdir` in the loop
+  folder.** The sandbox there denies a missing file by mounting `/dev/null` in its
+  place, and git dies reading a `commondir` it can't read, so those two are denied
+  only when present. The loop refuses to go on while one is there, until you remove
+  it, but your own git in the loop folder would follow it in the meantime.
+- **The cache folder is shared between runs.** A run can leave something in a cache
+  that a later run of the same project picks up.
+- **temper's own git in the loop folder.** Its fetch and fast-forward there write
+  refs by lock and rename, in a `.git` that card sessions can write.
+
+### Budgets
+
+Each card gets:
+
+- **20 minutes without progress** — a new commit, a column change, or a fix
+  starting;
+- **1 hour** in all;
+- **3 fix rounds**, where a fix round is a card sent back from In Review or Testing
+  to In Progress, including a land that failed.
+
+A card that hits a limit is stopped and moved to Blocked with
+`Needs you: budget exceeded` and where it got to. The loop carries on with the cards
+that don't depend on it. Each card's duration and token use are recorded on it.
+
+### Pausing and resuming
+
+- **Pause gently:** add the `Paused` label to the Initiative. The loop finishes the
+  card it's on, then picks up nothing until you remove the label.
+- **Stop at once:** close the terminal, or `/exit`. The loop stops with it.
+- **Resume:** run `/temper:auto` with no argument in the **loop folder**: the new
+  app's clone, the separate `-temper` clone when your folder kept its own remote,
+  or your folder itself otherwise. It finds the board, offers the unfinished
+  Initiatives (including a grill you left halfway), and restarts the loop. A card
+  that was interrupted, even one stopped In Review or Testing, drops its
+  uncommitted changes and redoes its unfinished task from its last commit. A loop
+  that was killed outright leaves its card session running; the next loop stops it
+  first.
+- **A Blocked card:** answer or fix what its `Needs you:` comment asks, then move it
+  to Ready. The loop picks it up again with a fresh budget, carrying on from its
+  branch. To start a card over instead, delete its branch first. A ticket with two
+  branches is Blocked until you delete one.
+
+### The `Board:` and `Origin:` lines
+
+`/temper:auto` links the repo to its board with two lines in `.claude/temper.md`:
+
+```markdown
+- Board: kaneo project <project id>
+- Origin: /Users/you/git/shortener.git
+```
+
+`Board:` names the Kaneo project; `Origin:` is the bare repo that holds `main`. The
+Kaneo project's description records the bare repo too, your remote's URL when there
+is one, and the loop folder (`Loop:`), so a later `/temper:auto` finds the board
+from either side. Only `/temper:auto` reads these lines; the other commands ignore
+them.
+
+### The `Network:` line
+
+A project whose gates download from anywhere besides npm and PyPI names those
+hosts on a `Network:` line of `.claude/temper.md`, separated by commas or spaces,
+with port 443 unless one is given and `*.` for a wildcard:
+
+```markdown
+- Network: playwright.azureedge.net, binaries.prisma.sh, github.com, objects.githubusercontent.com, release-assets.githubusercontent.com
+```
+
+GitHub release downloads redirect to `objects.githubusercontent.com` or
+`release-assets.githubusercontent.com`, so list those beside `github.com`. temper
+reads the line from `main` only, like `Gates:`, so a card can't add a host for
+itself: a card that needs one goes to Blocked asking for it, and you add it on
+`main`. No line, or `- Network: none`, means no extra hosts.
+
+### Your Kaneo credentials
+
+Export your Kaneo URL and API token in the shell that starts `claude`, before you
+start it:
+
+```sh
+read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=https://kaneo.example.com
+claude
+```
+
+`read -rs` takes the token at a hidden prompt, so it stays out of your screen and
+your shell history. Never paste the token into the chat, and never write it to a
+file. `/temper:auto` checks both are set, and that Kaneo accepts them, when it
+starts; if not, it shows these lines and stops. The session, the loop and the card
+sessions get the token only by inheriting that environment: it never appears in a
+command, the repo, a config or settings file, the board or the logs, and it's
+scrubbed from every progress line.
+
+### Kaneo
+
+Kaneo is an open-source kanban board you host yourself. Run it
+anywhere your machine can reach, create an API key in its web app, and export the
+URL and that key as above. temper creates the project and its columns, or
+links one you already have, through Kaneo's API. An API key belongs to your account,
+not to one workspace, so with more than one workspace `/temper:auto` always asks you
+which to use, once per session. Kaneo's own webhooks aren't used: the loop polls the board, and the board is
+the single source of truth for what's done.
 
 ## Uninstall
 
@@ -609,6 +979,11 @@ It never merges.
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
 | Repo config | `.claude/temper.md` | permanent |
+| `/temper:auto` event log | `~/.claude/temper-auto/<project>/events.log` | permanent; appended to by every board write and the loop |
+| Run homes | `~/.local/share/temper/run-homes/<project>/run-*` | one per card session or gate run, removed when it ends (or after a day) |
+| Cache folder | `~/.local/share/temper/cache/<project>` | permanent, shared by the project's runs |
+| Loop folder | your own folder, or a separate clone (default `~/Developer/<repo>-temper`) when it kept its own remote | permanent |
+| Bare repo | default `~/git/<repo>.git` | permanent: it holds `main` and every card's branch |
 
 ## Design decisions
 
@@ -696,14 +1071,20 @@ temper/
 │   ├── refactor.md
 │   ├── overhaul.md
 │   ├── review.md
-│   └── cleanup.md
+│   ├── cleanup.md
+│   └── auto.md              /temper:auto: grill to board, then the card loop
 ├── skills/
 │   ├── start/               worktree from main, branch named for the work
 │   ├── baseline/            a refactor's before: the gates, caching off
 │   ├── reshape/             the pin, then the move in green steps
 │   ├── check/               gates, review panel, fixes, verify, the decision
 │   ├── finish/              clear .scratch, gate again, open the PR
-│   └── progress/            one-line updates while a run works
-└── agents/
-    └── comments-reviewer.md
+│   ├── progress/            one-line updates while a run works
+│   └── card/                one board card, built unattended
+├── agents/
+│   └── comments-reviewer.md
+├── lib/                     /temper:auto's runner: board, loop, land, sandbox, guard
+├── bin/                     its commands: temper-board, temper-loop, temper-gates and the rest
+├── shims/                   the gh stand-in card sessions get
+└── test/                    node --test suites for lib/ and bin/
 ```
