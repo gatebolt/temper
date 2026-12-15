@@ -1268,9 +1268,10 @@ test('a session that lingers after labelling its card ready-to-land is stopped a
 
 test('a session busy after an end state the user undid is not stopped', async () => {
   const t = await setup({
-    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 1000 },
+    // The grace leaves room for a slow temper-board spawn; the session then stays busy well past it.
+    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 5000 },
     script: { '*': [{ label: 'ready-to-land' }, { board: ['card-unlabel', { ref: 'KAN-2', name: 'ready-to-land' }] },
-      { sleep: 2500 }, ...done] },
+      { sleep: 7000 }, ...done] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.doesNotMatch(t.events(), /auto: ended/);
