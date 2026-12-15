@@ -139,6 +139,18 @@ test('existing repo with no remote: bare created, becomes origin', () => {
   assert.equal(git('-C', folder, 'log', '-1', '--format=%s'), 'link the kaneo board');
 });
 
+test('attach runs none of the folder\'s hooks, through the same safe git as the runner', () => {
+  const folder = makeRepo(join(tmp, 'app'));
+  const marker = join(tmp, 'hook-ran');
+  mkdirSync(join(folder, '.git', 'hooks'), { recursive: true });
+  for (const hook of ['pre-commit', 'commit-msg', 'post-commit', 'pre-push', 'reference-transaction']) {
+    writeFileSync(join(folder, '.git', 'hooks', hook), `#!/bin/sh\ntouch '${marker}'\n`);
+    chmodSync(join(folder, '.git', 'hooks', hook), 0o755);
+  }
+  ok('attach', { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
+  assert.equal(existsSync(marker), false, 'a hook in the folder ran');
+});
+
 test('attach writes a Gates: none line and the other default fields when the repo had no temper.md', () => {
   const folder = makeRepo(join(tmp, 'app'));
   ok('attach', { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });

@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
 const { ghAllowed } = await import(pathToFileURL(join(lib, 'guard.mjs')).href);
+const { SAFE_GIT, safeGitEnv } = await import(pathToFileURL(join(lib, 'safe-git.mjs')).href);
 
 const args = process.argv.slice(2);
 if (!ghAllowed(args)) {
@@ -19,5 +20,5 @@ if (!origin) {
   process.stderr.write('gh shim: TEMPER_ORIGIN is not set\n');
   process.exit(1);
 }
-const r = spawnSync('git', ['--git-dir', origin, 'symbolic-ref', '--short', 'HEAD'], { stdio: 'inherit' });
+const r = spawnSync('git', [...SAFE_GIT, '--git-dir', origin, 'symbolic-ref', '--short', 'HEAD'], { stdio: 'inherit', env: safeGitEnv() });
 process.exit(r.status ?? 1);

@@ -135,6 +135,8 @@ test('denies git config keys that make git run a program, in every syntax', asyn
     'git -C .. config core.fsmonitor evil',
     'git -c core.fsmonitor=/tmp/evil.sh status',
     'git -c filter.x.clean=evil add -A',
+    'git config core.alternateRefsCommand evil',
+    'git config url.evil:.insteadOf origin:',
   ]) await assertDenied(bash(cmd, worktree), cmd);
   for (const cmd of ['git config --get core.fsmonitor', 'git config core.hooksPath', 'git config get filter.lfs.smudge', 'git config core.autocrlf false']) {
     await assertAllowed(bash(cmd, worktree), cmd);
@@ -208,14 +210,28 @@ test('denies Kaneo calls that bypass the adapter', async () => {
   await assertDenied(bash('temper-board card-get --project proj-other --json \'{"ref":"#1"}\''), 'other project');
 });
 
-test('denies temper-board verbs about the workspace or other projects', async () => {
+test('denies temper-board verbs about the workspace or other projects, and event', async () => {
   for (const verb of ['workspaces', 'projects', 'project-create', 'project-link', 'project-rename', 'project-set-origin',
-    'project-find-by-repo', 'project-find-grilling']) {
+    'project-find-by-repo', 'project-find-grilling', 'event']) {
     await assertDenied(bash(`temper-board ${verb} --project ${PROJECT}`, worktree), verb);
   }
   await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree), '--workspace');
   await assertDenied(bash(`temper-board cards --project ${PROJECT} --workspace=ws1`, worktree), '--workspace=');
   await assertAllowed(bash(`temper-board card-create --project ${PROJECT} --json '{"type":"bug","title":"t"}'`, worktree), 'card-create in own project');
+});
+
+test('denies the loop\'s own tools to a card session, and keeps temper-board and temper-gates', async () => {
+  for (const cmd of [
+    `temper-repo publish --json '{"loopFolder":".","mainCommit":"HEAD","defaultBranch":"main"}'`,
+    '/opt/temper/bin/temper-repo new-app --json {}',
+    'temper-loop --project p',
+    'temper-settings --out /tmp/s.json',
+    'temper-preflight creds',
+    `node ${ROOT}/bin/temper-repo publish --json {}`,
+    'cd /tmp && env temper-repo attach --json {}',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+  await assertAllowed(bash('temper-gates --cwd . --fresh', worktree), 'temper-gates');
+  await assertAllowed(bash(`temper-board cards --project ${PROJECT}`, worktree), 'temper-board');
 });
 
 test('allows ordinary card work', async () => {

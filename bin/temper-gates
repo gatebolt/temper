@@ -4,7 +4,7 @@
 // the gates have run; the human lines on stdout are not for parsing.
 // Exit 0 every gate passed, 1 a gate failed, 124 a gate timed out, 2 the gates could not run (bad arguments,
 // uncommitted changes with --fresh, no fresh clone, no Gates: line), 129/130/143 stopped by SIGHUP/SIGINT/SIGTERM.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,7 +15,7 @@ const load = (name) => import(pathToFileURL(join(lib, name)).href);
 const { GATE_FAILED, GATE_TIMED_OUT, gatesValue, gateCommands } = await load('temper-md.mjs');
 const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.mjs');
 const { RUN_ID_VAR, newRunId, reapRun } = await load('reap.mjs');
-const { SAFE_GIT, safeGitEnv } = await load('safe-git.mjs');
+const { isolatedGitEnv, runGit } = await load('safe-git.mjs');
 
 // A gate that runs longer than this fails: a hung test server must not hold up the board for ever.
 const GATE_TIMEOUT_MS = 20 * 60_000;
@@ -50,8 +50,7 @@ if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) fail('--
 let fresh;
 let cwd = flags.cwd;
 if (flags.fresh) {
-  const gitEnv = { ...safeGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-  const git = (args) => execFileSync('git', [...SAFE_GIT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv }).trim();
+  const git = (args) => runGit(args, { env: isolatedGitEnv() }).trim();
   try {
     if (git(['-C', flags.cwd, 'status', '--porcelain', '--untracked-files=no']) !== '') fail('the cwd has uncommitted changes: commit them first');
     const head = git(['-C', flags.cwd, 'rev-parse', 'HEAD']);

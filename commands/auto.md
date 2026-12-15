@@ -274,7 +274,9 @@ Done when the repo is set up, the tree is Ready, and the Initiative is In Progre
    ```
 
    The loop inherits the Kaneo URL and token from this session, and hands them
-   to each card session through its environment. Card sessions run with
+   to each card session through its environment. The card's commands don't get
+   the token, only `temper-board` does, but a card that looks for it can find it:
+   it is kept out of commands, files, logs and the board, not secret from a card. Card sessions run with
    `--plugin-dir` of this plugin. The loop writes its pid to
    `~/.claude/temper-auto/<project>/loop.pid`. Closing the terminal, or `/exit`,
    stops the loop. Choosing "Move to background and exit" keeps it running, by the

@@ -16,7 +16,8 @@ const TOKEN = 'tok-SECRET-123';
 const SECRETS = ['~/.ssh/**', '~/.aws/**', '~/.config/gcloud/**', '~/.azure/**', '~/.kube/**',
   '~/.docker/config.json', '~/.gnupg/**', '~/.netrc', '~/.config/gh/**'];
 const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(git remote add *)', 'Bash(git remote set-url *)',
-  'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)', 'Bash(gh repo delete *)'];
+  'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)', 'Bash(gh repo delete *)',
+  'Bash(temper-repo *)', 'Bash(temper-loop *)', 'Bash(temper-settings *)', 'Bash(temper-preflight *)'];
 
 let HOME, base, loop, origin, out, stdout, settings, context;
 

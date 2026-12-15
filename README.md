@@ -317,8 +317,10 @@ claude
 ```
 
 Never paste the token into the chat. It reaches temper only through that
-environment, and never appears in a file, the board or the logs. Give temper a Kaneo
-user that belongs to one workspace only.
+environment, and temper keeps it out of commands, files, the board and the logs.
+Each card session holds it too, for `temper-board`: a card that looks for it can
+find it, and with it reach every project the Kaneo user can (see below). Give
+temper a Kaneo user that belongs to one workspace only.
 
 ### How it runs
 
@@ -375,8 +377,9 @@ Anything your user can: write the bare repo and your files, read the Kaneo token
 and reach any network your machine can. What temper does about it:
 
 - only the loop merges, and it runs `git fsck` and no git hooks while it lands;
-- a guard hook refuses `git push`, `gh`, cloud CLIs, secret files, privileged
-  Docker runs and writes outside the card's worktree; it matches command text, so a
+- a guard hook refuses `git push`, `gh`, cloud CLIs, temper's loop tools
+  (`temper-repo`, `temper-loop`, `temper-settings`, `temper-preflight`), secret
+  files, privileged Docker runs and writes outside the card's worktree; it matches command text, so a
   script can get past it;
 - a card that changes anything under `.claude/` (other than `.claude/temper.md`) or
   a `.mcp.json` goes to Blocked for you to review;
