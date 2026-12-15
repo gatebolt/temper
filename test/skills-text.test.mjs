@@ -85,3 +85,25 @@ test('the grill can rule out a standard, but never test-first or coverage', () =
   assert.match(a, /rule out any other temper standard/);
   assert.match(a, /Test-first and the 90% changed-line coverage are never ruled out/);
 });
+
+test('a card fixes a breach of its constraints or out of scope before landing', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /breaks a Constraint or adds an Out-of-scope item is a blocking finding/);
+  assert.match(card, /removed in this card before `ready-to-land`/);
+  assert.match(card, /never a follow-up card, never a question, never a `Needs you:` note/);
+  assert.match(card, /A breach of this card's Constraints or Out of scope is never such a change/);
+  assert.match(card, /A card with no `## Constraints` section has no constraints/);
+});
+
+test('the welcome extras are listed, limited, and never a breach', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  for (const extra of [/config and environment input/, /SIGINT\/SIGTERM/, /coverage thresholds/, /`--help` text/, /tests beyond the acceptance criteria/]) {
+    assert.match(card, extra);
+  }
+  assert.match(card, /never adds a dependency, a service, a deployment or infrastructure file/);
+  assert.match(card, /A card's Constraint beats an extra/);
+  assert.match(card, /An extra is never a breach/);
+  const choosing = card.slice(card.indexOf('## Choosing the review'), card.indexOf('## The Testing step'));
+  assert.match(choosing, /Constraints and Out of scope are binding/);
+  assert.match(choosing, /welcome extras/);
+});

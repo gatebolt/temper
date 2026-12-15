@@ -54,7 +54,20 @@ Load `temper:progress` before the first step.
   (`COMPOSE_PROJECT_NAME`), and the loop removes its containers, volumes, networks
   and images when the session ends. Never pass `-p` or `--project-name`.
 - **Only this card changes.** Every other card that is In Progress or later is never
-  edited. A change it needs becomes a new card in Backlog, linked to it.
+  edited. A change it needs becomes a new card in Backlog, linked to it. A breach
+  of this card's Constraints or Out of scope is never such a change: it is fixed
+  here.
+- **Constraints and Out of scope bind.** Anything in the branch that breaks a
+  Constraint or adds an Out-of-scope item is a blocking finding, removed in this
+  card before `ready-to-land`: never a follow-up card, never a question, never a
+  `Needs you:` note. A card with no `## Constraints` section has no constraints.
+- **Always-welcome extras.** These are welcome in any card and never flagged:
+  validating config and environment input with a clear error (such as `PORT`);
+  graceful shutdown on SIGINT/SIGTERM; coverage thresholds and test-runner config;
+  clearer error messages and `--help` text; tests beyond the acceptance criteria.
+  An extra never adds a dependency, a service, a deployment or infrastructure file
+  (Dockerfile, compose, CI), or a user-visible feature. A card's Constraint beats
+  an extra. An extra is never a breach.
 - **Budgets.** The loop gives each card 20 minutes without progress (a commit, a
   column change or a `fixes` line), 1 hour in all, and 3 fix rounds. A **fix
   round** is a move from In Review or Testing back to In Progress. Post each fix as
@@ -302,7 +315,9 @@ the diff.
 2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
    `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
    `temper:check` with that fixed point, that **Panel** and that quality seat, plus
-   the mode, intent and baseline the pipeline's step names.
+   the mode, intent and baseline the pipeline's step names. Tell `check` that the
+   spec's Constraints and Out of scope are binding, so a breach is blocking under
+   the Spec seat, and give it the welcome extras as not to be flagged.
 3. Add one Decisions line: the fixed point, panel and quality seat chosen, with
    their three reasons.
 4. Comment `check`'s verdict on the card. A clean verdict's comment ends with the
