@@ -52,7 +52,8 @@ Load `temper:progress` before the first step.
   folder and the bare repo are off limits, and the guard refuses them.
 - **Docker compose.** The session's compose project is already named
   (`COMPOSE_PROJECT_NAME`), and the loop removes its containers, volumes, networks
-  and images when the session ends. Never pass `-p` or `--project-name`.
+  and images when the session ends. Never pass `-p` or `--project-name`. A card
+  with a `No Docker` Constraint has no compose project and never adds one.
 - **Only this card changes.** Every other card that is In Progress or later is never
   edited. A change it needs becomes a new card in Backlog, linked to it. A breach
   of this card's Constraints or Out of scope is never such a change: it is fixed
@@ -347,6 +348,12 @@ quality seat.
    Never from the host's `localhost`. Exercise every acceptance criterion, then
    try to break it: bad input, repeats, edge cases.
 5. `docker compose down -v`.
+
+   Steps 3 to 5 apply when the app has a compose setup. Under a `No Docker`
+   Constraint, replace them: build the program and run it as a user would (the CLI
+   invoked with real arguments and files) in a throwaway folder under `$TMPDIR`.
+   Exercise every acceptance criterion, then try to break it as above, and remove
+   the folder when done.
 6. Post the log as a comment that starts `Live test log`. The throwaway scripts are
    discarded; the log is kept.
 7. Any finding gets a fix plus a committed regression test. Move the card to In
@@ -396,8 +403,9 @@ A Story is ready to land only when all of these hold:
 - every task on the card is done and ticked with its commit;
 - every acceptance criterion is proven by an integration or e2e test, linked on the
   card;
-- the live run passed, run from a container on the compose network, with its log
-  on the card;
+- the live run passed, run from a container on the compose network, or, under a
+  `No Docker` Constraint, against the built program in a throwaway folder under
+  `$TMPDIR`, with its log on the card;
 - `check` is clean, with every finding fixed or answered, the tests reviewed too,
   on the review **Choosing the review** picked;
 - changed-line coverage is at least 90%, measured with the project's own coverage
@@ -422,9 +430,11 @@ A Story is ready to land only when all of these hold:
 | E2E | the user flow, scripted | every story with a UI or API; the whole flow per epic |
 | Live throwaway | the shipped service works for a real user | every story before it lands, and the whole flow per epic |
 
-The live throwaway's scripts are discarded and its log is kept on the card. Every
-project needs a working `docker compose` setup. Integration, e2e and live runs that
-hit the running service do it from a container on the compose network (`docker
-compose run --rm e2e`, against the app's service name), never from the host's
-`localhost`: with no host port, two stacks never clash over one, and parallel
-runs will rely on that.
+The live throwaway's scripts are discarded and its log is kept on the card. A
+project that runs a service or needs one to run against has a working `docker
+compose` setup. There, integration, e2e and live runs that hit the running service
+do it from a container on the compose network (`docker compose run --rm e2e`,
+against the app's service name), never from the host's `localhost`: with no host
+port, two stacks never clash over one, and parallel runs will rely on that. Under
+a `No Docker` Constraint, integration, e2e and live runs call the built program
+directly.

@@ -36,7 +36,7 @@ test('the card skill builds a plan of 3 tasks or fewer inline', () => {
 
 test('the plugin version is bumped for the card skill change', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.10.0');
+  assert.equal(plugin.version, '0.11.0');
 });
 
 test('a clean check records its sha, and later fixes are reviewed from it', () => {
@@ -106,4 +106,19 @@ test('the welcome extras are listed, limited, and never a breach', () => {
   const choosing = card.slice(card.indexOf('## Choosing the review'), card.indexOf('## The Testing step'));
   assert.match(choosing, /Constraints and Out of scope are binding/);
   assert.match(choosing, /welcome extras/);
+});
+
+test('a No Docker card tests the built program directly, under $TMPDIR', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.doesNotMatch(card, /Every project needs a working `docker compose` setup/);
+  const testing = card.slice(card.indexOf('## The Testing step'), card.indexOf('## The finish-equivalent'));
+  assert.match(testing, /`No Docker` Constraint/);
+  assert.match(testing, /throwaway folder under `\$TMPDIR`/);
+  const epic = card.slice(card.indexOf('## Epic in Testing'), card.indexOf('## Initiative'));
+  assert.match(epic, /as in the Testing step/);
+  const dod = card.slice(card.indexOf('## The Definition of Done'), card.indexOf('## The testing standard'));
+  assert.match(dod, /`No Docker` Constraint/);
+  const standard = card.slice(card.indexOf('## The testing standard'));
+  assert.match(standard, /runs a service or needs one to run against/);
+  assert.match(standard, /`No Docker` Constraint/);
 });
