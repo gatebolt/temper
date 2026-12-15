@@ -124,7 +124,7 @@ test('a loop cycle with node only on an fnm-style PATH runs the card, its hook a
   assert.equal(await t.column(), 'In Review');
   assert.ok((await t.board.getCard(t.card.id)).labels.includes('ready-to-land'));
 
-  const settings = JSON.parse(readFileSync(t.opts.settingsPath, 'utf8'));
+  const settings = JSON.parse(readFileSync(join(t.stateDir, 'cards', 'KAN-2.settings.json'), 'utf8'));
   const command = settings.hooks.PreToolUse[0].hooks[0].command;
   assert.ok(command.startsWith(`"${process.execPath}" "${join(ROOT, 'bin', 'temper-guard')}" --context "`), command);
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin main' }, cwd: t.loop });

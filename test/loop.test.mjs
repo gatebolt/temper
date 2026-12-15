@@ -514,7 +514,8 @@ test('card session gets the gh shim first on PATH and TEMPER_ORIGIN', async () =
   for (const [name, script] of [['gh', join(ROOT, 'shims', 'gh')], ['temper-board', join(ROOT, 'bin', 'temper-board')], ['temper-gates', join(ROOT, 'bin', 'temper-gates')]]) {
     assert.equal(readFileSync(join(wrappers, name), 'utf8'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   }
-  assert.equal(call.env.CLAUDE_ENV_FILE, join(dirname(t.opts.settingsPath), 'settings.env.sh'));
+  const settingsPath = join(dirname(t.opts.settingsPath), 'cards', 'KAN-2.settings.json');
+  assert.equal(call.env.CLAUDE_ENV_FILE, join(dirname(t.opts.settingsPath), 'cards', 'KAN-2.settings.env.sh'));
   assert.equal(call.env.HOME, t.env.HOME);
   const envFile = readFileSync(call.env.CLAUDE_ENV_FILE, 'utf8');
   assert.doesNotMatch(envFile, /HOME/);
@@ -526,10 +527,10 @@ test('card session gets the gh shim first on PATH and TEMPER_ORIGIN', async () =
   assert.equal(call.env.TEMPER_KANEO_PROJECT, t.project.id);
   assert.equal(call.env.TEMPER_CARD, 'KAN-2');
   assert.equal(realpathSync(call.cwd), t.loop);
-  assert.deepEqual(call.argv, ['-p', '/temper:card KAN-2', '--settings', t.opts.settingsPath, '--setting-sources', 'user', '--strict-mcp-config',
+  assert.deepEqual(call.argv, ['-p', '/temper:card KAN-2', '--settings', settingsPath, '--setting-sources', 'user', '--strict-mcp-config',
     '--permission-mode', 'bypassPermissions', '--output-format', 'stream-json', '--verbose', '--plugin-dir', ROOT]);
   assert.equal(call.env.TEMPER_REMOTE_MODE, undefined);
-  assert.ok(existsSync(t.opts.settingsPath), 'settings regenerated before the spawn');
+  assert.ok(existsSync(settingsPath), 'settings regenerated before the spawn');
 });
 
 test('the token never appears in events.log, the settings file or the fake board\'s request bodies', async () => {
@@ -541,7 +542,7 @@ test('the token never appears in events.log, the settings file or the fake board
   const log = t.events();
   assert.match(log, /echoed \*\*\* by mistake/);
   assert.ok(!log.includes(TOKEN));
-  assert.ok(!readFileSync(t.opts.settingsPath, 'utf8').includes(TOKEN));
+  assert.ok(!readFileSync(join(t.stateDir, 'cards', 'KAN-2.settings.json'), 'utf8').includes(TOKEN));
   for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(TOKEN), `${r.method} ${r.path}`);
   assert.ok(t.comments('s').some((c) => c.includes('Got to: #2 build: task 1/1 — echoed *** by mistake')));
 });
@@ -1047,7 +1048,7 @@ test('a claude that cannot be run stops the loop instead of Blocking the card', 
   writeFileSync(notExecutable, '#!/bin/sh\n');
   await assert.rejects(runLoop({ ...t.opts, claude: notExecutable, sleep: async () => {} }), /claude not found/);
   assert.equal(await t.column('s'), 'Ready');
-  assert.equal(existsSync(join(t.stateDir, 'card.pid')), false);
+  assert.equal(existsSync(join(t.stateDir, 'cards', 'KAN-2.pid')), false);
 });
 
 test('the card session\'s stderr is kept per card, and its last line is in the Blocked note', async () => {
@@ -1106,7 +1107,7 @@ test('the card session\'s process group is recorded, and a leftover one is stopp
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ sleep: 30_000 }] } });
   const controller = new AbortController();
   const first = runCycle({ ...t.opts, signal: controller.signal });
-  const pidFile = join(t.stateDir, 'card.pid');
+  const pidFile = join(t.stateDir, 'cards', 'KAN-2.pid');
   await waitFor(() => existsSync(pidFile) && t.calls().length, 'the card session and its pid file');
   const [call] = t.calls();
   assert.equal(readFileSync(pidFile, 'utf8').trim(), `${call.pid} ${call.env.TEMPER_RUN_ID}`);
