@@ -35,10 +35,6 @@ test('the card skill builds a plan of 3 tasks or fewer inline', () => {
   assert.match(card, /`superpowers:subagent-driven-development`/);
 });
 
-test('the plugin version is bumped for the card skill change', () => {
-  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.10.0');
-});
 
 test('a clean check records its sha, and later fixes are reviewed from it', () => {
   const card = skill('card').replace(/\n\s*/g, ' ');
@@ -102,4 +98,28 @@ test('feature sizes its check with temper-review-plan', () => {
   const f = command('feature');
   assert.match(f, /`temper-review-plan --cwd \. --whole-branch-reviewed`/);
   assert.doesNotMatch(f, /quality seat \*\*no\*\*/);
+});
+
+for (const name of ['bug', 'refactor']) {
+  test(`${name} sizes its check with temper-review-plan, --full restoring the full panel`, () => {
+    const c = command(name);
+    assert.match(c, /`temper-review-plan --cwd \.`/);
+    assert.doesNotMatch(c, /--whole-branch-reviewed/);
+    assert.match(c, /--full/);
+    assert.doesNotMatch(c, /^- quality seat yes$/m);
+  });
+}
+
+test('bug tests by reference while debugging', () => {
+  const b = command('bug').replace(/\n\s*/g, ' ');
+  assert.match(b, /test files that mention it by path or basename/);
+});
+
+test('refactor still reshapes with the gates green after each step', () => {
+  assert.match(command('refactor'), /Load `temper:reshape`/);
+});
+
+test('the plugin version is bumped for faster feature, bug and refactor runs', () => {
+  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(plugin.version, '0.11.0');
 });

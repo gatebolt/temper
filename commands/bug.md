@@ -13,6 +13,9 @@ written here is only what temper adds. With no symptom given, ask for one first.
 Load `temper:progress` before the first step. It keeps the user posted for the
 whole run.
 
+**`--full`** in the symptom asks for today's most thorough review: the full panel
+and a quality seat. Without it the panel and quality seat are sized to the change.
+
 ## 1. Start
 
 Load `temper:start` with the kind `fix`.
@@ -64,16 +67,26 @@ bug report it works from. It ends in one of three places:
 While it works, post a progress line for each cause tested and each fix attempted,
 in the shape `debug: <cause or attempt> — <result>`.
 
+While it works, for each file you change, run the test files that mention it by
+path or basename (search the repo's test folder for either); when none do, run no
+tests. Run every gate command once, when the fix is committed.
+
 Done when the fix is committed, or the run has stopped with its report.
 
 ## 5. Check
 
+Run `temper-review-plan --cwd .`. It prints the **review plan**: `fixed point:
+<sha> (<reason>)`, `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`.
+A risky path, or more than 150 hand-written lines outside tests, gets the full
+panel. Note the panel and its reason as a decision for the pull request.
+
 Load `temper:check` with:
 
 - mode `build`
-- the default fixed point
+- the review plan's fixed point
 - intent `.scratch/<slug>/spec.md`
-- quality seat yes
+- the review plan's quality seat — yes under `--full`
+- the review plan's panel — `full` under `--full`
 - no baseline
 
 Done when `check` has written its verdict.
