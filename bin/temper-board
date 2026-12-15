@@ -8,34 +8,29 @@ const load = (name) => import(pathToFileURL(join(lib, name)).href);
 const { createClient } = await load('kaneo.mjs');
 const { appendEvent, redact } = await load('events.mjs');
 const board = await load('board.mjs');
+const { UsageError, exitWith, parseFlags } = await load('cli.mjs');
 
 const token = process.env.TEMPER_KANEO_TOKEN;
 
-function fail(message) {
-  process.stderr.write(`temper-board: ${redact(message, [token])}\n`);
-  process.exit(1);
-}
-
 function parseArgs(argv) {
   const [verb, ...rest] = argv;
-  const flags = {};
-  for (let i = 0; i < rest.length; i += 2) {
-    if (!rest[i].startsWith('--')) fail(`unexpected argument ${rest[i]}`);
-    flags[rest[i].slice(2)] = rest[i + 1];
-  }
+  const flags = parseFlags(rest);
   let args = {};
   if (flags.json !== undefined) {
-    try { args = JSON.parse(flags.json); } catch { fail('--json is not valid JSON'); }
+    try { args = JSON.parse(flags.json); } catch { throw new UsageError('--json is not valid JSON'); }
   }
   return { verb, project: flags.project, workspace: flags.workspace, args };
 }
 
 async function main() {
   const { verb, project, workspace, args } = parseArgs(process.argv.slice(2));
-  if (!verb) fail('missing verb');
+  if (!verb) throw new UsageError('missing verb');
   const url = process.env.TEMPER_KANEO_URL;
-  if (!url || !token) fail('set TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN');
-  const need = (value, flag) => value ?? fail(`${verb} needs --${flag}`);
+  if (!url || !token) throw new Error('set TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN');
+  const need = (value, flag) => {
+    if (value === undefined) throw new UsageError(`${verb} needs --${flag}`);
+    return value;
+  };
   const client = createClient({ url: url.replace(/\/+$/, ''), token });
   const log = (line) => appendEvent(project, line, { secrets: [token] });
   // A project names its own workspace: --project without --workspace (a resume) uses the project's.
@@ -64,11 +59,12 @@ async function main() {
     'card-link': () => boardFor().link(args.source, args.target, args.type),
     cards: () => boardFor().listCards(),
     next: () => boardFor().nextCard(),
+    go: () => boardFor().go(args.initiative),
     event: () => { need(project, 'project'); log(args.line); },
   };
-  if (!verbs[verb]) fail(`unknown verb ${verb}`);
+  if (!verbs[verb]) throw new UsageError(`unknown verb ${verb}`);
   const result = await verbs[verb]();
   process.stdout.write(`${JSON.stringify(result ?? null)}\n`);
 }
 
-main().catch((err) => fail(err.message));
+main().catch((err) => exitWith('temper-board', err, (m) => redact(m, [token])));

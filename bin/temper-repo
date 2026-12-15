@@ -6,16 +6,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
 const host = await import(pathToFileURL(join(lib, 'githost', 'plain.mjs')).href);
+const { UsageError, exitWith } = await import(pathToFileURL(join(lib, 'cli.mjs')).href);
 
-function fail(message) {
-  process.stderr.write(`temper-repo: ${message}\n`);
-  process.exit(1);
-}
+const fail = (err) => exitWith('temper-repo', err);
+const usage = (message) => fail(new UsageError(message));
 
 const [verb, flag, json] = process.argv.slice(2);
-if (flag !== '--json' || json === undefined) fail('usage: temper-repo <new-app|attach|default-branch|publish> --json <args>');
+if (flag !== '--json' || json === undefined) usage('usage: temper-repo <new-app|attach|default-branch|publish> --json <args>');
 let args;
-try { args = JSON.parse(json); } catch { fail('--json is not valid JSON'); }
+try { args = JSON.parse(json); } catch { usage('--json is not valid JSON'); }
 // The JSON reaches us single-quoted, so the shell never expanded a `~/` path in it.
 for (const key of ['folder', 'loopFolder', 'barePath', 'clonePath', 'loopClonePath', 'originPath']) {
   if (typeof args?.[key] === 'string' && args[key].startsWith('~/')) args[key] = join(homedir(), args[key].slice(2));
@@ -27,9 +26,9 @@ const verbs = {
   'default-branch': () => ({ defaultBranch: host.defaultBranch(args.originPath) }),
   publish: () => { host.publish(args); return { published: true }; },
 };
-if (!verbs[verb]) fail(`unknown verb ${verb}`);
+if (!verbs[verb]) usage(`unknown verb ${verb}`);
 try {
   process.stdout.write(`${JSON.stringify(verbs[verb]())}\n`);
 } catch (err) {
-  fail((err.stderr || err.message).toString().trim());
+  fail(new Error((err.stderr || err.message).toString().trim()));
 }

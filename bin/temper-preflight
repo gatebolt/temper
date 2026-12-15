@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Must parse and run on an old Node: plain CommonJS-safe code, no import statement, no top-level await.
 // TEMPER_NODE_VERSION_OVERRIDE (tests only) stands in for the running Node version.
-// `platform` refuses macOS: a copy of lib/preflight.mjs's checkPlatform, which this file can't import.
 // creds: never prints the token.
+var preflight = require(require('path').join(__dirname, '..', 'lib', 'preflight.cjs'));
 var check = process.argv[2];
 if (check !== 'platform' && check !== 'node' && check !== 'creds') {
   process.stderr.write('temper-preflight: usage: temper-preflight platform | node | creds\n');
@@ -10,8 +10,9 @@ if (check !== 'platform' && check !== 'node' && check !== 'creds') {
 }
 
 if (check === 'platform') {
-  if (process.platform === 'darwin') {
-    process.stderr.write('temper:auto runs cards unattended and unsandboxed: it is Linux-only, on a dedicated VM. macOS is refused.\n');
+  var platform = preflight.checkPlatform(process.platform);
+  if (!platform.ok) {
+    process.stderr.write(platform.message + '\n');
     process.exit(1);
   }
   process.stdout.write(process.platform + ' ok\n');
@@ -19,9 +20,9 @@ if (check === 'platform') {
 
 if (check === 'node') {
   var found = String(process.env.TEMPER_NODE_VERSION_OVERRIDE || process.versions.node).replace(/^v/, '');
-  var parts = found.split('.').map(Number);
-  if (!((parts[0] === 22 && parts[1] >= 21) || parts[0] >= 24)) {
-    process.stderr.write('temper:auto needs Node 22.21+ or 24+; found v' + found + '.\n');
+  var node = preflight.checkNode(found);
+  if (!node.ok) {
+    process.stderr.write(node.message + '\n');
     process.exit(1);
   }
   process.stdout.write('node v' + found + ' ok\n');

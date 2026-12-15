@@ -5,7 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.mjs';
+import { checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-preflight');
@@ -126,4 +126,9 @@ test('creds goes through HTTP_PROXY when one is set', async () => {
     await new Promise((resolve) => proxy.close(resolve));
     await fake.close();
   }
+});
+
+test('the loop refuses macOS with the same message as preflight', async () => {
+  const { MACOS_REFUSAL } = await import('../lib/loop.mjs');
+  assert.equal(MACOS_REFUSAL, PLATFORM_REFUSAL);
 });

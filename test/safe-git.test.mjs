@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, temperMdOnMain, worktreesDirProblem } from '../lib/safe-git.mjs';
+import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, worktreesDirProblem } from '../lib/safe-git.mjs';
+import { plainHost } from '../lib/githost/plain.mjs';
 import { gatesValue } from '../lib/temper-md.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
@@ -136,6 +137,6 @@ test('the Gates: line is read from the bare repo\'s default branch, not a card\'
   await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: none\n');
   commit('weaken');
   hermeticGit(['-C', loop, 'push', '-q', origin, 'feat/kan-1-x']);
-  assert.equal(gatesValue(temperMdOnMain(origin, 'main')), 'true');
-  assert.equal(temperMdOnMain(origin, 'nope'), null);
+  assert.equal(gatesValue(plainHost(origin).readOnMain('main', '.claude/temper.md')), 'true');
+  assert.equal(plainHost(origin).readOnMain('nope', '.claude/temper.md'), null);
 });

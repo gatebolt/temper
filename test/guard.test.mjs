@@ -210,9 +210,9 @@ test('denies Kaneo calls that bypass the adapter', async () => {
   await assertDenied(bash('temper-board card-get --project proj-other --json \'{"ref":"#1"}\''), 'other project');
 });
 
-test('denies temper-board verbs about the workspace or other projects, and event', async () => {
+test('denies temper-board verbs about the workspace or other projects, event and go', async () => {
   for (const verb of ['workspaces', 'projects', 'project-create', 'project-link', 'project-rename', 'project-set-origin',
-    'project-find-by-repo', 'project-find-grilling', 'event']) {
+    'project-find-by-repo', 'project-find-grilling', 'event', 'go']) {
     await assertDenied(bash(`temper-board ${verb} --project ${PROJECT}`, worktree), verb);
   }
   await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree), '--workspace');

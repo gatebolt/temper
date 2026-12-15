@@ -1,27 +1,23 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv, tempRoot } from './helpers/hermetic.mjs';
+import { bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { alive } from './helpers/alive.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { createClient, KaneoError } from '../lib/kaneo.mjs';
-import { createBoard, MARKER } from '../lib/board.mjs';
-import { appendEvent } from '../lib/events.mjs';
+import { KaneoError } from '../lib/kaneo.mjs';
+import { MARKER } from '../lib/board.mjs';
 import { MACOS_REFUSAL, runCycle, runLoop, UNSANDBOXED_WARNING } from '../lib/loop.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const LOOP_BIN = join(ROOT, 'bin', 'temper-loop');
 // The tests that start bin/temper-loop itself: it refuses macOS, and nothing gets round that.
 const MAC = process.platform === 'darwin' ? 'temper-loop refuses macOS' : false;
-const REPO_BIN = join(ROOT, 'bin', 'temper-repo');
 const TOKEN = 'tok-LOOP-SECRET-987';
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (args, opts = {}) => String(hermeticGit(args, opts) ?? '').trim();
@@ -33,14 +29,9 @@ let fake;
 afterEach(async () => { await fake?.close(); fake = undefined; });
 
 async function setup({ cards = [], script = {}, limits = {}, initiative = {}, land, attach = false } = {}) {
-  fake = await startFakeKaneo({ token: TOKEN });
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-loop-')));
-  const home = join(base, 'home');
-  mkdirSync(home);
-  const project = fake.state.addProject({ slug: 'kan' });
-  const client = createClient({ url: fake.url, token: TOKEN });
-  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1', events: (line) => appendEvent(project.id, line, { home, secrets: [TOKEN] }) });
-  await board.ensureColumns();
+  const booted = await bootBoard(TOKEN, { prefix: 'temper-loop-' });
+  ({ fake } = booted);
+  const { base, home, project, board } = booted;
 
   const tasks = {};
   const add = ({ key, type, column = 'Ready', labels = [], title = key, description = '' }) => {
@@ -50,22 +41,7 @@ async function setup({ cards = [], script = {}, limits = {}, initiative = {}, la
   for (const c of cards) add(c);
   for (const c of cards) for (const blocker of c.blockedBy ?? []) fake.state.addRelation(tasks[blocker].id, tasks[c.key].id, 'blocks');
 
-  let origin;
-  let loop;
-  if (attach) {
-    const standIn = makeBare(join(base, 'github.git'));
-    const folder = makeRepo(join(base, 'mine'), { remote: standIn });
-    git(['-C', folder, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
-    assertInside(base, folder);
-    const out = execFileSync(process.execPath, [REPO_BIN, 'attach', '--json', JSON.stringify({
-      folder, barePath: join(base, 'app.git'), loopClonePath: join(base, 'loop'), boardLine: `kaneo project ${project.id}`,
-    })], { encoding: 'utf8', cwd: base, env: hermeticEnv(base, { PATH: process.env.PATH, HOME: home, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }) });
-    ({ loopFolder: loop, originPath: origin } = JSON.parse(out));
-  } else {
-    origin = makeBare(join(base, 'app.git'));
-    loop = makeRepo(join(base, 'loop'), { remote: origin });
-    git(['-C', loop, 'push', '-q', '-u', 'origin', 'main'], { stdio: 'ignore' });
-  }
+  const { loop, origin } = makeLoopRepo(base, { home, project, attach });
 
   const claude = fakeClaude(join(base, 'fakebin'));
   const scriptFile = join(base, 'script.json');

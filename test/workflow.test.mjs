@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { epicRollUp, hasEnded, isFixRound, nextCard, wrapUpDue } from '../lib/workflow.mjs';
+import { epicRollUp, goMoves, hasEnded, isFixRound, nextCard, wrapUpDue } from '../lib/workflow.mjs';
 
 let n = 0;
 const card = (over) => ({ id: `t${++n}`, number: n, type: 'story', column: 'Ready', labels: [], blockedBy: [], parentId: null, ...over });
@@ -61,4 +61,16 @@ test('the wrap-up is due once every epic is Done and nothing of temper\'s is und
   assert.equal(wrapUpDue([initiative, epic, card({ type: null, column: 'In Progress' })], initiative), true);
   assert.equal(wrapUpDue([initiative, epic, card({ column: 'Ready' })], initiative), false);
   assert.equal(wrapUpDue([initiative, epic], { ...initiative, column: 'Ready' }), false);
+});
+
+test('goMoves readies only the Backlog cards of the Initiative\'s own tree, and starts it only before a go', () => {
+  const initiative = card({ type: 'initiative', column: 'Grilling' });
+  const epic = card({ type: 'epic', column: 'Backlog', parentId: initiative.id });
+  const story = card({ column: 'Backlog', parentId: epic.id });
+  const moved = card({ column: 'Ready', parentId: epic.id });
+  const other = card({ column: 'Backlog' });
+  const cards = [other, story, moved, epic, initiative];
+  assert.deepEqual(goMoves(cards, initiative), { ready: [epic, story], start: true });
+  assert.deepEqual(goMoves(cards, { ...initiative, column: 'In Progress' }).start, false);
+  assert.deepEqual(goMoves([other, { ...story, column: 'Ready' }, moved, { ...epic, column: 'Ready' }], initiative).ready, []);
 });

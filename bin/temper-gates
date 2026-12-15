@@ -16,6 +16,7 @@ const { GATE_FAILED, GATE_TIMED_OUT, gatesValue, gateCommands } = await load('te
 const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.mjs');
 const { RUN_ID_VAR, newRunId, reapRun } = await load('reap.mjs');
 const { isolatedGitEnv, runGit } = await load('safe-git.mjs');
+const { parseFlags } = await load('cli.mjs');
 
 // A gate that runs longer than this fails: a hung test server must not hold up the board for ever.
 const GATE_TIMEOUT_MS = 20 * 60_000;
@@ -30,17 +31,8 @@ function fail(message) {
   process.exit(2);
 }
 
-const BOOLEAN = new Set(['fresh']);
-const flags = {};
-const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i += 1) {
-  const name = argv[i].startsWith('--') ? argv[i].slice(2) : null;
-  if (name !== null && BOOLEAN.has(name)) { flags[name] = true; continue; }
-  if (name === null || argv[i + 1] === undefined) fail(`unexpected argument ${argv[i]}`);
-  flags[name] = argv[i + 1];
-  i += 1;
-}
-if (!flags.cwd) fail('missing --cwd');
+let flags;
+try { flags = parseFlags(process.argv.slice(2), { booleans: ['fresh'], required: ['cwd'] }); } catch (err) { fail(err.message); }
 const timeoutMs = flags['timeout-ms'] === undefined ? GATE_TIMEOUT_MS : Number(flags['timeout-ms']);
 if (!(timeoutMs > 0)) fail('--timeout-ms must be a positive number');
 const composeProject = flags['compose-project'];

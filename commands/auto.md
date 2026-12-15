@@ -23,7 +23,6 @@ This command runs these executables from this plugin, on PATH while it is enable
 - `temper-preflight`: checks the platform, Node and the Kaneo credentials before anything else;
 - `temper-board`: the only code that talks to Kaneo;
 - `temper-repo`: the only code that sets up or pushes to the bare repo;
-- `temper-settings`: writes the card sessions' settings file;
 - `temper-loop`: the loop itself, which runs `temper-gates` when it lands a card.
 
 If one isn't found, call it by its full path under this plugin's `bin/`. Besides
@@ -49,7 +48,7 @@ claude
 the shell's history. When `creds` prints an HTTP status instead, the URL or the
 token is wrong: say which status, and stop.
 
-Every `temper-board`, `temper-settings` and `temper-loop` call runs bare and
+Every `temper-board` and `temper-loop` call runs bare and
 inherits both:
 
 ```
@@ -98,7 +97,9 @@ the loop resumes there, so ask the user to run `/temper:auto` in that folder, an
 stop. Otherwise offer the unfinished Initiatives: those in Grilling, and those
 whose tree isn't all Done. List them with `cards`, and let the user pick one.
 
-- A grill in progress goes back to section 2, step 3.
+- A grill in progress goes back to section 2, step 3. One still in Grilling with
+  cards of its tree already in Ready had its "go" cut short: run `go` again
+  (section 3), then go to section 4.
 - A built tree goes to section 4.
 
 Done when the user has picked an Initiative, or none is unfinished and you've said so.
@@ -246,10 +247,11 @@ user's folder: tell the user the lines arrive with `git pull temper <default>`.
 **Both:** record the bare repo and the loop folder on the project, so a later
 resume can find them:
 `project-set-origin --project <id> --json '{"originPath":"<bare path>","repoUrl":"<folder remote url, if any>","loopFolder":"<loop folder>"}'`.
-Then move every card in the tree to Ready and the Initiative to In Progress
-(`card-move --project <id> --json '{"ref":"#2","column":"Ready"}'`; list the
-cards with `cards --project <id>`). Only this Initiative's tree moves: in a linked
-project, the cards that were there before stay where they are. Then run the loop
+Then run `go --project <id> --json '{"initiative":"#1"}'`, with the
+Initiative's ref. It moves every Backlog card in the Initiative's tree to Ready,
+then the Initiative to In Progress, last. Only this Initiative's tree moves: in a
+linked project, the cards that were there before stay where they are. If `go`
+fails part way, run it again: it moves only what is left. Then run the loop
 (section 4). The loop folder is the `loopFolder`
 that `temper-repo` returned, always a clone whose `origin` is the bare repo.
 
@@ -258,19 +260,21 @@ Done when the repo is set up, the tree is Ready, and the Initiative is In Progre
 ## 4. Run the loop
 
 1. If `~/.claude/temper-auto/<project>/loop.pid` names a live process, a loop is
-   already running: say so, skip the start and the settings below, and follow its
-   event log (step 5) instead of starting a second one.
-2. Run `temper-settings --loop-folder <dir> --origin <bare> --project <id> --kaneo-url "$TEMPER_KANEO_URL" --out ~/.claude/temper-auto/<project>/settings.json`.
-   It prints the settings path.
-3. Find the `claude` binary: run `command -v claude` (or `type -P claude` in bash).
+   already running: say so, skip the start below, and follow its event log
+   (step 4) instead of starting a second one.
+2. Find the `claude` binary: run `command -v claude` (or `type -P claude` in bash).
    It must print an absolute path to an executable file. If it prints nothing, or
    an alias, tell the user the loop needs `claude` itself on PATH, not only a shell
    alias, and stop.
-4. Start the loop from the loop folder, with Bash `run_in_background: true`:
+3. Start the loop from the loop folder, with Bash `run_in_background: true`:
 
    ```
-   cd <loop folder> && temper-loop --project <id> --loop-folder <dir> --origin <bare> --settings <settings path> --plugin-dir <this plugin's folder> --claude <absolute path of claude>
+   cd <loop folder> && temper-loop --project <id> --loop-folder <dir> --origin <bare> --settings ~/.claude/temper-auto/<project>/settings.json --plugin-dir <this plugin's folder> --claude <absolute path of claude>
    ```
+
+   Before each card, the loop writes that card's settings file in the `cards`
+   folder beside the `--settings` path, named by its ticket
+   (`cards/<ticket>.settings.json`).
 
    The loop inherits the Kaneo URL and token from this session, and hands them
    to each card session through its environment. The card's commands don't get
@@ -281,10 +285,10 @@ Done when the repo is set up, the tree is Ready, and the Initiative is In Progre
    stops the loop. Choosing "Move to background and exit" keeps it running, by the
    user's choice. A later `/temper:auto` that finds `loop.pid` alive says so and
    follows its event log instead of starting a second loop.
-5. Load Monitor and watch `tail -n 0 -F ~/.claude/temper-auto/<project>/events.log`.
+4. Load Monitor and watch `tail -n 0 -F ~/.claude/temper-auto/<project>/events.log`.
    A watch ends after at most 30 minutes: re-arm it each time it ends.
-6. Relay every line as it arrives, verbatim.
-7. Tell the user:
+5. Relay every line as it arrives, verbatim.
+6. Tell the user:
    - **Pausing:** adding the `Paused` label to the Initiative makes the loop
      finish the current card, then pick up nothing until the label is removed. Closing the terminal stops everything at once.
    - **Reviewing:** each Done story's review record holds the `git log` and

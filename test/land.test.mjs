@@ -1,24 +1,15 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { makeBare, makeRepo, refsOf } from './helpers/git-fixture.mjs';
-import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
+import { makeBare, refsOf } from './helpers/git-fixture.mjs';
+import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { createClient } from '../lib/kaneo.mjs';
-import { createBoard } from '../lib/board.mjs';
+import { IDENTITY, bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { landCard } from '../lib/land.mjs';
 import { runCycle } from '../lib/loop.mjs';
-const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
-const REPO_BIN = join(ROOT, 'bin', 'temper-repo');
 const TOKEN = 'tok-LAND-SECRET-123';
-const IDENTITY = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' };
 sealProcessEnv();
 Object.assign(process.env, IDENTITY);
 const git = (args) => hermeticGit(['-c', 'commit.gpgsign=false', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -36,14 +27,10 @@ function commitFile(dir, file, text, message) {
 }
 
 async function setup({ gates = 'true', column = 'Testing', siblings = [], attach = false, type = 'story', objectFormat } = {}) {
-  fake = await startFakeKaneo({ token: TOKEN });
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-land-')));
-  const home = join(base, 'home');
-  mkdirSync(home);
-  const project = fake.state.addProject({ slug: 'kan' });
   const lines = [];
-  const board = createBoard({ client: createClient({ url: fake.url, token: TOKEN }), projectId: project.id, workspaceId: 'ws1', events: (l) => lines.push(l) });
-  await board.ensureColumns();
+  const booted = await bootBoard(TOKEN, { prefix: 'temper-land-', events: (l) => lines.push(l) });
+  ({ fake } = booted);
+  const { base, home, project, board } = booted;
   const add = (title, col, labels, description = '') => fake.state.addTask({ projectId: project.id, title, column: col, labels, description });
   const initiative = add('Ship it', 'In Progress', ['type:initiative']);
   let epic;
@@ -60,24 +47,8 @@ async function setup({ gates = 'true', column = 'Testing', siblings = [], attach
   }
 
   const temperMd = `# temper\n\n- Gates: ${gates}\n- Commits: lowercase\n`;
-  let origin;
-  let loop;
-  let standIn;
-  if (attach) {
-    standIn = makeBare(join(base, 'github.git'));
-    const folder = makeRepo(join(base, 'mine'), { remote: standIn, files: { 'README.md': '# app\n', '.claude/temper.md': temperMd } });
-    git(['-C', folder, 'push', '-q', 'origin', 'main']);
-    assertInside(base, folder);
-    const out = execFileSync(process.execPath, [REPO_BIN, 'attach', '--json', JSON.stringify({
-      folder, barePath: join(base, 'app.git'), loopClonePath: join(base, 'loop'), boardLine: `kaneo project ${project.id}`,
-    })], { encoding: 'utf8', cwd: base, env: hermeticEnv(base, { PATH: process.env.PATH, HOME: home, ...IDENTITY }) });
-    ({ loopFolder: loop, originPath: origin } = JSON.parse(out));
-  } else {
-    origin = makeBare(join(base, 'app.git'), { objectFormat });
-    loop = makeRepo(join(base, 'loop'), { remote: origin, objectFormat, files: { 'README.md': '# app\n', '.claude/temper.md': temperMd } });
-    git(['-C', loop, 'push', '-q', '-u', 'origin', 'main']);
-    appendFileSync(join(loop, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
-  }
+  const { loop, origin, standIn } = makeLoopRepo(base, { home, project, attach, objectFormat, exclude: true,
+    files: { 'README.md': '# app\n', '.claude/temper.md': temperMd } });
   const slug = `kan-${card.number}-add-thing`;
   const branch = `feat/${slug}`;
   const worktree = join(loop, '.claude', 'worktrees', slug);

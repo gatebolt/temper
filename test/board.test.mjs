@@ -690,3 +690,49 @@ test('a description whose pages stop advancing is an error, not a loop', async (
   assert.equal(r.code, 1);
   assert.match(r.stderr, /stopped advancing at offset 0/);
 });
+
+test('a usage error exits 2 and a failure exits 1', async () => {
+  await boot();
+  for (const [verb, json, flags, message] of [
+    ['no-such-verb', undefined, undefined, /unknown verb no-such-verb/],
+    ['cards', undefined, ['--project'], /unexpected argument --project/],
+    ['cards', undefined, [], /cards needs --project/],
+  ]) {
+    const r = await run(verb, json, flags ? { flags } : undefined);
+    assert.equal(r.code, 2, `${verb}: ${r.stderr}`);
+    assert.match(r.stderr, message);
+  }
+  const bad = await new Promise((resolve) => execFile(process.execPath, [BIN, 'card-get', '--project', project.id, '--json', '{'],
+    { env: { PATH: process.env.PATH, HOME: home, TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: token } }, (error, stdout, stderr) => resolve({ code: error?.code, stderr })));
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr, /--json is not valid JSON/);
+  const gone = await run('card-get', { ref: '#99' });
+  assert.equal(gone.code, 1);
+  assert.match(gone.stderr, /no card matches #99/);
+});
+
+test('go readies the Initiative\'s Backlog tree, starts the Initiative last, and can run again', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const add = (column, type) => fake.state.addTask({ projectId: project.id, column, labels: [`type:${type}`] });
+  const initiative = add('Grilling', 'initiative');
+  const epic = add('Backlog', 'epic');
+  const story = add('Backlog', 'story');
+  const earlier = add('Backlog', 'story');
+  fake.state.addRelation(initiative.id, epic.id, 'subtask');
+  fake.state.addRelation(epic.id, story.id, 'subtask');
+  const sent = fake.requests.length;
+  const out = await ok('go', { initiative: `#${initiative.number}` });
+  assert.deepEqual(out, { initiative: `${project.slug.toUpperCase()}-${initiative.number}`, ready: [epic, story].map((c) => `${project.slug.toUpperCase()}-${c.number}`), started: true });
+  const column = async (t) => (await ok('card-get', { ref: t.id })).column;
+  assert.deepEqual([await column(initiative), await column(epic), await column(story), await column(earlier)], ['In Progress', 'Ready', 'Ready', 'Backlog']);
+  const moves = fake.requests.slice(sent).filter((r) => r.method === 'PUT' && r.path.startsWith('/api/task/status/'));
+  assert.equal(moves.at(-1).path, `/api/task/status/${initiative.id}`);
+
+  const again = fake.requests.length;
+  assert.deepEqual(await ok('go', { initiative: `#${initiative.number}` }), { ...out, ready: [], started: false });
+  assert.deepEqual(fake.requests.slice(again).filter((r) => r.method !== 'GET'), []);
+  const r = await run('go', { initiative: `#${story.number}` });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /is not an Initiative/);
+});

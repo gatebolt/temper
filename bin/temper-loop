@@ -12,24 +12,14 @@ const { createBoard } = await load('board.mjs');
 const { appendEvent, redact } = await load('events.mjs');
 const { UNSANDBOXED_WARNING, runLoop } = await load('loop.mjs');
 const { landCard } = await load('land.mjs');
+const { exitWith, parseFlags } = await load('cli.mjs');
+const { plainHost } = await load('githost/plain.mjs');
 
 const url = process.env.TEMPER_KANEO_URL;
 const token = process.env.TEMPER_KANEO_TOKEN;
 
-const flags = {};
-const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i += 2) {
-  if (!argv[i].startsWith('--') || argv[i + 1] === undefined) {
-    process.stderr.write(`temper-loop: unexpected argument ${argv[i]}\n`);
-    process.exit(2);
-  }
-  flags[argv[i].slice(2)] = argv[i + 1];
-}
-const missing = ['project', 'loop-folder', 'origin', 'settings'].filter((f) => !flags[f]);
-if (missing.length) {
-  process.stderr.write(`temper-loop: missing ${missing.map((f) => `--${f}`).join(', ')}\n`);
-  process.exit(2);
-}
+let flags;
+try { flags = parseFlags(process.argv.slice(2), { required: ['project', 'loop-folder', 'origin', 'settings'] }); } catch (err) { exitWith('temper-loop', err); }
 const projectId = flags.project;
 const post = (line) => appendEvent(projectId, line, { secrets: [token] });
 
@@ -80,10 +70,11 @@ const board = createBoard({ client, projectId, events: post });
 
 const loopFolder = resolve(flags['loop-folder']);
 const originPath = resolve(flags.origin);
+const host = plainHost(originPath);
 // A Repo: line means the user's folder kept its own origin.
 const remoteMode = async () => /^Repo:/m.test((await client.request('GET', `/project/${projectId}`)).description ?? '');
 const land = async (card) =>
-  landCard({ card, board, loopFolder, originPath, projectId, home: os.homedir(), events: post, signal: controller.signal, remoteMode: await remoteMode() });
+  landCard({ card, board, loopFolder, host, projectId, home: os.homedir(), events: post, signal: controller.signal, remoteMode: await remoteMode() });
 
 if (process.platform !== 'darwin') process.stderr.write(`temper-loop: ${UNSANDBOXED_WARNING.replace(/^auto: /, '')}\n`);
 let code = 0;
@@ -94,6 +85,7 @@ try {
     board, projectId, land, remoteMode,
     loopFolder,
     originPath,
+    host,
     settingsPath: resolve(flags.settings),
     pluginDir: flags['plugin-dir'] ? resolve(flags['plugin-dir']) : root,
     env: process.env,

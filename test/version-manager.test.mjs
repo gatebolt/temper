@@ -4,16 +4,12 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
-import { createClient } from '../lib/kaneo.mjs';
-import { createBoard } from '../lib/board.mjs';
+import { IDENTITY, bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { appendEvent } from '../lib/events.mjs';
 import { runCycle } from '../lib/loop.mjs';
 import { landCard } from '../lib/land.mjs';
@@ -23,7 +19,7 @@ const TOKEN = 'tok-FNM-SECRET-456';
 
 sealProcessEnv();
 // The land's own git (the squash commit) runs in this process.
-Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' });
+Object.assign(process.env, IDENTITY);
 
 let fake;
 afterEach(async () => { await fake?.close(); fake = undefined; });
@@ -60,21 +56,14 @@ function fnmPath(base) {
 }
 
 async function setup(script, { gates = 'none' } = {}) {
-  fake = await startFakeKaneo({ token: TOKEN });
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-fnm-')));
-  const home = join(base, 'home');
-  mkdirSync(home);
-  const project = fake.state.addProject({ slug: 'kan' });
-  const board = createBoard({ client: createClient({ url: fake.url, token: TOKEN }), projectId: project.id, workspaceId: 'ws1',
-    events: (line) => appendEvent(project.id, line, { home, secrets: [TOKEN] }) });
-  await board.ensureColumns();
+  const booted = await bootBoard(TOKEN, { prefix: 'temper-fnm-' });
+  ({ fake } = booted);
+  const { base, home, project, board } = booted;
   fake.state.addTask({ projectId: project.id, title: 'init', column: 'In Progress', labels: ['type:initiative'] });
   const card = fake.state.addTask({ projectId: project.id, title: 'thing', column: 'Ready', labels: ['type:story'] });
 
-  const origin = makeBare(join(base, 'app.git'));
-  const loop = makeRepo(join(base, 'loop'), { remote: origin, files: { 'README.md': '# app\n', '.claude/temper.md': `# app\n\n- Gates: ${gates}\n` } });
-  hermeticGit(['-C', loop, 'push', '-q', '-u', 'origin', 'main'], { stdio: 'ignore' });
-  writeFileSync(join(loop, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
+  const { loop, origin } = makeLoopRepo(base, { home, project, exclude: true,
+    files: { 'README.md': '# app\n', '.claude/temper.md': `# app\n\n- Gates: ${gates}\n` } });
 
   const fnm = fnmPath(base);
   const scriptFile = join(base, 'script.json');
@@ -85,7 +74,7 @@ async function setup(script, { gates = 'none' } = {}) {
     PATH: fnm.PATH, FNM_DIR: fnm.FNM_DIR, FNM_MULTISHELL_PATH: fnm.FNM_MULTISHELL_PATH, HOME: home, TMPDIR: tmpdir(),
     DOCKER_HOST: 'unix:///nonexistent/docker.sock', TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: TOKEN,
     FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: join(base, 'claude.jsonl'), FAKE_CLAUDE_SH_LOG: shLog,
-    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+    ...IDENTITY,
   });
   const stateDir = join(home, '.claude', 'temper-auto', project.id);
   const opts = {

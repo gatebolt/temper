@@ -313,6 +313,17 @@ test('temper-repo refuses a missing path argument', () => {
   assert.match(r.stderr, /originPath is missing/);
 });
 
+test('temper-repo exits 2 on a usage error and 1 on a failure', () => {
+  const env = hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp });
+  for (const [args, message] of [[['default-branch'], /usage: temper-repo/], [['nope', '--json', '{}'], /unknown verb nope/], [['default-branch', '--json', '{'], /not valid JSON/]]) {
+    const r = spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', cwd: tmp, env });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, message);
+  }
+  const r = spawnSync(process.execPath, [BIN, 'default-branch', '--json', JSON.stringify({ originPath: join(tmp, 'none.git') })], { encoding: 'utf8', cwd: tmp, env });
+  assert.equal(r.status, 1, r.stderr);
+});
+
 test('temper-repo expands a leading ~/ in its path arguments to the home folder', () => {
   const args = { name: 'app', barePath: '~/app.git', clonePath: '~/app', boardLine: 'kaneo project p1' };
   const r = spawnSync(process.execPath, [BIN, 'new-app', '--json', JSON.stringify(args)], {
