@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync }
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync }
   from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -571,10 +571,12 @@ test('card session gets the gh shim first on PATH and TEMPER_ORIGIN', async () =
   const wrappers = join(t.stateDir, 'bin');
   assert.equal(call.env.PATH, `${wrappers}:${t.env.PATH}`);
   for (const [name, script] of [['gh', join(ROOT, 'shims', 'gh')], ['temper-board', join(ROOT, 'bin', 'temper-board')],
-    ['temper-gates', join(ROOT, 'bin', 'temper-gates')]]) {
+    ['temper-gates', join(ROOT, 'bin', 'temper-gates')], ['temper-review-plan', join(ROOT, 'bin', 'temper-review-plan')]]) {
     assert.equal(readFileSync(join(wrappers, name), 'utf8'),
       `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   }
+  assert.ok(statSync(join(wrappers, 'temper-review-plan')).mode & 0o111, 'temper-review-plan is executable');
+  assert.match(execFileSync(join(wrappers, 'temper-review-plan'), ['--help'], { encoding: 'utf8' }), /usage: temper-review-plan/);
   const settingsPath = join(t.stateDir, 'cards', 'KAN-2.settings.json');
   assert.equal(call.env.CLAUDE_ENV_FILE, join(t.stateDir, 'cards', 'KAN-2.settings.env.sh'));
   assert.equal(call.env.HOME, t.env.HOME);

@@ -253,6 +253,7 @@ test('denies the loop\'s own tools to a card session, and keeps temper-board and
     'cd /tmp && env temper-repo attach --json {}',
   ]) await assertDenied(bash(cmd, worktree), cmd);
   await assertAllowed(bash('temper-gates --cwd . --fresh', worktree), 'temper-gates');
+  await assertAllowed(bash('temper-review-plan --cwd . --reviewed abc123', worktree), 'temper-review-plan');
   await assertAllowed(bash(`temper-board cards --project ${PROJECT}`, worktree), 'temper-board');
 });
 
