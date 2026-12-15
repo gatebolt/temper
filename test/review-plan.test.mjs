@@ -53,6 +53,17 @@ test('a small code change is light, with quality', () => {
   assert.match(p.fixedPoint, /^[0-9a-f]{40}$/);
 });
 
+test('a card\'s own .scratch files are not counted or treated as code', () => {
+  const a = repo();
+  commit(a.clone, { 'src/a.js': lines(20), '.scratch/x/spec.md': lines(400), '.scratch/x/plan.md': lines(400) });
+  const p = plan(a.clone);
+  assert.equal(p.panel, 'light');
+  assert.equal(p.addedLines, 20);
+  const b = repo();
+  commit(b.clone, { '.scratch/x/spec.md': lines(10) });
+  assert.equal(plan(b.clone).quality, false);
+});
+
 test('over 150 hand-written lines is full', () => {
   assert.equal(PANEL_LINE_LIMIT, 150);
   const a = repo();
