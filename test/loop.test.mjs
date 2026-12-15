@@ -208,9 +208,11 @@ test('stall limit sends the card to Blocked with Needs you', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
     script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 20_000 }] },
-    limits: { stallMs: 300 },
+    limits: { stallMs: 1e9, hardMs: 1e12 },
   });
-  assert.equal(await runCycle(t.opts), 'ran');
+  // The clock passes the stall limit only once the session's line is in, however slow the machine is to start it.
+  const now = () => Date.now() + (t.events().includes('#2 build: task 1/1 — start') ? 2e9 : 0);
+  assert.equal(await runCycle({ ...t.opts, now }), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
   assert.ok(t.comments('s').some((c) => c.includes('Needs you: budget exceeded — stall') && c.includes('Got to: #2 build: task 1/1 — start')), t.comments('s').join('\n'));
   assert.match(t.events(), /^#2 auto: blocked — budget exceeded — stall/m);
