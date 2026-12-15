@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv, tempRoot } from './helpers/hermetic.mjs';
 import { bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -1216,6 +1217,59 @@ test('a process the card session started outside its process group is killed whe
     rmSync(pidFile, { force: true });
   }
 });
+
+test('a session that lingers after labelling its card ready-to-land is stopped after the grace, cleanly, and not Blocked', async () => {
+  const pidFile = join(tmpdir(), `temper-daemon-${process.pid}-${Date.now()}`);
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
+    script: { '*': [{ daemon: pidFile }, { label: 'ready-to-land' }, { sleep: 60_000 }] },
+  });
+  // A docker that only logs its calls: the card's compose project must be cleaned up after the stop.
+  const dockerBin = join(t.base, 'dockerbin');
+  fakeBin(dockerBin, 'docker');
+  const env = { ...t.env, PATH: `${dockerBin}:${t.env.PATH}` };
+  try {
+    const started = Date.now();
+    assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+    assert.ok(Date.now() - started < 10_000);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    await waitFor(() => !alive(pid), 'the detached child to die', { tries: 40 });
+    const card = await t.board.getCard(t.tasks.s.id);
+    assert.notEqual(card.column, 'Blocked');
+    assert.ok(card.labels.includes('ready-to-land'));
+    assert.match(t.events(), /^#2 auto: ended — stopped the session 200 ms after the card's end state$/m);
+    assert.match(readFileSync(join(dockerBin, 'docker.calls'), 'utf8'),
+      /--filter label=com\.docker\.compose\.project=temper-kan-2-card/);
+  } finally {
+    try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ }
+    rmSync(pidFile, { force: true });
+  }
+});
+
+test('a session busy after an end state the user undid is not stopped', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 1000 },
+    script: { '*': [{ label: 'ready-to-land' }, { board: ['card-unlabel', { ref: 'KAN-2', name: 'ready-to-land' }] },
+      { sleep: 2500 }, ...done] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.doesNotMatch(t.events(), /auto: ended/);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+for (const column of ['Blocked', 'Done']) {
+  test(`Blocked and Done are end states for the backstop too: ${column}`, async () => {
+    const t = await setup({
+      cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
+      script: { '*': [{ move: column }, { sleep: 60_000 }] },
+    });
+    const started = Date.now();
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.ok(Date.now() - started < 10_000);
+    assert.match(t.events(), /^#2 auto: ended — stopped the session/m);
+    assert.equal(await t.column('s'), column);
+  });
+}
 
 test('a session that Blocks its own card has its budget reset when the user moves it out', async () => {
   const t = await setup({

@@ -71,7 +71,10 @@ Load `temper:progress` before the first step.
   then end.
 - **How a session ends.** Leave the card labelled `ready-to-land`, in Done, in
   Blocked, or waiting on a blocker you created. The loop moves a card left anywhere
-  else to Blocked, with `Needs you: card session ended at <column>`.
+  else to Blocked, with `Needs you: card session ended at <column>`. Before you
+  end, no background agent or command you started may still be running: stop
+  any (TaskStop), and never wait on one whose result you no longer need. The
+  loop stops a session 60 s after its card reaches an end state.
 
 Done when you know the rules before the first step.
 
