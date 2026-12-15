@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
+const command = (name) => readFileSync(join(ROOT, 'commands', `${name}.md`), 'utf8');
 
 test('check keeps the full panel as its default and offers a light one', () => {
   const check = skill('check');
@@ -73,4 +74,32 @@ test('finish skips its re-gate only when git shows nothing but .scratch deletion
   assert.match(s, /every line is a `D` under `\.scratch\/<slug>\/`/);
   assert.match(s, /no `Commit:` sha/);
   assert.match(s, /run every gate command again/);
+});
+
+test('feature keeps --full across the /to-spec hand-over', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  assert.match(f, /--full/);
+  assert.match(f, /`\.scratch\/<slug>\/full`/);
+});
+
+test('feature implementers test by reference and run the gates once at the end', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const pinned = f.slice(f.indexOf('## Handing back to temper'));
+  assert.match(pinned, /test files that mention it by path or basename/);
+  assert.match(pinned, /none do, run no tests/);
+  assert.match(pinned, /before the final whole-branch review/);
+});
+
+test('feature builds a plan of 3 tasks or fewer inline unless --full', () => {
+  const f = command('feature');
+  assert.match(f, /3 `### Task` headings or fewer/);
+  assert.match(f, /`superpowers:executing-plans`/);
+  assert.match(f, /`superpowers:subagent-driven-development`/);
+  assert.doesNotMatch(f, /the choice is \*\*Subagent-Driven\*\*/);
+});
+
+test('feature sizes its check with temper-review-plan', () => {
+  const f = command('feature');
+  assert.match(f, /`temper-review-plan --cwd \. --whole-branch-reviewed`/);
+  assert.doesNotMatch(f, /quality seat \*\*no\*\*/);
 });

@@ -19,11 +19,18 @@ written here is only what temper adds.
 Load `temper:progress` before the first step. It keeps the user posted for the
 whole run.
 
+**`--full`** in the ask, or after `build`, asks for today's most thorough run: the
+full review panel, and a subagent-driven build at any plan size. Without it the
+panel is sized to the change and a small plan is built inline. Testing by
+reference and finish's proven re-gate skip apply either way: neither takes review
+out.
+
 ## Part A — shape it
 
 ### A1. Start
 
-Load `temper:start` with the kind `feat`.
+Load `temper:start` with the kind `feat`. When the ask carries `--full`, create an
+empty `.scratch/<slug>/full`, so part B knows.
 
 Done when the session is in `.claude/worktrees/<slug>` on the branch `feat/<slug>`.
 
@@ -75,8 +82,12 @@ If the tree has uncommitted changes that aren't the spec or research notes, a
 previous build stopped partway through. Ask whether to keep them — committed,
 following the Commits field — or discard them.
 
-Commit the spec and research notes following the Commits field of the repo's
-`.claude/temper.md`.
+`--full` applies to this build when `build` carries it or `.scratch/<slug>/full`
+exists; when only `build` carries it, create the file.
+
+Commit the spec, research notes and any `full` file following the Commits field of
+the repo's `.claude/temper.md`. `.scratch/` may be git-ignored: add it with
+`git add -f`.
 
 If `.scratch/<slug>/plan.md` already exists, this is a resumed build: go to B4.
 
@@ -86,7 +97,8 @@ Done when the spec is committed on `feat/<slug>` and the tree is clean.
 
 Load `superpowers:writing-plans`, working from `.scratch/<slug>/spec.md` and
 saving the plan to `.scratch/<slug>/plan.md`. When it offers a choice of how to
-execute, the choice is **Subagent-Driven**, starting after step B4.
+execute, the choice is the one B5 makes from the plan's size, starting after step
+B4.
 
 Done when `plan.md` is saved with its tasks.
 
@@ -105,6 +117,11 @@ finish takes the place of `superpowers:finishing-a-development-branch` here.
 
 While it runs, post a progress line as each task starts, as its review comes back,
 and as each fix starts, in the shape `build: task <n>/<total> — <what>`.
+
+While working, for each file you change, run the test files that mention it by
+path or basename (search the repo's test folder for either); when none do, run no
+tests. Don't run the full suite inside a task. After the last task, and before the
+final whole-branch review, run every gate command in `.claude/temper.md` once.
 ```
 
 When a long session compacts, instructions in the conversation get summarised,
@@ -126,10 +143,19 @@ Done when the user says go.
 
 ### B5. Build
 
-Load `superpowers:subagent-driven-development` on `.scratch/<slug>/plan.md`. The
-worktree already exists; it works in this one. When its final review is clean it
-hands back here, as the plan's "Handing back to temper" section says, and doesn't
-load `superpowers:finishing-a-development-branch`.
+Choose the build loop from the plan's size, every time this step runs — a resumed
+build chooses again:
+
+- **3 `### Task` headings or fewer, without `--full`** — load
+  `superpowers:executing-plans` on `.scratch/<slug>/plan.md`: the tasks built in
+  this session, test-first, with a commit per task, then one whole-branch review.
+  The end-of-build gate run is the main session's own.
+- **4 or more, or `--full`** — load `superpowers:subagent-driven-development` on
+  it.
+
+The worktree already exists; either loop works in this one. When its final review
+is clean it hands back here, as the plan's "Handing back to temper" section says,
+and doesn't load `superpowers:finishing-a-development-branch`.
 
 Keep its final message's list of **rulings** — its ledger is deleted when it
 finishes, so that message is the only copy.
@@ -144,12 +170,19 @@ stopped with its report.
 
 ### B6. Check
 
+Run `temper-review-plan --cwd . --whole-branch-reviewed` — both build loops end
+with a whole-branch review. It prints the **review plan**: `fixed point: <sha>
+(<reason>)`, `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. A
+risky path, or more than 150 hand-written lines outside tests, gets the full panel.
+Note the panel and its reason as a ruling for the pull request.
+
 Load `temper:check` with:
 
 - mode `build`
-- the default fixed point
+- the review plan's fixed point
 - intent `.scratch/<slug>/spec.md`
-- quality seat **no** — the build loop's final review already covered it
+- the review plan's quality seat
+- the review plan's panel — `full` under `--full`
 - no baseline
 
 Done when `check` has written its verdict.
