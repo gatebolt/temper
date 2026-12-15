@@ -60,6 +60,17 @@ test('stops at the first failing gate, and prints its output to stderr', async (
   assert.match(r.stderr, /^broke$/m);
 });
 
+test('--result-file says how the gates went and names the gate that did not pass', async () => {
+  const resultOf = async (line, extra = []) => {
+    const file = join(await mkdtemp(join(base, 'result-')), 'r.json');
+    const r = await gates(await scratch(line), ['--result-file', file, ...extra]);
+    return { code: r.code, ...JSON.parse(readFileSync(file, 'utf8')) };
+  };
+  assert.deepEqual(await resultOf('true; true'), { code: 0, result: 'pass', command: null });
+  assert.deepEqual(await resultOf('true; echo red && false; true'), { code: 1, result: 'fail', command: 'echo red && false' });
+  assert.deepEqual(await resultOf('true; sleep 30', ['--timeout-ms', '300']), { code: 124, result: 'timeout', command: 'sleep 30' });
+});
+
 test('temper-gates reads the Gates line and reports each gate', async () => {
   const cwd = await scratch("echo hi; node -e 'process.exit(0)'");
   const r = await gates(cwd);
@@ -111,7 +122,7 @@ test('temper-gates reports a timed-out gate, fails, and what the gate started go
   const started = Date.now();
   const r = await gates(cwd, ['--timeout-ms', '600']);
   assert.ok(Date.now() - started < 10_000, 'the timeout ended the gate');
-  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.equal(r.code, 124, r.stdout + r.stderr);
   assert.match(r.stdout, /: timed out \(\d+(\.\d)?s\)$/m);
   assert.doesNotMatch(r.stdout, /— true:/);
   assert.ok(existsSync(join(cwd, 'beat')), 'the background process ran');
@@ -136,6 +147,19 @@ test('SIGTERM to temper-gates stops the gate it is running', async () => {
   assert.equal(readFileSync(beat, 'utf8'), last, 'the gate is gone');
 });
 
+test('a signal stops temper-gates with 128 plus its number', async () => {
+  for (const [sig, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+    const cwd = await scratch('i=0;while :;do i=$((i+1));echo $i > beat;sleep 0.1;done');
+    const child = execFile(process.execPath, [GATES, '--cwd', cwd],
+      { cwd: base, env: hermeticEnv(base, { HOME: join(base, 'home'), PATH: process.env.PATH }) });
+    const exited = new Promise((resolve) => child.on('exit', (c) => resolve(c)));
+    const beat = join(cwd, 'beat');
+    await waitFor(() => existsSync(beat));
+    child.kill(sig);
+    assert.equal(await exited, code, sig);
+  }
+});
+
 // A repo whose gates need node_modules, which is gitignored: it exists in the folder but not in a fresh clone.
 async function repoNeedingInstall(gatesLine) {
   const repo = await mkdtemp(join(base, 'repo-'));
@@ -156,7 +180,7 @@ test('--fresh: gates that pass only on what is not committed fail before landing
   const repo = await repoNeedingInstall('test -d node_modules');
   assert.equal((await gates(repo)).code, 0, 'they pass in the folder itself');
   const tmp = await tmpFor();
-  const r = await gates(repo, ['--fresh', 'yes'], freshEnv(tmp));
+  const r = await gates(repo, ['--fresh'], freshEnv(tmp));
   assert.equal(r.code, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /^card: gates — test -d node_modules: fail/m);
   assert.deepEqual(readdirSync(tmp), [], 'the fresh clone is removed');
@@ -167,7 +191,7 @@ test('--fresh runs the committed Gates line, so a line that installs first passe
   await writeFile(join(repo, '.claude', 'temper.md'), '# app\n\n- Gates: mkdir node_modules; test -d node_modules\n- Verify: none\n');
   git(repo, ['commit', '-q', '-am', 'install first']);
   const tmp = await tmpFor();
-  const r = await gates(repo, ['--fresh', 'yes'], freshEnv(tmp));
+  const r = await gates(repo, ['--fresh'], freshEnv(tmp));
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^card: gates — mkdir node_modules: pass/m);
   assert.deepEqual(readdirSync(tmp), []);
@@ -181,7 +205,7 @@ test('--fresh clones a linked worktree at its own HEAD', async () => {
   await writeFile(join(wt, 'on-card'), 'x');
   git(wt, ['add', '-A']);
   git(wt, ['commit', '-q', '-m', 'card']);
-  const r = await gates(wt, ['--fresh', 'yes'], freshEnv(await tmpFor()));
+  const r = await gates(wt, ['--fresh'], freshEnv(await tmpFor()));
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^card: gates — test -f on-card: pass/m);
 });
@@ -189,7 +213,7 @@ test('--fresh clones a linked worktree at its own HEAD', async () => {
 test('--fresh refuses a folder with uncommitted changes', async () => {
   const repo = await repoNeedingInstall('true');
   await writeFile(join(repo, '.gitignore'), 'node_modules/\nchanged\n');
-  const r = await gates(repo, ['--fresh', 'yes'], freshEnv(await tmpFor()));
+  const r = await gates(repo, ['--fresh'], freshEnv(await tmpFor()));
   assert.equal(r.code, 2);
   assert.match(r.stderr, /uncommitted changes: commit them first/);
 });

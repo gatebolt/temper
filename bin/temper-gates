@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // --fresh runs the gates in a fresh clone of the cwd's committed HEAD, as a lander does, so a gate passes only on what is committed.
-// Exit 0 pass, 1 fail.
-import { spawn } from 'node:child_process';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+// --result-file writes {"result":"pass"|"fail"|"timeout","command":<the gate that failed, or null>} as JSON once
+// the gates have run; the human lines on stdout are not for parsing.
+// Exit 0 every gate passed, 1 a gate failed, 124 a gate timed out, 2 the gates could not run (bad arguments,
+// uncommitted changes with --fresh, no fresh clone, no Gates: line), 129/130/143 stopped by SIGHUP/SIGINT/SIGTERM.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
 const load = (name) => import(pathToFileURL(join(lib, name)).href);
-const { gatesValue, gateCommands } = await load('temper-md.mjs');
+const { GATE_FAILED, GATE_TIMED_OUT, gatesValue, gateCommands } = await load('temper-md.mjs');
 const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.mjs');
 const { RUN_ID_VAR, newRunId, reapRun } = await load('reap.mjs');
 const { SAFE_GIT, safeGitEnv } = await load('safe-git.mjs');
@@ -28,11 +30,15 @@ function fail(message) {
   process.exit(2);
 }
 
+const BOOLEAN = new Set(['fresh']);
 const flags = {};
 const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i += 2) {
-  if (!argv[i].startsWith('--') || argv[i + 1] === undefined) fail(`unexpected argument ${argv[i]}`);
-  flags[argv[i].slice(2)] = argv[i + 1];
+for (let i = 0; i < argv.length; i += 1) {
+  const name = argv[i].startsWith('--') ? argv[i].slice(2) : null;
+  if (name !== null && BOOLEAN.has(name)) { flags[name] = true; continue; }
+  if (name === null || argv[i + 1] === undefined) fail(`unexpected argument ${argv[i]}`);
+  flags[name] = argv[i + 1];
+  i += 1;
 }
 if (!flags.cwd) fail('missing --cwd');
 const timeoutMs = flags['timeout-ms'] === undefined ? GATE_TIMEOUT_MS : Number(flags['timeout-ms']);
@@ -40,12 +46,10 @@ if (!(timeoutMs > 0)) fail('--timeout-ms must be a positive number');
 const composeProject = flags['compose-project'];
 if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) fail('--compose-project must be lowercase letters, digits, - and _');
 
-if (flags.fresh !== undefined && flags.fresh !== 'yes') fail('--fresh takes yes');
-
 // The fresh clone: no hooks, and none of the user's global config, as in a lander's scratch clone.
 let fresh;
 let cwd = flags.cwd;
-if (flags.fresh === 'yes') {
+if (flags.fresh) {
   const gitEnv = { ...safeGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
   const git = (args) => execFileSync('git', [...SAFE_GIT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv }).trim();
   try {
@@ -122,19 +126,25 @@ for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
       reapRun({ rootPid: child.pid, runId: child.runId });
     }
     cleanup();
-    process.exit(143);
+    process.exit(128 + constants.signals[sig]);
   });
 }
 
 const phase = fresh ? 'card' : 'land';
 const seconds = (ms) => `${Math.round(ms / 100) / 10}s`;
+const writeResult = (result, command = null) => {
+  if (flags['result-file']) writeFileSync(flags['result-file'], `${JSON.stringify({ result, command })}\n`);
+};
 for (const command of commands) {
   const r = await runOne(command);
-  process.stdout.write(`${phase}: gates — ${r.command}: ${r.timedOut ? 'timed out' : r.code === 0 ? 'pass' : 'fail'} (${seconds(r.ms)})\n`);
-  if (r.code !== 0) {
+  const result = r.timedOut ? 'timeout' : r.code === 0 ? 'pass' : 'fail';
+  process.stdout.write(`${phase}: gates — ${r.command}: ${result === 'timeout' ? 'timed out' : result} (${seconds(r.ms)})\n`);
+  if (result !== 'pass') {
     cleanup();
     process.stderr.write(r.output);
-    process.exit(1);
+    writeResult(result, command);
+    process.exit(result === 'timeout' ? GATE_TIMED_OUT : GATE_FAILED);
   }
 }
 cleanup();
+writeResult('pass');

@@ -34,7 +34,7 @@ function commitFile(dir, file, text, message) {
   git(['-C', dir, 'commit', '-q', '-m', message]);
 }
 
-async function setup({ gates = 'true', column = 'Testing', siblings = [], attach = false, type = 'story' } = {}) {
+async function setup({ gates = 'true', column = 'Testing', siblings = [], attach = false, type = 'story', objectFormat } = {}) {
   fake = await startFakeKaneo({ token: TOKEN });
   const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-land-')));
   const home = join(base, 'home');
@@ -72,8 +72,8 @@ async function setup({ gates = 'true', column = 'Testing', siblings = [], attach
     })], { encoding: 'utf8', cwd: base, env: hermeticEnv(base, { PATH: process.env.PATH, HOME: home, ...IDENTITY }) });
     ({ loopFolder: loop, originPath: origin } = JSON.parse(out));
   } else {
-    origin = makeBare(join(base, 'app.git'));
-    loop = makeRepo(join(base, 'loop'), { remote: origin, files: { 'README.md': '# app\n', '.claude/temper.md': temperMd } });
+    origin = makeBare(join(base, 'app.git'), { objectFormat });
+    loop = makeRepo(join(base, 'loop'), { remote: origin, objectFormat, files: { 'README.md': '# app\n', '.claude/temper.md': temperMd } });
     git(['-C', loop, 'push', '-q', '-u', 'origin', 'main']);
     appendFileSync(join(loop, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
   }
@@ -108,12 +108,14 @@ async function setup({ gates = 'true', column = 'Testing', siblings = [], attach
 test('merges a ready card', async () => {
   const t = await setup();
   const before = t.mainOf();
+  const tip = git(['-C', t.loop, 'rev-parse', t.branch]);
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
 
   assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${before}..main`]).split('\n'), ['Add thing (KAN-3)']);
   assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main']), result.mergeSha);
   assert.match(git(['--git-dir', t.origin, 'log', '-1', '--format=%b', 'main']), /Adds the thing\./);
+  assert.equal(git(['--git-dir', t.origin, 'log', '-1', '--format=%(trailers:only,unfold)', 'main']), `Temper-Card: KAN-3\nTemper-Branch-Tip: ${tip}`);
   assert.equal(git(['--git-dir', t.origin, 'show', 'main:thing.txt']), 'one\ntwo');
   assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `main~1..${t.branch}`]).split('\n'), ['task two', 'task one']);
 
@@ -228,6 +230,27 @@ test('a rebase conflict sends the card back', async () => {
   assert.equal(git(['-C', t.loop, 'rev-parse', t.branch]), branchBefore);
   assert.equal((await t.getCard()).column, 'In Progress');
   assert.ok(t.comments().some((c) => c.includes('Land failed: rebase conflict with main')));
+  assert.equal(t.scratchLeft(), false);
+});
+
+test('a rebase that fails for want of a git identity is Blocked with git\'s error, not a fix round', async () => {
+  const t = await setup();
+  commitFile(t.loop, 'other.txt', 'other\n', 'meanwhile on main');
+  git(['-C', t.loop, 'push', '-q', 'origin', 'main']);
+  const before = t.mainOf();
+  const saved = { ...process.env };
+  for (const k of Object.keys(IDENTITY)) delete process.env[k];
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'user.useConfigOnly', GIT_CONFIG_VALUE_2: 'true' });
+  try {
+    assert.equal(await runCycle(t.cycleOpts()), 'landed');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.ok(t.comments().some((c) => /Needs you: rebase onto main failed: fatal: .*(email|name)/.test(c)), t.comments().join('\n'));
+  assert.equal(t.fixRounds(), 0);
+  assert.equal(t.mainOf(), before);
   assert.equal(t.scratchLeft(), false);
 });
 
@@ -591,6 +614,74 @@ test('a Kaneo failure after publish is finished by the next cycle, merged once',
   assert.equal(card.description.split('git log main..').length - 1, 1, card.description);
 });
 
+test('a card renamed after its land published is finished by the next cycle, merged once', async () => {
+  const t = await setup();
+  const opts = t.cycleOpts({ landBoard: flaky(t.board, 'Done') });
+  await assert.rejects(runCycle(opts), /Kaneo unreachable/);
+  const merged = t.mainOf();
+  await t.board.updateCard(t.card.id, { title: 'Add the thing, renamed' });
+  assert.equal(await runCycle(opts), 'landed');
+  assert.equal(t.mainOf(), merged);
+  const card = await t.getCard();
+  assert.equal(card.column, 'Done');
+  assert.ok(!card.labels.includes('ready-to-land'));
+});
+
+test('in a SHA-256 repo a Kaneo failure after publish is finished by the next cycle, merged once', async () => {
+  const t = await setup({ objectFormat: 'sha256' });
+  const opts = t.cycleOpts({ landBoard: flaky(t.board, 'Done') });
+  await assert.rejects(runCycle(opts), /Kaneo unreachable/);
+  const merged = t.mainOf();
+  assert.equal(merged.length, 64);
+  assert.equal(await runCycle(opts), 'landed');
+  assert.equal(t.mainOf(), merged);
+  assert.equal((await t.getCard()).column, 'Done');
+});
+
+test('a Done card reopened with new work on its branch is landed again, not finished against its old merge', async () => {
+  const t = await setup();
+  const first = await t.land();
+  assert.equal(first.ok, true, first.reason);
+  git(['-C', t.loop, 'worktree', 'add', '-q', t.worktree, t.branch]);
+  commitFile(t.worktree, 'more.txt', 'more\n', 'more work');
+  await t.board.moveCard(t.card.id, 'Testing');
+  await t.board.label(t.card.id, 'ready-to-land');
+  // The branch's own commits replay onto their squash on main, which conflicts: the land is tried, not skipped.
+  const again = await t.land();
+  assert.deepEqual(again, { ok: false, reason: 'rebase conflict with main' });
+  assert.equal(t.mainOf(), first.mergeSha);
+  assert.equal((await t.getCard()).column, 'In Progress');
+});
+
+test('a labelled Done card whose branch moved on since its merge is skipped, not finished against the old merge', async () => {
+  const t = await setup();
+  const first = await t.land();
+  assert.equal(first.ok, true, first.reason);
+  git(['-C', t.loop, 'worktree', 'add', '-q', t.worktree, t.branch]);
+  commitFile(t.worktree, 'more.txt', 'more\n', 'more work');
+  await t.board.label(t.card.id, 'ready-to-land');
+  const result = await t.land();
+  assert.deepEqual(result, { ok: false, reason: 'card is Done', skip: true });
+  assert.equal(t.mainOf(), first.mergeSha);
+});
+
+test('a land on a main whose history is over 1 MiB of log still merges once', async () => {
+  const t = await setup();
+  const subject = 'x'.repeat(4000);
+  let stream = '';
+  for (let i = 0; i < 300; i++) {
+    const data = `${subject} ${i}`;
+    stream += `commit refs/heads/main\ncommitter t <t@example.com> ${1700000000 + i} +0000\ndata ${Buffer.byteLength(data)}\n${data}\n`;
+    if (i === 0) stream += `from ${git(['-C', t.loop, 'rev-parse', 'main'])}\n`;
+    stream += '\n';
+  }
+  hermeticGit(['-C', t.loop, 'fast-import', '--quiet'], { input: stream, stdio: ['pipe', 'pipe', 'pipe'] });
+  git(['-C', t.loop, 'push', '-q', 'origin', 'main']);
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(git(['--git-dir', t.origin, 'rev-list', '--count', 'main']), '302');
+});
+
 test('a roll-up that fails after Done is finished by the next cycle', async () => {
   const t = await setup({ siblings: ['Done'] });
   const opts = t.cycleOpts({ landBoard: flaky(t.board, 'Testing') });
@@ -680,6 +771,75 @@ test('a squash commit that differs from the rebased branch is blocked', async ()
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.mainOf(), before);
   assert.equal(t.scratchLeft(), false);
+});
+
+test('the land takes how a gate went from the exit code and its name from the result file, never from the lines it prints', async () => {
+  const fake = (exit, result) => fakeBin(join(t.base, 'bin'), `gates-${exit}`, [
+    '#!/bin/sh',
+    'while [ $# -gt 0 ]; do [ "$1" = --result-file ] && f=$2; shift; done',
+    ...(result ? [`printf '%s\\n' '${JSON.stringify(result)}' > "$f"`] : []),
+    'echo "land: gates — something else: pass (0s)"',
+    `exit ${exit}`,
+  ].join('\n') + '\n');
+  const t = await setup();
+  const before = t.mainOf();
+  assert.deepEqual(await t.land({ gatesCommand: [fake(1, { result: 'fail', command: 'make it red' })] }), { ok: false, reason: 'gate failed: make it red' });
+  await t.board.label(t.card.id, 'ready-to-land');
+  assert.deepEqual(await t.land({ gatesCommand: [fake(124, { result: 'timeout', command: 'make it hang' })] }), { ok: false, reason: 'gate timed out: make it hang' });
+  await t.board.label(t.card.id, 'ready-to-land');
+  assert.deepEqual(await t.land({ gatesCommand: [fake(1, null)] }), { ok: false, reason: 'gates could not run: exit 1' });
+  assert.equal(t.mainOf(), before);
+  assert.equal(t.scratchLeft(), false, 'the result file goes with the scratch clone');
+});
+
+test('a card whose change is over 1 MiB lands', async () => {
+  const t = await setup();
+  const big = Array.from({ length: 40_000 }, (_, i) => `line ${i} ${'x'.repeat(40)}`).join('\n');
+  commitFile(t.worktree, 'big.txt', big, 'add a big file');
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main:big.txt']), git(['-C', t.loop, 'rev-parse', `${t.branch}:big.txt`]));
+});
+
+const manyFiles = (dir, count) => {
+  mkdirSync(join(dir, 'many'), { recursive: true });
+  for (let i = 0; i < count; i++) writeFileSync(join(dir, 'many', `${'n'.repeat(200)}-${i}.txt`), `${i}\n`);
+};
+
+test('a card that adds thousands of files, none under .claude, lands', async () => {
+  const t = await setup();
+  manyFiles(t.worktree, 5_000);
+  git(['-C', t.worktree, 'add', '-A']);
+  git(['-C', t.worktree, 'commit', '-q', '-m', 'many files']);
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+});
+
+test('a loop folder full of untracked files is not fast-forwarded, and the land still finishes', async () => {
+  const t = await setup();
+  manyFiles(t.loop, 6_000);
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.ok(t.lines.includes('#3 land: loop folder — not fast-forwarded: it has uncommitted changes'), t.lines.join('\n'));
+  assert.equal((await t.getCard()).column, 'Done');
+});
+
+test('a land finds the card\'s branch among thousands of others', async () => {
+  const t = await setup();
+  const head = git(['-C', t.loop, 'rev-parse', 'main']);
+  const refs = Array.from({ length: 20_000 }, (_, i) => `create refs/heads/other/${'b'.repeat(60)}-${i} ${head}\n`).join('');
+  hermeticGit(['-C', t.loop, 'update-ref', '--stdin'], { input: refs, stdio: ['pipe', 'pipe', 'pipe'] });
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+});
+
+test('a card whose .claude/temper.md is over 64 KiB is sent back with that reason', async () => {
+  const t = await setup();
+  commitFile(t.worktree, '.claude/temper.md', `# temper\n\n- Gates: true\n\n${'padding\n'.repeat(250_000)}`, 'a long temper.md');
+  const before = t.mainOf();
+  const result = await t.land();
+  assert.deepEqual(result, { ok: false, reason: 'the card makes .claude/temper.md bigger than 64 KiB' });
+  assert.equal(t.mainOf(), before);
 });
 
 test('a card already on main is not merged twice', async () => {

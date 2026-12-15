@@ -330,13 +330,16 @@ user that belongs to one workspace only.
    Claude session. Progress shows in your session, such as
    `#12 check: gates — pass (41s)`.
 4. **Landing.** The loop's own code, never Claude, rebases the card's branch onto
-   `main`, runs the gates in a clean clone, and squash-merges. A red gate sends the
-   card back to In Progress.
+   `main`, runs the gates in a clean clone, and squash-merges. A red gate or a
+   rebase conflict sends the card back to In Progress; a rebase that fails for any
+   other reason (no git identity, say) goes to Blocked with git's error.
 
 ### Where the code goes
 
 There's no GitHub. `main` lives in a bare repo on your machine (default
 `~/git/<app>.git`), and each card lands as one squash commit; its branch is kept.
+The commit's `Temper-Card:` and `Temper-Branch-Tip:` trailers name the card and the
+branch tip it merged, so an interrupted land is finished, not merged twice.
 
 - **A new app** gets the bare repo and a clone at `~/Developer/<app>`.
 - **A repo with no remote** gets the bare repo as its `origin`.

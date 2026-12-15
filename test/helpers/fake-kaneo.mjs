@@ -234,6 +234,9 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
       send(status, payload);
     });
   });
+  // The server shares its process with the tests' synchronous git: an idle timeout that fires during a long git
+  // call closes a socket the client still thinks is open. Only the client closes idle sockets.
+  server.keepAliveTimeout = 0;
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     url: `http://127.0.0.1:${server.address().port}`,

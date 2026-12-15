@@ -6,15 +6,15 @@ const git = (args, opts = {}) => hermeticGit(args, opts);
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 
 // Every fixture lives under a temp root: a missing or outside dir throws before git runs.
-export function makeBare(dir) {
+export function makeBare(dir, { objectFormat = 'sha1' } = {}) {
   tempRoot(dir);
-  git(['init', '--bare', '-q', '-b', 'main', dir]);
+  git(['init', '--bare', '-q', '-b', 'main', `--object-format=${objectFormat}`, dir]);
   return dir;
 }
 
-export function makeRepo(dir, { files = { 'README.md': '# fixture\n' }, remote } = {}) {
+export function makeRepo(dir, { files = { 'README.md': '# fixture\n' }, remote, objectFormat = 'sha1' } = {}) {
   const root = tempRoot(dir);
-  git(['init', '-q', '-b', 'main', dir]);
+  git(['init', '-q', '-b', 'main', `--object-format=${objectFormat}`, dir]);
   assertInside(root, dir);
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
