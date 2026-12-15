@@ -17,7 +17,9 @@ let fake, home, project, token;
 
 async function boot(opts = {}) {
   token = opts.token ?? 'tok-SECRET-123';
-  fake = await startFakeKaneo({ token, pageSize: opts.pageSize, deferAbove: opts.deferAbove, relatedPageSize: opts.relatedPageSize, descriptionPageSize: opts.descriptionPageSize });
+  fake = await startFakeKaneo({
+    token, pageSize: opts.pageSize, deferAbove: opts.deferAbove, relatedPageSize: opts.relatedPageSize,
+    descriptionPageSize: opts.descriptionPageSize });
   home = await mkdtemp(join(tmpdir(), 'temper-board-'));
   project = fake.state.addProject({});
 }
@@ -43,7 +45,8 @@ const ok = async (...args) => {
 };
 const eventLog = () => readFile(join(home, '.claude', 'temper-auto', project.id, 'events.log'), 'utf8');
 const columnNames = () =>
-  fake.state.columns.filter((c) => c.projectId === project.id).sort((a, b) => a.position - b.position).map((c) => c.name);
+  fake.state.columns.filter((c) => c.projectId === project.id).sort((a, b) => a.position - b.position)
+    .map((c) => c.name);
 
 test('columns-ensure creates the eight columns in order', async () => {
   await boot();
@@ -60,7 +63,8 @@ test('card-create labels the type and links the parent', async () => {
   await ok('columns-ensure');
   const parent = await ok('card-create', { type: 'epic', title: 'Parent' });
   const child = await ok('card-create', { type: 'story', title: 'Child', description: 'd', parent: parent.id });
-  const label = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/label' && r.body.name === 'type:story');
+  const label = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/label'
+    && r.body.name === 'type:story');
   assert.equal(label.body.taskId, child.id);
   assert.equal(label.body.workspaceId, 'ws1');
   const rel = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/task-relation');
@@ -79,7 +83,8 @@ test('card-create refuses an unknown or missing type, names the valid ones, and 
   for (const type of ['stroy', undefined]) {
     const r = await run('card-create', { type, title: 'T' });
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement$/m);
+    assert.match(r.stderr,
+      /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement$/m);
   }
   assert.deepEqual(fake.requests.slice(sent), []);
   assert.equal(fake.state.tasks.length, 0);
@@ -102,7 +107,8 @@ test('a write by task id reads that one card, never the whole board', async () =
   await ok('card-update', { ref: a.id, title: 'A2' });
   await ok('card-link', { source: a.id, target: b.id, type: 'blocks' });
   await ok('card-comments', { ref: a.id });
-  for (const r of fake.requests.slice(sent)) assert.doesNotMatch(r.path, /^\/api\/(task\/tasks|task-relation\/project)\//, r.path);
+  for (const r of fake.requests.slice(sent))
+    assert.doesNotMatch(r.path, /^\/api\/(task\/tasks|task-relation\/project)\//, r.path);
   assert.equal(fake.requests.slice(sent).filter((r) => r.method === 'POST' && r.body?.name === 'wrapped').length, 1);
   assert.match(await eventLog(), /#1 board: column — Backlog → Ready/);
   const got = await ok('card-get', { ref: a.id });
@@ -156,7 +162,8 @@ async function seedColumns() {
   await boot();
   await ok('columns-ensure');
 }
-const cols = () => Object.fromEntries(fake.state.columns.filter((c) => c.projectId === project.id).map((c) => [c.name, c.slug]));
+const cols = () =>
+  Object.fromEntries(fake.state.columns.filter((c) => c.projectId === project.id).map((c) => [c.name, c.slug]));
 const seed = (column, labels = ['type:story']) =>
   fake.state.addTask({ projectId: project.id, column, labels });
 
@@ -244,11 +251,13 @@ test('the workspace verbs take the workspace from --project when --workspace is 
   const other = fake.state.addProject({ workspaceId: 'ws2', slug: 'oth', description: 'Origin: /home/me/o.git' });
   const one = fake.state.addProject({ workspaceId: 'ws1', slug: 'one', description: 'Origin: /home/me/o.git' });
   for (const p of [other, one]) {
-    fake.state.columns.push({ id: `grilling-${p.id}`, projectId: p.id, name: 'Grilling', slug: 'grilling', isFinal: false, position: 4 });
+    fake.state.columns.push({
+      id: `grilling-${p.id}`, projectId: p.id, name: 'Grilling', slug: 'grilling', isFinal: false, position: 4 });
     fake.state.addTask({ projectId: p.id, column: 'Grilling', labels: ['type:initiative'] });
   }
   const flags = ['--project', other.id];
-  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/o.git' }, { flags })).map((p) => p.id), [other.id]);
+  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/o.git' }, { flags })).map((p) => p.id),
+    [other.id]);
   assert.deepEqual((await ok('project-find-grilling', undefined, { flags })).map((p) => p.id), [other.id]);
   assert.deepEqual((await ok('projects', {}, { flags })).map((p) => p.id), [other.id]);
   const bare = await run('projects', {}, { flags: [] });
@@ -281,14 +290,16 @@ test('retries after 429 using Retry-After', async () => {
 });
 
 test('a Kaneo that never answers, or stops mid-body, is a network error once the timeout passes', async () => {
-  const hangs = [(req, res) => {}, (req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"a":'); }];
+  const hangs = [(req, res) => {},
+    (req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"a":'); }];
   for (const handler of hangs) {
     const server = http.createServer(handler);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     // Without the timeout the request would wait for ever: cut it at 5 s so the test fails instead.
     const cut = setTimeout(() => server.closeAllConnections(), 5000);
     try {
-      const client = createClient({ url: `http://127.0.0.1:${server.address().port}`, token: 'tok-hang', timeoutMs: 200 });
+      const client = createClient({
+        url: `http://127.0.0.1:${server.address().port}`, token: 'tok-hang', timeoutMs: 200 });
       await assert.rejects(client.request('GET', '/workspace'), (err) => {
         assert.equal(err.status, 0);
         assert.equal(err.code, 'NETWORK');
@@ -345,7 +356,8 @@ test('the token never reaches events.log or request bodies', async () => {
 test('card-create never sends the token, even in a description or title', async () => {
   await boot();
   await ok('columns-ensure');
-  await ok('card-create', { type: 'story', title: `t ${token}`, description: `the token is ${token}`, column: 'Ready' });
+  await ok('card-create',
+    { type: 'story', title: `t ${token}`, description: `the token is ${token}`, column: 'Ready' });
   await ok('card-comment', { ref: '#1', markdown: `again ${token}` });
   const created = fake.requests.find((r) => r.method === 'POST' && r.path === `/api/task/${project.id}`);
   assert.equal(created.body.description, 'the token is ***');
@@ -389,7 +401,8 @@ test('project-create and project-link refuse a key a ticket can\'t carry, and ch
   assert.deepEqual(fake.requests.slice(sent), []);
   const odd = fake.state.addProject({ name: 'Odd', slug: 'my app', description: 'notes' });
   const before = fake.requests.length;
-  const r = await run('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags: ['--project', odd.id, '--workspace', 'ws1'] });
+  const r = await run('project-link', { repoUrl: 'git@github.com:o/mine.git' },
+    { flags: ['--project', odd.id, '--workspace', 'ws1'] });
   assert.equal(r.code, 1);
   assert.match(r.stderr, /project key "my app" can't be used/);
   assert.deepEqual(fake.requests.slice(before).filter((x) => x.method !== 'GET'), []);
@@ -399,12 +412,14 @@ test('project-create and project-link refuse a key a ticket can\'t carry, and ch
 test('project-find-by-repo matches an origin path, and ssh and https remotes', async () => {
   await boot();
   const flags = ['--workspace', 'ws1'];
-  const a = await ok('project-create', { name: 'A', slug: 'aa', originPath: '/home/me/a', repoUrl: 'git@github.com:o/r.git' }, { flags });
+  const a = await ok('project-create',
+    { name: 'A', slug: 'aa', originPath: '/home/me/a', repoUrl: 'git@github.com:o/r.git' }, { flags });
   await ok('project-create', { name: 'B', slug: 'bb', originPath: '/home/me/b' }, { flags });
   const ids = (list) => list.map((p) => p.id);
   assert.deepEqual(ids(await ok('project-find-by-repo', { originPath: '/home/me/a' }, { flags })), [a.id]);
   assert.deepEqual(ids(await ok('project-find-by-repo', { remoteUrl: 'https://github.com/o/r' }, { flags })), [a.id]);
-  assert.deepEqual(ids(await ok('project-find-by-repo', { remoteUrl: 'https://github.com/o/r.git' }, { flags })), [a.id]);
+  assert.deepEqual(ids(await ok('project-find-by-repo', { remoteUrl: 'https://github.com/o/r.git' }, { flags })),
+    [a.id]);
   assert.deepEqual(await ok('project-find-by-repo', { remoteUrl: 'git@github.com:o/other.git' }, { flags }), []);
   const created = fake.requests.find((r) => r.method === 'POST' && r.path === '/api/project');
   assert.equal(created.body.description, undefined);
@@ -423,7 +438,8 @@ test('project-rename keeps slug, icon and description', async () => {
   assert.equal(stored.slug, 'aa');
   assert.equal(stored.icon, a.icon);
   assert.match(stored.description, /Origin: \/home\/me\/a/);
-  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/a' }, { flags })).map((p) => p.id), [a.id]);
+  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/a' }, { flags })).map((p) => p.id),
+    [a.id]);
 });
 
 test('project-find-grilling returns projects with an initiative in Grilling', async () => {
@@ -443,7 +459,8 @@ test('every comment carries a temper marker, and only a move carries the move ma
   await ok('card-move', { ref: a.id, column: 'Done', note: 'shipped' });
   await ok('card-comment', { ref: a.id, markdown: 'plain note' });
   await ok('card-comment', { ref: a.id, markdown: '🔀 temper: Moved to In Progress' });
-  const comments = fake.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/comment/')).map((r) => r.body.content);
+  const comments = fake.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/comment/'))
+    .map((r) => r.body.content);
   assert.equal(comments.length, 3);
   assert.ok(comments.every(isTemperComment), comments.join('\n'));
   assert.deepEqual(comments.map(movedTo), ['Done', null, null]);
@@ -463,7 +480,8 @@ test('project-set-origin replaces the Origin and Repo lines and keeps the rest',
   assert.match(stored.description, /^Origin: \/home\/me\/b\.git$/m);
   assert.match(stored.description, /^Notes: keep me$/m);
   assert.equal(stored.name, 'A');
-  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/b.git' }, { flags })).map((p) => p.id), [a.id]);
+  assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/b.git' }, { flags })).map((p) => p.id),
+    [a.id]);
 });
 
 test('project-set-origin records the loop folder, and a resume finds the project by it', async () => {
@@ -471,28 +489,36 @@ test('project-set-origin records the loop folder, and a resume finds the project
   const flags = ['--workspace', 'ws1'];
   const a = await ok('project-create', { name: 'A', slug: 'aa' }, { flags });
   const pf = ['--project', a.id];
-  await ok('project-set-origin', { originPath: '/home/me/a.git', repoUrl: 'git@github.com:o/r.git', loopFolder: '/home/me/r-temper' }, { flags: pf });
-  await ok('project-set-origin', { originPath: '/home/me/a.git', repoUrl: 'git@github.com:o/r.git', loopFolder: '/home/me/r-loop' }, { flags: pf });
+  await ok('project-set-origin',
+    { originPath: '/home/me/a.git', repoUrl: 'git@github.com:o/r.git', loopFolder: '/home/me/r-temper' },
+    { flags: pf });
+  await ok('project-set-origin',
+    { originPath: '/home/me/a.git', repoUrl: 'git@github.com:o/r.git', loopFolder: '/home/me/r-loop' }, { flags: pf });
   const stored = fake.state.projects.find((p) => p.id === a.id);
   assert.equal(stored.description, 'Origin: /home/me/a.git\nRepo: git@github.com:o/r.git\nLoop: /home/me/r-loop');
-  assert.deepEqual((await ok('project-find-by-repo', { loopFolder: '/home/me/r-loop' }, { flags })).map((p) => p.id), [a.id]);
+  assert.deepEqual((await ok('project-find-by-repo', { loopFolder: '/home/me/r-loop' }, { flags })).map((p) => p.id),
+    [a.id]);
   assert.deepEqual(await ok('project-find-by-repo', { loopFolder: '/home/me/r-temper' }, { flags }), []);
 });
 
 function existingProject() {
-  const p = fake.state.addProject({ name: 'Mine', slug: 'mine', description: 'Our team board.\nAsk Sam before archiving.' });
+  const p = fake.state.addProject(
+    { name: 'Mine', slug: 'mine', description: 'Our team board.\nAsk Sam before archiving.' });
   fake.state.columns = fake.state.columns.filter((c) => c.projectId !== p.id);
   ['To Do', 'Doing', 'Done'].forEach((name, position) => fake.state.columns.push({
-    id: `c_mine_${position}`, projectId: p.id, name, slug: name.toLowerCase().replace(/ /g, '-'), isFinal: name === 'Done', position,
+    id: `c_mine_${position}`, projectId: p.id, name, slug: name.toLowerCase().replace(/ /g, '-'),
+    isFinal: name === 'Done', position,
   }));
   fake.state.addTask({ projectId: p.id, title: 'Fix login', column: 'To Do', description: 'by hand' });
-  fake.state.addTask({ projectId: p.id, title: 'Dark mode', column: 'Doing', description: 'half done', labels: ['ui'] });
+  fake.state.addTask(
+    { projectId: p.id, title: 'Dark mode', column: 'Doing', description: 'half done', labels: ['ui'] });
   fake.state.addTask({ projectId: p.id, title: 'Ship v1', column: 'Done' });
   return p;
 }
 const snapshot = (projectId) => ({
   columns: fake.state.columns.filter((c) => c.projectId === projectId).map((c) => ({ ...c })),
-  tasks: fake.state.tasks.filter((t) => t.projectId === projectId).map(({ id, status, title, description }) => ({ id, status, title, description })),
+  tasks: fake.state.tasks.filter((t) => t.projectId === projectId)
+    .map(({ id, status, title, description }) => ({ id, status, title, description })),
 });
 
 test('project-link adds the missing temper columns and labels, and leaves the cards and columns alone', async () => {
@@ -503,18 +529,21 @@ test('project-link adds the missing temper columns and labels, and leaves the ca
   const sent = fake.requests.length;
   const out = await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags });
 
-  assert.deepEqual(out.addedColumns, ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
+  assert.deepEqual(out.addedColumns,
+    ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
   const after = snapshot(mine.id);
   for (const col of before.columns) assert.deepEqual(after.columns.find((c) => c.id === col.id), col);
   const names = after.columns.sort((a, b) => a.position - b.position).map((c) => c.name);
-  assert.deepEqual(names, ['To Do', 'Doing', 'Done', 'Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
+  assert.deepEqual(names,
+    ['To Do', 'Doing', 'Done', 'Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
   assert.equal(names.filter((n) => n === 'Done').length, 1);
   assert.deepEqual(after.columns.filter((c) => c.isFinal).map((c) => c.name), ['Done']);
   assert.deepEqual(after.tasks, before.tasks);
 
   const writes = fake.requests.slice(sent).filter((r) => ['PATCH', 'PUT', 'DELETE'].includes(r.method));
   assert.deepEqual(writes.map((r) => `${r.method} ${r.path}`), [`PUT /api/project/${mine.id}`]);
-  assert.ok(!fake.requests.slice(sent).some((r) => r.method === 'POST' && (r.path.startsWith('/api/task') || r.path.startsWith('/api/comment'))));
+  assert.ok(!fake.requests.slice(sent).some((r) => r.method === 'POST'
+    && (r.path.startsWith('/api/task') || r.path.startsWith('/api/comment'))));
 
   const stored = fake.state.projects.find((p) => p.id === mine.id);
   assert.match(stored.description, /^Repo: git@github.com:o\/mine\.git$/m);
@@ -524,7 +553,8 @@ test('project-link adds the missing temper columns and labels, and leaves the ca
   assert.equal(out.project.id, mine.id);
 
   const wsLabels = fake.state.labels.filter((l) => l.workspaceId === 'ws1').map((l) => l.name);
-  for (const name of ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore', 'type:improvement', 'Paused']) {
+  for (const name of ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
+    'type:improvement', 'Paused']) {
     assert.ok(wsLabels.includes(name), name);
   }
   assert.deepEqual(out.addedLabels.length, 8);
@@ -552,7 +582,8 @@ test('project-link keeps a project whose icon is null, and keeps a temper column
   await boot();
   const mine = existingProject();
   fake.state.projects.find((p) => p.id === mine.id).icon = null;
-  fake.state.columns.push({ id: 'c_mine_ready', projectId: mine.id, name: 'Ready', slug: 'ready', isFinal: true, position: 3 });
+  fake.state.columns.push(
+    { id: 'c_mine_ready', projectId: mine.id, name: 'Ready', slug: 'ready', isFinal: true, position: 3 });
   const out = await ok('project-link', { loopFolder: '/home/me/mine' }, { flags: ['--project', mine.id] });
   assert.ok(!out.addedColumns.includes('Ready'));
   assert.equal(fake.state.columns.find((c) => c.id === 'c_mine_ready').isFinal, true);
@@ -635,7 +666,8 @@ test('project-link refuses a project another repo is attached to, names the line
   for (const [description, named] of cases) {
     const p = fake.state.addProject({ name: 'Taken', slug: 'tkn', description });
     const sent = fake.requests.length;
-    const r = await run('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags: ['--project', p.id, '--workspace', 'ws1'] });
+    const r = await run('project-link', { repoUrl: 'git@github.com:o/mine.git' },
+      { flags: ['--project', p.id, '--workspace', 'ws1'] });
     assert.equal(r.code, 1);
     assert.match(r.stderr, /already attached to another repo/);
     assert.match(r.stderr, named);
@@ -647,7 +679,8 @@ test('project-link refuses a project another repo is attached to, names the line
 test('project-link takes back a project linked to the same remote, or to the same folder', async () => {
   await boot();
   const same = fake.state.addProject({ name: 'Same', slug: 'sam', description: 'Repo: https://github.com/o/mine' });
-  await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags: ['--project', same.id, '--workspace', 'ws1'] });
+  await ok('project-link', { repoUrl: 'git@github.com:o/mine.git' },
+    { flags: ['--project', same.id, '--workspace', 'ws1'] });
   const here = fake.state.addProject({ name: 'Here', slug: 'her', description: 'Loop: /home/me/mine' });
   await ok('project-link', { loopFolder: '/home/me/mine' }, { flags: ['--project', here.id, '--workspace', 'ws1'] });
 });
@@ -656,7 +689,8 @@ test('projects marks the projects another repo is attached to, with their lines'
   await boot();
   const free = existingProject();
   const mineToo = fake.state.addProject({ name: 'Ours', slug: 'our', description: 'Repo: git@github.com:o/mine.git' });
-  const taken = fake.state.addProject({ name: 'Taken', slug: 'tkn', description: 'Hi\nOrigin: /home/me/x.git\nLoop: /home/me/x' });
+  const taken = fake.state.addProject(
+    { name: 'Taken', slug: 'tkn', description: 'Hi\nOrigin: /home/me/x.git\nLoop: /home/me/x' });
   const listed = await ok('projects', { repoUrl: 'https://github.com/o/mine' }, { flags: ['--workspace', 'ws1'] });
   const byId = Object.fromEntries(listed.map((p) => [p.id, p.attached]));
   assert.equal(byId[free.id], null);
@@ -707,8 +741,10 @@ test('a usage error exits 2 and a failure exits 1', async () => {
     assert.equal(r.code, 2, `${verb}: ${r.stderr}`);
     assert.match(r.stderr, message);
   }
-  const bad = await new Promise((resolve) => execFile(process.execPath, [BIN, 'card-get', '--project', project.id, '--json', '{'],
-    { env: { PATH: process.env.PATH, HOME: home, TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: token } }, (error, stdout, stderr) => resolve({ code: error?.code, stderr })));
+  const bad = await new Promise((resolve) => execFile(process.execPath,
+    [BIN, 'card-get', '--project', project.id, '--json', '{'],
+    { env: { PATH: process.env.PATH, HOME: home, TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: token } },
+    (error, stdout, stderr) => resolve({ code: error?.code, stderr })));
   assert.equal(bad.code, 2);
   assert.match(bad.stderr, /--json is not valid JSON/);
   const gone = await run('card-get', { ref: '#99' });
@@ -728,9 +764,12 @@ test('go readies the Initiative\'s Backlog tree, starts the Initiative last, and
   fake.state.addRelation(epic.id, story.id, 'subtask');
   const sent = fake.requests.length;
   const out = await ok('go', { initiative: `#${initiative.number}` });
-  assert.deepEqual(out, { initiative: `${project.slug.toUpperCase()}-${initiative.number}`, ready: [epic, story].map((c) => `${project.slug.toUpperCase()}-${c.number}`), started: true });
+  assert.deepEqual(out, {
+    initiative: `${project.slug.toUpperCase()}-${initiative.number}`,
+    ready: [epic, story].map((c) => `${project.slug.toUpperCase()}-${c.number}`), started: true });
   const column = async (t) => (await ok('card-get', { ref: t.id })).column;
-  assert.deepEqual([await column(initiative), await column(epic), await column(story), await column(earlier)], ['In Progress', 'Ready', 'Ready', 'Backlog']);
+  assert.deepEqual([await column(initiative), await column(epic), await column(story), await column(earlier)],
+    ['In Progress', 'Ready', 'Ready', 'Backlog']);
   const moves = fake.requests.slice(sent).filter((r) => r.method === 'PUT' && r.path.startsWith('/api/task/status/'));
   assert.equal(moves.at(-1).path, `/api/task/status/${initiative.id}`);
 
@@ -742,7 +781,8 @@ test('go readies the Initiative\'s Backlog tree, starts the Initiative last, and
   assert.match(r.stderr, /is not an Initiative/);
 });
 
-test('go readies a Backlog Chore with no parent that blocks a card in the tree, and leaves the user\'s own cards', async () => {
+test('go readies a Backlog Chore with no parent that blocks a card in the tree, and leaves the user\'s own cards',
+  async () => {
   await boot();
   await ok('columns-ensure');
   const add = (column, labels) => fake.state.addTask({ projectId: project.id, column, labels });

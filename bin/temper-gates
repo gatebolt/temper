@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// --fresh runs the gates in a fresh clone of the cwd's committed HEAD, as a lander does, so a gate passes only on what is committed.
+// --fresh runs the gates in a fresh clone of the cwd's committed HEAD, as a lander does, so a gate passes only on
+// what is committed.
 // --result-file writes {"result":"pass"|"fail"|"timeout","command":<the gate that failed, or null>} as JSON once
 // the gates have run; the human lines on stdout are not for parsing.
 // Exit 0 every gate passed, 1 a gate failed, 124 a gate timed out, 2 the gates could not run (bad arguments,
@@ -31,11 +32,17 @@ function fail(message) {
 }
 
 let flags;
-try { flags = parseFlags(process.argv.slice(2), { booleans: ['fresh'], required: ['cwd'] }); } catch (err) { fail(err.message); }
+try {
+  flags = parseFlags(process.argv.slice(2), { booleans: ['fresh'], required: ['cwd'] });
+} catch (err) {
+  fail(err.message);
+}
 const timeoutMs = flags['timeout-ms'] === undefined ? GATE_TIMEOUT_MS : Number(flags['timeout-ms']);
 if (!(timeoutMs > 0)) fail('--timeout-ms must be a positive number');
 const composeProject = flags['compose-project'];
-if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) fail('--compose-project must be lowercase letters, digits, - and _');
+if (composeProject !== undefined && !PROJECT_NAME.test(composeProject)) {
+  fail('--compose-project must be lowercase letters, digits, - and _');
+}
 
 // The fresh clone: no hooks, and none of the user's global config, as in a lander's scratch clone.
 let fresh;
@@ -43,7 +50,9 @@ let cwd = flags.cwd;
 if (flags.fresh) {
   const git = (args) => runGit(args, { env: isolatedGitEnv() }).trim();
   try {
-    if (git(['-C', flags.cwd, 'status', '--porcelain', '--untracked-files=no']) !== '') fail('the cwd has uncommitted changes: commit them first');
+    if (git(['-C', flags.cwd, 'status', '--porcelain', '--untracked-files=no']) !== '') {
+      fail('the cwd has uncommitted changes: commit them first');
+    }
     const head = git(['-C', flags.cwd, 'rev-parse', 'HEAD']);
     fresh = mkdtempSync(join(tmpdir(), 'temper-gates-'));
     git(['clone', '-q', '--no-hardlinks', '--no-checkout', flags.cwd, fresh]);
@@ -58,7 +67,12 @@ if (flags.fresh) {
 let value = flags.gates?.trim();
 if (value === undefined) {
   let text;
-  try { text = readFileSync(join(cwd, '.claude', 'temper.md'), 'utf8'); } catch (err) { removeFresh(); fail(err.message); }
+  try {
+    text = readFileSync(join(cwd, '.claude', 'temper.md'), 'utf8');
+  } catch (err) {
+    removeFresh();
+    fail(err.message);
+  }
   value = gatesValue(text);
   if (value === null) { removeFresh(); fail('no Gates: line in .claude/temper.md'); }
 }
@@ -75,7 +89,9 @@ function runOne(command) {
   return new Promise((resolve) => {
     const started = Date.now();
     const runId = newRunId();
-    const child = spawn('/bin/sh', ['-c', command], { cwd, env: { ...env, [RUN_ID_VAR]: runId }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn('/bin/sh', ['-c', command], {
+      cwd, env: { ...env, [RUN_ID_VAR]: runId }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
+    });
     child.runId = runId;
     running.add(child);
     let output = '';
@@ -127,7 +143,8 @@ const writeResult = (result, command = null) => {
 for (const command of commands) {
   const r = await runOne(command);
   const result = r.timedOut ? 'timeout' : r.code === 0 ? 'pass' : 'fail';
-  process.stdout.write(`${phase}: gates — ${r.command}: ${result === 'timeout' ? 'timed out' : result} (${seconds(r.ms)})\n`);
+  const said = result === 'timeout' ? 'timed out' : result;
+  process.stdout.write(`${phase}: gates — ${r.command}: ${said} (${seconds(r.ms)})\n`);
   if (result !== 'pass') {
     cleanup();
     process.stderr.write(r.output);

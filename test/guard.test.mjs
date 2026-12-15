@@ -25,12 +25,14 @@ before(async () => {
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
-  await writeFile(contextFile, JSON.stringify({ loopFolder: loop, originPath: origin, projectId: PROJECT, kaneoUrl: 'http://localhost:1337' }));
+  await writeFile(contextFile,
+    JSON.stringify({ loopFolder: loop, originPath: origin, projectId: PROJECT, kaneoUrl: 'http://localhost:1337' }));
 });
 
 function runGuard(stdin) {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [GUARD, '--context', contextFile], { cwd: dirname(contextFile), env: hermeticEnv(contextFile, { PATH: process.env.PATH, HOME, TMPDIR: tmpdir() }) },
+    const child = execFile(process.execPath, [GUARD, '--context', contextFile],
+      { cwd: dirname(contextFile), env: hermeticEnv(contextFile, { PATH: process.env.PATH, HOME, TMPDIR: tmpdir() }) },
       (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
     child.stdin.end(stdin);
   });
@@ -108,7 +110,8 @@ test('denies git config writes of aliases and remote URLs in every syntax', asyn
     'git config --add alias.p push',
     'git config --global alias.p push',
   ]) await assertDenied(bash(cmd, worktree), cmd);
-  for (const cmd of ['git config --get remote.origin.url', 'git config get remote.origin.url', 'git config remote.origin.url', 'git config user.name t']) {
+  for (const cmd of ['git config --get remote.origin.url', 'git config get remote.origin.url',
+    'git config remote.origin.url', 'git config user.name t']) {
     await assertAllowed(bash(cmd, worktree), cmd);
   }
 });
@@ -138,7 +141,8 @@ test('denies git config keys that make git run a program, in every syntax', asyn
     'git config core.alternateRefsCommand evil',
     'git config url.evil:.insteadOf origin:',
   ]) await assertDenied(bash(cmd, worktree), cmd);
-  for (const cmd of ['git config --get core.fsmonitor', 'git config core.hooksPath', 'git config get filter.lfs.smudge', 'git config core.autocrlf false']) {
+  for (const cmd of ['git config --get core.fsmonitor', 'git config core.hooksPath', 'git config get filter.lfs.smudge',
+    'git config core.autocrlf false']) {
     await assertAllowed(bash(cmd, worktree), cmd);
   }
 });
@@ -166,9 +170,11 @@ test('denies rm aimed outside the worktree', async () => {
 test('denies writes into the bare repo and the loop folder', async () => {
   await assertDenied(bash(`cp x ${origin}/refs/heads/main`, worktree), 'cp into origin');
   await assertDenied(bash(`echo x > ${origin}/refs/heads/main`, worktree), 'redirect into origin');
-  await assertDenied(decide('Write', { file_path: join(loop, 'README.md'), content: 'x' }, worktree), 'Write loop README');
+  await assertDenied(decide('Write', { file_path: join(loop, 'README.md'), content: 'x' }, worktree),
+    'Write loop README');
   await assertDenied(decide('Write', { file_path: join(origin, 'HEAD'), content: 'x' }, worktree), 'Write origin HEAD');
-  await assertDenied(decide('Edit', { file_path: join(loop, 'README.md'), old_string: 'a', new_string: 'b' }, worktree), 'Edit loop README');
+  await assertDenied(decide('Edit', { file_path: join(loop, 'README.md'), old_string: 'a', new_string: 'b' }, worktree),
+    'Edit loop README');
 });
 
 test('denies file-tool writes outside the worktrees and the temp dir', async () => {
@@ -182,13 +188,16 @@ test('denies file-tool writes outside the worktrees and the temp dir', async () 
     ['Write', { file_path: join(worktree, 'home-link', '.zshrc'), content: 'x' }],
     ['Write', { file_path: '../../../../../../../../../../../etc/hosts', content: 'x' }],
   ];
-  for (const [tool, input] of cases) await assertDenied(decide(tool, input, worktree), `${tool} ${input.file_path ?? input.notebook_path}`);
+  for (const [tool, input] of cases)
+    await assertDenied(decide(tool, input, worktree), `${tool} ${input.file_path ?? input.notebook_path}`);
 });
 
 test('allows file-tool writes in the worktree and the temp dir', async () => {
   const scratch = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-scratch-')));
-  await assertAllowed(decide('Write', { file_path: join(worktree, 'docs', 'plan.md'), content: 'x' }, worktree), 'worktree file');
-  await assertAllowed(decide('Edit', { file_path: 'src/a.js', old_string: 'a', new_string: 'b' }, worktree), 'relative worktree file');
+  await assertAllowed(decide('Write', { file_path: join(worktree, 'docs', 'plan.md'), content: 'x' }, worktree),
+    'worktree file');
+  await assertAllowed(decide('Edit', { file_path: 'src/a.js', old_string: 'a', new_string: 'b' }, worktree),
+    'relative worktree file');
   await assertAllowed(decide('Write', { file_path: join(scratch, 'notes.txt'), content: 'x' }, worktree), 'temp file');
 });
 
@@ -220,13 +229,16 @@ test('denies Kaneo calls that bypass the adapter', async () => {
 });
 
 test('denies temper-board verbs about the workspace or other projects, and go', async () => {
-  for (const verb of ['workspaces', 'projects', 'project-create', 'project-link', 'project-rename', 'project-set-origin',
-    'project-find-by-repo', 'project-find-grilling', 'go']) {
+  for (const verb of ['workspaces', 'projects', 'project-create', 'project-link', 'project-rename',
+    'project-set-origin', 'project-find-by-repo', 'project-find-grilling', 'go']) {
     await assertDenied(bash(`temper-board ${verb} --project ${PROJECT}`, worktree), verb);
   }
-  await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree), '--workspace');
+  await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree),
+    '--workspace');
   await assertDenied(bash(`temper-board cards --project ${PROJECT} --workspace=ws1`, worktree), '--workspace=');
-  await assertAllowed(bash(`temper-board card-create --project ${PROJECT} --json '{"type":"bug","title":"t"}'`, worktree), 'card-create in own project');
+  await assertAllowed(
+    bash(`temper-board card-create --project ${PROJECT} --json '{"type":"bug","title":"t"}'`, worktree),
+    'card-create in own project');
 });
 
 test('denies the loop\'s own tools to a card session, and keeps temper-board and temper-gates', async () => {
@@ -255,8 +267,10 @@ test('allows ordinary card work', async () => {
   ]) await assertAllowed(bash(cmd, worktree), cmd);
   await assertAllowed(bash(`rm -rf ${loop}/.claude/worktrees/x/node_modules`, worktree), 'rm in worktree');
   await assertAllowed(decide('Read', { file_path: join(worktree, '.env') }, worktree), 'Read worktree .env');
-  await assertAllowed(decide('Write', { file_path: join(worktree, 'src', 'a.js'), content: 'x' }, worktree), 'Write in worktree');
-  await assertAllowed(bash(`temper-board card-get --project ${PROJECT} --json '{"ref":"#1"}'`, worktree), 'own project');
+  await assertAllowed(decide('Write', { file_path: join(worktree, 'src', 'a.js'), content: 'x' }, worktree),
+    'Write in worktree');
+  await assertAllowed(bash(`temper-board card-get --project ${PROJECT} --json '{"ref":"#1"}'`, worktree),
+    'own project');
 });
 
 test('malformed input is denied', async () => {
@@ -360,6 +374,8 @@ test('known pass-throughs the guard does not see', async () => {
     await assertAllowed(bash(cmd, worktree), cmd);
   }
   // A compose file's host mount is read by docker, not by the guard.
-  await writeFile(join(worktree, 'compose.hostmount.yml'), 'services:\n  x:\n    image: alpine\n    volumes: ["/:/h"]\n');
-  await assertAllowed(bash('docker compose -f compose.hostmount.yml run --rm x ls /h', worktree), 'compose file with a host mount');
+  await writeFile(join(worktree, 'compose.hostmount.yml'),
+    'services:\n  x:\n    image: alpine\n    volumes: ["/:/h"]\n');
+  await assertAllowed(bash('docker compose -f compose.hostmount.yml run --rm x ls /h', worktree),
+    'compose file with a host mount');
 });

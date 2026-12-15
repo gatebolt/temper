@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { epicRollUp, goMoves, hasEnded, isFixRound, nextCard, wrapUpDue } from '../lib/workflow.mjs';
 
 let n = 0;
-const card = (over) => ({ id: `t${++n}`, number: n, type: 'story', column: 'Ready', labels: [], blockedBy: [], parentId: null, ...over });
+const card = (over) => ({
+  id: `t${++n}`, number: n, type: 'story', column: 'Ready', labels: [], blockedBy: [], parentId: null, ...over });
 
 test('nextCard takes interrupted work before Ready, and an epic in Testing last', () => {
   const ready = card({});
@@ -65,7 +66,8 @@ test('goMoves readies only the Backlog cards of the Initiative\'s own tree, and 
   const cards = [other, story, moved, epic, initiative];
   assert.deepEqual(goMoves(cards, initiative), { ready: [epic, story], start: true });
   assert.deepEqual(goMoves(cards, { ...initiative, column: 'In Progress' }).start, false);
-  assert.deepEqual(goMoves([other, { ...story, column: 'Ready' }, moved, { ...epic, column: 'Ready' }], initiative).ready, []);
+  assert.deepEqual(
+    goMoves([other, { ...story, column: 'Ready' }, moved, { ...epic, column: 'Ready' }], initiative).ready, []);
 });
 
 test('goMoves readies the Backlog cards of temper\'s that block the tree, and their blockers too', () => {
@@ -74,5 +76,6 @@ test('goMoves readies the Backlog cards of temper\'s that block the tree, and th
   const gates = card({ type: 'chore', column: 'Backlog', blockedBy: [docker.id] });
   const users = card({ type: null, column: 'Backlog' });
   const epic = card({ type: 'epic', column: 'Backlog', parentId: initiative.id, blockedBy: [gates.id, users.id] });
-  assert.deepEqual(goMoves([initiative, epic, gates, docker, users], initiative).ready, [docker, gates, epic].sort((a, b) => a.number - b.number));
+  assert.deepEqual(goMoves([initiative, epic, gates, docker, users], initiative).ready,
+    [docker, gates, epic].sort((a, b) => a.number - b.number));
 });

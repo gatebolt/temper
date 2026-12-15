@@ -19,7 +19,11 @@ const url = process.env.TEMPER_KANEO_URL;
 const token = process.env.TEMPER_KANEO_TOKEN;
 
 let flags;
-try { flags = parseFlags(process.argv.slice(2), { required: ['project', 'loop-folder', 'origin'] }); } catch (err) { exitWith('temper-loop', err); }
+try {
+  flags = parseFlags(process.argv.slice(2), { required: ['project', 'loop-folder', 'origin'] });
+} catch (err) {
+  exitWith('temper-loop', err);
+}
 const projectId = flags.project;
 const post = (line) => appendEvent(projectId, line, { secrets: [token] });
 
@@ -53,7 +57,8 @@ const host = plainHost(originPath);
 // A Repo: line means the user's folder kept its own origin.
 const remoteMode = async () => /^Repo:/m.test((await client.request('GET', `/project/${projectId}`)).description ?? '');
 const land = async (card, { killGraceMs } = {}) => landCard({
-  card, board, loopFolder, host, projectId, home: os.homedir(), events: post, signal: controller.signal, remoteMode: await remoteMode(), killGraceMs,
+  card, board, loopFolder, host, projectId, home: os.homedir(), events: post, signal: controller.signal,
+  remoteMode: await remoteMode(), killGraceMs,
 });
 
 if (process.platform !== 'darwin') process.stderr.write(`temper-loop: ${UNSANDBOXED_WARNING.replace(/^auto: /, '')}\n`);

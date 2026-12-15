@@ -1,7 +1,8 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, existsSync, readdirSync, readFileSync, realpathSync, statSync,
+  writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,13 +22,16 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 // Every path the bin is handed must sit under this test's temp dir, or the test throws before spawning it.
 function repo(verb, args) {
-  const paths = Object.entries(args).filter(([k]) => /^(folder|loopFolder|barePath|clonePath|loopClonePath|originPath)$/.test(k));
+  const paths = Object.entries(args)
+    .filter(([k]) => /^(folder|loopFolder|barePath|clonePath|loopClonePath|originPath)$/.test(k));
   assert.ok(paths.length, `no repo path in ${JSON.stringify(args)}`);
   for (const [k, p] of paths) assertInside(tmp, p, { mustExist: false, what: k });
   const r = spawnSync(process.execPath, [BIN, verb, '--json', JSON.stringify(args)], {
     encoding: 'utf8',
     cwd: tmp,
-    env: hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }),
+    env: hermeticEnv(tmp, {
+      PATH: process.env.PATH, HOME: tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }),
   });
   return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : undefined };
 }
@@ -73,13 +77,19 @@ test('new app: bare repo, clone with origin, initial commit with Board, Origin a
 });
 
 test('no clone temper makes shares an object file with the bare repo', () => {
-  const app = ok('new-app', { name: 'shop', barePath: join(tmp, 'git', 'shop.git'), clonePath: join(tmp, 'dev', 'shop'), boardLine: 'kaneo project p1' });
+  const app = ok('new-app', {
+    name: 'shop', barePath: join(tmp, 'git', 'shop.git'), clonePath: join(tmp, 'dev', 'shop'),
+    boardLine: 'kaneo project p1' });
   const mine = makeRepo(join(tmp, 'mine'), { files: { 'a.txt': 'a\n' } });
-  const own = ok('attach', { folder: mine, barePath: join(tmp, 'git', 'mine.git'), loopClonePath: join(tmp, 'mine-temper'), boardLine: 'kaneo project p2' });
+  const own = ok('attach', {
+    folder: mine, barePath: join(tmp, 'git', 'mine.git'), loopClonePath: join(tmp, 'mine-temper'),
+    boardLine: 'kaneo project p2' });
   const standIn = makeBare(join(tmp, 'github.git'));
   const theirs = makeRepo(join(tmp, 'theirs'), { remote: standIn, files: { 'b.txt': 'b\n' } });
   git('-C', theirs, 'push', '-q', 'origin', 'main');
-  const remote = ok('attach', { folder: theirs, barePath: join(tmp, 'git', 'theirs.git'), loopClonePath: join(tmp, 'theirs-temper'), boardLine: 'kaneo project p3' });
+  const remote = ok('attach', {
+    folder: theirs, barePath: join(tmp, 'git', 'theirs.git'), loopClonePath: join(tmp, 'theirs-temper'),
+    boardLine: 'kaneo project p3' });
   for (const { originPath, loopFolder } of [app, own, remote]) {
     assert.ok(objectFiles(originPath).length > 0, originPath);
     assert.deepEqual(shared(originPath), [], `bare ${originPath}`);
@@ -157,22 +167,27 @@ test('attach runs none of the folder\'s hooks, through the same safe git as the 
     writeFileSync(join(folder, '.git', 'hooks', hook), `#!/bin/sh\ntouch '${marker}'\n`);
     chmodSync(join(folder, '.git', 'hooks', hook), 0o755);
   }
-  ok('attach', { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
+  ok('attach',
+    { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
   assert.equal(existsSync(marker), false, 'a hook in the folder ran');
 });
 
 test('attach writes a Gates: none line and the other default fields when the repo had no temper.md', () => {
   const folder = makeRepo(join(tmp, 'app'));
-  ok('attach', { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
+  ok('attach',
+    { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
   const md = readFileSync(join(folder, '.claude', 'temper.md'), 'utf8').split('\n');
   assert.deepEqual(md.slice(0, 6), ['# temper', '', '- Gates: none', '- Risky paths: none', '- Verify: none', md[5]]);
   assert.match(md[5], /^- Commits: subject line only, lowercase/);
-  assert.equal(git('--git-dir', join(tmp, 'app.git'), 'show', 'main:.claude/temper.md').split('\n').filter((l) => l.startsWith('- Gates: ')).length, 1);
+  assert.equal(git('--git-dir', join(tmp, 'app.git'), 'show', 'main:.claude/temper.md').split('\n')
+    .filter((l) => l.startsWith('- Gates: ')).length, 1);
 });
 
 test('attach keeps an existing Gates line and adds only the fields that are missing', () => {
-  const folder = makeRepo(join(tmp, 'app'), { files: { 'README.md': '# app\n', '.claude/temper.md': '# temper\n\n- Gates: npm test\n- Verify: npm run e2e\n' } });
-  ok('attach', { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
+  const folder = makeRepo(join(tmp, 'app'), {
+    files: { 'README.md': '# app\n', '.claude/temper.md': '# temper\n\n- Gates: npm test\n- Verify: npm run e2e\n' } });
+  ok('attach',
+    { folder, barePath: join(tmp, 'app.git'), loopClonePath: join(tmp, 'app-temper'), boardLine: 'kaneo project p2' });
   const md = readFileSync(join(folder, '.claude', 'temper.md'), 'utf8');
   assert.equal(md.match(/^- Gates: /gm).length, 1);
   assert.match(md, /^- Gates: npm test$/m);
@@ -247,7 +262,8 @@ test('the plain host publishes to its own bare repo, whatever the folder\'s orig
   const elsewhere = makeBare(join(tmp, 'elsewhere.git'));
   git('-C', clonePath, 'remote', 'set-url', 'origin', elsewhere);
   const sha = git('-C', clonePath, 'rev-parse', 'HEAD');
-  host.plainHost(barePath).publish({ loopFolder: clonePath, mainCommit: sha, defaultBranch: 'main', branch: 'story/one' });
+  host.plainHost(barePath)
+    .publish({ loopFolder: clonePath, mainCommit: sha, defaultBranch: 'main', branch: 'story/one' });
   assert.equal(git('--git-dir', barePath, 'rev-parse', 'main'), sha);
   assert.equal(String(refsOf(elsewhere)).trim(), '', 'nothing went to the folder\'s origin');
 });
@@ -315,7 +331,8 @@ test('the plain host refuses undefined or empty repo paths instead of falling ba
   for (const [fn, args] of [
     [host.createNewApp, { name: 'a', barePath: undefined, clonePath: join(tmp, 'c'), boardLine: 'x' }],
     [host.createNewApp, { name: 'a', barePath: join(tmp, 'a.git'), clonePath: '', boardLine: 'x' }],
-    [host.attachExisting, { folder: undefined, barePath: join(tmp, 'a.git'), loopClonePath: join(tmp, 'l'), boardLine: 'x' }],
+    [host.attachExisting,
+      { folder: undefined, barePath: join(tmp, 'a.git'), loopClonePath: join(tmp, 'l'), boardLine: 'x' }],
     [host.attachExisting, { folder, barePath: undefined, loopClonePath: join(tmp, 'l'), boardLine: 'x' }],
     [host.publish, { loopFolder: undefined, mainCommit: head, defaultBranch: 'main' }],
     [host.publish, { loopFolder: folder, mainCommit: '', defaultBranch: 'main' }],
@@ -328,19 +345,23 @@ test('the plain host refuses undefined or empty repo paths instead of falling ba
 });
 
 test('temper-repo refuses a missing path argument', () => {
-  const r = spawnSync(process.execPath, [BIN, 'default-branch', '--json', '{}'], { encoding: 'utf8', cwd: tmp, env: hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp }) });
+  const r = spawnSync(process.execPath, [BIN, 'default-branch', '--json', '{}'],
+    { encoding: 'utf8', cwd: tmp, env: hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp }) });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /originPath is missing/);
 });
 
 test('temper-repo exits 2 on a usage error and 1 on a failure', () => {
   const env = hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp });
-  for (const [args, message] of [[['default-branch'], /usage: temper-repo/], [['nope', '--json', '{}'], /unknown verb nope/], [['default-branch', '--json', '{'], /not valid JSON/]]) {
+  for (const [args, message] of [[['default-branch'], /usage: temper-repo/],
+    [['nope', '--json', '{}'], /unknown verb nope/], [['default-branch', '--json', '{'], /not valid JSON/]]) {
     const r = spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', cwd: tmp, env });
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, message);
   }
-  const r = spawnSync(process.execPath, [BIN, 'default-branch', '--json', JSON.stringify({ originPath: join(tmp, 'none.git') })], { encoding: 'utf8', cwd: tmp, env });
+  const r = spawnSync(process.execPath,
+    [BIN, 'default-branch', '--json', JSON.stringify({ originPath: join(tmp, 'none.git') })],
+    { encoding: 'utf8', cwd: tmp, env });
   assert.equal(r.status, 1, r.stderr);
 });
 
@@ -349,10 +370,13 @@ test('temper-repo expands a leading ~/ in its path arguments to the home folder'
   const r = spawnSync(process.execPath, [BIN, 'new-app', '--json', JSON.stringify(args)], {
     encoding: 'utf8',
     cwd: tmp,
-    env: hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }),
+    env: hermeticEnv(tmp, {
+      PATH: process.env.PATH, HOME: tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }),
   });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), { loopFolder: join(tmp, 'app'), originPath: join(tmp, 'app.git') });
   assert.equal(existsSync(join(tmp, '~')), false);
-  assert.match(readFileSync(join(tmp, 'app', '.claude', 'temper.md'), 'utf8'), new RegExp(`^- Origin: ${join(tmp, 'app.git')}$`, 'm'));
+  assert.match(readFileSync(join(tmp, 'app', '.claude', 'temper.md'), 'utf8'),
+    new RegExp(`^- Origin: ${join(tmp, 'app.git')}$`, 'm'));
 });

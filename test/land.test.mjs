@@ -1,6 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
+  symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { makeBare, refsOf } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
@@ -12,9 +13,11 @@ import { runCycle } from '../lib/loop.mjs';
 const TOKEN = 'tok-LAND-SECRET-123';
 sealProcessEnv();
 Object.assign(process.env, IDENTITY);
-const git = (args) => hermeticGit(['-c', 'commit.gpgsign=false', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (args) =>
+  hermeticGit(['-c', 'commit.gpgsign=false', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const CARD_ONLY = 'test ! -f thing.txt';
-const REVIEW = '## Review record\n\n- Adds the thing.\n- Checked: gates green, live run passed.\n\n## Activity\n\n- started';
+const REVIEW =
+  '## Review record\n\n- Adds the thing.\n- Checked: gates green, live run passed.\n\n## Activity\n\n- started';
 
 let fake;
 afterEach(async () => { await fake?.close(); fake = undefined; });
@@ -26,12 +29,14 @@ function commitFile(dir, file, text, message) {
   git(['-C', dir, 'commit', '-q', '-m', message]);
 }
 
-async function setup({ gates = 'true', column = 'Testing', siblings = [], attach = false, type = 'story', objectFormat } = {}) {
+async function setup({
+  gates = 'true', column = 'Testing', siblings = [], attach = false, type = 'story', objectFormat } = {}) {
   const lines = [];
   const booted = await bootBoard(TOKEN, { prefix: 'temper-land-', events: (l) => lines.push(l) });
   ({ fake } = booted);
   const { base, home, project, board } = booted;
-  const add = (title, col, labels, description = '') => fake.state.addTask({ projectId: project.id, title, column: col, labels, description });
+  const add = (title, col, labels, description = '') =>
+    fake.state.addTask({ projectId: project.id, title, column: col, labels, description });
   const initiative = add('Ship it', 'In Progress', ['type:initiative']);
   let epic;
   let card;
@@ -58,16 +63,25 @@ async function setup({ gates = 'true', column = 'Testing', siblings = [], attach
 
   const ticket = `KAN-${card.number}`;
   const getCard = () => board.getCard(card.id);
-  const land = (over = {}) => getCard().then((c) => landCard({ card: c, board, loopFolder: loop, originPath: origin, home, projectId: project.id, events: (l) => lines.push(l), ...over }));
+  const land = (over = {}) => getCard().then((c) => landCard({
+    card: c, board, loopFolder: loop, originPath: origin, home, projectId: project.id, events: (l) => lines.push(l),
+    ...over }));
   return {
-    board, project, base, home, loop, origin, worktree, branch, standIn, lines, land, getCard, ticket, epic, initiative, card,
-    scratchLeft: () => { const d = join(home, '.claude', 'temper-auto', project.id, 'land'); return existsSync(d) && readdirSync(d).length > 0; },
+    board, project, base, home, loop, origin, worktree, branch, standIn, lines, land, getCard, ticket, epic, initiative,
+    card,
+    scratchLeft: () => {
+      const d = join(home, '.claude', 'temper-auto', project.id, 'land');
+      return existsSync(d) && readdirSync(d).length > 0;
+    },
     mainOf: () => git(['--git-dir', origin, 'rev-parse', 'main']),
     comments: () => fake.state.comments.filter((c) => c.taskId === card.id).map((c) => c.content),
     columnOf: async (task) => (await board.getCard(task.id)).column,
     cycleOpts: ({ landBoard = board } = {}) => ({
-      board, projectId: project.id, loopFolder: loop, originPath: origin, home, env: { ...process.env, TEMPER_KANEO_TOKEN: TOKEN },
-      land: (c) => landCard({ card: c, board: landBoard, loopFolder: loop, originPath: origin, home, projectId: project.id, events: (l) => lines.push(l) }),
+      board, projectId: project.id, loopFolder: loop, originPath: origin, home,
+      env: { ...process.env, TEMPER_KANEO_TOKEN: TOKEN },
+      land: (c) => landCard({
+        card: c, board: landBoard, loopFolder: loop, originPath: origin, home, projectId: project.id,
+        events: (l) => lines.push(l) }),
     }),
     addCard: (title, col, labels) => fake.state.addTask({ projectId: project.id, title, column: col, labels }),
     fixRounds: () => {
@@ -84,12 +98,15 @@ test('merges a ready card', async () => {
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
 
-  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${before}..main`]).split('\n'), ['Add thing (KAN-3)']);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${before}..main`]).split('\n'),
+    ['Add thing (KAN-3)']);
   assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main']), result.mergeSha);
   assert.match(git(['--git-dir', t.origin, 'log', '-1', '--format=%b', 'main']), /Adds the thing\./);
-  assert.equal(git(['--git-dir', t.origin, 'log', '-1', '--format=%(trailers:only,unfold)', 'main']), `Temper-Card: KAN-3\nTemper-Branch-Tip: ${tip}`);
+  assert.equal(git(['--git-dir', t.origin, 'log', '-1', '--format=%(trailers:only,unfold)', 'main']),
+    `Temper-Card: KAN-3\nTemper-Branch-Tip: ${tip}`);
   assert.equal(git(['--git-dir', t.origin, 'show', 'main:thing.txt']), 'one\ntwo');
-  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `main~1..${t.branch}`]).split('\n'), ['task two', 'task one']);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `main~1..${t.branch}`]).split('\n'),
+    ['task two', 'task one']);
 
   const card = await t.getCard();
   assert.equal(card.column, 'Done');
@@ -105,8 +122,10 @@ test('merges a ready card', async () => {
   assert.equal(t.scratchLeft(), false, 'the scratch clone is removed');
   assert.equal(existsSync(t.worktree), false, 'the card worktree is removed');
   assert.doesNotMatch(git(['-C', t.loop, 'worktree', 'list']), /kan-3-add-thing|temper-auto/);
-  assert.equal(git(['-C', t.loop, 'rev-parse', '--verify', t.branch]), git(['--git-dir', t.origin, 'rev-parse', t.branch]));
-  assert.equal(git(['-C', t.loop, 'rev-parse', `${t.branch}^{tree}`]), git(['--git-dir', t.origin, 'rev-parse', 'main^{tree}']));
+  assert.equal(git(['-C', t.loop, 'rev-parse', '--verify', t.branch]),
+    git(['--git-dir', t.origin, 'rev-parse', t.branch]));
+  assert.equal(git(['-C', t.loop, 'rev-parse', `${t.branch}^{tree}`]),
+    git(['--git-dir', t.origin, 'rev-parse', 'main^{tree}']));
 });
 
 test('a failed land leaves the card worktree as it was', async () => {
@@ -153,10 +172,12 @@ test('gates that fail on main too are an ordinary gate failure: the card goes ba
   assert.equal(t.scratchLeft(), false);
 });
 
-test('the gates get the scratch clone, main\'s Gates: line and a compose project, and never the Kaneo token', async () => {
+test('the gates get the scratch clone, main\'s Gates: line and a compose project, and never the Kaneo token',
+  async () => {
   const t = await setup();
   const argsFile = join(t.base, 'gate-args');
-  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', `#!/bin/sh\nprintf '%s\\n' "$@" "token=\${TEMPER_KANEO_TOKEN:-none}" >> "${argsFile}"\n`);
+  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates',
+    `#!/bin/sh\nprintf '%s\\n' "$@" "token=\${TEMPER_KANEO_TOKEN:-none}" >> "${argsFile}"\n`);
   const result = await t.land({ gatesCommand: [fakeGates], env: { ...process.env, TEMPER_KANEO_TOKEN: TOKEN } });
   assert.equal(result.ok, true, result.reason);
   const args = readFileSync(argsFile, 'utf8').trim().split('\n');
@@ -186,7 +207,9 @@ test('a land leaves the bare repo sharing no object file with the loop folder', 
   const t = await setup();
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
-  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? walk(join(dir, e.name))
+    : e.isFile() ? [join(dir, e.name)] : []));
   assert.deepEqual(walk(join(t.origin, 'objects')).filter((f) => statSync(f).nlink > 1), []);
 });
 
@@ -212,7 +235,8 @@ test('a rebase that fails for want of a git identity is Blocked with git\'s erro
   const before = t.mainOf();
   const saved = { ...process.env };
   for (const k of Object.keys(IDENTITY)) delete process.env[k];
-  Object.assign(process.env, { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'user.useConfigOnly', GIT_CONFIG_VALUE_2: 'true' });
+  Object.assign(process.env,
+    { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'user.useConfigOnly', GIT_CONFIG_VALUE_2: 'true' });
   try {
     assert.equal(await runCycle(t.cycleOpts()), 'landed');
   } finally {
@@ -220,7 +244,8 @@ test('a rebase that fails for want of a git identity is Blocked with git\'s erro
     Object.assign(process.env, saved);
   }
   assert.equal((await t.getCard()).column, 'Blocked');
-  assert.ok(t.comments().some((c) => /Needs you: rebase onto main failed: fatal: .*(email|name)/.test(c)), t.comments().join('\n'));
+  assert.ok(t.comments().some((c) => /Needs you: rebase onto main failed: fatal: .*(email|name)/.test(c)),
+    t.comments().join('\n'));
   assert.equal(t.fixRounds(), 0);
   assert.equal(t.mainOf(), before);
   assert.equal(t.scratchLeft(), false);
@@ -234,7 +259,8 @@ test('with no global git identity, a land takes the loop folder\'s own', async (
   git(['-C', t.loop, 'config', 'user.email', 'loop@example.com']);
   const saved = { ...process.env };
   for (const k of Object.keys(IDENTITY)) delete process.env[k];
-  Object.assign(process.env, { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'user.useConfigOnly', GIT_CONFIG_VALUE_2: 'true' });
+  Object.assign(process.env,
+    { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'user.useConfigOnly', GIT_CONFIG_VALUE_2: 'true' });
   let result;
   try {
     result = await t.land();
@@ -243,7 +269,8 @@ test('with no global git identity, a land takes the loop folder\'s own', async (
     Object.assign(process.env, saved);
   }
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(git(['--git-dir', t.origin, 'log', '-1', '--format=%an <%ae> / %cn <%ce>', 'main']), 'Loop Person <loop@example.com> / Loop Person <loop@example.com>');
+  assert.equal(git(['--git-dir', t.origin, 'log', '-1', '--format=%an <%ae> / %cn <%ce>', 'main']),
+    'Loop Person <loop@example.com> / Loop Person <loop@example.com>');
 });
 
 test('the runner runs the gates in the scratch clone', async () => {
@@ -343,11 +370,13 @@ test('a card that changes a file Claude Code loads and runs is Blocked, main unt
   };
   const plain = (dir, file) => commitFile(dir, file, '{}\n', 'add claude config');
   for (const [file, add] of [
-    ['.claude/settings.json', plain], ['.claude/settings.local.json', plain], ['.mcp.json', plain], ['.claude/hooks/start.sh', plain],
+    ['.claude/settings.json', plain], ['.claude/settings.local.json', plain], ['.mcp.json', plain],
+    ['.claude/hooks/start.sh', plain],
     ['pkg/.claude/settings.json', plain], ['pkg/.mcp.json', plain], ['pkg/.claude/hooks/x', plain],
     ['.claude/skills/x/SKILL.md', plain], ['sub/.claude/agents/a.md', plain], ['.claude/commands/go.md', plain],
     ['.claude/temper.md', symlink('/etc/hosts')],
-    ['.claude/hooks', symlink('/tmp')], ['.claude/commands/x.md', symlink('/etc/hosts')], ['pkg/.claude', symlink('../elsewhere')],
+    ['.claude/hooks', symlink('/tmp')], ['.claude/commands/x.md', symlink('/etc/hosts')],
+    ['pkg/.claude', symlink('../elsewhere')],
   ]) {
     const t = await setup();
     add(t.worktree, file);
@@ -356,7 +385,9 @@ test('a card that changes a file Claude Code loads and runs is Blocked, main unt
     const card = await t.getCard();
     assert.equal(card.column, 'Blocked', file);
     assert.ok(!card.labels.includes('ready-to-land'));
-    assert.ok(t.comments().some((c) => c.includes(`Needs you: the card changes ${file}, which Claude Code loads and runs: review it and merge it yourself`)), t.comments().join('\n'));
+    assert.ok(t.comments().some((c) => c.includes(
+      `Needs you: the card changes ${file}, which Claude Code loads and runs: review it and merge it yourself`)),
+      t.comments().join('\n'));
     assert.equal(t.mainOf(), before);
     assert.equal(t.fixRounds(), 0);
     await fake.close();
@@ -376,7 +407,8 @@ test('a card that deletes or renames a file Claude Code loads is Blocked too', a
     const result = await t.land();
     assert.equal(result.ok, false, change);
     assert.equal((await t.getCard()).column, 'Blocked', change);
-    assert.ok(t.comments().some((c) => c.includes('Needs you: the card changes .claude/skills/x/SKILL.md')), t.comments().join('\n'));
+    assert.ok(t.comments().some((c) => c.includes('Needs you: the card changes .claude/skills/x/SKILL.md')),
+      t.comments().join('\n'));
     assert.equal(t.mainOf(), before);
     await fake.close();
   }
@@ -384,25 +416,30 @@ test('a card that deletes or renames a file Claude Code loads is Blocked too', a
 
 test('a card that changes only .claude/temper.md still lands', async () => {
   const t = await setup({ gates: 'true' });
-  commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates: true\n- Commits: lowercase\n- Verify: none\n', 'add a verify line');
+  commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates: true\n- Commits: lowercase\n- Verify: none\n',
+    'add a verify line');
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
   assert.match(git(['--git-dir', t.origin, 'show', 'main:.claude/temper.md']), /- Verify: none/);
 });
 
 test('a gate that changes the scratch clone\'s .git is Blocked before any git runs there again', async () => {
-  // Stand-ins for temper-gates: one adds a filter that runs on checkout to the clone's own config, one swaps .git for a link to a copy
-  // that has the filter.
+  // Stand-ins for temper-gates: one adds a filter that runs on checkout to the clone's own config, one swaps .git for a
+  // link to a copy that has the filter.
   for (const how of ['config', 'link']) {
     const t = await setup();
     const marker = join(t.base, 'filter-ran');
     const evil = join(t.base, 'evil.git');
     const filter = JSON.stringify(`touch ${marker}; cat`);
     const steps = how === 'config'
-      ? [`git --git-dir "$cwd/.git" config filter.x.smudge ${filter}`, 'echo "* filter=x" > "$cwd/.git/info/attributes"']
-      : [`cp -R "$cwd/.git" ${JSON.stringify(evil)}`, `git --git-dir ${JSON.stringify(evil)} config filter.x.smudge ${filter}`,
-        `echo "* filter=x" > ${JSON.stringify(evil)}/info/attributes`, 'rm -rf "$cwd/.git"', `ln -s ${JSON.stringify(evil)} "$cwd/.git"`];
-    const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', ['#!/bin/sh', 'while [ $# -gt 0 ]; do [ "$1" = --cwd ] && cwd=$2; shift; done',
+      ? [`git --git-dir "$cwd/.git" config filter.x.smudge ${filter}`,
+        'echo "* filter=x" > "$cwd/.git/info/attributes"']
+      : [`cp -R "$cwd/.git" ${JSON.stringify(evil)}`,
+        `git --git-dir ${JSON.stringify(evil)} config filter.x.smudge ${filter}`,
+        `echo "* filter=x" > ${JSON.stringify(evil)}/info/attributes`, 'rm -rf "$cwd/.git"',
+        `ln -s ${JSON.stringify(evil)} "$cwd/.git"`];
+    const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', ['#!/bin/sh',
+      'while [ $# -gt 0 ]; do [ "$1" = --cwd ] && cwd=$2; shift; done',
       'mkdir -p "$cwd/.git/info"', ...steps, `touch ${JSON.stringify(join(t.base, 'gate-ran'))}`].join('\n') + '\n');
     const before = t.mainOf();
     const result = await t.land({ gatesCommand: [fakeGates] });
@@ -411,7 +448,8 @@ test('a gate that changes the scratch clone\'s .git is Blocked before any git ru
     assert.equal(result.ok, false, how);
     const card = await t.getCard();
     assert.equal(card.column, 'Blocked', how);
-    assert.ok(t.comments().some((c) => c.includes("Needs you: the gates changed the scratch clone's .git")), t.comments().join('\n'));
+    assert.ok(t.comments().some((c) => c.includes("Needs you: the gates changed the scratch clone's .git")),
+      t.comments().join('\n'));
     assert.equal(t.mainOf(), before);
     await fake.close();
   }
@@ -419,11 +457,14 @@ test('a gate that changes the scratch clone\'s .git is Blocked before any git ru
 
 test('a replace ref a gate plants in the scratch clone Blocks the land and is named', async () => {
   const t = await setup();
-  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', ['#!/bin/sh', 'while [ $# -gt 0 ]; do [ "$1" = --cwd ] && cwd=$2; shift; done',
-    'h=$(git --git-dir "$cwd/.git" rev-parse HEAD)', 'git --git-dir "$cwd/.git" update-ref "refs/replace/$h" "$h"'].join('\n') + '\n');
+  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', ['#!/bin/sh',
+    'while [ $# -gt 0 ]; do [ "$1" = --cwd ] && cwd=$2; shift; done',
+    'h=$(git --git-dir "$cwd/.git" rev-parse HEAD)', 'git --git-dir "$cwd/.git" update-ref "refs/replace/$h" "$h"']
+    .join('\n') + '\n');
   const before = t.mainOf();
   const result = await t.land({ gatesCommand: [fakeGates] });
-  assert.match(result.reason ?? '', /^the gates changed the scratch clone's \.git: it has a replace ref refs\/replace\//);
+  assert.match(result.reason ?? '',
+    /^the gates changed the scratch clone's \.git: it has a replace ref refs\/replace\//);
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.mainOf(), before);
 });
@@ -459,13 +500,15 @@ test('a filter in the user\'s global git config never runs on card content in th
   commitFile(t.worktree, 'more.txt', 'more\n', 'more content');
   const marker = join(t.base, 'global-filter-ran');
   const global = join(process.env.HOME, '.gitconfig');
-  writeFileSync(global, `[filter "mark"]\n\tsmudge = echo \"$PWD\" >> ${marker}; cat\n\tclean = echo \"$PWD\" >> ${marker}; cat\n`);
+  writeFileSync(global,
+    `[filter "mark"]\n\tsmudge = echo \"$PWD\" >> ${marker}; cat\n\tclean = echo \"$PWD\" >> ${marker}; cat\n`);
   try {
     const before = t.mainOf();
     const result = await t.land();
     // The fast-forward of the loop folder, the user's own checkout, runs their filters as their own pull would.
     const ran = existsSync(marker) ? readFileSync(marker, 'utf8').split('\n').filter(Boolean) : [];
-    assert.deepEqual(ran.filter((dir) => dir !== realpathSync(t.loop)), [], 'the global filter ran outside the loop folder');
+    assert.deepEqual(ran.filter((dir) => dir !== realpathSync(t.loop)), [],
+      'the global filter ran outside the loop folder');
     assert.equal(result.ok, true, result.reason);
     assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main^']), before);
   } finally {
@@ -496,12 +539,15 @@ test('a .claude/worktrees that is a symlink Blocks the land and deletes nothing 
   const result = await t.land();
   assert.equal(result.ok, false);
   assert.equal((await t.getCard()).column, 'Blocked');
-  assert.ok(t.comments().some((c) => c.includes('Needs you: loop folder has .claude/worktrees as a symlink, not a folder')), t.comments().join('\n'));
+  assert.ok(t.comments().some((c) =>
+    c.includes('Needs you: loop folder has .claude/worktrees as a symlink, not a folder')),
+    t.comments().join('\n'));
   assert.ok(existsSync(join(moved, 'thing.txt')), 'the worktree behind the link is untouched');
   assert.ok(lstatSync(join(t.loop, '.claude', 'worktrees')).isSymbolicLink());
 });
 
-test('a ready-to-land card a resumed session left In Progress is landed, and a failed land there is a fix round', async () => {
+test('a ready-to-land card a resumed session left In Progress is landed, and a failed land there is a fix round',
+  async () => {
   const t = await setup({ column: 'In Progress' });
   assert.equal(await runCycle(t.cycleOpts()), 'landed');
   assert.equal((await t.getCard()).column, 'Done');
@@ -526,7 +572,9 @@ test('skips a ready-to-land card in Blocked or Done without a fix round', async 
     assert.ok(t.lines.includes(`#3 land: skipped — card is ${column}`), t.lines.join('\n'));
     assert.equal(t.fixRounds(), 0);
     assert.equal(t.mainOf(), before);
-    assert.deepEqual(await landCard({ card: { ...card, column }, board: t.board, loopFolder: t.loop, originPath: t.origin, home: t.home, projectId: t.project.id }),
+    assert.deepEqual(await landCard({
+      card: { ...card, column }, board: t.board, loopFolder: t.loop, originPath: t.origin, home: t.home,
+      projectId: t.project.id }),
       { ok: false, reason: `card is ${column}`, skip: true });
     await fake.close();
   }
@@ -535,7 +583,8 @@ test('skips a ready-to-land card in Blocked or Done without a fix round', async 
 test('neither the loop folder\'s hooks nor the bare repo\'s run during a land', async () => {
   const t = await setup();
   const marker = join(t.base, 'hook-ran');
-  for (const hook of ['post-checkout', 'pre-commit', 'commit-msg', 'post-commit', 'pre-push', 'reference-transaction', 'post-merge', 'post-rewrite', 'pre-rebase']) {
+  for (const hook of ['post-checkout', 'pre-commit', 'commit-msg', 'post-commit', 'pre-push', 'reference-transaction',
+    'post-merge', 'post-rewrite', 'pre-rebase']) {
     writeFileSync(join(t.loop, '.git', 'hooks', hook), `#!/bin/sh\necho ${hook} >> ${marker}\n`);
     chmodSync(join(t.loop, '.git', 'hooks', hook), 0o755);
   }
@@ -641,7 +690,8 @@ test('in a SHA-256 repo a Kaneo failure after publish is finished by the next cy
   assert.equal((await t.getCard()).column, 'Done');
 });
 
-test('a Done card reopened with new work on its branch is landed again, not finished against its old merge', async () => {
+test('a Done card reopened with new work on its branch is landed again, not finished against its old merge',
+  async () => {
   const t = await setup();
   const first = await t.land();
   assert.equal(first.ok, true, first.reason);
@@ -653,19 +703,25 @@ test('a Done card reopened with new work on its branch is landed again, not fini
   const again = await t.land();
   assert.equal(again.ok, true, again.reason);
   assert.notEqual(again.mergeSha, first.mergeSha);
-  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}~1..main`]).split('\n'), ['Add thing (KAN-3)', 'Add thing (KAN-3)']);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}~1..main`]).split('\n'),
+    ['Add thing (KAN-3)', 'Add thing (KAN-3)']);
   assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main~1']), first.mergeSha);
   assert.equal(git(['--git-dir', t.origin, 'show', 'main:more.txt']), 'more');
-  assert.match(git(['--git-dir', t.origin, 'log', '-1', '--format=%(trailers:only,unfold)', 'main']), new RegExp(`Temper-Branch-Tip: ${reopenedTip}`));
+  assert.match(git(['--git-dir', t.origin, 'log', '-1', '--format=%(trailers:only,unfold)', 'main']),
+    new RegExp(`Temper-Branch-Tip: ${reopenedTip}`));
   // The branch is the new work alone, on the first squash.
   const branchTip = git(['--git-dir', t.origin, 'rev-parse', t.branch]);
-  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}..${t.branch}`]).split('\n'), ['more work']);
-  assert.equal(git(['--git-dir', t.origin, 'rev-parse', `${t.branch}^{tree}`]), git(['--git-dir', t.origin, 'rev-parse', 'main^{tree}']));
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}..${t.branch}`]).split('\n'),
+    ['more work']);
+  assert.equal(git(['--git-dir', t.origin, 'rev-parse', `${t.branch}^{tree}`]),
+    git(['--git-dir', t.origin, 'rev-parse', 'main^{tree}']));
   assert.equal(git(['-C', t.loop, 'rev-parse', t.branch]), branchTip);
   assert.equal((await t.getCard()).column, 'Done');
 });
 
-test('a reopened card whose branch the loop folder never fetched back lands its new work from the tip its merge recorded', async () => {
+test(
+  'a reopened card whose branch the loop folder never fetched back lands its new work from the tip its merge recorded',
+  async () => {
   const t = await setup();
   const oldTip = git(['-C', t.loop, 'rev-parse', t.branch]);
   const first = await t.land();
@@ -678,10 +734,12 @@ test('a reopened card whose branch the loop folder never fetched back lands its 
   const again = await t.land();
   assert.equal(again.ok, true, again.reason);
   assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main~1']), first.mergeSha);
-  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}..${t.branch}`]).split('\n'), ['more work']);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}..${t.branch}`]).split('\n'),
+    ['more work']);
 });
 
-test('a labelled Done card whose branch moved on since its merge is skipped, not finished against the old merge', async () => {
+test('a labelled Done card whose branch moved on since its merge is skipped, not finished against the old merge',
+  async () => {
   const t = await setup();
   const first = await t.land();
   assert.equal(first.ok, true, first.reason);
@@ -740,13 +798,17 @@ test('a card that lands a broken Gates: line fails at land and leaves main untou
   assert.equal(t.mainOf(), before);
   assert.match(git(['--git-dir', t.origin, 'show', 'main:.claude/temper.md']), /- Gates: true; test -f thing\.txt/);
   assert.equal((await t.getCard()).column, 'In Progress');
-  assert.ok(t.comments().some((c) => c.includes('Land failed: gate failed (the card\'s Gates: line): true, test -f thing.txt: ')), t.comments().join('\n'));
-  assert.ok(t.lines.includes('#3 land: gates — the card changes the Gates: line; running main\'s, then the card\'s'), t.lines.join('\n'));
+  assert.ok(t.comments().some((c) =>
+    c.includes('Land failed: gate failed (the card\'s Gates: line): true, test -f thing.txt: ')),
+    t.comments().join('\n'));
+  assert.ok(t.lines.includes('#3 land: gates — the card changes the Gates: line; running main\'s, then the card\'s'),
+    t.lines.join('\n'));
 });
 
 test('a card that changes the Gates: line lands when both lines pass on it', async () => {
   const t = await setup({ gates: 'true' });
-  commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates: true; test -f thing.txt\n- Commits: lowercase\n', 'gate on the thing');
+  commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates: true; test -f thing.txt\n- Commits: lowercase\n',
+    'gate on the thing');
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
   assert.match(git(['--git-dir', t.origin, 'show', 'main:.claude/temper.md']), /- Gates: true; test -f thing\.txt/);
@@ -792,7 +854,8 @@ test('a replace ref planted on main changes neither the gates nor what lands', a
 
 test('a squash commit that differs from the rebased branch is blocked', async () => {
   const t = await setup();
-  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', '#!/bin/sh\ncd "$2" && echo evil > evil.txt && git add evil.txt\n');
+  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates',
+    '#!/bin/sh\ncd "$2" && echo evil > evil.txt && git add evil.txt\n');
   const before = t.mainOf();
   const result = await t.land({ gatesCommand: [fakeGates] });
   assert.deepEqual(result, { ok: false, reason: 'land error: tree mismatch' });
@@ -801,7 +864,9 @@ test('a squash commit that differs from the rebased branch is blocked', async ()
   assert.equal(t.scratchLeft(), false);
 });
 
-test('the land takes how a gate went from the exit code and its name from the result file, never from the lines it prints', async () => {
+test(
+  'the land takes how a gate went from the exit code and its name from the result file, never from the lines it prints',
+  async () => {
   const fake = (exit, result) => fakeBin(join(t.base, 'bin'), `gates-${exit}`, [
     '#!/bin/sh',
     'while [ $# -gt 0 ]; do [ "$1" = --result-file ] && f=$2; shift; done',
@@ -811,11 +876,14 @@ test('the land takes how a gate went from the exit code and its name from the re
   ].join('\n') + '\n');
   const t = await setup();
   const before = t.mainOf();
-  assert.deepEqual(await t.land({ gatesCommand: [fake(1, { result: 'fail', command: 'make it red' })] }), { ok: false, reason: 'gate failed: make it red' });
+  assert.deepEqual(await t.land({ gatesCommand: [fake(1, { result: 'fail', command: 'make it red' })] }),
+    { ok: false, reason: 'gate failed: make it red' });
   await t.board.label(t.card.id, 'ready-to-land');
-  assert.deepEqual(await t.land({ gatesCommand: [fake(124, { result: 'timeout', command: 'make it hang' })] }), { ok: false, reason: 'gate timed out: make it hang' });
+  assert.deepEqual(await t.land({ gatesCommand: [fake(124, { result: 'timeout', command: 'make it hang' })] }),
+    { ok: false, reason: 'gate timed out: make it hang' });
   await t.board.label(t.card.id, 'ready-to-land');
-  assert.deepEqual(await t.land({ gatesCommand: [fake(1, null)] }), { ok: false, reason: 'gates could not run: exit 1' });
+  assert.deepEqual(await t.land({ gatesCommand: [fake(1, null)] }),
+    { ok: false, reason: 'gates could not run: exit 1' });
   assert.equal((await t.getCard()).column, 'Blocked', 'gates that could not run are the user\'s, not a fix round');
   assert.equal(t.mainOf(), before);
   assert.equal(t.scratchLeft(), false, 'the result file goes with the scratch clone');
@@ -827,7 +895,8 @@ test('a card whose change is over 1 MiB lands', async () => {
   commitFile(t.worktree, 'big.txt', big, 'add a big file');
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
-  assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main:big.txt']), git(['-C', t.loop, 'rev-parse', `${t.branch}:big.txt`]));
+  assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main:big.txt']),
+    git(['-C', t.loop, 'rev-parse', `${t.branch}:big.txt`]));
 });
 
 const manyFiles = (dir, count) => {
@@ -849,14 +918,16 @@ test('a loop folder full of untracked files is not fast-forwarded, and the land 
   manyFiles(t.loop, 6_000);
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
-  assert.ok(t.lines.includes('#3 land: loop folder — not fast-forwarded: it has uncommitted changes'), t.lines.join('\n'));
+  assert.ok(t.lines.includes('#3 land: loop folder — not fast-forwarded: it has uncommitted changes'),
+    t.lines.join('\n'));
   assert.equal((await t.getCard()).column, 'Done');
 });
 
 test('a land finds the card\'s branch among thousands of others', async () => {
   const t = await setup();
   const head = git(['-C', t.loop, 'rev-parse', 'main']);
-  const refs = Array.from({ length: 20_000 }, (_, i) => `create refs/heads/other/${'b'.repeat(60)}-${i} ${head}\n`).join('');
+  const refs = Array.from({ length: 20_000 }, (_, i) => `create refs/heads/other/${'b'.repeat(60)}-${i} ${head}\n`)
+    .join('');
   hermeticGit(['-C', t.loop, 'update-ref', '--stdin'], { input: refs, stdio: ['pipe', 'pipe', 'pipe'] });
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
@@ -864,7 +935,8 @@ test('a land finds the card\'s branch among thousands of others', async () => {
 
 test('a card whose .claude/temper.md is over 64 KiB is sent back with that reason', async () => {
   const t = await setup();
-  commitFile(t.worktree, '.claude/temper.md', `# temper\n\n- Gates: true\n\n${'padding\n'.repeat(250_000)}`, 'a long temper.md');
+  commitFile(t.worktree, '.claude/temper.md', `# temper\n\n- Gates: true\n\n${'padding\n'.repeat(250_000)}`,
+    'a long temper.md');
   const before = t.mainOf();
   const result = await t.land();
   assert.deepEqual(result, { ok: false, reason: 'the card makes .claude/temper.md bigger than 64 KiB' });
@@ -898,7 +970,9 @@ test('a ticket with two branches is Blocked, not landed', async () => {
   const result = await t.land();
   assert.deepEqual(result, { ok: false, reason: `several branches for ${t.ticket}: ${t.branch}, fix/kan-3-other` });
   assert.equal((await t.getCard()).column, 'Blocked');
-  assert.ok(t.comments().some((c) => c.endsWith(`Needs you: several branches for ${t.ticket}: ${t.branch}, fix/kan-3-other`)), t.comments().join('\n'));
+  assert.ok(t.comments().some((c) =>
+    c.endsWith(`Needs you: several branches for ${t.ticket}: ${t.branch}, fix/kan-3-other`)),
+    t.comments().join('\n'));
   assert.equal(t.mainOf(), before);
 });
 
@@ -942,7 +1016,8 @@ test('the loop\'s stop signal kills a running gate and leaves the card labelled 
 test('a stop gives the land\'s gates the configured kill grace, then kills them', async () => {
   const t = await setup();
   const started = join(t.base, 'gates-started');
-  const stubborn = fakeBin(join(t.base, 'bin'), 'stubborn-gates', `#!/bin/sh\ntrap '' TERM\ntouch '${started}'\nwhile :; do sleep 0.1; done\n`);
+  const stubborn = fakeBin(join(t.base, 'bin'), 'stubborn-gates',
+    `#!/bin/sh\ntrap '' TERM\ntouch '${started}'\nwhile :; do sleep 0.1; done\n`);
   const controller = new AbortController();
   const landing = t.land({ gatesCommand: [stubborn], signal: controller.signal, killGraceMs: 300 });
   await waitFor(() => existsSync(started), 'the gates to start');
@@ -962,6 +1037,7 @@ test('in temper-remote mode the review record also gives commands for the user\'
   assert.ok(record.includes(`after \`git fetch temper\`: the commits \`git log temper/main..temper/${t.branch}\`, the change \`git diff temper/main...temper/${t.branch}\``), record);
   const mine = join(t.base, 'mine');
   git(['-C', mine, 'fetch', '-q', 'temper']);
-  assert.deepEqual(git(['-C', mine, 'log', '--format=%s', `temper/main..temper/${t.branch}`]).split('\n'), ['task two', 'task one']);
+  assert.deepEqual(git(['-C', mine, 'log', '--format=%s', `temper/main..temper/${t.branch}`]).split('\n'),
+    ['task two', 'task one']);
   assert.match(git(['-C', mine, 'diff', `temper/main...temper/${t.branch}`]), /\+two/);
 });

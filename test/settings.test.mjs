@@ -15,7 +15,8 @@ const TOKEN = 'tok-SECRET-123';
 
 const SECRETS = ['~/.ssh/**', '~/.aws/**', '~/.config/gcloud/**', '~/.azure/**', '~/.kube/**',
   '~/.docker/config.json', '~/.gnupg/**', '~/.netrc', '~/.config/gh/**'];
-const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(git remote add *)', 'Bash(git remote set-url *)',
+const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(git remote add *)',
+  'Bash(git remote set-url *)',
   'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)', 'Bash(gh repo delete *)',
   'Bash(temper-repo *)', 'Bash(temper-loop *)', 'Bash(temper-preflight *)'];
 
@@ -23,7 +24,8 @@ let HOME, base, loop, origin, out, settings, context;
 
 function run(file, args, env = {}) {
   return new Promise((resolve) => {
-    execFile(process.execPath, [file, ...args], { cwd: base, env: hermeticEnv(base, { PATH: process.env.PATH, HOME, TMPDIR: tmpdir(), ...env }) },
+    execFile(process.execPath, [file, ...args],
+      { cwd: base, env: hermeticEnv(base, { PATH: process.env.PATH, HOME, TMPDIR: tmpdir(), ...env }) },
       (error, so, se) => resolve({ code: error ? error.code : 0, stdout: so, stderr: se }));
   });
 }
@@ -69,13 +71,15 @@ test('hook registration', () => {
   const [entry] = settings.hooks.PreToolUse;
   assert.equal(entry.matcher, 'Bash|Read|Write|Edit|MultiEdit|NotebookEdit');
   assert.equal(entry.hooks[0].type, 'command');
-  assert.equal(entry.hooks[0].command, `"${process.execPath}" "${join(realpathSync(ROOT), 'bin', 'temper-guard')}" --context "${context}"`);
+  assert.equal(entry.hooks[0].command,
+    `"${process.execPath}" "${join(realpathSync(ROOT), 'bin', 'temper-guard')}" --context "${context}"`);
 });
 
 test('the hook command runs with no node on PATH and denies a push', () => {
   const command = settings.hooks.PreToolUse[0].hooks[0].command;
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin main' }, cwd: loop });
-  const out = execFileSync('/bin/sh', ['-c', command], { input, encoding: 'utf8', env: { PATH: '/nonexistent', HOME } });
+  const out = execFileSync('/bin/sh', ['-c', command],
+    { input, encoding: 'utf8', env: { PATH: '/nonexistent', HOME } });
   assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision, 'deny');
 });
 
@@ -91,7 +95,8 @@ test('the hook command quotes paths with spaces and shell characters', async () 
 
 test('context file holds the loop facts', async () => {
   const ctx = JSON.parse(await readFile(context, 'utf8'));
-  assert.deepEqual(ctx, { loopFolder: loop, originPath: origin, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337' });
+  assert.deepEqual(ctx,
+    { loopFolder: loop, originPath: origin, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337' });
 });
 
 test('settings never contain the token', async () => {
@@ -106,29 +111,37 @@ test('the env file keeps the token from the card\'s commands and never holds it'
   assert.ok(!text.includes(TOKEN));
   assert.match(text, /^export COMPOSE_PROJECT_NAME="temper-kan-2-card"$/m);
   assert.match(text, /^unset TEMPER_KANEO_TOKEN$/m);
-  assert.match(text, /temper-board\(\) \{ TEMPER_KANEO_TOKEN="\$\{__temper_kaneo_token:-\}" command temper-board "\$@"; \}/);
+  assert.match(text,
+    /temper-board\(\) \{ TEMPER_KANEO_TOKEN="\$\{__temper_kaneo_token:-\}" command temper-board "\$@"; \}/);
 });
 
 test('sourced, the env file keeps the token out of the environment yet hands it to temper-board', async () => {
   const bin = join(base, 'fake-board-bin');
   await mkdir(bin, { recursive: true });
-  await writeFile(join(bin, 'temper-board'), '#!/bin/sh\necho "board sees ${TEMPER_KANEO_TOKEN:-none}"\n', { mode: 0o755 });
+  await writeFile(join(bin, 'temper-board'), '#!/bin/sh\necho "board sees ${TEMPER_KANEO_TOKEN:-none}"\n',
+    { mode: 0o755 });
   // Claude Code runs the file before each command, in the shell that runs the command: twice here.
   const script = `. ${JSON.stringify(envFile())}; . ${JSON.stringify(envFile())}; env; temper-board card-get`;
-  for (const shell of ['bash', 'zsh'].filter((s) => { try { execFileSync('which', [s], { stdio: 'ignore' }); return true; } catch { return false; } })) {
-    const output = execFileSync(shell, ['-c', script], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
-    const [envOut, board] = [output.split('\n').filter((l) => !l.startsWith('board sees')).join('\n'), output.match(/^board sees (.*)$/m)?.[1]];
+  for (const shell of ['bash', 'zsh'].filter((s) => {
+    try { execFileSync('which', [s], { stdio: 'ignore' }); return true; } catch { return false; }
+  })) {
+    const output = execFileSync(shell, ['-c', script],
+      { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
+    const [envOut, board] = [output.split('\n').filter((l) => !l.startsWith('board sees')).join('\n'),
+      output.match(/^board sees (.*)$/m)?.[1]];
     assert.ok(!envOut.includes(TOKEN), `${shell}: env shows the token`);
     assert.equal(board, TOKEN, `${shell}: temper-board gets the token`);
   }
   // A POSIX sh refuses the function's name: the file must still not end the shell that sources it.
-  const posix = execFileSync('/bin/sh', ['-c', `. ${JSON.stringify(envFile())}; echo alive; env`], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
+  const posix = execFileSync('/bin/sh', ['-c', `. ${JSON.stringify(envFile())}; echo alive; env`],
+    { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
   assert.match(posix, /^alive$/m);
   assert.ok(!posix.includes(TOKEN));
 });
 
 test('gh shim answers only the default-branch query', async () => {
-  const ok = await run(SHIM, ['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name'], { TEMPER_ORIGIN: origin });
+  const ok = await run(SHIM, ['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name'],
+    { TEMPER_ORIGIN: origin });
   assert.equal(ok.code, 0, ok.stderr);
   assert.equal(ok.stdout, 'trunk\n');
   const no = await run(SHIM, ['pr', 'create'], { TEMPER_ORIGIN: origin });

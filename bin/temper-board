@@ -36,7 +36,9 @@ async function main() {
   // A project names its own workspace: --project without --workspace (a resume) uses the project's.
   const workspaceOf = async () => workspace
     ?? (project ? (await client.request('GET', `/project/${project}`)).workspaceId : need(workspace, 'workspace'));
-  const boardFor = () => board.createBoard({ client, projectId: need(project, 'project'), workspaceId: workspace, events: log });
+  const boardFor = () => board.createBoard({
+    client, projectId: need(project, 'project'), workspaceId: workspace, events: log,
+  });
 
   const verbs = {
     workspaces: () => board.listWorkspaces(client),

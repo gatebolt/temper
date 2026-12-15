@@ -52,7 +52,8 @@ function fnmPath(base) {
   mkdirSync(dirname(shell));
   symlinkSync(installation, shell);
   const tools = systemTools(base);
-  return { installation, shell, tools, PATH: `${shell}/bin:${tools}`, FNM_DIR: join(base, 'fnm'), FNM_MULTISHELL_PATH: shell };
+  return {
+    installation, shell, tools, PATH: `${shell}/bin:${tools}`, FNM_DIR: join(base, 'fnm'), FNM_MULTISHELL_PATH: shell };
 }
 
 async function setup(script, { gates = 'none' } = {}) {
@@ -102,7 +103,9 @@ const cardScript = (ticket) => [
 
 test('a loop cycle with node only on an fnm-style PATH runs the card, its hook and the board', async () => {
   const t = await setup({ 'KAN-2': cardScript('KAN-2') });
-  assert.throws(() => execFileSync('/bin/sh', ['-c', 'command -v node'], { env: { PATH: t.fnm.tools }, stdio: 'ignore' }), 'no node outside the fnm dir');
+  assert.throws(
+    () => execFileSync('/bin/sh', ['-c', 'command -v node'], { env: { PATH: t.fnm.tools }, stdio: 'ignore' }),
+    'no node outside the fnm dir');
   assert.equal(await runCycle(t.opts), 'ran');
 
   assert.match(t.events(), /^#2 build: task 1\/1 — node from fnm$/m);
@@ -123,14 +126,17 @@ test('a loop cycle with node only on an fnm-style PATH runs the card, its hook a
 
 test('landing runs the gates through temper-gates with node only on the fnm-style PATH', async () => {
   const marker = '__SHELL__';
-  const t = await setup({ 'KAN-2': cardScript('KAN-2') }, { gates: `node -e 'process.exit(0)'; [ "$(command -v node)" = ${marker}/bin/node ]` });
+  const t = await setup({ 'KAN-2': cardScript('KAN-2') },
+    { gates: `node -e 'process.exit(0)'; [ "$(command -v node)" = ${marker}/bin/node ]` });
   // The fnm dir is only known once setup has made it, so the Gates line on main is fixed up after.
   const text = readFileSync(join(t.loop, '.claude', 'temper.md'), 'utf8').replace(marker, t.fnm.shell);
   writeFileSync(join(t.loop, '.claude', 'temper.md'), text);
-  hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-C', t.loop, 'commit', '-qam', 'gates']);
+  hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false',
+    '-C', t.loop, 'commit', '-qam', 'gates']);
   hermeticGit(['-C', t.loop, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
   const lines = [];
-  t.opts.land = (card) => landCard({ card, board: t.board, loopFolder: t.loop, originPath: t.origin, projectId: t.opts.projectId, home: t.home,
+  t.opts.land = (card) => landCard({
+    card, board: t.board, loopFolder: t.loop, originPath: t.origin, projectId: t.opts.projectId, home: t.home,
     env: t.env, events: (l) => { lines.push(l); appendEvent(t.opts.projectId, l, { home: t.home }); } });
 
   assert.equal(await runCycle(t.opts), 'ran');
