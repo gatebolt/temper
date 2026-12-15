@@ -706,23 +706,51 @@ test('the hard limit is checked after the session exits too', async () => {
     t.comments('s').join('\n'));
 });
 
-test('runLoop sleeps the poll interval after each cycle and keeps running after the wrap-up', async () => {
+test('runLoop sleeps the poll interval only after a cycle with nothing to do', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
     script: { 'KAN-2': done, 'KAN-1': [{ label: 'wrapped' }, { result: { input_tokens: 1, output_tokens: 1 } }] },
   });
   const controller = new AbortController();
   const slept = [];
-  const polls = () => slept.filter((ms) => ms === 7777).length;
+  const polls = () => slept.filter((s) => s.ms === 7777).length;
   await runLoop({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
-    slept.push(ms);
-    if (polls() === 4) controller.abort();
+    slept.push({ ms, log: t.events() });
+    if (polls() === 2) controller.abort();
     return sleep(ms === 7777 ? 0 : ms);
   } });
-  assert.equal(polls(), 4, 'the card run, the wrap-up and two idle cycles each end in a poll sleep');
+  assert.equal(polls(), 2, 'only the two idle cycles end in a poll sleep');
+  const first = slept.find((s) => s.ms === 7777);
+  assert.equal(count(first.log, 'auto: finished — every epic is Done, wrap-up on the Initiative\n'), 1,
+    'the card run, its land and the wrap-up went by with no poll sleep');
+  assert.equal(count(first.log, 'auto: idle — nothing Ready\n'), 1, 'the first poll sleep follows the first idle');
   assert.equal(await t.column('init'), 'Done');
   assert.equal(count(t.events(), 'auto: finished — every epic is Done, wrap-up on the Initiative\n'), 1);
-  assert.equal(count(t.events(), 'auto: idle — nothing Ready\n'), 1);
+  assert.equal(count(t.events(), 'auto: idle — nothing Ready\n'), 1, 'repeated idles are logged once');
+});
+
+test('a card Blocked without a session (two branches) is followed by the next card at once, not a hot loop',
+  async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }],
+    script: { '*': done },
+  });
+  git(['-C', t.loop, 'branch', 'feat/kan-2-thing']);
+  git(['-C', t.loop, 'branch', 'fix/kan-2-other']);
+  const controller = new AbortController();
+  let atFirstSleep = null;
+  await runLoop({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
+    if (ms !== 7777) return sleep(ms);
+    atFirstSleep ??= { log: t.events(), sessions: t.ticketsRun() };
+    controller.abort();
+    return sleep(0);
+  } });
+  assert.equal(await t.column('a'), 'Blocked');
+  assert.equal(atFirstSleep.sessions.length, 1, 'the second card got its session before the first sleep');
+  assert.match(atFirstSleep.sessions[0], /^\/temper:card KAN-3/);
+  const cycles = count(atFirstSleep.log, 'auto: blocked') + atFirstSleep.sessions.length
+    + count(atFirstSleep.log, 'auto: idle');
+  assert.ok(cycles <= 4, `${cycles} cycles before the first sleep`);
 });
 
 test('a Kaneo outage backs off from 65 s to a 10 min cap, retries past five failures, and says so once', async () => {
