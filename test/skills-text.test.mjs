@@ -56,3 +56,32 @@ test('a check fixed from --reviewed judges the fix against its finding, not the 
   assert.match(choosing, /already reviewed clean against the spec/);
   assert.match(choosing, /fell back to the merge-base, the intent stays the spec/);
 });
+
+const auto = () => readFileSync(join(ROOT, 'commands', 'auto.md'), 'utf8').replace(/\n\s*/g, ' ');
+
+test('the grill writes Constraints and Out of scope on every story, bug and chore', () => {
+  const a = auto();
+  for (const type of ['Story', 'Bug', 'Chore']) {
+    const start = a.indexOf(`**${type}:**`);
+    assert.ok(start >= 0, type);
+    const ends = [a.indexOf('- **', start + 4), a.indexOf('. Constraints are', start)].filter((i) => i > 0);
+    const entry = a.slice(start, Math.min(...ends));
+    assert.match(entry, /Out of scope/, type);
+    assert.match(entry, /Constraints/, type);
+  }
+  assert.match(a, /Constraints[^.]*copied word for word from the Initiative's grill record/);
+});
+
+test('the grill settles whether the app runs or needs a service, and docker follows it', () => {
+  const a = auto();
+  assert.match(a, /runs a service[^.]*or needs one to run against/);
+  assert.match(a, /`No Docker: <reason>` is a Constraint on every card/);
+  assert.doesNotMatch(a, /Every project needs a working `docker compose` setup/);
+  assert.match(a, /Docker Chore[^.]*only when the app runs a service or needs one/);
+});
+
+test('the grill can rule out a standard, but never test-first or coverage', () => {
+  const a = auto();
+  assert.match(a, /rule out any other temper standard/);
+  assert.match(a, /Test-first and the 90% changed-line coverage are never ruled out/);
+});
