@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync }
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync }
   from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv, tempRoot } from './helpers/hermetic.mjs';
 import { bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { alive } from './helpers/alive.mjs';
+import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { KaneoError } from '../lib/kaneo.mjs';
 import { MOVE_MARKER } from '../lib/board.mjs';
@@ -68,7 +70,7 @@ async function setup({ cards = [], script = {}, limits = {}, initiative = {}, la
   const stateDir = join(home, '.claude', 'temper-auto', project.id);
   return {
     opts, board, project, tasks, base, home, loop, origin, landed, env, stateDir,
-    events: () => (existsSync(join(stateDir, 'events.log')) ? readFileSync(join(stateDir, 'events.log'), 'utf8') : ''),
+    events: () => (existsSync(join(stateDir, 'events.log')) ? unstamp(readFileSync(join(stateDir, 'events.log'), 'utf8')) : ''),
     calls: () => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : []),
     ticketsRun: () => (existsSync(callLog)
       ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).argv[1])
@@ -94,6 +96,18 @@ test('relays progress lines with the card prefix into events.log', async () => {
   assert.match(log, /^#2 build: task 1\/2 — add the table$/m);
   assert.match(log, /^#2 check: gates — pass \(41s\)$/m);
   assert.doesNotMatch(log, /Reading the card/);
+});
+
+test('every events.log line starts with an ISO time', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { 'KAN-2': [{ emit: 'build: task 1/2 — add the table' }, ...done] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const lines = readFileSync(join(t.stateDir, 'events.log'), 'utf8').split('\n').filter(Boolean);
+  assert.ok(lines.length > 0);
+  for (const line of lines) assert.match(line, /^\d{4}-\d\d-\d\dT[\d:.]+Z #?\S/);
+  assert.ok(Math.abs(Date.parse(lines[0].split(' ')[0]) - Date.now()) < 60_000);
 });
 
 test('picks cards in blocks order', async () => {
@@ -557,10 +571,12 @@ test('card session gets the gh shim first on PATH and TEMPER_ORIGIN', async () =
   const wrappers = join(t.stateDir, 'bin');
   assert.equal(call.env.PATH, `${wrappers}:${t.env.PATH}`);
   for (const [name, script] of [['gh', join(ROOT, 'shims', 'gh')], ['temper-board', join(ROOT, 'bin', 'temper-board')],
-    ['temper-gates', join(ROOT, 'bin', 'temper-gates')]]) {
+    ['temper-gates', join(ROOT, 'bin', 'temper-gates')], ['temper-review-plan', join(ROOT, 'bin', 'temper-review-plan')]]) {
     assert.equal(readFileSync(join(wrappers, name), 'utf8'),
       `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   }
+  assert.ok(statSync(join(wrappers, 'temper-review-plan')).mode & 0o111, 'temper-review-plan is executable');
+  assert.match(execFileSync(join(wrappers, 'temper-review-plan'), ['--help'], { encoding: 'utf8' }), /usage: temper-review-plan/);
   const settingsPath = join(t.stateDir, 'cards', 'KAN-2.settings.json');
   assert.equal(call.env.CLAUDE_ENV_FILE, join(t.stateDir, 'cards', 'KAN-2.settings.env.sh'));
   assert.equal(call.env.HOME, t.env.HOME);
@@ -693,23 +709,51 @@ test('the hard limit is checked after the session exits too', async () => {
     t.comments('s').join('\n'));
 });
 
-test('runLoop sleeps the poll interval after each cycle and keeps running after the wrap-up', async () => {
+test('runLoop sleeps the poll interval only after a cycle with nothing to do', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
     script: { 'KAN-2': done, 'KAN-1': [{ label: 'wrapped' }, { result: { input_tokens: 1, output_tokens: 1 } }] },
   });
   const controller = new AbortController();
   const slept = [];
-  const polls = () => slept.filter((ms) => ms === 7777).length;
+  const polls = () => slept.filter((s) => s.ms === 7777).length;
   await runLoop({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
-    slept.push(ms);
-    if (polls() === 4) controller.abort();
+    slept.push({ ms, log: t.events() });
+    if (polls() === 2) controller.abort();
     return sleep(ms === 7777 ? 0 : ms);
   } });
-  assert.equal(polls(), 4, 'the card run, the wrap-up and two idle cycles each end in a poll sleep');
+  assert.equal(polls(), 2, 'only the two idle cycles end in a poll sleep');
+  const first = slept.find((s) => s.ms === 7777);
+  assert.equal(count(first.log, 'auto: finished — every epic is Done, wrap-up on the Initiative\n'), 1,
+    'the card run, its land and the wrap-up went by with no poll sleep');
+  assert.equal(count(first.log, 'auto: idle — nothing Ready\n'), 1, 'the first poll sleep follows the first idle');
   assert.equal(await t.column('init'), 'Done');
   assert.equal(count(t.events(), 'auto: finished — every epic is Done, wrap-up on the Initiative\n'), 1);
-  assert.equal(count(t.events(), 'auto: idle — nothing Ready\n'), 1);
+  assert.equal(count(t.events(), 'auto: idle — nothing Ready\n'), 1, 'repeated idles are logged once');
+});
+
+test('a card Blocked without a session (two branches) is followed by the next card at once, not a hot loop',
+  async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }],
+    script: { '*': done },
+  });
+  git(['-C', t.loop, 'branch', 'feat/kan-2-thing']);
+  git(['-C', t.loop, 'branch', 'fix/kan-2-other']);
+  const controller = new AbortController();
+  let atFirstSleep = null;
+  await runLoop({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
+    if (ms !== 7777) return sleep(ms);
+    atFirstSleep ??= { log: t.events(), sessions: t.ticketsRun() };
+    controller.abort();
+    return sleep(0);
+  } });
+  assert.equal(await t.column('a'), 'Blocked');
+  assert.equal(atFirstSleep.sessions.length, 1, 'the second card got its session before the first sleep');
+  assert.match(atFirstSleep.sessions[0], /^\/temper:card KAN-3/);
+  const cycles = count(atFirstSleep.log, 'auto: blocked') + atFirstSleep.sessions.length
+    + count(atFirstSleep.log, 'auto: idle');
+  assert.ok(cycles <= 4, `${cycles} cycles before the first sleep`);
 });
 
 test('a Kaneo outage backs off from 65 s to a 10 min cap, retries past five failures, and says so once', async () => {
@@ -1051,14 +1095,30 @@ test('a Paused Initiative that is no longer the active one holds up nothing', as
 
 test('an epic whose children are all Done is rolled up to Testing by the loop and built', async () => {
   const t = await setup({
-    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 'spike', type: 'spike', column: 'Done' }],
+    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 'spike', type: 'spike', column: 'Done' },
+      { key: 'spike2', type: 'spike', column: 'Done' }],
     script: { '*': done },
   });
   fake.state.addRelation(t.tasks.epic.id, t.tasks.spike.id, 'subtask');
+  fake.state.addRelation(t.tasks.epic.id, t.tasks.spike2.id, 'subtask');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)),
     t.comments('epic').join('\n'));
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-2']);
+});
+
+test('an epic with one child goes to Done when it is Done, with no session', async () => {
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 'spike', type: 'spike', column: 'Done' }],
+    script: { '*': [{ label: 'wrapped' }, { result: { input_tokens: 1, output_tokens: 1 } }] },
+  });
+  fake.state.addRelation(t.tasks.epic.id, t.tasks.spike.id, 'subtask');
+  const first = await runCycle(t.opts);
+  assert.equal(await t.column('epic'), 'Done');
+  assert.ok(!t.ticketsRun().includes(`/temper:card KAN-${t.tasks.epic.number}`), t.ticketsRun().join('\n'));
+  assert.ok(t.comments('epic').some((c) => c.includes('one child, so no whole-flow cycle')), t.comments('epic').join('\n'));
+  if (first !== 'finished') await runCycle(t.opts);
+  assert.ok(t.ticketsRun().includes(`/temper:card KAN-${t.tasks.init?.number ?? 1}`), t.ticketsRun().join('\n'));
 });
 
 test('an epic goes In Progress when its first child starts, and stays unbuilt until its children are Done',
@@ -1092,10 +1152,12 @@ test('an epic whose child the user started by hand is rolled up to In Progress b
 
 test('moving a Blocked card out of Blocked, to any column, resets its budget, an epic\'s included', async () => {
   const t = await setup({
-    cards: [{ key: 'epic', type: 'epic', column: 'Blocked' }, { key: 's', type: 'story', column: 'Done' }],
+    cards: [{ key: 'epic', type: 'epic', column: 'Blocked' }, { key: 's', type: 'story', column: 'Done' },
+      { key: 's2', type: 'story', column: 'Done' }],
     script: { '*': done },
   });
   fake.state.addRelation(t.tasks.epic.id, t.tasks.s.id, 'subtask');
+  fake.state.addRelation(t.tasks.epic.id, t.tasks.s2.id, 'subtask');
   mkdirSync(join(t.stateDir, 'cards'), { recursive: true });
   writeFileSync(join(t.stateDir, 'cards', 'KAN-2.json'),
     JSON.stringify({ fixRounds: 4, startedAt: 'x', elapsedMs: 50_000, tokens: { input: 9, output: 9 } }));
@@ -1175,6 +1237,60 @@ test('a process the card session started outside its process group is killed whe
     rmSync(pidFile, { force: true });
   }
 });
+
+test('a session that lingers after labelling its card ready-to-land is stopped after the grace, cleanly, and not Blocked', async () => {
+  const pidFile = join(tmpdir(), `temper-daemon-${process.pid}-${Date.now()}`);
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
+    script: { '*': [{ daemon: pidFile }, { label: 'ready-to-land' }, { sleep: 60_000 }] },
+  });
+  // A docker that only logs its calls: the card's compose project must be cleaned up after the stop.
+  const dockerBin = join(t.base, 'dockerbin');
+  fakeBin(dockerBin, 'docker');
+  const env = { ...t.env, PATH: `${dockerBin}:${t.env.PATH}` };
+  try {
+    const started = Date.now();
+    assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+    assert.ok(Date.now() - started < 10_000);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    await waitFor(() => !alive(pid), 'the detached child to die', { tries: 40 });
+    const card = await t.board.getCard(t.tasks.s.id);
+    assert.notEqual(card.column, 'Blocked');
+    assert.ok(card.labels.includes('ready-to-land'));
+    assert.match(t.events(), /^#2 auto: ended — stopped the session 200 ms after the card's end state$/m);
+    assert.match(readFileSync(join(dockerBin, 'docker.calls'), 'utf8'),
+      /--filter label=com\.docker\.compose\.project=temper-kan-2-card/);
+  } finally {
+    try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ }
+    rmSync(pidFile, { force: true });
+  }
+});
+
+test('a session busy after an end state the user undid is not stopped', async () => {
+  const t = await setup({
+    // The grace leaves room for a slow temper-board spawn; the session then stays busy well past it.
+    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 5000 },
+    script: { '*': [{ label: 'ready-to-land' }, { board: ['card-unlabel', { ref: 'KAN-2', name: 'ready-to-land' }] },
+      { sleep: 7000 }, ...done] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.doesNotMatch(t.events(), /auto: ended/);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+for (const column of ['Blocked', 'Done']) {
+  test(`Blocked and Done are end states for the backstop too: ${column}`, async () => {
+    const t = await setup({
+      cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
+      script: { '*': [{ move: column }, { sleep: 60_000 }] },
+    });
+    const started = Date.now();
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.ok(Date.now() - started < 10_000);
+    assert.match(t.events(), /^#2 auto: ended — stopped the session/m);
+    assert.equal(await t.column('s'), column);
+  });
+}
 
 test('a session that Blocks its own card has its budget reset when the user moves it out', async () => {
   const t = await setup({
