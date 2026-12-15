@@ -10,6 +10,7 @@ import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { makeBare, makeRepo, refsOf } from './helpers/git-fixture.mjs';
 import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 import { createClient } from '../lib/kaneo.mjs';
 import { createBoard } from '../lib/board.mjs';
 import { landCard } from '../lib/land.mjs';
@@ -644,13 +645,38 @@ test('a Done card reopened with new work on its branch is landed again, not fini
   assert.equal(first.ok, true, first.reason);
   git(['-C', t.loop, 'worktree', 'add', '-q', t.worktree, t.branch]);
   commitFile(t.worktree, 'more.txt', 'more\n', 'more work');
+  const reopenedTip = git(['-C', t.loop, 'rev-parse', t.branch]);
   await t.board.moveCard(t.card.id, 'Testing');
   await t.board.label(t.card.id, 'ready-to-land');
-  // The branch's own commits replay onto their squash on main, which conflicts: the land is tried, not skipped.
   const again = await t.land();
-  assert.deepEqual(again, { ok: false, reason: 'rebase conflict with main' });
-  assert.equal(t.mainOf(), first.mergeSha);
-  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal(again.ok, true, again.reason);
+  assert.notEqual(again.mergeSha, first.mergeSha);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}~1..main`]).split('\n'), ['Add thing (KAN-3)', 'Add thing (KAN-3)']);
+  assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main~1']), first.mergeSha);
+  assert.equal(git(['--git-dir', t.origin, 'show', 'main:more.txt']), 'more');
+  assert.match(git(['--git-dir', t.origin, 'log', '-1', '--format=%(trailers:only,unfold)', 'main']), new RegExp(`Temper-Branch-Tip: ${reopenedTip}`));
+  // The branch is the new work alone, on the first squash.
+  const branchTip = git(['--git-dir', t.origin, 'rev-parse', t.branch]);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}..${t.branch}`]).split('\n'), ['more work']);
+  assert.equal(git(['--git-dir', t.origin, 'rev-parse', `${t.branch}^{tree}`]), git(['--git-dir', t.origin, 'rev-parse', 'main^{tree}']));
+  assert.equal(git(['-C', t.loop, 'rev-parse', t.branch]), branchTip);
+  assert.equal((await t.getCard()).column, 'Done');
+});
+
+test('a reopened card whose branch the loop folder never fetched back lands its new work from the tip its merge recorded', async () => {
+  const t = await setup();
+  const oldTip = git(['-C', t.loop, 'rev-parse', t.branch]);
+  const first = await t.land();
+  assert.equal(first.ok, true, first.reason);
+  git(['-C', t.loop, 'branch', '-f', t.branch, oldTip]);
+  git(['-C', t.loop, 'worktree', 'add', '-q', t.worktree, t.branch]);
+  commitFile(t.worktree, 'more.txt', 'more\n', 'more work');
+  await t.board.moveCard(t.card.id, 'Testing');
+  await t.board.label(t.card.id, 'ready-to-land');
+  const again = await t.land();
+  assert.equal(again.ok, true, again.reason);
+  assert.equal(git(['--git-dir', t.origin, 'rev-parse', 'main~1']), first.mergeSha);
+  assert.deepEqual(git(['--git-dir', t.origin, 'log', '--format=%s', `${first.mergeSha}..${t.branch}`]).split('\n'), ['more work']);
 });
 
 test('a labelled Done card whose branch moved on since its merge is skipped, not finished against the old merge', async () => {
@@ -895,8 +921,7 @@ test('the loop\'s stop signal kills a running gate and leaves the card labelled 
   const controller = new AbortController();
   const before = t.mainOf();
   const landing = t.land({ signal: controller.signal });
-  for (let i = 0; i < 400 && !(existsSync(beat) && readFileSync(beat, 'utf8').trim()); i++) await new Promise((r) => setTimeout(r, 25));
-  assert.ok(existsSync(beat), 'the gate is running');
+  await waitFor(() => existsSync(beat) && readFileSync(beat, 'utf8').trim(), 'the gate to run');
   controller.abort();
   const started = Date.now();
   const result = await landing;

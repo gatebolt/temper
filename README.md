@@ -339,7 +339,10 @@ user that belongs to one workspace only.
 There's no GitHub. `main` lives in a bare repo on your machine (default
 `~/git/<app>.git`), and each card lands as one squash commit; its branch is kept.
 The commit's `Temper-Card:` and `Temper-Branch-Tip:` trailers name the card and the
-branch tip it merged, so an interrupted land is finished, not merged twice.
+branch tip it merged, so an interrupted land is finished, not merged twice. A Done
+card reopened with new work lands again as a second squash commit: only the commits
+since its last merge are rebased, and its kept branch is replaced by the new one.
+`main` is never force-pushed.
 
 - **A new app** gets the bare repo and a clone at `~/Developer/<app>`.
 - **A repo with no remote** gets the bare repo as its `origin`.

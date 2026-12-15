@@ -11,6 +11,7 @@ import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv, tempRoot } from './helpers/hermetic.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { alive } from './helpers/alive.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.mjs';
 import { createBoard, MARKER } from '../lib/board.mjs';
 import { appendEvent } from '../lib/events.mjs';
@@ -266,6 +267,20 @@ test('fourth fix round sends the card to Blocked', async () => {
   assert.equal(await t.column('s'), 'Blocked');
   assert.ok(t.comments('s').some((c) => c.includes('Needs you: budget exceeded — 4th fix round')), t.comments('s').join('\n'));
   assert.equal(t.cardState('KAN-2').fixRounds, 4);
+});
+
+test('fix rounds are counted from the moves themselves, so quick bounces between ticks all count', async () => {
+  const round = [{ move: 'In Review' }, { move: 'In Progress' }];
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ move: 'In Progress' }, ...round, ...round, ...round, ...round, { result: { input_tokens: 1, output_tokens: 1 } }] },
+    // No tick falls inside the session: only its moves can tell.
+    limits: { tickMs: 60_000, stallMs: 240_000, hardMs: 240_000 },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-2').fixRounds, 4);
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(t.comments('s').some((c) => c.includes('Needs you: budget exceeded — 4th fix round')), t.comments('s').join('\n'));
 });
 
 test('crash without result is Blocked with the exit code', async () => {
@@ -556,6 +571,23 @@ test('heartbeat replaces the Initiative line in place, at most every 5 min', asy
   assert.equal(await description(), 'Ask: build it\nHeartbeat: 2026-12-14T10:06:00.000Z — idle\nScope: all');
 });
 
+test('no heartbeat is written while the wrap-up session runs, so its description stays', async () => {
+  const t = await setup({ initiative: { description: 'Ask: build it' } });
+  const wrapUp = 'Ask: build it\n\n## Wrap-up\n\nAll built.';
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({ '*': [
+    { sleep: 300 },
+    { board: ['card-update', { ref: 'KAN-1', description: wrapUp }] },
+    { sleep: 300 },
+    { label: 'wrapped' }, { result: { input_tokens: 1, output_tokens: 1 } },
+  ] }));
+  // Every tick is past the heartbeat interval.
+  let clock = Date.parse('2026-12-14T10:00:00.000Z');
+  const puts = () => fake.requests.filter((r) => r.method === 'PUT' && r.path.endsWith(`/task/description/${t.tasks.init.id}`)).length;
+  assert.equal(await runCycle({ ...t.opts, now: () => (clock += 6 * 60_000), limits: { ...t.opts.limits, stallMs: 1e12, hardMs: 1e12, tickMs: 50 } }), 'finished');
+  assert.equal(puts(), 2, 'the heartbeat before the session, and the wrap-up');
+  assert.equal((await t.board.getCard(t.tasks.init.id)).description, wrapUp);
+});
+
 test('a session that ends without reaching an end state sends its card to Blocked', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
@@ -647,21 +679,19 @@ test('on macOS the loop refuses to start, with no way round it; on Linux it warn
   assert.equal(count(t.events(), 'auto: idle — nothing Ready\n'), 1, 'linux runs');
 });
 
-test('temper-loop refuses macOS and exits non-zero, even with --macos yes', { skip: process.platform === 'darwin' ? false : 'runs only on macOS' }, async () => {
+test('temper-loop refuses macOS and exits non-zero', { skip: process.platform === 'darwin' ? false : 'runs only on macOS' }, async () => {
   const t = await setup({ initiative: { column: 'Done' } });
-  for (const extra of [[], ['--macos', 'yes']]) {
-    const { code, stderr } = await startLoop(t, extra).exited;
-    assert.equal(code, 1);
-    assert.equal(stderr, `temper-loop: ${MACOS_REFUSAL}\n`);
-  }
-  assert.equal(count(t.events(), `auto: stopped — ${MACOS_REFUSAL}\n`), 2);
+  const { code, stderr } = await startLoop(t).exited;
+  assert.equal(code, 1);
+  assert.equal(stderr, `temper-loop: ${MACOS_REFUSAL}\n`);
+  assert.equal(count(t.events(), `auto: stopped — ${MACOS_REFUSAL}\n`), 1);
   assert.deepEqual(t.calls(), []);
 });
 
 test('temper-loop on Linux warns once on stderr and in the event log that cards run unsandboxed', { skip: MAC }, async () => {
   const t = await setup({ initiative: { column: 'Done' } });
   const { child, exited } = startLoop(t);
-  for (let i = 0; i < 400 && !t.events().includes('auto: idle'); i++) await sleep(25);
+  await waitFor(() => t.events().includes('auto: idle'), 'auto: idle');
   child.kill('SIGTERM');
   const { code, stderr } = await exited;
   assert.equal(code, 0, stderr);
@@ -706,8 +736,9 @@ test('an attached repo with its own remote starts building without waiting on it
 test('temper-loop stops with a message when Kaneo rejects the token', { skip: MAC }, async () => {
   const t = await setup();
   const { child, exited } = startLoop({ ...t, env: { ...t.env, TEMPER_KANEO_TOKEN: 'wrong-token' } });
-  const { code } = await exited;
+  const { code, stderr } = await exited;
   assert.equal(code, 1);
+  assert.match(stderr, /^temper-loop: Kaneo rejected the token$/m);
   assert.match(t.events(), /^auto: stopped — Kaneo rejected the token$/m);
   assert.ok(child.pid);
 });
@@ -726,7 +757,7 @@ function startLoop(t, extra = [], envOver = {}) {
 test('temper-loop keeps running once the Initiative is Done, says it is idle once, and stops on SIGTERM', { skip: MAC }, async () => {
   const t = await setup({ initiative: { column: 'Done' } });
   const { child, exited } = startLoop(t);
-  for (let i = 0; i < 400 && !t.events().includes('auto: idle'); i++) await sleep(25);
+  await waitFor(() => t.events().includes('auto: idle'), 'auto: idle');
   await sleep(300);
   assert.equal(child.exitCode, null, 'still running');
   assert.equal(count(t.events(), 'auto: idle — nothing Ready\n'), 1);
@@ -754,7 +785,7 @@ test('temper-loop refuses to start without an executable claude', { skip: MAC },
 test('temper-loop runs the claude it is given by --claude', { skip: MAC }, async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
   const { child, exited } = startLoop(t, ['--claude', t.opts.claude], { PATH: t.env.PATH });
-  for (let i = 0; i < 400 && (await t.column('s')) !== 'Done'; i++) await sleep(25);
+  await waitFor(async () => (await t.column('s')) === 'Done', 'the card Done');
   child.kill('SIGTERM');
   await exited;
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-2']);
@@ -763,8 +794,8 @@ test('temper-loop runs the claude it is given by --claude', { skip: MAC }, async
 test('temper-loop writes loop.pid and on SIGTERM kills its card session and removes it', { skip: MAC }, async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ emit: 'build: task 1/1 — go' }, { sleep: 30_000 }] } });
   const { child, exited } = startLoop(t);
-  for (let i = 0; i < 200 && t.calls().length === 0; i++) await sleep(25);
-  assert.equal(t.calls().length, 1, 'the card session started');
+  await waitFor(() => t.calls().length, 'the card session');
+  assert.equal(t.calls().length, 1);
   assert.equal(readFileSync(join(t.stateDir, 'loop.pid'), 'utf8').trim(), String(child.pid));
   child.kill('SIGTERM');
   const { code, stderr } = await exited;
@@ -773,6 +804,42 @@ test('temper-loop writes loop.pid and on SIGTERM kills its card session and remo
   assert.equal(alive(t.calls()[0].pid), false);
   assert.match(t.events(), /^auto: stopped — SIGTERM$/m);
   assert.notEqual(await t.column('s'), 'Blocked');
+});
+
+test('a second temper-loop refuses to start while one runs, and leaves its card session and loop.pid alone', { skip: MAC }, async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ emit: 'build: task 1/1 — go' }, { sleep: 30_000 }] } });
+  const pidFile = join(t.stateDir, 'loop.pid');
+  const first = startLoop(t);
+  await waitFor(() => t.calls().length, 'the card session');
+  const second = await startLoop(t).exited;
+  assert.equal(second.code, 1);
+  assert.match(second.stderr, new RegExp(`^temper-loop: a loop is already running for this project \\(pid ${first.child.pid}\\)$`, 'm'));
+  assert.equal(alive(t.calls()[0].pid), true, 'the second loop stopped the first one\'s card session');
+  assert.equal(readFileSync(pidFile, 'utf8').trim(), String(first.child.pid));
+  assert.equal(t.calls().length, 1);
+  first.child.kill('SIGTERM');
+  assert.equal((await first.exited).code, 0);
+  assert.equal(existsSync(pidFile), false);
+});
+
+test('a loop.pid naming a dead loop, or a process that is no loop, does not stop a new one', { skip: MAC }, async () => {
+  const t = await setup({ initiative: { column: 'Done' } });
+  const pidFile = join(t.stateDir, 'loop.pid');
+  mkdirSync(t.stateDir, { recursive: true });
+  const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+  await new Promise((r) => gone.on('exit', r));
+  const other = spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    for (const pid of [gone.pid, other.pid]) {
+      writeFileSync(pidFile, `${pid}\n`);
+      const { child, exited } = startLoop(t);
+      await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() === String(child.pid), 'the new loop to take loop.pid');
+      child.kill('SIGTERM');
+      assert.equal((await exited).code, 0);
+    }
+  } finally {
+    other.kill('SIGKILL');
+  }
 });
 
 test('a Ready card whose ticket already has a branch is resumed, not started over', async () => {
@@ -825,7 +892,7 @@ test('a SIGTERM while a card is In Review leaves it for the next loop to resume'
   });
   const controller = new AbortController();
   const first = runCycle({ ...t.opts, signal: controller.signal });
-  for (let i = 0; i < 400 && (await t.column('s')) !== 'In Review'; i++) await sleep(25);
+  await waitFor(async () => (await t.column('s')) === 'In Review', 'the card In Review');
   controller.abort();
   await first;
   assert.equal(await t.column('s'), 'In Review');
@@ -833,6 +900,21 @@ test('a SIGTERM while a card is In Review leaves it for the next loop to resume'
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-2', '/temper:card KAN-2 resume']);
   assert.equal(await t.column('s'), 'Done');
   assert.equal(t.cardState('KAN-2').fixRounds, 0);
+});
+
+test('a stop gives the card session its kill grace to finish before SIGKILL', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
+  const cleaned = join(t.base, 'cleaned');
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({ '*': [{ onTerm: { file: cleaned, ms: 300 } }, { sleep: 30_000 }] }));
+  const controller = new AbortController();
+  // The loop's own sleep, which the stop signal cuts short.
+  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
+  await waitFor(() => t.calls().length, 'the card session');
+  await sleep(200);
+  controller.abort();
+  await running;
+  assert.equal(existsSync(cleaned), true, 'the session was killed before its SIGTERM handler finished');
+  assert.equal(alive(t.calls()[0].pid), false);
 });
 
 test('after the Initiative is Done, follow-ups and Ready cards still run, and idle is said once', async () => {
@@ -867,6 +949,16 @@ test('the active Initiative is the newest one not Done: it is paused and wrapped
   assert.equal(await runCycle(t.opts), 'finished');
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-3', '/temper:card KAN-2']);
   assert.equal(await t.column('init2'), 'Done');
+});
+
+test('a Paused Initiative that is no longer the active one holds up nothing', async () => {
+  const t = await setup({
+    initiative: { labels: ['Paused'] },
+    cards: [{ key: 'init2', type: 'initiative', column: 'In Progress' }, { key: 's', type: 'story' }],
+    script: { '*': done },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-3']);
 });
 
 test('an epic whose children are all Done is rolled up to Testing by the loop and built', async () => {
@@ -925,6 +1017,21 @@ test('moving a Blocked card out of Blocked, to any column, resets its budget, an
   assert.match(t.events(), /^#2 auto: budget reset — moved out of Blocked to Ready$/m);
 });
 
+test('a state file a crash cut short is set aside and said once, and the loop carries on', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }, { key: 'r', type: 'story' }], script: { '*': done } });
+  mkdirSync(join(t.stateDir, 'cards'), { recursive: true });
+  writeFileSync(join(t.stateDir, 'state.json'), '{"handledComments": ["m');
+  writeFileSync(join(t.stateDir, 'cards', 'KAN-2.json'), '');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  const log = t.events();
+  assert.equal(count(log, 'auto: note — state.json was unreadable'), 1, log);
+  assert.equal(count(log, 'auto: note — cards/KAN-2.json was unreadable'), 1, log);
+  assert.equal(readFileSync(join(t.stateDir, 'state.json.corrupt'), 'utf8'), '{"handledComments": ["m');
+  assert.ok(Array.isArray(JSON.parse(readFileSync(join(t.stateDir, 'state.json'), 'utf8')).doneCards));
+  assert.equal(await t.column('r'), 'Done');
+});
+
 test('idling with Blocked cards says how many, once', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Blocked' }, { key: 'b', type: 'story', column: 'Blocked' }] });
   assert.equal(await runCycle(t.opts), 'idle');
@@ -964,8 +1071,7 @@ test('a process the card session started outside its process group is killed whe
     assert.equal(await runCycle(t.opts), 'ran');
     const pid = Number(readFileSync(pidFile, 'utf8'));
     assert.ok(pid > 1);
-    for (let i = 0; i < 40 && alive(pid); i++) await sleep(25);
-    assert.equal(alive(pid), false, 'the detached child outlived the session');
+    await waitFor(() => !alive(pid), 'the detached child to die', { tries: 40 });
   } finally {
     try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ }
     rmSync(pidFile, { force: true });
@@ -1001,21 +1107,49 @@ test('the card session\'s process group is recorded, and a leftover one is stopp
   const controller = new AbortController();
   const first = runCycle({ ...t.opts, signal: controller.signal });
   const pidFile = join(t.stateDir, 'card.pid');
-  for (let i = 0; i < 400 && !(existsSync(pidFile) && t.calls().length); i++) await sleep(25);
-  assert.equal(readFileSync(pidFile, 'utf8').trim(), String(t.calls()[0].pid));
+  await waitFor(() => existsSync(pidFile) && t.calls().length, 'the card session and its pid file');
+  const [call] = t.calls();
+  assert.equal(readFileSync(pidFile, 'utf8').trim(), `${call.pid} ${call.env.TEMPER_RUN_ID}`);
   controller.abort();
   await first;
   assert.equal(existsSync(pidFile), false, 'a session that ended takes its pid file with it');
 
-  const leftover = spawn('/bin/sh', ['-c', 'sleep 30 & wait'], { detached: true, stdio: 'ignore' });
-  writeFileSync(pidFile, `${leftover.pid}\n`);
+  // Node, not /bin/sh: macOS hides a system binary's environment from ps -E.
+  const group = "require('child_process').spawn('sleep', ['30'], { stdio: 'ignore' }); setInterval(() => {}, 1000)";
+  const leftover = spawn(process.execPath, ['-e', group], { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'abc123' } });
+  await sleep(200);
+  writeFileSync(pidFile, `${leftover.pid} abc123\n`);
   const stopped = new AbortController();
   stopped.abort();
   await runLoop({ ...t.opts, signal: stopped.signal });
-  for (let i = 0; i < 200 && alive(leftover.pid); i++) await sleep(25);
-  assert.equal(alive(leftover.pid), false);
+  await waitFor(() => !alive(leftover.pid), 'the leftover to die', { tries: 200 });
   assert.match(t.events(), /^auto: stopped a leftover card session$/m);
   assert.equal(existsSync(pidFile), false);
+});
+
+test('a card.pid whose process does not carry its run id is left running, and said', async () => {
+  const t = await setup();
+  const pidFile = join(t.stateDir, 'card.pid');
+  mkdirSync(t.stateDir, { recursive: true });
+  const strangers = [];
+  try {
+    // One with another run's id, and one in the old form, with no id at all.
+    for (const form of [(pid) => `${pid} abc123`, (pid) => `${pid}`]) {
+      const stranger = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'other' } });
+      strangers.push(stranger.pid);
+      writeFileSync(pidFile, `${form(stranger.pid)}\n`);
+      const stopped = new AbortController();
+      stopped.abort();
+      await runLoop({ ...t.opts, signal: stopped.signal });
+      await sleep(100);
+      assert.equal(alive(stranger.pid), true);
+      assert.equal(existsSync(pidFile), false);
+      assert.match(t.events(), new RegExp(`^auto: note — card\\.pid names process ${stranger.pid}, which can't be shown to be a card session; left it running$`, 'm'));
+    }
+    assert.doesNotMatch(t.events(), /stopped a leftover/);
+  } finally {
+    for (const pid of strangers) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
+  }
 });
 
 test('an Initiative moved back to Ready from Blocked goes to In Progress and is wrapped up', async () => {

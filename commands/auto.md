@@ -255,11 +255,12 @@ Done when the repo is set up, the tree is Ready, and the Initiative is In Progre
 
 ## 4. Run the loop
 
-1. Run `temper-settings --loop-folder <dir> --origin <bare> --project <id> --kaneo-url "$TEMPER_KANEO_URL" --out ~/.claude/temper-auto/<project>/settings.json`.
+1. If `~/.claude/temper-auto/<project>/loop.pid` names a live process, a loop is
+   already running: say so, skip the start and the settings below, and follow its
+   event log (step 5) instead of starting a second one. Rewriting the settings
+   would change the files the running card session reads.
+2. Run `temper-settings --loop-folder <dir> --origin <bare> --project <id> --kaneo-url "$TEMPER_KANEO_URL" --out ~/.claude/temper-auto/<project>/settings.json`.
    It prints the settings path.
-2. If `~/.claude/temper-auto/<project>/loop.pid` names a live process, a loop is
-   already running: say so, skip the start, and follow its event log instead of
-   starting a second one.
 3. Find the `claude` binary: run `command -v claude` (or `type -P claude` in bash).
    It must print an absolute path to an executable file. If it prints nothing, or
    an alias, tell the user the loop needs `claude` itself on PATH, not only a shell

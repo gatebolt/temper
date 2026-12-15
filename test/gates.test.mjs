@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertInside, hermeticEnv } from './helpers/hermetic.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GATES = join(ROOT, 'bin', 'temper-gates');
@@ -40,7 +41,6 @@ function git(dir, args) {
     { cwd: base, env: hermeticEnv(base), stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-const waitFor = async (check) => { for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 25)); };
 
 test('a gate runs as a plain command in its cwd', async () => {
   const cwd = await scratch('touch made-here');
@@ -138,7 +138,7 @@ test('SIGTERM to temper-gates stops the gate it is running', async () => {
     { cwd: base, env: hermeticEnv(base, { HOME: join(base, 'home'), PATH: process.env.PATH }) });
   const exited = new Promise((resolve) => child.on('exit', resolve));
   const beat = join(cwd, 'beat');
-  await waitFor(() => existsSync(beat) && Number(readFileSync(beat, 'utf8')) > 1);
+  await waitFor(() => existsSync(beat) && Number(readFileSync(beat, 'utf8')) > 1, 'the gate to beat twice');
   assert.ok(existsSync(beat), 'the gate is running');
   child.kill('SIGTERM');
   await exited;
@@ -154,7 +154,7 @@ test('a signal stops temper-gates with 128 plus its number', async () => {
       { cwd: base, env: hermeticEnv(base, { HOME: join(base, 'home'), PATH: process.env.PATH }) });
     const exited = new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     const beat = join(cwd, 'beat');
-    await waitFor(() => existsSync(beat));
+    await waitFor(() => existsSync(beat), 'the gate to beat');
     child.kill(sig);
     assert.equal(await exited, code, sig);
   }

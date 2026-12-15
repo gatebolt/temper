@@ -23,6 +23,7 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {sleep: ms}
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file
 //   {exit: code}
+//   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -70,6 +71,7 @@ for (const a of actions) {
     d.unref();
     writeFileSync(a.daemon, String(d.pid));
   }
+  else if ('onTerm' in a) process.on('SIGTERM', () => setTimeout(() => { writeFileSync(a.onTerm.file, 'cleaned up'); process.exit(143); }, a.onTerm.ms));
   else if ('exit' in a) process.exit(a.exit);
 }
 `);

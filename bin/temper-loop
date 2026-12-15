@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Refuses macOS and refuses to start without a claude binary.
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,15 +33,41 @@ if (missing.length) {
 const projectId = flags.project;
 const post = (line) => appendEvent(projectId, line, { secrets: [token] });
 
-function stop(message, code) {
+// A failure is said on stderr too: a foreground run would otherwise exit 1 with nothing to show why.
+function stop(message, code, detail) {
   post(`auto: stopped — ${redact(message, [token])}`);
+  if (code) process.stderr.write(`temper-loop: ${redact(detail ? `${message}: ${detail}` : message, [token])}\n`);
   process.exit(code);
 }
 if (!url || !token) stop('set TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN', 1);
 
+// loop.pid is the project's lock: a second loop would stop the first one's card session as a leftover.
 const pidFile = join(os.homedir(), '.claude', 'temper-auto', projectId, 'loop.pid');
-mkdirSync(dirname(pidFile), { recursive: true });
-writeFileSync(pidFile, `${process.pid}\n`);
+function loopAlive(pid) {
+  if (!Number.isInteger(pid) || pid < 2 || pid === process.pid) return false;
+  try { process.kill(pid, 0); } catch (err) { if (err.code !== 'EPERM') return false; }
+  // After a reboot the pid can be another program's.
+  try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('temper-loop'); } catch { return true; }
+}
+function takeLock() {
+  mkdirSync(dirname(pidFile), { recursive: true });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { writeFileSync(pidFile, `${process.pid}\n`, { flag: 'wx' }); return null; } catch (err) { if (err.code !== 'EEXIST') throw err; }
+    let holder = null;
+    try { holder = Number(readFileSync(pidFile, 'utf8').trim()); } catch { /* removed meanwhile */ }
+    if (loopAlive(holder)) return holder;
+    rmSync(pidFile, { force: true });
+  }
+  return 'unknown';
+}
+function releaseLock() {
+  try { if (readFileSync(pidFile, 'utf8').trim() === String(process.pid)) rmSync(pidFile); } catch { /* gone */ }
+}
+const holder = takeLock();
+if (holder) {
+  process.stderr.write(`temper-loop: a loop is already running for this project (pid ${holder})\n`);
+  process.exit(1);
+}
 
 const controller = new AbortController();
 let signalled = null;
@@ -62,6 +88,7 @@ const land = async (card) =>
 if (process.platform !== 'darwin') process.stderr.write(`temper-loop: ${UNSANDBOXED_WARNING.replace(/^auto: /, '')}\n`);
 let code = 0;
 let message = null;
+let detail;
 try {
   await runLoop({
     board, projectId, land, remoteMode,
@@ -76,11 +103,10 @@ try {
   if (signalled) message = signalled;
 } catch (err) {
   message = err.message;
-  if (err.detail) process.stderr.write(`temper-loop: ${err.message}: ${err.detail}\n`);
-  if (err.name === 'MacosRefused') process.stderr.write(`temper-loop: ${err.message}\n`);
+  detail = err.detail;
   code = 1;
 } finally {
-  rmSync(pidFile, { force: true });
+  releaseLock();
 }
-if (message) stop(message, code);
+if (message) stop(message, code, detail);
 process.exit(code);
