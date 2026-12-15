@@ -146,3 +146,14 @@ test('a breach is judged on what the branch changes, loses to no criterion, and 
   assert.match(card, /If the fix-round budget runs out first, the loop blocks the card/);
   assert.match(card, /A Constraint beats a conflicting acceptance criterion[^.]*Decisions line/);
 });
+
+test('the Gates format example is not compose-only, and compose is conditional', () => {
+  const a = auto();
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(a, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
+  assert.match(card, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
+  assert.doesNotMatch(a, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
+  assert.doesNotMatch(card, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
+  assert.match(a, /When the app runs a service or needs one, it needs a working `docker compose` setup\. In that case, the Chore adds an `e2e` service/);
+  assert.match(a, /In that case, the `Gates:` line runs those tests with `docker compose run --rm e2e`/);
+});

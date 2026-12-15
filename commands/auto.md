@@ -255,8 +255,8 @@ then `project-rename --project <id> --json '{"name":"<app>"}'`.
 **Existing repo:** run `temper-repo attach --json '{"folder":…,"barePath":…,"loopClonePath":…,"boardLine":"kaneo project <id>"}'`,
 leaving out `loopClonePath` for a repo without a remote.
 Add the gates Chore first if the `Gates:` line falls short of the standard, and a
-Docker Chore, only when the app runs a service or needs one and there is no compose file, each with the Initiative as its `parent`
-(`"parent":"#1"`). Link each of them as a blocker of every
+Docker Chore, only when the app runs a service or needs one and there is no
+compose file, each with the Initiative as its `parent` (`"parent":"#1"`). Link each of them as a blocker of every
 feature epic (`card-link`, `"type":"blocks"`, from the Chore to the epic), so no
 feature card starts before they are Done. A repo with no `.claude/temper.md`, or
 none with a `Gates:` line, gets `- Gates: none` and the other default fields, so the

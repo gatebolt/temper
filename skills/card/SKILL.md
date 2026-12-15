@@ -423,7 +423,7 @@ A Story is ready to land only when all of these hold:
   (`temper-gates --cwd . --fresh`), not only in the worktree. The loop runs them
   again on the rebased branch when it lands the card. A card that changes the `Gates:` line separates its
   commands with `; ` (a semicolon and a space), never commas or `&&`, as in
-  `- Gates: npm ci; npm run build; npm test; docker compose run --rm e2e`: temper splits
+  `- Gates: npm ci; npm run build; npm test`: temper splits
   the line on exactly that. The land runs the default branch's line and the
   card's, and lands only if both pass.
 
