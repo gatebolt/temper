@@ -189,6 +189,9 @@ test('matchesGlob', () => {
   assert.ok(matchesGlob('a/c.js', 'a/**/c.js'));
   assert.ok(matchesGlob('ab.js', 'a?.js'));
   assert.ok(!matchesGlob('a/.js', 'a?.js'));
+  assert.ok(matchesGlob('secrets/a/b.pem', 'secrets/'));
+  assert.ok(matchesGlob('secrets/k', 'secrets/'));
+  assert.ok(!matchesGlob('x/secrets/k', 'secrets/'));
 });
 
 test('the CLI prints the three lines and --json the object', () => {
