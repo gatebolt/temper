@@ -88,7 +88,7 @@ test('no clone temper makes shares an object file with the bare repo', () => {
 });
 
 test('an object overwritten through a hard-linked clone changes the bare repo; unsharing first stops it, and fsck finds it', () => {
-  // A loop folder cloned before clones were --no-hardlinks: git hard-links a local clone's objects.
+  // A plain local clone, which hard-links its objects.
   const bare = makeBare(join(tmp, 'app.git'));
   const seed = makeRepo(join(tmp, 'seed'), { remote: bare, files: { 'README.md': 'real\n' } });
   git('-C', seed, 'push', '-q', 'origin', 'main');

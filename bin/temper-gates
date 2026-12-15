@@ -75,7 +75,6 @@ const killGroup = (child, sig) => { try { process.kill(-child.pid, sig); } catch
 function runOne(command) {
   return new Promise((resolve) => {
     const started = Date.now();
-    // Marks every process the gate starts, so those that leave its process group are still found (reap.mjs).
     const runId = newRunId();
     const child = spawn('/bin/sh', ['-c', command], { cwd, env: { ...env, [RUN_ID_VAR]: runId }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     child.runId = runId;

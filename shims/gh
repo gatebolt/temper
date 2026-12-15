@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Stand-in gh for card sessions: answers start's default-branch query, refuses the rest. Keep in step with
-// GH_ALLOWED.
+// Stand-in gh for card sessions: only start's default-branch query, answered from the bare origin.
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';

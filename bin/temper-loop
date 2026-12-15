@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Refuses macOS and refuses to start without a claude binary.
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';

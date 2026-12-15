@@ -474,7 +474,6 @@ test('project-set-origin records the loop folder, and a resume finds the project
   assert.deepEqual(await ok('project-find-by-repo', { loopFolder: '/home/me/r-temper' }, { flags }), []);
 });
 
-// A user's project with its own columns, cards and description notes.
 function existingProject() {
   const p = fake.state.addProject({ name: 'Mine', slug: 'mine', description: 'Our team board.\nAsk Sam before archiving.' });
   fake.state.columns = fake.state.columns.filter((c) => c.projectId !== p.id);

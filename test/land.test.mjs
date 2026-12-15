@@ -700,7 +700,7 @@ test('gates come from the default branch, not the card\'s own branch', async () 
 
 test('a card that lands a broken Gates: line fails at land and leaves main untouched', async () => {
   const t = await setup({ gates: 'true; test -f thing.txt' });
-  // The demo's mistake: commas where the line wants `; `. Main's gates pass on the card; its own don't.
+  // Commas where the line wants `; `: main's gates pass on the card, its own don't.
   commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates: true, test -f thing.txt\n', 'tidy the gates line');
   const before = t.mainOf();
   const result = await t.land();
@@ -886,7 +886,6 @@ test('a gate past its timeout fails the land, and the card goes back with the re
 
 test('the loop\'s stop signal kills a running gate and leaves the card labelled for the next land', async () => {
   // The gate beats into a file outside its scratch clone, which the land removes.
-  // No '; ' in it: that separates gates on the Gates: line.
   const t = await setup({ gates: 'i=0 && while :;do i=$((i+1));echo $i > "$HOME/beat";sleep 0.1;done' });
   const beat = join(process.env.HOME, 'beat');
   const controller = new AbortController();

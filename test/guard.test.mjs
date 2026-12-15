@@ -349,8 +349,7 @@ test('known pass-throughs the guard does not see', async () => {
   for (const cmd of ['./push.sh', 'eval "$CMD"', 'sh -c "$X"', "node -e 'require(\"child_process\")'"]) {
     await assertAllowed(bash(cmd, worktree), cmd);
   }
-  // A compose file that declares a host mount (`volumes: ["/:/h"]`) is read by docker, not by the
-  // guard.
+  // A compose file's host mount is read by docker, not by the guard.
   await writeFile(join(worktree, 'compose.hostmount.yml'), 'services:\n  x:\n    image: alpine\n    volumes: ["/:/h"]\n');
   await assertAllowed(bash('docker compose -f compose.hostmount.yml run --rm x ls /h', worktree), 'compose file with a host mount');
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Must parse and run on an old Node: plain CommonJS-safe code, no import statement, no top-level await.
-// TEMPER_NODE_VERSION_OVERRIDE (tests only) stands in for the running Node version.
+// TEMPER_NODE_VERSION_OVERRIDE is for tests only.
 // creds: never prints the token.
 var preflight = require(require('path').join(__dirname, '..', 'lib', 'preflight.cjs'));
 var check = process.argv[2];

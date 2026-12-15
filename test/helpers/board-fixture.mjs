@@ -1,5 +1,3 @@
-// What the loop, land and version-manager tests all start from: a fake Kaneo with a project and its columns,
-// and a bare repo with a loop folder cloned from it.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';

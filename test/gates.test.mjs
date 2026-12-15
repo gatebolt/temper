@@ -132,7 +132,6 @@ test('temper-gates reports a timed-out gate, fails, and what the gate started go
 });
 
 test('SIGTERM to temper-gates stops the gate it is running', async () => {
-  // No '; ' in it: that separates gates on the Gates: line.
   const cwd = await scratch('i=0;while :;do i=$((i+1));echo $i > beat;sleep 0.1;done');
   const child = execFile(process.execPath, [GATES, '--cwd', cwd],
     { cwd: base, env: hermeticEnv(base, { HOME: join(base, 'home'), PATH: process.env.PATH }) });
