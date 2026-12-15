@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -15,6 +16,10 @@ const [verb, flag, json] = process.argv.slice(2);
 if (flag !== '--json' || json === undefined) fail('usage: temper-repo <new-app|attach|default-branch|publish> --json <args>');
 let args;
 try { args = JSON.parse(json); } catch { fail('--json is not valid JSON'); }
+// The JSON reaches us single-quoted, so the shell never expanded a `~/` path in it.
+for (const key of ['folder', 'loopFolder', 'barePath', 'clonePath', 'loopClonePath', 'originPath']) {
+  if (typeof args?.[key] === 'string' && args[key].startsWith('~/')) args[key] = join(homedir(), args[key].slice(2));
+}
 
 const verbs = {
   'new-app': () => host.createNewApp(args),

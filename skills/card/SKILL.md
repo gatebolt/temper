@@ -131,8 +131,7 @@ step it resumes at.
 
 ## Story and Improvement
 
-1. Load `temper:start` with the kind `feat` and the card's title as the ask (its
-   branch rename's config error is expected: see **The branch rename**), then
+1. Load `temper:start` with the kind `feat` and the card's title as the ask, then
    move the card to In Progress at once: from here on the branch exists, and a
    stopped session must be resumed, not started over.
 2. Write the card's body to `.scratch/<slug>/spec.md`.
@@ -171,8 +170,8 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 
 ## Bug
 
-1. Load `temper:start` with the kind `fix` (its branch rename's config error is
-   expected: see **The branch rename**), then move the card to In Progress at once.
+1. Load `temper:start` with the kind `fix`, then move the card to In Progress at
+   once.
 2. Load `superpowers:systematic-debugging`. Write the root cause in the card's
    Root cause section.
 3. Write a regression test that fails, and commit it. Then fix the bug, see the test
@@ -187,15 +186,24 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 
 ## Chore
 
-1. Load `temper:start` with the kind `refactor` (its branch rename's config error
-   is expected: see **The branch rename**), then move the card to In Progress at once.
-2. Load `temper:baseline`.
-3. Load `temper:reshape`, with the card's body as the target shape.
-4. Move the card to In Review, and load `temper:check` with mode `build`, the
-   default fixed point, the card's body as the intent, quality seat **yes**, and the
-   baseline `.scratch/<slug>/baseline.md`.
-5. The **Testing step**.
-6. The **finish-equivalent**.
+1. Load `temper:start` with the kind `refactor`, then move the card to In Progress
+   at once.
+2. Write the card's body to `.scratch/<slug>/spec.md`, leaving it uncommitted,
+   and add that behaviour stays exactly as it is. Where the body doesn't name the
+   target shape, the seam, which callers move or what's out of scope, decide it,
+   write it into the spec, and add a Decisions line for each.
+3. Load `temper:baseline`. A red gate there moves the card to Blocked with a
+   `Needs you:` note naming the failing command.
+4. Load `temper:reshape` with the scope `whole`. It commits the spec and baseline
+   once its pin passes. If it ends the run instead, move the card to Blocked with
+   a `Needs you:` note: at the pin, name what's uncovered and that it needs tests
+   pinning its current behaviour as a card of its own first; at a step that stayed
+   red, name the step, what failed and which steps are committed.
+5. Move the card to In Review, and load `temper:check` with mode `build`, the
+   default fixed point, intent `.scratch/<slug>/spec.md`, quality seat **yes**, and
+   the baseline `.scratch/<slug>/baseline.md`.
+6. The **Testing step**.
+7. The **finish-equivalent**.
 
 Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 
@@ -220,8 +228,7 @@ The epic's stories are all Done. This card proves its whole flow. The epic stays
 Testing the whole time: only a real whole-flow failure moves it, and that move is a
 fix round.
 
-1. Load `temper:start` with the kind `feat` (its branch rename's config error is
-   expected: see **The branch rename**). On a resume, the epic is In Progress
+1. Load `temper:start` with the kind `feat`. On a resume, the epic is In Progress
    after a failed run whose Bug cards are now Done: move it back to Testing, then
    carry on from step 2 in its worktree.
 2. Write the whole-flow e2e tests and commit them on their own.
@@ -285,7 +292,9 @@ Done when the live run passed and its log is on the card.
 
 This replaces `temper:finish`. There's no pull request.
 
-1. `git rm -r .scratch/<slug>` and commit, following the Commits field.
+1. If `git ls-files .scratch/<slug>` lists anything, `git rm -r .scratch/<slug>`
+   and commit, following the Commits field. Then `rm -rf .scratch/<slug>` for
+   anything left untracked.
 2. Run the gates again, in a fresh clone of the branch, as the land will:
    `temper-gates --cwd . --fresh`. It clones the committed `HEAD` into
    `$TMPDIR` and runs the committed `Gates:` line there, so nothing installed or

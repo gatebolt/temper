@@ -16,14 +16,15 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.21', '24']
     steps:
-      # Full history: test/r3.test.mjs compares commands/ and skills/ with origin/main.
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
-          node-version-file: ".nvmrc"
+          node-version: ${{ matrix.node }}
       - run: node --test 'test/*.test.mjs'
 
   validate:

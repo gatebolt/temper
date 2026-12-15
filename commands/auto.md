@@ -294,7 +294,9 @@ Done when the repo is set up, the tree is Ready, and the Initiative is In Progre
      card that hits a limit goes to Blocked with "Needs you: budget exceeded" and
      where it got to. The loop carries on with the cards that don't depend on it.
    - **Blocked cards:** fix or answer on the card, then move it to Ready. The loop
-     carries on from the card's branch; delete the branch first to start it over.
+     carries on from the card's branch. To start it over instead, first run, in the
+     loop folder, `git worktree remove --force .claude/worktrees/<slug>` and then
+     `git branch -D <kind>/<slug>`, with the card's slug and branch.
    - **Resuming:** after a stop, run `/temper:auto` with no argument in the loop
      folder, `<loop folder>`. Say the path.
    - **After the wrap-up:** the loop keeps running, for follow-ups and anything

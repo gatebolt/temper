@@ -300,3 +300,16 @@ test('temper-repo refuses a missing path argument', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /originPath is missing/);
 });
+
+test('temper-repo expands a leading ~/ in its path arguments to the home folder', () => {
+  const args = { name: 'app', barePath: '~/app.git', clonePath: '~/app', boardLine: 'kaneo project p1' };
+  const r = spawnSync(process.execPath, [BIN, 'new-app', '--json', JSON.stringify(args)], {
+    encoding: 'utf8',
+    cwd: tmp,
+    env: hermeticEnv(tmp, { PATH: process.env.PATH, HOME: tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { loopFolder: join(tmp, 'app'), originPath: join(tmp, 'app.git') });
+  assert.equal(existsSync(join(tmp, '~')), false);
+  assert.match(readFileSync(join(tmp, 'app', '.claude', 'temper.md'), 'utf8'), new RegExp(`^- Origin: ${join(tmp, 'app.git')}$`, 'm'));
+});
