@@ -134,3 +134,15 @@ test('the Epic card carries Constraints, and the service decision is settled for
   assert.match(a, /For every ask, a new app or an existing repo, the grill settles and records one decision first/);
   assert.match(a, /For a new app, the first epic is Foundations/);
 });
+
+test('the bug review intent carries Out of scope and Constraints', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /the card's repro and expected behaviour, its Out of scope and its Constraints, as the intent/);
+});
+
+test('a breach is judged on what the branch changes, loses to no criterion, and blocks on budget', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /Anything this branch adds or changes that breaks a Constraint/);
+  assert.match(card, /If the fix-round budget runs out first, the loop blocks the card/);
+  assert.match(card, /A Constraint beats a conflicting acceptance criterion[^.]*Decisions line/);
+});

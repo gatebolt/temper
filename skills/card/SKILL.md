@@ -58,10 +58,13 @@ Load `temper:progress` before the first step.
   edited. A change it needs becomes a new card in Backlog, linked to it. A breach
   of this card's Constraints or Out of scope is never such a change: it is fixed
   here.
-- **Constraints and Out of scope bind.** Anything in the branch that breaks a
-  Constraint or adds an Out-of-scope item is a blocking finding, removed in this
-  card before `ready-to-land`: never a follow-up card, never a question, never a
-  `Needs you:` note. A card with no `## Constraints` section has no constraints.
+- **Constraints and Out of scope bind.** Anything this branch adds or changes that
+  breaks a Constraint or adds an Out-of-scope item is a blocking finding, removed
+  in this card before `ready-to-land`: never a follow-up card, never a question,
+  never a `Needs you:` note. If the fix-round budget runs out first, the loop
+  blocks the card. A Constraint beats a conflicting acceptance criterion: the card
+  follows the Constraint and adds a Decisions line. A card with no `## Constraints`
+  section has no constraints.
 - **Always-welcome extras.** These are welcome in any card and never flagged:
   validating config and environment input with a clear error (such as `PORT`);
   graceful shutdown on SIGINT/SIGTERM; coverage thresholds and test-runner config;
@@ -204,7 +207,8 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    pass, and commit. Link the test on the card.
 4. Move the card to In Review, and go through **Choosing the review**. Load
    `temper:check` with mode `build`, the review plan's fixed point, panel and
-   quality seat, the card's repro and expected behaviour as the intent, and no
+   quality seat, the card's repro and expected behaviour, its Out of scope and its
+   Constraints, as the intent, and no
    baseline.
 5. The **Testing step**.
 6. The **finish-equivalent**.
