@@ -126,10 +126,12 @@ uncommitted is yours, below.
    is the interrupted one. Read the card's latest comments with `card-comments`
    for a fix round or a `Land failed:` reason.
 4. Redo the interrupted task from the last commit, then carry on with the pipeline
-   from there. With a `plan.md` in `.scratch/<slug>/`, load
-   `superpowers:subagent-driven-development` on it and start at the first
-   unfinished task. After a failed land or a Testing finding, fix that first, then
-   go through `temper:check` again.
+   from there. With a `plan.md` in `.scratch/<slug>/`, load the build skill that
+   step 5 of **Story and Improvement** names for its size on it, and start at the
+   first unfinished task. After a failed land or a Testing finding, fix that
+   first, then go through **Choosing the review** and `temper:check` again,
+   passing `--reviewed` with the review record's `Reviewed:` sha when it has one.
+   If the tool falls back to the merge-base, the full check runs as before.
 
 Done when the session is in the card's worktree on its branch, and you know the
 step it resumes at.
@@ -141,8 +143,8 @@ step it resumes at.
    stopped session must be resumed, not started over.
 2. Write the card's body to `.scratch/<slug>/spec.md`.
 3. Load `superpowers:writing-plans` on it, saving the plan to
-   `.scratch/<slug>/plan.md`. When it offers a choice of how to execute, the
-   choice is **Subagent-Driven**. Add this section directly after the plan's
+   `.scratch/<slug>/plan.md`. When it offers a choice of how to execute, take the
+   one step 5 names for the plan's size. Add this section directly after the plan's
    header, then commit the spec and plan following the Commits field of
    `.claude/temper.md`:
 
@@ -160,14 +162,18 @@ step it resumes at.
    ```
 4. Rewrite the card's task checklist from the plan's tasks. Any task the plan adds,
    drops or splits gets one Decisions line.
-5. Load `superpowers:subagent-driven-development` on the plan. After each task's
-   commit, tick it on the card: `- [x] Add reset_tokens table (a1b2c3d)`. Keep the
-   rulings from its final message.
+5. Build the plan. A plan of 3 `### Task` headings or fewer is built inline: load
+   `superpowers:executing-plans` on it, test-first, with a commit per task. A plan
+   of 4 or more loads `superpowers:subagent-driven-development`. Either way, after
+   each task's commit, tick it on the card: `- [x] Add reset_tokens table (a1b2c3d)`.
+   Keep the rulings from its final message.
 6. Move the card to In Review.
-7. Load `temper:check` with mode `build`, the default fixed point, intent
-   `.scratch/<slug>/spec.md`, quality seat **no** and no baseline. Comment its
-   verdict on the card. A verdict that isn't clean moves the card to In Progress, a
-   fix round; fix it and go through `check` again.
+7. Go through **Choosing the review**, with `--whole-branch-reviewed`: both build
+   paths end with a whole-branch review. Load `temper:check` with mode `build`,
+   the review plan's fixed point, panel and quality seat, intent
+   `.scratch/<slug>/spec.md` and no baseline. Comment its verdict on the card. A
+   verdict that isn't clean moves the card to In Progress, a fix round; fix it and
+   go through `check` again.
 8. The **Testing step**.
 9. The **finish-equivalent**.
 
@@ -181,9 +187,10 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    Root cause section.
 3. Write a regression test that fails, and commit it. Then fix the bug, see the test
    pass, and commit. Link the test on the card.
-4. Move the card to In Review, and load `temper:check` with mode `build`, the
-   default fixed point, the card's repro and expected behaviour as the intent,
-   quality seat **yes** and no baseline.
+4. Move the card to In Review, and go through **Choosing the review**. Load
+   `temper:check` with mode `build`, the review plan's fixed point, panel and
+   quality seat, the card's repro and expected behaviour as the intent, and no
+   baseline.
 5. The **Testing step**.
 6. The **finish-equivalent**.
 
@@ -204,9 +211,10 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    a `Needs you:` note: at the pin, name what's uncovered and that it needs tests
    pinning its current behaviour as a card of its own first; at a step that stayed
    red, name the step, what failed and which steps are committed.
-5. Move the card to In Review, and load `temper:check` with mode `build`, the
-   default fixed point, intent `.scratch/<slug>/spec.md`, quality seat **yes**, and
-   the baseline `.scratch/<slug>/baseline.md`.
+5. Move the card to In Review, and go through **Choosing the review**. Load
+   `temper:check` with mode `build`, the review plan's fixed point, panel and
+   quality seat, intent `.scratch/<slug>/spec.md`, and the baseline
+   `.scratch/<slug>/baseline.md`.
 6. The **Testing step**.
 7. The **finish-equivalent**.
 
@@ -239,9 +247,9 @@ fix round.
    after a failed run whose Bug cards are now Done: move it back to Testing, then
    carry on from step 2 in its worktree.
 2. Write the whole-flow e2e tests and commit them on their own.
-3. Load `temper:check` with mode `build`, the default fixed point, the epic's goal
-   and scope as the intent, quality seat **yes** and no baseline. It fixes its own
-   findings; the epic doesn't move.
+3. Go through **Choosing the review**. Load `temper:check` with mode `build`, the
+   review plan's fixed point, panel and quality seat, the epic's goal and scope as
+   the intent, and no baseline. It fixes its own findings; the epic doesn't move.
 4. Run a live throwaway run of the whole flow, as in the Testing step but without
    its column moves. Post its log on the epic as a `Live test log` comment.
 5. The **finish-equivalent**. If no new tests were needed, there is nothing to
@@ -275,6 +283,32 @@ Every epic is Done. Nothing here needs a worktree.
 4. Label the Initiative `wrapped`. The loop moves it to Done.
 
 Done when the Initiative is labelled `wrapped`.
+
+## Choosing the review
+
+Every `temper:check` in a card goes through this first. It scales the review to
+the diff.
+
+1. Run `temper-review-plan --cwd .`, adding:
+   - `--whole-branch-reviewed` after a Story or Improvement's build, which ended
+     with a whole-branch review. A Bug, a Chore and an Epic in Testing never pass
+     it.
+   - `--reviewed <sha>` on a resume after `Land failed:` or a Testing finding,
+     when the card's review record has a `Reviewed:` line. The sha is that
+     line's.
+2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
+   `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
+   `temper:check` with that fixed point, that **Panel** and that quality seat, plus
+   the mode, intent and baseline the pipeline's step names.
+3. Add one Decisions line: the fixed point, panel and quality seat chosen, with
+   their three reasons.
+
+When the fixed point's reason says `--reviewed` was not a commit or not an
+ancestor of `HEAD`, the tool has fallen back to the merge-base and the whole
+branch is checked, as before.
+
+Done when `temper:check` is loaded with the review plan's fixed point, panel and
+quality seat.
 
 ## The Testing step
 
@@ -317,7 +351,8 @@ This replaces `temper:finish`. There's no pull request.
      log; when the log is too long for the record, its summary and a pointer to
      the card comment that holds it in full;
    - what wasn't checked;
-   - the branch name.
+   - the branch name;
+   - Reviewed: <full sha of HEAD when check came back clean>, as its own line.
 4. If the card isn't in Testing (a resume can reach here from In Progress), move
    it to Testing. Then `card-label` the card `ready-to-land`.
 5. Post `card: done — ready to land`, then end.
@@ -333,7 +368,8 @@ A Story is ready to land only when all of these hold:
   card;
 - the live run passed, run from a container on the compose network, with its log
   on the card;
-- `check` is clean, with every finding fixed or answered, the tests reviewed too;
+- `check` is clean, with every finding fixed or answered, the tests reviewed too,
+  on the review **Choosing the review** picked;
 - changed-line coverage is at least 90%, measured with the project's own coverage
   tool and stated on the card;
 - no skipped or flaky tests;
