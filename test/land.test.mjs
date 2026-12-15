@@ -417,6 +417,17 @@ test('a gate that changes the scratch clone\'s .git is Blocked before any git ru
   }
 });
 
+test('a replace ref a gate plants in the scratch clone Blocks the land and is named', async () => {
+  const t = await setup();
+  const fakeGates = fakeBin(join(t.base, 'bin'), 'gates', ['#!/bin/sh', 'while [ $# -gt 0 ]; do [ "$1" = --cwd ] && cwd=$2; shift; done',
+    'h=$(git --git-dir "$cwd/.git" rev-parse HEAD)', 'git --git-dir "$cwd/.git" update-ref "refs/replace/$h" "$h"'].join('\n') + '\n');
+  const before = t.mainOf();
+  const result = await t.land({ gatesCommand: [fakeGates] });
+  assert.match(result.reason ?? '', /^the gates changed the scratch clone's \.git: it has a replace ref refs\/replace\//);
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.equal(t.mainOf(), before);
+});
+
 test('a commondir planted in the loop folder\'s .git during the gates never reaches the land\'s git', async () => {
   const t = await setup();
   const evil = join(t.base, 'evil.git');
@@ -926,6 +937,19 @@ test('the loop\'s stop signal kills a running gate and leaves the card labelled 
   assert.ok(card.labels.includes('ready-to-land'));
   assert.equal(t.mainOf(), before);
   assert.equal(t.scratchLeft(), false);
+});
+
+test('a stop gives the land\'s gates the configured kill grace, then kills them', async () => {
+  const t = await setup();
+  const started = join(t.base, 'gates-started');
+  const stubborn = fakeBin(join(t.base, 'bin'), 'stubborn-gates', `#!/bin/sh\ntrap '' TERM\ntouch '${started}'\nwhile :; do sleep 0.1; done\n`);
+  const controller = new AbortController();
+  const landing = t.land({ gatesCommand: [stubborn], signal: controller.signal, killGraceMs: 300 });
+  await waitFor(() => existsSync(started), 'the gates to start');
+  const stopped = Date.now();
+  controller.abort();
+  assert.deepEqual(await landing, { ok: false, reason: 'stopped', aborted: true });
+  assert.ok(Date.now() - stopped < 5_000, `the land waited ${Date.now() - stopped} ms, not the 300 ms grace`);
 });
 
 test('in temper-remote mode the review record also gives commands for the user\'s own folder', async () => {

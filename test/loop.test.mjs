@@ -12,7 +12,8 @@ import { alive } from './helpers/alive.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { KaneoError } from '../lib/kaneo.mjs';
 import { MOVE_MARKER } from '../lib/board.mjs';
-import { FIX_LINE, MACOS_REFUSAL, runCycle, runLoop, UNSANDBOXED_WARNING } from '../lib/loop.mjs';
+import { FIX_LINE, runCycle, runLoop, UNSANDBOXED_WARNING } from '../lib/loop.mjs';
+import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const LOOP_BIN = join(ROOT, 'bin', 'temper-loop');
@@ -185,6 +186,13 @@ test('lands a card labelled ready-to-land before picking the next', async () => 
   assert.equal(t.calls().length, 0);
   assert.equal(await runCycle(t.opts), 'ran');
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-3']);
+});
+
+test('the loop gives the land its configured kill grace', async () => {
+  const t = await setup({ cards: [{ key: 'r', type: 'story', column: 'Testing', labels: ['ready-to-land'] }] });
+  let given;
+  assert.equal(await runCycle({ ...t.opts, land: async (card, extra) => { given = extra; } }), 'landed');
+  assert.deepEqual(given, { killGraceMs: 300 });
 });
 
 test('a failed land counts a fix round', async () => {
@@ -663,7 +671,7 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap, retries past five fail
 test('on macOS the loop refuses to start, with no way round it; on Linux it warns once that cards run unsandboxed', async () => {
   const t = await setup({ initiative: { column: 'Done' } });
   for (const extra of [{}, { macos: true }]) {
-    await assert.rejects(runLoop({ ...t.opts, ...extra, platform: 'darwin', sleep: async () => {} }), { name: 'MacosRefused', message: MACOS_REFUSAL });
+    await assert.rejects(runLoop({ ...t.opts, ...extra, platform: 'darwin', sleep: async () => {} }), { name: 'MacosRefused', message: PLATFORM_REFUSAL });
   }
   assert.deepEqual(t.calls(), []);
   assert.equal(t.events(), '');
@@ -677,8 +685,8 @@ test('temper-loop refuses macOS and exits non-zero', { skip: process.platform ==
   const t = await setup({ initiative: { column: 'Done' } });
   const { code, stderr } = await startLoop(t).exited;
   assert.equal(code, 1);
-  assert.equal(stderr, `temper-loop: ${MACOS_REFUSAL}\n`);
-  assert.equal(count(t.events(), `auto: stopped — ${MACOS_REFUSAL}\n`), 1);
+  assert.equal(stderr, `temper-loop: ${PLATFORM_REFUSAL}\n`);
+  assert.equal(count(t.events(), `auto: stopped — ${PLATFORM_REFUSAL}\n`), 1);
   assert.deepEqual(t.calls(), []);
 });
 
@@ -1147,13 +1155,13 @@ test('a leftover session whose leader has exited is still stopped by its run id'
   }
 });
 
-test('a card.pid whose process does not carry its run id is left running, and said', async () => {
+test('a card\'s pid file whose process does not carry its run id is left running, and said', async () => {
   const t = await setup();
-  const pidFile = join(t.stateDir, 'card.pid');
-  mkdirSync(t.stateDir, { recursive: true });
+  const pidFile = join(t.stateDir, 'cards', 'KAN-2.pid');
+  mkdirSync(dirname(pidFile), { recursive: true });
   const strangers = [];
   try {
-    // One with another run's id, and one in the old form, with no id at all.
+    // One with another run's id, and one with no id at all.
     for (const form of [(pid) => `${pid} abc123`, (pid) => `${pid}`]) {
       const stranger = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'other' } });
       strangers.push(stranger.pid);
@@ -1164,7 +1172,7 @@ test('a card.pid whose process does not carry its run id is left running, and sa
       await sleep(100);
       assert.equal(alive(stranger.pid), true);
       assert.equal(existsSync(pidFile), false);
-      assert.match(t.events(), new RegExp(`^auto: note — card\\.pid names process ${stranger.pid}, which can't be shown to be a card session; left it running$`, 'm'));
+      assert.match(t.events(), new RegExp(`^auto: note — cards/KAN-2\\.pid names process ${stranger.pid}, which can't be shown to be a card session; left it running$`, 'm'));
     }
     assert.doesNotMatch(t.events(), /stopped a leftover/);
   } finally {

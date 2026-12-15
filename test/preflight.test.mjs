@@ -127,8 +127,3 @@ test('creds goes through HTTP_PROXY when one is set', async () => {
     await fake.close();
   }
 });
-
-test('the loop refuses macOS with the same message as preflight', async () => {
-  const { MACOS_REFUSAL } = await import('../lib/loop.mjs');
-  assert.equal(MACOS_REFUSAL, PLATFORM_REFUSAL);
-});

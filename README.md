@@ -350,7 +350,8 @@ since its last merge are rebased, and its kept branch is replaced by the new one
 - **A new app** gets the bare repo and a clone at `~/Developer/<app>`.
 - **A repo with no remote** gets the bare repo as its `origin`.
 - **A repo with its own remote** keeps it. The loop works in a separate clone
-  (`~/Developer/<repo>-temper`); fetch the results with `git pull temper main`.
+  (`~/Developer/<repo>-temper`); fetch the results with
+  `git pull temper <default branch>`.
 
 ### The board
 
@@ -437,6 +438,13 @@ Uninstalling leaves every repo's own files as they were. In each one:
   save what you want first.
 - **`.superpowers/`** — a build that stopped partway through can leave its
   workspace here. It's gitignored, so delete the folder.
+- **`/temper:auto`'s leftovers** — stop any loop first. Then delete its state
+  folder, `~/.claude/temper-auto/<project>/`; the bare repo (default
+  `~/git/<repo>.git`) once you have everything from it; for a repo with its own
+  remote, the `temper` remote (`git remote remove temper`) and the loop clone
+  (default `~/Developer/<repo>-temper`); for a repo without one, the `origin` it
+  was given, which is the bare repo. The Kaneo project keeps its `Origin:`,
+  `Repo:` and `Loop:` lines until you edit its description.
 
 ## Workflows
 
@@ -792,7 +800,9 @@ not run. These can only be settled by a real run:
 - **GitHub or GitLab issue trackers.** Four things depend on local markdown:
   where tickets live, how status is recorded, how `code-review` finds the spec,
   and what gets deleted before the PR.
-- **Chores.** A docs or config change doesn't need a pipeline.
+- **Chores, outside `/temper:auto`.** A docs or config change doesn't need a
+  `/temper:feature` or `/temper:bug` pipeline. `/temper:auto`'s Chore cards are
+  the exception.
 
 ## Files
 

@@ -23,13 +23,6 @@ test('nextCard skips blocked, labelled and untyped cards, and stops on a Paused 
   assert.equal(nextCard([card({ type: 'initiative', column: 'In Progress', labels: ['Paused'] }), free]), null);
 });
 
-test('nextCard passes over the cards it is told are claimed', () => {
-  const first = card({ column: 'In Progress' });
-  const second = card({});
-  assert.equal(nextCard([first, second], new Set([first.id])), second);
-  assert.equal(nextCard([first, second], new Set([first.id, second.id])), null);
-});
-
 test('an epic rolls up to In Progress when a child starts and to Testing when every child is Done', () => {
   const epic = card({ type: 'epic', column: 'Ready' });
   assert.equal(epicRollUp(epic, [card({ column: 'Ready' })]), null);

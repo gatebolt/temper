@@ -1,4 +1,4 @@
-import { test, beforeEach, afterEach } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile } from 'node:fs/promises';
@@ -242,10 +242,14 @@ test('next skips an epic In Progress while a child is unfinished, and resumes it
 test('the workspace verbs take the workspace from --project when --workspace is left out', async () => {
   await boot();
   const other = fake.state.addProject({ workspaceId: 'ws2', slug: 'oth', description: 'Origin: /home/me/o.git' });
-  fake.state.addProject({ workspaceId: 'ws1', slug: 'one', description: 'Origin: /home/me/o.git' });
+  const one = fake.state.addProject({ workspaceId: 'ws1', slug: 'one', description: 'Origin: /home/me/o.git' });
+  for (const p of [other, one]) {
+    fake.state.columns.push({ id: `grilling-${p.id}`, projectId: p.id, name: 'Grilling', slug: 'grilling', isFinal: false, position: 4 });
+    fake.state.addTask({ projectId: p.id, column: 'Grilling', labels: ['type:initiative'] });
+  }
   const flags = ['--project', other.id];
   assert.deepEqual((await ok('project-find-by-repo', { originPath: '/home/me/o.git' }, { flags })).map((p) => p.id), [other.id]);
-  assert.ok(Array.isArray(await ok('project-find-grilling', undefined, { flags })));
+  assert.deepEqual((await ok('project-find-grilling', undefined, { flags })).map((p) => p.id), [other.id]);
   assert.deepEqual((await ok('projects', {}, { flags })).map((p) => p.id), [other.id]);
   const bare = await run('projects', {}, { flags: [] });
   assert.notEqual(bare.code, 0);

@@ -52,8 +52,9 @@ const originPath = resolve(flags.origin);
 const host = plainHost(originPath);
 // A Repo: line means the user's folder kept its own origin.
 const remoteMode = async () => /^Repo:/m.test((await client.request('GET', `/project/${projectId}`)).description ?? '');
-const land = async (card) =>
-  landCard({ card, board, loopFolder, host, projectId, home: os.homedir(), events: post, signal: controller.signal, remoteMode: await remoteMode() });
+const land = async (card, { killGraceMs } = {}) => landCard({
+  card, board, loopFolder, host, projectId, home: os.homedir(), events: post, signal: controller.signal, remoteMode: await remoteMode(), killGraceMs,
+});
 
 if (process.platform !== 'darwin') process.stderr.write(`temper-loop: ${UNSANDBOXED_WARNING.replace(/^auto: /, '')}\n`);
 let code = 0;
