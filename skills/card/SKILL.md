@@ -62,8 +62,7 @@ Load `temper:progress` before the first step.
   breaks a Constraint or adds an Out-of-scope item is a blocking finding, removed
   in this card before `ready-to-land`: never a follow-up card, never a question,
   never a `Needs you:` note. If the fix-round budget runs out first, the loop
-  blocks the card. A Constraint beats a conflicting acceptance criterion: the card
-  follows the Constraint and adds a Decisions line. A card with no `## Constraints`
+  blocks the card. A card with no `## Constraints`
   section has no constraints.
 - **Always-welcome extras.** These are welcome in any card and never flagged:
   validating config and environment input with a clear error (such as `PORT`);
@@ -80,6 +79,8 @@ Load `temper:progress` before the first step.
   told otherwise, and the loop never picks a Backlog card. A Spike that blocks this
   card, the rest of a story that was too big, and a Bug from a whole-flow run are
   created with `"column":"Ready"`, and with this card's parent epic as `parent`.
+  A card a session creates copies its parent's or source card's `## Constraints`
+  word for word and gets its own `## Out of scope`.
 - **Too big.** A story that grows past about 400 hand-written lines ships at its
   last clean task. The rest becomes a new Story in Ready, linked from this one
   with a `blocks` link, and a Decisions line says so.
@@ -267,8 +268,9 @@ fix round.
    carry on from step 2 in its worktree.
 2. Write the whole-flow e2e tests and commit them on their own.
 3. Go through **Choosing the review**. Load `temper:check` with mode `build`, the
-   review plan's fixed point, panel and quality seat, the epic's goal and scope as
-   the intent, and no baseline. It fixes its own findings; the epic doesn't move.
+   review plan's fixed point, panel and quality seat, the epic's goal, scope and
+   Constraints as the intent, and no baseline. It fixes its own findings; the epic
+   doesn't move.
 4. Run a live throwaway run of the whole flow, as in the Testing step but without
    its column moves. Under a `No Docker` Constraint on the epic, it takes the
    direct path. Post its log on the epic as a `Live test log` comment.
@@ -346,23 +348,22 @@ quality seat.
 
 1. Move the card to Testing.
 2. Run the e2e suite.
-3. `docker compose up -d --build`.
-4. Use the service as a user would, from a container on the compose network: run
-   `docker compose run --rm` with a curl or test image (the `e2e` service, or a
-   throwaway one) and reach the app by its service name, such as `http://app:80`.
-   Never from the host's `localhost`. Exercise every acceptance criterion, then
-   try to break it: bad input, repeats, edge cases.
-5. `docker compose down -v`.
-
-   Steps 3 to 5 apply unless the card has a `No Docker` Constraint. Under a
-   `No Docker` Constraint on the card (an epic included), use the direct path and
-   replace them: build the program and run it as a user would (the CLI
-   invoked with real arguments and files) in a throwaway folder under `$TMPDIR`.
-   Exercise every acceptance criterion, then try to break it as above, and remove
-   the folder when done.
-6. Post the log as a comment that starts `Live test log`. The throwaway scripts are
+3. Without a `No Docker` Constraint:
+   1. `docker compose up -d --build`.
+   2. Use the service as a user would, from a container on the compose network: run
+      `docker compose run --rm` with a curl or test image (the `e2e` service, or a
+      throwaway one) and reach the app by its service name, such as `http://app:80`.
+      Never from the host's `localhost`. Exercise every acceptance criterion, then
+      try to break it: bad input, repeats, edge cases.
+   3. `docker compose down -v`.
+4. With a `No Docker` Constraint on the card (an epic included), use the direct
+   path instead: build the program and run it as a user would (the CLI invoked with
+   real arguments and files) in a throwaway folder under `$TMPDIR`. Exercise every
+   acceptance criterion, then try to break it as above, and remove the folder when
+   done.
+5. Post the log as a comment that starts `Live test log`. The throwaway scripts are
    discarded; the log is kept.
-7. Any finding gets a fix plus a committed regression test. Move the card to In
+6. Any finding gets a fix plus a committed regression test. Move the card to In
    Progress, which is a fix round, fix it, and go back through **Choosing the
    review**, with `--reviewed` set to the latest `Reviewed:` sha, then
    `temper:check` and this step.
@@ -433,8 +434,8 @@ A Story is ready to land only when all of these hold:
 |---|---|---|
 | Unit | one piece of logic | every task, test-first |
 | Integration | pieces together, with real dependencies and only third parties mocked | at least one per acceptance criterion |
-| E2E | the user flow, scripted | every story with a UI or API; the whole flow per epic |
-| Live throwaway | the shipped service works for a real user | every story before it lands, and the whole flow per epic |
+| E2E | the user flow, scripted | every story with a UI, API or CLI; the whole flow per epic |
+| Live throwaway | the shipped program works for a real user | every story before it lands, and the whole flow per epic |
 
 The live throwaway's scripts are discarded and its log is kept on the card. A
 project that runs a service or needs one to run against has a working `docker

@@ -122,8 +122,11 @@ test('a No Docker card tests the built program directly, under $TMPDIR', () => {
   const standard = card.slice(card.indexOf('## The testing standard'));
   assert.match(standard, /runs a service or needs one to run against/);
   assert.match(standard, /`No Docker` Constraint[^.]*call the built program directly/);
-  assert.match(testing, /Steps 3 to 5 apply unless the card has a `No Docker` Constraint/);
-  assert.match(testing, /under a `No Docker` Constraint on the card \(an epic included\)/i);
+  assert.match(testing, /3\. Without a `No Docker` Constraint:/);
+  assert.match(testing, /4\. With a `No Docker` Constraint on the card \(an epic included\)/);
+  assert.ok(testing.indexOf('4. With a `No Docker`') < testing.indexOf('Live test log'));
+  assert.match(standard, /the shipped program works for a real user/);
+  assert.match(standard, /every story with a UI, API or CLI/);
 });
 
 test('the Epic card carries Constraints, and the service decision is settled for every ask', () => {
@@ -135,6 +138,13 @@ test('the Epic card carries Constraints, and the service decision is settled for
   assert.match(a, /For a new app, the first epic is Foundations/);
 });
 
+test('cards a session creates copy Constraints, and the epic check intent carries them', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /A card a session creates copies its parent's or source card's `## Constraints` word for word and gets its own `## Out of scope`/);
+  assert.match(card, /the epic's goal, scope and Constraints as the intent/);
+  assert.match(auto(), /records it in the grill record as `No Docker: <reason>`/);
+});
+
 test('the bug review intent carries Out of scope and Constraints', () => {
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(card, /the card's repro and expected behaviour, its Out of scope and its Constraints, as the intent/);
@@ -144,7 +154,7 @@ test('a breach is judged on what the branch changes, loses to no criterion, and 
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(card, /Anything this branch adds or changes that breaks a Constraint/);
   assert.match(card, /If the fix-round budget runs out first, the loop blocks the card/);
-  assert.match(card, /A Constraint beats a conflicting acceptance criterion[^.]*Decisions line/);
+  assert.doesNotMatch(card, /A Constraint beats a conflicting acceptance criterion/);
 });
 
 test('the Gates format example is not compose-only, and compose is conditional', () => {

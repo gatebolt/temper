@@ -199,8 +199,9 @@ Done when the user has picked an Initiative, or none is unfinished and you've sa
 7. For every ask, a new app or an existing repo, the grill settles and records one
    decision first: whether the app runs a service (a server, API or UI reached
    over the network) or needs one to run against (a database, queue or cache). If
-   it does either, the compose text below applies. If it does neither,
-   `No Docker: <reason>` is a Constraint on every card, the gates Chore adds no
+   it does either, the compose text below applies. If it does neither, it
+   records it in the grill record as `No Docker: <reason>`, the exact form copied
+   onto cards, and `No Docker: <reason>` is a Constraint on every card, the gates Chore adds no
    compose file and no `e2e` service, and the `Gates:` line runs the integration
    and e2e tests directly.
 
