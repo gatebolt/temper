@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import http from 'node:http';
+import net from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+
+const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-preflight');
+
+test('macOS is refused, with no way round it; Linux passes', () => {
+  assert.deepEqual(checkPlatform('darwin'), { ok: false, message: PLATFORM_REFUSAL });
+  assert.deepEqual(checkPlatform('linux'), { ok: true });
+  const run = spawnSync(process.execPath, [BIN, 'platform'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  if (process.platform === 'darwin') {
+    assert.equal(run.status, 1);
+    assert.equal(run.stderr, `${PLATFORM_REFUSAL}\n`);
+  } else {
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, `${process.platform} ok\n`);
+  }
+});
+
+test('node below 22.21, and 23, are refused with the clear message', () => {
+  const message = (v) => `temper:auto needs Node 22.21+ or 24+; found v${v}.`;
+  for (const v of ['20.11.0', '21.9.9', '22.0.0', '22.20.0', '23.0.0', '23.5.0']) {
+    assert.deepEqual(checkNode(v), { ok: false, message: message(v) }, v);
+  }
+  assert.deepEqual(checkNode('v21.9.9'), { ok: false, message: message('21.9.9') });
+  for (const v of ['22.21.0', '22.22.1', '24.0.0', '24.1.0', '25.2.0']) assert.equal(checkNode(v).ok, true, v);
+  for (const [v, status] of [['23.5.0', 1], ['24.0.0', 0]]) {
+    const run = spawnSync(process.execPath, [BIN, 'node'],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: v } });
+    assert.equal(run.status, status, v);
+    if (status) assert.equal(run.stderr, `${message(v)}\n`);
+  }
+
+  const r = spawnSync(process.execPath, [BIN, 'node'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '20.11.0' } });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `${message('20.11.0')}\n`);
+  const r2220 = spawnSync(process.execPath, [BIN, 'node'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '22.20.0' } });
+  assert.equal(r2220.status, 1);
+  assert.equal(r2220.stderr, `${message('22.20.0')}\n`);
+  const r2221 = spawnSync(process.execPath, [BIN, 'node'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '22.21.0' } });
+  assert.equal(r2221.status, 0, r2221.stderr);
+  assert.equal(r2221.stdout, 'node v22.21.0 ok\n');
+  const good = spawnSync(process.execPath, [BIN, 'node'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(good.status, 0);
+});
+
+const TOKEN = 'kaneo-SECRET-token-0123456789abcdef';
+const creds = (env) => new Promise((resolve) => {
+  execFile(process.execPath, [BIN, 'creds'], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } },
+    (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }));
+});
+
+test('creds with a variable missing exits 1 with the export instructions', async () => {
+  for (const [env, named] of [[{}, 'TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN'],
+    [{ TEMPER_KANEO_URL: 'http://127.0.0.1:9' }, 'TEMPER_KANEO_TOKEN'],
+    [{ TEMPER_KANEO_TOKEN: TOKEN }, 'TEMPER_KANEO_URL']]) {
+    const r = await creds(env);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, new RegExp(`needs ${named} exported in the shell that starts claude`));
+    assert.match(r.stderr,
+      /read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=<your Kaneo URL>/);
+    assert.match(r.stderr, /Never paste the token into the chat/);
+    assert.ok(!(r.stdout + r.stderr).includes(TOKEN));
+  }
+});
+
+test('creds against Kaneo prints only OK, or the HTTP status, and never the token', async () => {
+  const fake = await startFakeKaneo({ token: TOKEN });
+  try {
+    const ok = await creds({ TEMPER_KANEO_URL: `${fake.url}/`, TEMPER_KANEO_TOKEN: TOKEN });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stdout, 'OK\n');
+    assert.equal(ok.stderr, '');
+    assert.deepEqual(fake.requests.map((r) => `${r.method} ${r.path}`), ['GET /api/workspace']);
+
+    const bad = await creds({ TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: `${TOKEN}-wrong` });
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, 'kaneo: HTTP 401\n');
+    assert.ok(!(bad.stdout + bad.stderr).includes(TOKEN));
+  } finally {
+    await fake.close();
+  }
+  const down = await creds({ TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: TOKEN });
+  assert.equal(down.status, 1);
+  assert.match(down.stdout, /^kaneo: unreachable \(/);
+  assert.ok(!(down.stdout + down.stderr).includes(TOKEN));
+});
+
+// Node's env proxy reaches an http:// URL by CONNECT (Node 22) or by a plain proxied request (Node 26);
+// a real proxy takes both, and so does this one, which forwards to the fake Kaneo.
+test('creds goes through HTTP_PROXY when one is set', async () => {
+  const fake = await startFakeKaneo({ token: TOKEN });
+  const targets = [];
+  const proxy = http.createServer((req, res) => {
+    const target = new URL(req.url);
+    targets.push(target.host);
+    const upstream = http.request({
+      host: '127.0.0.1', port: Number(new URL(fake.url).port), method: req.method,
+      path: target.pathname + target.search, headers: req.headers },
+      (up) => { res.writeHead(up.statusCode, up.headers); up.pipe(res); });
+    upstream.on('error', () => { res.writeHead(502); res.end(); });
+    req.pipe(upstream);
+  });
+  proxy.on('connect', (req, client, head) => {
+    targets.push(req.url);
+    const upstream = net.connect(Number(new URL(fake.url).port), '127.0.0.1', () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      upstream.write(head);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    upstream.on('error', () => client.destroy());
+    client.on('error', () => upstream.destroy());
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  try {
+    const r = await creds({
+      TEMPER_KANEO_URL: 'http://kaneo.invalid:5173', TEMPER_KANEO_TOKEN: TOKEN,
+      HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}` });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.stdout, 'OK\n');
+    assert.deepEqual(targets, ['kaneo.invalid:5173']);
+    assert.deepEqual(fake.requests.map((q) => `${q.method} ${q.path}`), ['GET /api/workspace']);
+    assert.ok(!(r.stdout + r.stderr).includes(TOKEN));
+  } finally {
+    proxy.closeAllConnections?.();
+    await new Promise((resolve) => proxy.close(resolve));
+    await fake.close();
+  }
+});

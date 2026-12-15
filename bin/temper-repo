@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const host = await import(pathToFileURL(join(lib, 'githost', 'plain.mjs')).href);
+const { UsageError, exitWith } = await import(pathToFileURL(join(lib, 'cli.mjs')).href);
+
+const fail = (err) => exitWith('temper-repo', err);
+const usage = (message) => fail(new UsageError(message));
+
+const [verb, flag, json] = process.argv.slice(2);
+if (flag !== '--json' || json === undefined) usage('usage: temper-repo <new-app|attach|default-branch|publish> --json <args>');
+let args;
+try { args = JSON.parse(json); } catch { usage('--json is not valid JSON'); }
+// The JSON reaches us single-quoted, so the shell never expanded a `~/` path in it.
+for (const key of ['folder', 'loopFolder', 'barePath', 'clonePath', 'loopClonePath', 'originPath']) {
+  if (typeof args?.[key] === 'string' && args[key].startsWith('~/')) args[key] = join(homedir(), args[key].slice(2));
+}
+
+const verbs = {
+  'new-app': () => host.createNewApp(args),
+  attach: () => host.attachExisting(args),
+  'default-branch': () => ({ defaultBranch: host.defaultBranch(args.originPath) }),
+  publish: () => { host.publish(args); return { published: true }; },
+};
+if (!verbs[verb]) usage(`unknown verb ${verb}`);
+try {
+  process.stdout.write(`${JSON.stringify(verbs[verb]())}\n`);
+} catch (err) {
+  fail(new Error((err.stderr || err.message).toString().trim()));
+}

@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// Must parse and run on an old Node: plain CommonJS-safe code, no import statement, no top-level await.
+// TEMPER_NODE_VERSION_OVERRIDE is for tests only.
+// creds: never prints the token.
+var preflight = require(require('path').join(__dirname, '..', 'lib', 'preflight.cjs'));
+var check = process.argv[2];
+if (check !== 'platform' && check !== 'node' && check !== 'creds') {
+  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | creds\n');
+  process.exit(2);
+}
+
+if (check === 'platform') {
+  var platform = preflight.checkPlatform(process.platform);
+  if (!platform.ok) {
+    process.stderr.write(platform.message + '\n');
+    process.exit(1);
+  }
+  process.stdout.write(process.platform + ' ok\n');
+}
+
+if (check === 'node') {
+  var found = String(process.env.TEMPER_NODE_VERSION_OVERRIDE || process.versions.node).replace(/^v/, '');
+  var node = preflight.checkNode(found);
+  if (!node.ok) {
+    process.stderr.write(node.message + '\n');
+    process.exit(1);
+  }
+  process.stdout.write('node v' + found + ' ok\n');
+}
+
+if (check === 'creds') {
+  var url = process.env.TEMPER_KANEO_URL;
+  var token = process.env.TEMPER_KANEO_TOKEN;
+  var missing = [];
+  if (!url) missing.push('TEMPER_KANEO_URL');
+  if (!token) missing.push('TEMPER_KANEO_TOKEN');
+  if (missing.length) {
+    process.stderr.write([
+      'temper:auto needs ' + missing.join(' and ') + ' exported in the shell that starts claude.',
+      'Quit Claude Code, then in that shell run (the token prompt is hidden):',
+      '',
+      '  read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=<your Kaneo URL>',
+      '  claude',
+      '',
+      'Then run /temper:auto again. Never paste the token into the chat or write it to a file.',
+      '',
+    ].join('\n'));
+    process.exit(1);
+  }
+  // Behind a proxy, Node's fetch uses it only when NODE_USE_ENV_PROXY is set at startup (setting it
+  // now is too late), so run once more with it set.
+  var env = process.env;
+  if ((env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy) && env.NODE_USE_ENV_PROXY !== '1') {
+    var again = require('child_process').spawnSync(process.execPath, [process.argv[1], 'creds'],
+      { stdio: 'inherit', env: Object.assign({}, env, { NODE_USE_ENV_PROXY: '1' }) });
+    process.exit(again.status === null ? 1 : again.status);
+  }
+  var done = function (message, code) {
+    process.stdout.write(message.split(token).join('***') + '\n');
+    process.exit(code);
+  };
+  try { new URL(url); } catch (err) { done('kaneo: TEMPER_KANEO_URL is not a URL', 1); }
+  fetch(url.replace(/\/+$/, '') + '/api/workspace', {
+    headers: { authorization: 'Bearer ' + token },
+    signal: AbortSignal.timeout(15000),
+  }).then(function (res) {
+    if (res.ok) done('OK', 0);
+    else done('kaneo: HTTP ' + res.status, 1);
+  }, function (err) {
+    done('kaneo: unreachable (' + ((err.cause && err.cause.code) || err.name) + ')', 1);
+  });
+}
