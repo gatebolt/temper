@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
+import { buildSettings, writeSessionSettings } from '../lib/settings.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SETTINGS_BIN = join(ROOT, 'bin', 'temper-settings');
 const SHIM = join(ROOT, 'shims', 'gh');
 const TOKEN = 'tok-SECRET-123';
 
@@ -17,9 +17,9 @@ const SECRETS = ['~/.ssh/**', '~/.aws/**', '~/.config/gcloud/**', '~/.azure/**',
   '~/.docker/config.json', '~/.gnupg/**', '~/.netrc', '~/.config/gh/**'];
 const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(git remote add *)', 'Bash(git remote set-url *)',
   'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)', 'Bash(gh repo delete *)',
-  'Bash(temper-repo *)', 'Bash(temper-loop *)', 'Bash(temper-settings *)', 'Bash(temper-preflight *)'];
+  'Bash(temper-repo *)', 'Bash(temper-loop *)', 'Bash(temper-preflight *)'];
 
-let HOME, base, loop, origin, out, stdout, settings, context;
+let HOME, base, loop, origin, out, settings, context;
 
 function run(file, args, env = {}) {
   return new Promise((resolve) => {
@@ -41,17 +41,11 @@ before(async () => {
   await writeFile(join(loop, 'README.md'), 'hi\n');
   await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: none\n');
   out = join(base, 'run', 'settings.json');
-  const r = await run(SETTINGS_BIN, ['--loop-folder', loop, '--origin', origin, '--project', 'proj-1',
-    '--kaneo-url', 'http://localhost:1337', '--out', out, '--compose-project', 'temper-kan-2-card'], { TEMPER_KANEO_TOKEN: TOKEN });
-  assert.equal(r.code, 0, r.stderr);
-  stdout = r.stdout.trim();
+  assert.equal(writeSessionSettings({ out, loopFolder: loop, originPath: origin, projectId: 'proj-1',
+    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', home: HOME }).settingsPath, out);
   settings = JSON.parse(await readFile(out, 'utf8'));
   const command = settings.hooks.PreToolUse[0].hooks[0].command;
   context = JSON.parse(command.match(/--context ("[^"]+")$/)[1]);
-});
-
-test('prints the settings path', () => {
-  assert.equal(stdout, out);
 });
 
 test('the settings hold the deny rules, the guard hook and Node\'s proxy setting, and nothing else', () => {
@@ -66,11 +60,9 @@ test('deny rules', () => {
   assert.ok(deny.includes(`Read(/${loop}/.env)`), 'loop .env');
 });
 
-test('temper-settings refuses a Kaneo URL that does not parse', async () => {
-  const r = await run(SETTINGS_BIN, ['--loop-folder', loop, '--origin', origin, '--project', 'proj-1',
-    '--kaneo-url', 'not a url', '--out', join(base, 'run', 'bad.json')]);
-  assert.equal(r.code, 2);
-  assert.match(r.stderr, /--kaneo-url is not a URL/);
+test('session settings refuse a Kaneo URL that does not parse', () => {
+  assert.throws(() => writeSessionSettings({ out: join(base, 'run', 'bad.json'), loopFolder: loop, originPath: origin,
+    projectId: 'proj-1', kaneoUrl: 'not a url', home: HOME }), /the Kaneo URL is not a URL/);
 });
 
 test('hook registration', () => {
@@ -88,7 +80,6 @@ test('the hook command runs with no node on PATH and denies a push', () => {
 });
 
 test('the hook command quotes paths with spaces and shell characters', async () => {
-  const { buildSettings } = await import('../lib/settings.mjs');
   const odd = join(base, 'odd $dir "q" `x`');
   await mkdir(odd, { recursive: true });
   const s = buildSettings({ loopFolder: loop,

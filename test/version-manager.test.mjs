@@ -78,7 +78,7 @@ async function setup(script, { gates = 'none' } = {}) {
   });
   const stateDir = join(home, '.claude', 'temper-auto', project.id);
   const opts = {
-    board, projectId: project.id, loopFolder: loop, originPath: origin, settingsPath: join(stateDir, 'settings.json'),
+    board, projectId: project.id, loopFolder: loop, originPath: origin,
     claude: fakeClaude(join(base, 'fakebin')), pluginDir: ROOT, env, home, land: async () => {},
     limits: { stallMs: 10_000, hardMs: 30_000, fixRounds: 3, killGraceMs: 300, tickMs: 15 },
     pollMs: () => 5, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now,

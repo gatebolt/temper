@@ -25,7 +25,9 @@ Load `temper:progress` before the first step.
   pass the token, and never call Kaneo another way. The token is kept out of your
   commands' environment, so `env` and the programs you run don't get it: only
   `temper-board` does, so call it directly as `temper-board …` from a Bash
-  command, never from inside a script. Take the project id from the
+  command, never from inside a script. It is kept out of commands, files, logs
+  and the board, not hidden from you: a session that looked could find it, so
+  never look. Take the project id from the
   `- Board: kaneo project <id>` line of `.claude/temper.md` and pass it literally:
 
   ```

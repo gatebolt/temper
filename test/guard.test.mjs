@@ -219,9 +219,9 @@ test('denies Kaneo calls that bypass the adapter', async () => {
   await assertDenied(bash('temper-board card-get --project proj-other --json \'{"ref":"#1"}\''), 'other project');
 });
 
-test('denies temper-board verbs about the workspace or other projects, event and go', async () => {
+test('denies temper-board verbs about the workspace or other projects, and go', async () => {
   for (const verb of ['workspaces', 'projects', 'project-create', 'project-link', 'project-rename', 'project-set-origin',
-    'project-find-by-repo', 'project-find-grilling', 'event', 'go']) {
+    'project-find-by-repo', 'project-find-grilling', 'go']) {
     await assertDenied(bash(`temper-board ${verb} --project ${PROJECT}`, worktree), verb);
   }
   await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree), '--workspace');
@@ -234,7 +234,6 @@ test('denies the loop\'s own tools to a card session, and keeps temper-board and
     `temper-repo publish --json '{"loopFolder":".","mainCommit":"HEAD","defaultBranch":"main"}'`,
     '/opt/temper/bin/temper-repo new-app --json {}',
     'temper-loop --project p',
-    'temper-settings --out /tmp/s.json',
     'temper-preflight creds',
     `node ${ROOT}/bin/temper-repo publish --json {}`,
     `node -r ./x.cjs ${ROOT}/bin/temper-repo publish --json {}`,

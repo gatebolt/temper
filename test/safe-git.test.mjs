@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, worktreesDirProblem } from '../lib/safe-git.mjs';
+import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, ticketBranches, worktreesDirProblem } from '../lib/safe-git.mjs';
 import { plainHost } from '../lib/githost/plain.mjs';
 import { gatesValue } from '../lib/temper-md.mjs';
 
@@ -125,6 +125,13 @@ test('the runner refuses an undefined or blank repo path instead of running git 
   assert.throws(() => requireRepoArgs(['-C', undefined, 'status']), /git -C is missing/);
   assert.throws(() => requireRepoArgs(['--git-dir', '', 'log']), /git --git-dir is missing/);
   assert.deepEqual(requireRepoArgs(['-C', repo, 'status']), ['-C', repo, 'status']);
+});
+
+test('a card\'s branches are named <kind>/<ticket>-<slug>, as the card skill names them', () => {
+  for (const b of ['feat/kan-12-thing', 'fix/KAN-12-other', 'KAN-12', 'kan-12-x', 'feat/kan-12', 'feat/kan-123-x', 'a/b/kan-12-x']) {
+    git('-C', repo, 'branch', b);
+  }
+  assert.deepEqual(ticketBranches(repo, 'KAN-12').sort(), ['feat/kan-12-thing', 'fix/KAN-12-other']);
 });
 
 test('the runner\'s git env drops an inherited GIT_DIR', () => {

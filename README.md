@@ -379,7 +379,7 @@ and reach any network your machine can. What temper does about it:
 
 - only the loop merges, and it runs `git fsck` and no git hooks while it lands;
 - a guard hook refuses `git push`, `gh`, cloud CLIs, temper's loop tools
-  (`temper-repo`, `temper-loop`, `temper-settings`, `temper-preflight`), secret
+  (`temper-repo`, `temper-loop`, `temper-preflight`), secret
   files, privileged Docker runs and writes outside the card's worktree; it matches command text, so a
   script can get past it;
 - a card that changes anything under `.claude/` (other than `.claude/temper.md`) or

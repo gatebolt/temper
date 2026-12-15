@@ -232,7 +232,8 @@ you'd have asked is a decision you make and record.
 **New app:** run `temper-repo new-app --json '{"name":…,"barePath":…,"clonePath":…,"boardLine":"kaneo project <id>"}'`,
 then `project-rename --project <id> --json '{"name":"<app>"}'`.
 
-**Existing repo:** run `temper-repo attach --json '{"folder":…,"barePath":…,"loopClonePath":…,"boardLine":"kaneo project <id>"}'`.
+**Existing repo:** run `temper-repo attach --json '{"folder":…,"barePath":…,"loopClonePath":…,"boardLine":"kaneo project <id>"}'`,
+leaving out `loopClonePath` for a repo without a remote.
 Add the gates Chore first if the `Gates:` line falls short of the standard, and a
 Docker Chore if there is no compose file, each with the Initiative as its `parent`
 (`"parent":"#1"`). Link each of them as a blocker of every
@@ -271,12 +272,11 @@ Done when the repo is set up, the tree is Ready, and the Initiative is In Progre
 3. Start the loop from the loop folder, with Bash `run_in_background: true`:
 
    ```
-   cd <loop folder> && temper-loop --project <id> --loop-folder <dir> --origin <bare> --settings ~/.claude/temper-auto/<project>/settings.json --plugin-dir <this plugin's folder> --claude <absolute path of claude>
+   cd <loop folder> && temper-loop --project <id> --loop-folder <dir> --origin <bare> --plugin-dir <this plugin's folder> --claude <absolute path of claude>
    ```
 
-   Before each card, the loop writes that card's settings file in the `cards`
-   folder beside the `--settings` path, named by its ticket
-   (`cards/<ticket>.settings.json`).
+   Before each card, the loop writes that card's settings file, named by its
+   ticket: `~/.claude/temper-auto/<project>/cards/<ticket>.settings.json`.
 
    The loop inherits the Kaneo URL and token from this session, and hands them
    to each card session through its environment. The card's commands don't get

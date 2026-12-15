@@ -139,6 +139,16 @@ test('existing repo with no remote: bare created, becomes origin', () => {
   assert.equal(git('-C', folder, 'log', '-1', '--format=%s'), 'link the kaneo board');
 });
 
+test('attach with no remote needs no loop clone path, and with a remote refuses to go without one', () => {
+  const folder = makeRepo(join(tmp, 'app'));
+  assert.equal(ok('attach', { folder, barePath: join(tmp, 'app.git'), boardLine: 'kaneo project p2' }).mode, 'origin');
+  const remote = makeRepo(join(tmp, 'other'), { remote: makeBare(join(tmp, 'gh.git')) });
+  const r = repo('attach', { folder: remote, barePath: join(tmp, 'other.git'), boardLine: 'kaneo project p3' });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /loopClonePath is missing/);
+  assert.equal(existsSync(join(tmp, 'other.git')), false);
+});
+
 test('attach runs none of the folder\'s hooks, through the same safe git as the runner', () => {
   const folder = makeRepo(join(tmp, 'app'));
   const marker = join(tmp, 'hook-ran');

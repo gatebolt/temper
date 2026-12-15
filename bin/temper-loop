@@ -18,7 +18,7 @@ const url = process.env.TEMPER_KANEO_URL;
 const token = process.env.TEMPER_KANEO_TOKEN;
 
 let flags;
-try { flags = parseFlags(process.argv.slice(2), { required: ['project', 'loop-folder', 'origin', 'settings'] }); } catch (err) { exitWith('temper-loop', err); }
+try { flags = parseFlags(process.argv.slice(2), { required: ['project', 'loop-folder', 'origin'] }); } catch (err) { exitWith('temper-loop', err); }
 const projectId = flags.project;
 const post = (line) => appendEvent(projectId, line, { secrets: [token] });
 
@@ -85,7 +85,6 @@ try {
     loopFolder,
     originPath,
     host,
-    settingsPath: resolve(flags.settings),
     pluginDir: flags['plugin-dir'] ? resolve(flags['plugin-dir']) : root,
     env: process.env,
     claude: flags.claude,

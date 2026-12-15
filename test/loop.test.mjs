@@ -55,7 +55,6 @@ async function setup({ cards = [], script = {}, limits = {}, initiative = {}, la
   const landed = [];
   const opts = {
     board, projectId: project.id, loopFolder: loop, originPath: origin,
-    settingsPath: join(home, '.claude', 'temper-auto', project.id, 'settings.json'),
     claude, pluginDir: ROOT, env, home,
     land: land ? async (card) => { landed.push(card.ticket); await land(card, board); } : async () => {},
     limits: { stallMs: 10_000, hardMs: 30_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, ...limits },
@@ -490,8 +489,8 @@ test('card session gets the gh shim first on PATH and TEMPER_ORIGIN', async () =
   for (const [name, script] of [['gh', join(ROOT, 'shims', 'gh')], ['temper-board', join(ROOT, 'bin', 'temper-board')], ['temper-gates', join(ROOT, 'bin', 'temper-gates')]]) {
     assert.equal(readFileSync(join(wrappers, name), 'utf8'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   }
-  const settingsPath = join(dirname(t.opts.settingsPath), 'cards', 'KAN-2.settings.json');
-  assert.equal(call.env.CLAUDE_ENV_FILE, join(dirname(t.opts.settingsPath), 'cards', 'KAN-2.settings.env.sh'));
+  const settingsPath = join(t.stateDir, 'cards', 'KAN-2.settings.json');
+  assert.equal(call.env.CLAUDE_ENV_FILE, join(t.stateDir, 'cards', 'KAN-2.settings.env.sh'));
   assert.equal(call.env.HOME, t.env.HOME);
   const envFile = readFileSync(call.env.CLAUDE_ENV_FILE, 'utf8');
   assert.doesNotMatch(envFile, /HOME/);
@@ -724,7 +723,7 @@ function startLoop(t, extra = [], envOver = {}) {
   const root = tempRoot(t.loop);
   assertInside(root, t.loop);
   const child = spawn(process.execPath, [LOOP_BIN, '--project', t.project.id, '--loop-folder', t.loop, '--origin', t.origin,
-    '--settings', t.opts.settingsPath, '--plugin-dir', ROOT, ...extra], { cwd: root, env: hermeticEnv(root, { ...t.env, PATH: `${dirname(t.opts.claude)}:${t.env.PATH}`, ...envOver }), stdio: ['ignore', 'pipe', 'pipe'] });
+    '--plugin-dir', ROOT, ...extra], { cwd: root, env: hermeticEnv(root, { ...t.env, PATH: `${dirname(t.opts.claude)}:${t.env.PATH}`, ...envOver }), stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve({ code, stderr })));

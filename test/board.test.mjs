@@ -327,7 +327,6 @@ test('the token never reaches events.log or request bodies', async () => {
   await ok('card-label', { ref: a.id, name: 'wrapped' });
   await ok('card-unlabel', { ref: a.id, name: 'wrapped' });
   await ok('card-link', { source: a.id, target: b.id, type: 'blocks' });
-  await ok('event', { line: `#1 loop: note — leaked ${token}` });
   await ok('cards');
   await ok('next');
   await ok('workspaces');
@@ -335,7 +334,6 @@ test('the token never reaches events.log or request bodies', async () => {
   await ok('project-rename', { name: 'M' });
   await ok('project-find-grilling');
   assert.ok(!(await eventLog()).includes(token));
-  assert.match(await eventLog(), /leaked \*\*\*/);
   for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(token));
 });
 
@@ -694,6 +692,7 @@ test('a usage error exits 2 and a failure exits 1', async () => {
   await boot();
   for (const [verb, json, flags, message] of [
     ['no-such-verb', undefined, undefined, /unknown verb no-such-verb/],
+    ['event', { line: 'x' }, undefined, /unknown verb event/],
     ['cards', undefined, ['--project'], /unexpected argument --project/],
     ['cards', undefined, [], /cards needs --project/],
   ]) {

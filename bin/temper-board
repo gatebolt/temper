@@ -60,7 +60,6 @@ async function main() {
     cards: () => boardFor().listCards(),
     next: () => boardFor().nextCard(),
     go: () => boardFor().go(args.initiative),
-    event: () => { need(project, 'project'); log(args.line); },
   };
   if (!verbs[verb]) throw new UsageError(`unknown verb ${verb}`);
   const result = await verbs[verb]();
