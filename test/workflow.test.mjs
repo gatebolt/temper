@@ -74,3 +74,12 @@ test('goMoves readies only the Backlog cards of the Initiative\'s own tree, and 
   assert.deepEqual(goMoves(cards, { ...initiative, column: 'In Progress' }).start, false);
   assert.deepEqual(goMoves([other, { ...story, column: 'Ready' }, moved, { ...epic, column: 'Ready' }], initiative).ready, []);
 });
+
+test('goMoves readies the Backlog cards of temper\'s that block the tree, and their blockers too', () => {
+  const initiative = card({ type: 'initiative', column: 'Grilling' });
+  const docker = card({ type: 'chore', column: 'Backlog' });
+  const gates = card({ type: 'chore', column: 'Backlog', blockedBy: [docker.id] });
+  const users = card({ type: null, column: 'Backlog' });
+  const epic = card({ type: 'epic', column: 'Backlog', parentId: initiative.id, blockedBy: [gates.id, users.id] });
+  assert.deepEqual(goMoves([initiative, epic, gates, docker, users], initiative).ready, [docker, gates, epic].sort((a, b) => a.number - b.number));
+});

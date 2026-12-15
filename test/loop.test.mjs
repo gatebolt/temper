@@ -1104,6 +1104,32 @@ test('the card session\'s process group is recorded, and a leftover one is stopp
   assert.equal(existsSync(pidFile), false);
 });
 
+test('a leftover session whose leader has exited is still stopped by its run id', async () => {
+  const t = await setup();
+  const pidFile = join(t.stateDir, 'cards', 'KAN-2.pid');
+  mkdirSync(dirname(pidFile), { recursive: true });
+  const childFile = join(t.base, 'child.pid');
+  // The leader starts a child in its own group, then exits. Node, not /bin/sh: macOS hides a system binary's
+  // environment from ps -E.
+  const leader = `const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    require('fs').writeFileSync(${JSON.stringify(childFile)}, String(c.pid)); c.unref(); process.exit(0)`;
+  const started = spawn(process.execPath, ['-e', leader], { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'abc456' } });
+  await new Promise((resolve) => started.on('exit', resolve));
+  const child = Number(readFileSync(childFile, 'utf8'));
+  try {
+    assert.equal(alive(child), true);
+    writeFileSync(pidFile, `${started.pid} abc456\n`);
+    const stopped = new AbortController();
+    stopped.abort();
+    await runLoop({ ...t.opts, signal: stopped.signal });
+    await waitFor(() => !alive(child), 'the leftover child to die', { tries: 200 });
+    assert.match(t.events(), /^auto: stopped a leftover card session$/m);
+    assert.equal(existsSync(pidFile), false);
+  } finally {
+    try { process.kill(child, 'SIGKILL'); } catch { /* gone */ }
+  }
+});
+
 test('a card.pid whose process does not carry its run id is left running, and said', async () => {
   const t = await setup();
   const pidFile = join(t.stateDir, 'card.pid');

@@ -199,6 +199,15 @@ test('denies reading secret files', async () => {
   await assertDenied(decide('Read', { file_path: join(loop, '.env') }, worktree), 'Read loop .env');
 });
 
+test('denies the cheap ways to the session\'s token: its shell variable and a process environment', async () => {
+  for (const cmd of ['echo "$__temper_kaneo_token"', 'printf %s ${__temper_kaneo_token}', 'echo $TEMPER_KANEO_TOKEN',
+    'cat /proc/self/environ', 'tr "\\0" "\\n" < /proc/1/environ', 'strings /proc/12345/environ']) {
+    await assertDenied(bash(cmd, worktree), cmd);
+  }
+  await assertDenied(decide('Read', { file_path: '/proc/1/environ' }, worktree), 'Read a process environment');
+  await assertAllowed(bash('cat /proc/cpuinfo', worktree), 'other /proc files');
+});
+
 test('denies cloud and deploy CLIs', async () => {
   for (const cmd of ['aws s3 ls', 'gcloud auth list', 'kubectl apply -f x.yaml', 'terraform apply', 'vercel deploy']) {
     await assertDenied(bash(cmd), cmd);
@@ -228,6 +237,8 @@ test('denies the loop\'s own tools to a card session, and keeps temper-board and
     'temper-settings --out /tmp/s.json',
     'temper-preflight creds',
     `node ${ROOT}/bin/temper-repo publish --json {}`,
+    `node -r ./x.cjs ${ROOT}/bin/temper-repo publish --json {}`,
+    `node --require=./x.cjs --no-warnings ${ROOT}/bin/temper-loop --project p`,
     'cd /tmp && env temper-repo attach --json {}',
   ]) await assertDenied(bash(cmd, worktree), cmd);
   await assertAllowed(bash('temper-gates --cwd . --fresh', worktree), 'temper-gates');

@@ -232,6 +232,16 @@ test('publish pushes main and keeps the story branch on the bare repo', () => {
   assert.equal(git('--git-dir', barePath, 'rev-parse', 'story/one'), sha);
 });
 
+test('the plain host publishes to its own bare repo, whatever the folder\'s origin remote names', () => {
+  const { barePath, clonePath } = publishFixture();
+  const elsewhere = makeBare(join(tmp, 'elsewhere.git'));
+  git('-C', clonePath, 'remote', 'set-url', 'origin', elsewhere);
+  const sha = git('-C', clonePath, 'rev-parse', 'HEAD');
+  host.plainHost(barePath).publish({ loopFolder: clonePath, mainCommit: sha, defaultBranch: 'main', branch: 'story/one' });
+  assert.equal(git('--git-dir', barePath, 'rev-parse', 'main'), sha);
+  assert.equal(String(refsOf(elsewhere)).trim(), '', 'nothing went to the folder\'s origin');
+});
+
 test('publish runs none of the bare repo\'s own hooks, which a card session could have written', () => {
   const { barePath, clonePath } = publishFixture();
   const marker = join(tmp, 'hook-ran');

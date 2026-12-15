@@ -108,6 +108,17 @@ test('distrustedConfig names every key that would run a program in the user\'s o
   }
 });
 
+test('distrustedConfig calls a config too big to read risky, and reads past many replace refs, without failing', () => {
+  const sha = git('-C', repo, 'rev-parse', 'HEAD');
+  const refs = Array.from({ length: 30_000 }, (_, i) => `${sha} refs/replace/${String(i).padStart(40, '0')}`).join('\n');
+  writeFileSync(join(repo, '.git', 'packed-refs'), `# pack-refs with: peeled fully-peeled sorted\n${refs}\n`);
+  assert.match(distrustedConfig(repo, origin), /^has a replace ref refs\/replace\//);
+  rmSync(join(repo, '.git', 'packed-refs'));
+  const keys = Array.from({ length: 40_000 }, (_, i) => `\tkey${i} = ${'x'.repeat(20)}`).join('\n');
+  writeFileSync(join(repo, '.git', 'config'), `${readFileSync(join(repo, '.git', 'config'), 'utf8')}[harmless]\n${keys}\n`);
+  assert.equal(distrustedConfig(repo, origin), 'has a git config too big to check');
+});
+
 test('the runner refuses an undefined or blank repo path instead of running git in the cwd', () => {
   for (const p of [undefined, null, '', '  ']) assert.throws(() => safeGit(p, ['status']), /is missing/);
   assert.throws(() => distrustedConfig(undefined, origin), /is missing/);

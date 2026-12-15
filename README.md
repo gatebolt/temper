@@ -334,7 +334,8 @@ temper a Kaneo user that belongs to one workspace only.
 4. **Landing.** The loop's own code, never Claude, rebases the card's branch onto
    `main`, runs the gates in a clean clone, and squash-merges. A red gate or a
    rebase conflict sends the card back to In Progress; a rebase that fails for any
-   other reason (no git identity, say) goes to Blocked with git's error.
+   other reason (no git identity, say), or gates that could not run at all, go to
+   Blocked with the error.
 
 ### Where the code goes
 

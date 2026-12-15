@@ -234,7 +234,8 @@ then `project-rename --project <id> --json '{"name":"<app>"}'`.
 
 **Existing repo:** run `temper-repo attach --json '{"folder":…,"barePath":…,"loopClonePath":…,"boardLine":"kaneo project <id>"}'`.
 Add the gates Chore first if the `Gates:` line falls short of the standard, and a
-Docker Chore if there is no compose file. Link each of them as a blocker of every
+Docker Chore if there is no compose file, each with the Initiative as its `parent`
+(`"parent":"#1"`). Link each of them as a blocker of every
 feature epic (`card-link`, `"type":"blocks"`, from the Chore to the epic), so no
 feature card starts before they are Done. A repo with no `.claude/temper.md`, or
 none with a `Gates:` line, gets `- Gates: none` and the other default fields, so the
@@ -249,7 +250,8 @@ resume can find them:
 `project-set-origin --project <id> --json '{"originPath":"<bare path>","repoUrl":"<folder remote url, if any>","loopFolder":"<loop folder>"}'`.
 Then run `go --project <id> --json '{"initiative":"#1"}'`, with the
 Initiative's ref. It moves every Backlog card in the Initiative's tree to Ready,
-then the Initiative to In Progress, last. Only this Initiative's tree moves: in a
+and every card of temper's that blocks one there, then the Initiative to In
+Progress, last. Only this Initiative's tree moves: in a
 linked project, the cards that were there before stay where they are. If `go`
 fails part way, run it again: it moves only what is left. Then run the loop
 (section 4). The loop folder is the `loopFolder`

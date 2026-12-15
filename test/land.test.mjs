@@ -785,6 +785,7 @@ test('the land takes how a gate went from the exit code and its name from the re
   assert.deepEqual(await t.land({ gatesCommand: [fake(124, { result: 'timeout', command: 'make it hang' })] }), { ok: false, reason: 'gate timed out: make it hang' });
   await t.board.label(t.card.id, 'ready-to-land');
   assert.deepEqual(await t.land({ gatesCommand: [fake(1, null)] }), { ok: false, reason: 'gates could not run: exit 1' });
+  assert.equal((await t.getCard()).column, 'Blocked', 'gates that could not run are the user\'s, not a fix round');
   assert.equal(t.mainOf(), before);
   assert.equal(t.scratchLeft(), false, 'the result file goes with the scratch clone');
 });

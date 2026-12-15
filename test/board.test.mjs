@@ -735,3 +735,19 @@ test('go readies the Initiative\'s Backlog tree, starts the Initiative last, and
   assert.equal(r.code, 1);
   assert.match(r.stderr, /is not an Initiative/);
 });
+
+test('go readies a Backlog Chore with no parent that blocks a card in the tree, and leaves the user\'s own cards', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const add = (column, labels) => fake.state.addTask({ projectId: project.id, column, labels });
+  const initiative = add('Grilling', ['type:initiative']);
+  const epic = add('Backlog', ['type:epic']);
+  const chore = add('Backlog', ['type:chore']);
+  const users = add('Backlog', []);
+  fake.state.addRelation(initiative.id, epic.id, 'subtask');
+  fake.state.addRelation(chore.id, epic.id, 'blocks');
+  fake.state.addRelation(users.id, epic.id, 'blocks');
+  const out = await ok('go', { initiative: `#${initiative.number}` });
+  assert.deepEqual(out.ready, [epic, chore].map((c) => `${project.slug.toUpperCase()}-${c.number}`));
+  assert.equal((await ok('card-get', { ref: users.id })).column, 'Backlog');
+});
