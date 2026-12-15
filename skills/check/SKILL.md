@@ -19,6 +19,9 @@ Decides whether the work on this branch is good enough to propose. You end with 
 - **Quality seat** — yes or no. No only when Superpowers' build loop already ran
   its final whole-branch review.
 - **Baseline** — the path to `.scratch/<slug>/baseline.md`, or none.
+- **Panel** — `full` (the default) or `light`. `light` seats only the Standards
+  and Spec run, plus Quality when the quality seat is yes; Comments and Security
+  don't sit. Fixes, recheck and verify are the same either way.
 
 Read the Gates, Risky paths and Verify fields from the repo's `.claude/temper.md`.
 
@@ -40,6 +43,10 @@ Gates set to `none` → record that no gates ran.
 Done when every gate has a recorded result against the current commit.
 
 ## 2. The review panel
+
+With Panel `light`, only Standards, Spec and (when the quality seat is yes)
+Quality sit. Comments and Security are **not run — light panel**, and the
+security paragraph below doesn't apply. With Panel `full`, every seat below sits.
 
 Every **seat** reviews the same commit, against the fixed point and the intent,
 and nothing is changed until every seat has reported. Seats that are agents go out
@@ -127,8 +134,8 @@ Write the verdict in this shape:
 - Baseline: every test still passes | <tests that stopped passing> | none
 - Standards: <outcome>
 - Spec: <outcome>
-- Comments: <outcome>
-- Security: ran, clean | ran, with findings | not run — <reason>
+- Comments: <outcome> | not run — light panel
+- Security: ran, clean | ran, with findings | not run — <reason> | not run — light panel
 - Quality: <outcome> | not seated
 - Verify: pass | fail | inconclusive | none
 - Rounds: <n>
