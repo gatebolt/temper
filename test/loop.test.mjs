@@ -10,6 +10,7 @@ import { assertInside, hermeticEnv, hermeticGit, sealProcessEnv, tempRoot } from
 import { bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { alive } from './helpers/alive.mjs';
+import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { KaneoError } from '../lib/kaneo.mjs';
 import { MOVE_MARKER } from '../lib/board.mjs';
@@ -68,7 +69,7 @@ async function setup({ cards = [], script = {}, limits = {}, initiative = {}, la
   const stateDir = join(home, '.claude', 'temper-auto', project.id);
   return {
     opts, board, project, tasks, base, home, loop, origin, landed, env, stateDir,
-    events: () => (existsSync(join(stateDir, 'events.log')) ? readFileSync(join(stateDir, 'events.log'), 'utf8') : ''),
+    events: () => (existsSync(join(stateDir, 'events.log')) ? unstamp(readFileSync(join(stateDir, 'events.log'), 'utf8')) : ''),
     calls: () => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : []),
     ticketsRun: () => (existsSync(callLog)
       ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).argv[1])
@@ -94,6 +95,18 @@ test('relays progress lines with the card prefix into events.log', async () => {
   assert.match(log, /^#2 build: task 1\/2 — add the table$/m);
   assert.match(log, /^#2 check: gates — pass \(41s\)$/m);
   assert.doesNotMatch(log, /Reading the card/);
+});
+
+test('every events.log line starts with an ISO time', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { 'KAN-2': [{ emit: 'build: task 1/2 — add the table' }, ...done] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const lines = readFileSync(join(t.stateDir, 'events.log'), 'utf8').split('\n').filter(Boolean);
+  assert.ok(lines.length > 0);
+  for (const line of lines) assert.match(line, /^\d{4}-\d\d-\d\dT[\d:.]+Z #?\S/);
+  assert.ok(Math.abs(Date.parse(lines[0].split(' ')[0]) - Date.now()) < 60_000);
 });
 
 test('picks cards in blocks order', async () => {

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
+import { unstamp } from './helpers/events.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { IDENTITY, bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { appendEvent } from '../lib/events.mjs';
@@ -86,7 +87,7 @@ async function setup(script, { gates = 'none' } = {}) {
   };
   return {
     opts, board, card, base, home, loop, origin, fnm, env, stateDir,
-    events: () => readFileSync(join(stateDir, 'events.log'), 'utf8'),
+    events: () => unstamp(readFileSync(join(stateDir, 'events.log'), 'utf8')),
     shLog: () => readFileSync(shLog, 'utf8'),
     column: async () => (await board.getCard(card.id)).column,
   };

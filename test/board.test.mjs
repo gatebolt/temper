@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { unstamp } from './helpers/events.mjs';
 import { createClient } from '../lib/kaneo.mjs';
 import { isTemperComment, movedTo } from '../lib/board.mjs';
 
@@ -43,7 +44,7 @@ const ok = async (...args) => {
   assert.equal(r.code, 0, r.stderr);
   return r.json;
 };
-const eventLog = () => readFile(join(home, '.claude', 'temper-auto', project.id, 'events.log'), 'utf8');
+const eventLog = async () => unstamp(await readFile(join(home, '.claude', 'temper-auto', project.id, 'events.log'), 'utf8'));
 const columnNames = () =>
   fake.state.columns.filter((c) => c.projectId === project.id).sort((a, b) => a.position - b.position)
     .map((c) => c.name);
