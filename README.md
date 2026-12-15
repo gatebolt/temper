@@ -654,20 +654,57 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
+### `/temper:auto`
+
+```mermaid
+flowchart TD
+    pre["Preflight<br/>Linux, Node, Kaneo token from your shell"]:::temper
+    board["Link or create the Kaneo project<br/>an Initiative in Grilling"]:::temper
+    grill["The grill, one question at a time<br/>draft cards appear in Backlog"]:::temper
+    go(["You answer Go? once<br/>temper-board go moves the tree to Ready"]):::you
+    setup["Repo setup<br/>bare repo holds main, the loop works in a clone"]:::temper
+
+    subgraph loop["The loop, every 30 to 60 s, nobody at the keyboard"]
+        direction TB
+        next["Next card whose blockers are Done"]:::temper
+        subgraph card["A fresh claude -p session per card, guarded"]
+            direction LR
+            c1["plan and build<br/>Superpowers"]:::sp --> c2["check<br/>review panel"]:::temper --> c3["live test<br/>docker compose"]:::temper --> c4["gates in a fresh clone<br/>review record, ready-to-land"]:::temper
+        end
+        land["Land: the loop's own code, never Claude<br/>rebase, gates, squash-merge, fsck, publish"]:::temper
+        back["Red gate or rebase conflict<br/>back to In Progress, a fix round"]:::temper
+        blocked["Budget or anything else<br/>Blocked, with a Needs you note"]:::temper
+        next --> card --> land
+        land -.-> back -.-> card
+        card -.-> blocked
+        land -.-> blocked
+    end
+
+    done["Wrap-up on the Initiative<br/>gaps wait in Backlog"]:::temper
+    you(["You read the board, pull main<br/>answer Blocked cards, move them to Ready"]):::you
+
+    pre --> board --> grill --> go --> setup --> loop --> done --> you
+
+    classDef sp fill:#FAECE7,stroke:#993C1D,color:#4A1B0C
+    classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+```
+
 ### Side by side
 
-| | `/feature` | `/bug` | `/refactor` | `/overhaul` | `/review` | `/cleanup` |
-|---|---|---|---|---|---|---|
-| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | `refactor/<effort>`, then `refactor/<effort>-<NN>` | the one you're in | none of its own |
-| You type a command | `/to-spec` | — | — | `/to-tickets` | — | — |
-| Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing |
-| Review seats | 4 | 5 | 5 | 5 per ticket | 5 | 0 |
-| Fixes return to the gates | yes | yes | yes | yes | no | no |
-| Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only |
+| | `/feature` | `/bug` | `/refactor` | `/overhaul` | `/review` | `/cleanup` | `/auto` |
+|---|---|---|---|---|---|---|---|
+| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | `refactor/<effort>`, then `refactor/<effort>-<NN>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` per card |
+| You type a command | `/to-spec` | — | — | `/to-tickets` | — | — | — |
+| Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove | Go? |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing | a fresh session per card, unattended |
+| Review seats | 4 | 5 | 5 | 5 per ticket | 5 | 0 | 4 or 5 per card |
+| Fixes return to the gates | yes | yes | yes | yes | no | no | yes |
+| Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only | squash merges on the bare repo's `main` |
 
 `/feature` has four review seats rather than five because Superpowers' build loop
 already ran the quality review on the whole branch.
+A `/auto` story card has four for the same reason; its other cards have five.
 
 ## The shared ending
 
@@ -719,7 +756,7 @@ It never merges.
 | What | Where | Lifetime |
 |---|---|---|
 | Worktree | `.claude/worktrees/<slug>` | until `/temper:cleanup` removes it |
-| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours |
+| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours | `<kind>/<ticket>-<slug>` per card |
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
