@@ -266,7 +266,8 @@ fix round.
    review plan's fixed point, panel and quality seat, the epic's goal and scope as
    the intent, and no baseline. It fixes its own findings; the epic doesn't move.
 4. Run a live throwaway run of the whole flow, as in the Testing step but without
-   its column moves. Post its log on the epic as a `Live test log` comment.
+   its column moves. Under a `No Docker` Constraint on the epic, it takes the
+   direct path. Post its log on the epic as a `Live test log` comment.
 5. The **finish-equivalent**. If no new tests were needed, there is nothing to
    land: log the run, move the epic to Done, and remove the empty worktree with
    `ExitWorktree`.
@@ -349,8 +350,9 @@ quality seat.
    try to break it: bad input, repeats, edge cases.
 5. `docker compose down -v`.
 
-   Steps 3 to 5 apply when the app has a compose setup. Under a `No Docker`
-   Constraint, replace them: build the program and run it as a user would (the CLI
+   Steps 3 to 5 apply unless the card has a `No Docker` Constraint. Under a
+   `No Docker` Constraint on the card (an epic included), use the direct path and
+   replace them: build the program and run it as a user would (the CLI
    invoked with real arguments and files) in a throwaway folder under `$TMPDIR`.
    Exercise every acceptance criterion, then try to break it as above, and remove
    the folder when done.

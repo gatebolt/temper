@@ -116,9 +116,21 @@ test('a No Docker card tests the built program directly, under $TMPDIR', () => {
   assert.match(testing, /throwaway folder under `\$TMPDIR`/);
   const epic = card.slice(card.indexOf('## Epic in Testing'), card.indexOf('## Initiative'));
   assert.match(epic, /as in the Testing step/);
+  assert.match(epic, /`No Docker` Constraint[^.]*direct/);
   const dod = card.slice(card.indexOf('## The Definition of Done'), card.indexOf('## The testing standard'));
   assert.match(dod, /`No Docker` Constraint/);
   const standard = card.slice(card.indexOf('## The testing standard'));
   assert.match(standard, /runs a service or needs one to run against/);
-  assert.match(standard, /`No Docker` Constraint/);
+  assert.match(standard, /`No Docker` Constraint[^.]*call the built program directly/);
+  assert.match(testing, /Steps 3 to 5 apply unless the card has a `No Docker` Constraint/);
+  assert.match(testing, /under a `No Docker` Constraint on the card \(an epic included\)/i);
+});
+
+test('the Epic card carries Constraints, and the service decision is settled for every ask', () => {
+  const a = auto();
+  const start = a.indexOf('**Epic:**');
+  const entry = a.slice(start, a.indexOf('- **Story:**', start));
+  assert.match(entry, /Constraints/);
+  assert.match(a, /For every ask, a new app or an existing repo, the grill settles and records one decision first/);
+  assert.match(a, /For a new app, the first epic is Foundations/);
 });
