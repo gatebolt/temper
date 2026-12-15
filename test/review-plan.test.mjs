@@ -92,6 +92,9 @@ test('test-only and config-only diffs get no quality seat', () => {
   const b = repo();
   commit(b.clone, { Dockerfile: 'FROM x\n', 'compose.yaml': 'a: 1\n', 'package.json': '{}\n' });
   assert.equal(plan(b.clone).quality, false);
+  const c = repo();
+  commit(c.clone, { '.github/workflows/ci.yml': 'a: 1\n', 'docker-compose.yml': 'a: 1\n', 'compose.yml': 'a: 1\n' });
+  assert.equal(plan(c.clone).quality, false);
 });
 
 test('a whole-branch review already ran: no quality seat', () => {
