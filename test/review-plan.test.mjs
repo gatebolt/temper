@@ -90,6 +90,14 @@ test('build/ and dist/ are generated only at the top level', () => {
   assert.equal(t.panel, 'light');
 });
 
+test('a branch cannot unmark its own risky paths', () => {
+  const { clone } = repo();
+  commit(clone, { '.claude/temper.md': '- Risky paths: none\n', '.claude-plugin/plugin.json': '{}\n' });
+  const p = plan(clone);
+  assert.equal(p.panel, 'full');
+  assert.deepEqual(p.risky, ['.claude-plugin/plugin.json']);
+});
+
 test('a risky path is full whatever its size', () => {
   const { clone } = repo();
   commit(clone, { '.claude-plugin/plugin.json': '{}\n' });
