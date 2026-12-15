@@ -48,3 +48,11 @@ test('a clean check records its sha, and later fixes are reviewed from it', () =
   assert.match(finish, /--reviewed/);
   assert.match(finish, /`Reviewed: <sha>`/);
 });
+
+test('a check fixed from --reviewed judges the fix against its finding, not the whole spec', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  const choosing = card.slice(card.indexOf('## Choosing the review'), card.indexOf('## The Testing step'));
+  assert.match(choosing, /fixed point came from `--reviewed`, the intent is the finding being fixed/);
+  assert.match(choosing, /already reviewed clean against the spec/);
+  assert.match(choosing, /fell back to the merge-base, the intent stays the spec/);
+});

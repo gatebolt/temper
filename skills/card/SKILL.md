@@ -312,6 +312,12 @@ When the fixed point's reason says `--reviewed` was not a commit or not an
 ancestor of `HEAD`, the tool has fallen back to the merge-base and the whole
 branch is checked, as before.
 
+When the fixed point came from `--reviewed`, the intent is the finding being
+fixed (the Testing finding, the red gate's output or the `Land failed:`
+reason), not the spec: tell `check` the commits up to the fixed point were
+already reviewed clean against the spec (a Bug's repro). When it fell back to
+the merge-base, the intent stays the spec or repro the pipeline's step names.
+
 Done when `temper:check` is loaded with the review plan's fixed point, panel and
 quality seat.
 
