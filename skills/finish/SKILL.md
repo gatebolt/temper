@@ -84,10 +84,16 @@ Done when `.scratch/<slug>/` is gone from `HEAD` and the tree is clean.
 
 ## 3. Gates, once more
 
-That deletion is a new commit, so run every gate command again. If one fails, open
-nothing and report it.
+That deletion is a new commit. Take `<commit>` from the verdict's `Commit:` line
+and run `git diff --name-status <commit> HEAD`. When every line is a `D` under
+`.scratch/<slug>/`, the gates already passed on this code: skip them, and post
+`finish: gates — skipped, only .scratch/<slug>/ deleted since <short sha>`.
 
-Done when every gate passes against `HEAD`.
+When any line is anything else, or the verdict has no `Commit:` sha, run every
+gate command again. If one fails, open nothing and report it.
+
+Done when every gate passes against `HEAD`, or git has shown the only change since
+the verdict's commit is the deleted scratch folder.
 
 ## 4. Open the pull request
 

@@ -56,3 +56,21 @@ test('a check fixed from --reviewed judges the fix against its finding, not the 
   assert.match(choosing, /already reviewed clean against the spec/);
   assert.match(choosing, /fell back to the merge-base, the intent stays the spec/);
 });
+
+test('check skips its first gate run only on the main session\'s own run of HEAD', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const s = check.slice(check.indexOf('## 1. Gates'), check.indexOf('## 2.'));
+  assert.match(s, /main session/);
+  assert.match(s, /current `HEAD`/);
+  assert.match(s, /clean tree/);
+  assert.match(s, /A subagent's report doesn't count/);
+});
+
+test('finish skips its re-gate only when git shows nothing but .scratch deletions', () => {
+  const finish = skill('finish').replace(/\n\s*/g, ' ');
+  const s = finish.slice(finish.indexOf('## 3. Gates, once more'), finish.indexOf('## 4.'));
+  assert.match(s, /`git diff --name-status <commit> HEAD`/);
+  assert.match(s, /every line is a `D` under `\.scratch\/<slug>\/`/);
+  assert.match(s, /no `Commit:` sha/);
+  assert.match(s, /run every gate command again/);
+});
