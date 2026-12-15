@@ -229,6 +229,8 @@ Done when the card is in Done with its decision written.
 
 ## Epic in Testing
 
+An epic only reaches Testing with 2 or more child cards; one with a single child is closed by the loop.
+
 The epic's stories are all Done. This card proves its whole flow. The epic stays in
 Testing the whole time: only a real whole-flow failure moves it, and that move is a
 fix round.

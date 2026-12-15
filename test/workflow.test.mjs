@@ -28,9 +28,11 @@ test('an epic rolls up to In Progress when a child starts and to Testing when ev
   const epic = card({ type: 'epic', column: 'Ready' });
   assert.equal(epicRollUp(epic, [card({ column: 'Ready' })]), null);
   assert.equal(epicRollUp(epic, [card({ column: 'In Progress' }), card({})]), 'In Progress');
-  assert.equal(epicRollUp(epic, [card({ column: 'Done' })]), 'Testing');
+  assert.equal(epicRollUp(epic, [card({ column: 'Done' }), card({ column: 'Done' })]), 'Testing');
+  assert.equal(epicRollUp(epic, [card({ column: 'Done' })]), 'Done');
+  assert.equal(epicRollUp({ ...epic, column: 'In Progress' }, [card({ column: 'Done' }), card({ column: 'Ready' })]), null);
   assert.equal(epicRollUp({ ...epic, column: 'In Progress' }, [card({ column: 'Blocked' })]), null);
-  assert.equal(epicRollUp({ ...epic, column: 'Testing' }, [card({ column: 'Done' })]), null);
+  assert.equal(epicRollUp({ ...epic, column: 'Testing' }, [card({ column: 'Done' }), card({ column: 'Done' })]), null);
   assert.equal(epicRollUp(card({ type: 'story' }), [card({ column: 'Done' })]), null);
 });
 

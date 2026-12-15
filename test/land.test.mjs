@@ -299,6 +299,12 @@ test('rolls the epic up to Testing when its last story lands', async () => {
   assert.equal(await t.columnOf(t.epic), 'Testing');
 });
 
+test('landing the only child of an epic moves the epic to Done, not Testing', async () => {
+  const t = await setup();
+  assert.equal((await t.land()).ok, true);
+  assert.equal(await t.columnOf(t.epic), 'Done');
+});
+
 test('leaves the epic alone while another story is unfinished', async () => {
   const t = await setup({ siblings: ['Done', 'In Progress'] });
   assert.equal((await t.land()).ok, true);

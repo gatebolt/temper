@@ -1093,14 +1093,30 @@ test('a Paused Initiative that is no longer the active one holds up nothing', as
 
 test('an epic whose children are all Done is rolled up to Testing by the loop and built', async () => {
   const t = await setup({
-    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 'spike', type: 'spike', column: 'Done' }],
+    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 'spike', type: 'spike', column: 'Done' },
+      { key: 'spike2', type: 'spike', column: 'Done' }],
     script: { '*': done },
   });
   fake.state.addRelation(t.tasks.epic.id, t.tasks.spike.id, 'subtask');
+  fake.state.addRelation(t.tasks.epic.id, t.tasks.spike2.id, 'subtask');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)),
     t.comments('epic').join('\n'));
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-2']);
+});
+
+test('an epic with one child goes to Done when it is Done, with no session', async () => {
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 'spike', type: 'spike', column: 'Done' }],
+    script: { '*': [{ label: 'wrapped' }, { result: { input_tokens: 1, output_tokens: 1 } }] },
+  });
+  fake.state.addRelation(t.tasks.epic.id, t.tasks.spike.id, 'subtask');
+  const first = await runCycle(t.opts);
+  assert.equal(await t.column('epic'), 'Done');
+  assert.ok(!t.ticketsRun().includes(`/temper:card KAN-${t.tasks.epic.number}`), t.ticketsRun().join('\n'));
+  assert.ok(t.comments('epic').some((c) => c.includes('one child, so no whole-flow cycle')), t.comments('epic').join('\n'));
+  if (first !== 'finished') await runCycle(t.opts);
+  assert.ok(t.ticketsRun().includes(`/temper:card KAN-${t.tasks.init?.number ?? 1}`), t.ticketsRun().join('\n'));
 });
 
 test('an epic goes In Progress when its first child starts, and stays unbuilt until its children are Done',
@@ -1134,10 +1150,12 @@ test('an epic whose child the user started by hand is rolled up to In Progress b
 
 test('moving a Blocked card out of Blocked, to any column, resets its budget, an epic\'s included', async () => {
   const t = await setup({
-    cards: [{ key: 'epic', type: 'epic', column: 'Blocked' }, { key: 's', type: 'story', column: 'Done' }],
+    cards: [{ key: 'epic', type: 'epic', column: 'Blocked' }, { key: 's', type: 'story', column: 'Done' },
+      { key: 's2', type: 'story', column: 'Done' }],
     script: { '*': done },
   });
   fake.state.addRelation(t.tasks.epic.id, t.tasks.s.id, 'subtask');
+  fake.state.addRelation(t.tasks.epic.id, t.tasks.s2.id, 'subtask');
   mkdirSync(join(t.stateDir, 'cards'), { recursive: true });
   writeFileSync(join(t.stateDir, 'cards', 'KAN-2.json'),
     JSON.stringify({ fixRounds: 4, startedAt: 'x', elapsedMs: 50_000, tokens: { input: 9, output: 9 } }));
