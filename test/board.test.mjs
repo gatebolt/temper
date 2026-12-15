@@ -5,7 +5,9 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { createClient } from '../lib/kaneo.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
@@ -67,6 +69,51 @@ test('card-create labels the type and links the parent', async () => {
   const got = await ok('card-get', { ref: '#2' });
   assert.equal(got.parentId, parent.id);
   assert.equal(got.column, 'Backlog');
+});
+
+test('card-create refuses an unknown or missing type, names the valid ones, and creates nothing', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const sent = fake.requests.length;
+  for (const type of ['stroy', undefined]) {
+    const r = await run('card-create', { type, title: 'T' });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement$/m);
+  }
+  assert.deepEqual(fake.requests.slice(sent), []);
+  assert.equal(fake.state.tasks.length, 0);
+});
+
+test('a write by task id reads that one card, never the whole board', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const a = await ok('card-create', { type: 'story', title: 'A' });
+  const b = await ok('card-create', { type: 'story', title: 'B' });
+  const elsewhere = fake.state.addProject({ slug: 'oth' });
+  const stranger = fake.state.addTask({ projectId: elsewhere.id, column: 'To Do' });
+  const sent = fake.requests.length;
+  await ok('card-move', { ref: a.id, column: 'Ready' });
+  await ok('card-label', { ref: a.id, name: 'wrapped' });
+  await ok('card-label', { ref: a.id, name: 'wrapped' });
+  await ok('card-unlabel', { ref: a.id, name: 'wrapped' });
+  await ok('card-label', { ref: a.id, name: 'kept' });
+  await ok('card-comment', { ref: a.id, markdown: 'hi' });
+  await ok('card-update', { ref: a.id, title: 'A2' });
+  await ok('card-link', { source: a.id, target: b.id, type: 'blocks' });
+  await ok('card-comments', { ref: a.id });
+  for (const r of fake.requests.slice(sent)) assert.doesNotMatch(r.path, /^\/api\/(task\/tasks|task-relation\/project)\//, r.path);
+  assert.equal(fake.requests.slice(sent).filter((r) => r.method === 'POST' && r.body?.name === 'wrapped').length, 1);
+  assert.match(await eventLog(), /#1 board: column — Backlog → Ready/);
+  const got = await ok('card-get', { ref: a.id });
+  assert.equal(got.column, 'Ready');
+  assert.equal(got.title, 'A2');
+  assert.deepEqual(got.labels.sort(), ['kept', 'type:story']);
+  assert.deepEqual((await ok('card-get', { ref: b.id })).blockedBy, [a.id]);
+  for (const ref of [stranger.id, 'no-such-id']) {
+    const r = await run('card-comment', { ref, markdown: 'x' });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, new RegExp(`no card matches ${ref}`));
+  }
 });
 
 test('card-move emits a column event and a milestone comment', async () => {
@@ -228,6 +275,29 @@ test('retries after 429 using Retry-After', async () => {
   assert.equal(fake.requests.filter((x) => x.path === '/api/workspace').length, 2);
 });
 
+test('a Kaneo that never answers, or stops mid-body, is a network error once the timeout passes', async () => {
+  const hangs = [(req, res) => {}, (req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"a":'); }];
+  for (const handler of hangs) {
+    const server = http.createServer(handler);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    // Without the timeout the request would wait for ever: cut it at 5 s so the test fails instead.
+    const cut = setTimeout(() => server.closeAllConnections(), 5000);
+    try {
+      const client = createClient({ url: `http://127.0.0.1:${server.address().port}`, token: 'tok-hang', timeoutMs: 200 });
+      await assert.rejects(client.request('GET', '/workspace'), (err) => {
+        assert.equal(err.status, 0);
+        assert.equal(err.code, 'NETWORK');
+        assert.equal(err.message, 'Kaneo did not answer GET /workspace within 0.2 s');
+        return true;
+      });
+    } finally {
+      clearTimeout(cut);
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+});
+
 test('card-comments lists a card\'s comments, ours and hand-written', async () => {
   await seedColumns();
   const t = seed('Done');
@@ -290,6 +360,37 @@ test('a ticket whose project key has dashes is parsed by its trailing number', a
   assert.equal(got.ticket, 'LINK-SHORTENER-12');
   assert.equal(got.title, 'c12');
   assert.equal((await ok('card-get', { ref: 'link-shortener-2' })).title, 'c2');
+});
+
+test('a ticket whose project key has digits is found, and another project\'s ticket is not', async () => {
+  await boot();
+  project = fake.state.addProject({ slug: 'app2' });
+  await ok('columns-ensure');
+  for (let i = 1; i <= 5; i++) await ok('card-create', { type: 'story', title: `c${i}`, column: 'Ready' });
+  const got = await ok('card-get', { ref: 'APP2-5' });
+  assert.equal(got.ticket, 'APP2-5');
+  assert.equal(got.title, 'c5');
+  const other = await run('card-get', { ref: 'OTHER-5' });
+  assert.equal(other.code, 1);
+  assert.match(other.stderr, /no card matches OTHER-5/);
+});
+
+test('project-create and project-link refuse a key a ticket can\'t carry, and change nothing', async () => {
+  await boot();
+  const sent = fake.requests.length;
+  for (const slug of ['my app', 'app_2', 'app--2', '-app', 'café', undefined]) {
+    const r = await run('project-create', { name: 'N', slug });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /project key .* can't be used: a key is letters and digits/);
+  }
+  assert.deepEqual(fake.requests.slice(sent), []);
+  const odd = fake.state.addProject({ name: 'Odd', slug: 'my app', description: 'notes' });
+  const before = fake.requests.length;
+  const r = await run('project-link', { repoUrl: 'git@github.com:o/mine.git' }, { flags: ['--project', odd.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /project key "my app" can't be used/);
+  assert.deepEqual(fake.requests.slice(before).filter((x) => x.method !== 'GET'), []);
+  assert.equal((await ok('project-create', { name: 'A', slug: 'app2' })).slug, 'app2');
 });
 
 test('project-find-by-repo matches an origin path, and ssh and https remotes', async () => {

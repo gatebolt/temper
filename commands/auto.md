@@ -135,9 +135,11 @@ Done when the user has picked an Initiative, or none is unfinished and you've sa
      again. The project's own cards stay where they are: the loop builds only
      cards that carry a `type:` label and sit in a temper column. Grill in that
      project.
-   - **New project:** ask for the project's key, recommending one: 2 to 6 letters
-     and nothing else, such as `LINK`. It is the slug, and every ticket is the key
-     and a number (`LINK-12`), so no digits and no dashes. Then:
+   - **New project:** ask for the project's key, recommending one: 2 to 6 letters,
+     such as `LINK`. It is the slug, and every ticket is the key and a number
+     (`LINK-12`), so a key is letters and digits in runs joined by single dashes
+     (`APP2`, `LINK-SHORTENER`); `project-create` refuses anything else, and
+     `project-link` refuses a project whose key is anything else. Then:
      - `project-create --workspace <id> --json '{"name":"<working name>","slug":"<key, lowercase>","repoUrl":"<remote url, when the folder has one>"}'`
      - `columns-ensure --project <id>`
 
