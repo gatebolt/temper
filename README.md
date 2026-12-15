@@ -47,7 +47,7 @@ goes, the louder it gets.
 ## Install
 
 ```
-/plugin marketplace add junayed711/temper
+/plugin marketplace add gatebolt/temper
 /plugin install temper@temper
 ```
 
