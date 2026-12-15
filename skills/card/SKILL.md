@@ -130,7 +130,8 @@ uncommitted is yours, below.
    step 5 of **Story and Improvement** names for its size on it, and start at the
    first unfinished task. After a failed land or a Testing finding, fix that
    first, then go through **Choosing the review** and `temper:check` again,
-   passing `--reviewed` with the review record's `Reviewed:` sha when it has one.
+   passing `--reviewed` with the latest `Reviewed:` sha: from the latest
+   clean-verdict comment (`card-comments` lists them), or from the review record.
    If the tool falls back to the merge-base, the full check runs as before.
 
 Done when the session is in the card's worktree on its branch, and you know the
@@ -290,18 +291,22 @@ Every `temper:check` in a card goes through this first. It scales the review to
 the diff.
 
 1. Run `temper-review-plan --cwd .`, adding:
-   - `--whole-branch-reviewed` after a Story or Improvement's build, which ended
-     with a whole-branch review. A Bug, a Chore and an Epic in Testing never pass
-     it.
-   - `--reviewed <sha>` on a resume after `Land failed:` or a Testing finding,
-     when the card's review record has a `Reviewed:` line. The sha is that
-     line's.
+   - `--whole-branch-reviewed` on every check of a Story or Improvement's
+     branch, fix-round re-checks included: its build ended with a whole-branch
+     review. A Bug, a Chore and an Epic in Testing never pass it.
+   - `--reviewed <sha>` on any check after an earlier one came back clean: a
+     Testing finding, a red gate in the finish-equivalent, or a resume after
+     `Land failed:`, in this session or a later one. The sha is the latest
+     `Reviewed:` line, from the latest clean-verdict comment on the card or from
+     the review record.
 2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
    `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
    `temper:check` with that fixed point, that **Panel** and that quality seat, plus
    the mode, intent and baseline the pipeline's step names.
 3. Add one Decisions line: the fixed point, panel and quality seat chosen, with
    their three reasons.
+4. Comment `check`'s verdict on the card. A clean verdict's comment ends with the
+   line `Reviewed: <full sha of HEAD>`.
 
 When the fixed point's reason says `--reviewed` was not a commit or not an
 ancestor of `HEAD`, the tool has fallen back to the merge-base and the whole
@@ -324,8 +329,9 @@ quality seat.
 6. Post the log as a comment that starts `Live test log`. The throwaway scripts are
    discarded; the log is kept.
 7. Any finding gets a fix plus a committed regression test. Move the card to In
-   Progress, which is a fix round, fix it, and go back through `temper:check` and
-   this step.
+   Progress, which is a fix round, fix it, and go back through **Choosing the
+   review**, with `--reviewed` set to the latest `Reviewed:` sha, then
+   `temper:check` and this step.
 
 Done when the live run passed and its log is on the card.
 
@@ -342,7 +348,9 @@ This replaces `temper:finish`. There's no pull request.
    built only in this worktree (`node_modules`, a build folder) can make a gate
    pass. Commit everything first: it refuses uncommitted changes. A card that
    changes the `Gates:` line proves the new line passes here. A red gate is a fix
-   round: move the card to In Progress, fix it, and go back through `temper:check`.
+   round: move the card to In Progress, fix it, and go back through **Choosing
+   the review**, with `--reviewed` set to the latest `Reviewed:` sha, then
+   `temper:check`.
 3. Write the card's `## Review record` section:
    - what changed, in at most four bullets;
    - why;
@@ -352,7 +360,8 @@ This replaces `temper:finish`. There's no pull request.
      the card comment that holds it in full;
    - what wasn't checked;
    - the branch name;
-   - Reviewed: <full sha of HEAD when check came back clean>, as its own line.
+   - the line `Reviewed: <sha>`, copied from the latest clean check's verdict
+     comment.
 4. If the card isn't in Testing (a resume can reach here from In Progress), move
    it to Testing. Then `card-label` the card `ready-to-land`.
 5. Post `card: done — ready to land`, then end.

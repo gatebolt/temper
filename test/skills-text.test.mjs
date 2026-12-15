@@ -19,7 +19,7 @@ test('the card skill scales its review to the diff with temper-review-plan', () 
   assert.match(card, /`temper-review-plan --cwd \.`/);
   assert.match(card, /--whole-branch-reviewed/);
   assert.match(card, /--reviewed/);
-  assert.match(card, /- Reviewed: /);
+  assert.match(card, /`Reviewed: </);
   for (const line of card.split('\n').filter((l) => l.includes('Load `temper:check`'))) {
     assert.doesNotMatch(line, /quality seat \*\*(yes|no)\*\*/, line);
   }
@@ -37,4 +37,14 @@ test('the card skill builds a plan of 3 tasks or fewer inline', () => {
 test('the plugin version is bumped for the card skill change', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(plugin.version, '0.10.0');
+});
+
+test('a clean check records its sha, and later fixes are reviewed from it', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /clean verdict's comment ends with the line `Reviewed: <full sha of HEAD>`/);
+  const testing = card.slice(card.indexOf('## The Testing step'), card.indexOf('## The finish-equivalent'));
+  assert.match(testing, /--reviewed/);
+  const finish = card.slice(card.indexOf('## The finish-equivalent'), card.indexOf('## The Definition of Done'));
+  assert.match(finish, /--reviewed/);
+  assert.match(finish, /`Reviewed: <sha>`/);
 });
