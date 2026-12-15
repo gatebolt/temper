@@ -11,8 +11,8 @@ import { fakeClaude } from './helpers/fake-claude.mjs';
 import { alive } from './helpers/alive.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { KaneoError } from '../lib/kaneo.mjs';
-import { MARKER } from '../lib/board.mjs';
-import { MACOS_REFUSAL, runCycle, runLoop, UNSANDBOXED_WARNING } from '../lib/loop.mjs';
+import { MOVE_MARKER } from '../lib/board.mjs';
+import { FIX_LINE, MACOS_REFUSAL, runCycle, runLoop, UNSANDBOXED_WARNING } from '../lib/loop.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const LOOP_BIN = join(ROOT, 'bin', 'temper-loop');
@@ -232,6 +232,13 @@ test('fix lines count as progress', async () => {
   assert.equal(await t.column('s'), 'Done');
 });
 
+test('the card skill words its fix lines as the loop matches them', () => {
+  const skill = readFileSync(join(ROOT, 'skills', 'card', 'SKILL.md'), 'utf8');
+  const examples = [...skill.matchAll(/`([a-z][\w-]*: fixes — [^`]+)`/g)].map((m) => m[1]);
+  assert.ok(examples.length, 'the skill gives a fix line');
+  for (const line of examples) assert.match(`#12 ${line}`, FIX_LINE);
+});
+
 test('fourth fix round sends the card to Blocked', async () => {
   const round = [{ move: 'In Review' }, { sleep: 80 }, { move: 'In Progress' }, { sleep: 80 }];
   const t = await setup({
@@ -256,6 +263,17 @@ test('fix rounds are counted from the moves themselves, so quick bounces between
   assert.equal(t.cardState('KAN-2').fixRounds, 4);
   assert.equal(await t.column('s'), 'Blocked');
   assert.ok(t.comments('s').some((c) => c.includes('Needs you: budget exceeded — 4th fix round')), t.comments('s').join('\n'));
+});
+
+test('a session\'s own comment that reads like a move is not a move, so it is no fix round', async () => {
+  const fake = { board: ['card-comment', { ref: 'KAN-2', markdown: 'Moved to In Progress' }] };
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ move: 'In Review' }, fake, fake, fake, fake, ...done] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Done');
+  assert.equal(t.cardState('KAN-2').fixRounds, 0);
 });
 
 test('crash without result is Blocked with the exit code', async () => {
@@ -428,7 +446,7 @@ test('a hand-written comment on a Done card becomes one Backlog follow-up', asyn
   const t = await setup({
     cards: [{ key: 'epic', type: 'epic', column: 'Backlog' }, { key: 's', type: 'story', column: 'Done', title: 'Health endpoint' }],
   });
-  fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MARKER} Moved to Done` });
+  fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });
   assert.equal(await runCycle(t.opts), 'idle');
   fake.state.comments.push({ id: 'm_hand', taskId: t.tasks.s.id, content: 'Please also handle a HEAD request' });
   assert.equal(await runCycle(t.opts), 'idle');
@@ -445,7 +463,7 @@ test('a hand-written comment on a Done card becomes one Backlog follow-up', asyn
 
 test('a comment left after Moved to Done, before the loop looked, is still a follow-up', async () => {
   const t = await setup({ cards: [{ key: 'epic', type: 'epic', column: 'Backlog' }, { key: 's', type: 'story', column: 'Done' }] });
-  fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MARKER} Moved to Done` });
+  fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });
   fake.state.comments.push({ id: 'm_hand', taskId: t.tasks.s.id, content: 'One more thing' });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal((await t.board.listCards()).filter((c) => c.number > 3).length, 1);
@@ -454,16 +472,16 @@ test('a comment left after Moved to Done, before the loop looked, is still a fol
 test('comments are ordered by createdAt, not by list order', async () => {
   const t = await setup({ cards: [{ key: 'epic', type: 'epic', column: 'Backlog' }, { key: 's', type: 'story', column: 'Done' }] });
   fake.state.comments.push({ id: 'm_hand', taskId: t.tasks.s.id, content: 'After it merged', createdAt: '2026-12-14T10:05:00.000Z' });
-  fake.state.comments.push({ id: 'm_done', taskId: t.tasks.s.id, content: `${MARKER} Moved to Done`, createdAt: '2026-12-14T10:00:00.000Z' });
+  fake.state.comments.push({ id: 'm_done', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done`, createdAt: '2026-12-14T10:00:00.000Z' });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal((await t.board.listCards()).filter((c) => c.number > 3).length, 1);
 });
 
 test('a pre-Done answer to a Blocked note is not a follow-up', async () => {
   const t = await setup({ cards: [{ key: 'epic', type: 'epic', column: 'Backlog' }, { key: 's', type: 'story', column: 'Done' }] });
-  fake.state.comments.push({ id: 'm_note', taskId: t.tasks.s.id, content: `${MARKER} Moved to Blocked\n\nNeeds you: which port?` });
+  fake.state.comments.push({ id: 'm_note', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Blocked\n\nNeeds you: which port?` });
   fake.state.comments.push({ id: 'm_answer', taskId: t.tasks.s.id, content: 'Use 8080' });
-  fake.state.comments.push({ id: 'm_done', taskId: t.tasks.s.id, content: `${MARKER} Moved to Done` });
+  fake.state.comments.push({ id: 'm_done', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal((await t.board.listCards()).filter((c) => c.number > 3).length, 0);
@@ -856,7 +874,7 @@ test('a card a hard stop left In Review is resumed from In Progress, with no fix
   git(['-C', t.loop, 'worktree', 'add', '-q', '-b', 'feat/kan-2-thing', wt], { stdio: 'ignore' });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-2 resume']);
-  assert.ok(t.comments('s').some((c) => c.startsWith(`${MARKER} Moved to In Progress`) && c.includes('stopped at In Review')), t.comments('s').join('\n'));
+  assert.ok(t.comments('s').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`) && c.includes('stopped at In Review')), t.comments('s').join('\n'));
   assert.equal(t.cardState('KAN-2').fixRounds, 0);
   assert.equal(await t.column('s'), 'Done');
 });
@@ -944,7 +962,7 @@ test('an epic whose children are all Done is rolled up to Testing by the loop an
   });
   fake.state.addRelation(t.tasks.epic.id, t.tasks.spike.id, 'subtask');
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.ok(t.comments('epic').some((c) => c.startsWith(`${MARKER} Moved to Testing`)), t.comments('epic').join('\n'));
+  assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)), t.comments('epic').join('\n'));
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-2']);
 });
 
@@ -961,7 +979,7 @@ test('an epic goes In Progress when its first child starts, and stays unbuilt un
   assert.equal(await runCycle(t.opts), 'ran');
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-3', '/temper:card KAN-4']);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.ok(t.comments('epic').some((c) => c.startsWith(`${MARKER} Moved to Testing`)), t.comments('epic').join('\n'));
+  assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)), t.comments('epic').join('\n'));
   assert.deepEqual(t.ticketsRun().at(-1), '/temper:card KAN-2');
 });
 
@@ -1162,7 +1180,7 @@ test('an Initiative moved back to Ready from Blocked goes to In Progress and is 
   });
   assert.equal(await runCycle(t.opts), 'finished');
   assert.deepEqual(t.ticketsRun(), ['/temper:card KAN-1']);
-  assert.ok(t.comments('init').some((c) => c.startsWith(`${MARKER} Moved to In Progress`)), t.comments('init').join('\n'));
+  assert.ok(t.comments('init').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`)), t.comments('init').join('\n'));
   assert.equal(await t.column('init'), 'Done');
 });
 

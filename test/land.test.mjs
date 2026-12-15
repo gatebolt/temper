@@ -226,6 +226,26 @@ test('a rebase that fails for want of a git identity is Blocked with git\'s erro
   assert.equal(t.scratchLeft(), false);
 });
 
+test('with no global git identity, a land takes the loop folder\'s own', async () => {
+  const t = await setup();
+  commitFile(t.loop, 'other.txt', 'other\n', 'meanwhile on main');
+  git(['-C', t.loop, 'push', '-q', 'origin', 'main']);
+  git(['-C', t.loop, 'config', 'user.name', 'Loop Person']);
+  git(['-C', t.loop, 'config', 'user.email', 'loop@example.com']);
+  const saved = { ...process.env };
+  for (const k of Object.keys(IDENTITY)) delete process.env[k];
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'user.useConfigOnly', GIT_CONFIG_VALUE_2: 'true' });
+  let result;
+  try {
+    result = await t.land();
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(git(['--git-dir', t.origin, 'log', '-1', '--format=%an <%ae> / %cn <%ce>', 'main']), 'Loop Person <loop@example.com> / Loop Person <loop@example.com>');
+});
+
 test('the runner runs the gates in the scratch clone', async () => {
   const t = await setup();
   // The Gates: line has to name the folder, which only exists once setup has made it.

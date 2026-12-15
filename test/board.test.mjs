@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { createClient } from '../lib/kaneo.mjs';
+import { isTemperComment, movedTo } from '../lib/board.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
@@ -431,15 +432,17 @@ test('project-find-grilling returns projects with an initiative in Grilling', as
   assert.deepEqual(found.map((p) => p.id), [project.id]);
 });
 
-test('every comment carries the temper marker', async () => {
+test('every comment carries a temper marker, and only a move carries the move marker', async () => {
   await boot();
   await ok('columns-ensure');
   const a = await ok('card-create', { type: 'story', title: 'a', column: 'Ready' });
   await ok('card-move', { ref: a.id, column: 'Done', note: 'shipped' });
   await ok('card-comment', { ref: a.id, markdown: 'plain note' });
-  const comments = fake.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/comment/'));
-  assert.equal(comments.length, 2);
-  for (const c of comments) assert.ok(c.body.content.startsWith('🔧 temper:'), c.body.content);
+  await ok('card-comment', { ref: a.id, markdown: '🔀 temper: Moved to In Progress' });
+  const comments = fake.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/comment/')).map((r) => r.body.content);
+  assert.equal(comments.length, 3);
+  assert.ok(comments.every(isTemperComment), comments.join('\n'));
+  assert.deepEqual(comments.map(movedTo), ['Done', null, null]);
 });
 
 test('project-set-origin replaces the Origin and Repo lines and keeps the rest', async () => {

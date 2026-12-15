@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,6 +13,7 @@ const { UNSANDBOXED_WARNING, runLoop } = await load('loop.mjs');
 const { landCard } = await load('land.mjs');
 const { exitWith, parseFlags } = await load('cli.mjs');
 const { plainHost } = await load('githost/plain.mjs');
+const { releaseLock, takeLock } = await load('loop-lock.mjs');
 
 const url = process.env.TEMPER_KANEO_URL;
 const token = process.env.TEMPER_KANEO_TOKEN;
@@ -30,29 +31,8 @@ function stop(message, code, detail) {
 }
 if (!url || !token) stop('set TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN', 1);
 
-// loop.pid is the project's lock: a second loop would stop the first one's card session as a leftover.
 const pidFile = join(os.homedir(), '.claude', 'temper-auto', projectId, 'loop.pid');
-function loopAlive(pid) {
-  if (!Number.isInteger(pid) || pid < 2 || pid === process.pid) return false;
-  try { process.kill(pid, 0); } catch (err) { if (err.code !== 'EPERM') return false; }
-  // After a reboot the pid can be another program's.
-  try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('temper-loop'); } catch { return true; }
-}
-function takeLock() {
-  mkdirSync(dirname(pidFile), { recursive: true });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { writeFileSync(pidFile, `${process.pid}\n`, { flag: 'wx' }); return null; } catch (err) { if (err.code !== 'EEXIST') throw err; }
-    let holder = null;
-    try { holder = Number(readFileSync(pidFile, 'utf8').trim()); } catch { /* removed meanwhile */ }
-    if (loopAlive(holder)) return holder;
-    rmSync(pidFile, { force: true });
-  }
-  return 'unknown';
-}
-function releaseLock() {
-  try { if (readFileSync(pidFile, 'utf8').trim() === String(process.pid)) rmSync(pidFile); } catch { /* gone */ }
-}
-const holder = takeLock();
+const holder = takeLock(pidFile);
 if (holder) {
   process.stderr.write(`temper-loop: a loop is already running for this project (pid ${holder})\n`);
   process.exit(1);
@@ -96,7 +76,7 @@ try {
   detail = err.detail;
   code = 1;
 } finally {
-  releaseLock();
+  releaseLock(pidFile);
 }
 if (message) stop(message, code, detail);
 process.exit(code);
