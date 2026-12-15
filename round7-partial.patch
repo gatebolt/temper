@@ -1,0 +1,148 @@
+diff --git a/lib/events.mjs b/lib/events.mjs
+index b59c1e4..09633b4 100644
+--- a/lib/events.mjs
++++ b/lib/events.mjs
+@@ -1,4 +1,4 @@
+-import { mkdirSync, appendFileSync } from 'node:fs';
++import { closeSync, constants, fstatSync, mkdirSync, openSync, writeSync } from 'node:fs';
+ import os from 'node:os';
+ import path from 'node:path';
+ 
+@@ -12,8 +12,32 @@ export function eventLogPath(projectId, home = os.homedir()) {
+   return path.join(home, '.claude', 'temper-auto', projectId, 'events.log');
+ }
+ 
++// A card session may write the event log, and so swap it for a link (to the user's ~/.zshrc, say): it is
++// opened without following one, and written only while it is a regular file. Once refused, this process
++// stops writing it and says so once.
++const OPEN_FLAGS = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
++const refused = new Set();
++
++function refuse(file, why) {
++  refused.add(file);
++  process.stderr.write(`temper: not writing the event log any more: ${file} ${why}\n`);
++}
++
+ export function appendEvent(projectId, line, { home, secrets = [] } = {}) {
+   const file = eventLogPath(projectId, home);
++  if (refused.has(file)) return;
+   mkdirSync(path.dirname(file), { recursive: true });
+-  appendFileSync(file, `${redact(line, secrets)}\n`);
++  let fd;
++  try {
++    fd = openSync(file, OPEN_FLAGS, 0o644);
++  } catch (err) {
++    if (['ELOOP', 'EMLINK', 'ENXIO', 'EISDIR'].includes(err.code)) return refuse(file, `is not a regular file (${err.code})`);
++    throw err;
++  }
++  try {
++    if (!fstatSync(fd).isFile()) return refuse(file, 'is not a regular file');
++    writeSync(fd, `${redact(line, secrets)}\n`);
++  } finally {
++    closeSync(fd);
++  }
+ }
+diff --git a/lib/loop.mjs b/lib/loop.mjs
+index 343c2b7..be31887 100644
+--- a/lib/loop.mjs
++++ b/lib/loop.mjs
+@@ -9,7 +9,7 @@ import { COLUMNS, MARKER } from './board.mjs';
+ import { appendEvent, redact } from './events.mjs';
+ import { defaultBranch, unshareObjects } from './githost/plain.mjs';
+ import { parseStreamLine } from './relay.mjs';
+-import { SAFE_GIT, distrustedConfig, requireRepoArgs, safeGitEnv, temperMdOnMain, worktreesDirProblem } from './safe-git.mjs';
++import { SAFE_GIT, distrustedConfig, pinCommondir, requireRepoArgs, safeGitEnv, temperMdOnMain, worktreesDirProblem } from './safe-git.mjs';
+ import { removeOldRunHomes, removeTree } from './run-home.mjs';
+ import { nodeCommand, shellWord, withoutAgentSockets } from './settings.mjs';
+ import { networkHosts } from './temper-md.mjs';
+@@ -586,8 +586,8 @@ async function cycle(o, m) {
+   m.paused = false;
+ 
+   // Checked before any git call: a card session may have put a command in the loop folder's config, or a
+-  // symlink in place of its worktrees folder.
+-  const risky = distrustedConfig(o.loopFolder, o.originPath) ?? worktreesDirProblem(o.loopFolder);
++  // symlink in place of its worktrees folder. The pinned commondir is made first, before any session.
++  const risky = pinCommondir(o.loopFolder) ?? distrustedConfig(o.loopFolder, o.originPath) ?? worktreesDirProblem(o.loopFolder);
+   const problem = risky ? `loop folder ${risky}; remove it` : checkoutProblem(o);
+   if (problem) {
+     if (m.waiting !== problem) o.post(`auto: waiting — ${problem}`);
+@@ -637,6 +637,8 @@ export async function runLoop(given) {
+   const opts = { ...given, claude: resolveClaude(given.claude, o.env) };
+   await reapLeftover(o);
+   removeOldRunHomes({ home: o.home, env: o.env, projectId: o.projectId });
++  // Pinned before any session; one that isn't the pinned file makes the first cycle wait.
++  pinCommondir(o.loopFolder);
+   // A loop folder cloned before clones were --no-hardlinks shares object files with the bare repo, which a
+   // card session could overwrite through it: the sharing goes before any session starts.
+   const unshared = unshareObjects(o.originPath);
+diff --git a/lib/safe-git.mjs b/lib/safe-git.mjs
+index 2d6b11b..208f42e 100644
+--- a/lib/safe-git.mjs
++++ b/lib/safe-git.mjs
+@@ -2,7 +2,7 @@
+ // off, and it refuses to touch the repo at all while its config names a program to run, or its refs could
+ // swap one commit for another.
+ import { execFileSync } from 'node:child_process';
+-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
++import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+ import path from 'node:path';
+ 
+ export const SAFE_GIT = ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false', '-c', 'log.showSignature=false'];
+@@ -60,16 +60,53 @@ function realish(p) {
+   try { return realpathSync(p); } catch { return path.resolve(p); }
+ }
+ 
++// git reads a main checkout's .git/commondir (a path, git's common dir) on every call, the user's own git
++// included: one naming another git dir would run its config and hooks. The runner pins it to `.` (this same
++// .git) before any card session, so a sandbox denies it as an existing file: srt on Linux can't deny a
++// missing one without putting /dev/null there, which git can't read. Only that exact file is accepted.
++// (git doesn't read .git/gitdir in a main checkout; one there is refused all the same.)
++export const PINNED_COMMONDIR = '.\n';
++
++const realDirectory = (p) => { try { const st = lstatSync(p); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
++
++// Null for no commondir or the pinned one; else why it isn't. Read without following a link.
++function commondirProblem(dotGit) {
++  const p = path.join(dotGit, 'commondir');
++  let fd;
++  try { fd = openSync(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (err) {
++    return err.code === 'ENOENT' ? null : 'has a commondir file (.git/commondir)';
++  }
++  try {
++    if (!fstatSync(fd).isFile()) return 'has a commondir file (.git/commondir)';
++    const buf = Buffer.alloc(16);
++    const n = readSync(fd, buf, 0, buf.length, 0);
++    return buf.subarray(0, n).toString('utf8') === PINNED_COMMONDIR ? null : 'has a commondir file (.git/commondir)';
++  } finally {
++    closeSync(fd);
++  }
++}
++
++// Makes the loop folder's .git/commondir the pinned file, creating it if missing (never through a link: the
++// create is exclusive). Returns null, or why the one there isn't the pinned one, phrased as distrustedConfig's.
++export function pinCommondir(loopFolder) {
++  const dotGit = path.join(requireRepoPath(loopFolder), '.git');
++  if (!realDirectory(dotGit)) return null;
++  try { writeFileSync(path.join(dotGit, 'commondir'), PINNED_COMMONDIR, { flag: 'wx' }); return null; } catch (err) {
++    if (err.code !== 'EEXIST') throw err;
++  }
++  return commondirProblem(dotGit);
++}
++
+ // Reads the repo's own config (local and worktree scopes) without acting on any of it. Returns what
+ // would make git run something or read a different history, phrased to follow "loop folder", or null.
+ // Grafts aren't turned off by --no-replace-objects, so their file refuses too. A main checkout's .git
+-// holding a commondir or gitdir file would send git, the user's own included, to a config and hooks
+-// elsewhere: checked before any git call.
++// holding a commondir other than the pinned one, or a gitdir file, is checked before any git call.
+ export function distrustedConfig(cwd, originPath) {
+   const dotGit = path.join(requireRepoPath(cwd), '.git');
+   if (isDir(dotGit)) {
+-    const planted = ['commondir', 'gitdir'].find((f) => existsSync(path.join(dotGit, f)));
+-    if (planted) return `has a ${planted} file (.git/${planted})`;
++    const commondir = commondirProblem(dotGit);
++    if (commondir) return commondir;
++    try { lstatSync(path.join(dotGit, 'gitdir')); return 'has a gitdir file (.git/gitdir)'; } catch { /* none */ }
+   }
+   const grafts = safeGit(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+   if (existsSync(path.join(grafts, 'info', 'grafts'))) return 'has a grafts file (.git/info/grafts)';
