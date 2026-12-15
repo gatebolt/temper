@@ -15,6 +15,7 @@ Turns a clean check into a pull request.
   message — the loop deletes its own ledger when it finishes, so that message is
   the only copy.
 - For a bug: the **root cause** found. For a refactor: the **baseline** result.
+- The **review plan**'s panel and its reason, if the caller gives one.
 
 The slug and the default branch are as the `start` skill defines them.
 
@@ -52,7 +53,8 @@ One short sentence in plain words: what changes, and why it matters.
 
 **Root cause** for a bug, or **baseline** proof for a refactor.
 
-**How it was checked**: gates, each seat's outcome, verify, and what wasn't checked.
+**How it was checked**: gates, the review panel and its reason, each seat's outcome,
+verify, and what wasn't checked.
 
 **Not blocking**: each finding with its seat and rating.
 

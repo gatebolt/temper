@@ -68,8 +68,10 @@ While it works, post a progress line for each cause tested and each fix attempte
 in the shape `debug: <cause or attempt> — <result>`.
 
 While it works, for each file you change, run the test files that mention it by
-path or basename (search the repo's test folder for either); when none do, run no
-tests. Run every gate command once, when the fix is committed.
+path, file name, or the name it's known by — its file name without extension, or
+its folder's name for an index file like `SKILL.md` or `index.*` (search the repo's
+test folder for each); when none do, run no tests. Run every gate command once,
+when the fix is committed.
 
 Done when the fix is committed, or the run has stopped with its report.
 
@@ -78,7 +80,7 @@ Done when the fix is committed, or the run has stopped with its report.
 Run `temper-review-plan --cwd .`. It prints the **review plan**: `fixed point:
 <sha> (<reason>)`, `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`.
 A risky path, or more than 150 hand-written lines outside tests, gets the full
-panel. Note the panel and its reason as a decision for the pull request.
+panel. Note the panel and its reason for the pull request's "How it was checked".
 
 Load `temper:check` with:
 
@@ -93,7 +95,7 @@ Done when `check` has written its verdict.
 
 ## 6. Finish
 
-Load `temper:finish` with the kind `fix`, the verdict, the root cause, and every
-decision you noted after the start line.
+Load `temper:finish` with the kind `fix`, the verdict, the review plan's panel and
+its reason, the root cause, and every decision you noted after the start line.
 
 Done when `finish` has reported a pull request, or why there isn't one.

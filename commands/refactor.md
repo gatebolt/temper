@@ -71,7 +71,7 @@ Done when the old shape is gone and every step is committed green.
 Run `temper-review-plan --cwd .`. It prints the **review plan**: `fixed point:
 <sha> (<reason>)`, `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`.
 A risky path, or more than 150 hand-written lines outside tests, gets the full
-panel. Note the panel and its reason as a decision for the pull request.
+panel. Note the panel and its reason for the pull request's "How it was checked".
 
 Load `temper:check` with:
 
@@ -86,7 +86,8 @@ Done when `check` has written its verdict.
 
 ## 6. Finish
 
-Load `temper:finish` with the kind `refactor`, the verdict, the baseline result,
-and every decision you noted after the start line.
+Load `temper:finish` with the kind `refactor`, the verdict, the review plan's panel
+and its reason, the baseline result, and every decision you noted after the start
+line.
 
 Done when `finish` has reported a pull request, or why there isn't one.

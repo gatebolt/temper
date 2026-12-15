@@ -119,9 +119,12 @@ While it runs, post a progress line as each task starts, as its review comes bac
 and as each fix starts, in the shape `build: task <n>/<total> — <what>`.
 
 While working, for each file you change, run the test files that mention it by
-path or basename (search the repo's test folder for either); when none do, run no
-tests. Don't run the full suite inside a task. After the last task, and before the
-final whole-branch review, run every gate command in `.claude/temper.md` once.
+path, file name, or the name it's known by — its file name without extension, or
+its folder's name for an index file like `SKILL.md` or `index.*` (search the repo's
+test folder for each); when none do, run no tests. Don't run the full suite inside
+a task. After the last task, and before the final whole-branch review, the
+controller — or, building inline, this session — runs every gate command in
+`.claude/temper.md` once; not an implementer.
 ```
 
 When a long session compacts, instructions in the conversation get summarised,
@@ -176,7 +179,7 @@ Run `temper-review-plan --cwd . --whole-branch-reviewed` — both build loops en
 with a whole-branch review. It prints the **review plan**: `fixed point: <sha>
 (<reason>)`, `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. A
 risky path, or more than 150 hand-written lines outside tests, gets the full panel.
-Note the panel and its reason as a ruling for the pull request.
+Note the panel and its reason for the pull request's "How it was checked".
 
 Load `temper:check` with:
 
@@ -191,7 +194,8 @@ Done when `check` has written its verdict.
 
 ### B7. Finish
 
-Load `temper:finish` with the kind `feat`, the verdict, and every ruling: the build
-loop's list and each decision you noted after the start line.
+Load `temper:finish` with the kind `feat`, the verdict, the review plan's panel
+and its reason, and every ruling: the build loop's list and each decision you
+noted after the start line.
 
 Done when `finish` has reported a pull request, or why there isn't one.
