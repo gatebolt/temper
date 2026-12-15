@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Prints a card's review plan: the fixed point its diff is taken from, the panel tier (full | light) and whether
-// it gets a quality seat. Flags: --cwd <dir> (default: the current dir), --reviewed <sha>, --whole-branch-reviewed,
-// --main <branch>, --json. Exit 0, or 2 on a usage error or when the plan can't be made.
+// it gets a quality seat. Exits 2 on a usage error or when the plan can't be made.
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
