@@ -76,6 +76,20 @@ test('test lines, lockfiles and generated files are not counted', () => {
   assert.equal(p.addedLines, 10);
 });
 
+test('build/ and dist/ are generated only at the top level', () => {
+  const nested = repo();
+  commit(nested.clone, { 'src/build/x.js': lines(200) });
+  const n = plan(nested.clone);
+  assert.equal(n.addedLines, 200);
+  assert.equal(n.panel, 'full');
+  assert.equal(n.quality, true);
+  const top = repo();
+  commit(top.clone, { 'build/x.js': lines(200), 'dist/y.js': lines(200), 'pkg/node_modules/z.js': lines(200) });
+  const t = plan(top.clone);
+  assert.equal(t.addedLines, 0);
+  assert.equal(t.panel, 'light');
+});
+
 test('a risky path is full whatever its size', () => {
   const { clone } = repo();
   commit(clone, { '.claude-plugin/plugin.json': '{}\n' });
