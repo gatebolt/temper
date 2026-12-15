@@ -123,3 +123,24 @@ test('the plugin version is bumped for faster feature, bug and refactor runs', (
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(plugin.version, '0.11.0');
 });
+
+test('feature B1 counts the --full marker as expected, not a half-finished build', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  assert.match(f, /uncommitted changes that aren't the spec, research notes or `full` file/);
+});
+
+test('a subagent build carries the test rule into every implementer', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /every implementer's brief/);
+});
+
+test('check takes the quality seat as the caller sizes it', () => {
+  assert.doesNotMatch(skill('check').replace(/\n\s*/g, ' '), /No only when Superpowers' build loop/);
+});
+
+test('check\'s gate skip still compares a baseline', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const s = check.slice(check.indexOf('## 1. Gates'), check.indexOf('## 2.'));
+  assert.match(s, /With a baseline, compare that run's output against it/);
+});

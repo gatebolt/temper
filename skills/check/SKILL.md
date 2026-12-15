@@ -16,8 +16,9 @@ Decides whether the work on this branch is good enough to propose. You end with 
   with `origin/<default branch>`, as the `start` skill defines it.
 - **Intent** — the spec's path, `.scratch/<slug>/spec.md` with the slug as the
   `start` skill defines it; or, in review mode, one line from the user.
-- **Quality seat** — yes or no. No only when Superpowers' build loop already ran
-  its final whole-branch review.
+- **Quality seat** — yes or no, as the caller decides it — usually from
+  `temper-review-plan`, which says no when a whole-branch review already ran or the
+  diff changes no code.
 - **Baseline** — the path to `.scratch/<slug>/baseline.md`, or none.
 - **Panel** — `full` (the default) or `light`. `light` seats only the Standards
   and Spec run, plus Quality when the quality seat is yes; Comments and Security
@@ -37,7 +38,8 @@ passed at the baseline still passes.
 The first gate run may be skipped only when the main session has just run every
 gate command on the current `HEAD` with a clean tree, and that run's commit, exit
 statuses and output are still in front of you: that run is the record. A
-subagent's report doesn't count. Anything else, run the gates.
+subagent's report doesn't count. With a baseline, compare that run's output against it
+test by test, as above. Anything else, run the gates.
 
 A red gate, or a baseline test that stopped passing, ends the check: the verdict
 is **not clean**, with the failing command and its output. In review mode, record

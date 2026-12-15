@@ -78,7 +78,7 @@ Find the spec at `.scratch/<slug>/spec.md`. If `/to-spec` wrote it into another
 folder under `.scratch/`, move it there. If there's no spec, tell the user to run
 `/to-spec` and stop.
 
-If the tree has uncommitted changes that aren't the spec or research notes, a
+If the tree has uncommitted changes that aren't the spec, research notes or `full` file, a
 previous build stopped partway through. Ask whether to keep them — committed,
 following the Commits field — or discard them.
 
@@ -151,7 +151,9 @@ build chooses again:
   this session, test-first, with a commit per task, then one whole-branch review.
   The end-of-build gate run is the main session's own.
 - **4 or more, or `--full`** — load `superpowers:subagent-driven-development` on
-  it.
+  it, and carry the plan's test rule from "Handing back to temper" into every
+  implementer's brief as a global constraint: implementers see only their own
+  brief. The controller runs the end-of-build gates itself.
 
 The worktree already exists; either loop works in this one. When its final review
 is clean it hands back here, as the plan's "Handing back to temper" section says,
