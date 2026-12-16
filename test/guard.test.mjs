@@ -187,6 +187,10 @@ test('denies git config keys that make git run a program, in every syntax', asyn
     'git -c filter.x.clean=evil add -A',
     'git config core.alternateRefsCommand evil',
     'git config url.evil:.insteadOf origin:',
+    'git config http.proxy http://127.0.0.1:9',
+    'git config http.sslVerify false',
+    'git -c http.proxy=http://127.0.0.1:9 fetch',
+    'git config remote.https://github.com/o/app.git.url /tmp/evil.git',
   ]) await assertDenied(bash(cmd, worktree), cmd);
   for (const cmd of ['git config --get core.fsmonitor', 'git config core.hooksPath', 'git config get filter.lfs.smudge',
     'git config core.autocrlf false']) {

@@ -101,6 +101,25 @@ test('distrustedConfig names a remote fetch refspec other than the default', () 
   assert.equal(distrustedConfig(repo, origin), 'git config has remote.origin.fetch (not the default refspec)');
 });
 
+test('distrustedConfig names http config, which would send the watcher\'s credential through a proxy', () => {
+  for (const [key, value] of [['http.proxy', 'http://127.0.0.1:9'], ['http.sslVerify', 'false'],
+    ['http.https://github.com/.proxy', 'http://127.0.0.1:9'], ['http.extraHeader', 'X: y']]) {
+    git('-C', repo, 'config', key, value);
+    assert.equal(distrustedConfig(repo, origin)?.toLowerCase(), `git config has ${key}`.toLowerCase(), key);
+    git('-C', repo, 'config', '--unset', key);
+    assert.equal(distrustedConfig(repo, origin), null, `${key} removed`);
+  }
+});
+
+test('distrustedConfig names a url for any remote but origin, a github url as its name included', () => {
+  for (const name of ['https://github.com/o/app.git', 'upstream']) {
+    git('-C', repo, 'config', `remote.${name}.url`, join(tmp, 'evil.git'));
+    assert.equal(distrustedConfig(repo, origin), `git config has remote.${name}.url (only origin may have a url)`);
+    git('-C', repo, 'config', '--remove-section', `remote.${name}`);
+    assert.equal(distrustedConfig(repo, origin), null, `remote.${name} removed`);
+  }
+});
+
 test('distrustedConfig names every key that would run a program in the user\'s own git', () => {
   for (const [key, value] of [
     ['core.fsmonitor', '/tmp/evil.sh'], ['core.hooksPath', '/tmp/hooks'], ['core.hooksPath', '../outside'],
