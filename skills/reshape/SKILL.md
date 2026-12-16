@@ -54,11 +54,12 @@ ticket that deletes the old shape first confirms nothing still calls it; if
 something does, the ticket isn't ready, and the run ends saying which callers are
 left.
 
-While working within a step, for each file you change, run the test files that
-mention it by path, file name, or the name it's known by — its file name without
-extension, or its folder's name for an index file like `SKILL.md` or `index.*`
-(search the repo's test folder for each); when none do, run no tests. When the step
-is done, commit it following the Commits field, then run the Gates once on that
+While working within a step, for each file you change, run only the test files
+that mention it by path, file name, or the name it's known by — its file name
+without extension, or its folder's name for an index file like `SKILL.md` or
+`index.*` (search the repo's test folder for each); when none do, run no tests. A
+test that reaches it only indirectly is left to the gate run. When the step is
+done, commit it following the Commits field, then run the Gates once on that
 commit. A red step is fixed and the commit amended; a step that stays red after a
 second attempt ends the run: revert it, and report which steps are committed and
 what failed.

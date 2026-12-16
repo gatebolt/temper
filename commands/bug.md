@@ -64,11 +64,12 @@ bug report it works from. It ends in one of three places:
 While it works, post a progress line for each cause tested and each fix attempted,
 in the shape `debug: <cause or attempt> — <result>`.
 
-While it works, for each file you change, run the test files that mention it by
-path, file name, or the name it's known by — its file name without extension, or
-its folder's name for an index file like `SKILL.md` or `index.*` (search the repo's
-test folder for each); when none do, run no tests. Run every gate command once,
-when the fix is committed.
+While it works, for each file you change, run only the test files that mention it
+by path, file name, or the name it's known by — its file name without extension,
+or its folder's name for an index file like `SKILL.md` or `index.*` (search the
+repo's test folder for each); when none do, run no tests. A test that reaches it
+only indirectly is left to the gate run. Run every gate command once, when the fix
+is committed.
 
 Done when the fix is committed, or the run has stopped with its report.
 

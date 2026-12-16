@@ -271,3 +271,11 @@ test('feature\'s controller runs the gates once before the final whole-branch re
   assert.match(b5, /run every gate command once yourself/);
   assert.match(b5, /before (its|the) final whole-branch review/);
 });
+
+test('by-reference testing runs only files that name the change; the gate run covers the rest', () => {
+  for (const [name, text] of [['feature', command('feature')], ['bug', command('bug')], ['reshape', skill('reshape')]]) {
+    const t = text.replace(/\n\s*/g, ' ');
+    assert.match(t, /run only the test files that mention it/, name);
+    assert.match(t, /reaches it only indirectly is left to the gate run/, name);
+  }
+});

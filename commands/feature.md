@@ -106,13 +106,13 @@ finish takes the place of `superpowers:finishing-a-development-branch` here.
 While it runs, post a progress line as each task starts, as its review comes back,
 and as each fix starts, in the shape `build: task <n>/<total> — <what>`.
 
-While working, for each file you change, run the test files that mention it by
-path, file name, or the name it's known by — its file name without extension, or
-its folder's name for an index file like `SKILL.md` or `index.*` (search the repo's
-test folder for each); when none do, run no tests. Don't run the full suite inside
-a task. After the last task, and before the final whole-branch review, the
-controller runs every gate command in `.claude/temper.md` once; not an
-implementer.
+While working, for each file you change, run only the test files that mention it
+by path, file name, or the name it's known by — its file name without extension,
+or its folder's name for an index file like `SKILL.md` or `index.*` (search the
+repo's test folder for each); when none do, run no tests. A test that reaches it
+only indirectly is left to the gate run. Don't run the full suite inside a task.
+After the last task, and before the final whole-branch review, the controller runs
+every gate command in `.claude/temper.md` once; not an implementer.
 ```
 
 When a long session compacts, instructions in the conversation get summarised,
