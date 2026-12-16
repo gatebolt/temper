@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-  chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ import { waitFor } from './helpers/wait-for.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.mjs';
 import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
+import { mirrorDir } from '../lib/paths.mjs';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import {
@@ -70,7 +71,8 @@ async function setup({
     const stateFile = join(base, 'github', `gh-${i}.json`);
     const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile);
     repos[repo] = { remote, stateFile, seed };
-    hosts[repo] = githubHost({ repo, remote, gh, env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
+    hosts[repo] = githubHost({ repo, remote, gh, mirror: mirrorDir(home, repo),
+      env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
     boards.push({ project, board, list });
   }
 
@@ -612,11 +614,36 @@ test('a project\'s first card creates and pushes the project branch from main an
   assert.equal(await t.column('epic'), 'In Progress', 'the epic rolls up as its first child starts');
 });
 
+test('the clone is fetched from the watcher\'s mirror and fast-forwarded without running a hook it holds',
+  async () => {
+  const t = await setup();
+  await runCycle(t.opts);
+  const clone = t.clone();
+  const ran = join(t.base, 'hooks-ran');
+  for (const dir of [join(clone, '.git', 'hooks'), join(clone, '.husky')]) {
+    mkdirSync(dir, { recursive: true });
+    for (const hook of ['reference-transaction', 'post-merge', 'post-checkout', 'post-rewrite']) {
+      writeFileSync(join(dir, hook), `#!/bin/sh\necho ${hook} >> ${ran}\n`, { mode: 0o755 });
+    }
+  }
+  git(['-C', clone, 'config', 'core.hooksPath', '.husky']);
+  appendFileSync(join(clone, '.git', 'info', 'exclude'), '.husky/\n');
+  const { seed } = t.repos['o/app'];
+  git([...ID, '-C', seed, 'commit', '-q', '--allow-empty', '-m', 'main moves']);
+  git(['-C', seed, 'push', '-q', 'origin', 'main']);
+  await runCycle(t.opts);
+  assert.equal(git(['-C', clone, 'rev-parse', 'HEAD']), t.onRemote('refs/heads/main'));
+  assert.equal(git(['--git-dir', mirrorDir(t.home, 'o/app'), 'rev-parse', 'refs/remotes/origin/main']),
+    t.onRemote('refs/heads/main'));
+  assert.equal(existsSync(ran), false, existsSync(ran) ? readFileSync(ran, 'utf8') : '');
+});
+
 test('a new project branch is made from origin\'s main, never from a local branch a card planted', async () => {
   const t = await setup({ cards: project(), script: { '*': ready } });
   const clone = t.clone();
   mkdirSync(dirname(clone), { recursive: true });
-  t.hosts['o/app'].ensureClone(clone);
+  t.hosts['o/app'].fetch();
+  t.hosts['o/app'].ensureClone(clone, 'main');
   const planted = git([...ID, '-C', clone, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'planted']);
   git(['-C', clone, 'branch', 'project/kan-1-ship-it', planted]);
   assert.equal(await runCycle(t.opts), 'ran');

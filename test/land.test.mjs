@@ -82,7 +82,8 @@ process.exit(r.status ?? 1);
 `);
   const stateFile = join(base, 'gh-state.json');
   const gh = fakeGh(join(base, 'bin'), stateFile);
-  const host = githubHost({ repo: 'o/app', remote, gh,
+  const mirror = join(base, 'mirror.git');
+  const host = githubHost({ repo: 'o/app', remote, gh, mirror,
     env: { ...fakeGhEnv(stateFile), PATH: `${join(base, 'gitbin')}:${process.env.PATH}` } });
   const prs = prStore(join(home, '.local', 'state', 'temper-watch', 'prs.json'));
   const target = kind === 'project' ? PROJECT : 'main';
@@ -95,7 +96,7 @@ process.exit(r.status ?? 1);
     ? readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   return {
     board, project, base, home, clone, remote, seed, worktree, branch, lines, land, getCard, ticket, epic, initiative,
-    card, host, prs, stateFile,
+    card, host, prs, stateFile, mirror,
     ghState: () => JSON.parse(readFileSync(stateFile, 'utf8')),
     prCreates: () => ghCalls().filter(([a, b]) => a === 'pr' && b === 'create'),
     pushes: () => (existsSync(gitLog) ? readFileSync(gitLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
@@ -364,6 +365,52 @@ test('pushes are never forced', async () => {
     for (const argv of pushes) {
       assert.ok(!argv.some((a) => /^--force|^-f$|^\+|:\+|^--mirror/.test(a)), JSON.stringify(argv));
     }
+    await fake.close();
+  }
+});
+
+// Hooks in the clone's hooks dir and in an in-tree core.hooksPath (as husky sets), which a land must never run.
+function plantHooks(clone, ran) {
+  for (const dir of [join(clone, '.git', 'hooks'), join(clone, '.husky')]) {
+    mkdirSync(dir, { recursive: true });
+    for (const hook of ['reference-transaction', 'post-merge', 'post-checkout', 'post-rewrite', 'pre-push',
+      'pre-commit', 'post-commit', 'fsmonitor-watchman']) {
+      writeFileSync(join(dir, hook), `#!/bin/sh\necho ${hook} >> ${ran}\n`, { mode: 0o755 });
+    }
+  }
+  git(['-C', clone, 'config', 'core.hooksPath', '.husky']);
+}
+
+test('a card\'s commits reach GitHub only from the host\'s mirror, and no hook in the clone runs', async () => {
+  for (const kind of ['ticket', 'project', 'initiative']) {
+    const t = await setup({ kind: kind === 'ticket' ? 'ticket' : 'project' });
+    let card;
+    let want;
+    if (kind === 'initiative') {
+      await t.board.label(t.initiative.id, 'ready-to-land');
+      git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
+      const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
+      git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
+      commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
+      card = await t.board.getCard(t.initiative.id);
+      want = git(['-C', fix, 'rev-parse', 'HEAD']);
+    }
+    const ran = join(t.base, 'hooks-ran');
+    plantHooks(t.clone, ran);
+    const result = await t.land(card ? { card } : {});
+    assert.equal(result.ok, true, `${kind}: ${result.reason}`);
+    if (kind === 'ticket') assert.equal(t.onRemote(`refs/heads/${t.branch}`), git(['-C', t.clone, 'rev-parse', t.branch]));
+    if (kind === 'project') assert.equal(t.onRemote(`refs/heads/${PROJECT}`), result.merged);
+    if (kind === 'initiative') assert.equal(t.onRemote(`refs/heads/${PROJECT}`), want);
+    const pushes = t.pushes().filter((argv) => argv.includes('--no-verify'));
+    assert.equal(pushes.length, 1, kind);
+    for (const argv of t.pushes()) {
+      if (argv.includes('upload-pack')) continue;
+      assert.ok(!argv.includes('-C'), `${kind}: ${JSON.stringify(argv)}`);
+      assert.equal(argv[argv.indexOf('--git-dir') + 1], t.mirror, `${kind}: ${JSON.stringify(argv)}`);
+      assert.ok(argv.includes(t.remote), `${kind}: ${JSON.stringify(argv)}`);
+    }
+    assert.equal(existsSync(ran), false, `${kind}: ${existsSync(ran) ? readFileSync(ran, 'utf8') : ''}`);
     await fake.close();
   }
 });

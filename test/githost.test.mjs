@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
@@ -17,60 +17,17 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit(args).trim();
 const { githubHost } = await import('../lib/githost/github.mjs');
+const { distrustedConfig } = await import('../lib/safe-git.mjs');
 const { fakeGh, fakeGhEnv } = await import('./helpers/fake-gh.mjs');
 const { fakeBin } = await import('./helpers/fake-bin.mjs');
 
+// `gitLog` gets each argv of the host's git, through a git on its PATH that records it, then runs the real git.
 function ghFixture(state) {
   const remote = makeBare(join(tmp, 'remote.git'));
   const seed = makeRepo(join(tmp, 'seed'), { remote });
   hermeticGit(['-C', seed, 'push', '-q', 'origin', 'main']);
   const stateFile = join(tmp, 'gh-state.json');
   const gh = fakeGh(join(tmp, 'bin'), stateFile, state);
-  const host = githubHost({ repo: 'o/r', remote, gh, env: fakeGhEnv(stateFile) });
-  const calls = () => readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const setState = (patch) => writeFileSync(stateFile, JSON.stringify({
-    ...JSON.parse(readFileSync(stateFile, 'utf8')), ...patch }));
-  return { remote, seed, host, calls, setState, stateFile };
-}
-const pr = (over) => ({ number: 7, head: 'feat/x', base: 'main', url: 'https://github.com/o/r/pull/7',
-  state: 'OPEN', checks: [], title: 't', body: 'b', ...over });
-
-test('github host: ensureClone clones once and refuses a clone of another repo', () => {
-  const { host, remote } = ghFixture();
-  const dir = join(tmp, 'clones', 'o', 'r');
-  host.ensureClone(dir);
-  assert.ok(existsSync(join(dir, 'README.md')));
-  host.ensureClone(dir);
-  const other = githubHost({ repo: 'o/other', remote: makeBare(join(tmp, 'other.git')) });
-  assert.throws(() => other.ensureClone(dir), /not /);
-  assert.equal(git('-C', dir, 'config', '--get', 'remote.origin.url'), remote);
-});
-
-test('github host: ensureClone matches ssh and https urls of one repo', () => {
-  const a = githubHost({ repo: 'O/R' });
-  const dir = join(tmp, 'c');
-  hermeticGit(['init', '-q', '-b', 'main', dir]);
-  hermeticGit(['-C', dir, 'remote', 'add', 'origin', 'git@github.com:o/r.git']);
-  a.ensureClone(dir);
-  assert.throws(() => githubHost({ repo: 'o/z' }).ensureClone(dir), /not /);
-});
-
-test('github host: createBranch pushes the remote\'s own main, never a clone ref a card could write', () => {
-  const { remote, stateFile } = ghFixture();
-  const host = githubHost({ repo: 'o/r', remote, gh: join(tmp, 'bin', 'gh'), env: fakeGhEnv(stateFile) });
-  const w = join(tmp, 'cb');
-  host.ensureClone(w);
-  host.fetch(w);
-  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'local only']);
-  git('-C', w, 'branch', 'project/x', 'HEAD');
-  git('-C', w, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  host.createBranch(w, 'main', 'project/x');
-  assert.equal(git('--git-dir', remote, 'rev-parse', 'project/x'), git('--git-dir', remote, 'rev-parse', 'main'));
-});
-
-test('github host: pushBranch pushes without force', () => {
-  const { remote, seed, stateFile } = ghFixture();
-  // a git on PATH that records each push argv, then runs the real git
   const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
   const log = join(tmp, 'git-calls.jsonl');
   fakeBin(join(tmp, 'gitbin'), 'git', `#!/usr/bin/env node
@@ -78,11 +35,80 @@ require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process
 const r = require('node:child_process').spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: 'inherit' });
 process.exit(r.status ?? 1);
 `);
-  const host = githubHost({ repo: 'o/r', remote, gh: join(tmp, 'bin', 'gh'),
+  const mirror = join(tmp, 'mirrors', 'o', 'r.git');
+  const host = githubHost({ repo: 'o/r', remote, gh, mirror,
     env: { ...fakeGhEnv(stateFile), PATH: `${join(tmp, 'gitbin')}:${process.env.PATH}` } });
-  const pushes = [];
-  host.ensureClone(join(tmp, 'w'));
-  const w = join(tmp, 'w');
+  const calls = () => readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const setState = (patch) => writeFileSync(stateFile, JSON.stringify({
+    ...JSON.parse(readFileSync(stateFile, 'utf8')), ...patch }));
+  const gitLog = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  // The card sessions' clone, made by the host from its mirror.
+  const clone = () => {
+    const dir = join(tmp, 'clones', 'o', 'r');
+    host.fetch();
+    host.ensureClone(dir, 'main');
+    return dir;
+  };
+  return { remote, seed, host, calls, setState, stateFile, mirror, gitLog, clone };
+}
+const pr = (over) => ({ number: 7, head: 'feat/x', base: 'main', url: 'https://github.com/o/r/pull/7',
+  state: 'OPEN', checks: [], title: 't', body: 'b', ...over });
+
+// Every git that carries the credential runs in the mirror and names the remote by its url.
+function assertNetworkGitInMirror({ gitLog, mirror, remote }) {
+  const net = gitLog().filter((argv) => argv.includes('credential.helper=!gh auth git-credential'));
+  assert.ok(net.length > 0);
+  for (const argv of net) {
+    assert.ok(!argv.includes('-C'), JSON.stringify(argv));
+    assert.equal(argv[argv.indexOf('--git-dir') + 1], mirror, JSON.stringify(argv));
+    assert.ok(argv.includes(remote), JSON.stringify(argv));
+  }
+}
+
+test('github host: ensureClone makes the clone from the mirror once, on main, and refuses a clone of another repo', () => {
+  const { host, remote, clone, mirror } = ghFixture();
+  const dir = clone();
+  assert.ok(existsSync(join(dir, 'README.md')));
+  assert.equal(git('-C', dir, 'branch', '--show-current'), 'main');
+  assert.equal(git('-C', dir, 'rev-parse', '@{upstream}'), git('--git-dir', remote, 'rev-parse', 'main'));
+  assert.equal(git('--git-dir', mirror, 'rev-parse', 'refs/remotes/origin/main'), git('--git-dir', remote, 'rev-parse', 'main'));
+  host.ensureClone(dir, 'main');
+  const other = githubHost({ repo: 'o/other', remote: makeBare(join(tmp, 'other.git')), mirror: join(tmp, 'm2.git') });
+  assert.throws(() => other.ensureClone(dir, 'main'), /not /);
+  assert.equal(git('-C', dir, 'config', '--get', 'remote.origin.url'), remote);
+  assert.deepEqual(readdirSync(join(tmp, 'clones', 'o')), ['r'], 'nothing left beside it');
+});
+
+test('github host: ensureClone leaves nothing half made when main is missing', () => {
+  const { host } = ghFixture();
+  host.fetch();
+  const dir = join(tmp, 'clones', 'o', 'r');
+  assert.throws(() => host.ensureClone(dir, 'trunk'));
+  assert.deepEqual(readdirSync(join(tmp, 'clones', 'o')), []);
+});
+
+test('github host: ensureClone matches ssh and https urls of one repo', () => {
+  const a = githubHost({ repo: 'O/R' });
+  const dir = join(tmp, 'c');
+  hermeticGit(['init', '-q', '-b', 'main', dir]);
+  hermeticGit(['-C', dir, 'remote', 'add', 'origin', 'git@github.com:o/r.git']);
+  a.ensureClone(dir, 'main');
+  assert.throws(() => githubHost({ repo: 'o/z' }).ensureClone(dir, 'main'), /not /);
+});
+
+test('github host: createBranch pushes the remote\'s own main, never a clone ref a card could write', () => {
+  const { remote, host, clone } = ghFixture();
+  const w = clone();
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'local only']);
+  git('-C', w, 'branch', 'project/x', 'HEAD');
+  git('-C', w, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  host.createBranch('main', 'project/x');
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'project/x'), git('--git-dir', remote, 'rev-parse', 'main'));
+});
+
+test('github host: pushBranch takes the branch into the mirror and pushes it from there, without force', () => {
+  const { remote, seed, host, gitLog, mirror, clone } = ghFixture();
+  const w = clone();
   git('-C', w, 'checkout', '-q', '-b', 'feat/x');
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'one']);
   host.pushBranch(w, 'feat/x');
@@ -93,12 +119,69 @@ process.exit(r.status ?? 1);
   git('-C', seed, 'push', '-q', '--force', 'origin', 'feat/x');
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'two']);
   assert.throws(() => host.pushBranch(w, 'feat/x'));
-  pushes.push(...readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.includes('push')));
-  assert.ok(pushes.length >= 2);
+  const pushes = gitLog().filter((a) => a.includes('push'));
+  assert.equal(pushes.length, 2);
   assert.notEqual(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
   for (const argv of pushes) {
     assert.ok(!argv.some((a) => /^--force|^\+/.test(a)), JSON.stringify(argv));
   }
+  assertNetworkGitInMirror({ gitLog, mirror, remote });
+});
+
+test('github host: the network git never reads a clone\'s config: a proxy, a url rewrite or a remote named as the url', () => {
+  const { remote, host, gitLog, mirror, clone } = ghFixture();
+  const w = clone();
+  const evil = makeBare(join(tmp, 'evil.git'));
+  for (const [key, value] of [['http.proxy', 'http://127.0.0.1:9'], ['http.sslVerify', 'false'],
+    [`url.${evil}.insteadOf`, remote], [`remote.${remote}.url`, evil], [`remote.${remote}.pushurl`, evil]]) {
+    git('-C', w, 'config', '--add', key, value);
+  }
+  assert.equal(distrustedConfig(w, remote), 'git config has http.proxy');
+  git('-C', w, 'checkout', '-q', '-b', 'feat/x');
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'one']);
+  host.fetch();
+  host.pushBranch(w, 'feat/x');
+  host.createBranch('main', 'project/x');
+  host.fetchInto(w);
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'project/x'), git('--git-dir', remote, 'rev-parse', 'main'));
+  assert.equal(git('--git-dir', evil, 'for-each-ref'), '', 'nothing reached the planted remote');
+  assertNetworkGitInMirror({ gitLog, mirror, remote });
+});
+
+test('github host: createBranch takes main from GitHub, not from a remote a clone names by GitHub\'s url', () => {
+  const { remote, host, clone } = ghFixture();
+  const w = clone();
+  const evil = makeBare(join(tmp, 'evil.git'));
+  const planted = makeRepo(join(tmp, 'planted'), { remote: evil, files: { 'evil.txt': 'x\n' } });
+  git('-C', planted, 'push', '-q', 'origin', 'main');
+  git('-C', w, 'config', `remote.${remote}.url`, evil);
+  git('-C', w, 'config', '--add', `remote.${remote}.url`, evil);
+  assert.equal(distrustedConfig(w, remote), `git config has remote.${remote}.url (only origin may have a url)`);
+  host.createBranch('main', 'project/x');
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'project/x'), git('--git-dir', remote, 'rev-parse', 'main'));
+  assert.equal(git('--git-dir', evil, 'for-each-ref', 'refs/heads/project/'), '');
+});
+
+test('github host: no hook in a clone runs, from its hooks dir or a core.hooksPath, when the host takes from it', () => {
+  const { remote, host, clone } = ghFixture();
+  const w = clone();
+  git('-C', w, 'checkout', '-q', '-b', 'feat/x');
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'one']);
+  const ran = join(tmp, 'ran');
+  for (const dir of [join(w, '.git', 'hooks'), join(w, '.husky')]) {
+    mkdirSync(dir, { recursive: true });
+    for (const hook of ['reference-transaction', 'post-merge', 'post-checkout', 'pre-push', 'post-update',
+      'pre-receive', 'update', 'push-to-checkout', 'fsmonitor-watchman']) {
+      writeFileSync(join(dir, hook), `#!/bin/sh\necho ${hook} >> ${ran}\n`, { mode: 0o755 });
+    }
+  }
+  git('-C', w, 'config', 'core.hooksPath', '.husky');
+  host.fetch();
+  host.fetchInto(w);
+  host.pushBranch(w, 'feat/x');
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
+  assert.equal(existsSync(ran), false, existsSync(ran) ? readFileSync(ran, 'utf8') : '');
 });
 
 test('github host: openPr sends the body on stdin and returns the number and url', () => {
@@ -158,16 +241,13 @@ test('github host: failedLog skips newer runs that passed and prefers the PR hea
 });
 
 test('github host: gh and network git failures are HostErrors; a non-fast-forward push is rejected', () => {
-  const { host, setState, seed } = ghFixture();
+  const { host, setState, seed, clone } = ghFixture();
   setState({ fail: { 'pr create': 'HTTP 502: Bad Gateway' } });
   assert.throws(() => host.openPr({ head: 'h', base: 'main', title: 't', body: '' }),
     { name: 'HostError', kind: 'transient', message: /502/ });
-  const lost = join(tmp, 'lost');
-  hermeticGit(['init', '-q', '-b', 'main', lost]);
-  hermeticGit(['-C', lost, 'remote', 'add', 'origin', join(tmp, 'gone.git')]);
-  assert.throws(() => host.fetch(lost), { name: 'HostError', kind: 'transient' });
-  const w = join(tmp, 'w');
-  host.ensureClone(w);
+  const lost = githubHost({ repo: 'o/r', remote: join(tmp, 'gone.git'), mirror: join(tmp, 'lost.git') });
+  assert.throws(() => lost.fetch(), { name: 'HostError', kind: 'transient' });
+  const w = clone();
   hermeticGit([...ID, '-C', seed, 'commit', '-q', '--allow-empty', '-m', 'moved']);
   git('-C', seed, 'push', '-q', 'origin', 'main');
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);

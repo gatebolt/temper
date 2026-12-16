@@ -68,7 +68,7 @@ process.exit(r.status ?? 1);
     prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, title: 't', body: 'b' }],
     runs: { [branch]: { id: 77, log: 'test\tstep\tFAIL: thing is wrong' } },
   });
-  const host = githubHost({ repo: 'o/app', remote, gh,
+  const host = githubHost({ repo: 'o/app', remote, gh, mirror: join(base, 'mirror.git'),
     env: { ...fakeGhEnv(stateFile), PATH: `${join(base, 'gitbin')}:${process.env.PATH}` } });
   const prs = prStore(join(home, '.local', 'state', 'temper-watch', 'prs.json'));
   prs.track({ cardId: card.id, projectId: project.id, repo: 'o/app', number: 1, url: URL, branch, kind });
@@ -82,12 +82,18 @@ process.exit(r.status ?? 1);
     Object.assign(state.prs[0], changes);
     writeFileSync(stateFile, JSON.stringify(state));
   };
+  // The git upkeep itself ran, apart from the watcher's fetch each cycle.
+  const inUpkeep = [];
   return {
-    board, card, base, home, clone, remote, seed, branch, worktree, lines, prs, setPr,
-    // The watcher fetches its clone once a cycle, before upkeep.
-    upkeep: (over = {}) => {
-      git(['-C', clone, 'fetch', '-q', '--prune', 'origin']);
-      return upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l), ...over });
+    board, card, base, home, clone, remote, seed, branch, worktree, lines, prs, setPr, host,
+    // The watcher fetches GitHub into the host's mirror once a cycle, before upkeep.
+    upkeep: async (over = {}) => {
+      host.fetch();
+      const start = hostGit().length;
+      try {
+        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
+          ...over });
+      } finally { inUpkeep.push(...hostGit().slice(start)); }
     },
     getCard: () => board.getCard(card.id),
     comments: () => fake.state.comments.filter((c) => c.taskId === card.id).map((c) => c.content),
@@ -95,7 +101,7 @@ process.exit(r.status ?? 1);
       try { return git(['--git-dir', remote, 'rev-parse', '--verify', '-q', ref]); } catch { return null; }
     },
     pushes: () => hostGit().filter((argv) => argv.includes('push')),
-    fetches: () => hostGit().filter((argv) => argv.includes('fetch')),
+    fetches: () => inUpkeep.filter((argv) => argv.includes('fetch')),
     hasBranch: () => {
       try { git(['-C', clone, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
     },
