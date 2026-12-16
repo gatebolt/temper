@@ -200,6 +200,8 @@ test('the card skill branches from the base it is given and reads the watcher\'s
   assert.match(card, /base=/);
   assert.match(card, /CI failed:/);
   assert.match(card, /Conflict:/);
+  assert.match(card.replace(/\n\s*/g, ' '), new RegExp('If the merge can\'t be resolved, abort it and move the card to '
+    + 'Blocked with `Needs you: merge conflict with main in <files>`'));
   assert.doesNotMatch(card, new RegExp('bare repo|plain git|TEMPER_' + 'ORIGIN', 'i'));
 });
 

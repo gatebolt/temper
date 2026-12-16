@@ -199,6 +199,8 @@ uncommitted is yours, below.
      falls back to the merge-base, the full check runs as before.
    - **`Conflict:`:** run `git merge origin/<default branch>`, resolve the
      conflicts in the files the comment names, keeping both sides' intent, and commit the merge.
+     If the merge can't be resolved, abort it and move the card to Blocked with
+     `Needs you: merge conflict with main in <files>`, and end.
      Then go through **Choosing the review** with `--reviewed` as above, and
      `temper:check`.
 
@@ -380,7 +382,9 @@ project branch without its `project/`.
      when it shows a real bug.
    - **`Conflict:`:** run `git merge origin/<default branch>`, resolve the
      conflicts in the files the comment names, keeping both sides' intent, and
-     commit the merge.
+     commit the merge. If the merge can't be resolved, abort it and move the
+     Initiative to Blocked with `Needs you: merge conflict with main in <files>`,
+     and end.
 3. Go through **Choosing the review**, with `--reviewed` set to the sha you
    noted in step 1. Load `temper:check` with mode `build`, the review plan's
    fixed point, panel and quality seat, the `CI failed:` log or the `Conflict:` as the intent,
