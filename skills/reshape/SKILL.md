@@ -54,6 +54,8 @@ ticket that deletes the old shape first confirms nothing still calls it; if
 something does, the ticket isn't ready, and the run ends saying which callers are
 left.
 
+Before writing code, load `temper:stack-skills`' Writing section.
+
 While working within a step, for each file you change, run only the test files
 that mention it by path, file name, or the name it's known by — its file name
 without extension, or its folder's name for an index file like `SKILL.md` or

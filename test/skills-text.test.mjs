@@ -323,3 +323,13 @@ test('check seats Architecture and judges standards against recognised tools and
   const fixes = check.slice(check.indexOf('## 3. Fixes'), check.indexOf('## 4.'));
   assert.match(fixes, /`temper:stack-skills`' Writing section/);
 });
+
+test('every writer loads the stack skills before writing code', () => {
+  const writers = [['feature', command('feature')], ['bug', command('bug')], ['reshape', skill('reshape')], ['card', skill('card')]];
+  for (const [name, text] of writers) assert.match(text.replace(/\n\s*/g, ' '), /`temper:stack-skills`' Writing section/, name);
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const pinned = f.slice(f.indexOf('## Handing back to temper'), f.indexOf('### B4.'));
+  assert.match(pinned, /`temper:stack-skills`/);
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /stack skills/);
+});
