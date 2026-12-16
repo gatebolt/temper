@@ -44,7 +44,7 @@ const ok = async (...args) => {
   assert.equal(r.code, 0, r.stderr);
   return r.json;
 };
-const eventLog = async () => unstamp(await readFile(join(home, '.claude', 'temper-auto', project.id, 'events.log'), 'utf8'));
+const eventLog = async () => unstamp(await readFile(join(home, '.local', 'state', 'temper-watch', 'events.log'), 'utf8'));
 const columnNames = () =>
   fake.state.columns.filter((c) => c.projectId === project.id).sort((a, b) => a.position - b.position)
     .map((c) => c.name);

@@ -187,6 +187,22 @@ test('the gates get the scratch clone, main\'s Gates: line and a compose project
   assert.equal(args.at(-1), 'token=none');
 });
 
+test('a stop signal mid-gates leaves the card labelled for the next land, and nothing is pushed', async () => {
+  const t = await setup({ gates: 'sleep 30' });
+  const controller = new AbortController();
+  const landing = t.land({ signal: controller.signal, killGraceMs: 300 });
+  await new Promise((r) => setTimeout(r, 500));
+  controller.abort();
+  const result = await landing;
+  assert.equal(result.aborted, true);
+  const card = await t.getCard();
+  assert.equal(card.column, 'In Progress');
+  assert.ok(card.labels.includes('ready-to-land'));
+  assert.equal(t.onRemote(`refs/heads/${t.branch}`), null);
+  assert.ok(t.lines.some((l) => l.includes('the watcher is stopping; the card stays labelled')), t.lines.join('\n'));
+  assert.equal(t.scratchLeft(), false);
+});
+
 test('repo config that would run a command blocks the land, and nothing is pushed', async () => {
   const t = await setup();
   git(['-C', t.clone, 'config', 'filter.evil.smudge', `touch ${join(t.base, 'pwned')}`]);

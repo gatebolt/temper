@@ -1,0 +1,949 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import {
+  chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
+import { IDENTITY } from './helpers/board-fixture.mjs';
+import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
+import { fakeClaude } from './helpers/fake-claude.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
+import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
+import { alive } from './helpers/alive.mjs';
+import { unstamp } from './helpers/events.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
+import { createClient, KaneoError } from '../lib/kaneo.mjs';
+import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
+import { githubHost } from '../lib/githost/github.mjs';
+import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
+import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import {
+  FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
+} from '../lib/watch.mjs';
+
+const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
+const TOKEN = 'tok-WATCH-SECRET-987';
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
+const git = (args, opts = {}) => String(hermeticGit(args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts }) ?? '').trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MIN = 60_000;
+
+sealProcessEnv();
+// The land's own git (the squash commit) runs in this process.
+Object.assign(process.env, IDENTITY);
+
+let fake;
+afterEach(async () => { await fake?.close(); fake = undefined; });
+
+// Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
+// `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
+async function setup({
+  cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
+} = {}) {
+  fake = await startFakeKaneo({ token: TOKEN });
+  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-')));
+  const home = join(base, 'home');
+  mkdirSync(join(home, '.config', 'temper'), { recursive: true, mode: 0o700 });
+  const keyFile = join(home, '.config', 'temper', 'kaneo');
+  writeFileSync(keyFile, `url=${fake.url}\nkey=${TOKEN}\n`, { mode: 0o600 });
+  if (watch !== undefined) writeFileSync(join(home, '.config', 'temper', 'watch.json'), watch);
+  const client = createClient({ url: fake.url, token: TOKEN, perMinute: Infinity });
+
+  const repos = {};
+  const hosts = {};
+  const boards = [];
+  for (const [i, { slug, repo, list }] of [
+    { slug: 'kan', repo: 'o/app', list: cards }, { slug: 'app', repo: 'o/other', list: other }].entries()) {
+    const project = fake.state.addProject({ slug, name: slug.toUpperCase(), description: `GitHub: ${repo}\nNotes.` });
+    const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
+    await board.ensureColumns();
+    const remote = makeBare(join(base, 'github', `${repo.replace('/', '-')}.git`));
+    const seed = makeRepo(join(base, 'seeds', slug), { remote,
+      files: { 'README.md': `# ${repo}\n`, '.claude/temper.md': `# temper\n\n- Gates: ${gates}\n` } });
+    git(['-C', seed, 'push', '-q', 'origin', 'main']);
+    const stateFile = join(base, 'github', `gh-${i}.json`);
+    const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile);
+    repos[repo] = { remote, stateFile, seed };
+    hosts[repo] = githubHost({ repo, remote, gh, env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
+    boards.push({ project, board, list });
+  }
+
+  const tasks = {};
+  for (const { project, list } of boards) {
+    for (const c of list) {
+      tasks[c.key] = fake.state.addTask({ projectId: project.id, title: c.title ?? c.key, column: c.column ?? 'Ready',
+        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position });
+      tasks[c.key].projectId = project.id;
+    }
+    for (const c of list) {
+      if (c.parent) fake.state.addRelation(tasks[c.parent].id, tasks[c.key].id, 'subtask');
+      for (const blocker of c.blockedBy ?? []) fake.state.addRelation(tasks[blocker].id, tasks[c.key].id, 'blocks');
+    }
+  }
+
+  // Safety Net as an install leaves it: no npm runs.
+  const state = join(home, '.local', 'state', 'temper-watch');
+  if (safetyNet) {
+    const pkg = join(state, 'safety-net', 'pkg', 'node_modules', 'cc-safety-net');
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ version: SAFETY_NET_VERSION }));
+  }
+
+  const claude = fakeClaude(join(base, 'fakebin'));
+  const scriptFile = join(base, 'script.json');
+  writeFileSync(scriptFile, JSON.stringify(script));
+  const callLog = join(base, 'claude.jsonl');
+  const clockFile = join(base, 'clock');
+  const env = hermeticEnv(base, {
+    PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), DOCKER_HOST: 'unix:///nonexistent/docker.sock',
+    FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: callLog, FAKE_CLOCK: clockFile, ...IDENTITY,
+  });
+  // Real time, plus whatever the fake claude has moved the fake clock on.
+  const started = Date.now();
+  const fakeMs = () => (existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8') || 0) : 0);
+  const opts = {
+    client, home, env, claude, pluginDir: ROOT,
+    hostFor: (repo) => hosts[repo],
+    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, ...limits },
+    pollMs: () => 5, sleep, now: () => started + (Date.now() - started) + fakeMs(), platform: 'linux',
+    ...(land ? { land } : {}), ...(upkeep ? { upkeep } : {}),
+  };
+  const [kan, app] = boards;
+  const cardOf = (key) => fake.state.tasks.find((x) => x.id === tasks[key].id);
+  const boardOf = (key) => boards.find((b) => b.project.id === tasks[key].projectId).board;
+  return {
+    opts, base, home, state, keyFile, tasks, repos, hosts, env, kan, app, clockFile,
+    clone: (repo = 'o/app') => join(home, '.local', 'share', 'temper-watch', 'repos', ...repo.split('/')),
+    events: () => (existsSync(join(state, 'events.log')) ? unstamp(readFileSync(join(state, 'events.log'), 'utf8')) : ''),
+    calls: () => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : []),
+    prompts: () => (existsSync(callLog)
+      ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).argv[1]) : []),
+    card: (key) => boardOf(key).getCard(tasks[key].id),
+    column: async (key) => (await boardOf(key).getCard(tasks[key].id)).column,
+    comments: (key) => fake.state.comments.filter((c) => c.taskId === cardOf(key).id).map((c) => c.content),
+    move: (key, column) => boardOf(key).moveCard(tasks[key].id, column),
+    cardState: (ticket) => JSON.parse(readFileSync(join(state, 'cards', `${ticket}.json`), 'utf8')),
+    status: () => JSON.parse(readFileSync(join(state, 'status.json'), 'utf8')),
+    ghState: (repo = 'o/app') => JSON.parse(readFileSync(repos[repo].stateFile, 'utf8')),
+    onRemote: (ref, repo = 'o/app') => {
+      try { return git(['--git-dir', repos[repo].remote, 'rev-parse', '--verify', '-q', ref]); } catch { return null; }
+    },
+  };
+}
+
+const result = (usage = { input_tokens: 1, output_tokens: 1 }) => ({ result: usage });
+const ready = [{ label: 'ready-to-land' }, result()];
+const done = [{ move: 'Done' }, result()];
+const count = (text, needle) => text.split(needle).length - 1;
+// A land that fails as a red gate does, the way landCard leaves the card; a card it can't land is skipped.
+async function failingLand({ card, board }) {
+  await board.unlabel(card.id, 'ready-to-land');
+  if (card.column !== 'In Progress') return { ok: false, reason: `card is ${card.column}`, skip: true };
+  await board.moveCard(card.id, 'In Progress', 'Land failed: gate red');
+  return { ok: false, reason: 'gate red' };
+}
+const blockedNote = (t, key, text) => t.comments(key).some((c) => c.startsWith(`${MOVE_MARKER} Moved to Blocked`)
+  && c.includes(text));
+
+// --- Claiming and picking --------------------------------------------------------------------------------------
+
+test('claims a Ready ticket by moving it to In Progress and starts /temper:card with base=main', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.ok(t.comments('s').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`)), t.comments('s').join('\n'));
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.equal(realpathSync(t.calls()[0].cwd), realpathSync(t.clone()));
+});
+
+test('resumes a card left In Progress after a restart', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Progress' }], script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
+});
+
+test('builds the top Ready card, then the other board\'s top card next', async () => {
+  const t = await setup({
+    cards: [{ key: 'low', type: 'story', position: 2 }, { key: 'top', type: 'story', position: 1 }],
+    other: [{ key: 'o', type: 'story', position: 5 }],
+    script: { '*': done },
+  });
+  for (let i = 0; i < 3; i++) assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(),
+    ['/temper:card KAN-2 base=main', '/temper:card APP-1 base=main', '/temper:card KAN-1 base=main']);
+});
+
+test('one build at a time', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 1);
+  assert.equal(await t.column('b'), 'Ready');
+});
+
+test('a built ticket is landed as a PR to main in the next cycle', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story', title: 'Add thing' }],
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  const [pr] = t.ghState().prs;
+  assert.deepEqual([pr.head, pr.base, pr.title], ['feat/kan-1-add-thing', 'main', 'Add thing (KAN-1)']);
+  assert.ok(t.onRemote('refs/heads/feat/kan-1-add-thing'));
+  const card = await t.card('s');
+  assert.ok(!card.labels.includes('ready-to-land'));
+  assert.match(card.description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
+  assert.equal(t.calls().length, 1, 'no session for a landed card');
+});
+
+test('a card answered from Blocked back to Ready resumes from its branch', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  git(['-C', t.clone(), 'branch', 'feat/kan-1-thing']);
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
+  assert.match(t.events(), /^KAN-1 watch: resume — resuming from branch feat\/kan-1-thing at [0-9a-f]+$/m);
+});
+
+test('a ticket with two branches is Blocked, and no session starts', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  git(['-C', t.clone(), 'branch', 'feat/kan-1-thing']);
+  git(['-C', t.clone(), 'branch', 'fix/kan-1-other']);
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 0);
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: several branches for KAN-1: feat/kan-1-thing, fix/kan-1-other'));
+});
+
+// --- Fix rounds ------------------------------------------------------------------------------------------------
+
+test('the card skill words its fix lines as the watcher matches them', () => {
+  const skill = readFileSync(join(ROOT, 'skills', 'card', 'SKILL.md'), 'utf8');
+  const examples = [...skill.matchAll(/`([a-z][\w-]*: fixes — round[^`]*)`/g)].map((m) => m[1]);
+  assert.ok(examples.length, 'the skill gives a fix line');
+  for (const line of examples) assert.match(`KAN-12 ${line}`, FIX_LINE);
+});
+
+test('a fix line counts a fix round; the fourth blocks', async () => {
+  const fixes = [1, 2, 3, 4].flatMap((n) => [{ emit: `check: fixes — round ${n}, fixing 1 finding` }, { sleep: 60 }]);
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [...fixes, { sleep: 20_000 }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — 4th fix round'), t.comments('s').join('\n'));
+  assert.equal(t.cardState('KAN-1').fixRounds, 4);
+  assert.equal(alive(t.calls()[0].pid), false);
+});
+
+test('three fix lines leave the card to finish', async () => {
+  const fixes = [1, 2, 3].map((n) => ({ emit: `check: fixes — round ${n}, fixing 1 finding` }));
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [...fixes, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.equal(t.cardState('KAN-1').fixRounds, 3);
+});
+
+test('a failed land counts a fix round, and the fourth blocks', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] }],
+    script: { '*': ready },
+    land: failingLand,
+  });
+  for (let round = 1; round <= 3; round++) {
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.equal(t.cardState('KAN-1').fixRounds, round);
+  }
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — 4th fix round. Got to: land failed: gate red'),
+    t.comments('s').join('\n'));
+  assert.equal(t.calls().length, 3, 'no session after the fourth round');
+});
+
+test('a red CI sent back by upkeep counts a fix round', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
+    upkeep: async ({ rec, board, prs }) => {
+      await board.moveCard(rec.cardId, 'In Progress', 'CI red: fix try 1 of 2');
+      prs.update(rec.cardId, { phase: 'fixing' });
+      return 'fix';
+    },
+  });
+  const prs = join(t.state, 'prs.json');
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(prs, JSON.stringify([{ cardId: t.tasks.s.id, projectId: t.tasks.s.projectId, repo: 'o/app', number: 1,
+    url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', ciTries: 0, phase: 'ci' }]));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-1').fixRounds, 1);
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
+});
+
+test('an upkeep that throws is noted and the cycle goes on', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': ready },
+    upkeep: async () => { throw new Error('gh: HTTP 502'); },
+  });
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: 'gone', projectId: t.tasks.s.projectId,
+    repo: 'o/app', number: 9, url: 'https://github.com/o/app/pull/9', branch: 'feat/x', kind: 'ticket', phase: 'ci' }]));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^watch: note — upkeep of https:\/\/github\.com\/o\/app\/pull\/9 failed: gh: HTTP 502$/m);
+});
+
+// --- Clones and files ------------------------------------------------------------------------------------------
+
+test('each repo gets its own clone under ~/.local/share/temper-watch/repos and the user\'s folders are untouched',
+  async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }], other: [{ key: 'b', type: 'story' }], script: { '*': done } });
+  const before = readdirSync(t.base).sort();
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  for (const repo of ['o/app', 'o/other']) {
+    assert.equal(git(['-C', t.clone(repo), 'config', '--get', 'remote.origin.url']), t.repos[repo].remote);
+  }
+  assert.equal(realpathSync(t.calls()[1].cwd), realpathSync(t.clone('o/other')));
+  assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
+  assert.deepEqual(readdirSync(t.home).sort(), ['.config', '.local']);
+  assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')), ['kaneo']);
+  assert.deepEqual(readdirSync(join(t.home, '.local')).sort(), ['share', 'state']);
+});
+
+test('a dirty clone waits for that board only, said once', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }], other: [{ key: 'b', type: 'story' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  writeFileSync(join(t.clone(), 'notes.txt'), 'mine\n');
+  await t.move('a', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+  assert.equal(count(t.events(), 'watch: waiting — KAN (o/app): clone has uncommitted changes\n'), 1);
+  rmSync(join(t.clone(), 'notes.txt'));
+  assert.equal(await runCycle(t.opts), 'ran');
+});
+
+test('a clone off main, or with a command in its git config, waits; the command never runs', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const marker = join(t.base, 'fsmonitor-ran');
+  const hook = join(t.base, 'fsmonitor.sh');
+  writeFileSync(hook, `#!/bin/sh\necho ran >> ${marker}\n`);
+  chmodSync(hook, 0o755);
+  git(['-C', t.clone(), 'config', 'core.fsmonitor', hook]);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(existsSync(marker), false);
+  assert.match(t.events(), /^watch: waiting — KAN \(o\/app\): clone git config has core\.fsmonitor; remove it$/m);
+  git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
+  git(['-C', t.clone(), 'checkout', '-q', '-b', 'side']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.match(t.events(), /^watch: waiting — KAN \(o\/app\): clone is not on main$/m);
+  assert.equal(t.calls().length, 0);
+});
+
+test('the clone fast-forwards its main to GitHub\'s each cycle', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const seed = t.repos['o/app'].seed;
+  writeFileSync(join(seed, 'new.txt'), 'new\n');
+  git([...ID, '-C', seed, 'add', '-A']);
+  git([...ID, '-C', seed, 'commit', '-q', '-m', 'new']);
+  git(['-C', seed, 'push', '-q', 'origin', 'main']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(git(['-C', t.clone(), 'rev-parse', 'main']), git(['-C', seed, 'rev-parse', 'main']));
+});
+
+test('a GitHub: line that is not owner/repo is noted, and other boards still build', async () => {
+  const t = await setup({ other: [{ key: 'b', type: 'story' }], script: { '*': done } });
+  fake.state.projects[0].description = 'GitHub: ../../etc';
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.match(t.events(), /^watch: waiting — KAN \(\.\.\/\.\.\/etc\): \.\.\/\.\.\/etc is not owner\/repo$/m);
+});
+
+// --- Status and events -----------------------------------------------------------------------------------------
+
+test('writes status.json and timestamped events', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }, { key: 'c', type: 'story', column: 'Blocked' },
+      { key: 'p', type: 'story', labels: ['Paused'] }],
+    script: { '*': [{ emit: 'Reading.\nbuild: task 1/2 — add the table' }, ...done] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const status = t.status();
+  assert.ok(Math.abs(Date.parse(status.updatedAt) - Date.now()) < 60_000);
+  assert.equal(status.current, null);
+  assert.deepEqual(status.queue, ['KAN-2']);
+  assert.deepEqual(status.blocked, ['KAN-3']);
+  assert.deepEqual(status.paused, ['KAN-4']);
+  assert.deepEqual(status.prs, []);
+  assert.equal(typeof status.kaneoRequestsLastMinute, 'number');
+  const raw = readFileSync(join(t.state, 'events.log'), 'utf8').split('\n').filter(Boolean);
+  for (const line of raw) assert.match(line, /^\d{4}-\d\d-\d\dT[\d:.]+Z \S/);
+  assert.match(t.events(), /^KAN-1 build: task 1\/2 — add the table$/m);
+  assert.doesNotMatch(t.events(), /Reading/);
+});
+
+test('status.json names the card being built and its phase while it runs', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }],
+    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] },
+  });
+  const running = runCycle(t.opts);
+  await waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === 'check',
+    'the check phase in status.json');
+  assert.deepEqual(t.status().current, { ticket: 'KAN-1', phase: 'check' });
+  await running;
+  assert.equal(t.status().current, null);
+});
+
+test('status.json lists the open PRs', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }], upkeep: async () => 'waiting' });
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks.s.id, projectId: t.tasks.s.projectId,
+    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket',
+    phase: 'review' }]));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(t.status().prs, [{ ticket: 'KAN-1', url: 'https://github.com/o/app/pull/1', phase: 'review' }]);
+});
+
+// --- Budgets ---------------------------------------------------------------------------------------------------
+
+// The fake claude moves the fake clock on; the watcher's `now` reads it.
+const every5Min = (n) => Array.from({ length: n },
+  (_, i) => [{ emit: `build: task ${i + 1}/${n} — step` }, { sleep: 40 }, { advanceClock: 5 * MIN }]).flat();
+
+test('progress lines keep a card alive past the stall limit', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': [...every5Min(8), ...ready] },
+    limits: { stallMs: 20 * MIN },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(Number(readFileSync(t.clockFile, 'utf8')) >= 40 * MIN);
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
+test('silence past 20 minutes stops it', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: 20 * MIN },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — stall 20 min. Got to: KAN-1 build: task 1/1 — start'),
+    t.comments('s').join('\n'));
+  assert.match(t.events(), /^KAN-1 watch: blocked — budget exceeded — stall 20 min$/m);
+  assert.equal(alive(t.calls()[0].pid), false);
+});
+
+test('no total time limit', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': [...every5Min(36), ...ready] },
+    limits: { stallMs: 20 * MIN },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(Number(readFileSync(t.clockFile, 'utf8')) >= 180 * MIN);
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
+test('the cost ceiling blocks after summed sessions', async () => {
+  const session = [{ label: 'ready-to-land' }, { resultEvent: { total_cost_usd: 0.6, usage: {} } }];
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': session }, watch: '{ "cardCostLimitUsd": 1 }',
+    land: failingLand,
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-1').costUsd, 0.6);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — cost $1.20 of $1.00'), t.comments('s').join('\n'));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 2, 'no third session');
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 3);
+  assert.match(t.events(), /^KAN-1 watch: budget reset — moved out of Blocked to Ready$/m);
+  assert.equal(t.cardState('KAN-1').costUsd, 0.6);
+});
+
+test('a card already at its cost ceiling is Blocked before a session starts', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story', column: 'In Progress' }], script: { '*': ready },
+    watch: '{ "cardCostLimitUsd": 2 }' });
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 0, costUsd: 2.5,
+    tokens: { input: 0, output: 0 } }));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 0);
+  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — cost $2.50 of $2.00'), t.comments('s').join('\n'));
+});
+
+test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
+  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-settings-')));
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25 });
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3 });
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
+  assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
+  assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number/);
+});
+
+test('moving a Blocked card out of Blocked resets its fix rounds and spend', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready } });
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'),
+    JSON.stringify({ fixRounds: 4, costUsd: 9, tokens: { input: 9, output: 9 } }));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.cardState('KAN-1').blocked, true);
+  await t.move('s', 'In Progress');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const state = t.cardState('KAN-1');
+  assert.equal(state.fixRounds, 0);
+  assert.equal(state.blocked, undefined);
+  assert.match(t.events(), /^KAN-1 watch: budget reset — moved out of Blocked to In Progress$/m);
+});
+
+// --- Projects --------------------------------------------------------------------------------------------------
+
+const project = (extra = []) => [
+  { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+  { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
+  { key: 'a', type: 'story', parent: 'epic' },
+  { key: 'b', type: 'story', parent: 'epic' },
+  ...extra,
+];
+
+test('a project\'s first card creates and pushes the project branch from main and starts with base=project/<…>',
+  async () => {
+  const t = await setup({ cards: project(), script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it']);
+  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), t.onRemote('refs/heads/main'));
+  assert.equal(await t.column('epic'), 'In Progress', 'the epic rolls up as its first child starts');
+});
+
+test('a project branch already on GitHub is kept, even after the Initiative is renamed', async () => {
+  const t = await setup({ cards: project(), script: { '*': ready } });
+  const seed = t.repos['o/app'].seed;
+  git(['-C', seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-old-name']);
+  fake.state.tasks.find((x) => x.id === t.tasks.init.id).title = 'New name';
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-old-name']);
+  assert.equal(t.onRemote('refs/heads/project/kan-1-new-name'), null);
+});
+
+test('a project card is landed onto its project branch', async () => {
+  const t = await setup({
+    cards: project(), script: { '*': [{ worktree: 'kan-3-a' }, { commit: 'add a' }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('a'), 'Done');
+  assert.equal(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%s', 'project/kan-1-ship-it']),
+    'a (KAN-3)');
+  assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it',
+    '/temper:card KAN-4 base=project/kan-1-ship-it']);
+});
+
+test('a Paused initiative\'s tree is skipped; another project still builds', async () => {
+  const t = await setup({
+    cards: project().map((c) => (c.key === 'init' ? { ...c, labels: ['Paused'] } : c)),
+    other: [{ key: 'o', type: 'story' }], script: { '*': done },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.deepEqual(t.status().paused, ['KAN-1']);
+});
+
+test('a Blocked project card blocks its initiative; other tickets build', async () => {
+  const t = await setup({
+    cards: project([{ key: 't', type: 'bug' }]).map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)),
+    script: { '*': done },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('init'), 'Blocked');
+  assert.ok(blockedNote(t, 'init', 'Paused: #3 is Blocked'), t.comments('init').join('\n'));
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-5 base=main']);
+  await t.move('a', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('init'), 'In Progress', 'freed once nothing in its tree is Blocked');
+});
+
+test('an initiative the watcher blocked is freed after a restart, one the user blocked is not', async () => {
+  const t = await setup({
+    cards: project().map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)), script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('init'), 'Blocked');
+  await t.move('a', 'Ready');
+  // A new watcher: a fresh options object, so nothing is remembered in memory.
+  assert.equal(await runCycle({ ...t.opts }), 'ran');
+  assert.equal(await t.column('init'), 'In Progress');
+  await t.move('init', 'Blocked');
+  assert.equal(await runCycle({ ...t.opts }), 'idle');
+  assert.equal(await t.column('init'), 'Blocked');
+});
+
+test('the wrap-up runs once the tree is done, and a wrapped initiative gets one project PR', async () => {
+  const t = await setup({
+    cards: [
+      { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+      { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
+    ],
+    script: { 'KAN-1': [
+      { board: ['card-update', { ref: 'KAN-1', description: '## Wrap-up\n\nShipped it all.' }] },
+      { label: 'wrapped' }, result()] },
+  });
+  git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=project/kan-1-ship-it']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  const { prs } = t.ghState();
+  assert.equal(prs.length, 1);
+  assert.deepEqual([prs[0].head, prs[0].base, prs[0].title, prs[0].body],
+    ['project/kan-1-ship-it', 'main', 'Ship it (KAN-1)', 'Shipped it all.']);
+  assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
+  assert.equal(t.calls().length, 1, 'one wrap-up');
+});
+
+test('a wrap-up that ends without labelling the Initiative wrapped Blocks it', async () => {
+  const t = await setup({
+    cards: [{ key: 'init', type: 'initiative', column: 'In Progress' }, { key: 'e', type: 'epic', column: 'Done',
+      parent: 'init' }],
+    script: { '*': [result()] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('init'), 'Blocked');
+  assert.ok(blockedNote(t, 'init', 'the wrap-up session ended without labelling the Initiative wrapped'));
+});
+
+test('an Initiative sent back to fix its project PR is resumed on its project branch', async () => {
+  const t = await setup({
+    cards: [{ key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['wrapped'],
+      description: 'PR: https://github.com/o/app/pull/1' }, { key: 'e', type: 'epic', column: 'Done', parent: 'init' }],
+    script: { '*': ready },
+  });
+  git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks.init.id, projectId: t.tasks.init.projectId,
+    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'project/kan-1-ship-it', kind: 'project',
+    ciTries: 1, phase: 'fixing' }]));
+  assert.equal(await runCycle({ ...t.opts, upkeep: async () => 'skipped' }), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=project/kan-1-ship-it']);
+});
+
+// --- Follow-ups and roll-ups -----------------------------------------------------------------------------------
+
+test('a hand-written comment on a Done card becomes one Backlog follow-up', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Done', title: 'Health endpoint' }] });
+  fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });
+  assert.equal(await runCycle(t.opts), 'idle');
+  fake.state.comments.push({ id: 'm_hand', taskId: t.tasks.s.id, content: 'Please also handle a HEAD request' });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await runCycle(t.opts), 'idle');
+  const followUps = (await t.kan.board.listCards()).filter((c) => c.number > 1);
+  assert.equal(followUps.length, 1);
+  assert.equal(followUps[0].column, 'Backlog');
+  assert.match(followUps[0].description, /Please also handle a HEAD request/);
+  assert.ok(followUps[0].blockedBy.includes(t.tasks.s.id));
+});
+
+test('an epic whose children are all Done is rolled up to Testing and built', async () => {
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 's1', type: 'spike', column: 'Done', parent: 'epic' },
+      { key: 's2', type: 'spike', column: 'Done', parent: 'epic' }],
+    script: { '*': done },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)));
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+});
+
+test('an epic in Testing gets three whole-flow failures before Blocked', async () => {
+  const fail = [{ move: 'In Progress' }, { move: 'Testing' }, result()];
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Testing' }],
+    script: { '*': [...fail.slice(0, 2), ...fail.slice(0, 2), ...fail.slice(0, 2), { move: 'In Progress' },
+      { sleep: 20_000 }] },
+    limits: { tickMs: 15 },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('epic'), 'Blocked');
+  assert.ok(blockedNote(t, 'epic', 'Needs you: budget exceeded — 4th fix round'), t.comments('epic').join('\n'));
+});
+
+// --- Session supervision ---------------------------------------------------------------------------------------
+
+test('the card session gets its settings, wrappers and env, and never the Kaneo token', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [call] = t.calls();
+  const cards = join(t.state, 'cards');
+  const wrappers = join(t.state, 'bin');
+  assert.equal(call.env.PATH, `${wrappers}:${t.env.PATH}`);
+  for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
+    assert.equal(readFileSync(join(wrappers, name), 'utf8'),
+      `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'bin', name)}" "$@"\n`);
+  }
+  assert.equal(existsSync(join(wrappers, 'gh')), false, 'no gh shim: the watcher\'s cards use GitHub\'s gh');
+  const settingsPath = join(cards, 'KAN-1.settings.json');
+  assert.deepEqual(call.argv, ['-p', '/temper:card KAN-1 base=main', '--settings', settingsPath,
+    '--setting-sources', 'user', '--strict-mcp-config', '--permission-mode', 'bypassPermissions',
+    '--output-format', 'stream-json', '--verbose', '--plugin-dir', ROOT]);
+  assert.equal(call.env.CLAUDE_ENV_FILE, join(cards, 'KAN-1.settings.env.sh'));
+  assert.equal(call.env.TEMPER_CARD, 'KAN-1');
+  assert.equal(call.env.TEMPER_KANEO_PROJECT, t.tasks.s.projectId);
+  assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
+  assert.equal(call.env.TEMPER_KANEO_URL, undefined);
+  assert.equal(call.env.TEMPER_ORIGIN, undefined);
+  assert.ok(!JSON.stringify(call).includes(TOKEN), 'the token reached the card session');
+  const envFile = readFileSync(call.env.CLAUDE_ENV_FILE, 'utf8');
+  assert.match(envFile, /^export COMPOSE_PROJECT_NAME="temper-kan-1-card"$/m);
+  assert.ok(!envFile.includes(TOKEN));
+  const settings = readFileSync(settingsPath, 'utf8');
+  assert.ok(!settings.includes(TOKEN));
+  const parsed = JSON.parse(settings);
+  assert.ok(parsed.hooks.PreToolUse[0].hooks[0].command.includes(`CC_SAFETY_NET_HOME="${join(t.state, 'safety-net')}"`));
+  const context = JSON.parse(readFileSync(join(cards, 'KAN-1.settings.context.json'), 'utf8'));
+  assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
+    stateDir: t.state, safetyNetDir: join(t.state, 'safety-net') });
+  assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
+});
+
+test('the token never appears in events.log, the settings files or the fake board\'s request bodies', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: `build: task 1/1 — echoed ${TOKEN} by mistake` }, { exit: 2 }] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /echoed \*\*\* by mistake/);
+  assert.ok(!t.events().includes(TOKEN));
+  for (const f of readdirSync(join(t.state, 'cards'))) {
+    assert.ok(!readFileSync(join(t.state, 'cards', f), 'utf8').includes(TOKEN), f);
+  }
+  for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(TOKEN), `${r.method} ${r.path}`);
+});
+
+test('a card session\'s temper-board reads the key file', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Testing');
+});
+
+test('crash without result is Blocked with the exit code and the stderr line', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: task 1/2 — add the table' }, { stderr: `Error: bad config ${TOKEN}` }, { exit: 3 }] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's',
+    'Needs you: card session exited 3 — stderr: Error: bad config ***. Got to: KAN-1 build: task 1/2 — add the table'),
+    t.comments('s').join('\n'));
+  assert.match(t.events(), /^KAN-1 watch: blocked — card session exited 3 — stderr: Error: bad config \*\*\*$/m);
+  assert.match(readFileSync(join(t.state, 'cards', 'KAN-1.stderr.log'), 'utf8'), /Error: bad config \*\*\*/);
+});
+
+test('an error result is treated like a crash', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': [{ errorResult: { input_tokens: 5, output_tokens: 6 } }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(blockedNote(t, 's', 'Needs you: card session exited 0 with an error result'), t.comments('s').join('\n'));
+});
+
+test('a session that ends without reaching an end state sends its card to Blocked', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [result()] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(blockedNote(t, 's', 'Needs you: card session ended at In Progress'), t.comments('s').join('\n'));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 1);
+});
+
+test('records duration, tokens and cost on the card and in its state', async () => {
+  const resultEvent = {
+    total_cost_usd: 1.25,
+    modelUsage: { a: { inputTokens: 10, outputTokens: 5, costUSD: 1 }, b: { inputTokens: 1000, outputTokens: 200 } },
+  };
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(t.comments('s').some((c) => /^🔧 temper: Duration \d+ min, tokens in 1010 \/ out 205, cost \$1\.25$/.test(c)),
+    t.comments('s').join('\n'));
+  const state = t.cardState('KAN-1');
+  assert.deepEqual(state.tokens, { input: 1010, output: 205 });
+  assert.equal(state.costUsd, 1.25);
+  assert.equal(state.fixRounds, 0);
+});
+
+test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
+  async () => {
+  const pidFile = join(tmpdir(), `temper-daemon-${process.pid}-${Date.now()}`);
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
+    script: { '*': [{ daemon: pidFile }, { label: 'ready-to-land' }, { sleep: 60_000 }] },
+  });
+  const dockerBin = join(t.base, 'dockerbin');
+  fakeBin(dockerBin, 'docker');
+  try {
+    assert.equal(await runCycle({ ...t.opts, env: { ...t.env, PATH: `${dockerBin}:${t.env.PATH}` } }), 'ran');
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    await waitFor(() => !alive(pid), 'the detached child to die', { tries: 40 });
+    const card = await t.card('s');
+    assert.notEqual(card.column, 'Blocked');
+    assert.ok(card.labels.includes('ready-to-land'));
+    assert.match(t.events(), /^KAN-1 watch: ended — stopped the session 200 ms after the card's end state$/m);
+    assert.match(readFileSync(join(dockerBin, 'docker.calls'), 'utf8'),
+      /--filter label=com\.docker\.compose\.project=temper-kan-1-card/);
+  } finally {
+    try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ }
+    rmSync(pidFile, { force: true });
+  }
+});
+
+test('a stop gives the card session its kill grace, and leaves the card for the next watcher', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
+  const cleaned = join(t.base, 'cleaned');
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    'KAN-1#1': [{ onTerm: { file: cleaned, ms: 300 } }, { sleep: 30_000 }], 'KAN-1#2': ready }));
+  const controller = new AbortController();
+  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
+  await waitFor(() => t.calls().length, 'the card session');
+  await sleep(200);
+  controller.abort();
+  await running;
+  assert.equal(existsSync(cleaned), true, 'the session was killed before its SIGTERM handler finished');
+  assert.equal(alive(t.calls()[0].pid), false);
+  assert.equal(await t.column('s'), 'In Progress');
+  rmSync(cleaned);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-1 resume base=main']);
+});
+
+test('no session starts until Safety Net is installed and configured', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready }, safetyNet: false });
+  const npm = fakeBin(join(t.base, 'npmbin'), 'npm', '#!/bin/sh\necho "registry unreachable" >&2\nexit 1\n');
+  const opts = { ...t.opts, npm };
+  assert.equal(await runCycle(opts), 'idle');
+  assert.equal(await runCycle(opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  assert.equal(await t.column('s'), 'Ready');
+  assert.equal(count(t.events(), 'watch: waiting — no card session can start: installing cc-safety-net@2.9.6 failed'),
+    1, t.events());
+});
+
+// --- runWatcher ------------------------------------------------------------------------------------------------
+
+test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxed and writes watch.pid', async () => {
+  const t = await setup();
+  await assert.rejects(runWatcher({ ...t.opts, platform: 'darwin', sleep: async () => {} }),
+    { name: 'MacosRefused', message: PLATFORM_REFUSAL });
+  assert.equal(t.events(), '');
+  const controller = new AbortController();
+  let pidSeen = null;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1, sleep: async () => {
+    pidSeen = readFileSync(join(t.state, 'watch.pid'), 'utf8').trim();
+    controller.abort();
+  } });
+  assert.equal(pidSeen, String(process.pid));
+  assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'released on the way out');
+  assert.equal(count(t.events(), `${UNSANDBOXED_WARNING}\n`), 1);
+  assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
+});
+
+test('runWatcher sleeps the poll interval only after a cycle with nothing to do', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const controller = new AbortController();
+  const slept = [];
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
+    slept.push({ ms, sessions: t.calls().length });
+    if (ms === 7777) controller.abort();
+    return sleep(ms === 7777 ? 0 : ms);
+  } });
+  assert.deepEqual(slept.filter((s) => s.ms === 7777), [{ ms: 7777, sessions: 2 }]);
+});
+
+test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let failures = 6;
+  const client = { ...t.opts.client, request: async (...args) => {
+    if (failures-- > 0) throw new KaneoError({ status: 0, code: 'NETWORK', message: 'Kaneo request failed: ECONNREFUSED' });
+    return t.opts.client.request(...args);
+  } };
+  const slept = [];
+  await runWatcher({ ...t.opts, client, signal: controller.signal, pollMs: () => 1,
+    sleep: async (ms) => { slept.push(ms); if (ms === 1) controller.abort(); } });
+  assert.deepEqual(slept, [65_000, 130_000, 260_000, 520_000, 600_000, 600_000, 1]);
+  assert.equal(count(t.events(), 'watch: waiting — Kaneo unreachable (Kaneo request failed: ECONNREFUSED)\n'), 1);
+  assert.equal(count(t.events(), 'watch: resumed\n'), 1);
+});
+
+test('a rejected token or a missing claude stops runWatcher', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const client = { ...t.opts.client, request: async () => {
+    throw new KaneoError({ status: 401, code: 'UNAUTHORIZED', message: 'Kaneo rejected the token (401)' }); } };
+  await assert.rejects(runWatcher({ ...t.opts, client, sleep: async () => {} }), /Kaneo rejected the token/);
+  await assert.rejects(runWatcher({ ...t.opts, claude: join(t.base, 'missing', 'claude'), sleep: async () => {} }),
+    /claude not found/);
+  await assert.rejects(runCycle({ ...t.opts, claude: join(t.base, 'missing', 'claude') }), /claude not found/);
+  assert.equal(await t.column('s'), 'Ready');
+});
+
+test('a leftover card session is stopped when the watcher starts; one not carrying its run id is left', async () => {
+  const t = await setup();
+  const pidFile = join(t.state, 'cards', 'KAN-1.pid');
+  mkdirSync(dirname(pidFile), { recursive: true });
+  // Node, not /bin/sh: macOS hides a system binary's environment from ps -E.
+  const group = "require('child_process').spawn('sleep', ['30'], { stdio: 'ignore' }); setInterval(() => {}, 1000)";
+  const leftover = spawn(process.execPath, ['-e', group],
+    { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'abc123' } });
+  const stranger = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],
+    { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'other' } });
+  try {
+    await sleep(200);
+    writeFileSync(pidFile, `${leftover.pid} abc123\n`);
+    writeFileSync(join(t.state, 'cards', 'KAN-2.pid'), `${stranger.pid} abc123\n`);
+    const stopped = new AbortController();
+    stopped.abort();
+    await runWatcher({ ...t.opts, signal: stopped.signal });
+    await waitFor(() => !alive(leftover.pid), 'the leftover to die', { tries: 200 });
+    assert.match(t.events(), /^watch: stopped a leftover card session$/m);
+    assert.equal(alive(stranger.pid), true);
+    assert.match(t.events(), new RegExp(`^watch: note — cards/KAN-2\\.pid names process ${stranger.pid}, `
+      + "which can't be shown to be a card session; left it running$", 'm'));
+    assert.equal(existsSync(pidFile), false);
+  } finally {
+    for (const pid of [leftover.pid, stranger.pid]) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
+  }
+});
+
+test('a card in Ready without a type label is noted once and never run', async () => {
+  const t = await setup();
+  const mine = fake.state.addTask({ projectId: t.kan.project.id, title: 'by hand', column: 'Ready' });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(count(t.events(), `watch: note — card KAN-${mine.number} is in Ready without a type: label; `
+    + 'it won\'t be built\n'), 1);
+  assert.equal(t.calls().length, 0);
+});
+
+test('idling says how many cards are Blocked, once', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story', column: 'Blocked' }], other: [{ key: 'b', type: 'story', column: 'Blocked' }] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(count(t.events(), 'watch: idle — 2 Blocked, nothing Ready\n'), 1);
+});

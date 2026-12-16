@@ -33,7 +33,7 @@ async function main() {
     return value;
   };
   const client = createClient({ url: url.replace(/\/+$/, ''), token });
-  const log = (line) => appendEvent(project, line, { secrets: [token] });
+  const log = (line) => appendEvent(line, { secrets: [token] });
   // A project names its own workspace: --project without --workspace (a resume) uses the project's.
   const workspaceOf = async () => workspace
     ?? (project ? (await client.request('GET', `/project/${project}`)).workspaceId : need(workspace, 'workspace'));

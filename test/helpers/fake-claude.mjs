@@ -5,7 +5,7 @@ import { fakeBin } from './fake-bin.mjs';
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'temper-board');
 const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 
-// A stand-in for `claude -p "/temper:card <ticket> [resume]"`. It appends {pid, argv, cwd, env} as one JSON
+// A stand-in for `claude -p "/temper:card <ticket> [resume] base=<branch>"`. It appends {pid, argv, cwd, env} as one JSON
 // line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the ticket:
 // the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Actions:
 //   {emit: text}            an assistant text message, as stream-json
@@ -14,13 +14,15 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {errorResult: usage}    an is_error result event
 //   {resultEvent: fields}   a result event with exactly these fields (modelUsage, total_cost_usd)
 //   {stderr: text}          a line on stderr
-//   {worktree: slug}        git worktree add .claude/worktrees/<slug> on feat/<slug>; later commits go there
+//   {worktree: slug}        git worktree add .claude/worktrees/<slug> on feat/<slug>, from origin/<base> when the
+//                           prompt names a base; later commits go there
 //   {commit: message}       a new file, committed in that worktree
 //   {move: column}          the real temper-board card-move for this card
 //   {label: name}           the real temper-board card-label for this card
 //   {board: [verb, args]}   any real temper-board verb
 //   {sh: command}           a /bin/sh command, its stdout appended to $FAKE_CLAUDE_SH_LOG
 //   {sleep: ms}
+//   {advanceClock: ms}      adds ms to the fake clock in $FAKE_CLOCK, a file holding a number of ms
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file
 //   {exit: code}
 //   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
@@ -35,6 +37,7 @@ const { hermeticGit } = await import(pathToFileURL(${JSON.stringify(HERMETIC)}).
 
 const argv = process.argv.slice(2);
 const [, ticket] = argv[1].split(' ');
+const base = argv[1].match(/ base=(\S+)/)?.[1];
 const log = process.env.FAKE_CLAUDE_LOG;
 const previous = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
 const run = previous.filter((c) => c.argv[1].split(' ')[1] === ticket).length + 1;
@@ -56,7 +59,7 @@ for (const a of actions) {
   else if ('errorResult' in a) out({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: a.errorResult });
   else if ('worktree' in a) {
     worktree = join(process.cwd(), '.claude', 'worktrees', a.worktree);
-    if (!existsSync(worktree)) hermeticGit(['-C', process.cwd(), 'worktree', 'add', '-q', '-b', 'feat/' + a.worktree, worktree], { stdio: 'ignore' });
+    if (!existsSync(worktree)) hermeticGit(['-C', process.cwd(), 'worktree', 'add', '-q', '-b', 'feat/' + a.worktree, worktree, ...(base ? ['origin/' + base] : [])], { stdio: 'ignore' });
   } else if ('commit' in a) {
     writeFileSync(join(worktree, a.commit.replace(/\\W+/g, '-') + '.txt'), a.commit + '\\n');
     hermeticGit([...ID, '-C', worktree, 'add', '-A'], { stdio: 'ignore' });
@@ -66,6 +69,10 @@ for (const a of actions) {
   else if ('board' in a) board(a.board[0], a.board[1]);
   else if ('sh' in a) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, execFileSync('/bin/sh', ['-c', a.sh], { encoding: 'utf8', cwd: worktree }));
   else if ('sleep' in a) await new Promise((r) => setTimeout(r, a.sleep));
+  else if ('advanceClock' in a) {
+    const clock = process.env.FAKE_CLOCK;
+    writeFileSync(clock, String(Number(existsSync(clock) ? readFileSync(clock, 'utf8') || 0 : 0) + a.advanceClock));
+  }
   else if ('daemon' in a) {
     const d = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { detached: true, stdio: 'ignore' });
     d.unref();
