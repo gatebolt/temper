@@ -407,6 +407,21 @@ test('project-create and project-link refuse a key a ticket can\'t carry, and ch
   assert.equal((await ok('project-create', { name: 'A', slug: 'app2' })).slug, 'app2');
 });
 
+test('project-create adds the temper columns and the workspace labels, as project-link does', async () => {
+  await boot();
+  const made = await ok('project-create', { name: 'New', slug: 'nw', github: 'o/n' }, { flags: ['--workspace', 'ws1'] });
+  const labels = fake.state.labels.filter((l) => l.workspaceId === 'ws1').map((l) => l.name);
+  for (const name of ['Paused', 'type:story', 'type:initiative', 'type:improvement']) {
+    assert.ok(labels.includes(name), `${name} in ${labels.join(', ')}`);
+  }
+  assert.ok(made.addedLabels.includes('type:story'), JSON.stringify(made));
+  const columns = fake.state.columns.filter((c) => c.projectId === made.id).map((c) => c.name);
+  for (const name of ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling']) {
+    assert.ok(columns.includes(name), `${name} in ${columns.join(', ')}`);
+  }
+  assert.equal(made.description, 'GitHub: o/n');
+});
+
 test('project-rename keeps slug, icon and description', async () => {
   await boot();
   const flags = ['--workspace', 'ws1'];
