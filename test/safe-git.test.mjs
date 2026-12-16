@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, ticketBranches, worktreesDirProblem }
-  from '../lib/safe-git.mjs';
+import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, ticketBranches, withoutSecrets,
+  worktreesDirProblem } from '../lib/safe-git.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit([...ID, ...args]).trim();
@@ -166,4 +166,9 @@ test('the runner\'s git env drops an inherited GIT_DIR', () => {
     PATH: '/bin', GIT_DIR: '/elsewhere/.git', GIT_WORK_TREE: '/elsewhere', GIT_INDEX_FILE: '/elsewhere/.git/index',
     GIT_AUTHOR_NAME: 't' });
   assert.deepEqual(env, { PATH: '/bin', GIT_AUTHOR_NAME: 't', GIT_NO_REPLACE_OBJECTS: '1' });
+});
+
+test('card sessions and gates get no GitHub token and no ssh agent', () => {
+  const env = withoutSecrets({ PATH: '/bin', GH_TOKEN: 'x', SSH_AUTH_SOCK: '/tmp/agent.sock', SSH_AGENT_PID: '42' });
+  assert.deepEqual(env, { PATH: '/bin' });
 });
