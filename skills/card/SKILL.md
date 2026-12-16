@@ -80,10 +80,14 @@ Load `temper:progress` before the first step.
   minutes without progress, where progress is a commit, a card move or any
   progress line. Each card has a cost ceiling, summed over all its sessions ($25
   unless `~/.config/temper/watch.json` sets `cardCostLimitUsd`), and 3 fix rounds.
-  A **fix round** is each fix of a finding, a red gate or a failed live run, and
-  each time the watcher sends the card back to In Progress. Post each one as it
-  starts, numbered across the card, such as
-  `check: fixes — round 1, fixing 2 findings`: the watcher counts that line.
+  A **fix round** is either of two things, and each counts once:
+  - **A send-back:** the watcher sends the card back (`Land failed:`,
+    `CI failed:` or `Conflict:`). The send-back is the round: the watcher has
+    already counted it. The session that resumes for it posts a progress line
+    such as `card: resume — fixing CI failure`, and no `fixes — round` line.
+  - **A fix the session starts itself:** a check that isn't clean, a red gate or
+    a live-run finding. Post it as it starts, numbered across the card, such as
+    `check: fixes — round 1, fixing 2 findings`: the watcher counts that line.
 - **New cards the watcher must build.** `card-create` puts a card in Backlog unless
   told otherwise, and the watcher never picks a Backlog card. A Spike that blocks this
   card, the rest of a story that was too big, and a Bug from a whole-flow run are
@@ -169,7 +173,9 @@ uncommitted is yours, below.
 3. When the branch is on GitHub (the card's description has a `PR:` line, or
    `git ls-remote --heads origin <branch>` lists it), bring in what the watcher
    pushed there: `git fetch origin`, then `git merge --ff-only origin/<branch>`.
-   If it can't fast-forward, move the card to Blocked with a `Needs you:` note
+   If the fetch or `ls-remote` fails (the session may have no GitHub
+   credentials), carry on with the refs the watcher already fetched: it fetches
+   the clone every cycle. If it can't fast-forward, move the card to Blocked with a `Needs you:` note
    saying the local and GitHub branches have diverged, and end.
 4. Find where it stopped. Compare the card's task checklist with
    `git log --oneline origin/<base>..HEAD`: the first task with no commit is the
@@ -179,15 +185,18 @@ uncommitted is yours, below.
 5. Redo the interrupted task from the last commit, then carry on with the pipeline
    from there. With a `plan.md` in `.scratch/<slug>/`, load the build skill that
    step 5 of **Story and Improvement** names for its size on it, and start at the
-   first unfinished task. Any fix below is a fix round: post its `fixes` line.
+   first unfinished task. A `Land failed:`, `CI failed:` or `Conflict:` is a
+   send-back, already counted as the round: post `card: resume — fixing <what>`,
+   such as `card: resume — fixing CI failure`, and no `fixes — round` line. A
+   fix the stopped session had already posted is carried on without a new one.
    - **`Land failed:`, `CI failed:` or a Testing finding:** fix what it names
      first, with a committed regression test when it shows a real bug. Then go
      through **Choosing the review** and `temper:check` again, passing
      `--reviewed` with the latest `Reviewed:` sha: from the latest clean-verdict
      comment (`card-comments` lists them), or from the review record. If the tool
      falls back to the merge-base, the full check runs as before.
-   - **`Conflict:`:** run `git merge origin/<base>`, resolve the conflicts in the
-     files the comment names, keeping both sides' intent, and commit the merge.
+   - **`Conflict:`:** run `git merge origin/<default branch>`, resolve the
+     conflicts in the files the comment names, keeping both sides' intent, and commit the merge.
      Then go through **Choosing the review** with `--reviewed` as above, and
      `temper:check`.
 
@@ -346,26 +355,31 @@ log or a `Conflict:` in its latest comments (`card-comments`). The slug is the
 project branch without its `project/`.
 
 1. Get into a worktree on the project branch, `.claude/worktrees/<slug>`:
-   - **The worktree exists:** call `EnterWorktree` with `path` set to it, then
-     `git reset --hard` and `git clean -fd` there.
+   - **The worktree exists:** call `EnterWorktree` with `path` set to it. If
+     `git branch --show-current` there isn't the project branch, move the
+     Initiative to Blocked with a `Needs you:` note naming the branch the
+     worktree is on, and end. Otherwise `git reset --hard` and `git clean -fd`
+     there.
    - **There is no local branch** (`git branch --list <base>` prints nothing): run
      `git worktree add -b <base> .claude/worktrees/<slug> origin/<base>`.
    - **There is one:** run `git worktree add .claude/worktrees/<slug> <base>`.
 
    After adding one, call `EnterWorktree` with that `path`. Then bring in what
    the watcher pushed: `git fetch origin`, then `git merge --ff-only origin/<base>`.
-   If it can't fast-forward, move the Initiative to Blocked with a `Needs you:`
+   If the fetch fails, carry on with the refs the watcher already fetched. If it
+   can't fast-forward, move the Initiative to Blocked with a `Needs you:`
    note saying the local and GitHub project branches have diverged, and end.
    Note `HEAD`'s sha: every card on the branch was reviewed before it was merged.
-2. Fix it, as a fix round: post its `fixes` line.
+2. Fix it. The send-back is the round, already counted: post
+   `card: resume — fixing <CI failure or conflict>`, and no `fixes — round` line.
    - **`CI failed:`:** fix what the log shows, with a committed regression test
      when it shows a real bug.
    - **`Conflict:`:** run `git merge origin/<default branch>`, resolve the
      conflicts in the files the comment names, keeping both sides' intent, and
      commit the merge.
 3. Go through **Choosing the review**, with `--reviewed` set to the sha you
-   noted in step 1. Load `temper:check` with mode `build`, the review plan's fixed point,
-   panel and quality seat, the `CI failed:` log or the `Conflict:` as the intent,
+   noted in step 1. Load `temper:check` with mode `build`, the review plan's
+   fixed point, panel and quality seat, the `CI failed:` log or the `Conflict:` as the intent,
    and no baseline. Comment its verdict on the Initiative.
 4. Run the gates in a fresh clone, `temper-gates --cwd . --fresh`, as in the
    **finish-equivalent**. A red gate is a fix round: post its `fixes` line, fix

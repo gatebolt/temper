@@ -203,6 +203,15 @@ test('the card skill branches from the base it is given and reads the watcher\'s
   assert.doesNotMatch(card, /bare repo|plain git|TEMPER_ORIGIN/i);
 });
 
+test('a watcher send-back is the fix round: the resumed session posts no second fixes line', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /The send-back is the round/);
+  assert.match(card, /`card: resume — fixing/);
+  assert.match(card, /no `fixes — round` line/);
+  assert.doesNotMatch(card, /Any fix below is a fix round/);
+  assert.doesNotMatch(card, /git merge origin\/<base>/);
+});
+
 test('no command or skill mentions /temper:auto', () => {
   const files = [
     ...readdirSync(join(ROOT, 'commands')).map((f) => join(ROOT, 'commands', f)),
