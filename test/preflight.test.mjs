@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { checkGh, checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-preflight');
@@ -53,6 +53,24 @@ test('node below 22.21, and 23, are refused with the clear message', () => {
   assert.equal(r2221.stdout, 'node v22.21.0 ok\n');
   const good = spawnSync(process.execPath, [BIN, 'node'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
   assert.equal(good.status, 0);
+});
+
+test('gh below 2.50.0, or none, is refused with how to upgrade', () => {
+  for (const v of ['2.45.0', '2.49.9', '1.99.0']) {
+    const r = checkGh(`gh version ${v} (2024-01-01)\nhttps://github.com/cli/cli/releases/tag/v${v}\n`);
+    assert.equal(r.ok, false, v);
+    assert.match(r.message, new RegExp(`needs gh 2\\.50\\.0 or newer; found ${v.replace(/\./g, '\\.')}\\. .*install_linux\\.md`));
+  }
+  assert.match(checkGh('').message, /found no gh on PATH/);
+  for (const v of ['2.50.0', '2.51.0', '3.0.0']) assert.deepEqual(checkGh(`gh version ${v} (x)`), { ok: true, version: v });
+  const bin = mkdtempSync(join(tmpdir(), 'temper-preflight-gh-'));
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh version 2.45.0 (2024-01-01)"\n', { mode: 0o755 });
+  const old = spawnSync(process.execPath, [BIN, 'gh'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /found 2\.45\.0/);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh version 2.50.0 (2024-05-29)"\n', { mode: 0o755 });
+  const ok = spawnSync(process.execPath, [BIN, 'gh'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(ok.stdout, 'gh 2.50.0 ok\n');
 });
 
 const TOKEN = 'kaneo-SECRET-token-0123456789abcdef';

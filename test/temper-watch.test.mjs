@@ -16,7 +16,8 @@ function setup() {
   const home = join(base, 'home');
   const bin = join(base, 'bin');
   mkdirSync(home, { recursive: true });
-  fakeBin(bin, 'loginctl');
+  fakeBin(bin, 'loginctl', `#!/bin/sh\necho "$@" >> "${bin}/loginctl.calls"\necho "Linger=\${FAKE_LINGER:-yes}"\n`);
+  fakeBin(bin, 'gh', '#!/bin/sh\necho "gh version ${FAKE_GH_VERSION:-2.50.0} (2024-05-29)"\n');
   fakeBin(bin, 'systemctl', `#!/bin/sh\necho "$@" >> "${bin}/systemctl.calls"\n[ "$2" = is-active ] && echo active\nexit 0\n`);
   const claude = fakeBin(bin, 'claude', '#!/bin/sh\nexit 0\n');
   const env = hermeticEnv(base, { PATH: `${bin}:${process.env.PATH}`, HOME: home });
@@ -36,6 +37,17 @@ test('install writes the unit with absolute paths and enables it', () => {
   assert.ok(text.includes(`Environment="PATH=${dirname(process.execPath)}:${t.bin}:/usr/local/bin:/usr/bin:/bin"\n`), text);
   assert.deepEqual(t.calls('loginctl'), [`enable-linger ${os.userInfo().username}`]);
   assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable --now temper-watch']);
+});
+
+test('install and run refuse a gh older than 2.50.0, saying how to upgrade', () => {
+  const t = setup();
+  const env = { ...t.env, FAKE_GH_VERSION: '2.45.0' };
+  assert.throws(() => install({ home: t.home, platform: 'linux', env }),
+    { message: /needs gh 2\.50\.0 or newer; found 2\.45\.0\. .*install_linux\.md/ });
+  assert.equal(existsSync(t.unit), false);
+  const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'temper-watch'), 'run'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /needs gh 2\.50\.0 or newer; found 2\.45\.0/);
 });
 
 test('the unit puts node\'s folder first on PATH and quotes paths per systemd rules', () => {

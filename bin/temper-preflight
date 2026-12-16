@@ -4,8 +4,8 @@
 // creds: never prints the token.
 var preflight = require(require('path').join(__dirname, '..', 'lib', 'preflight.cjs'));
 var check = process.argv[2];
-if (check !== 'platform' && check !== 'node' && check !== 'creds') {
-  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | creds\n');
+if (check !== 'platform' && check !== 'node' && check !== 'creds' && check !== 'gh') {
+  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | gh | creds\n');
   process.exit(2);
 }
 
@@ -26,6 +26,16 @@ if (check === 'node') {
     process.exit(1);
   }
   process.stdout.write('node v' + found + ' ok\n');
+}
+
+if (check === 'gh') {
+  var ran = require('child_process').spawnSync('gh', ['--version'], { encoding: 'utf8' });
+  var gh = preflight.checkGh(ran.status === 0 ? ran.stdout : '');
+  if (!gh.ok) {
+    process.stderr.write(gh.message + '\n');
+    process.exit(1);
+  }
+  process.stdout.write('gh ' + gh.version + ' ok\n');
 }
 
 if (check === 'creds') {

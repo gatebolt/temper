@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
@@ -30,6 +31,8 @@ try {
 async function run(flags) {
   const { createClient } = await load('kaneo.mjs');
   const { readKaneoKey } = await load('keyfile.mjs');
+  const { requireGh } = await load('service.mjs');
+  requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const { githubHost } = await load('githost/github.mjs');
   const { runWatcher, UNSANDBOXED_WARNING } = await load('watch.mjs');
   const { appendEvent, redact } = await load('events.mjs');
