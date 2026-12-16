@@ -31,11 +31,12 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
     return project;
   };
 
-  state.addTask = ({ projectId, title = 'task', status, column, labels = [], description = '' }) => {
+  state.addTask = ({ projectId, title = 'task', status, column, labels = [], description = '', position }) => {
     const cols = state.columns.filter((c) => c.projectId === projectId);
     const slug = status ?? cols.find((c) => c.name === column).slug;
     const number = state.tasks.filter((t) => t.projectId === projectId).length + 1;
     const task = { id: nextId('t'), projectId, number, title, description, status: slug, priority: 'no-priority' };
+    if (position !== undefined) task.position = position;
     state.tasks.push(task);
     for (const name of labels) attachLabel(task, name, 'ws1', '#888888');
     return task;

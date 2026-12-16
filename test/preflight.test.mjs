@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { checkGh, checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-preflight');
@@ -24,7 +26,7 @@ test('macOS is refused, with no way round it; Linux passes', () => {
 });
 
 test('node below 22.21, and 23, are refused with the clear message', () => {
-  const message = (v) => `temper:auto needs Node 22.21+ or 24+; found v${v}.`;
+  const message = (v) => `temper-watch needs Node 22.21+ or 24+; found v${v}.`;
   for (const v of ['20.11.0', '21.9.9', '22.0.0', '22.20.0', '23.0.0', '23.5.0']) {
     assert.deepEqual(checkNode(v), { ok: false, message: message(v) }, v);
   }
@@ -53,23 +55,60 @@ test('node below 22.21, and 23, are refused with the clear message', () => {
   assert.equal(good.status, 0);
 });
 
+test('gh below 2.50.0, or none, is refused with how to upgrade', () => {
+  for (const v of ['2.45.0', '2.49.9', '1.99.0']) {
+    const r = checkGh(`gh version ${v} (2024-01-01)\nhttps://github.com/cli/cli/releases/tag/v${v}\n`);
+    assert.equal(r.ok, false, v);
+    assert.match(r.message, new RegExp(`needs gh 2\\.50\\.0 or newer; found ${v.replace(/\./g, '\\.')}\\. .*install_linux\\.md`));
+  }
+  assert.match(checkGh('').message, /found no gh on PATH/);
+  for (const v of ['2.50.0', '2.51.0', '3.0.0']) assert.deepEqual(checkGh(`gh version ${v} (x)`), { ok: true, version: v });
+  const bin = mkdtempSync(join(tmpdir(), 'temper-preflight-gh-'));
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh version 2.45.0 (2024-01-01)"\n', { mode: 0o755 });
+  const old = spawnSync(process.execPath, [BIN, 'gh'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /found 2\.45\.0/);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh version 2.50.0 (2024-05-29)"\n', { mode: 0o755 });
+  const ok = spawnSync(process.execPath, [BIN, 'gh'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(ok.stdout, 'gh 2.50.0 ok\n');
+});
+
 const TOKEN = 'kaneo-SECRET-token-0123456789abcdef';
+const emptyHome = () => mkdtempSync(join(tmpdir(), 'temper-preflight-'));
 const creds = (env) => new Promise((resolve) => {
-  execFile(process.execPath, [BIN, 'creds'], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } },
+  execFile(process.execPath, [BIN, 'creds'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: emptyHome(), ...env } },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }));
 });
 
-test('creds with a variable missing exits 1 with the export instructions', async () => {
-  for (const [env, named] of [[{}, 'TEMPER_KANEO_URL and TEMPER_KANEO_TOKEN'],
-    [{ TEMPER_KANEO_URL: 'http://127.0.0.1:9' }, 'TEMPER_KANEO_TOKEN'],
-    [{ TEMPER_KANEO_TOKEN: TOKEN }, 'TEMPER_KANEO_URL']]) {
+test('creds with no key file and no hand-off variables says how to create the file', async () => {
+  for (const env of [{}, { TEMPER_KANEO_URL: 'http://127.0.0.1:9' }, { TEMPER_KANEO_TOKEN: TOKEN }]) {
     const r = await creds(env);
     assert.equal(r.status, 1);
-    assert.match(r.stderr, new RegExp(`needs ${named} exported in the shell that starts claude`));
-    assert.match(r.stderr,
-      /read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=<your Kaneo URL>/);
-    assert.match(r.stderr, /Never paste the token into the chat/);
+    assert.match(r.stderr, /~\/\.config\/temper\/kaneo/);
+    assert.match(r.stderr, /read -rs/);
+    assert.match(r.stderr, /umask 077/);
     assert.ok(!(r.stdout + r.stderr).includes(TOKEN));
+  }
+});
+
+test('creds reads the key file, and refuses one others can read', async () => {
+  const fake = await startFakeKaneo({ token: TOKEN });
+  try {
+    const home = emptyHome();
+    mkdirSync(join(home, '.config', 'temper'), { recursive: true });
+    const file = join(home, '.config', 'temper', 'kaneo');
+    writeFileSync(file, `url=${fake.url}\nkey=${TOKEN}\n`, { mode: 0o600 });
+    const ok = await creds({ HOME: home });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stdout, 'OK\n');
+    chmodSync(file, 0o644);
+    const bad = await creds({ HOME: home });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /chmod 600/);
+    assert.ok(!(bad.stdout + bad.stderr).includes(TOKEN));
+  } finally {
+    await fake.close();
   }
 });
 

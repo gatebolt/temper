@@ -1,0 +1,208 @@
+---
+description: "Grill an ask into an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher to build into GitHub pull requests."
+argument-hint: "[ask]"
+---
+
+# temper project
+
+The ask: $ARGUMENTS
+
+This command grills the ask into an Initiative tree (an Initiative, its Epics and
+their cards) on the Kaneo board this repo is linked to. Its "go" moves the tree to
+Ready, and the command ends there. The temper watcher (`temper-watch`, an
+always-on service on the dev VM) builds every card and opens the pull requests on
+GitHub. This command never builds anything, and it runs anywhere, macOS included.
+
+Load `temper:progress` before the first step. Every line this session posts uses
+its shape.
+
+This command runs these executables from this plugin, on PATH while it is enabled:
+
+- `temper-preflight`: checks Node and the Kaneo key file before anything else;
+- `temper-board`: the only code that talks to Kaneo.
+
+If one isn't found, call it by its full path under this plugin's `bin/`. Besides
+these it runs `git`.
+
+## 0. Startup
+
+1. Read `.claude/temper.md`. Take the project id from its
+   `- Board: kaneo project <id>` line and the repo from its
+   `- GitHub: <owner>/<repo>` line. With either line missing, say
+   *This repo isn't linked to a board yet: run /temper:setup first.* and stop.
+   Linking happens only in `/temper:setup`.
+2. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
+   show its message and stop. `temper-board` reads the Kaneo URL and key from
+   `~/.config/temper/kaneo` itself. The key never goes into chat, a command, a
+   file, a card, a comment or a log. When `creds` says the file is missing or too
+   open, its message says how to fix it: show it, and stop. When `creds` prints
+   an HTTP status instead, the URL or the key is wrong: say which status, and
+   stop.
+
+Every `temper-board` call runs bare, with `--project <id>` from the `Board:` line
+and its arguments as one `--json '<args>'`:
+
+```
+temper-board card-move --project <id> --json '{"ref":"#12","column":"Ready"}'
+```
+
+A card `ref` is its number (`#12`) or its id. Every verb prints JSON. Examples
+below show only the verb and its arguments.
+
+Done when both lines were found and every preflight check passed.
+
+## 1. With no argument: resume
+
+Run `cards` and offer the Initiatives still in Grilling, and let the user pick
+one.
+
+- A grill in progress goes to section 2, step 2, with its record.
+- One still in Grilling with cards of its tree already in Ready had its "go" cut
+  short: run `go` again (section 3).
+
+Done when the user has picked an Initiative, or none is in Grilling and you've
+said so.
+
+## 2. With an ask: the grill
+
+1. If `cards` shows an Initiative still in Grilling, ask whether to resume that
+   grill (step 2, with its record) or start a new Initiative for this ask. For a
+   new one, create the Initiative in Grilling, with its ask recorded:
+   `card-create --json '{"type":"initiative","title":"…","description":"<ask>","column":"Grilling"}'`.
+   Arriving from `/temper:ticket`'s switch, the Initiative already exists, with
+   the grill record so far: start at step 2 with that record.
+2. Grill the ask in rounds. Ask the questions yourself, in this shape, rather
+   than loading `mattpocock-skills:grilling`. Each round lists every open
+   question at once: every decision the cards need whose own prerequisites are
+   settled. Number them, and give each a recommended answer worded so "yes"
+   accepts it:
+
+   ```
+   ❓ **Round <n>**
+
+   1. **<title>**: <the question, with its options when it has them>
+      ➡️ <your recommended answer, and why, in one line>
+
+   2. **<title>**: <the question>
+      ➡️ <your recommended answer, and why, in one line>
+
+   Answer by number. A number you skip takes its recommendation; "yes" takes them all.
+   ```
+
+   The user answers by number. A skipped number means its recommendation: record
+   it as the answer. A further round asks only the questions the new answers
+   opened, numbered from 1 again. A fact you can find yourself, in the repo or a
+   library's docs, you find instead of asking.
+3. After each round, update the Initiative's grill record
+   (`card-update --json '{"ref":"#1","description":"<grill record>"}'`),
+   and create or update the draft cards in Backlog
+   (`card-create … '{"type":"story","title":"…","description":"…","column":"Backlog","parent":"#2"}'`). Fill each card's contents for its type:
+   - **Initiative:** ask, grill record, scope, out-of-scope, wrap-up.
+   - **Epic:** goal, scope, Constraints, child stories, integration and live-test results.
+   - **Story:** user-story line, acceptance criteria, Out of scope, Constraints, task
+     checklist, blocked by / blocks, Decisions, activity log, branch name, and review record.
+   - **Spike:** question, investigation, decision, affected cards.
+   - **Bug:** repro, expected vs actual, Out of scope, Constraints, root cause,
+     regression-test link.
+   - **Chore:** scope, Out of scope, Constraints, task checklist, Decisions, review record.
+
+   Constraints are the grill decisions that bind the card, each with its reason,
+   copied word for word from the Initiative's grill record. Out of scope says what
+   the card must not add.
+   Every card carries exactly one type label, which `card-create` attaches from
+   its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
+   `type:spike`, `type:chore` or `type:improvement`.
+   Pick a card's type by what it does, since the type picks how it's built: new
+   code or behaviour is a Story (an Improvement when it makes existing behaviour
+   better), wrong behaviour is a Bug, and a Chore only reshapes code without
+   changing what it does. A Chore is built with the refactor process, which needs
+   the tests to pass unchanged, so a card that adds code is never a Chore.
+4. Link the tree as you build it. Parent to child is a `subtask` link: Initiative
+   to Epic, Epic to Story, Bug, Chore, Spike or Improvement. Passing `parent` to
+   `card-create` makes it; `card-link --json '{"source":"#2","target":"#5","type":"subtask"}'`
+   makes it later. A dependency is a `blocks` link from the blocker to the blocked
+   card, the same way (`"type":"blocks"`). The Foundations epic blocks every
+   feature epic, and a card waits on every blocker of its epic as well as its own.
+   A card sits only in Backlog until the "go".
+5. Size each story against about 400 hand-written lines, with a hard ceiling of
+   2,000. A call that is hard to undo becomes a Spike, decided before the cards
+   that depend on it.
+6. For every ask, a new app or an existing repo, the grill settles and records one
+   decision first: whether the app runs a service (a server, API or UI reached
+   over the network) or needs one to run against (a database, queue or cache). If
+   it does either, the compose text below applies. If it does neither, it
+   records it in the grill record as `No Docker: <reason>`, the exact form copied
+   onto cards, and `No Docker: <reason>` is a Constraint on every card, the gates Chore adds no
+   compose file and no `e2e` service, and the `Gates:` line runs the integration
+   and e2e tests directly.
+
+   For a new app, the first epic is Foundations, and its first card is the gates
+   Chore. It brings the repo's `Gates:` line up to standard: the install step
+   first (such as `npm ci`), then build, lint, typecheck, committed test layers
+   (against `docker compose` when the app runs a service or needs one), and
+   coverage. The gates run in a fresh clone of the branch, both in the card and at
+   landing, so a line that relies on something installed or built by hand fails.
+
+   When the app runs a service or needs one, it needs a working `docker compose`
+   setup. In that case, the Chore adds an `e2e` service to the compose file that
+   runs the committed integration and e2e tests against the app by its compose
+   service name (`http://app:<port>`), on the compose network. In that case, the
+   `Gates:` line runs those tests with `docker compose run --rm e2e`, never
+   against the host's `localhost`, so no stack needs a host port: two never clash
+   over one, and parallel runs will rely on that.
+
+   Any card whose work changes `.claude/temper.md` says in its body that the
+   `Gates:` line separates commands with `; ` (a semicolon and a space), never
+   commas or `&&`, as in `- Gates: npm ci; npm run build; npm test`: temper splits
+   the line on exactly that.
+
+   The grill can rule out any other temper standard the same way, as a Constraint
+   with its reason. Test-first and the 90% changed-line coverage are never ruled out.
+
+Done when the user has no more answers and the tree sits in Backlog.
+
+## 3. The "go"
+
+For an existing repo, add the gates Chore first if the `Gates:` line falls short
+of the standard (a `- Gates: none` line always does), and a Docker Chore, only
+when the app runs a service or needs one and there is no compose file, each with
+the Initiative as its `parent` (`"parent":"#1"`). Link each of them as a blocker
+of every feature epic (`card-link`, `"type":"blocks"`, from the Chore to the
+epic), so no feature card starts before they are Done.
+
+Show the tree, then ask once: *Go?*
+
+On yes, run `go --json '{"initiative":"#1"}'`, with the Initiative's ref. It
+moves every Backlog card in the Initiative's tree to Ready, and every card of
+temper's that blocks one there, then the Initiative to In Progress, last. Only
+this Initiative's tree moves: the board's other cards stay where they are. If
+`go` fails part way, run it again: it moves only what is left.
+
+Done when the tree is Ready and the Initiative is In Progress.
+
+## 4. After the go
+
+The command ends here. Tell the user:
+
+- **Building:** the watcher picks the tree's Ready cards up on its next poll and
+  builds them one at a time, on a project branch started from the latest default
+  branch. Each finished card is squash-merged onto that branch and moves to Done.
+  After the Initiative's wrap-up, the watcher opens one pull request from the
+  project branch to the default branch, waits on its CI, and moves the Initiative
+  to In Review with the PR link. Merging it is the user's: a merged PR moves the
+  Initiative to Done, one closed unmerged moves it to Backlog.
+- **Following along:** `temper-watch status` on the VM shows the current card and
+  phase, the queue, open PRs, Blocked and Paused cards; the events log is
+  `~/.local/state/temper-watch/events.log` on the VM.
+- **Pausing:** adding the `Paused` label to the Initiative makes the watcher
+  build nothing more of this project until the label is removed. Stopping the
+  service pauses everything.
+- **Blocked cards:** a Blocked card pauses the whole project, with the Initiative
+  in Blocked and a note naming the card. Fix or answer on the card, then move it
+  to Ready: the project carries on.
+- **Follow-ups:** a comment on a Done card becomes a follow-up card in Backlog.
+- **Scope:** small edits go straight on the board; a scope change goes through a
+  re-grill, recorded on the Initiative. Cards In Progress or later are never
+  changed mid-build.
+
+Done when the user has been told how to follow, pause and unblock the build.

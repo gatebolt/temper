@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
-const { decide } = await import(pathToFileURL(join(lib, 'guard.mjs')).href);
+const { decide } = await import(pathToFileURL(join(lib, 'guard', 'index.mjs')).href);
 
 function respond(result) {
   if (result.decision === 'deny') {

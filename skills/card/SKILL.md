@@ -1,33 +1,38 @@
 ---
 name: card
-description: "Builds one board card unattended, in a fresh session that the /temper:auto loop starts with /temper:card <ticket> [resume]. Plain git: never pushes, never opens a pull request. Load only when that prompt tells you to."
+description: "Builds one board card unattended, in a fresh session that the temper watcher starts with /temper:card <ticket> [resume] base=<branch>. Never pushes: the watcher pushes and opens the pull request. Load only when that prompt tells you to."
 ---
 
 # Card
 
 You are unattended. Nobody will answer a question. Where a loaded skill asks the user, take the option it leads with, record it as a ruling, and carry on. Hard-to-undo calls become a Spike card in **Ready** that blocks this one; move this card to Blocked with "Needs you:" if no Spike can settle it.
 
-The prompt is `/temper:card <ticket>` or `/temper:card <ticket> resume`. The
-**ticket** is the card's ID on the board, such as `KAN-12`. The card is the spec:
-there is no grill, no `/to-spec` and no start line. Your session starts in the loop
-folder, the main checkout, on the default branch.
+The prompt is `/temper:card <ticket> base=<branch>` or
+`/temper:card <ticket> resume base=<branch>`. The **ticket** is the card's ID on
+the board, such as `KAN-12`. The **base** is the branch this card builds on: the
+default branch for a ticket (a card with no Initiative above it), the project
+branch (`project/<initiative ticket, lowercase>-<slug>`) for a card in a project,
+and the Initiative's own project branch when it fixes its project PR. The card is
+the spec: there is no grill, no `/to-spec` and no start line. Your session starts
+in the watcher's clone of the repo, on the default branch.
 
 Load `temper:progress` before the first step.
 
 ## The rules of an unattended card
 
-- **Plain git.** Never push, in any form. Never load `temper:finish`: it opens a
-  GitHub pull request. The finish-equivalent below takes its place. `gh` answers
-  only the default-branch query that `temper:start` makes, and refuses everything
-  else. The loop's own code lands the card after you end.
+- **The watcher lands the work.** Your work ends at commits on the card's branch
+  and the `ready-to-land` label. The watcher pushes the branch, opens the pull
+  request and lands the card after you end, so never push, in any form, and never
+  load `temper:finish`: the finish-equivalent below takes its place. `gh` answers
+  only `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, written
+  exactly so; any other `gh` command, or another form of this one, is refused.
+- **The card stays In Progress** for the whole build. The watcher alone moves it
+  to In Review, once its pull request is open and its CI is green. Verdicts and
+  live test logs go on the card as comments. Only an epic sits in Testing, for its
+  whole-flow run.
 - **The board** is reached only through `temper-board`, which is on PATH and
-  already has the Kaneo URL and token in its environment. Never name, print or
-  pass the token, and never call Kaneo another way. The token is kept out of your
-  commands' environment, so `env` and the programs you run don't get it: only
-  `temper-board` does, so call it directly as `temper-board …` from a Bash
-  command, never from inside a script. It is kept out of commands, files, logs
-  and the board, not hidden from you: a session that looked could find it, so
-  never look. Take the project id from the
+  reads the Kaneo key from its own file. Call it directly as `temper-board …`
+  from a Bash command, and reach Kaneo no other way. Take the project id from the
   `- Board: kaneo project <id>` line of `.claude/temper.md` and pass it literally:
 
   ```
@@ -43,16 +48,17 @@ Load `temper:progress` before the first step.
 - **Milestones only go to the card:** column changes (`card-move` writes those),
   decisions, the review verdict, the live test log, the review record and ready to
   land. Progress lines go to the session output only, in temper's progress shape;
-  the loop relays them. Card-level lines use the phase `card`, such as
-  `card: start — kan-12-health-endpoint`.
+  the watcher relays them, and each one counts as progress. Card-level lines use
+  the phase `card`, such as `card: start — kan-12-health-endpoint`.
 - **Decisions.** Each call you make on the user's behalf is one line under the
   card's Decisions section: the decision, the reason and the alternatives. Keep
   each one for the review record.
-- **Write only inside the card's worktree** and `$TMPDIR`. The rest of the loop
-  folder and the bare repo are off limits, and the guard refuses them.
+- **Write only inside the card's worktree** and `$TMPDIR`. The rest of the clone
+  is off limits, and the guard refuses it. The key file, the watcher's state
+  folder and CC Safety Net's folder can't be read either.
 - **Docker compose.** The session's compose project is already named
-  (`COMPOSE_PROJECT_NAME`), and the loop removes its containers, volumes, networks
-  and images when the session ends. Never pass `-p` or `--project-name`. A card
+  (`COMPOSE_PROJECT_NAME`), and the watcher removes its containers, volumes,
+  networks and images when the session ends. Never pass `-p` or `--project-name`. A card
   with a `No Docker` Constraint has no compose project and never adds one.
 - **Only this card changes.** Every other card that is In Progress or later is never
   edited. A change it needs becomes a new card in Backlog, linked to it. A breach
@@ -61,7 +67,7 @@ Load `temper:progress` before the first step.
 - **Constraints and Out of scope bind.** Anything this branch adds or changes that
   breaks a Constraint or adds an Out-of-scope item is a blocking finding, removed
   in this card before `ready-to-land`: never a follow-up card, never a question,
-  never a `Needs you:` note. If the fix-round budget runs out first, the loop
+  never a `Needs you:` note. If the fix-round budget runs out first, the watcher
   blocks the card. A card with no `## Constraints`
   section has no constraints.
 - **Always-welcome extras.** These are welcome in any card and never flagged:
@@ -71,12 +77,20 @@ Load `temper:progress` before the first step.
   An extra never adds a dependency, a service, a deployment or infrastructure file
   (Dockerfile, compose, CI), or a user-visible feature. A card's Constraint beats
   an extra. An extra is never a breach.
-- **Budgets.** The loop gives each card 20 minutes without progress (a commit, a
-  column change or a `fixes` line), 1 hour in all, and 3 fix rounds. A **fix
-  round** is a move from In Review or Testing back to In Progress. Post each fix as
-  it starts, such as `check: fixes — round 1, fixing 2 findings`.
-- **New cards the loop must build.** `card-create` puts a card in Backlog unless
-  told otherwise, and the loop never picks a Backlog card. A Spike that blocks this
+- **Budgets.** The watcher sets no total time limit. It stops a session after 20
+  minutes without progress, where progress is a commit, a card move or any
+  progress line. Each card has a cost ceiling, summed over all its sessions ($25
+  unless `~/.config/temper/watch.json` sets `cardCostLimitUsd`), and 3 fix rounds.
+  A **fix round** is either of two things, and each counts once:
+  - **A send-back:** the watcher sends the card back (`Land failed:`,
+    `CI failed:` or `Conflict:`). The send-back is the round: the watcher has
+    already counted it. The session that resumes for it posts a progress line
+    such as `card: resume — fixing CI failure`, and no `fixes — round` line.
+  - **A fix the session starts itself:** a check that isn't clean, a red gate or
+    a live-run finding. Post it as it starts, numbered across the card, such as
+    `check: fixes — round 1, fixing 2 findings`: the watcher counts that line.
+- **New cards the watcher must build.** `card-create` puts a card in Backlog unless
+  told otherwise, and the watcher never picks a Backlog card. A Spike that blocks this
   card, the rest of a story that was too big, and a Bug from a whole-flow run are
   created with `"column":"Ready"`, and with this card's parent epic as `parent`.
   A card a session creates copies its parent's or source card's `## Constraints`
@@ -88,11 +102,11 @@ Load `temper:progress` before the first step.
   note that leads with `Needs you:` and says what you need and where you got to,
   then end.
 - **How a session ends.** Leave the card labelled `ready-to-land`, in Done, in
-  Blocked, or waiting on a blocker you created. The loop moves a card left anywhere
-  else to Blocked, with `Needs you: card session ended at <column>`. Before you
-  end, no background agent or command you started may still be running: stop
-  any (TaskStop), and never wait on one whose result you no longer need. The
-  loop stops a session 60 s after its card reaches an end state.
+  Blocked, or waiting on a blocker you created. The watcher moves a card left
+  anywhere else to Blocked, with `Needs you: card session ended at <column>`.
+  Before you end, no background agent or command you started may still be
+  running: stop any (TaskStop), and never wait on one whose result you no longer
+  need. The watcher stops a session 60 s after its card reaches an end state.
 
 Done when you know the rules before the first step.
 
@@ -103,26 +117,46 @@ Done when you know the rules before the first step.
 Testing) or `type:initiative` (the wrap-up).
 
 The **slug** is the ticket plus the title's words, all lowercase and joined by
-dashes, at most 40 characters: `kan-12-health-endpoint`, on the branch
-`feat/kan-12-health-endpoint`. When `temper:start` proposes a slug, propose this
-one, and when it asks *Change it?*, the answer is no.
+dashes, at most 40 characters: `kan-12-health-endpoint`. The **kind** is `feat`
+for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a
+Chore, and the branch is `<kind>/<slug>`, such as `feat/kan-12-health-endpoint`.
 
-If the prompt ends in `resume`, or the card is already In Progress, go to
-**Resuming a card** before its pipeline. The loop passes `resume` whenever the
-ticket already has a branch, wherever the card was picked from.
+If the prompt has `resume`, go to **Resuming a card** before its pipeline. For an
+Initiative labelled `wrapped`, go to **Fixing the project PR** instead; one not
+yet labelled `wrapped` is a wrap-up run again, so go to **Initiative (the
+wrap-up)**. The watcher passes `resume` whenever the ticket already has a branch
+or the card was already In Progress, and for a wrap-up when an earlier one ran.
 
-Done when you know the card's type, its slug, and whether this is a resume.
+Done when you know the card's type, its slug, its base, and whether this is a
+resume.
+
+## Creating the worktree
+
+A new card's pipeline starts here, with the kind **Read the card** named.
+
+1. Run `git worktree add -b <kind>/<slug> .claude/worktrees/<slug> origin/<base>`,
+   with the base from the prompt.
+2. Call `EnterWorktree` with `path` set to `.claude/worktrees/<slug>`. Never `cd`
+   into a worktree: a session that didn't enter it with `EnterWorktree` can't
+   commit there.
+3. Post `card: start — <slug>`.
+
+From here on the branch exists, and a stopped session is resumed, not started
+over.
+
+Done when the session is in `.claude/worktrees/<slug>` on `<kind>/<slug>`.
 
 ## Resuming a card
 
-An earlier session on this card was stopped: by a budget, a crash, a hard stop, or
-a land that sent it back, or the user answered its Blocked note and moved it to
-Ready. The loop has moved a card it found In Review or Testing back to In Progress.
-It doesn't touch the worktree: discarding what the stopped session left
+An earlier session on this card was stopped (by a budget, a crash or a hard
+stop), the user answered its Blocked note and moved it to Ready, or the watcher
+sent it back: a land that failed (`Land failed:`), a red CI run on its pull
+request (`CI failed:`, with the failed log), or a merge of the default branch
+into its pull request's branch that conflicts (`Conflict:`, naming the files).
+The watcher doesn't touch the worktree: discarding what the stopped session left
 uncommitted is yours, below.
 
-1. If the card is in Ready, move it to In Progress (an epic stays in Testing). Find
-   the branch: `git branch --list -i '*<ticket>*'`, ignoring case, and keep
+1. Find the branch: `git branch --list -i '*<ticket>*'`, ignoring case, and keep
    the one named `<kind>/<ticket>-…` (`kan-1-…` must not match `kan-12-…`).
 2. Get into its worktree, `.claude/worktrees/<slug>`, where the slug is the branch
    name without its `<kind>/`:
@@ -138,28 +172,47 @@ uncommitted is yours, below.
    - **There's no branch:** nothing was started. Run the pipeline from the top.
 
    Never `cd` into a worktree: a session that didn't enter it with `EnterWorktree`
-   can't commit there. Don't load `temper:start` on a resume.
-3. Find where it stopped. Compare the card's task checklist with
-   `git log --oneline origin/<default branch>..HEAD`: the first task with no commit
-   is the interrupted one. Read the card's latest comments with `card-comments`
-   for a fix round or a `Land failed:` reason.
-4. Redo the interrupted task from the last commit, then carry on with the pipeline
+   can't commit there.
+3. When the branch is on GitHub (the card's description has a `PR:` line, or
+   `git branch -r --list origin/<branch>` lists it), bring in what the watcher
+   pushed there: `git merge --ff-only origin/<branch>`. Don't fetch: the session
+   has no GitHub credentials, and the watcher fetches the clone every cycle, so
+   `origin/<branch>` is current. If it can't fast-forward, move the card to Blocked with a `Needs you:` note
+   saying the local and GitHub branches have diverged, and end.
+4. Find where it stopped. Compare the card's task checklist with
+   `git log --oneline origin/<base>..HEAD`: the first task with no commit is the
+   interrupted one. Read the card's comments with `card-comments`: a fix round,
+   `Land failed:`, `CI failed:` or `Conflict:` newer than the latest clean
+   verdict is what sent it back.
+5. Redo the interrupted task from the last commit, then carry on with the pipeline
    from there. With a `plan.md` in `.scratch/<slug>/`, load the build skill that
    step 5 of **Story and Improvement** names for its size on it, and start at the
-   first unfinished task. After a failed land or a Testing finding, fix that
-   first, then go through **Choosing the review** and `temper:check` again,
-   passing `--reviewed` with the latest `Reviewed:` sha: from the latest
-   clean-verdict comment (`card-comments` lists them), or from the review record.
-   If the tool falls back to the merge-base, the full check runs as before.
+   first unfinished task. A `Land failed:`, `CI failed:` or `Conflict:` is a
+   send-back, already counted as the round: post `card: resume — fixing <what>`,
+   such as `card: resume — fixing CI failure`, and no `fixes — round` line. A
+   fix the stopped session had already posted is carried on without a new one.
+   - **`Land failed:`, `CI failed:` or a Testing finding:** fix what it names
+     first, with a committed regression test when it shows a real bug. Then go
+     through **Choosing the review** and `temper:check` again, passing
+     `--reviewed` with the latest `Reviewed:` sha: from the latest clean-verdict
+     comment (`card-comments` lists them), or from the review record. If the tool
+     falls back to the merge-base, the full check runs as before.
+   - **`Conflict:`:** run `git merge origin/<default branch>`, resolve the
+     conflicts in the files the comment names, keeping both sides' intent, and commit the merge.
+     If the merge can't be resolved, abort it and move the card to Blocked with
+     `Needs you: merge conflict with main in <files>`, and end.
+     Then go through **Choosing the review** with `--reviewed` as above, and
+     `temper:check`.
+
+   After either fix, carry on with the **Testing step** and the
+   **finish-equivalent**.
 
 Done when the session is in the card's worktree on its branch, and you know the
 step it resumes at.
 
 ## Story and Improvement
 
-1. Load `temper:start` with the kind `feat` and the card's title as the ask, then
-   move the card to In Progress at once: from here on the branch exists, and a
-   stopped session must be resumed, not started over.
+1. **Creating the worktree**, with the kind `feat`.
 2. Write the card's body to `.scratch/<slug>/spec.md`.
 3. Load `superpowers:writing-plans` on it, saving the plan to
    `.scratch/<slug>/plan.md`. When it offers a choice of how to execute, take the
@@ -186,27 +239,25 @@ step it resumes at.
    of 4 or more loads `superpowers:subagent-driven-development`. Either way, after
    each task's commit, tick it on the card: `- [x] Add reset_tokens table (a1b2c3d)`.
    Keep the rulings from its final message.
-6. Move the card to In Review.
-7. Go through **Choosing the review**, with `--whole-branch-reviewed`: both build
+6. Go through **Choosing the review**, with `--whole-branch-reviewed`: both build
    paths end with a whole-branch review. Load `temper:check` with mode `build`,
    the review plan's fixed point, panel and quality seat, intent
    `.scratch/<slug>/spec.md` and no baseline. Comment its verdict on the card. A
-   verdict that isn't clean moves the card to In Progress, a fix round; fix it and
-   go through `check` again.
-8. The **Testing step**.
-9. The **finish-equivalent**.
+   verdict that isn't clean is a fix round: post its `fixes` line, fix it and go
+   through `check` again.
+7. The **Testing step**.
+8. The **finish-equivalent**.
 
 Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 
 ## Bug
 
-1. Load `temper:start` with the kind `fix`, then move the card to In Progress at
-   once.
+1. **Creating the worktree**, with the kind `fix`.
 2. Load `superpowers:systematic-debugging`. Write the root cause in the card's
    Root cause section.
 3. Write a regression test that fails, and commit it. Then fix the bug, see the test
    pass, and commit. Link the test on the card.
-4. Move the card to In Review, and go through **Choosing the review**. Load
+4. Go through **Choosing the review**. Load
    `temper:check` with mode `build`, the review plan's fixed point, panel and
    quality seat, the card's repro and expected behaviour, its Out of scope and its
    Constraints, as the intent, and no
@@ -218,8 +269,7 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 
 ## Chore
 
-1. Load `temper:start` with the kind `refactor`, then move the card to In Progress
-   at once.
+1. **Creating the worktree**, with the kind `refactor`.
 2. Write the card's body to `.scratch/<slug>/spec.md`, leaving it uncommitted,
    and add that behaviour stays exactly as it is. Where the body doesn't name the
    target shape, the seam, which callers move or what's out of scope, decide it,
@@ -231,7 +281,7 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    a `Needs you:` note: at the pin, name what's uncovered and that it needs tests
    pinning its current behaviour as a card of its own first; at a step that stayed
    red, name the step, what failed and which steps are committed.
-5. Move the card to In Review, and go through **Choosing the review**. Load
+5. Go through **Choosing the review**. Load
    `temper:check` with mode `build`, the review plan's fixed point, panel and
    quality seat, intent `.scratch/<slug>/spec.md`, and the baseline
    `.scratch/<slug>/baseline.md`.
@@ -244,8 +294,8 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 
 A spike has no worktree and no branch.
 
-1. Move the card to In Progress, and load `mattpocock-skills:research` on the
-   card's question. Save its notes under `$TMPDIR`, never in the loop folder.
+1. Load `mattpocock-skills:research` on the card's question. Save its notes
+   under `$TMPDIR`, never in the clone.
 2. Write the finding and the decision into the card's Investigation and Decision
    sections.
 3. Update the cards it affects, but only those in Backlog or Ready. List them in
@@ -257,54 +307,97 @@ Done when the card is in Done with its decision written.
 
 ## Epic in Testing
 
-An epic only reaches Testing with 2 or more child cards; one with a single child is closed by the loop.
+An epic only reaches Testing with 2 or more child cards; one with a single child is closed by the watcher.
 
 The epic's stories are all Done. This card proves its whole flow. The epic stays in
 Testing the whole time: only a real whole-flow failure moves it, and that move is a
 fix round.
 
-1. Load `temper:start` with the kind `feat`. On a resume, the epic is In Progress
-   after a failed run whose Bug cards are now Done: move it back to Testing, then
-   carry on from step 2 in its worktree.
+1. **Creating the worktree**, with the kind `feat`. On a resume, the epic is In
+   Progress after a failed run whose Bug cards are now Done: move it back to
+   Testing, then carry on from step 2 in its worktree.
 2. Write the whole-flow e2e tests and commit them on their own.
 3. Go through **Choosing the review**. Load `temper:check` with mode `build`, the
    review plan's fixed point, panel and quality seat, the epic's goal, scope and
    Constraints as the intent, and no baseline. It fixes its own findings; the epic
    doesn't move.
-4. Run a live throwaway run of the whole flow, as in the Testing step but without
-   its column moves. Under a `No Docker` Constraint on the epic, it takes the
-   direct path. Post its log on the epic as a `Live test log` comment.
+4. Run a live throwaway run of the whole flow, as in the Testing step. Under a
+   `No Docker` Constraint on the epic, it takes the direct path. Post its log on
+   the epic as a `Live test log` comment.
 5. The **finish-equivalent**. If no new tests were needed, there is nothing to
    land: log the run, move the epic to Done, and remove the empty worktree with
    `ExitWorktree`.
 6. A bug the run finds becomes a Bug card in Ready (`card-create` with `type`
    `bug`, `column` `Ready`, its repro, and the epic as `parent`) that blocks the
    epic (`card-link`, `type` `blocks`, from the bug to the epic). Commit what you
-   have, move the epic to In Progress (the fix round), and end. The loop builds the
-   bug, then picks the epic up again as a resume.
+   have, move the epic to In Progress (the fix round), and end. The watcher builds
+   the bug, then picks the epic up again as a resume.
 
 Done when the epic is labelled `ready-to-land`, is in Done, or waits on its Bug
 cards.
 
 ## Initiative (the wrap-up)
 
-Every epic is Done. Nothing here needs a worktree.
+Every epic is Done. Nothing here needs a worktree. On a resume, read the existing
+`## Wrap-up` and the gap cards already in Backlog, and add only what is missing:
+an earlier wrap-up session got part of the way.
 
 1. Write a `## Wrap-up` section into the Initiative's description, keeping the rest:
    what was built, the decisions that matter, and the gaps. Read the cards with
-   `cards` to write it.
-   - **temper-remote mode** is when the user's folder kept its own `origin`, so the
-     `Origin:` bare repo differs from it. The loop tells you: in that mode
-     `echo "${TEMPER_REMOTE_MODE:-}"` prints `1`. In that mode the wrap-up ends
-     with the line
-     `To fetch the results into your own folder: git pull temper <default branch>`,
-     with the real default branch.
+   `cards` to write it. It becomes the body of the project's pull request.
 2. Create a Backlog card for each gap, linked to the Initiative as its `parent`.
    Never put one in Ready.
 3. End the wrap-up by saying the gaps are waiting in Backlog for the user's "go".
-4. Label the Initiative `wrapped`. The loop moves it to Done.
+4. Label the Initiative `wrapped`. The watcher then opens the pull request from
+   the project branch to the default branch.
 
 Done when the Initiative is labelled `wrapped`.
+
+## Fixing the project PR
+
+An Initiative labelled `wrapped` and resumed with `resume` has an open pull request from its project
+branch, the base in the prompt, and the watcher sent it back with a `CI failed:`
+log or a `Conflict:` in its latest comments (`card-comments`). The slug is the
+project branch without its `project/`.
+
+1. Get into a worktree on the project branch, `.claude/worktrees/<slug>`:
+   - **The worktree exists:** call `EnterWorktree` with `path` set to it. If
+     `git branch --show-current` there isn't the project branch, move the
+     Initiative to Blocked with a `Needs you:` note naming the branch the
+     worktree is on, and end. Otherwise `git reset --hard` and `git clean -fd`
+     there.
+   - **There is no local branch** (`git branch --list <base>` prints nothing): run
+     `git worktree add -b <base> .claude/worktrees/<slug> origin/<base>`.
+   - **There is one:** run `git worktree add .claude/worktrees/<slug> <base>`.
+
+   After adding one, call `EnterWorktree` with that `path`. Then bring in what
+   the watcher pushed: `git merge --ff-only origin/<base>`. Don't fetch: the
+   watcher fetches the clone every cycle, so `origin/<base>` is current. If it
+   can't fast-forward, move the Initiative to Blocked with a `Needs you:`
+   note saying the local and GitHub project branches have diverged, and end.
+   Note `HEAD`'s sha: every card on the branch was reviewed before it was merged.
+2. Fix it. The send-back is the round, already counted: post
+   `card: resume — fixing <CI failure or conflict>`, and no `fixes — round` line.
+   - **`CI failed:`:** fix what the log shows, with a committed regression test
+     when it shows a real bug.
+   - **`Conflict:`:** run `git merge origin/<default branch>`, resolve the
+     conflicts in the files the comment names, keeping both sides' intent, and
+     commit the merge. If the merge can't be resolved, abort it and move the
+     Initiative to Blocked with `Needs you: merge conflict with main in <files>`,
+     and end.
+3. Go through **Choosing the review**, with `--reviewed` set to the sha you
+   noted in step 1. Load `temper:check` with mode `build`, the review plan's
+   fixed point, panel and quality seat, the `CI failed:` log or the `Conflict:` as the intent,
+   and no baseline. Comment its verdict on the Initiative.
+4. Run the gates in a fresh clone, `temper-gates --cwd . --fresh`, as in the
+   **finish-equivalent**. A red gate is a fix round: post its `fixes` line, fix
+   it and go back to step 3.
+5. `card-label` the Initiative `ready-to-land`, post `card: done — ready to land`,
+   and end. The watcher pushes the project branch, and its pull request runs CI
+   again.
+
+Done when the Initiative is labelled `ready-to-land`, or Blocked with
+`Needs you:`.
 
 ## Choosing the review
 
@@ -317,9 +410,9 @@ the diff.
      review. A Bug, a Chore and an Epic in Testing never pass it.
    - `--reviewed <sha>` on any check after an earlier one came back clean: a
      Testing finding, a red gate in the finish-equivalent, or a resume after
-     `Land failed:`, in this session or a later one. The sha is the latest
-     `Reviewed:` line, from the latest clean-verdict comment on the card or from
-     the review record.
+     `Land failed:`, `CI failed:` or `Conflict:`, in this session or a later
+     one. The sha is the latest `Reviewed:` line, from the latest clean-verdict
+     comment on the card or from the review record.
 2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
    `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
    `temper:check` with that fixed point, that **Panel** and that quality seat, plus
@@ -336,9 +429,10 @@ ancestor of `HEAD`, the tool has fallen back to the merge-base and the whole
 branch is checked, as before.
 
 When the fixed point came from `--reviewed`, the intent is the finding being
-fixed (the Testing finding, the red gate's output or the `Land failed:`
-reason), not the spec: tell `check` the commits up to the fixed point were
-already reviewed clean against the spec (a Bug's repro). When it fell back to
+fixed (the Testing finding, the red gate's output, the `Land failed:` reason,
+the `CI failed:` log or the `Conflict:` and its resolution), not the spec: tell
+`check` the commits up to the fixed point were already reviewed clean against
+the spec (a Bug's repro). When it fell back to
 the merge-base, the intent stays the spec or repro the pipeline's step names.
 
 Done when `temper:check` is loaded with the review plan's fixed point, panel and
@@ -346,9 +440,10 @@ quality seat.
 
 ## The Testing step
 
-1. Move the card to Testing.
-2. Run the e2e suite.
-3. Without a `No Docker` Constraint:
+The card stays In Progress for this step.
+
+1. Run the e2e suite.
+2. Without a `No Docker` Constraint:
    1. `docker compose up -d --build`.
    2. Use the service as a user would, from a container on the compose network: run
       `docker compose run --rm` with a curl or test image (the `e2e` service, or a
@@ -356,35 +451,36 @@ quality seat.
       Never from the host's `localhost`. Exercise every acceptance criterion, then
       try to break it: bad input, repeats, edge cases.
    3. `docker compose down -v`.
-4. With a `No Docker` Constraint on the card (an epic included), use the direct
+3. With a `No Docker` Constraint on the card (an epic included), use the direct
    path instead: build the program and run it as a user would (the CLI invoked with
    real arguments and files) in a throwaway folder under `$TMPDIR`. Exercise every
    acceptance criterion, then try to break it as above, and remove the folder when
    done.
-5. Post the log as a comment that starts `Live test log`. The throwaway scripts are
+4. Post the log as a comment that starts `Live test log`. The throwaway scripts are
    discarded; the log is kept.
-6. Any finding gets a fix plus a committed regression test. Move the card to In
-   Progress, which is a fix round, fix it, and go back through **Choosing the
-   review**, with `--reviewed` set to the latest `Reviewed:` sha, then
-   `temper:check` and this step.
+5. Any finding is a fix round: post its `fixes` line, then fix it with a
+   committed regression test, and go back through **Choosing the review**, with
+   `--reviewed` set to the latest `Reviewed:` sha, then `temper:check` and this
+   step.
 
 Done when the live run passed and its log is on the card.
 
 ## The finish-equivalent
 
-This replaces `temper:finish`. There's no pull request.
+This replaces `temper:finish`. The watcher pushes the branch and opens the pull
+request after you end.
 
 1. If `git ls-files .scratch/<slug>` lists anything, `git rm -r .scratch/<slug>`
    and commit, following the Commits field. Then `rm -rf .scratch/<slug>` for
    anything left untracked.
-2. Run the gates again, in a fresh clone of the branch, as the land will:
+2. Run the gates again, in a fresh clone of the branch, as the watcher's land will:
    `temper-gates --cwd . --fresh`. It clones the committed `HEAD` into
    `$TMPDIR` and runs the committed `Gates:` line there, so nothing installed or
    built only in this worktree (`node_modules`, a build folder) can make a gate
    pass. Commit everything first: it refuses uncommitted changes. A card that
    changes the `Gates:` line proves the new line passes here. A red gate is a fix
-   round: move the card to In Progress, fix it, and go back through **Choosing
-   the review**, with `--reviewed` set to the latest `Reviewed:` sha, then
+   round: post its `fixes` line, fix it, and go back through **Choosing the
+   review**, with `--reviewed` set to the latest `Reviewed:` sha, then
    `temper:check`.
 3. Write the card's `## Review record` section:
    - what changed, in at most four bullets;
@@ -397,8 +493,8 @@ This replaces `temper:finish`. There's no pull request.
    - the branch name;
    - the line `Reviewed: <sha>`, copied from the latest clean check's verdict
      comment.
-4. If the card isn't in Testing (a resume can reach here from In Progress), move
-   it to Testing. Then `card-label` the card `ready-to-land`.
+4. `card-label` the card `ready-to-land`, leaving it in its column: In Progress,
+   or Testing for an epic.
 5. Post `card: done — ready to land`, then end.
 
 Done when the card is labelled `ready-to-land` with its review record written.
@@ -421,8 +517,8 @@ A Story is ready to land only when all of these hold:
 - the size rule is met: about 400 hand-written lines, never over 2,000;
 - the review record holds what, why, the decisions and the test results;
 - every `Gates:` command is green in a fresh clone of the branch
-  (`temper-gates --cwd . --fresh`), not only in the worktree. The loop runs them
-  again on the rebased branch when it lands the card. A card that changes the `Gates:` line separates its
+  (`temper-gates --cwd . --fresh`), not only in the worktree. The watcher runs
+  them again when it lands the card. A card that changes the `Gates:` line separates its
   commands with `; ` (a semicolon and a space), never commas or `&&`, as in
   `- Gates: npm ci; npm run build; npm test`: temper splits
   the line on exactly that. The land runs the default branch's line and the
