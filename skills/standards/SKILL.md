@@ -25,7 +25,7 @@ recognised tools for each:
 
 | Stack | Linter | Formatter | Type checker |
 |---|---|---|---|
-| JavaScript / TypeScript | ESLint with typescript-eslint's recommended config, in a flat config `eslint.config.js` (or `.mjs`) | Prettier, gated with `prettier --check` | `tsc --noEmit` |
+| JavaScript / TypeScript | ESLint with `@eslint/js` recommended (plus typescript-eslint's recommended config only when the repo uses TypeScript), in a flat config `eslint.config.js` (or `.mjs`) | Prettier, gated with `prettier --check` | `tsc --noEmit` |
 | Python | Ruff, gated with `ruff check` | Ruff, gated with `ruff format --check` | none |
 | Go | `go vet` and staticcheck | gofmt, gated with `test -z "$(gofmt -l .)"` | the compiler |
 | Rust | Clippy, gated with `cargo clippy -- -D warnings` | rustfmt, gated with `cargo fmt --check` | the compiler |
