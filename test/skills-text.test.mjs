@@ -360,6 +360,7 @@ test('the standards skill offers recognised tools for empty categories only, in 
   assert.match(s, /no read-only mode is never run by this skill/);
   assert.doesNotMatch(s, /git checkout -- \./);
   assert.match(s, /never `--force`/);
+  assert.match(s, /Any stop or failure after item 3 removes the worktree/);
   assert.match(s, /`chore\/standard-tools`/);
   assert.match(s, /`gh pr create`/);
   assert.match(s, /declines, nothing is added/);

@@ -116,7 +116,10 @@ The main checkout's `.claude/temper.md` is never edited in this step: the new
 Gates line is written only in the worktree. When this pass stops — at any item
 below, before or after the worktree exists — it ends with nothing added to the
 main checkout's files. `.claude/temper.md` stays exactly as setup left it: a new file
-stays uncommitted for the user, with its Gates line naming no new script.
+stays uncommitted for the user, with its Gates line naming no new script. Any stop
+or failure after item 3 removes the worktree with
+`git worktree remove .claude/worktrees/standard-tools`, never `--force`; if git
+refuses, name the folder for the user.
 
 1. **Where `.claude/temper.md` stands.**
    - **Committed** — `git cat-file -e origin/<default branch>:.claude/temper.md`
