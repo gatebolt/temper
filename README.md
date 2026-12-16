@@ -147,7 +147,8 @@ That turns on its dependencies for the repo as well, and writes them to the repo
 
 Once per repo, from its main checkout, run **`/temper:setup`**. It checks the
 skills are installed and that `.scratch/` isn't gitignored. Then it proposes
-`.claude/temper.md` and writes it once you agree:
+`.claude/temper.md` and writes it once you agree. Its last pass, `temper:standards`,
+is described below the example.
 
 ```markdown
 # temper
@@ -165,6 +166,20 @@ the repo's `CLAUDE.md` never has to mention a workflow. There's no need to run
 Gates, Verify and Commits each take `none` rather than being left empty, so a
 repo with no gates says so instead of silently passing. Run it again whenever
 those change; it shows what it would change rather than overwriting.
+
+`temper:standards` looks for recognised lint, format and type tools in the
+categories the repo has none for, and offers them. The repo's own tool config
+always wins; it's never overridden or extended. Whatever you accept is scoped to
+changed files and arrives in its own `chore/standard-tools` pull request (on a
+first setup, the new `.claude/temper.md` travels in it). Decline and temper
+carries on with what exists. It also lists stack skills that would apply to the
+repo but aren't installed.
+
+Stack skills are picked automatically. `temper:stack-skills` reads the repo's
+manifests and framework config and picks up to four installed skills, for
+writing and for reviewing. A framework with no installed skill is reported under
+Not checked; it never stops a run. Feature, bug, reshape and card load the
+writing side before they build.
 
 ## How to use it
 
@@ -729,17 +744,22 @@ Every command except `/review` and `/cleanup` finishes with the same two skills.
 1. **Gates.** Commit first, then run the repo's gate commands, recording the
    commit and each command's output. A red gate stops the run.
 2. **The review panel, all at once.** Standards and spec from `code-review`,
-   given the spec's path; comments from `comments-reviewer`, which follows the
-   repo's own comment rules; security from `security-review`, only when the
-   branch touches a risky path; quality from `requesting-code-review` when
-   Superpowers hasn't already run it.
+   given the spec's path; standards are judged against the repo's rules plus
+   recognised standards and the stack skills. Architecture from
+   `architecture-reviewer`, which uses `codebase-design` and skips a diff with no
+   code. Comments from `comments-reviewer`, which follows the repo's own comment
+   rules; security from `security-review`, only when the branch touches a risky
+   path; quality from `requesting-code-review` when Superpowers hasn't already
+   run it. A light panel (used by `/temper:auto` cards) seats Standards, Spec,
+   Architecture and Quality.
 3. **Fixes.** One fix agent receives every finding. Then back to the gates, and
    only the fixed findings are checked again. Two rounds on the same finding
    stops the run — a fix that needs fixing is bigger than a fix.
 4. **Verify** with the repo's own command: pass, fail, or inconclusive.
 5. **Decide.** Clean means the commit still matches the last gate run, the tree
    is clean, every gate passed, nothing in the spec is missing, no documented
-   rule is broken, security found nothing above Low, and verify didn't fail.
+   rule or recognised standard is broken, architecture found no framework
+   breach, new circular dependency or layer-boundary import, security found nothing above Low, and verify didn't fail.
 
 The security pass reports one of three outcomes: ran and clean, ran with
 findings, or **not run** — with the reason. A review that found nothing to look
@@ -874,10 +894,13 @@ temper/
 │   ├── baseline/            a refactor's before: the gates, caching off
 │   ├── reshape/             the pin, then the move in green steps
 │   ├── check/               gates, review panel, fixes, verify, the decision
+│   ├── standards/           setup's pass 4: offer missing lint, format and type tools
+│   ├── stack-skills/        pick up to four installed skills for the repo's stack
 │   ├── finish/              clear .scratch, gate again, open the PR
 │   ├── progress/            one-line updates while a run works
 │   └── card/                one board card, built unattended
 ├── agents/
+│   ├── architecture-reviewer.md
 │   └── comments-reviewer.md
 ├── lib/                     /temper:auto's runner: board, loop, land, guard
 ├── bin/                     its commands: temper-board, temper-loop, temper-gates and the rest
