@@ -171,10 +171,10 @@ those change; it shows what it would change rather than overwriting.
 
 `temper:standards` looks for recognised lint, format and type tools in the
 categories the repo has none for, and offers them. The repo's own tool config
-always wins; it's never overridden or extended. Whatever you accept is scoped to
-changed files and arrives in its own `chore/standard-tools` pull request (on a
-first setup, the new `.claude/temper.md` travels in it). Decline and temper
-carries on with what exists. It also lists stack skills that would apply to the
+always wins; it's never overridden or extended. New tools, and existing ones that
+fail on old code, are scoped to changed files and arrive in their own
+`chore/standard-tools` pull request (on a first setup, the new `.claude/temper.md`
+travels in it). Decline and temper carries on with what exists. It also lists stack skills that would apply to the
 repo but aren't installed.
 
 Stack skills are picked automatically. `temper:stack-skills` reads the repo's
