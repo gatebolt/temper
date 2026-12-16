@@ -236,6 +236,30 @@ test('the README says tests skip compose under a No Docker constraint', () => {
   assert.match(r, /`No Docker` Constraint/);
 });
 
+test('the README documents ticket, project and the watcher, and how to make the key file', () => {
+  const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  for (const section of ['`/temper:ticket`', '`/temper:project`', '`temper-watch`']) {
+    assert.match(raw, new RegExp(`^#{2,3} ${section.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'), section);
+  }
+  const r = readme();
+  for (const text of ['~/.config/temper/kaneo', 'chmod 600', 'temper-watch install', 'temper-watch status']) {
+    assert.ok(r.includes(text), text);
+  }
+});
+
+test('the README has nothing left of /temper:auto and plain git', () => {
+  const r = readme();
+  assert.doesNotMatch(r, /\/temper:auto/);
+  assert.doesNotMatch(r, /bare repo/i);
+  assert.doesNotMatch(r, /TEMPER_KANEO_TOKEN/);
+  assert.doesNotMatch(r, /one question at a time/i);
+});
+
+test('the plugin is at version 0.13.0', () => {
+  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(plugin.version, '0.13.0');
+});
+
 test('check skips its first gate run only on the main session\'s own run of HEAD', () => {
   const check = skill('check').replace(/\n\s*/g, ' ');
   const s = check.slice(check.indexOf('## 1. Gates'), check.indexOf('## 2.'));
@@ -289,11 +313,6 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
   assert.match(command('feature'), /quality seat \*\*no\*\*/);
   for (const name of ['bug', 'refactor']) assert.match(command(name), /^- quality seat yes$/m, name);
   assert.match(command('refactor'), /Load `temper:reshape`/);
-});
-
-test('the plugin version is bumped for faster feature, bug and refactor runs', () => {
-  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.12.0');
 });
 
 test('reshape tests by reference within a step and gates once per step', () => {
