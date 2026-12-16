@@ -200,7 +200,7 @@ test('the card skill branches from the base it is given and reads the watcher\'s
   assert.match(card, /base=/);
   assert.match(card, /CI failed:/);
   assert.match(card, /Conflict:/);
-  assert.doesNotMatch(card, /bare repo|plain git|TEMPER_ORIGIN/i);
+  assert.doesNotMatch(card, new RegExp('bare repo|plain git|TEMPER_' + 'ORIGIN', 'i'));
 });
 
 test('a watcher send-back is the fix round: the resumed session posts no second fixes line', () => {
