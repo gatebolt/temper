@@ -104,7 +104,8 @@ Otherwise show what would be added, all at once:
 Ask once whether to add them. The user can accept all or name the ones they
 want.
 
-If the user declines, nothing is added and setup carries on with what exists.
+If the user declines, nothing is added and setup carries on with what exists, from
+step 8.
 
 Done when the user has accepted some tools or declined.
 
@@ -119,7 +120,8 @@ main checkout's files. `.claude/temper.md` stays exactly as setup left it: a new
 stays uncommitted for the user, with its Gates line naming no new script. Any stop
 or failure after item 3 removes the worktree with
 `git worktree remove .claude/worktrees/standard-tools`, never `--force`; if git
-refuses, name the folder for the user.
+refuses, name the folder for the user. Whenever this pass stops, step 8 still
+runs.
 
 1. **Where `.claude/temper.md` stands.**
    - **Committed** — `git cat-file -e origin/<default branch>:.claude/temper.md`
@@ -166,8 +168,9 @@ the user declined, or this pass stopped naming what is in the way.
 
 ## 8. Stack skills
 
-Name, in one line, the stack skills that would apply but aren't installed: each
-framework in the stack with no installed skill, as `temper:stack-skills`'
-`## Choosing` notes them, or say none. Don't offer to install them.
+This step runs on every path: tools added, declined or the pass stopped. Name, in
+one line, the stack skills that would apply but aren't installed: each framework
+in the stack with no installed skill, as `temper:stack-skills`' `## Choosing`
+notes them, or say none. Don't offer to install them.
 
 Done when the line is written.

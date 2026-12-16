@@ -108,5 +108,5 @@ Load `temper:standards`. When the user accepts tools on a first setup, the new
 `.claude/temper.md` goes in the tools pull request instead of being left
 uncommitted.
 
-Done when it has opened the tools pull request, the user has declined it, or
-nothing is missing.
+Done when it has opened the tools pull request, the user has declined it, nothing
+is missing, or the pass stopped, and the missing-stack-skills line is shown.

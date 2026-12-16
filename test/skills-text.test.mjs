@@ -345,6 +345,7 @@ test('setup loads the standards skill and keeps temper.md free of rules', () => 
   assert.match(setup, /## 4\. Standard tools/);
   assert.match(setup, /Load `temper:standards`/);
   assert.match(setup, /Four passes/);
+  assert.match(setup, /the missing-stack-skills line is shown/);
   assert.doesNotMatch(setup, /Skills:/);
 });
 
@@ -367,5 +368,7 @@ test('the standards skill offers recognised tools for empty categories only, in 
   assert.match(s, /`\.claude\/temper\.md` itself/);
   assert.match(s, /behaves as today/);
   assert.match(s, /would apply but aren't installed/);
+  assert.match(s, /This step runs on every path/);
+  assert.match(s, /Whenever this pass stops, step 8 still runs/);
   assert.doesNotMatch(s, /install prompt|\/plugin install/);
 });
