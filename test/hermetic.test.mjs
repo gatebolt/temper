@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -78,4 +79,13 @@ test('an inherited GIT_DIR cannot redirect a test git to another repo', () => {
   assert.equal(hermeticGit(['--git-dir', target, 'config', 'core.bare']).trim(), 'true');
   assert.equal(hermeticGit(['--git-dir', join(decoy, '.git'), 'config', '--bool', 'core.bare']).trim(), 'false');
   assert.equal(hermeticGit(['--git-dir', join(decoy, '.git'), 'symbolic-ref', '--short', 'HEAD']).trim(), 'main');
+});
+
+test('no plain-git leftovers', () => {
+  const self = join('test', 'hermetic.test.mjs');
+  const here = join(dirname(new URL(import.meta.url).pathname), '..');
+  const r = spawnSync('grep', ['-rnE', 'TEMPER_ORIGIN|temper-repo|temper-loop|plainHost|unshareObjects|verifyBare|originPath',
+    '--exclude', 'hermetic.test.mjs', ...['lib', 'bin', 'shims', 'test'].filter((d) => existsSync(join(here, d)))], { cwd: here, encoding: 'utf8' });
+  assert.notEqual(r.status, 2, r.stderr.replace(/shims: No such file.*\n?/, ''));
+  assert.equal(r.stdout, '', `plain-git leftovers (outside ${self}):\n${r.stdout}`);
 });

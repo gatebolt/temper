@@ -9,7 +9,6 @@ import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GUARD = join(ROOT, 'bin', 'temper-guard');
-const SHIM = join(ROOT, 'shims', 'gh');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
@@ -338,32 +337,6 @@ test('malformed input is denied', async () => {
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
   await assertDenied(decide('Bash', {}), 'Bash without a command');
   await assertDenied(bash('echo "unterminated'), 'unterminated quote');
-});
-
-test('hook and shim agree on gh', async () => {
-  const cases = [
-    'repo view --json defaultBranchRef -q .defaultBranchRef.name',
-    'repo view',
-    'repo view --json name',
-    'auth token',
-    'auth status',
-    'pr create',
-    'pr merge 1',
-    'api user',
-    'repo clone o/r',
-  ];
-  const shimOk = (args) => new Promise((resolve) => {
-    execFile(process.execPath, [SHIM, ...args], { env: { PATH: process.env.PATH, HOME, TEMPER_ORIGIN: bare } },
-      (error) => resolve(!error));
-  });
-  const allowed = [];
-  for (const args of cases) {
-    const hook = (await bash(`gh ${args}`, worktree)).decision === 'allow';
-    const shim = await shimOk(args.split(' '));
-    assert.equal(hook, shim, `hook ${hook ? 'allows' : 'denies'} but shim ${shim ? 'answers' : 'refuses'}: gh ${args}`);
-    if (hook) allowed.push(args);
-  }
-  assert.deepEqual(allowed, [cases[0]]);
 });
 
 test('denies docker runs that hand a container the host', async () => {

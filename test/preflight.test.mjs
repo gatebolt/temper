@@ -26,7 +26,7 @@ test('macOS is refused, with no way round it; Linux passes', () => {
 });
 
 test('node below 22.21, and 23, are refused with the clear message', () => {
-  const message = (v) => `temper:auto needs Node 22.21+ or 24+; found v${v}.`;
+  const message = (v) => `temper-watch needs Node 22.21+ or 24+; found v${v}.`;
   for (const v of ['20.11.0', '21.9.9', '22.0.0', '22.20.0', '23.0.0', '23.5.0']) {
     assert.deepEqual(checkNode(v), { ok: false, message: message(v) }, v);
   }

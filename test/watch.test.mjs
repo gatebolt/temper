@@ -799,7 +799,6 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.equal(call.env.TEMPER_KANEO_PROJECT, t.tasks.s.projectId);
   assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
   assert.equal(call.env.TEMPER_KANEO_URL, undefined);
-  assert.equal(call.env.TEMPER_ORIGIN, undefined);
   assert.ok(!JSON.stringify(call).includes(TOKEN), 'the token reached the card session');
   const envFile = readFileSync(call.env.CLAUDE_ENV_FILE, 'utf8');
   assert.match(envFile, /^export COMPOSE_PROJECT_NAME="temper-kan-1-card"$/m);

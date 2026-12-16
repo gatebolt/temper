@@ -6,11 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, ticketBranches, worktreesDirProblem }
   from '../lib/safe-git.mjs';
-import { plainHost } from '../lib/githost/plain.mjs';
-import { gatesValue } from '../lib/temper-md.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit([...ID, ...args]).trim();
@@ -169,25 +166,4 @@ test('the runner\'s git env drops an inherited GIT_DIR', () => {
     PATH: '/bin', GIT_DIR: '/elsewhere/.git', GIT_WORK_TREE: '/elsewhere', GIT_INDEX_FILE: '/elsewhere/.git/index',
     GIT_AUTHOR_NAME: 't' });
   assert.deepEqual(env, { PATH: '/bin', GIT_AUTHOR_NAME: 't', GIT_NO_REPLACE_OBJECTS: '1' });
-});
-
-test('the Gates: line is read from the bare repo\'s default branch, not a card\'s', async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-md-')));
-  const origin = join(base, 'app.git');
-  const loop = join(base, 'loop');
-  const commit = (message) => hermeticGit(['-C', loop, '-c', 'user.name=t', '-c', 'user.email=t@t',
-    '-c', 'commit.gpgsign=false', 'commit', '-q', '-am', message]);
-  hermeticGit(['init', '--bare', '-q', '-b', 'main', origin]);
-  hermeticGit(['init', '-q', '-b', 'main', loop]);
-  await mkdir(join(loop, '.claude'));
-  await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: true\n');
-  hermeticGit(['-C', loop, 'add', '-A']);
-  commit('main');
-  hermeticGit(['-C', loop, 'push', '-q', origin, 'main']);
-  hermeticGit(['-C', loop, 'checkout', '-q', '-b', 'feat/kan-1-x']);
-  await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: none\n');
-  commit('weaken');
-  hermeticGit(['-C', loop, 'push', '-q', origin, 'feat/kan-1-x']);
-  assert.equal(gatesValue(plainHost(origin).readOnMain('main', '.claude/temper.md')), 'true');
-  assert.equal(plainHost(origin).readOnMain('nope', '.claude/temper.md'), null);
 });

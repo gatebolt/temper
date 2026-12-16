@@ -10,7 +10,6 @@ import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 import { buildSettings, writeSessionSettings } from '../lib/settings.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SHIM = join(ROOT, 'shims', 'gh');
 const TOKEN = 'tok-SECRET-123';
 
 const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
@@ -154,14 +153,4 @@ test('sourced, the env file keeps the token out of the environment yet hands it 
     { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
   assert.match(posix, /^alive$/m);
   assert.ok(!posix.includes(TOKEN));
-});
-
-test('gh shim answers only the default-branch query', async () => {
-  const ok = await run(SHIM, ['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name'],
-    { TEMPER_ORIGIN: origin });
-  assert.equal(ok.code, 0, ok.stderr);
-  assert.equal(ok.stdout, 'trunk\n');
-  const no = await run(SHIM, ['pr', 'create'], { TEMPER_ORIGIN: origin });
-  assert.equal(no.code, 1);
-  assert.match(no.stderr, /temper plain-git mode: no GitHub/);
 });
