@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { epicRollUp, goMoves, hasEnded, nextCard, pickAcross, projectBlockMove, wrapUpDue } from '../lib/workflow.mjs';
+import { buildQueue, epicRollUp, goMoves, hasEnded, nextCard, pickAcross, projectBlockMove, wrapUpDue } from '../lib/workflow.mjs';
 
 let n = 0;
 const card = (over) => ({
@@ -15,6 +15,15 @@ test('In Progress resumes before Ready, an epic in Testing comes last, and In Re
   assert.equal(nextCard([epic, ready, review]), ready);
   assert.equal(nextCard([epic, review]), epic);
   assert.equal(nextCard([review]), null);
+});
+
+test('buildQueue lists every buildable card in the order nextCard takes them', () => {
+  const ready = card({ position: 2 });
+  const top = card({ position: 1 });
+  const going = card({ column: 'In Progress' });
+  const epic = card({ type: 'epic', column: 'Testing' });
+  const held = card({ blockedBy: [epic.id] });
+  assert.deepEqual(buildQueue([epic, ready, held, top, going]), [going, top, ready, epic]);
 });
 
 test('the top of the column goes first', () => {

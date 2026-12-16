@@ -298,6 +298,62 @@ test('an upkeep that throws is noted and the cycle goes on', async () => {
   assert.match(t.events(), /^watch: note — upkeep of https:\/\/github\.com\/o\/app\/pull\/9 failed: gh: HTTP 502$/m);
 });
 
+const blockedPr = (t, key, phase = 'blocked') => {
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks[key].id, projectId: t.tasks[key].projectId,
+    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', ciTries: 2,
+    phase }]));
+};
+
+test('a card whose PR upkeep left to the user resumes once the user moves it out of Blocked to In Progress',
+  async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready },
+    upkeep: async () => 'skipped' });
+  blockedPr(t, 's');
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 1, costUsd: 1, blocked: true,
+    tokens: { input: 0, output: 0 } }));
+  assert.equal(await runCycle(t.opts), 'idle');
+  await t.move('s', 'In Progress');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
+  assert.equal(JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'))[0].phase, 'fixing');
+});
+
+test('a card whose PR was left to the user, answered to Ready and cut short by a restart, is resumed', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], upkeep: async () => 'skipped',
+    script: { 'KAN-1#1': [{ emit: 'build: task 1/1 — go' }, { sleep: 30_000 }], 'KAN-1#2': ready } });
+  blockedPr(t, 's');
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 0, blocked: true,
+    tokens: { input: 0, output: 0 } }));
+  await t.move('s', 'Ready');
+  const controller = new AbortController();
+  const first = runCycle({ ...t.opts, signal: controller.signal });
+  await waitFor(() => t.calls().length, 'the card session');
+  controller.abort();
+  await first;
+  assert.equal(await t.column('s'), 'In Progress');
+  // A new watcher.
+  assert.equal(await runCycle({ ...t.opts }), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-1 resume base=main']);
+});
+
+test('a card gone from Kaneo right after its PR merged is noted, and the other board still builds', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story', column: 'In Review' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done },
+    upkeep: async ({ rec }) => {
+      fake.state.tasks = fake.state.tasks.filter((x) => x.id !== rec.cardId);
+      return 'blocked';
+    },
+  });
+  blockedPr(t, 's', 'ci');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.match(t.events(), /^watch: note — upkeep of https:\/\/github\.com\/o\/app\/pull\/1 failed: no card matches/m);
+});
+
 // --- Clones and files ------------------------------------------------------------------------------------------
 
 test('each repo gets its own clone under ~/.local/share/temper-watch/repos and the user\'s folders are untouched',
@@ -467,6 +523,12 @@ test('the cost ceiling blocks after summed sessions', async () => {
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.cardState('KAN-1').costUsd, 0.6);
   assert.equal(await runCycle(t.opts), 'ran');
+  // The second session left the card ready to land: over the ceiling, it may still land.
+  assert.equal(t.cardState('KAN-1').costUsd, 1.2);
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  // Its land fails, and the next session would go over: Blocked before it starts.
+  assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
   assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — cost $1.20 of $1.00'), t.comments('s').join('\n'));
   assert.equal(await runCycle(t.opts), 'idle');
@@ -476,6 +538,20 @@ test('the cost ceiling blocks after summed sessions', async () => {
   assert.equal(t.calls().length, 3);
   assert.match(t.events(), /^KAN-1 watch: budget reset — moved out of Blocked to Ready$/m);
   assert.equal(t.cardState('KAN-1').costUsd, 0.6);
+});
+
+test('a session that leaves its card needing another session, over the ceiling, Blocks it at once', async () => {
+  // The epic's whole-flow run fails: it files a bug that blocks the epic, and leaves it waiting on it.
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Testing' }], watch: '{ "cardCostLimitUsd": 0.5 }',
+    script: { 'KAN-1': [
+      { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
+      { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
+      { move: 'In Progress' }, { resultEvent: { total_cost_usd: 0.6, usage: {} } }] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('epic'), 'Blocked');
+  assert.ok(blockedNote(t, 'epic', 'Needs you: budget exceeded — cost $0.60 of $0.50'), t.comments('epic').join('\n'));
 });
 
 test('a card already at its cost ceiling is Blocked before a session starts', async () => {
@@ -544,6 +620,19 @@ test('a project branch already on GitHub is kept, even after the Initiative is r
   assert.equal(await runCycle(t.opts), 'ran');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-old-name']);
   assert.equal(t.onRemote('refs/heads/project/kan-1-new-name'), null);
+});
+
+test('several project branches for one Initiative are noted once, and the first is used', async () => {
+  const t = await setup({ cards: project(), script: { '*': done } });
+  const seed = t.repos['o/app'].seed;
+  git(['-C', seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-b-later']);
+  git(['-C', seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-a-first']);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-a-first',
+    '/temper:card KAN-4 base=project/kan-1-a-first']);
+  assert.equal(count(t.events(), 'watch: note — KAN-1 has several project branches on o/app: '
+    + 'project/kan-1-a-first, project/kan-1-b-later; using project/kan-1-a-first\n'), 1);
 });
 
 test('a project card is landed onto its project branch', async () => {
@@ -693,13 +782,14 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.equal(await runCycle(t.opts), 'ran');
   const [call] = t.calls();
   const cards = join(t.state, 'cards');
-  const wrappers = join(t.state, 'bin');
+  const wrappers = join(t.home, '.local', 'share', 'temper-watch', 'bin');
   assert.equal(call.env.PATH, `${wrappers}:${t.env.PATH}`);
   for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
     assert.equal(readFileSync(join(wrappers, name), 'utf8'),
       `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'bin', name)}" "$@"\n`);
   }
   assert.equal(existsSync(join(wrappers, 'gh')), false, 'no gh shim: the watcher\'s cards use GitHub\'s gh');
+  assert.ok(!wrappers.startsWith(t.state), 'Safety Net denies the state dir to card sessions');
   const settingsPath = join(cards, 'KAN-1.settings.json');
   assert.deepEqual(call.argv, ['-p', '/temper:card KAN-1 base=main', '--settings', settingsPath,
     '--setting-sources', 'user', '--strict-mcp-config', '--permission-mode', 'bypassPermissions',
