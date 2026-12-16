@@ -17,7 +17,8 @@ Load `temper:progress` before the first step.
 ## The rules of an unattended card
 
 - **Stack skills.** Whoever writes code here (you, an implementer, a fix agent)
-  loads `temper:stack-skills`' Writing section first.
+  loads `temper:stack-skills`' Writing section first (carried into each
+  implementer's brief).
 - **Plain git.** Never push, in any form. Never load `temper:finish`: it opens a
   GitHub pull request. The finish-equivalent below takes its place. `gh` answers
   only the default-branch query that `temper:start` makes, and refuses everything
