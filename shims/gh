@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
-const { ghAllowed } = await import(pathToFileURL(join(lib, 'guard.mjs')).href);
+const { ghAllowed } = await import(pathToFileURL(join(lib, 'guard', 'index.mjs')).href);
 const { SAFE_GIT, safeGitEnv } = await import(pathToFileURL(join(lib, 'safe-git.mjs')).href);
 
 const args = process.argv.slice(2);

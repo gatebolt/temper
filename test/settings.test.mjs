@@ -13,14 +13,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHIM = join(ROOT, 'shims', 'gh');
 const TOKEN = 'tok-SECRET-123';
 
-const SECRETS = ['~/.ssh/**', '~/.aws/**', '~/.config/gcloud/**', '~/.azure/**', '~/.kube/**',
-  '~/.docker/config.json', '~/.gnupg/**', '~/.netrc', '~/.config/gh/**'];
-const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(git remote add *)',
-  'Bash(git remote set-url *)',
-  'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)', 'Bash(gh repo delete *)',
-  'Bash(temper-repo *)', 'Bash(temper-loop *)', 'Bash(temper-preflight *)'];
+const BASH_DENIES = ['Bash(git push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
+  'Bash(gh repo delete *)', 'Bash(temper-watch *)'];
 
-let HOME, base, loop, origin, out, settings, context;
+let HOME, base, loop, origin, out, settings, context, stateDir, safetyNet, keyFile;
 
 function run(file, args, env = {}) {
   return new Promise((resolve) => {
@@ -42,11 +38,14 @@ before(async () => {
   await mkdir(join(loop, '.claude'));
   await writeFile(join(loop, 'README.md'), 'hi\n');
   await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: none\n');
-  out = join(base, 'run', 'settings.json');
-  assert.equal(writeSessionSettings({ out, loopFolder: loop, originPath: origin, projectId: 'proj-1',
-    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', home: HOME }).settingsPath, out);
+  stateDir = join(base, 'state');
+  safetyNet = { dir: join(stateDir, 'safety-net'), pkgDir: join(stateDir, 'safety-net', 'pkg') };
+  keyFile = join(HOME, '.config', 'temper', 'kaneo');
+  out = join(stateDir, 'cards', 'settings.json');
+  assert.equal(writeSessionSettings({ out, clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337',
+    composeProject: 'temper-kan-2-card', stateDir, safetyNet, keyFile }).settingsPath, out);
   settings = JSON.parse(await readFile(out, 'utf8'));
-  const command = settings.hooks.PreToolUse[0].hooks[0].command;
+  const command = settings.hooks.PreToolUse[1].hooks[0].command;
   context = JSON.parse(command.match(/--context ("[^"]+")$/)[1]);
 });
 
@@ -58,26 +57,43 @@ test('the settings hold the deny rules, the guard hook and Node\'s proxy setting
 test('deny rules', () => {
   const deny = settings.permissions.deny;
   for (const rule of BASH_DENIES) assert.ok(deny.includes(rule), rule);
-  for (const secret of SECRETS) assert.ok(deny.includes(`Read(${secret})`), `Read(${secret})`);
-  assert.ok(deny.includes(`Read(/${loop}/.env)`), 'loop .env');
+});
+
+test('the key file and safety net folder are denied', () => {
+  const deny = settings.permissions.deny;
+  assert.ok(deny.includes(`Read(/${keyFile})`), 'key file');
+  assert.ok(deny.includes(`Edit(/${safetyNet.dir}/**)`), 'safety net folder edits');
+  assert.ok(deny.includes(`Write(/${safetyNet.dir}/**)`), 'safety net folder writes');
+});
+
+test('settings hold the safety net hook before the temper guard', () => {
+  const [net, guard] = settings.hooks.PreToolUse;
+  assert.equal(settings.hooks.PreToolUse.length, 2);
+  assert.equal(net.matcher, '*');
+  assert.equal(net.hooks[0].onFailure, 'block');
+  assert.match(net.hooks[0].command, /cc-safety-net\.js" hook --coding-cli$/);
+  assert.ok(net.hooks[0].command.includes(`CC_SAFETY_NET_HOME="${safetyNet.dir}"`), net.hooks[0].command);
+  assert.ok(net.hooks[0].command.includes(`"${join(safetyNet.pkgDir, 'node_modules', 'cc-safety-net')}`),
+    net.hooks[0].command);
+  assert.match(guard.hooks[0].command, /temper-guard" --context /);
 });
 
 test('session settings refuse a Kaneo URL that does not parse', () => {
-  assert.throws(() => writeSessionSettings({ out: join(base, 'run', 'bad.json'), loopFolder: loop, originPath: origin,
-    projectId: 'proj-1', kaneoUrl: 'not a url', home: HOME }), /the Kaneo URL is not a URL/);
+  assert.throws(() => writeSessionSettings({ out: join(base, 'run', 'bad.json'), clone: loop, projectId: 'proj-1',
+    kaneoUrl: 'not a url', stateDir, safetyNet, keyFile }), /the Kaneo URL is not a URL/);
 });
 
 test('hook registration', () => {
-  const [entry] = settings.hooks.PreToolUse;
+  const entry = settings.hooks.PreToolUse[1];
   assert.equal(entry.matcher, 'Bash|Read|Write|Edit|MultiEdit|NotebookEdit');
   assert.equal(entry.hooks[0].type, 'command');
   assert.equal(entry.hooks[0].command,
     `"${process.execPath}" "${join(realpathSync(ROOT), 'bin', 'temper-guard')}" --context "${context}"`);
 });
 
-test('the hook command runs with no node on PATH and denies a push', () => {
-  const command = settings.hooks.PreToolUse[0].hooks[0].command;
-  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin main' }, cwd: loop });
+test('the hook command runs with no node on PATH and denies a gh pr call', () => {
+  const command = settings.hooks.PreToolUse[1].hooks[0].command;
+  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'gh pr create' }, cwd: loop });
   const out = execFileSync('/bin/sh', ['-c', command],
     { input, encoding: 'utf8', env: { PATH: '/nonexistent', HOME } });
   assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision, 'deny');
@@ -86,17 +102,17 @@ test('the hook command runs with no node on PATH and denies a push', () => {
 test('the hook command quotes paths with spaces and shell characters', async () => {
   const odd = join(base, 'odd $dir "q" `x`');
   await mkdir(odd, { recursive: true });
-  const s = buildSettings({ loopFolder: loop,
-    nodePath: join(odd, 'node'), guardScript: join(odd, 'temper-guard'), contextFile: join(odd, 'ctx.json') });
-  const command = s.hooks.PreToolUse[0].hooks[0].command;
+  const s = buildSettings({ clone: loop, nodePath: join(odd, 'node'), guardScript: join(odd, 'temper-guard'),
+    contextFile: join(odd, 'ctx.json'), safetyNet, keyFile });
+  const command = s.hooks.PreToolUse[1].hooks[0].command;
   const words = execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(words, [join(odd, 'node'), join(odd, 'temper-guard'), '--context', join(odd, 'ctx.json')]);
 });
 
-test('context file holds the loop facts', async () => {
+test('context file holds the watcher facts', async () => {
   const ctx = JSON.parse(await readFile(context, 'utf8'));
-  assert.deepEqual(ctx,
-    { loopFolder: loop, originPath: origin, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337' });
+  assert.deepEqual(ctx, { clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337', stateDir,
+    safetyNetDir: safetyNet.dir });
 });
 
 test('settings never contain the token', async () => {
