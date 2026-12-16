@@ -29,6 +29,8 @@ else if (a === 'pr' && b === 'checks') {
   const checks = pr().checks;
   if (!checks.length) { process.stderr.write('no checks reported on the branch\\n'); process.exit(1); }
   out(checks.map((bucket) => ({ bucket })));
+  if (checks.some((c) => c === 'fail' || c === 'cancel')) process.exit(1);
+  if (checks.includes('pending')) process.exit(8);
 } else if (a === 'run' && b === 'list') {
   const run = state.runs[opt('--branch')];
   out(run ? [{ databaseId: run.id, conclusion: 'failure' }] : []);

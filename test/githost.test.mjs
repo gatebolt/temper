@@ -384,6 +384,7 @@ test('temper-repo expands a leading ~/ in its path arguments to the home folder'
 // ---- the GitHub host, against a bare repo as its remote and a fake gh ----
 const { githubHost } = await import('../lib/githost/github.mjs');
 const { fakeGh, fakeGhEnv } = await import('./helpers/fake-gh.mjs');
+const { fakeBin } = await import('./helpers/fake-bin.mjs');
 
 function ghFixture(state) {
   const remote = makeBare(join(tmp, 'remote.git'));
@@ -421,7 +422,18 @@ test('github host: ensureClone matches ssh and https urls of one repo', () => {
 });
 
 test('github host: pushBranch pushes without force', () => {
-  const { host, remote, seed } = ghFixture();
+  const { remote, seed, stateFile } = ghFixture();
+  // a git on PATH that records each push argv, then runs the real git
+  const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+  const log = join(tmp, 'git-calls.jsonl');
+  fakeBin(join(tmp, 'gitbin'), 'git', `#!/usr/bin/env node
+require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+const r = require('node:child_process').spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: 'inherit' });
+process.exit(r.status ?? 1);
+`);
+  const host = githubHost({ repo: 'o/r', remote, gh: join(tmp, 'bin', 'gh'),
+    env: { ...fakeGhEnv(stateFile), PATH: `${join(tmp, 'gitbin')}:${process.env.PATH}` } });
+  const pushes = [];
   host.ensureClone(join(tmp, 'w'));
   const w = join(tmp, 'w');
   git('-C', w, 'checkout', '-q', '-b', 'feat/x');
@@ -434,7 +446,12 @@ test('github host: pushBranch pushes without force', () => {
   git('-C', seed, 'push', '-q', '--force', 'origin', 'feat/x');
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'two']);
   assert.throws(() => host.pushBranch(w, 'feat/x'));
+  pushes.push(...readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.includes('push')));
+  assert.ok(pushes.length >= 2);
   assert.notEqual(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
+  for (const argv of pushes) {
+    assert.ok(!argv.some((a) => /^--force|^\+/.test(a)), JSON.stringify(argv));
+  }
 });
 
 test('github host: openPr sends the body on stdin and returns the number and url', () => {
@@ -477,4 +494,31 @@ test('github host: failedLog returns the last failed run log tail', () => {
   assert.equal(tail.length, 200);
   assert.equal(tail.at(-1), 'line 300');
   assert.equal(host.failedLog('none'), '');
+});
+
+test('github host: checks reads the json gh prints with exit 1 or 8', () => {
+  const { host, setState, calls } = ghFixture();
+  setState({ prs: [pr({ checks: ['pass', 'pending'] })] });
+  assert.equal(host.checks(7), 'pending');
+  setState({ prs: [pr({ checks: ['pass', 'fail'] })] });
+  assert.equal(host.checks(7), 'red');
+  assert.equal(calls().length, 2);
+});
+
+test('github host: failedLog survives a log over 1 MiB', () => {
+  const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
+  assert.ok(log.length > 1024 * 1024);
+  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log } } });
+  const tail = host.failedLog('feat/x').split('\n');
+  assert.equal(tail.length, 200);
+  assert.match(tail.at(-1), /^line 40000 /);
+});
+
+test('github host: openPr and prState refuse output they cannot read', () => {
+  const { host, setState } = ghFixture({ prs: [pr({ state: 'DRAFT' })] });
+  assert.throws(() => host.prState(7), /unknown pull request state/);
+  setState({ prs: [] });
+  const noUrl = fakeBin(join(tmp, 'nourl'), 'gh', '#!/bin/sh\necho created\n');
+  assert.throws(() => githubHost({ repo: 'o/r', gh: noUrl }).openPr({ head: 'h', base: 'b', title: 't', body: '' }),
+    /no pull request url/);
 });
