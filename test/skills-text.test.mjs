@@ -349,10 +349,12 @@ test('the standards skill offers recognised tools for empty categories only, in 
   assert.match(s, /never touched/);
   assert.match(s, /changed since the merge-base/);
   assert.match(s, /no matching file changed/);
-  assert.match(s, /deleted/);
+  assert.match(s, /leaving out deleted paths/);
+  assert.match(s, /test -z "\$\(gofmt -l/);
+  assert.match(s, /never `--force`/);
   assert.match(s, /`chore\/standard-tools`/);
   assert.match(s, /`gh pr create`/);
-  assert.match(s, /declin/);
+  assert.match(s, /declines, nothing is added/);
   assert.match(s, /`\.claude\/temper\.md` itself/);
   assert.match(s, /behaves as today/);
   assert.match(s, /would apply but aren't installed/);

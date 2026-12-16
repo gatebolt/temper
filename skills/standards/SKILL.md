@@ -27,7 +27,7 @@ recognised tools for each:
 |---|---|---|---|
 | JavaScript / TypeScript | ESLint with typescript-eslint's recommended config, in a flat config `eslint.config.js` (or `.mjs`) | Prettier, gated with `prettier --check` | `tsc --noEmit` |
 | Python | Ruff, gated with `ruff check` | Ruff, gated with `ruff format --check` | none |
-| Go | `go vet` and staticcheck | gofmt, gated with `gofmt -l` (any output is a failure) | the compiler |
+| Go | `go vet` and staticcheck | gofmt, gated with `test -z "$(gofmt -l .)"` | the compiler |
 | Rust | Clippy, gated with `cargo clippy -- -D warnings` | rustfmt, gated with `cargo fmt --check` | the compiler |
 
 A category marked `none` or `the compiler` is never offered: there is nothing to
@@ -54,7 +54,10 @@ Done when you have the list of empty categories, each with its recognised tool.
 ## 4. Present but not gated
 
 A tool configured in the repo whose command isn't in the Gates field of
-`.claude/temper.md` is proposed for Gates. Run it on the whole repo now:
+`.claude/temper.md` is proposed for Gates. Run it on the whole repo now, in
+check mode only: `--check` or its equivalent, never `--fix` or `--write`, so the
+main checkout is left as it was. A tool with no read-only mode isn't run here; run
+it in the tools worktree in step 7 instead.
 
 - **It passes** → propose its command as it is.
 - **It fails** → propose the changed-files form from step 5, so existing problems
@@ -78,7 +81,9 @@ never been checked by it. The changed-files form is a script in the repo — a
 5. otherwise runs the tool on those files and exits with its result. A tool that
    works on packages or crates rather than files (`go vet`, staticcheck, Clippy,
    `tsc --noEmit`) runs on the packages holding those files, or on the whole
-   project when it can't be narrowed.
+   project when it can't be narrowed. A tool that reports problems by printing
+   them rather than by its exit code, such as `gofmt -l`, must be turned into a
+   non-zero exit when it prints anything.
 
 The Gates line calls the script, not the tool.
 
@@ -107,35 +112,54 @@ Done when the user has accepted some tools or declined.
 
 From the main checkout:
 
-1. `git fetch origin`, then
+1. **Where `.claude/temper.md` stands.**
+   - **Committed** — `git cat-file -e origin/<default branch>:.claude/temper.md`
+     succeeds. Its Gates line is updated in the worktree in item 4 below.
+   - **Committed but not pushed** — the check above fails but
+     `git ls-files --error-unmatch .claude/temper.md` succeeds. Tell the user to
+     push it first, and stop this pass.
+   - **New** — neither succeeds: it is the uncommitted file setup just wrote.
+2. **Nothing in the way.** `git fetch origin`, then confirm that no branch
+   `chore/standard-tools` exists in `git branch --list` or
+   `git ls-remote --heads origin`, and no folder `.claude/worktrees/standard-tools`
+   exists. If one does, name it and stop this pass.
+3. **The worktree.**
    `git worktree add .claude/worktrees/standard-tools -b chore/standard-tools origin/<default branch>`.
    The branch is always `chore/standard-tools`.
-2. In that worktree, add the accepted tools as dev dependencies with their
-   recommended config and the scripts. Run each new Gates command there and
-   confirm it passes.
-3. Put the new Gates line in `.claude/temper.md`:
-   - **Committed on the default branch** — `git cat-file -e
-     origin/<default branch>:.claude/temper.md` succeeds → update its Gates line
-     in the worktree.
-   - **New** — the uncommitted file setup just wrote → copy `.claude/temper.md`
-     itself into the worktree with the new Gates line, then delete the
-     uncommitted copy from the main checkout. One pull request brings settings
-     and tools together, so no Gates line names a script before it exists. Tell
-     the user to commit nothing and merge the pull request instead.
-4. Commit following the Commits field, push the branch, run `gh pr create`, and
-   report the pull request's URL.
+4. **The changes.** In that worktree, add the accepted tools as dev dependencies
+   with their recommended config and the scripts, and install the dependencies.
+   Run here any tool from step 4, Present but not gated, that has no read-only
+   mode. Run each new Gates
+   command and confirm it passes. A command that fails is dropped from the pull
+   request, with its tool, config and script; report it. Then put the new Gates
+   line in `.claude/temper.md`:
+   - **Committed** → update its Gates line in the worktree.
+   - **New** → copy `.claude/temper.md` itself into the worktree with the new
+     Gates line. One pull request brings settings and tools together, so no Gates
+     line names a script before it exists.
+5. **The pull request.** Commit following the Commits field, push the branch, run
+   `gh pr create`, and report the pull request's URL. If any of these fails,
+   report it and keep the main checkout's copy of `.claude/temper.md` as it is.
+6. **Only once the URL is reported**, and only for a new `.claude/temper.md`:
+   delete the uncommitted copy from the main checkout, and tell the user: don't
+   commit `.claude/temper.md` after all — it's in the tools pull request; merge
+   the pull request instead.
+7. **Clean up.** Once the pull request is open, remove the worktree from the main
+   checkout with `git worktree remove .claude/worktrees/standard-tools`, never
+   `--force`. If it refuses, report why and leave it.
 
 The main checkout is otherwise left as it was.
 
 If the user declined tools in step 6, setup behaves as today: `.claude/temper.md`
 stays uncommitted for the user to commit.
 
-Done when the pull request is open and its URL reported, or the user declined.
+Done when the pull request is open, its URL reported and its worktree removed, or
+the user declined, or this pass stopped naming what is in the way.
 
 ## 8. Stack skills
 
-Name, in one line, the stack skills that would apply but aren't installed, as
-`temper:stack-skills`' `## Choosing` notes them, or say none. Don't offer to
-install them.
+Name, in one line, the stack skills that would apply but aren't installed: each
+framework in the stack with no installed skill, as `temper:stack-skills`'
+`## Choosing` notes them, or say none. Don't offer to install them.
 
 Done when the line is written.
