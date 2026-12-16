@@ -44,7 +44,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 
 1. **A changed-files gate with nothing to check.** `eslint` (and `ruff check`) with no file arguments lints the whole repo. `temper:standards` must say the script passes, without running the tool, when no matching file changed. Pinned in Task 5.
 2. **Deleted and renamed files in the diff.** The changed-files list must leave out deleted paths, or the tool errors on a missing file. Pinned in Task 5 (`--diff-filter=d` or equivalent wording).
-3. **First setup versus a configured repo.** When `.claude/temper.md` is the uncommitted file setup just wrote, the Gates change goes into that file and the tools PR carries only the tool config and scripts. When it's committed, the PR carries the Gates change. Pinned in Task 5.
+3. **First setup versus a configured repo.** When `.claude/temper.md` is new (setup just wrote it, uncommitted) and the user accepts tools, the file itself moves into the `chore/standard-tools` PR with its Gates line, and is removed from the main checkout, so settings and tools land together and no run names a script before it exists. When it's already committed, the PR changes its Gates line. Declined → setup behaves as today. Pinned in Task 5.
 4. **A docs-only diff on a light panel.** Architecture must not sit on a diff with no code. Pinned in Task 3.
 5. **A stack framework with no installed skill.** The run carries on and the verdict's Not checked names it. Pinned in Tasks 1 and 3.
 
@@ -234,7 +234,8 @@ assert.match(s, /deleted/);                  // deleted paths are left out
 assert.match(s, /`chore\/standard-tools`/);
 assert.match(s, /`gh pr create`/);
 assert.match(s, /declin/);                   // declined → carry on with what exists
-assert.match(s, /uncommitted/);              // first setup: Gates go into the file setup just wrote
+assert.match(s, /`\.claude\/temper\.md` itself/); // first setup: the new file travels in the tools PR
+assert.match(s, /behaves as today/);         // declined on first setup: temper.md stays uncommitted, as now
 assert.match(s, /would apply but aren't installed/);
 assert.doesNotMatch(s, /install prompt|\/plugin install/);
 ```
@@ -248,10 +249,10 @@ assert.doesNotMatch(s, /install prompt|\/plugin install/);
   4. **Present but not gated.** A tool configured in the repo whose command isn't in Gates is proposed for Gates: as-is if it passes on the whole repo now, in the changed-files form otherwise.
   5. **Changed files only.** A script in the repo (e.g. a `lint:changed` package script, or `scripts/<tool>-changed.sh`) runs the tool on files changed since the merge-base with `origin/<default branch>` (falling back to the local default branch), leaving out deleted paths and keeping only the tool's file types. When no matching file changed it exits 0 without running the tool. The Gates line calls the script.
   6. **The offer.** Show what would be added (tools, config with recommended settings, scripts, Gates commands) and ask once. If declined, nothing is added and setup carries on with what exists.
-  7. **The tools pull request.** `git worktree add .claude/worktrees/standard-tools -b chore/standard-tools origin/<default branch>`. Add the tools as dev dependencies with their recommended config and the scripts. If `.claude/temper.md` is committed on the default branch, update its Gates line here. If it's the uncommitted file setup just wrote, update that file's Gates line instead, and tell the user the new gates work once the tools PR merges. Commit following the Commits field, push, `gh pr create`, report the URL. The main checkout is left as it was, apart from that uncommitted file.
+  7. **The tools pull request.** `git worktree add .claude/worktrees/standard-tools -b chore/standard-tools origin/<default branch>`. Add the tools as dev dependencies with their recommended config and the scripts. If `.claude/temper.md` is committed on the default branch, update its Gates line here. If it's new (the uncommitted file setup just wrote), put `.claude/temper.md` itself, with the new Gates line, in this PR and remove the uncommitted copy from the main checkout: one PR brings settings and tools together, and no Gates line names a script before it exists. Tell the user to commit nothing and merge the PR instead. Commit following the Commits field, push, `gh pr create`, report the URL. The main checkout is otherwise left as it was. If the user declines tools, setup behaves as today: `.claude/temper.md` stays uncommitted for them to commit.
   8. **Stack skills.** One line naming the stack skills that would apply but aren't installed, or none. No install prompts.
 
-- [ ] **Step 4: Edit `commands/setup.md`.** Change "Three passes" to "Four passes", and append `## 4. Standard tools`: "Load `temper:standards`. Done when it has opened the tools pull request, the user has declined it, or nothing is missing."
+- [ ] **Step 4: Edit `commands/setup.md`.** Change "Three passes" to "Four passes", and append `## 4. Standard tools`: "Load `temper:standards`. When the user accepts tools on a first setup, the new `.claude/temper.md` goes in the tools pull request instead of being left uncommitted. Done when it has opened the tools pull request, the user has declined it, or nothing is missing."
 
 - [ ] **Step 5: Run** `node --test test/skills-text.test.mjs` and `claude plugin validate .`. Expected: PASS.
 
