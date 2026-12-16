@@ -425,3 +425,25 @@ test('openProjectPr replaces a closed PR\'s record with the new one, keeping its
   const rec = t.prs.get(t.initiative.id);
   assert.deepEqual([rec.number, rec.url, rec.ciTries, rec.phase], [5, 'https://github.com/o/app/pull/5', 1, 'ci']);
 });
+
+test('an Initiative fix that merged main in is not blamed for main\'s .claude changes', async () => {
+  const t = await setup({ kind: 'project' });
+  commitFile(t.seed, '.claude/settings.json', '{}\n', 'main changes claude config');
+  git(['-C', t.seed, 'push', '-q', 'origin', 'main']);
+  await t.board.label(t.initiative.id, 'ready-to-land');
+  git(['-C', t.clone, 'fetch', '-q', 'origin']);
+  git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
+  const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
+  git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
+  git(['-C', fix, 'merge', '-q', '--no-edit', 'origin/main']);
+  commitFile(fix, 'fix.txt', 'fixed\n', 'fix conflict');
+  const result = await t.land({ card: await t.board.getCard(t.initiative.id) });
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), git(['-C', fix, 'rev-parse', 'HEAD']));
+
+  commitFile(fix, '.claude/agents/x.md', 'x\n', 'the fix changes claude config');
+  await t.board.label(t.initiative.id, 'ready-to-land');
+  const again = await t.land({ card: await t.board.getCard(t.initiative.id) });
+  assert.equal(again.ok, false);
+  assert.match(again.reason, /the card changes \.claude\/agents\/x\.md/);
+});
