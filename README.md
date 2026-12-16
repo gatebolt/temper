@@ -416,9 +416,29 @@ temper-watch uninstall   # stop it and remove the unit
 
 `install` writes `~/.config/systemd/user/temper-watch.service` with the `claude`
 it finds on your PATH, and runs `loginctl enable-linger` so the service keeps
-running after you log out. The service's PATH is that `claude`'s folder plus
+running after you log out. The service's PATH is the folder of the `node` that ran
+`install` (so nvm, fnm and volta work), that `claude`'s folder, then
 `/usr/local/bin`, `/usr/bin` and `/bin`: `git`, `gh`, `npm` and `docker` must be
 found there. On first run it installs CC Safety Net with `npm`.
+
+Before the first `install`, on the VM:
+
+- **Find `temper-watch`.** It lives in the plugin's `bin/`, which is on PATH only
+  inside Claude Code. From a plain shell, run it by its full path:
+  `ls ~/.claude/plugins/cache/*/temper/*/bin/temper-watch` shows it. Or run it from
+  a Claude Code session's Bash tool.
+- **Re-run `temper-watch install` after every plugin update.** The unit names the
+  plugin's versioned folder, so it keeps running the old version until you do.
+- **`systemctl --user` needs a login session.** Log in as the watcher's user over
+  ssh, or use `machinectl shell <user>@`. Under `su`, first run
+  `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.
+- **Give git an identity:** `git config --global user.name "…"` and
+  `git config --global user.email "…"`. The watcher's squash and merge commits
+  need one.
+- **Store `gh`'s token in a file, not a keyring.** A systemd user service has no
+  keyring, so log in with `gh auth login --insecure-storage` (the token goes in
+  `~/.config/gh/hosts.yml`), or set `GH_TOKEN` for the service. Then run
+  `gh auth setup-git`.
 
 Every 30 to 60 seconds it reads every linked board and keeps its own clone of each
 repo, under `~/.local/share/temper-watch/repos/`. It builds one card at a time,
@@ -436,6 +456,8 @@ each in a fresh `claude -p` session that loads the `temper:card` skill.
   Do what it asks, then move it to Ready.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
   Backlog.
+- **Between builds.** PR upkeep runs between card sessions, so a PR you merge or
+  close shows on the board (merged to Done, say) once the current session ends.
 
 ### The GitHub flow
 
@@ -449,6 +471,10 @@ each in a fresh `claude -p` session that loads the `temper:card` skill.
   request per card. Once every epic is Done, a wrap-up session writes the
   Initiative's wrap-up, which becomes the pull request's body, and puts any gaps
   in Backlog. Then the watcher opens one pull request from the project branch.
+  A gap built after the project's pull request merged (its Initiative Done) is
+  built as a ticket, with its own pull request to main.
+- **GitHub having a bad moment.** A land that fails on `gh` or the network
+  leaves the card labelled and tries again next cycle.
 - **CI.** Green moves the card (or the Initiative) to In Review with the PR link.
   Red sends it back with the failed log, for up to two fix tries; still red after
   that, it goes to Blocked. With no CI at all, it moves to In Review once two
@@ -504,8 +530,9 @@ macOS. Sandboxing is out of scope for now. What temper does about it:
 - **Only the watcher pushes**, from a scratch clone with git hooks off, and never
   forced. The gates it runs come from the default branch, so a card can't weaken
   them.
-- **A card that changes `.claude/`** (other than `.claude/temper.md`) or a
-  `.mcp.json` goes to Blocked for you to review.
+- **A project card that changes `.claude/`** (other than `.claude/temper.md`) or
+  a `.mcp.json` goes to Blocked for you to review, since it would land with no
+  pull request of its own. A ticket isn't checked: you review its pull request.
 - **Docker containers and processes** a card started are removed when it ends.
 
 Both guards match command text, so a script can get past them. They are guards,
