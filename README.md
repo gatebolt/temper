@@ -18,11 +18,13 @@ is good enough to propose.
 | Shaping the work | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `grilling`, `research`, `to-spec`, `to-tickets`, `code-review`, `codebase-design` |
 | Building it | [Superpowers](https://github.com/obra/superpowers) | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review` |
 | Isolation and security | Claude Code itself | `EnterWorktree`, `security-review` |
-| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, and one agent: `comments-reviewer` |
+| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, `standards`, `stack-skills`, and two agents: `comments-reviewer`, `architecture-reviewer` |
 
 The rule behind every choice: if a skill already does the job, use it. temper
-has exactly one agent of its own, because the only existing comments pass
-rewrites code instead of reviewing it.
+has exactly two agents of its own. `comments-reviewer` exists because the only
+existing comments pass rewrites code instead of reviewing it.
+`architecture-reviewer` exists because the architecture check has to report,
+never edit.
 
 ## Requirements
 
@@ -727,13 +729,16 @@ flowchart TD
 | You type a command | `/to-spec` | — | — | `/to-tickets` | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove | Go? |
 | Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing | a fresh session per card, unattended |
-| Review seats | 4 | 5 | 5 | 5 per ticket | 5 | 0 | 4 or 5 per card |
+| Review seats | 5 | 6 | 6 | 6 per ticket | 6 | 0 | 3 to 6 per card |
 | Fixes return to the gates | yes | yes | yes | yes | no | no | yes |
 | Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only | squash merges on the bare repo's `main` |
 
-`/feature` has four review seats rather than five because Superpowers' build loop
+`/feature` has five review seats rather than six because Superpowers' build loop
 already ran the quality review on the whole branch.
-A `/auto` story card has four for the same reason; its other cards have five.
+A `/auto` card scales the panel to its diff. A full panel has five seats on a
+story card, for the same reason, and six on its other cards; a light panel drops
+Comments and Security, leaving three seats on a story card and four on the rest.
+Architecture sits on every panel except where the diff has no code.
 
 ## The shared ending
 
@@ -759,7 +764,8 @@ Every command except `/review` and `/cleanup` finishes with the same two skills.
 5. **Decide.** Clean means the commit still matches the last gate run, the tree
    is clean, every gate passed, nothing in the spec is missing, no documented
    rule or recognised standard is broken, architecture found no framework
-   breach, new circular dependency or layer-boundary import, security found nothing above Low, and verify didn't fail.
+   breach, new circular dependency or layer-boundary import, security found
+   nothing above Low, and verify didn't fail.
 
 The security pass reports one of three outcomes: ran and clean, ran with
 findings, or **not run** — with the reason. A review that found nothing to look
