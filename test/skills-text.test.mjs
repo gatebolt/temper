@@ -364,6 +364,7 @@ test('the standards skill offers recognised tools for empty categories only, in 
   assert.match(s, /Any stop or failure after item 3 removes the worktree/);
   assert.match(s, /`chore\/standard-tools`/);
   assert.match(s, /`gh pr create`/);
+  assert.match(s, /a new branch `chore\/standard-tools`, pushed and opened as a pull request/);
   assert.match(s, /declines, nothing is added/);
   assert.match(s, /`\.claude\/temper\.md` itself/);
   assert.match(s, /behaves as today/);

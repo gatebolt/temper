@@ -99,7 +99,9 @@ Otherwise show what would be added, all at once:
 - the tools, as dev dependencies;
 - each one's config, with its recommended settings;
 - the scripts from step 5;
-- the new Gates line.
+- the new Gates line;
+- where they go: a new branch `chore/standard-tools`, pushed and opened as a pull
+  request.
 
 Ask once whether to add them. The user can accept all or name the ones they
 want.
