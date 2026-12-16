@@ -130,6 +130,24 @@ test('denies git --config-env of a refused key, glued or separate', async () => 
   await assertAllowed(bash('git --config-env=core.autocrlf=X status', worktree), 'a safe key');
 });
 
+test('denies setting the variables git reads config, credentials or ssh from, before any command', async () => {
+  for (const cmd of [
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.t GIT_CONFIG_VALUE_0='!gh auth token' git t",
+    'GIT_CONFIG_PARAMETERS="\'alias.t\'=\'!gh auth token\'" make',
+    'env GIT_CONFIG_GLOBAL=/tmp/evil npm test',
+    'GIT_CONFIG_SYSTEM=/tmp/evil git status',
+    'GIT_CONFIG_NOSYSTEM=1 git status',
+    'GIT_ASKPASS=/tmp/x git fetch',
+    'GIT_SSH=/tmp/x git fetch',
+    'GIT_SSH_COMMAND="sh -c id" npm install',
+    'export GIT_CONFIG_COUNT=1',
+    'export GIT_CONFIG_KEY_0=alias.t GIT_CONFIG_VALUE_0=x',
+    'export GIT_DIR=/elsewhere/.git',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+  await assertAllowed(bash('GIT_PAGER=cat git log', worktree), 'GIT_PAGER');
+  await assertAllowed(bash('export FOO=1', worktree), 'export FOO');
+});
+
 test('denies git config writes of aliases and remote URLs in every syntax', async () => {
   for (const cmd of [
     'git config set alias.p push',
