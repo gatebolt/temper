@@ -648,6 +648,25 @@ test('a project card is landed onto its project branch', async () => {
     '/temper:card KAN-4 base=project/kan-1-ship-it']);
 });
 
+test('a gap card under a Done Initiative is built and landed as a ticket, with its own PR to main', async () => {
+  const t = await setup({
+    cards: [
+      { key: 'init', type: 'initiative', column: 'Done', title: 'Ship it' },
+      { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
+      { key: 'gap', type: 'story', parent: 'epic', title: 'gap' },
+    ],
+    script: { '*': [{ worktree: 'kan-3-gap' }, { commit: 'add gap' }, ...ready] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=main']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  const { prs } = t.ghState();
+  assert.equal(prs.length, 1);
+  assert.equal(prs[0].base, 'main');
+  assert.match(prs[0].head, /kan-3/);
+  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), null, 'no project branch is made again');
+});
+
 test('a Paused initiative\'s tree is skipped; another project still builds', async () => {
   const t = await setup({
     cards: project().map((c) => (c.key === 'init' ? { ...c, labels: ['Paused'] } : c)),
