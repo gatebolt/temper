@@ -56,8 +56,8 @@ Done when you have the list of empty categories, each with its recognised tool.
 A tool configured in the repo whose command isn't in the Gates field of
 `.claude/temper.md` is proposed for Gates. Run it on the whole repo now, in
 check mode only: `--check` or its equivalent, never `--fix` or `--write`, so the
-main checkout is left as it was. A tool with no read-only mode isn't run here; run
-it in the tools worktree in step 7 instead.
+main checkout is left as it was. A tool with no read-only mode is never run by
+this skill: propose its changed-files form from step 5 straight away.
 
 - **It passes** → propose its command as it is.
 - **It fails** → propose the changed-files form from step 5, so existing problems
@@ -135,9 +135,8 @@ stays uncommitted for the user, with its Gates line naming no new script.
    The branch is always `chore/standard-tools`.
 4. **The changes.** In that worktree, add the accepted tools as dev dependencies
    with their recommended config and the scripts, and install the dependencies.
-   Run here any tool from step 4, Present but not gated, that has no read-only
-   mode. Run each new Gates command and confirm it passes. A command that fails
-   is dropped from the pull request, with its tool, config and script; report it.
+   Run each new Gates command and confirm it passes. A command that fails is
+   dropped from the pull request, with its tool, config and script; report it.
    Then put the new Gates line in `.claude/temper.md`:
    - **Committed** → update its Gates line in the worktree.
    - **New** → copy `.claude/temper.md` itself into the worktree with the new

@@ -357,6 +357,8 @@ test('the standards skill offers recognised tools for empty categories only, in 
   assert.match(s, /no matching file changed/);
   assert.match(s, /leaving out deleted paths/);
   assert.match(s, /test -z "\$\(gofmt -l/);
+  assert.match(s, /no read-only mode is never run by this skill/);
+  assert.doesNotMatch(s, /git checkout -- \./);
   assert.match(s, /never `--force`/);
   assert.match(s, /`chore\/standard-tools`/);
   assert.match(s, /`gh pr create`/);
