@@ -515,6 +515,23 @@ test('a mirror a card session changed leaves the card labelled, and nothing is p
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null);
 });
 
+test('a project card pushes the squash merge it made, never what the scratch branch holds after', async () => {
+  const t = await setup({ kind: 'project' });
+  const before = t.onRemote(`refs/heads/${PROJECT}`);
+  const take = t.host.take;
+  t.host.take = (dir, branch) => {
+    if (branch === PROJECT) {
+      const other = git(['-C', dir, 'commit-tree', `${branch}^{tree}`, '-p', branch, '-m', 'not the merge']);
+      git(['-C', dir, 'update-ref', `refs/heads/${branch}`, other]);
+    }
+    return take(dir, branch);
+  };
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /not the merge it made/);
+  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before, 'the project branch is untouched');
+});
+
 test('a ticket branch left on GitHub by an earlier PR blocks the land with what to do', async () => {
   const t = await setup();
   git(['-C', t.seed, 'checkout', '-q', '-b', t.branch]);
