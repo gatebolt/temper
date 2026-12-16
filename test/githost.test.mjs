@@ -346,13 +346,34 @@ test('github host: gh and network git failures are HostErrors; a non-fast-forwar
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'rejected' });
 });
 
-test('github host: checks reads the json gh prints with exit 1 or 8', () => {
+test('github host: checks reads actions runs and commit statuses on the head commit, never gh pr checks', () => {
   const { host, setState, calls } = ghFixture();
-  setState({ prs: [pr({ checks: ['pass', 'pending'] })] });
-  assert.equal(host.checks(7), 'pending');
-  setState({ prs: [pr({ checks: ['pass', 'fail'] })] });
+  const sha = 'c'.repeat(40);
+  const status = (state) => ({ context: 'ci/ext', state });
+  for (const [statuses, want] of [[[status('success')], 'green'], [[status('pending')], 'pending'],
+    [[status('failure')], 'red'], [[status('error')], 'red']]) {
+    setState({ prs: [pr({ headSha: sha, statuses })] });
+    assert.equal(host.checks(7), want, JSON.stringify(statuses));
+  }
+  setState({ prs: [pr({ headSha: sha, checks: ['pass'], statuses: [status('failure')] })] });
   assert.equal(host.checks(7), 'red');
-  assert.equal(calls().length, 2);
+  for (const argv of calls()) assert.equal(argv[0], 'api', JSON.stringify(argv));
+  assert.ok(calls().some((argv) => argv[1] === `repos/o/r/actions/runs?head_sha=${sha}&per_page=100`));
+  assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status`));
+});
+
+test('github host: checks reads only the newest run of each workflow, and refuses a pr with no head commit', () => {
+  const { host, setState } = ghFixture();
+  const run = (id, conclusion, workflow = 1) => ({ id, workflow_id: workflow, event: 'pull_request', status: 'completed',
+    conclusion });
+  setState({ prs: [pr({ runs: [run(5, 'success'), run(4, 'failure')] })] });
+  assert.equal(host.checks(7), 'green');
+  setState({ prs: [pr({ runs: [run(5, 'success'), run(4, 'failure', 2)] })] });
+  assert.equal(host.checks(7), 'red');
+  setState({ prs: [pr({ runs: [run(5, 'timed_out')] })] });
+  assert.equal(host.checks(7), 'red');
+  setState({ prs: [pr({ headSha: 'nope' })] });
+  assert.throws(() => host.checks(7), { name: 'HostError', message: /no head commit/ });
 });
 
 test('github host: failedLog survives a log over 1 MiB', () => {

@@ -30,12 +30,23 @@ else if (a === 'pr' && b === 'list') {
   save();
   out(url + '\\n');
 } else if (a === 'pr' && b === 'view') out({ state: pr().state });
-else if (a === 'pr' && b === 'checks') {
-  const checks = pr().checks;
-  if (!checks.length) { process.stderr.write('no checks reported on the branch\\n'); process.exit(1); }
-  out(checks.map((bucket) => ({ bucket })));
-  if (checks.some((c) => c === 'fail' || c === 'cancel')) process.exit(1);
-  if (checks.includes('pending')) process.exit(8);
+else if (a === 'api') {
+  // CI as GitHub's REST API gives it: a pr's checks (buckets) become one Actions run each, its statuses as given.
+  const RUN = { pass: ['completed', 'success'], fail: ['completed', 'failure'], cancel: ['completed', 'cancelled'],
+    skipping: ['completed', 'skipped'], pending: ['in_progress', null] };
+  const shaOf = (p) => p.headSha ?? String(p.number).padStart(40, '0');
+  const route = b.split('?')[0].split('/').slice(3);
+  const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
+  if (route[0] === 'pulls') {
+    const p = state.prs.find((x) => x.number === Number(route[1]));
+    out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
+  } else if (route[0] === 'actions') {
+    const p = bySha(new URLSearchParams(b.split('?')[1]).get('head_sha'));
+    out({ workflow_runs: (p?.checks ?? []).map((bucket, i) => ({ id: i + 1, workflow_id: i + 1, event: 'pull_request',
+      status: RUN[bucket][0], conclusion: RUN[bucket][1] })).concat(p?.runs ?? []) });
+  } else if (route[0] === 'commits') {
+    out({ statuses: bySha(route[1])?.statuses ?? [] });
+  } else { process.stderr.write('fake gh: unsupported api ' + b + '\\n'); process.exit(2); }
 } else if (a === 'run' && b === 'list') {
   out(runsOf(state.runs[opt('--branch')]).slice(0, Number(opt('--limit')))
     .map((r) => ({ databaseId: r.id, conclusion: r.conclusion, headSha: r.headSha ?? '' })));
