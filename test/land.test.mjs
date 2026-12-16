@@ -426,6 +426,43 @@ test('openProjectPr replaces a closed PR\'s record with the new one, keeping its
   assert.deepEqual([rec.number, rec.url, rec.ciTries, rec.phase], [5, 'https://github.com/o/app/pull/5', 1, 'ci']);
 });
 
+test('a gh failure while landing leaves the card labelled for the next land, which opens the PR', async () => {
+  const t = await setup();
+  const state = t.ghState();
+  writeFileSync(t.stateFile, JSON.stringify({ ...state, fail: { 'pr create': 'HTTP 502: Bad Gateway' } }));
+  const first = await t.land();
+  assert.equal(first.ok, false);
+  assert.equal(first.skip, true);
+  assert.match(first.reason, /502/);
+  let card = await t.getCard();
+  assert.equal(card.column, 'In Progress');
+  assert.ok(card.labels.includes('ready-to-land'), 'left labelled');
+  assert.ok(t.lines.some((l) => /land: waiting — .*502/.test(l)), t.lines.join('\n'));
+  assert.deepEqual(t.prs.all(), []);
+
+  writeFileSync(t.stateFile, JSON.stringify({ ...t.ghState(), fail: {} }));
+  const second = await t.land();
+  assert.equal(second.ok, true, second.reason);
+  card = await t.getCard();
+  assert.match(card.description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1$/m);
+  assert.ok(!card.labels.includes('ready-to-land'));
+  assert.equal(t.scratchLeft(), false);
+});
+
+test('a ticket branch left on GitHub by an earlier PR blocks the land with what to do', async () => {
+  const t = await setup();
+  git(['-C', t.seed, 'checkout', '-q', '-b', t.branch]);
+  commitFile(t.seed, 'old.txt', 'old\n', 'an earlier build');
+  git(['-C', t.seed, 'push', '-q', 'origin', t.branch]);
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  const card = await t.getCard();
+  assert.equal(card.column, 'Blocked');
+  assert.ok(!card.labels.includes('ready-to-land'));
+  assert.ok(t.comments().some((c) => c.includes(`Needs you: ${t.branch} already exists on GitHub from an earlier PR; `
+    + 'delete it on GitHub or rename, then move the card to Ready')), t.comments().join('\n'));
+});
+
 test('an Initiative fix that merged main in is not blamed for main\'s .claude changes', async () => {
   const t = await setup({ kind: 'project' });
   commitFile(t.seed, '.claude/settings.json', '{}\n', 'main changes claude config');
