@@ -312,8 +312,9 @@ test('the architecture reviewer blocks only on conventions and clear-cut structu
 test('check seats Architecture and judges standards against recognised tools and stack skills', () => {
   const check = skill('check').replace(/\n\s*/g, ' ');
   const panel = check.slice(check.indexOf('## 2. The review panel'), check.indexOf('## 3.'));
-  assert.match(panel, /\*\*Architecture\*\*[^\n]*`temper:architecture-reviewer`/);
+  assert.match(panel, /\| \*\*Architecture\*\* \|[^|]*`temper:architecture-reviewer`/);
   assert.match(panel, /`temper:stack-skills`' Reviewing section/);
+  assert.match(panel, /\| \*\*Standards\*\* \|[^|]*stack skills/);
   assert.match(panel, /recognised standards/);
   assert.match(panel, /stack-skill rule/);
   assert.match(panel, /no code/);

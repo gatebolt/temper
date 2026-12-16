@@ -19,8 +19,9 @@ Decides whether the work on this branch is good enough to propose. You end with 
 - **Quality seat** — yes or no. No only when Superpowers' build loop already ran
   its final whole-branch review.
 - **Baseline** — the path to `.scratch/<slug>/baseline.md`, or none.
-- **Panel** — `full` (the default) or `light`. `light` seats Standards, Spec, Architecture and,
-  when the quality seat is yes, Quality; Comments and Security don't sit. Fixes, recheck and verify are the same either way.
+- **Panel** — `full` (the default) or `light`. `light` seats Standards, Spec,
+  Architecture and, when the quality seat is yes, Quality; Comments and Security
+  don't sit. Fixes, recheck and verify are the same either way.
 
 Read the Gates, Risky paths and Verify fields from the repo's `.claude/temper.md`.
 
@@ -51,7 +52,7 @@ Done when every gate has a recorded result against the current commit.
 
 With Panel `light`, only Standards, Spec, Architecture and (when the quality seat
 is yes) Quality sit. Comments and Security are **not run — light panel**, and the
-security paragraph below doesn't apply. With Panel `full`, every seat below sits.
+security paragraph below doesn't apply. With Panel `full`, every seat below sits, as each one's own rule allows.
 
 Before the seats go out, load `temper:stack-skills`' Reviewing section and choose
 the stack skills from the diff and the stack. Give them to the Standards and
@@ -70,7 +71,7 @@ run them on a commit without one, to check that each commit passes its gates.
 
 | Seat | Runs | Blocking findings |
 |---|---|---|
-| **Standards** | `mattpocock-skills:code-review`, given the fixed point and the spec's path — or, with no spec file, the one-line intent as the spec itself | a documented rule, recognised standard or stack-skill rule broken |
+| **Standards** | `mattpocock-skills:code-review`, given the fixed point, the chosen stack skills and the spec's path — or, with no spec file, the one-line intent as the spec itself | a documented rule, recognised standard or stack-skill rule broken |
 | **Architecture** | the `temper:architecture-reviewer` agent, given the fixed point and the chosen stack skills | anything it rates blocking |
 | **Spec** | the same run of `code-review` | anything missing, partial, wrong, or not asked for |
 | **Comments** | the `temper:comments-reviewer` agent, given the fixed point | a **remove** or **simplify** verdict |
@@ -145,9 +146,9 @@ Done when the outcome is recorded.
 - no seat has a blocking finding left
 - verify did not fail
 
-Security **not run** doesn't stop a verdict being clean; it is reported first. If
-the last gate run's record is no longer in front of you, run the gates again before
-deciding.
+Security or Architecture **not run** doesn't stop a verdict being clean; it is
+reported first. If the last gate run's record is no longer in front of you, run
+the gates again before deciding.
 
 In review mode the result is **review only**, with the same evidence.
 
