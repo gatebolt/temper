@@ -35,8 +35,17 @@ test('install writes the unit with absolute paths and enables it', () => {
   assert.ok(text.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper-watch" "run" "--claude" "${t.claude}"\n`), text);
   assert.match(text, /Restart=on-failure\nRestartSec=30\n/);
   assert.ok(text.includes(`Environment="PATH=${dirname(process.execPath)}:${t.bin}:/usr/local/bin:/usr/bin:/bin"\n`), text);
-  assert.deepEqual(t.calls('loginctl'), [`enable-linger ${os.userInfo().username}`]);
+  assert.deepEqual(t.calls('loginctl'), [`show-user ${os.userInfo().username} -p Linger`]);
   assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable --now temper-watch']);
+});
+
+test('install with lingering off says to turn it on with sudo, and writes nothing', () => {
+  const t = setup();
+  const user = os.userInfo().username;
+  assert.throws(() => install({ home: t.home, platform: 'linux', env: { ...t.env, FAKE_LINGER: 'no' } }),
+    { message: new RegExp(`lingering is off for ${user}.*\`sudo loginctl enable-linger ${user}\``) });
+  assert.equal(existsSync(t.unit), false);
+  assert.deepEqual(t.calls('systemctl'), []);
 });
 
 test('install and run refuse a gh older than 2.50.0, saying how to upgrade', () => {
