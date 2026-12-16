@@ -612,6 +612,17 @@ test('a project\'s first card creates and pushes the project branch from main an
   assert.equal(await t.column('epic'), 'In Progress', 'the epic rolls up as its first child starts');
 });
 
+test('a new project branch is made from origin\'s main, never from a local branch a card planted', async () => {
+  const t = await setup({ cards: project(), script: { '*': ready } });
+  const clone = t.clone();
+  mkdirSync(dirname(clone), { recursive: true });
+  t.hosts['o/app'].ensureClone(clone);
+  const planted = git([...ID, '-C', clone, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'planted']);
+  git(['-C', clone, 'branch', 'project/kan-1-ship-it', planted]);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), t.onRemote('refs/heads/main'));
+});
+
 test('a project branch already on GitHub is kept, even after the Initiative is renamed', async () => {
   const t = await setup({ cards: project(), script: { '*': ready } });
   const seed = t.repos['o/app'].seed;

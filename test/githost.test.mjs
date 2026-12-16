@@ -55,6 +55,18 @@ test('github host: ensureClone matches ssh and https urls of one repo', () => {
   assert.throws(() => githubHost({ repo: 'o/z' }).ensureClone(dir), /not /);
 });
 
+test('github host: createBranch pushes the given ref\'s commit, not the local branch of that name', () => {
+  const { remote, stateFile } = ghFixture();
+  const host = githubHost({ repo: 'o/r', remote, gh: join(tmp, 'bin', 'gh'), env: fakeGhEnv(stateFile) });
+  const w = join(tmp, 'cb');
+  host.ensureClone(w);
+  host.fetch(w);
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'local only']);
+  git('-C', w, 'branch', 'project/x', 'HEAD');
+  host.createBranch(w, 'refs/remotes/origin/main', 'project/x');
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'project/x'), git('--git-dir', remote, 'rev-parse', 'main'));
+});
+
 test('github host: pushBranch pushes without force', () => {
   const { remote, seed, stateFile } = ghFixture();
   // a git on PATH that records each push argv, then runs the real git
