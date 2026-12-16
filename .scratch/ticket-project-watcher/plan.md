@@ -37,7 +37,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 - Paths: key file `~/.config/temper/kaneo`; clones `~/.local/share/temper-watch/repos/<owner>/<repo>`; state `~/.local/state/temper-watch/` (card settings, per-card state, `watch.pid`, `status.json`, `prs.json`, `events.log`, `safety-net/`); unit `~/.config/systemd/user/temper-watch.service`.
 - Key file: two lines `url=<kaneo url>` and `key=<api key>`; refused when `mode & 0o077` is non-zero.
 - Kaneo throttle: at most 80 requests in any sliding 60 s window.
-- Poll interval 30–60 s; one build at a time; budgets 20 min stall, 1 h total, 3 fix rounds; CI red: at most 2 fix tries, the third red goes to Blocked.
+- Poll interval 30–60 s; one build at a time; budgets: no total time limit, 20 min without progress (progress = a commit, a card move, a fix line, or any relayed progress line `<phase>: <step> — <what>`), a per-card cost ceiling summed over all its sessions (`cardCostLimitUsd` in `~/.config/temper/watch.json`, default 25; reaching it → Blocked with `Needs you: budget exceeded — cost $<spent> of $<limit>`; leaving Blocked resets spend, stall and fix rounds), 3 fix rounds; CI red: at most 2 fix tries, the third red goes to Blocked.
 - Ticket branch `<kind>/<ticket-lowercase>-<slug>` from `origin/main`; project branch `project/<initiative-ticket-lowercase>-<slug>` from `origin/main`; project card branches from `origin/<project branch>`.
 - CC Safety Net pinned at `2.9.6`, level `strict`, `CC_SAFETY_NET_WORKTREE=1`, `CC_SAFETY_NET_HOME=<state>/safety-net`, hook `onFailure: "block"`.
 - Column names: Backlog, Ready, In Progress, In Review, Testing, Done, Blocked, Grilling. Labels: `ready-to-land`, `wrapped`, `Paused`, `type:*`.
@@ -322,6 +322,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
     6. Per board, open the project PR for any Initiative labelled `wrapped` without a `PR:` line. Run the wrap-up session when `wrapUpDue`.
     7. `pickAcross`. When a card is picked: move it to In Progress when it is in Ready (the claim), then start `/temper:card <ticket>[ resume] base=<branch>` in the clone, with the card's settings (Task 8). The base is `main`, or `project/…` for a project card. An Initiative being fixed gets `base=<its project branch>`.
   - **Round-robin:** the watcher keeps the last picked board's id in memory and passes it to `pickAcross`.
+  - **Budgets (replacing the loop's hard limit):** remove `hardMs` and every total-time check. `lastProgress` is also set by every relayed line matching `/^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /` (a progress line, after the ticket prefix). After each session, add its `cost_usd` to the card state's `costUsd`. Before starting a session, and after accounting one, a card whose `costUsd` is at or over `limits.cardCostLimitUsd` goes to Blocked with `Needs you: budget exceeded — cost $<spent, 2 dp> of $<limit, 2 dp>`. `readWatchSettings({ home })` reads `~/.config/temper/watch.json` (missing file: defaults; bad JSON: a clear error) and gives `{ cardCostLimitUsd: 25 }`. The reset on leaving Blocked keeps today's behaviour (fresh state), which now zeroes the spend.
   - **Fix rounds:** count each relayed line matching `FIX_LINE` (`check: fixes — round`), and each watcher-made move back to In Progress (`Land failed:`, `'fix'`, `'conflict'`). Past 3, the card goes to Blocked as today.
   - `status.json` is written after every step: `{ updatedAt, current: { ticket, phase } | null, queue: [ticket…], prs: [{ ticket, url, phase }], blocked: [ticket…], paused: [ticket…], kaneoRequestsLastMinute }`.
   - `runWatcher` refuses macOS, writes `watch.pid`, posts `watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM`, reaps leftovers, calls `ensureSafetyNet` and `writeSafetyNetConfig` once, then cycles with backoff as `runLoop` does. A 401 or a missing `claude` throws. Event lines use the phase `watch` where `auto` was. Card sessions get the Kaneo url and key as `TEMPER_KANEO_URL`/`TEMPER_KANEO_TOKEN` in their environment (the existing hand-off, kept out of commands by the env file), plus `TEMPER_CARD`.
@@ -334,11 +335,14 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `a fix line counts a fix round; the fourth blocks`.
   - `each repo gets its own clone under ~/.local/share/temper-watch/repos and the user's folders are untouched` — assert no write outside `home/.local` (and the temp dir) by listing `base`.
   - `writes status.json and timestamped events`.
+  - `progress lines keep a card alive past the stall limit` — the fake claude posts `KAN-3 build: task 1/3 — x` lines every 5 minutes of fake time for 40 minutes, and the card isn't stopped; `silence past 20 minutes stops it`.
+  - `no total time limit` — a session making progress for 3 hours of fake time is not stopped.
+  - `the cost ceiling blocks after summed sessions` — with `watch.json` `{ "cardCostLimitUsd": 1 }`, two sessions reporting `cost_usd` 0.6 each: after the second, the card is Blocked with `cost $1.20 of $1.00` and no third session starts; moving it to Ready resets the spend and it runs again.
   - `a Paused initiative's tree is skipped; another project still builds`.
   - `a Blocked project card blocks its initiative; other tickets build`.
   - `a project's first card creates and pushes the project branch from main and starts with base=project/<…>`.
   - `a wrapped initiative gets one project PR`.
-  - Port the session-supervision tests from `loop.test.mjs` that still apply (stall, hard limit, end grace, leftover reaping, settings file contents, token kept out of the env file). Delete the ones about bare repos, `unshare`, `TEMPER_ORIGIN`, the remote mode and Initiative heartbeats tied to `activeInitiative`.
+  - Port the session-supervision tests from `loop.test.mjs` that still apply (stall, end grace, leftover reaping, settings file contents, token kept out of the env file). Delete the ones about bare repos, `unshare`, `TEMPER_ORIGIN`, the remote mode and Initiative heartbeats tied to `activeInitiative`.
 - [ ] **Step 2: Run** `node --test test/watch.test.mjs`. Expected: FAIL.
 - [ ] **Step 3: Implement**, by moving `loop.mjs` to `watch.mjs` and reshaping it around a per-board context `{ projectId, board, host, clone }`. Remove the shims from Task 5.
 - [ ] **Step 4: Run** `node --test test/watch.test.mjs test/workflow.test.mjs`. Expected: PASS.
@@ -420,6 +424,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - It drops every In Review and Testing move except the epic's Testing.
   - Resume reads `CI failed:` and `Conflict:` comments. On a conflict it runs `git merge origin/main`, resolves, commits, and goes through **Choosing the review** with `--reviewed`.
   - A new section, **Fixing the project PR**, for an Initiative resumed with `CI failed:` or `Conflict:`: a worktree on the project branch, the fix, check, then `ready-to-land`.
+  - Its **Budgets** rule says: no total time limit; 20 minutes without progress, where progress lines count; a per-card cost ceiling (default $25, `~/.config/temper/watch.json`); 3 fix rounds.
   - The rest drops plain git, the bare repo, `TEMPER_ORIGIN` and temper-remote mode.
   - The Definition of Done's "the loop runs them again when it lands" becomes "the watcher".
 - **Text tests:** pin each of the following, and delete the one-question assertion and any `/temper:auto` wording assertions.
@@ -451,6 +456,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - **Creating work:** ticket and project, with the batched grill.
   - **The watcher:** install, status, events, pausing.
   - **The GitHub flow:** ticket PRs, project branches, CI, keeping PRs current, Blocked pausing a project, merging is yours.
+  - **Budgets:** no total time limit; 20 minutes without progress (commits, moves, fix lines, progress lines); the per-card cost ceiling in `~/.config/temper/watch.json` (default $25); 3 fix rounds; leaving Blocked resets them.
   - **Guardrails:** CC Safety Net and what temper's guard keeps; not a sandbox.
   - **Setup's linking and the key file.**
   - Update both mermaid diagrams (around README lines 339 and 677).
