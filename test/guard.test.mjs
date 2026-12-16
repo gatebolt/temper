@@ -71,6 +71,15 @@ test('denies every form of git push, after global options and wrappers too', asy
   ]) await assertDenied(bash(cmd, worktree), cmd);
 });
 
+test('denies git credential in any form, so no session can read a stored token', async () => {
+  for (const cmd of [
+    'git credential fill',
+    'git -C . credential approve',
+    'printf "protocol=https\\nhost=github.com\\n" | git credential fill',
+    'git credential-store get',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+});
+
 test('denies every form of remote rewiring', async () => {
   for (const cmd of [
     'git remote add x /tmp/y',

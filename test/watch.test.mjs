@@ -853,6 +853,27 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
 });
 
+test('the card session gets no GitHub token and a git config with only the user\'s identity', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  writeFileSync(join(t.home, '.gitconfig'),
+    '[user]\n\tname = Real \\"Name\\"\n\temail = real@example.com\n[credential]\n\thelper = !gh auth git-credential\n');
+  const env = { ...t.env, GH_TOKEN: 'gh-secret', GITHUB_TOKEN: 'gh-secret', GH_ENTERPRISE_TOKEN: 'gh-secret',
+    GH_HOST: 'github.com' };
+  assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+  const [call] = t.calls();
+  for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GH_HOST']) {
+    assert.equal(call.env[name], undefined, name);
+  }
+  assert.equal(call.env.GIT_CONFIG_NOSYSTEM, '1');
+  const config = call.env.GIT_CONFIG_GLOBAL;
+  assert.ok(config.startsWith(t.state), config);
+  const text = readFileSync(config, 'utf8');
+  assert.doesNotMatch(text, /credential/i);
+  const get = (key) => git(['-C', t.base, 'config', '--file', config, '--get', key]);
+  assert.equal(get('user.name'), 'Real "Name"');
+  assert.equal(get('user.email'), 'real@example.com');
+});
+
 test('the token never appears in events.log, the settings files or the fake board\'s request bodies', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],

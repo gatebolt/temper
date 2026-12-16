@@ -176,14 +176,17 @@ test('the gates get the scratch clone, main\'s Gates: line and a compose project
   const t = await setup();
   const argsFile = join(t.base, 'gate-args');
   const fakeGates = fakeBin(join(t.base, 'gatebin'), 'gates',
-    `#!/bin/sh\nprintf '%s\\n' "$@" "token=\${TEMPER_KANEO_TOKEN:-none}" >> "${argsFile}"\n`);
-  const result = await t.land({ gatesCommand: [fakeGates], env: { ...process.env, TEMPER_KANEO_TOKEN: TOKEN } });
+    `#!/bin/sh\nprintf '%s\\n' "$@" "gh=\${GH_TOKEN:-none}\${GITHUB_TOKEN:-}\${GH_ENTERPRISE_TOKEN:-}\${GH_HOST:-}" `
+    + `"token=\${TEMPER_KANEO_TOKEN:-none}" >> "${argsFile}"\n`);
+  const result = await t.land({ gatesCommand: [fakeGates], env: { ...process.env, TEMPER_KANEO_TOKEN: TOKEN,
+    GH_TOKEN: 'gh-secret', GITHUB_TOKEN: 'gh-secret', GH_ENTERPRISE_TOKEN: 'gh-secret', GH_HOST: 'github.com' } });
   assert.equal(result.ok, true, result.reason);
   const args = readFileSync(argsFile, 'utf8').trim().split('\n');
   const flag = (name) => args[args.indexOf(name) + 1];
   assert.match(flag('--cwd'), /\/\.local\/state\/temper-watch\/land\//);
   assert.equal(flag('--gates'), 'true');
   assert.equal(flag('--compose-project'), 'temper-kan-1-land');
+  assert.equal(args.at(-2), 'gh=none');
   assert.equal(args.at(-1), 'token=none');
 });
 

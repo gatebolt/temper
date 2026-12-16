@@ -174,11 +174,10 @@ uncommitted is yours, below.
    Never `cd` into a worktree: a session that didn't enter it with `EnterWorktree`
    can't commit there.
 3. When the branch is on GitHub (the card's description has a `PR:` line, or
-   `git ls-remote --heads origin <branch>` lists it), bring in what the watcher
-   pushed there: `git fetch origin`, then `git merge --ff-only origin/<branch>`.
-   If the fetch or `ls-remote` fails (the session may have no GitHub
-   credentials), carry on with the refs the watcher already fetched: it fetches
-   the clone every cycle. If it can't fast-forward, move the card to Blocked with a `Needs you:` note
+   `git branch -r --list origin/<branch>` lists it), bring in what the watcher
+   pushed there: `git merge --ff-only origin/<branch>`. Don't fetch: the session
+   has no GitHub credentials, and the watcher fetches the clone every cycle, so
+   `origin/<branch>` is current. If it can't fast-forward, move the card to Blocked with a `Needs you:` note
    saying the local and GitHub branches have diverged, and end.
 4. Find where it stopped. Compare the card's task checklist with
    `git log --oneline origin/<base>..HEAD`: the first task with no commit is the
@@ -370,8 +369,8 @@ project branch without its `project/`.
    - **There is one:** run `git worktree add .claude/worktrees/<slug> <base>`.
 
    After adding one, call `EnterWorktree` with that `path`. Then bring in what
-   the watcher pushed: `git fetch origin`, then `git merge --ff-only origin/<base>`.
-   If the fetch fails, carry on with the refs the watcher already fetched. If it
+   the watcher pushed: `git merge --ff-only origin/<base>`. Don't fetch: the
+   watcher fetches the clone every cycle, so `origin/<base>` is current. If it
    can't fast-forward, move the Initiative to Blocked with a `Needs you:`
    note saying the local and GitHub project branches have diverged, and end.
    Note `HEAD`'s sha: every card on the branch was reviewed before it was merged.
