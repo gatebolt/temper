@@ -380,3 +380,101 @@ test('temper-repo expands a leading ~/ in its path arguments to the home folder'
   assert.match(readFileSync(join(tmp, 'app', '.claude', 'temper.md'), 'utf8'),
     new RegExp(`^- Origin: ${join(tmp, 'app.git')}$`, 'm'));
 });
+
+// ---- the GitHub host, against a bare repo as its remote and a fake gh ----
+const { githubHost } = await import('../lib/githost/github.mjs');
+const { fakeGh, fakeGhEnv } = await import('./helpers/fake-gh.mjs');
+
+function ghFixture(state) {
+  const remote = makeBare(join(tmp, 'remote.git'));
+  const seed = makeRepo(join(tmp, 'seed'), { remote });
+  hermeticGit(['-C', seed, 'push', '-q', 'origin', 'main']);
+  const stateFile = join(tmp, 'gh-state.json');
+  const gh = fakeGh(join(tmp, 'bin'), stateFile, state);
+  const host = githubHost({ repo: 'o/r', remote, gh, env: fakeGhEnv(stateFile) });
+  const calls = () => readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const setState = (patch) => writeFileSync(stateFile, JSON.stringify({
+    ...JSON.parse(readFileSync(stateFile, 'utf8')), ...patch }));
+  return { remote, seed, host, calls, setState, stateFile };
+}
+const pr = (over) => ({ number: 7, head: 'feat/x', base: 'main', url: 'https://github.com/o/r/pull/7',
+  state: 'OPEN', checks: [], title: 't', body: 'b', ...over });
+
+test('github host: ensureClone clones once and refuses a clone of another repo', () => {
+  const { host, remote } = ghFixture();
+  const dir = join(tmp, 'clones', 'o', 'r');
+  host.ensureClone(dir);
+  assert.ok(existsSync(join(dir, 'README.md')));
+  host.ensureClone(dir);
+  const other = githubHost({ repo: 'o/other', remote: makeBare(join(tmp, 'other.git')) });
+  assert.throws(() => other.ensureClone(dir), /not /);
+  assert.equal(git('-C', dir, 'config', '--get', 'remote.origin.url'), remote);
+});
+
+test('github host: ensureClone matches ssh and https urls of one repo', () => {
+  const a = githubHost({ repo: 'O/R' });
+  const dir = join(tmp, 'c');
+  hermeticGit(['init', '-q', '-b', 'main', dir]);
+  hermeticGit(['-C', dir, 'remote', 'add', 'origin', 'git@github.com:o/r.git']);
+  a.ensureClone(dir);
+  assert.throws(() => githubHost({ repo: 'o/z' }).ensureClone(dir), /not /);
+});
+
+test('github host: pushBranch pushes without force', () => {
+  const { host, remote, seed } = ghFixture();
+  host.ensureClone(join(tmp, 'w'));
+  const w = join(tmp, 'w');
+  git('-C', w, 'checkout', '-q', '-b', 'feat/x');
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'one']);
+  host.pushBranch(w, 'feat/x');
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
+  // the remote branch moves to a commit that is not an ancestor
+  git('-C', seed, 'checkout', '-q', '-b', 'feat/x');
+  hermeticGit([...ID, '-C', seed, 'commit', '-q', '--allow-empty', '-m', 'other']);
+  git('-C', seed, 'push', '-q', '--force', 'origin', 'feat/x');
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'two']);
+  assert.throws(() => host.pushBranch(w, 'feat/x'));
+  assert.notEqual(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
+});
+
+test('github host: openPr sends the body on stdin and returns the number and url', () => {
+  const { host, stateFile } = ghFixture({ prs: [pr()] });
+  const made = host.openPr({ head: 'feat/y', base: 'main', title: 'Title', body: 'the body\nline two' });
+  assert.deepEqual(made, { number: 8, url: 'https://github.com/o/r/pull/8' });
+  const saved = JSON.parse(readFileSync(stateFile, 'utf8')).prs.find((p) => p.number === 8);
+  assert.equal(saved.body, 'the body\nline two');
+  assert.equal(saved.title, 'Title');
+  assert.equal(saved.base, 'main');
+});
+
+test('github host: findPr finds an existing PR for the head, any state', () => {
+  const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
+  assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
+  assert.equal(host.findPr('nope'), null);
+});
+
+test('github host: prState maps OPEN, MERGED, CLOSED', () => {
+  const { host, setState } = ghFixture();
+  for (const [s, want] of [['OPEN', 'open'], ['MERGED', 'merged'], ['CLOSED', 'closed']]) {
+    setState({ prs: [pr({ state: s })] });
+    assert.equal(host.prState(7), want);
+  }
+});
+
+test('github host: checks reads the buckets', () => {
+  const { host, setState } = ghFixture();
+  for (const [checks, want] of [[['pass'], 'green'], [['pass', 'pending'], 'pending'], [['pass', 'fail'], 'red'],
+    [['cancel'], 'red'], [['skipping'], 'none'], [['pass', 'skipping'], 'green'], [[], 'none']]) {
+    setState({ prs: [pr({ checks })] });
+    assert.equal(host.checks(7), want, JSON.stringify(checks));
+  }
+});
+
+test('github host: failedLog returns the last failed run log tail', () => {
+  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
+  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log } } });
+  const tail = host.failedLog('feat/x').split('\n');
+  assert.equal(tail.length, 200);
+  assert.equal(tail.at(-1), 'line 300');
+  assert.equal(host.failedLog('none'), '');
+});
