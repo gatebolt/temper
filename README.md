@@ -411,12 +411,16 @@ sessions run on the same machine. Limit what that login can reach:
 
 - **Use a fine-grained GitHub token, limited to the watched repos.** Give it
   Contents and Pull requests, read and write, and nothing else with write. Add
-  Actions, read-only, so the watcher can read a failed CI run's log. Log `gh` in
-  with it: `gh auth login --with-token --insecure-storage < token-file`, then
-  delete the file.
-- **Turn on branch protection for main** (or a ruleset) in each watched repo,
-  requiring a pull request. The token can push branches, so this is what keeps
-  anything but a reviewed pull request off main.
+  Actions and Commit statuses, read-only: the watcher reads CI from the Actions
+  runs and commit statuses on the PR's head commit, since a fine-grained token
+  can't be given the Checks permission. Log `gh` in with it:
+  `gh auth login --with-token --insecure-storage < token-file`, then delete the
+  file.
+- **Turn on branch protection for main** (or a ruleset) in each watched repo
+  where your plan has it, requiring a pull request. It's recommended: the token
+  can push branches, so this is what keeps anything but a reviewed pull request
+  off main. Private repos need GitHub Pro, Team or Enterprise for it; without it,
+  only the review of each pull request stands between the watcher and main.
 - **Card sessions share the watcher's Linux user** until sandboxing (TEMPER-1)
   lands. The guards below keep a card from the token and from the watcher's own
   files by matching commands, which a script can get past: give the VM nothing
@@ -427,14 +431,15 @@ sessions run on the same machine. Limit what that login can reach:
 The watcher runs always on, as a systemd user service on the VM. Run these there:
 
 ```sh
-temper-watch install     # write the unit, enable lingering, start it
+temper-watch install     # check gh and lingering, write the unit, start it
 temper-watch status      # the service, current card and phase, queue, open PRs, Blocked, Paused, last events
 temper-watch uninstall   # stop it and remove the unit
 ```
 
 `install` writes `~/.config/systemd/user/temper-watch.service` with the `claude`
-it finds on your PATH, and runs `loginctl enable-linger` so the service keeps
-running after you log out. The service's PATH is the folder of the `node` that ran
+it finds on your PATH, and starts it. It first checks that `gh` is 2.50.0 or
+newer and that lingering is on, so the service keeps running after you log out;
+when either isn't, it says what to run and writes nothing. The service's PATH is the folder of the `node` that ran
 `install` (so nvm, fnm and volta work), that `claude`'s folder, then
 `/usr/local/bin`, `/usr/bin` and `/bin`: `git`, `gh`, `npm` and `docker` must be
 found there. On first run it installs CC Safety Net with `npm`.
@@ -450,6 +455,12 @@ Before the first `install`, on the VM:
 - **`systemctl --user` needs a login session.** Log in as the watcher's user over
   ssh, or use `machinectl shell <user>@`. Under `su`, first run
   `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.
+- **Turn on lingering:** `sudo loginctl enable-linger $USER`. It needs root, so
+  `install` only checks it.
+- **Install a current `gh`.** The watcher needs 2.50.0 or newer, and Ubuntu's own
+  package is older: install it from
+  [GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
+  `temper-preflight gh` checks it.
 - **Give git an identity:** `git config --global user.name "…"` and
   `git config --global user.email "…"`. The watcher's squash and merge commits
   need one.
@@ -499,6 +510,11 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   Red sends it back with the failed log, for up to two fix tries; still red after
   that, it goes to Blocked. With no CI at all, it moves to In Review once two
   checks have found none.
+- **Upkeep that keeps failing.** When following a PR fails the same way five
+  times in a row over at least 15 minutes (a token missing a permission, say), its
+  card goes to Blocked with a `Needs you:` comment naming the error, and the error
+  is no longer logged every cycle. Fix the cause and move the card out of Blocked:
+  the watcher follows the PR again.
 - **Keeping PRs current.** When main moves, the watcher merges main into the PR's
   branch and pushes. It never rebases or force-pushes. A conflict sends the card
   back with a `Conflict:` comment naming the files, for a session to resolve; one
