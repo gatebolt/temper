@@ -95,6 +95,12 @@ test('distrustedConfig names a config key that runs a command', () => {
   assert.equal(distrustedConfig(repo, origin), 'git config has filter.evil.smudge');
 });
 
+test('distrustedConfig names a remote fetch refspec other than the default', () => {
+  assert.equal(distrustedConfig(repo, origin), null, 'the default refspec');
+  git('-C', repo, 'config', '--add', 'remote.origin.fetch', '+refs/heads/evil:refs/remotes/origin/main');
+  assert.equal(distrustedConfig(repo, origin), 'git config has remote.origin.fetch (not the default refspec)');
+});
+
 test('distrustedConfig names every key that would run a program in the user\'s own git', () => {
   for (const [key, value] of [
     ['core.fsmonitor', '/tmp/evil.sh'], ['core.hooksPath', '/tmp/hooks'], ['core.hooksPath', '../outside'],
