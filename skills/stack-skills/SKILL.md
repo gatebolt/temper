@@ -7,7 +7,7 @@ description: "Chooses the installed skills that fit a repo's stack, for writing 
 
 The skills that fit the repo's stack are loaded when code is written and again when
 it is reviewed. The command or skill that loaded you names the section it needs;
-read that one.
+read `## The stack` and `## Choosing`, then the section the caller names.
 
 Reading the stack files is part of the job, even when your prompt template says not
 to crawl the codebase. Skills are never read from `.claude/temper.md`.
@@ -53,7 +53,8 @@ A skill that turns out not to be available is skipped: carry on as you would
 without it, and note it. Never stop for a skill.
 
 Report every skill you loaded and every one you skipped as one line anywhere in
-your short reply or status, starting `Skills:`, as in
+your short reply or status, starting `Skills:` (the writer's report line, distinct
+from the verdict's `Stack skills:` line), as in
 `Skills: loaded <skill>, …; skipped <skill>, …`, not only in a report file.
 
 Done when the skills are loaded before the first line of code and the `Skills:` line
@@ -71,17 +72,14 @@ A framework with no installed skill is reported as not checked, in words, naming
 the framework. It never stops the review.
 
 State the skills you loaded, or chose for another reviewer, as one line anywhere in
-your report, starting `Skills:`.
+your report, starting `Skills:`. That is the reviewer's report line; the verdict's
+`Stack skills:` line is separate, and check writes it.
 
 Done when every finding names its skill and rule, and the `Skills:` line is in your
 report.
 
 ## What to record
 
-For the pull request, record:
-
-- the skills writers loaded,
-- the skills reviewers chose,
-- the ones reviewers chose that writers didn't load (the gap),
-- skills skipped as unavailable, and
-- frameworks with no installed skill.
+The reviewer's choices are reported in check's `Stack skills:` line, and any
+that were missing under `Not checked:`. Finish carries the verdict into the pull
+request. Nothing else is recorded here.
