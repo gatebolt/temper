@@ -1,5 +1,5 @@
-// The Kaneo token reaches temper's processes only by inheritance from the shell that starts
-// claude. No prompt text may put it into a command, or ask for it in chat.
+// The Kaneo key lives only in ~/.config/temper/kaneo, which temper-board reads itself. No prompt
+// text may put it into a command, or ask for it in chat.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const FILES = ['commands/auto.md', 'skills/card/SKILL.md'];
+const FILES = ['commands/ticket.md', 'commands/project.md', 'commands/setup.md', 'skills/card/SKILL.md'];
 
 const NEGATED = /\b(never|not|don't|doesn't|no)\b/i;
 const RULES = [

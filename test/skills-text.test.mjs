@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,10 +53,10 @@ test('a check fixed from --reviewed judges the fix against its finding, not the 
   assert.match(choosing, /fell back to the merge-base, the intent stays the spec/);
 });
 
-const auto = () => readFileSync(join(ROOT, 'commands', 'auto.md'), 'utf8').replace(/\n\s*/g, ' ');
+const project = () => command('project').replace(/\n\s*/g, ' ');
 
 test('the grill writes Constraints and Out of scope on every story, bug and chore', () => {
-  const a = auto();
+  const a = project();
   for (const type of ['Story', 'Bug', 'Chore']) {
     const start = a.indexOf(`**${type}:**`);
     assert.ok(start >= 0, type);
@@ -69,7 +69,7 @@ test('the grill writes Constraints and Out of scope on every story, bug and chor
 });
 
 test('the grill settles whether the app runs or needs a service, and docker follows it', () => {
-  const a = auto();
+  const a = project();
   assert.match(a, /runs a service[^.]*or needs one to run against/);
   assert.match(a, /`No Docker: <reason>` is a Constraint on every card/);
   assert.doesNotMatch(a, /Every project needs a working `docker compose` setup/);
@@ -77,7 +77,7 @@ test('the grill settles whether the app runs or needs a service, and docker foll
 });
 
 test('the grill can rule out a standard, but never test-first or coverage', () => {
-  const a = auto();
+  const a = project();
   assert.match(a, /rule out any other temper standard/);
   assert.match(a, /Test-first and the 90% changed-line coverage are never ruled out/);
 });
@@ -118,15 +118,15 @@ test('a No Docker card tests the built program directly, under $TMPDIR', () => {
   const standard = card.slice(card.indexOf('## The testing standard'));
   assert.match(standard, /runs a service or needs one to run against/);
   assert.match(standard, /`No Docker` Constraint[^.]*call the built program directly/);
-  assert.match(testing, /3\. Without a `No Docker` Constraint:/);
-  assert.match(testing, /4\. With a `No Docker` Constraint on the card \(an epic included\)/);
-  assert.ok(testing.indexOf('4. With a `No Docker`') < testing.indexOf('Live test log'));
+  assert.match(testing, /2\. Without a `No Docker` Constraint:/);
+  assert.match(testing, /3\. With a `No Docker` Constraint on the card \(an epic included\)/);
+  assert.ok(testing.indexOf('3. With a `No Docker`') < testing.indexOf('Live test log'));
   assert.match(standard, /the shipped program works for a real user/);
   assert.match(standard, /every story with a UI, API or CLI/);
 });
 
 test('the Epic card carries Constraints, and the service decision is settled for every ask', () => {
-  const a = auto();
+  const a = project();
   const start = a.indexOf('**Epic:**');
   const entry = a.slice(start, a.indexOf('- **Story:**', start));
   assert.match(entry, /Constraints/);
@@ -138,7 +138,7 @@ test('cards a session creates copy Constraints, and the epic check intent carrie
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(card, /A card a session creates copies its parent's or source card's `## Constraints` word for word and gets its own `## Out of scope`/);
   assert.match(card, /the epic's goal, scope and Constraints as the intent/);
-  assert.match(auto(), /records it in the grill record as `No Docker: <reason>`/);
+  assert.match(project(), /records it in the grill record as `No Docker: <reason>`/);
 });
 
 test('the bug review intent carries Out of scope and Constraints', () => {
@@ -149,12 +149,12 @@ test('the bug review intent carries Out of scope and Constraints', () => {
 test('a breach is judged on what the branch changes, loses to no criterion, and blocks on budget', () => {
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(card, /Anything this branch adds or changes that breaks a Constraint/);
-  assert.match(card, /If the fix-round budget runs out first, the loop blocks the card/);
+  assert.match(card, /If the fix-round budget runs out first, the watcher blocks the card/);
   assert.doesNotMatch(card, /A Constraint beats a conflicting acceptance criterion/);
 });
 
 test('the Gates format example is not compose-only, and compose is conditional', () => {
-  const a = auto();
+  const a = project();
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(a, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
   assert.match(card, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
@@ -164,11 +164,51 @@ test('the Gates format example is not compose-only, and compose is conditional',
   assert.match(a, /In that case, the `Gates:` line runs those tests with `docker compose run --rm e2e`/);
 });
 
-test('the grill never saves a preference to memory from a single reply', () => {
-  const a = auto();
-  assert.match(a, /answers several questions in one reply, that is a one-off/);
-  assert.match(a, /Never save a preference to memory from a single reply/);
-  assert.match(a, /one question at a time stays the default/);
+test('ticket and project grill in one numbered batch, each question with a recommendation', () => {
+  for (const name of ['ticket', 'project']) {
+    const c = command(name).replace(/\n\s*/g, ' ');
+    assert.match(c, /numbered/, name);
+    assert.match(c, /recommended answer/, name);
+    assert.match(c, /skipped.*recommendation/, name);
+    assert.doesNotMatch(c, /one question per message/, name);
+    assert.doesNotMatch(c, /one question at a time/, name);
+  }
+});
+
+test('ticket and project stop on an unlinked repo, and never link it themselves', () => {
+  for (const name of ['ticket', 'project']) {
+    const c = command(name).replace(/\n\s*/g, ' ');
+    assert.match(c, /run \/temper:setup first/, name);
+    assert.doesNotMatch(c, /project-create|project-link/, name);
+  }
+});
+
+test('setup links the board and writes both link lines', () => {
+  const s = command('setup');
+  assert.match(s, /- Board: kaneo project/);
+  assert.match(s, /- GitHub:/);
+});
+
+test('ticket offers Ready at once, and the switch to a project when the ask is too big', () => {
+  const t = command('ticket').replace(/\n\s*/g, ' ');
+  assert.match(t, /Move it to Ready now\?/);
+  assert.match(t, /Switch to \/temper:project\?/);
+});
+
+test('the card skill branches from the base it is given and reads the watcher\'s comments', () => {
+  const card = skill('card');
+  assert.match(card, /base=/);
+  assert.match(card, /CI failed:/);
+  assert.match(card, /Conflict:/);
+  assert.doesNotMatch(card, /bare repo|plain git|TEMPER_ORIGIN/i);
+});
+
+test('no command or skill mentions /temper:auto', () => {
+  const files = [
+    ...readdirSync(join(ROOT, 'commands')).map((f) => join(ROOT, 'commands', f)),
+    ...readdirSync(join(ROOT, 'skills')).map((d) => join(ROOT, 'skills', d, 'SKILL.md')),
+  ];
+  for (const file of files) assert.doesNotMatch(readFileSync(file, 'utf8'), /\/temper:auto/, file);
 });
 
 const readme = () => readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');

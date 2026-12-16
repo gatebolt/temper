@@ -1,0 +1,116 @@
+---
+description: "Grill one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request."
+argument-hint: "<ask>"
+---
+
+# temper ticket
+
+The ask: $ARGUMENTS
+
+This command grills the ask into one card on the Kaneo board this repo is linked
+to: a Story, Bug, Chore or Improvement, with no parent. The temper watcher
+(`temper-watch`, an always-on service on the dev VM) builds it once it is in
+Ready and opens a pull request to the default branch on GitHub. This command
+never builds anything, and it runs anywhere, macOS included.
+
+With no ask given, ask what the card is for, then go on.
+
+Load `temper:progress` before the first step. Every line this session posts uses
+its shape.
+
+This command runs `temper-preflight` and `temper-board` from this plugin, on PATH
+while it is enabled (if one isn't found, call it by its full path under this
+plugin's `bin/`), and `git`.
+
+## 1. Startup
+
+1. Read `.claude/temper.md`. Take the project id from its
+   `- Board: kaneo project <id>` line and the repo from its
+   `- GitHub: <owner>/<repo>` line. With either line missing, say
+   *This repo isn't linked to a board yet: run /temper:setup first.* and stop.
+   Linking happens only in `/temper:setup`.
+2. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
+   show its message and stop. `temper-board` reads the Kaneo URL and key from
+   `~/.config/temper/kaneo` itself. The key never goes into chat, a command, a
+   file, a card, a comment or a log.
+
+Every `temper-board` call runs bare, with `--project <id>` from the `Board:` line
+and its arguments as one `--json '<args>'`:
+
+```
+temper-board card-create --project <id> --json '{"type":"story","title":"…","description":"…","column":"Backlog"}'
+```
+
+Done when both lines were found and every preflight check passed.
+
+## 2. The grill
+
+Grill the ask in rounds. Ask the questions yourself, in this shape, rather than
+loading `mattpocock-skills:grilling`. Each round lists every open question at
+once: every decision the card needs whose own prerequisites are settled. Number
+them, and give each a recommended answer worded so "yes" accepts it:
+
+```
+❓ **Round <n>**
+
+1. **<title>**: <the question, with its options when it has them>
+   ➡️ <your recommended answer, and why, in one line>
+
+2. **<title>**: <the question>
+   ➡️ <your recommended answer, and why, in one line>
+
+Answer by number. A number you skip takes its recommendation; "yes" takes them all.
+```
+
+The user answers by number. A skipped number means its recommendation: record it
+as the answer. A further round asks only the questions the new answers opened,
+numbered from 1 again. A fact you can find yourself, in the repo or a library's
+docs, you find instead of asking.
+
+The first round settles the card's type: `story`, `bug`, `chore` or
+`improvement`. Keep a grill record as you go: each decision, with its reason.
+
+**Too big for one card.** When the answers show the work runs past about 400
+hand-written lines, or splits into pieces that could ship on their own, ask once:
+*Switch to /temper:project?*
+
+- **Yes:** create the Initiative in Grilling, with the ask and the grill record so
+  far as its description:
+  `card-create --json '{"type":"initiative","title":"…","description":"<ask and grill record>","column":"Grilling"}'`.
+  Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
+  section 2, step 2, with that Initiative and record. This command ends there.
+- **No:** carry on, and write a Decisions line on the card saying it was kept as
+  one card against the size rule, with the user's reason.
+
+Done when the user has no more answers and the card's type is settled.
+
+## 3. The card
+
+Create the card in Backlog, with no parent:
+`card-create --json '{"type":"<type>","title":"…","description":"…","column":"Backlog"}'`.
+`card-create` attaches its type label (`type:story`, `type:bug`, `type:chore` or
+`type:improvement`). Fill its contents for its type:
+
+- **Story** and **Improvement:** user-story line, acceptance criteria, Out of
+  scope, Constraints, task checklist, Decisions, and an empty review record.
+- **Bug:** repro, expected vs actual, acceptance criteria, Out of scope,
+  Constraints, and empty Root cause and regression-test link sections.
+- **Chore:** scope, acceptance criteria, Out of scope, Constraints, task
+  checklist, Decisions, and an empty review record.
+
+Constraints go under `## Constraints`: the grill decisions that bind the card,
+each with its reason, copied word for word from the grill record. `## Out of
+scope` says what the card must not add. The grill settles whether the work runs a
+service or needs one to run against; when it does neither, `No Docker: <reason>`
+is one of its Constraints. Test-first and the
+90% changed-line coverage are never ruled out.
+
+Show the card's ticket and title, then ask once: *Move it to Ready now?* On yes,
+`card-move --json '{"ref":"<ticket>","column":"Ready"}'`.
+
+Tell the user: in Ready, the watcher builds it on its next poll, opens a pull
+request, waits on its CI and moves the card to In Review with the PR link.
+Merging is theirs. `temper-watch status` on the VM shows what it is doing; in
+Backlog, the card waits until they move it to Ready.
+
+Done when the card is on the board, in Ready or Backlog as the user chose.
