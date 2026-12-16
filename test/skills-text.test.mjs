@@ -246,3 +246,12 @@ test('the plugin version is bumped for faster feature, bug and refactor runs', (
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(plugin.version, '0.12.0');
 });
+
+test('reshape tests by reference within a step and gates once per step', () => {
+  const r = skill('reshape').replace(/\n\s*/g, ' ');
+  const s = r.slice(r.indexOf('## 3. Move it in steps'));
+  assert.match(s, /the name it's known by/);
+  assert.match(s, /none do, run no tests/);
+  assert.match(s, /run the Gates once/);
+  assert.match(s, /before its commit/);
+});

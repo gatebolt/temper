@@ -54,9 +54,13 @@ ticket that deletes the old shape first confirms nothing still calls it; if
 something does, the ticket isn't ready, and the run ends saying which callers are
 left.
 
-After each step, run the Gates and commit following the Commits field. A step that
-stays red after a second attempt ends the run: revert it, and report which steps
-are committed and what failed.
+While working within a step, for each file you change, run the test files that
+mention it by path, file name, or the name it's known by — its file name without
+extension, or its folder's name for an index file like `SKILL.md` or `index.*`
+(search the repo's test folder for each); when none do, run no tests. When the step
+is done, run the Gates once, before its commit, and commit following the Commits
+field. A step that stays red after a second attempt ends the run: revert it, and
+report which steps are committed and what failed.
 
 Tests are added only for behaviour the move brings into view that nothing covered
 before, or that the spec's acceptance criteria ask for. The proof that behaviour is
