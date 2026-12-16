@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -468,4 +469,20 @@ test('the project gates chore picks lint, format and type tools as temper:standa
   const p = command('project').replace(/\s+/g, ' ');
   assert.match(p, /recognised ones in `temper:standards`' `## 2\. The recognised tools` table/);
   assert.match(p, /a category the repo already has a tool for keeps that tool/);
+});
+
+test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linux', () => {
+  const raw = skill('standards');
+  const s = raw.replace(/\n\s*/g, ' ');
+  const section = s.slice(s.indexOf('## 5. Changed files only'), s.indexOf('## 6.'));
+  assert.match(section, /must run unchanged on macOS, whose `\/bin\/bash` is 3\.2, and on Linux/);
+  assert.match(section, /POSIX sh \(`#!\/bin\/sh`\)/);
+  for (const f of ['`mapfile`', '`readarray`', '`<(...)`', '`[[ ]]`']) assert.ok(section.includes(f), f);
+  assert.match(section, /Test the list for emptiness before `xargs`/);
+  const example = raw.slice(raw.indexOf('## 5. Changed files only')).match(/```sh\n([\s\S]*?)```/)[1];
+  assert.match(example, /\[ -z "\$files" \] && exit 0/);
+  assert.match(example, /xargs npx eslint --/);
+  assert.doesNotMatch(example, /mapfile|readarray|<\(|\[\[/);
+  const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
 });

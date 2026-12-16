@@ -85,9 +85,25 @@ never been checked by it. The changed-files form is a script in the repo — a
    them rather than by its exit code, such as `gofmt -l`, must be turned into a
    non-zero exit when it prints anything.
 
+The script must run unchanged on macOS, whose `/bin/bash` is 3.2, and on Linux.
+Write it in POSIX sh (`#!/bin/sh`), with no bash 4 or bash-only features:
+no `mapfile` or `readarray`, no arrays, no `<(...)`, no `[[ ]]`. Keep the file
+list in a variable or a pipe, as in:
+
+```sh
+files=$(git diff --name-only --diff-filter=d "$base" | grep -E '\.(js|mjs|cjs|ts|tsx)$')
+[ -z "$files" ] && exit 0
+printf '%s\n' "$files" | xargs npx eslint --
+```
+
+Test the list for emptiness before `xargs`. GNU `xargs` runs the tool once with
+no files on empty input, and BSD `xargs` doesn't, so `xargs` alone can't decide
+step 4.
+
 The Gates line calls the script, not the tool.
 
-Done when each proposed tool has its Gates command, as-is or a script.
+Done when each proposed tool has its Gates command, as-is or a script that runs
+on both macOS and Linux.
 
 ## 6. The offer
 
