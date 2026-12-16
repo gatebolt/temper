@@ -23,7 +23,7 @@ export async function bootBoard(token, { prefix, events } = {}) {
   const home = join(base, 'home');
   mkdirSync(home);
   const project = fake.state.addProject({ slug: 'kan' });
-  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1',
+  const board = createBoard({ client: createClient({ url: fake.url, token, perMinute: Infinity }), projectId: project.id, workspaceId: 'ws1',
     events: events ?? ((line) => appendEvent(project.id, line, { home, secrets: [token] })) });
   await board.ensureColumns();
   return { fake, base, home, project, board };
