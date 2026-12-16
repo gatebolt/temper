@@ -34,6 +34,12 @@ is dirty. Then run every gate command in order, and record the commit
 baseline, also run each command it lists and compare test by test: every test that
 passed at the baseline still passes.
 
+The first gate run is skipped when the main session has just run every
+gate command on the current `HEAD` with a clean tree, and that run's commit, exit
+statuses and output are still in front of you: that run is the record. A
+subagent's report doesn't count. With a baseline, compare that run's output
+against it test by test, as above. Anything else, run the gates.
+
 A red gate, or a baseline test that stopped passing, ends the check: the verdict
 is **not clean**, with the failing command and its output. In review mode, record
 it and carry on to the panel.
@@ -51,6 +57,12 @@ security paragraph below doesn't apply. With Panel `full`, every seat below sits
 Every **seat** reviews the same commit, against the fixed point and the intent,
 and nothing is changed until every seat has reported. Seats that are agents go out
 together in a single message.
+
+Give every seat the gate record: step 1's run on `HEAD`, and every gate run the
+main session made on an earlier commit of this branch (a build's, or a reshape
+step's) whose record is still in front of you, each with its commit, commands and
+results. A seat doesn't run the gates again on a commit that has a record; it may
+run them on a commit without one, to check that each commit passes its gates.
 
 | Seat | Runs | Blocking findings |
 |---|---|---|

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
+const command = (name) => readFileSync(join(ROOT, 'commands', `${name}.md`), 'utf8');
 
 test('check keeps the full panel as its default and offers a light one', () => {
   const check = skill('check');
@@ -32,11 +33,6 @@ test('the card skill builds a plan of 3 tasks or fewer inline', () => {
   assert.match(card, /`superpowers:executing-plans`/);
   assert.match(card, /3 `### Task` headings or fewer/);
   assert.match(card, /`superpowers:subagent-driven-development`/);
-});
-
-test('the plugin version is bumped for the card skill change', () => {
-  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.11.0');
 });
 
 test('a clean check records its sha, and later fixes are reviewed from it', () => {
@@ -189,4 +185,103 @@ test('the README makes the dependency install step hard to miss, and says how to
 test('the README says tests skip compose under a No Docker constraint', () => {
   const r = readme();
   assert.match(r, /`No Docker` Constraint/);
+});
+
+test('check skips its first gate run only on the main session\'s own run of HEAD', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const s = check.slice(check.indexOf('## 1. Gates'), check.indexOf('## 2.'));
+  assert.match(s, /main session/);
+  assert.match(s, /current `HEAD`/);
+  assert.match(s, /clean tree/);
+  assert.match(s, /subagent's report doesn't count/);
+  assert.match(s, /With a baseline, compare that run's output/);
+});
+
+test('finish skips its re-gate only when git shows nothing but .scratch deletions', () => {
+  const finish = skill('finish').replace(/\n\s*/g, ' ');
+  const s = finish.slice(finish.indexOf('## 3. Gates, once more'), finish.indexOf('## 4.'));
+  assert.match(s, /`git diff --name-status <commit> HEAD`/);
+  assert.match(s, /`D` under `\.scratch\/<slug>\/`/);
+  assert.match(s, /no `Commit:` sha/);
+  assert.match(s, /run every gate command again/);
+  assert.match(s, /`finish: gates — skipped/);
+});
+
+test('feature implementers test by reference; the controller runs the gates once at the end', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const start = f.indexOf('## Handing back to temper');
+  const pinned = f.slice(start, f.indexOf('```', start));
+  assert.match(pinned, /the name it's known by/);
+  assert.match(pinned, /none do, run no tests/);
+  assert.match(pinned, /before the final whole-branch review, the controller/);
+  assert.match(pinned, /not an implementer/);
+});
+
+test('feature carries the test rule into every implementer\'s brief', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /`superpowers:subagent-driven-development`/);
+  assert.match(b5, /every implementer's brief/);
+});
+
+test('bug tests by reference while debugging and gates once at the end', () => {
+  const b = command('bug').replace(/\n\s*/g, ' ');
+  assert.match(b, /the name it's known by/);
+  assert.match(b, /once, when the fix is committed/);
+});
+
+test('feature, bug and refactor keep today\'s review: full panel, per-task reviewers', () => {
+  for (const name of ['feature', 'bug', 'refactor']) {
+    const c = command(name);
+    assert.doesNotMatch(c, /temper-review-plan|--full|light/, name);
+  }
+  assert.match(command('feature'), /the choice is \*\*Subagent-Driven\*\*/);
+  assert.doesNotMatch(command('feature'), /`superpowers:executing-plans`/);
+  assert.match(command('feature'), /quality seat \*\*no\*\*/);
+  for (const name of ['bug', 'refactor']) assert.match(command(name), /^- quality seat yes$/m, name);
+  assert.match(command('refactor'), /Load `temper:reshape`/);
+});
+
+test('the plugin version is bumped for faster feature, bug and refactor runs', () => {
+  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(plugin.version, '0.12.0');
+});
+
+test('reshape tests by reference within a step and gates once per step', () => {
+  const r = skill('reshape').replace(/\n\s*/g, ' ');
+  const s = r.slice(r.indexOf('## 3. Move it in steps'));
+  assert.match(s, /the name it's known by/);
+  assert.match(s, /none do, run no tests/);
+  assert.match(s, /run the Gates once on that commit/);
+  assert.match(s, /amend/);
+});
+
+test('check hands every seat its gate record so seats don\'t re-run the gates', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const panel = check.slice(check.indexOf('## 2. The review panel'), check.indexOf('## 3.'));
+  assert.match(panel, /gate record/);
+  assert.match(panel, /every gate run the main session made on an earlier commit/);
+  assert.match(panel, /still in front of you/);
+  assert.match(panel, /doesn't run the gates again on a commit that has a record/);
+});
+
+test('feature\'s controller runs the gates once before the final whole-branch review', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /run every gate command once yourself/);
+  assert.match(b5, /before (its|the) final whole-branch review/);
+});
+
+test('by-reference testing runs only files that name the change; the gate run covers the rest', () => {
+  for (const [name, text] of [['feature', command('feature')], ['bug', command('bug')], ['reshape', skill('reshape')]]) {
+    const t = text.replace(/\n\s*/g, ' ');
+    assert.match(t, /run only the test files that mention it/, name);
+    assert.match(t, /reaches it only indirectly is left to the gate run/, name);
+  }
+});
+
+test('check skips its first gate run whenever the main session\'s own run on HEAD is in front of it', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  assert.match(check, /The first gate run is skipped when the main session/);
+  assert.doesNotMatch(check, /may be skipped/);
 });

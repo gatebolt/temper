@@ -105,6 +105,14 @@ finish takes the place of `superpowers:finishing-a-development-branch` here.
 
 While it runs, post a progress line as each task starts, as its review comes back,
 and as each fix starts, in the shape `build: task <n>/<total> — <what>`.
+
+While working, for each file you change, run only the test files that mention it
+by path, file name, or the name it's known by — its file name without extension,
+or its folder's name for an index file like `SKILL.md` or `index.*` (search the
+repo's test folder for each); when none do, run no tests. A test that reaches it
+only indirectly is left to the gate run. Don't run the full suite inside a task.
+After the last task, and before the final whole-branch review, the controller runs
+every gate command in `.claude/temper.md` once; not an implementer.
 ```
 
 When a long session compacts, instructions in the conversation get summarised,
@@ -126,7 +134,11 @@ Done when the user says go.
 
 ### B5. Build
 
-Load `superpowers:subagent-driven-development` on `.scratch/<slug>/plan.md`. The
+Load `superpowers:subagent-driven-development` on `.scratch/<slug>/plan.md`, and
+carry the plan's test rule from "Handing back to temper" into every implementer's
+brief as a global constraint: implementers see only their own brief. After the
+last task, before the final whole-branch review, run every gate command once
+yourself; when that review changes nothing, B6's check reuses this run. The
 worktree already exists; it works in this one. When its final review is clean it
 hands back here, as the plan's "Handing back to temper" section says, and doesn't
 load `superpowers:finishing-a-development-branch`.
