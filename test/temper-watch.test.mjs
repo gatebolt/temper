@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import os, { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fakeBin } from './helpers/fake-bin.mjs';
+import { hermeticEnv } from './helpers/hermetic.mjs';
+import { install, status, uninstall, unitText } from '../lib/service.mjs';
+
+const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
+
+function setup() {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-wsvc-')));
+  const home = join(base, 'home');
+  const bin = join(base, 'bin');
+  mkdirSync(home, { recursive: true });
+  fakeBin(bin, 'loginctl');
+  fakeBin(bin, 'systemctl', `#!/bin/sh\necho "$@" >> "${bin}/systemctl.calls"\n[ "$2" = is-active ] && echo active\nexit 0\n`);
+  const claude = fakeBin(bin, 'claude', '#!/bin/sh\nexit 0\n');
+  const env = hermeticEnv(base, { PATH: `${bin}:${process.env.PATH}`, HOME: home });
+  const calls = (name) => (existsSync(join(bin, `${name}.calls`))
+    ? readFileSync(join(bin, `${name}.calls`), 'utf8').split('\n').filter(Boolean) : []);
+  return { base, home, bin, claude, env, calls, unit: join(home, '.config', 'systemd', 'user', 'temper-watch.service') };
+}
+
+test('install writes the unit with absolute paths and enables it', () => {
+  const t = setup();
+  install({ home: t.home, platform: 'linux', env: t.env });
+  assert.equal(readFileSync(t.unit, 'utf8'),
+    unitText({ node: process.execPath, plugin: ROOT, claude: t.claude, home: t.home }));
+  const text = readFileSync(t.unit, 'utf8');
+  assert.match(text, new RegExp(`ExecStart=${process.execPath} ${ROOT}/bin/temper-watch run --claude ${t.claude}\\n`));
+  assert.match(text, /Restart=on-failure\nRestartSec=30\n/);
+  assert.match(text, new RegExp(`Environment=PATH=${t.bin}:/usr/local/bin:/usr/bin:/bin\\n`));
+  assert.deepEqual(t.calls('loginctl'), [`enable-linger ${os.userInfo().username}`]);
+  assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable --now temper-watch']);
+});
+
+test('install refuses macOS and any non-Linux platform, and a missing claude', () => {
+  const t = setup();
+  assert.throws(() => install({ home: t.home, platform: 'darwin', env: t.env }), { name: 'MacosRefused' });
+  assert.throws(() => install({ home: t.home, platform: 'win32', env: t.env }), /win32/);
+  assert.throws(() => install({ home: t.home, platform: 'linux', env: { PATH: join(t.base, 'empty') } }),
+    /claude not found/);
+  assert.equal(existsSync(t.unit), false);
+  assert.deepEqual(t.calls('systemctl'), []);
+});
+
+test('uninstall disables and removes the unit', () => {
+  const t = setup();
+  install({ home: t.home, platform: 'linux', env: t.env });
+  uninstall({ home: t.home, env: t.env });
+  assert.equal(existsSync(t.unit), false);
+  assert.deepEqual(t.calls('systemctl').slice(2), ['--user disable --now temper-watch', '--user daemon-reload']);
+});
+
+test('status prints service state, the status file and the last 20 events', () => {
+  const t = setup();
+  const state = join(t.home, '.local', 'state', 'temper-watch');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'status.json'), JSON.stringify({
+    current: { ticket: 'KAN-3', phase: 'build' }, queue: ['KAN-4'],
+    prs: [{ ticket: 'KAN-2', url: 'https://github.com/o/app/pull/9', phase: 'ci' }],
+    blocked: ['KAN-1'], paused: [], kaneoRequestsLastMinute: 7,
+  }));
+  writeFileSync(join(state, 'events.log'), `${Array.from({ length: 25 }, (_, i) => `line ${i}`).join('\n')}\n`);
+  const out = status({ home: t.home, env: t.env });
+  assert.match(out, /^service: active\n/);
+  assert.match(out, /current: KAN-3 \(build\)/);
+  assert.match(out, /queue: KAN-4/);
+  assert.match(out, /open PRs: KAN-2 ci https:\/\/github.com\/o\/app\/pull\/9/);
+  assert.match(out, /Blocked: KAN-1/);
+  assert.match(out, /Paused: none/);
+  assert.match(out, /Kaneo requests in the last minute: 7/);
+  assert.match(out, /last events:\nline 5\n/);
+  assert.match(out, /line 24$/);
+  assert.doesNotMatch(out, /line 4\n/);
+});
+
+test('run refuses a 0644 key file', () => {
+  const t = setup();
+  mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(t.home, '.config', 'temper', 'kaneo'), 'url=http://127.0.0.1:1\nkey=SECRET-KEY\n', { mode: 0o644 });
+  const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'temper-watch'), 'run'], { env: t.env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /chmod 600/);
+  assert.doesNotMatch(r.stderr + r.stdout, /SECRET-KEY/);
+});
