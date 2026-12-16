@@ -166,7 +166,10 @@ Done when the user has picked an Initiative, or none is unfinished and you've sa
    Word it so "yes" accepts your recommendation. Wait for the reply before
    choosing the next question. Never list or number the questions still to come,
    and never put two in one message, however short. A fact you can find yourself,
-   in the repo or a library's docs, you find instead of asking.
+   in the repo or a library's docs, you find instead of asking. When the user
+   answers several questions in one reply, that is a one-off: take every answer,
+   and go on asking one question at a time. Never save a preference to memory
+   from a single reply: one question at a time stays the default.
 4. After each answer, update the Initiative's grill record
    (`card-update --project <id> --json '{"ref":"#1","description":"<grill record>"}'`),
    and create or update the draft cards in Backlog

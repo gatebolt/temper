@@ -167,3 +167,10 @@ test('the Gates format example is not compose-only, and compose is conditional',
   assert.match(a, /When the app runs a service or needs one, it needs a working `docker compose` setup\. In that case, the Chore adds an `e2e` service/);
   assert.match(a, /In that case, the `Gates:` line runs those tests with `docker compose run --rm e2e`/);
 });
+
+test('the grill never saves a preference to memory from a single reply', () => {
+  const a = auto();
+  assert.match(a, /answers several questions in one reply, that is a one-off/);
+  assert.match(a, /Never save a preference to memory from a single reply/);
+  assert.match(a, /one question at a time stays the default/);
+});
