@@ -67,8 +67,18 @@ as the answer. A further round asks only the questions the new answers opened,
 numbered from 1 again. A fact you can find yourself, in the repo or a library's
 docs, you find instead of asking.
 
-The first round settles the card's type: `story`, `bug`, `chore` or
-`improvement`. Keep a grill record as you go: each decision, with its reason.
+The first round settles the card's type, `story`, `bug`, `chore` or
+`improvement`, by what the card does, since the type picks how it's built:
+
+- **story:** something new: new code, a new file, command, endpoint or screen.
+- **improvement:** existing behaviour made better: faster, clearer, more options.
+- **bug:** existing behaviour that's wrong.
+- **chore:** code reshaped without changing what it does: a refactor, a rename,
+  moving files. A chore is built with the refactor process, which needs the tests
+  to pass unchanged, so a card that adds code or behaviour is never a chore, however
+  small (adding `lib/sum.js` is a story).
+
+Keep a grill record as you go: each decision, with its reason.
 
 **Too big for one card.** When the answers show the work runs past about 400
 hand-written lines, or splits into pieces that could ship on their own, ask once:

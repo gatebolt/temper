@@ -112,6 +112,11 @@ said so.
    Every card carries exactly one type label, which `card-create` attaches from
    its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
    `type:spike`, `type:chore` or `type:improvement`.
+   Pick a card's type by what it does, since the type picks how it's built: new
+   code or behaviour is a Story (an Improvement when it makes existing behaviour
+   better), wrong behaviour is a Bug, and a Chore only reshapes code without
+   changing what it does. A Chore is built with the refactor process, which needs
+   the tests to pass unchanged, so a card that adds code is never a Chore.
 4. Link the tree as you build it. Parent to child is a `subtask` link: Initiative
    to Epic, Epic to Story, Bug, Chore, Spike or Improvement. Passing `parent` to
    `card-create` makes it; `card-link --json '{"source":"#2","target":"#5","type":"subtask"}'`

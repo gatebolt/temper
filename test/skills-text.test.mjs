@@ -367,3 +367,10 @@ test('a resumed wrap-up adds only what the earlier one left out', () => {
   assert.match(card, /On a resume, read the existing `## Wrap-up` and the gap cards already in Backlog, and add only what is missing/);
   assert.match(card, /one not yet labelled `wrapped` is a wrap-up run again/);
 });
+
+test('the grills make new code a story or improvement, never a chore, which runs the refactor process', () => {
+  const ticket = command('ticket').replace(/\s+/g, ' ');
+  assert.match(ticket, /\*\*story:\*\* something new: new code, a new file/);
+  assert.match(ticket, /a card that adds code or behaviour is never a chore, however small \(adding `lib\/sum\.js` is a story\)/);
+  assert.match(command('project').replace(/\s+/g, ' '), /a card that adds code is never a Chore/);
+});
