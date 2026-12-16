@@ -147,7 +147,7 @@ test('an existing open PR for the head is reused', async () => {
   writeFileSync(t.stateFile, JSON.stringify(state));
   t.prs.track({ cardId: t.card.id, projectId: t.project.id, repo: 'o/app', number: 5,
     url: 'https://github.com/o/app/pull/5', branch: t.branch, kind: 'ticket' });
-  t.prs.update(t.card.id, { ciTries: 1, phase: 'review' });
+  t.prs.update(t.card.id, { ciTries: 1, phase: 'fixing' });
 
   const result = await t.land();
   assert.equal(result.ok, true, result.reason);
@@ -305,7 +305,7 @@ test('an Initiative fix is gated and pushed onto its project branch', async () =
   commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
   t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 9,
     url: 'https://github.com/o/app/pull/9', branch: PROJECT, kind: 'project' });
-  t.prs.update(t.initiative.id, { phase: 'review', ciTries: 1 });
+  t.prs.update(t.initiative.id, { phase: 'fixing', ciTries: 1 });
 
   const initiative = await t.board.getCard(t.initiative.id);
   const result = await t.land({ card: initiative });
