@@ -404,6 +404,24 @@ With no argument it resumes a grill still in Grilling. A new app's first epic is
 Foundations, whose first card brings the `Gates:` line up to standard. An existing
 repo gets that Chore too when its `Gates:` line falls short.
 
+### Before you run the watcher
+
+The watcher pushes to GitHub with whatever `gh` is logged in as, and card
+sessions run on the same machine. Limit what that login can reach:
+
+- **Use a fine-grained GitHub token, limited to the watched repos.** Give it
+  Contents and Pull requests, read and write, and nothing else with write. Add
+  Actions, read-only, so the watcher can read a failed CI run's log. Log `gh` in
+  with it: `gh auth login --with-token --insecure-storage < token-file`, then
+  delete the file.
+- **Turn on branch protection for main** (or a ruleset) in each watched repo,
+  requiring a pull request. The token can push branches, so this is what keeps
+  anything but a reviewed pull request off main.
+- **Card sessions share the watcher's Linux user** until sandboxing (TEMPER-1)
+  lands. The guards below keep a card from the token and from the watcher's own
+  files by matching commands, which a script can get past: give the VM nothing
+  that user shouldn't have.
+
 ### `temper-watch`
 
 The watcher runs always on, as a systemd user service on the VM. Run these there:
@@ -436,13 +454,15 @@ Before the first `install`, on the VM:
   `git config --global user.email "…"`. The watcher's squash and merge commits
   need one.
 - **Store `gh`'s token in a file, not a keyring.** A systemd user service has no
-  keyring, so log in with `gh auth login --insecure-storage` (the token goes in
-  `~/.config/gh/hosts.yml`), or set `GH_TOKEN` for the service. Then run
-  `gh auth setup-git`.
+  keyring, so log in with `--insecure-storage` (the token goes in
+  `~/.config/gh/hosts.yml`), or set `GH_TOKEN` for the service. The watcher hands
+  git `gh`'s credential itself, so `gh auth setup-git` isn't needed.
 
-Every 30 to 60 seconds it reads every linked board and keeps its own clone of each
-repo, under `~/.local/share/temper-watch/repos/`. It builds one card at a time,
-each in a fresh `claude -p` session that loads the `temper:card` skill.
+Every 30 to 60 seconds it reads every linked board and fetches each repo from
+GitHub into its own bare mirror, under `~/.local/share/temper-watch/mirrors/`.
+From the mirror it keeps a clone of each repo, under
+`~/.local/share/temper-watch/repos/`, where cards are built. It builds one card at
+a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 
 - **Order.** A card already In Progress is resumed first. Then Ready cards, top of
   the column first: drag a card up to have it built sooner. Across boards, it
@@ -490,9 +510,9 @@ each in a fresh `claude -p` session that loads the `temper:card` skill.
   local worktree and branch. The remote branch is left to GitHub's auto-delete
   setting.
 
-The VM's `gh` login needs push and pull request rights only, so the watcher can
-never merge to a protected main or change the repo's settings. Run
-`gh auth setup-git` too, so plain git on the VM can fetch from GitHub over https.
+The VM's `gh` login needs push and pull request rights only (see
+[Before you run the watcher](#before-you-run-the-watcher)), so the watcher can
+never merge to a protected main or change the repo's settings.
 
 ### Budgets
 
@@ -518,17 +538,28 @@ macOS. Sandboxing is out of scope for now. What temper does about it:
 
 - **CC Safety Net** ([kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net),
   pinned at 2.9.6, in strict mode) guards every card session's commands. It
-  refuses destructive commands and reading secrets, including the key file and the
-  watcher's state folder. temper adds rules to it: no `git push` in any form, and
-  no `docker compose -p` aimed at another stack. If the hook fails, the command is
-  refused.
+  refuses destructive commands and reading secrets, including the key file, the
+  watcher's state folder and its mirrors. temper adds rules to it: no `git push`
+  in any form, and no `docker compose -p` aimed at another stack. If the hook
+  fails, the command is refused.
 - **temper's own guard** keeps what Safety Net can't express: `gh` only for the
   default-branch query, `temper-board` only for the card's own project and never
   its admin verbs, no Kaneo API calls but through `temper-board`, no cloud or
   deploy CLIs, no privileged Docker runs, no `temper-watch`, and writes only
   inside the card's worktree and the temp folder.
-- **Only the watcher pushes**, from a scratch clone with git hooks off, and never
-  forced. The gates it runs come from the default branch, so a card can't weaken
+- **Only the watcher pushes**, never forced, and only from its own mirror. All
+  its GitHub git (fetch, ls-remote, push) runs there, naming GitHub by its URL,
+  with `gh`'s credential given on the command line. It takes a card's commits
+  from the clone into the mirror with the clone's hooks and config programs off,
+  and gates them in a scratch clone made from the mirror. So nothing a card
+  writes in the clone's git config (a proxy, a URL rewrite, another remote) or
+  hooks reaches GitHub, and the watcher refuses a clone whose config has any
+  `http.*` key or a URL on a remote other than `origin`. Every git the watcher
+  runs ignores global and system git config, with hooks and fsmonitor off.
+- **Card sessions can't write the mirrors**, under
+  `~/.local/share/temper-watch/mirrors/`: both guards refuse it, and it is never
+  a card session's folder.
+- **The gates** it runs come from the default branch, so a card can't weaken
   them.
 - **A project card that changes `.claude/`** (other than `.claude/temper.md`) or
   a `.mcp.json` goes to Blocked for you to review, since it would land with no
@@ -562,8 +593,8 @@ temper-watch uninstall
 ```
 
 Then delete what it kept: `~/.local/state/temper-watch/` (state, events log,
-Safety Net), `~/.local/share/temper-watch/` (its clones: an unfinished card's
-branch exists only there) and `~/.config/temper/` (the key file and
+Safety Net), `~/.local/share/temper-watch/` (its mirrors and clones: an
+unfinished card's branch exists only there) and `~/.config/temper/` (the key file and
 `watch.json`). Delete the key file on every other machine that has one too.
 
 ### Remove the plugin
@@ -954,7 +985,8 @@ It never merges.
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper-watch uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | permanent: card budgets, open PRs, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | permanent; appended to by the watcher |
-| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | permanent; a card's worktree and branch go once its work lands or its PR closes |
+| Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | permanent; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
+| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | permanent; fetched from the mirror; a card's worktree and branch go once its work lands or its PR closes |
 
 ## Design decisions
 
