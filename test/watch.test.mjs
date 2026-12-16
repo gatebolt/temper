@@ -300,6 +300,51 @@ test('an upkeep that throws is noted and the cycle goes on', async () => {
   assert.match(t.events(), /^watch: note — upkeep of https:\/\/github\.com\/o\/app\/pull\/9 failed: gh: HTTP 502$/m);
 });
 
+test('the same upkeep failure five times over 15 minutes Blocks the card once, then goes quiet', async () => {
+  let message = 'gh: HTTP 403: Resource not accessible by personal access token';
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
+    upkeep: async () => { throw new Error(message); } });
+  blockedPr(t, 's', 'ci');
+  const rec = () => JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'))[0];
+  const at = (min) => runCycle({ ...t.opts, now: () => Date.UTC(2026, 0, 1) + min * 60_000 });
+  const notes = () => t.events().split('\n').filter((l) => l.includes('upkeep of https://github.com/o/app/pull/1 failed:'));
+  for (const min of [0, 1, 2, 3, 4]) await at(min);
+  assert.equal(await t.column('s'), 'In Review', 'five tries in under 15 minutes is not enough');
+  message = 'gh: HTTP 502';
+  await at(5);
+  assert.equal(rec().failure.count, 1, 'a different failure starts the count again');
+  for (const min of [6, 7, 8, 9]) await at(min);
+  assert.equal(await t.column('s'), 'In Review');
+  await at(21);
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(t.comments('s').some((c) => c.includes('\n\nNeeds you: upkeep of https://github.com/o/app/pull/1 failed 6 '
+    + 'times in a row: gh: HTTP 502.')), t.comments('s').join('\n'));
+  assert.equal(rec().phase, 'blocked');
+  const noted = notes().length;
+  await at(22);
+  await at(23);
+  assert.equal(notes().length, noted, 'no note every minute once Blocked');
+  assert.equal(t.comments('s').filter((c) => c.includes('Needs you: upkeep')).length, 1);
+});
+
+test('a card Blocked for failing upkeep and moved out of Blocked is followed on CI again', async () => {
+  const seen = [];
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready },
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'waiting'; } });
+  blockedPr(t, 's');
+  const file = join(t.state, 'prs.json');
+  const blockedFor = { message: 'gh: HTTP 403', count: 5, since: 0, blocked: true };
+  writeFileSync(file, JSON.stringify([{ ...JSON.parse(readFileSync(file, 'utf8'))[0], failure: blockedFor }]));
+  await runCycle(t.opts);
+  assert.deepEqual(seen, ['blocked']);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8'))[0].failure, blockedFor, 'kept while the card is Blocked');
+  await t.move('s', 'In Review');
+  await runCycle(t.opts);
+  assert.deepEqual(seen, ['blocked', 'ci']);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8'))[0].failure, undefined);
+  assert.match(t.events(), /KAN-1 watch: following https:\/\/github\.com\/o\/app\/pull\/1 again — moved out of Blocked to In Review/);
+});
+
 const blockedPr = (t, key, phase = 'blocked') => {
   mkdirSync(t.state, { recursive: true });
   writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks[key].id, projectId: t.tasks[key].projectId,
