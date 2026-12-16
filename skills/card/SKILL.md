@@ -52,9 +52,25 @@ Load `temper:progress` before the first step.
   folder and the bare repo are off limits, and the guard refuses them.
 - **Docker compose.** The session's compose project is already named
   (`COMPOSE_PROJECT_NAME`), and the loop removes its containers, volumes, networks
-  and images when the session ends. Never pass `-p` or `--project-name`.
+  and images when the session ends. Never pass `-p` or `--project-name`. A card
+  with a `No Docker` Constraint has no compose project and never adds one.
 - **Only this card changes.** Every other card that is In Progress or later is never
-  edited. A change it needs becomes a new card in Backlog, linked to it.
+  edited. A change it needs becomes a new card in Backlog, linked to it. A breach
+  of this card's Constraints or Out of scope is never such a change: it is fixed
+  here.
+- **Constraints and Out of scope bind.** Anything this branch adds or changes that
+  breaks a Constraint or adds an Out-of-scope item is a blocking finding, removed
+  in this card before `ready-to-land`: never a follow-up card, never a question,
+  never a `Needs you:` note. If the fix-round budget runs out first, the loop
+  blocks the card. A card with no `## Constraints`
+  section has no constraints.
+- **Always-welcome extras.** These are welcome in any card and never flagged:
+  validating config and environment input with a clear error (such as `PORT`);
+  graceful shutdown on SIGINT/SIGTERM; coverage thresholds and test-runner config;
+  clearer error messages and `--help` text; tests beyond the acceptance criteria.
+  An extra never adds a dependency, a service, a deployment or infrastructure file
+  (Dockerfile, compose, CI), or a user-visible feature. A card's Constraint beats
+  an extra. An extra is never a breach.
 - **Budgets.** The loop gives each card 20 minutes without progress (a commit, a
   column change or a `fixes` line), 1 hour in all, and 3 fix rounds. A **fix
   round** is a move from In Review or Testing back to In Progress. Post each fix as
@@ -63,6 +79,8 @@ Load `temper:progress` before the first step.
   told otherwise, and the loop never picks a Backlog card. A Spike that blocks this
   card, the rest of a story that was too big, and a Bug from a whole-flow run are
   created with `"column":"Ready"`, and with this card's parent epic as `parent`.
+  A card a session creates copies its parent's or source card's `## Constraints`
+  word for word and gets its own `## Out of scope`.
 - **Too big.** A story that grows past about 400 hand-written lines ships at its
   last clean task. The rest becomes a new Story in Ready, linked from this one
   with a `blocks` link, and a Decisions line says so.
@@ -190,7 +208,8 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    pass, and commit. Link the test on the card.
 4. Move the card to In Review, and go through **Choosing the review**. Load
    `temper:check` with mode `build`, the review plan's fixed point, panel and
-   quality seat, the card's repro and expected behaviour as the intent, and no
+   quality seat, the card's repro and expected behaviour, its Out of scope and its
+   Constraints, as the intent, and no
    baseline.
 5. The **Testing step**.
 6. The **finish-equivalent**.
@@ -249,10 +268,12 @@ fix round.
    carry on from step 2 in its worktree.
 2. Write the whole-flow e2e tests and commit them on their own.
 3. Go through **Choosing the review**. Load `temper:check` with mode `build`, the
-   review plan's fixed point, panel and quality seat, the epic's goal and scope as
-   the intent, and no baseline. It fixes its own findings; the epic doesn't move.
+   review plan's fixed point, panel and quality seat, the epic's goal, scope and
+   Constraints as the intent, and no baseline. It fixes its own findings; the epic
+   doesn't move.
 4. Run a live throwaway run of the whole flow, as in the Testing step but without
-   its column moves. Post its log on the epic as a `Live test log` comment.
+   its column moves. Under a `No Docker` Constraint on the epic, it takes the
+   direct path. Post its log on the epic as a `Live test log` comment.
 5. The **finish-equivalent**. If no new tests were needed, there is nothing to
    land: log the run, move the epic to Done, and remove the empty worktree with
    `ExitWorktree`.
@@ -302,7 +323,9 @@ the diff.
 2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
    `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
    `temper:check` with that fixed point, that **Panel** and that quality seat, plus
-   the mode, intent and baseline the pipeline's step names.
+   the mode, intent and baseline the pipeline's step names. Tell `check` that the
+   spec's Constraints and Out of scope are binding, so a breach is blocking under
+   the Spec seat, and give it the welcome extras as not to be flagged.
 3. Add one Decisions line: the fixed point, panel and quality seat chosen, with
    their three reasons.
 4. Comment `check`'s verdict on the card. A clean verdict's comment ends with the
@@ -325,16 +348,22 @@ quality seat.
 
 1. Move the card to Testing.
 2. Run the e2e suite.
-3. `docker compose up -d --build`.
-4. Use the service as a user would, from a container on the compose network: run
-   `docker compose run --rm` with a curl or test image (the `e2e` service, or a
-   throwaway one) and reach the app by its service name, such as `http://app:80`.
-   Never from the host's `localhost`. Exercise every acceptance criterion, then
-   try to break it: bad input, repeats, edge cases.
-5. `docker compose down -v`.
-6. Post the log as a comment that starts `Live test log`. The throwaway scripts are
+3. Without a `No Docker` Constraint:
+   1. `docker compose up -d --build`.
+   2. Use the service as a user would, from a container on the compose network: run
+      `docker compose run --rm` with a curl or test image (the `e2e` service, or a
+      throwaway one) and reach the app by its service name, such as `http://app:80`.
+      Never from the host's `localhost`. Exercise every acceptance criterion, then
+      try to break it: bad input, repeats, edge cases.
+   3. `docker compose down -v`.
+4. With a `No Docker` Constraint on the card (an epic included), use the direct
+   path instead: build the program and run it as a user would (the CLI invoked with
+   real arguments and files) in a throwaway folder under `$TMPDIR`. Exercise every
+   acceptance criterion, then try to break it as above, and remove the folder when
+   done.
+5. Post the log as a comment that starts `Live test log`. The throwaway scripts are
    discarded; the log is kept.
-7. Any finding gets a fix plus a committed regression test. Move the card to In
+6. Any finding gets a fix plus a committed regression test. Move the card to In
    Progress, which is a fix round, fix it, and go back through **Choosing the
    review**, with `--reviewed` set to the latest `Reviewed:` sha, then
    `temper:check` and this step.
@@ -381,8 +410,9 @@ A Story is ready to land only when all of these hold:
 - every task on the card is done and ticked with its commit;
 - every acceptance criterion is proven by an integration or e2e test, linked on the
   card;
-- the live run passed, run from a container on the compose network, with its log
-  on the card;
+- the live run passed, run from a container on the compose network, or, under a
+  `No Docker` Constraint, against the built program in a throwaway folder under
+  `$TMPDIR`, with its log on the card;
 - `check` is clean, with every finding fixed or answered, the tests reviewed too,
   on the review **Choosing the review** picked;
 - changed-line coverage is at least 90%, measured with the project's own coverage
@@ -394,7 +424,7 @@ A Story is ready to land only when all of these hold:
   (`temper-gates --cwd . --fresh`), not only in the worktree. The loop runs them
   again on the rebased branch when it lands the card. A card that changes the `Gates:` line separates its
   commands with `; ` (a semicolon and a space), never commas or `&&`, as in
-  `- Gates: npm ci; npm run build; npm test; docker compose run --rm e2e`: temper splits
+  `- Gates: npm ci; npm run build; npm test`: temper splits
   the line on exactly that. The land runs the default branch's line and the
   card's, and lands only if both pass.
 
@@ -404,12 +434,14 @@ A Story is ready to land only when all of these hold:
 |---|---|---|
 | Unit | one piece of logic | every task, test-first |
 | Integration | pieces together, with real dependencies and only third parties mocked | at least one per acceptance criterion |
-| E2E | the user flow, scripted | every story with a UI or API; the whole flow per epic |
-| Live throwaway | the shipped service works for a real user | every story before it lands, and the whole flow per epic |
+| E2E | the user flow, scripted | every story with a UI, API or CLI; the whole flow per epic |
+| Live throwaway | the shipped program works for a real user | every story before it lands, and the whole flow per epic |
 
-The live throwaway's scripts are discarded and its log is kept on the card. Every
-project needs a working `docker compose` setup. Integration, e2e and live runs that
-hit the running service do it from a container on the compose network (`docker
-compose run --rm e2e`, against the app's service name), never from the host's
-`localhost`: with no host port, two stacks never clash over one, and parallel
-runs will rely on that.
+The live throwaway's scripts are discarded and its log is kept on the card. A
+project that runs a service or needs one to run against has a working `docker
+compose` setup. There, integration, e2e and live runs that hit the running service
+do it from a container on the compose network (`docker compose run --rm e2e`,
+against the app's service name), never from the host's `localhost`: with no host
+port, two stacks never clash over one, and parallel runs will rely on that. Under
+a `No Docker` Constraint, integration, e2e and live runs call the built program
+directly.
