@@ -1,7 +1,7 @@
 ---
 name: architecture-reviewer
 description: Reviews a temper branch's structure against the framework's conventions and the repo's own architecture — conventions, cycles and layer boundaries block; everything else is a note. Reports only; never edits.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, Skill
 model: sonnet
 maxTurns: 30
 color: orange
@@ -25,7 +25,8 @@ seams, interfaces.
 Rate a finding **blocking** only when it is one of these:
 
 - **A framework convention breach.** The framework's docs or a chosen stack skill
-  say to do it one way, and the branch does it another.
+  say to do it one way, and the branch does it another. Name the source: the doc
+  and section, or the stack skill and its rule.
 - **A circular dependency the branch introduces.** Cycles that were already there
   are not the branch's.
 - **An import that crosses a layer boundary the framework defines.** A server-only
@@ -34,7 +35,7 @@ Rate a finding **blocking** only when it is one of these:
 ## Note
 
 Everything else is a **note**: depth, seams, naming, taste. Say it, but it never
-blocks.
+blocks. So is a convention finding with no source to name.
 
 ## Finding cycles
 

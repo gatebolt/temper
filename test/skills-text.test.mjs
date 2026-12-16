@@ -303,12 +303,14 @@ test('the stack-skills skill picks skills from the stack, never from temper.md',
 test('the architecture reviewer blocks only on conventions and clear-cut structure', () => {
   const a = readFileSync(join(ROOT, 'agents', 'architecture-reviewer.md'), 'utf8').replace(/\n\s*/g, ' ');
   assert.match(a, /name: architecture-reviewer/);
-  assert.match(a, /tools: Read, Grep, Glob, Bash/);
+  assert.match(a, /tools: Read, Grep, Glob, Bash, Skill/);
   assert.match(a, /`mattpocock-skills:codebase-design`/);
   assert.match(a, /never edits/i);
   for (const b of [/framework convention/i, /circular dependenc/i, /layer boundary/i]) assert.match(a, b);
   assert.match(a, /\*\*note\*\*/);
   assert.match(a, /never install/i);
+  assert.match(a, /Name the source/);
+  assert.match(a, /with no source to name/);
 });
 
 test('check seats Architecture and judges standards against recognised tools and stack skills', () => {
