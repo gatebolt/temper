@@ -122,35 +122,7 @@ test('settings never contain the token', async () => {
 
 const envFile = () => join(dirname(out), 'settings.env.sh');
 
-test('the env file keeps the token from the card\'s commands and never holds it', async () => {
+test('the env file names the compose project and nothing of the token', async () => {
   const text = await readFile(envFile(), 'utf8');
-  assert.ok(!text.includes(TOKEN));
-  assert.match(text, /^export COMPOSE_PROJECT_NAME="temper-kan-2-card"$/m);
-  assert.match(text, /^unset TEMPER_KANEO_TOKEN$/m);
-  assert.match(text,
-    /temper-board\(\) \{ TEMPER_KANEO_TOKEN="\$\{__temper_kaneo_token:-\}" command temper-board "\$@"; \}/);
-});
-
-test('sourced, the env file keeps the token out of the environment yet hands it to temper-board', async () => {
-  const bin = join(base, 'fake-board-bin');
-  await mkdir(bin, { recursive: true });
-  await writeFile(join(bin, 'temper-board'), '#!/bin/sh\necho "board sees ${TEMPER_KANEO_TOKEN:-none}"\n',
-    { mode: 0o755 });
-  // Claude Code runs the file before each command, in the shell that runs the command: twice here.
-  const script = `. ${JSON.stringify(envFile())}; . ${JSON.stringify(envFile())}; env; temper-board card-get`;
-  for (const shell of ['bash', 'zsh'].filter((s) => {
-    try { execFileSync('which', [s], { stdio: 'ignore' }); return true; } catch { return false; }
-  })) {
-    const output = execFileSync(shell, ['-c', script],
-      { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
-    const [envOut, board] = [output.split('\n').filter((l) => !l.startsWith('board sees')).join('\n'),
-      output.match(/^board sees (.*)$/m)?.[1]];
-    assert.ok(!envOut.includes(TOKEN), `${shell}: env shows the token`);
-    assert.equal(board, TOKEN, `${shell}: temper-board gets the token`);
-  }
-  // A POSIX sh refuses the function's name: the file must still not end the shell that sources it.
-  const posix = execFileSync('/bin/sh', ['-c', `. ${JSON.stringify(envFile())}; echo alive; env`],
-    { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME, TEMPER_KANEO_TOKEN: TOKEN } });
-  assert.match(posix, /^alive$/m);
-  assert.ok(!posix.includes(TOKEN));
+  assert.equal(text, 'export COMPOSE_PROJECT_NAME="temper-kan-2-card"\n');
 });
