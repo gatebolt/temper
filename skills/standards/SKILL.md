@@ -110,11 +110,17 @@ Done when the user has accepted some tools or declined.
 
 ## 7. The tools pull request
 
-From the main checkout:
+From the main checkout.
+
+The main checkout's `.claude/temper.md` is never edited in this step: the new
+Gates line is written only in the worktree. When this pass stops — at any item
+below, before or after the worktree exists — it ends with nothing added to the
+main checkout's files. `.claude/temper.md` stays exactly as setup left it: a new file
+stays uncommitted for the user, with its Gates line naming no new script.
 
 1. **Where `.claude/temper.md` stands.**
    - **Committed** — `git cat-file -e origin/<default branch>:.claude/temper.md`
-     succeeds. Its Gates line is updated in the worktree in item 4 below.
+     succeeds.
    - **Committed but not pushed** — the check above fails but
      `git ls-files --error-unmatch .claude/temper.md` succeeds. Tell the user to
      push it first, and stop this pass.
@@ -122,17 +128,17 @@ From the main checkout:
 2. **Nothing in the way.** `git fetch origin`, then confirm that no branch
    `chore/standard-tools` exists in `git branch --list` or
    `git ls-remote --heads origin`, and no folder `.claude/worktrees/standard-tools`
-   exists. If one does, name it and stop this pass.
+   exists. If one does, name it, tell the user to remove or merge that stale
+   branch or folder and run setup again, and stop this pass.
 3. **The worktree.**
    `git worktree add .claude/worktrees/standard-tools -b chore/standard-tools origin/<default branch>`.
    The branch is always `chore/standard-tools`.
 4. **The changes.** In that worktree, add the accepted tools as dev dependencies
    with their recommended config and the scripts, and install the dependencies.
    Run here any tool from step 4, Present but not gated, that has no read-only
-   mode. Run each new Gates
-   command and confirm it passes. A command that fails is dropped from the pull
-   request, with its tool, config and script; report it. Then put the new Gates
-   line in `.claude/temper.md`:
+   mode. Run each new Gates command and confirm it passes. A command that fails
+   is dropped from the pull request, with its tool, config and script; report it.
+   Then put the new Gates line in `.claude/temper.md`:
    - **Committed** → update its Gates line in the worktree.
    - **New** → copy `.claude/temper.md` itself into the worktree with the new
      Gates line. One pull request brings settings and tools together, so no Gates
