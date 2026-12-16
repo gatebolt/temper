@@ -93,18 +93,30 @@ That only takes effect when the pull changed the version in
 session afterwards.
 
 **Load it for one session.** Nothing is installed, and changes in the clone apply as
-you make them: run `/reload-plugins` to pick them up.
+you make them: run `/reload-plugins` to pick them up. Use this while changing
+temper itself.
+
+> **Install the dependencies first.** `--plugin-dir` doesn't install them, and
+> without them Claude Code drops temper entirely: no `/temper` commands, and no
+> error on screen. Run these once:
+>
+> ```
+> claude plugin install mattpocock-skills@claude-plugins-official
+> claude plugin install superpowers@claude-plugins-official
+> ```
+
+Then load it:
 
 ```
 claude --plugin-dir /path/to/temper
 ```
 
-Use this while changing temper itself. It doesn't install dependencies, so Matt's
-skills and Superpowers need to be installed already:
+If the `/temper` commands still don't show, the debug log names the missing
+dependency. Start the session with `--debug-file` and look for `is not installed`:
 
 ```
-claude plugin install mattpocock-skills@claude-plugins-official
-claude plugin install superpowers@claude-plugins-official
+claude --plugin-dir /path/to/temper --debug-file /tmp/claude-debug.log
+grep 'is not installed' /tmp/claude-debug.log
 ```
 
 If temper is also installed, the copy loaded this way takes precedence for that
@@ -396,7 +408,9 @@ Sandboxing is planned as follow-up work.
   clean clone.
 - **Tests hit the running app from a container**, with `docker compose run --rm
   e2e` against its service name, never `localhost`. No stack needs a host port, so
-  stacks never clash, and parallel runs will rely on that.
+  stacks never clash, and parallel runs will rely on that. That holds when the app
+  runs a service or needs one, such as a database. Otherwise the grill records a
+  `No Docker` Constraint, and tests run the built program directly.
 - **`.claude/temper.md`** gains a `Board:` line (the Kaneo project) and an
   `Origin:` line (the bare repo). Only `/temper:auto` reads them.
 
@@ -669,7 +683,7 @@ flowchart TD
         next["Next card whose blockers are Done"]:::temper
         subgraph card["A fresh claude -p session per card, guarded"]
             direction LR
-            c1["plan and build<br/>Superpowers"]:::sp --> c2["check<br/>review panel"]:::temper --> c3["live test<br/>docker compose"]:::temper --> c4["gates in a fresh clone<br/>review record, ready-to-land"]:::temper
+            c1["plan and build<br/>Superpowers"]:::sp --> c2["check<br/>review panel"]:::temper --> c3["live test<br/>compose, or the built program"]:::temper --> c4["gates in a fresh clone<br/>review record, ready-to-land"]:::temper
         end
         land["Land: the loop's own code, never Claude<br/>rebase, gates, squash-merge, fsck, publish"]:::temper
         back["Red gate or rebase conflict<br/>back to In Progress, a fix round"]:::temper

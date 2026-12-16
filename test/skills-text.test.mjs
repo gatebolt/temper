@@ -174,3 +174,19 @@ test('the grill never saves a preference to memory from a single reply', () => {
   assert.match(a, /Never save a preference to memory from a single reply/);
   assert.match(a, /one question at a time stays the default/);
 });
+
+const readme = () => readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');
+
+test('the README makes the dependency install step hard to miss, and says how to see the cause', () => {
+  const r = readme();
+  const clone = r.slice(r.indexOf('### From a clone'), r.indexOf('### Keep it to the repos'));
+  assert.match(clone, /> \*\*Install the dependencies first\.\*\*/);
+  assert.match(clone, /drops temper entirely/);
+  assert.match(clone, /--debug-file/);
+  assert.match(clone, /is not installed/);
+});
+
+test('the README says tests skip compose under a No Docker constraint', () => {
+  const r = readme();
+  assert.match(r, /`No Docker` Constraint/);
+});
