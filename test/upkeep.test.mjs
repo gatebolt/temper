@@ -74,6 +74,8 @@ process.exit(r.status ?? 1);
   prs.track({ cardId: card.id, projectId: project.id, repo: 'o/app', number: 1, url: URL, branch, kind });
   prs.update(card.id, { phase });
 
+  const hostGit = () =>
+    (existsSync(gitLog) ? readFileSync(gitLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   const ghState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
   const setPr = (changes) => {
     const state = ghState();
@@ -82,15 +84,18 @@ process.exit(r.status ?? 1);
   };
   return {
     board, card, base, home, clone, remote, seed, branch, worktree, lines, prs, setPr,
-    upkeep: (over = {}) => upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home,
-      events: (l) => lines.push(l), ...over }),
+    // The watcher fetches its clone once a cycle, before upkeep.
+    upkeep: (over = {}) => {
+      git(['-C', clone, 'fetch', '-q', '--prune', 'origin']);
+      return upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l), ...over });
+    },
     getCard: () => board.getCard(card.id),
     comments: () => fake.state.comments.filter((c) => c.taskId === card.id).map((c) => c.content),
     onRemote: (ref) => {
       try { return git(['--git-dir', remote, 'rev-parse', '--verify', '-q', ref]); } catch { return null; }
     },
-    pushes: () => (existsSync(gitLog) ? readFileSync(gitLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
-      .filter((argv) => argv.includes('push')),
+    pushes: () => hostGit().filter((argv) => argv.includes('push')),
+    fetches: () => hostGit().filter((argv) => argv.includes('fetch')),
     hasBranch: () => {
       try { git(['-C', clone, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
     },
@@ -147,7 +152,9 @@ test('green moves to In Review with the link', async () => {
   assert.ok(t.comments().some((c) => c.includes(`PR: ${URL} — CI green`)), t.comments().join('\n'));
   assert.equal(t.prs.get(t.card.id).phase, 'review');
   assert.equal(await t.upkeep(), 'waiting', 'a PR in review is left for the human');
-  assert.equal(t.scratchLeft(), false, 'the scratch clone is removed');
+  assert.deepEqual(t.fetches(), [], 'with main unmoved, no scratch clone is fetched');
+  assert.deepEqual(t.pushes(), []);
+  assert.equal(t.scratchLeft(), false);
 });
 
 test('a freshly landed In Progress ticket moves to In Review on green', async () => {
@@ -156,11 +163,34 @@ test('a freshly landed In Progress ticket moves to In Review on green', async ()
   assert.equal((await t.getCard()).column, 'In Review');
 });
 
-test('no checks moves to In Review', async () => {
+test('no checks moves to In Review only when seen twice running', async () => {
   const t = await setup({ checks: [] });
+  assert.equal(await t.upkeep(), 'waiting', 'the workflows may not have registered yet');
+  assert.equal((await t.getCard()).column, 'In Progress');
   assert.equal(await t.upkeep(), 'review');
   assert.equal((await t.getCard()).column, 'In Review');
   assert.ok(t.comments().some((c) => c.includes(`PR: ${URL} — no CI`)), t.comments().join('\n'));
+});
+
+test('a checks result between two empty ones starts the count again', async () => {
+  const t = await setup({ checks: [] });
+  assert.equal(await t.upkeep(), 'waiting');
+  t.setPr({ checks: ['pending'] });
+  assert.equal(await t.upkeep(), 'waiting');
+  t.setPr({ checks: [] });
+  assert.equal(await t.upkeep(), 'waiting');
+  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal(await t.upkeep(), 'review');
+});
+
+test('a push starts the empty-checks count again', async () => {
+  const t = await setup({ checks: [] });
+  assert.equal(await t.upkeep(), 'waiting');
+  moveMain(t);
+  assert.equal(await t.upkeep(), 'updated');
+  assert.equal(t.prs.get(t.card.id).noneSeen, 0);
+  assert.equal(await t.upkeep(), 'waiting');
+  assert.equal(await t.upkeep(), 'review');
 });
 
 test('pending waits', async () => {
@@ -186,6 +216,7 @@ test('red posts the failed log and asks for a fix; the third red blocks', async 
     2, t.comments().join('\n'));
   assert.equal(await t.upkeep(), 'blocked');
   assert.equal((await t.getCard()).column, 'Blocked');
+  assert.equal(t.prs.get(t.card.id).phase, 'blocked');
   assert.ok(t.comments().some((c) => c.includes(`Needs you: CI still red after 2 fix tries: ${URL}`)),
     t.comments().join('\n'));
   const before = t.comments().length;
@@ -210,7 +241,21 @@ test('main moved merges main in and pushes without force', async () => {
     assert.ok(!argv.some((a) => /^--force|^-f$|^\+|:\+|^--mirror/.test(a)), JSON.stringify(argv));
   }
   assert.equal(t.scratchLeft(), false);
+  const moves = () => t.comments().filter((c) => c.includes('Moved to In Review')).length;
+  const before = moves();
   assert.equal(await t.upkeep(), 'review', 'then CI is followed again');
+  assert.equal(moves(), before, 'a card already In Review is not moved again');
+  assert.equal(t.prs.get(t.card.id).phase, 'review');
+});
+
+test('a blocked PR is still followed to Done', async () => {
+  const t = await setup({ column: 'Blocked', phase: 'blocked', checks: ['fail'] });
+  moveMain(t);
+  assert.equal(await t.upkeep(), 'skipped');
+  assert.deepEqual(t.fetches(), []);
+  t.setPr({ state: 'MERGED' });
+  assert.equal(await t.upkeep(), 'done');
+  assert.equal((await t.getCard()).column, 'Done');
 });
 
 test('a conflict comments the files and moves to In Progress', async () => {
