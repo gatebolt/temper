@@ -4,7 +4,7 @@ description: "Check a repo is ready for temper and write its .claude/temper.md. 
 
 # temper setup
 
-Run from the repo's main checkout. Three passes, in order. Each one ends in a
+Run from the repo's main checkout. Four passes, in order. Each one ends in a
 pass, or a stop that names what to fix.
 
 ## 1. Plugins and tools
@@ -101,3 +101,12 @@ to commit it through their usual process: temper commands start only from a clea
 tree, and every worktree reads the committed copy.
 
 Done when the file is written and every field has a value.
+
+## 4. Standard tools
+
+Load `temper:standards`. When the user accepts tools on a first setup, the new
+`.claude/temper.md` goes in the tools pull request instead of being left
+uncommitted.
+
+Done when it has opened the tools pull request, the user has declined it, or
+nothing is missing.

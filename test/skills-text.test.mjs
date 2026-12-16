@@ -333,3 +333,28 @@ test('every writer loads the stack skills before writing code', () => {
   const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
   assert.match(b5, /stack skills/);
 });
+
+test('setup loads the standards skill and keeps temper.md free of rules', () => {
+  const setup = command('setup');
+  assert.match(setup, /## 4\. Standard tools/);
+  assert.match(setup, /Load `temper:standards`/);
+  assert.match(setup, /Four passes/);
+  assert.doesNotMatch(setup, /Skills:/);
+});
+
+test('the standards skill offers recognised tools for empty categories only, in their own pull request', () => {
+  const s = skill('standards').replace(/\n\s*/g, ' ');
+  for (const t of ['ESLint', 'typescript-eslint', 'Prettier', 'Ruff', 'gofmt', 'go vet', 'staticcheck', 'rustfmt', 'Clippy']) assert.ok(s.includes(t), t);
+  assert.match(s, /linter, formatter(,| and) type checker/);
+  assert.match(s, /never touched/);
+  assert.match(s, /changed since the merge-base/);
+  assert.match(s, /no matching file changed/);
+  assert.match(s, /deleted/);
+  assert.match(s, /`chore\/standard-tools`/);
+  assert.match(s, /`gh pr create`/);
+  assert.match(s, /declin/);
+  assert.match(s, /`\.claude\/temper\.md` itself/);
+  assert.match(s, /behaves as today/);
+  assert.match(s, /would apply but aren't installed/);
+  assert.doesNotMatch(s, /install prompt|\/plugin install/);
+});
