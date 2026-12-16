@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, ticketBranches, withoutSecrets,
-  worktreesDirProblem } from '../lib/safe-git.mjs';
+import { distrustedConfig, globalGitConfig, requireRepoArgs, runGit, runGitAsync, safeGit, safeGitEnv, ticketBranches,
+  withoutSecrets, worktreesDirProblem } from '../lib/safe-git.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit([...ID, ...args]).trim();
@@ -32,6 +32,23 @@ function plantReplace() {
   git('-C', repo, 'checkout', '-q', 'main');
   git('-C', repo, 'replace', real, evil);
 }
+
+test('every git the watcher runs ignores global and system config, whatever env it is given', async () => {
+  const global = join(tmp, 'global.gitconfig');
+  writeFileSync(global, '[user]\n\tname = Global Name\n[http]\n\tproxy = http://127.0.0.1:9\n');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: global };
+  const get = (key) => { try { return runGit(['-C', repo, 'config', '--get', key], { env }).trim(); } catch { return ''; } };
+  assert.equal(get('user.name'), '');
+  assert.equal(get('http.proxy'), '');
+  await assert.rejects(runGitAsync(['-C', repo, 'config', '--get', 'user.name'], { env }));
+  process.env.GIT_CONFIG_GLOBAL = global;
+  try {
+    assert.throws(() => safeGit(repo, ['config', '--get', 'user.name']));
+    assert.equal(globalGitConfig('user.name'), 'Global Name', 'the identity is the one key read from it');
+  } finally { delete process.env.GIT_CONFIG_GLOBAL; }
+  assert.equal(globalGitConfig('user.name', env), 'Global Name');
+  assert.equal(globalGitConfig('user.email', env), '');
+});
 
 test('safeGit ignores replace refs', () => {
   plantReplace();
