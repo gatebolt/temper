@@ -59,10 +59,10 @@ and nothing is changed until every seat has reported. Seats that are agents go o
 together in a single message.
 
 Give every seat the gate record: step 1's run on `HEAD`, and every gate run the
-session made on an earlier commit of this branch (a build's, or a reshape step's),
-each with its commit, commands and results. A seat doesn't run the gates again on a
-commit that has a record; it may run them on a commit without one, to check that
-each commit passes its gates.
+main session made on an earlier commit of this branch (a build's, or a reshape
+step's) whose record is still in front of you, each with its commit, commands and
+results. A seat doesn't run the gates again on a commit that has a record; it may
+run them on a commit without one, to check that each commit passes its gates.
 
 | Seat | Runs | Blocking findings |
 |---|---|---|

@@ -260,7 +260,8 @@ test('check hands every seat its gate record so seats don\'t re-run the gates', 
   const check = skill('check').replace(/\n\s*/g, ' ');
   const panel = check.slice(check.indexOf('## 2. The review panel'), check.indexOf('## 3.'));
   assert.match(panel, /gate record/);
-  assert.match(panel, /every gate run the session made on an earlier commit/);
+  assert.match(panel, /every gate run the main session made on an earlier commit/);
+  assert.match(panel, /still in front of you/);
   assert.match(panel, /doesn't run the gates again on a commit that has a record/);
 });
 
