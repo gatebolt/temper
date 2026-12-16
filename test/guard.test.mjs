@@ -12,7 +12,7 @@ const GUARD = join(ROOT, 'bin', 'temper-guard');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
-let loop, bare, worktree, contextFile, stateDir, safetyNetDir;
+let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir;
 
 before(async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-')));
@@ -22,11 +22,13 @@ before(async () => {
   stateDir = join(base, 'state');
   safetyNetDir = join(stateDir, 'safety-net');
   await mkdir(safetyNetDir, { recursive: true });
+  mirrorsDir = join(base, 'share', 'mirrors');
+  await mkdir(join(mirrorsDir, 'o', 'app.git'), { recursive: true });
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
   await writeFile(contextFile, JSON.stringify({ clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
-    stateDir, safetyNetDir }));
+    stateDir, safetyNetDir, mirrorsDir }));
 });
 
 function runGuard(stdin) {
@@ -235,6 +237,15 @@ test('a write to the watcher state dir is denied', async () => {
   await assertDenied(bash(`echo x >> ${join(stateDir, 'prs.json')}`, worktree), 'redirect into prs.json');
   await assertDenied(bash(`mv ${join(stateDir, 'status.json')} /tmp/x`, worktree), 'mv out of the state dir');
   await assertDenied(bash(`sed -i s/a/b/ ${settings}`, worktree), 'sed -i the card settings');
+});
+
+test('a write to the watcher\'s mirrors is denied', async () => {
+  const mirror = join(mirrorsDir, 'o', 'app.git');
+  await assertDenied(decide('Write', { file_path: join(mirror, 'config'), content: 'x' }, worktree), 'Write config');
+  await assertDenied(bash(`echo x >> ${join(mirror, 'config')}`, worktree), 'redirect into the config');
+  await assertDenied(bash(`cp /tmp/hook ${join(mirror, 'hooks', 'pre-push')}`, worktree), 'cp a hook in');
+  await assertDenied(bash(`rm -rf ${mirror}`, worktree), 'rm the mirror');
+  await assertDenied(bash(`ln -s /tmp/x ${join(mirrorsDir, 'o', 'other.git')}`, worktree), 'plant a mirror');
 });
 
 test('denies file-tool writes outside the worktrees and the temp dir', async () => {

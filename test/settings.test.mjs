@@ -41,8 +41,9 @@ before(async () => {
   safetyNet = { dir: join(stateDir, 'safety-net'), pkgDir: join(stateDir, 'safety-net', 'pkg') };
   keyFile = join(HOME, '.config', 'temper', 'kaneo');
   out = join(stateDir, 'cards', 'settings.json');
-  assert.equal(writeSessionSettings({ out, clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337',
-    composeProject: 'temper-kan-2-card', stateDir, safetyNet, keyFile }).settingsPath, out);
+  const made = writeSessionSettings({ out, clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337',
+    composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile });
+  assert.equal(made.settingsPath, out);
   settings = JSON.parse(await readFile(out, 'utf8'));
   const command = settings.hooks.PreToolUse[1].hooks[0].command;
   context = JSON.parse(command.match(/--context ("[^"]+")$/)[1]);
@@ -112,7 +113,7 @@ test('the hook command quotes paths with spaces and shell characters', async () 
 test('context file holds the watcher facts', async () => {
   const ctx = JSON.parse(await readFile(context, 'utf8'));
   assert.deepEqual(ctx, { clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337', stateDir,
-    safetyNetDir: safetyNet.dir });
+    safetyNetDir: safetyNet.dir, mirrorsDir: join(base, 'mirrors') });
 });
 
 test('settings never contain the token', async () => {

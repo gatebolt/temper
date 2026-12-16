@@ -860,7 +860,8 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.ok(parsed.hooks.PreToolUse[0].hooks[0].command.includes(`CC_SAFETY_NET_HOME="${join(t.state, 'safety-net')}"`));
   const context = JSON.parse(readFileSync(join(cards, 'KAN-1.settings.context.json'), 'utf8'));
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
-    stateDir: t.state, safetyNetDir: join(t.state, 'safety-net') });
+    stateDir: t.state, safetyNetDir: join(t.state, 'safety-net'),
+    mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors') });
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
 });
 
