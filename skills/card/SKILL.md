@@ -24,7 +24,8 @@ Load `temper:progress` before the first step.
   and the `ready-to-land` label. The watcher pushes the branch, opens the pull
   request and lands the card after you end, so never push, in any form, and never
   load `temper:finish`: the finish-equivalent below takes its place. `gh` answers
-  only `gh repo view --json defaultBranchRef`.
+  only `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, written
+  exactly so; any other `gh` command, or another form of this one, is refused.
 - **The card stays In Progress** for the whole build. The watcher alone moves it
   to In Review, once its pull request is open and its CI is green. Verdicts and
   live test logs go on the card as comments. Only an epic sits in Testing, for its

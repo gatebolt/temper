@@ -353,3 +353,9 @@ test('check skips its first gate run whenever the main session\'s own run on HEA
   assert.match(check, /The first gate run is skipped when the main session/);
   assert.doesNotMatch(check, /may be skipped/);
 });
+
+test('the card skill names the one gh call exactly as the guard allows it', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /`gh repo view --json defaultBranchRef -q \.defaultBranchRef\.name`/);
+  assert.match(card, /any other `gh` command, or another form of this one, is refused/i);
+});
