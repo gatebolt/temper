@@ -22,11 +22,12 @@ function rig(responses = []) {
   return { client, sleeps, starts, setNow: (v) => { t = v; } };
 }
 
-test('the 81st request in a minute waits for the window', async () => {
+test('the 80th request in a minute waits for the window', async () => {
   const { client, sleeps, starts } = rig();
-  for (let i = 0; i < 81; i++) await client.request('GET', '/x');
+  for (let i = 0; i < 80; i++) await client.request('GET', '/x');
   assert.ok(sleeps.reduce((a, b) => a + b, 0) >= 60_000);
-  assert.ok(starts[80] >= 60_000);
+  assert.equal(starts[78], 0);
+  assert.ok(starts[79] >= 60_000);
 });
 
 test('requests spread over a minute never wait', async () => {
