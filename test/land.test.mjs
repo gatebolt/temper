@@ -499,6 +499,22 @@ test('a gh failure while landing leaves the card labelled for the next land, whi
   assert.equal(t.scratchLeft(), false);
 });
 
+test('a mirror a card session changed leaves the card labelled, and nothing is pushed', async () => {
+  const t = await setup();
+  git(['init', '-q', '--bare', t.mirror]);
+  git(['--git-dir', t.mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  assert.equal(result.skip, true);
+  assert.match(result.reason, /^mirror .* has config the watcher didn't write \(http\.proxy\); remove the mirror/);
+  const card = await t.getCard();
+  assert.equal(card.column, 'In Progress');
+  assert.ok(card.labels.includes('ready-to-land'), 'left labelled');
+  assert.ok(t.lines.some((l) => /land: waiting — mirror /.test(l)), t.lines.join('\n'));
+  assert.deepEqual(t.pushes(), []);
+  assert.equal(t.onRemote(`refs/heads/${t.branch}`), null);
+});
+
 test('a ticket branch left on GitHub by an earlier PR blocks the land with what to do', async () => {
   const t = await setup();
   git(['-C', t.seed, 'checkout', '-q', '-b', t.branch]);

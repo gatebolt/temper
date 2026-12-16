@@ -1,9 +1,12 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 
@@ -182,6 +185,95 @@ test('github host: no hook in a clone runs, from its hooks dir or a core.hooksPa
   host.pushBranch(w, 'feat/x');
   assert.equal(git('--git-dir', remote, 'rev-parse', 'feat/x'), git('-C', w, 'rev-parse', 'HEAD'));
   assert.equal(existsSync(ran), false, existsSync(ran) ? readFileSync(ran, 'utf8') : '');
+});
+
+// The mirror a card session planted or changed, with commands both guards allow: the next GitHub call refuses it,
+// and nothing reaches the planted proxy or remote.
+function plantedMirror(plant) {
+  const f = ghFixture();
+  const w = f.clone();
+  git('-C', w, 'checkout', '-q', '-b', 'feat/x');
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'one']);
+  const evil = makeBare(join(tmp, 'evil.git'));
+  plant({ ...f, evil });
+  const before = f.gitLog().length;
+  return { ...f, w, evil, netSince: () => f.gitLog().slice(before)
+    .filter((argv) => argv.includes('credential.helper=!gh auth git-credential')) };
+}
+
+const refused = (mirror, what) => ({ name: 'MirrorRefusal', message: `mirror ${mirror} ${what}; remove the mirror and `
+  + 'the watcher rebuilds it' });
+
+function assertEveryCallRefused({ host, w, mirror, remote, evil, netSince }, what) {
+  for (const call of [() => host.fetch(), () => host.pushBranch(w, 'feat/x'), () => host.push('HEAD', 'feat/y'),
+    () => host.createBranch('main', 'project/x'), () => host.fetchInto(w), () => host.take(w, 'feat/x')]) {
+    assert.throws(call, refused(mirror, what));
+  }
+  assert.deepEqual(netSince(), [], 'no credential-carrying git ran');
+  assert.equal(git('--git-dir', remote, 'for-each-ref', 'refs/heads/feat/', 'refs/heads/project/'), '');
+  assert.equal(git('--git-dir', evil, 'for-each-ref'), '', 'nothing reached the planted remote');
+}
+
+test('github host: a mirror with a proxy in its config is refused before any GitHub call', () => {
+  const t = plantedMirror(({ mirror }) => {
+    git('--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9');
+    git('--git-dir', mirror, 'config', 'http.sslVerify', 'false');
+  });
+  assertEveryCallRefused(t, "has config the watcher didn't write (http.proxy)");
+});
+
+test('github host: a mirror with a url rewrite in its config is refused, and nothing reaches the rewrite', () => {
+  const t = plantedMirror(({ mirror, evil, remote }) =>
+    git('--git-dir', mirror, 'config', `url.${evil}.insteadOf`, remote));
+  assertEveryCallRefused(t, `has config the watcher didn't write (url.${t.evil}.insteadof)`);
+});
+
+test('github host: a watcher key with a value the watcher never writes is refused', () => {
+  const t = plantedMirror(({ mirror }) => git('--git-dir', mirror, 'config', 'core.bare', 'false'));
+  assertEveryCallRefused(t, "has config the watcher didn't write (core.bare)");
+});
+
+test('github host: a mirror planted before the watcher made one is refused, not adopted', () => {
+  const { host, remote, mirror, gitLog } = ghFixture();
+  mkdirSync(dirname(mirror), { recursive: true });
+  hermeticGit(['clone', '-q', '--bare', '-c', 'http.proxy=http://127.0.0.1:9', '-c', 'http.sslVerify=false',
+    remote, mirror]);
+  assert.throws(() => host.fetch(), { name: 'MirrorRefusal', message: /has config the watcher didn't write/ });
+  assert.deepEqual(gitLog().filter((argv) => argv.includes('credential.helper=!gh auth git-credential')), []);
+});
+
+for (const [file, content] of [['objects/info/alternates', 'EVIL\n'], ['commondir', '../x\n'], ['gitdir', '/x\n'],
+  ['info/grafts', '']]) {
+  test(`github host: a mirror with a ${file} file is refused`, () => {
+    const t = plantedMirror(({ mirror, evil }) => {
+      mkdirSync(dirname(join(mirror, file)), { recursive: true });
+      writeFileSync(join(mirror, file), content.replace('EVIL', join(evil, 'objects')));
+    });
+    assertEveryCallRefused(t, `has a ${file} file the watcher didn't write`);
+  });
+}
+
+test('github host: a mirror reached through a symlink, at the mirror or its owner folder, is refused', () => {
+  for (const at of ['mirror', 'owner']) {
+    const t = plantedMirror(({ mirror }) => {
+      const link = at === 'mirror' ? mirror : dirname(mirror);
+      const moved = join(tmp, `moved-${at}`);
+      renameSync(link, moved);
+      symlinkSync(moved, link);
+    });
+    const link = at === 'mirror' ? t.mirror : dirname(t.mirror);
+    assertEveryCallRefused(t, `is reached through ${link}, a symlink, not a folder`);
+    rmSync(tmp, { recursive: true, force: true });
+    mkdirSync(tmp);
+  }
+});
+
+test('github host: a mirror whose config is a symlink is refused', () => {
+  const t = plantedMirror(({ mirror }) => {
+    renameSync(join(mirror, 'config'), join(tmp, 'mirror-config'));
+    symlinkSync(join(tmp, 'mirror-config'), join(mirror, 'config'));
+  });
+  assertEveryCallRefused(t, 'has a config that is not a plain file');
 });
 
 test('github host: openPr sends the body on stdin and returns the number and url', () => {

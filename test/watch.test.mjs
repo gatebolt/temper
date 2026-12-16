@@ -407,6 +407,21 @@ test('a clone off main, or with a command in its git config, waits; the command 
   assert.equal(t.calls().length, 0);
 });
 
+test('a mirror with config the watcher didn\'t write waits with what to do, and is rebuilt once removed', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const mirror = mirrorDir(t.home, 'o/app');
+  git(['--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  const note = `watch: waiting — KAN (o/app): mirror ${mirror} has config the watcher didn't write (http.proxy); `
+    + 'remove the mirror and the watcher rebuilds it\n';
+  assert.equal(count(t.events(), note), 1, t.events());
+  rmSync(mirror, { recursive: true, force: true });
+  await t.move('a', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.throws(() => git(['--git-dir', mirror, 'config', '--get', 'http.proxy']), 'a new mirror, without the proxy');
+});
+
 test('the clone fast-forwards its main to GitHub\'s each cycle', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
   assert.equal(await runCycle(t.opts), 'ran');

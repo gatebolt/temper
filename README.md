@@ -558,7 +558,11 @@ macOS. Sandboxing is out of scope for now. What temper does about it:
   runs ignores global and system git config, with hooks and fsmonitor off.
 - **Card sessions can't write the mirrors**, under
   `~/.local/share/temper-watch/mirrors/`: both guards refuse it, and it is never
-  a card session's folder.
+  a card session's folder. The watcher checks a mirror before every GitHub call
+  too: its config must hold only the keys `git init --bare` wrote, with no
+  `alternates`, `commondir`, `gitdir` or `grafts` file and no symlink on its path.
+  Otherwise the board waits with a note naming the mirror; remove it and the
+  watcher rebuilds it on its next fetch.
 - **The gates** it runs come from the default branch, so a card can't weaken
   them.
 - **A project card that changes `.claude/`** (other than `.claude/temper.md`) or
