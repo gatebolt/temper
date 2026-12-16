@@ -359,3 +359,9 @@ test('the card skill names the one gh call exactly as the guard allows it', () =
   assert.match(card, /`gh repo view --json defaultBranchRef -q \.defaultBranchRef\.name`/);
   assert.match(card, /any other `gh` command, or another form of this one, is refused/i);
 });
+
+test('a resumed wrap-up adds only what the earlier one left out', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /On a resume, read the existing `## Wrap-up` and the gap cards already in Backlog, and add only what is missing/);
+  assert.match(card, /one not yet labelled `wrapped` is a wrap-up run again/);
+});

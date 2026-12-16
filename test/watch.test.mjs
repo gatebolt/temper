@@ -728,6 +728,27 @@ test('the wrap-up runs once the tree is done, and a wrapped initiative gets one 
   assert.equal(t.calls().length, 1, 'one wrap-up');
 });
 
+test('a wrap-up run again after an earlier one is a resume', async () => {
+  for (const how of ['section', 'state']) {
+    const t = await setup({
+      cards: [
+        { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it',
+          description: how === 'section' ? '## Wrap-up\n\nHalf written.' : '' },
+        { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
+      ],
+      script: { 'KAN-1': [{ label: 'wrapped' }, result()] },
+    });
+    git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
+    if (how === 'state') {
+      mkdirSync(join(t.state, 'cards'), { recursive: true });
+      writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 0, costUsd: 1 }));
+    }
+    assert.equal(await runCycle(t.opts), 'ran', how);
+    assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=project/kan-1-ship-it'], how);
+    await fake.close();
+  }
+});
+
 test('a wrap-up that ends without labelling the Initiative wrapped Blocks it', async () => {
   const t = await setup({
     cards: [{ key: 'init', type: 'initiative', column: 'In Progress' }, { key: 'e', type: 'epic', column: 'Done',

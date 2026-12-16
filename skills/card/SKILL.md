@@ -121,9 +121,11 @@ dashes, at most 40 characters: `kan-12-health-endpoint`. The **kind** is `feat`
 for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a
 Chore, and the branch is `<kind>/<slug>`, such as `feat/kan-12-health-endpoint`.
 
-If the prompt has `resume`, go to **Resuming a card** before its pipeline; for an
-Initiative, go to **Fixing the project PR** instead. The watcher passes `resume`
-whenever the ticket already has a branch or the card was already In Progress.
+If the prompt has `resume`, go to **Resuming a card** before its pipeline. For an
+Initiative labelled `wrapped`, go to **Fixing the project PR** instead; one not
+yet labelled `wrapped` is a wrap-up run again, so go to **Initiative (the
+wrap-up)**. The watcher passes `resume` whenever the ticket already has a branch
+or the card was already In Progress, and for a wrap-up when an earlier one ran.
 
 Done when you know the card's type, its slug, its base, and whether this is a
 resume.
@@ -335,7 +337,9 @@ cards.
 
 ## Initiative (the wrap-up)
 
-Every epic is Done. Nothing here needs a worktree.
+Every epic is Done. Nothing here needs a worktree. On a resume, read the existing
+`## Wrap-up` and the gap cards already in Backlog, and add only what is missing:
+an earlier wrap-up session got part of the way.
 
 1. Write a `## Wrap-up` section into the Initiative's description, keeping the rest:
    what was built, the decisions that matter, and the gaps. Read the cards with
@@ -350,7 +354,7 @@ Done when the Initiative is labelled `wrapped`.
 
 ## Fixing the project PR
 
-An Initiative resumed with `resume` has an open pull request from its project
+An Initiative labelled `wrapped` and resumed with `resume` has an open pull request from its project
 branch, the base in the prompt, and the watcher sent it back with a `CI failed:`
 log or a `Conflict:` in its latest comments (`card-comments`). The slug is the
 project branch without its `project/`.
