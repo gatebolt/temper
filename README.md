@@ -18,11 +18,13 @@ is good enough to propose.
 | Shaping the work | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `grilling`, `research`, `to-spec`, `to-tickets`, `code-review`, `codebase-design` |
 | Building it | [Superpowers](https://github.com/obra/superpowers) | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review` |
 | Isolation and security | Claude Code itself | `EnterWorktree`, `security-review` |
-| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, and one agent: `comments-reviewer` |
+| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, `standards`, `stack-skills`, and two agents: `comments-reviewer`, `architecture-reviewer` |
 
 The rule behind every choice: if a skill already does the job, use it. temper
-has exactly one agent of its own, because the only existing comments pass
-rewrites code instead of reviewing it.
+has exactly two agents of its own. `comments-reviewer` exists because the only
+existing comments pass rewrites code instead of reviewing it.
+`architecture-reviewer` exists because the architecture check has to report,
+never edit.
 
 ## Requirements
 
@@ -153,12 +155,13 @@ Once per repo, from its main checkout, run **`/temper:setup`**. It checks the
 skills are installed, `gh` is signed in, and `.scratch/` isn't gitignored. Then it
 proposes `.claude/temper.md`'s fields.
 
-Last, it links the repo to a Kaneo project, for the board commands and the
+Next, it links the repo to a Kaneo project, for the board commands and the
 watcher. It needs the repo's `origin` on GitHub and the
 [Kaneo key file](#the-key-file); without either it stops and says what to fix.
 You pick an existing project or create a new one. Linking an existing one adds
 only the columns and labels it lacks, and never moves or changes a card. Then it
-writes the file:
+writes the file. Its last pass, `temper:standards`, is described below the
+example.
 
 ```markdown
 # temper
@@ -178,6 +181,20 @@ the repo's `CLAUDE.md` never has to mention a workflow. There's no need to run
 Gates, Verify and Commits each take `none` rather than being left empty, so a
 repo with no gates says so instead of silently passing. Run it again whenever
 those change; it shows what it would change rather than overwriting.
+
+`temper:standards` looks for recognised lint, format and type tools in the
+categories the repo has none for, and offers them. The repo's own tool config
+always wins; it's never overridden or extended. New tools, and existing ones that
+fail on old code, are scoped to changed files and arrive in their own
+`chore/standard-tools` pull request (on a first setup, the new `.claude/temper.md`
+travels in it). Decline and temper carries on with what exists. It also lists stack skills that would apply to the
+repo but aren't installed.
+
+Stack skills are picked automatically. `temper:stack-skills` reads the repo's
+manifests and framework config and picks up to four installed skills, for
+writing and for reviewing. A framework with no installed skill is reported under
+Not checked; it never stops a run. Feature, bug, reshape and card load the
+writing side before they build.
 
 ## How to use it
 
@@ -936,14 +953,15 @@ flowchart TD
 | You type a command | `/to-spec` | — | — | `/to-tickets` | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove | Move it to Ready now? | Go? |
 | Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing | the watcher, unattended | the watcher, a fresh session per card |
-| Review seats | 4 | 5 | 5 | 5 per ticket | 5 | 0 | scaled to the diff | scaled to the diff, per card |
+| Review seats | 5 | 6 | 6 | 6 per ticket | 6 | 0 | scaled to the diff | scaled to the diff, per card |
 | Fixes return to the gates | yes | yes | yes | yes | no | no | yes | yes |
 | Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the project |
 
-`/feature` has four review seats rather than five because Superpowers' build loop
+`/feature` has five review seats rather than six because Superpowers' build loop
 already ran the quality review on the whole branch. A card's review is scaled to
 its diff by `temper-review-plan`: a full or light panel, with or without the
-quality seat.
+quality seat. A light panel drops Comments and Security. Architecture sits on
+every panel except where the diff has no code.
 
 ## The shared ending
 
@@ -954,17 +972,23 @@ Every command except `/review` and `/cleanup` finishes with the same two skills.
 1. **Gates.** Commit first, then run the repo's gate commands, recording the
    commit and each command's output. A red gate stops the run.
 2. **The review panel, all at once.** Standards and spec from `code-review`,
-   given the spec's path; comments from `comments-reviewer`, which follows the
-   repo's own comment rules; security from `security-review`, only when the
-   branch touches a risky path; quality from `requesting-code-review` when
-   Superpowers hasn't already run it.
+   given the spec's path; standards are judged against the repo's rules plus
+   recognised standards and the stack skills. Architecture from
+   `architecture-reviewer`, which uses `codebase-design` and skips a diff with no
+   code. Comments from `comments-reviewer`, which follows the repo's own comment
+   rules; security from `security-review`, only when the branch touches a risky
+   path; quality from `requesting-code-review` when Superpowers hasn't already
+   run it. A light panel (used by board cards) seats Standards, Spec,
+   Architecture and Quality.
 3. **Fixes.** One fix agent receives every finding. Then back to the gates, and
    only the fixed findings are checked again. Two rounds on the same finding
    stops the run — a fix that needs fixing is bigger than a fix.
 4. **Verify** with the repo's own command: pass, fail, or inconclusive.
 5. **Decide.** Clean means the commit still matches the last gate run, the tree
    is clean, every gate passed, nothing in the spec is missing, no documented
-   rule is broken, security found nothing above Low, and verify didn't fail.
+   rule or recognised standard is broken, architecture found no framework
+   breach, new circular dependency or layer-boundary import, security found
+   nothing above Low, and verify didn't fail.
 
 The security pass reports one of three outcomes: ran and clean, ran with
 findings, or **not run** — with the reason. A review that found nothing to look
@@ -1107,10 +1131,13 @@ temper/
 │   ├── baseline/            a refactor's before: the gates, caching off
 │   ├── reshape/             the pin, then the move in green steps
 │   ├── check/               gates, review panel, fixes, verify, the decision
+│   ├── standards/           setup's pass 5: offer missing lint, format and type tools
+│   ├── stack-skills/        pick up to four installed skills for the repo's stack
 │   ├── finish/              clear .scratch, gate again, open the PR
 │   ├── progress/            one-line updates while a run works
 │   └── card/                one board card, built unattended
 ├── agents/
+│   ├── architecture-reviewer.md
 │   └── comments-reviewer.md
 ├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
 ├── bin/                     its commands: temper-watch, temper-board, temper-gates and the rest

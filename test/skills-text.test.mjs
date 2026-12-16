@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -13,6 +14,7 @@ test('check keeps the full panel as its default and offers a light one', () => {
   assert.match(check, /\*\*Panel\*\* — `full`[^\n]*default/);
   assert.match(check, /not run — light panel/);
   assert.match(check, /\*\*Security sits only when the branch earns it\.\*\*/);
+  assert.match(check.replace(/\n\s*/g, ' '), /`light` seats Standards, Spec, Architecture and[^.]*Quality/);
 });
 
 test('the card skill scales its review to the diff with temper-review-plan', () => {
@@ -257,11 +259,6 @@ test('the README has nothing left of /temper:auto and plain git', () => {
   assert.doesNotMatch(r, /one question at a time/i);
 });
 
-test('the plugin is at version 0.13.0', () => {
-  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.13.0');
-});
-
 test('check skips its first gate run only on the main session\'s own run of HEAD', () => {
   const check = skill('check').replace(/\n\s*/g, ' ');
   const s = check.slice(check.indexOf('## 1. Gates'), check.indexOf('## 2.'));
@@ -315,6 +312,13 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
   assert.match(command('feature'), /quality seat \*\*no\*\*/);
   for (const name of ['bug', 'refactor']) assert.match(command(name), /^- quality seat yes$/m, name);
   assert.match(command('refactor'), /Load `temper:reshape`/);
+});
+
+test('the plugin version is bumped for recognised standards in every workflow', () => {
+  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(plugin.version, '0.14.0');
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
 
 test('reshape tests by reference within a step and gates once per step', () => {
@@ -373,4 +377,112 @@ test('the grills make new code a story or improvement, never a chore, which runs
   assert.match(ticket, /\*\*story:\*\* something new: new code, a new file/);
   assert.match(ticket, /a card that adds code or behaviour is never a chore, however small \(adding `lib\/sum\.js` is a story\)/);
   assert.match(command('project').replace(/\s+/g, ' '), /a card that adds code is never a Chore/);
+});
+
+test('the stack-skills skill picks skills from the stack, never from temper.md', () => {
+  const s = skill('stack-skills').replace(/\n\s*/g, ' ');
+  assert.match(s, /name: stack-skills/);
+  for (const h of ['## The stack', '## Choosing', '## Writing', '## Reviewing', '## What to record']) assert.ok(s.includes(h), h);
+  assert.match(s, /package\.json/);
+  assert.match(s, /at most four/);
+  assert.match(s, /Not checked/);
+  assert.match(s, /`Skills:`/);
+  assert.doesNotMatch(s, /Skills field|declared|test-driven-development/);
+});
+
+test('the architecture reviewer blocks only on conventions and clear-cut structure', () => {
+  const a = readFileSync(join(ROOT, 'agents', 'architecture-reviewer.md'), 'utf8').replace(/\n\s*/g, ' ');
+  assert.match(a, /name: architecture-reviewer/);
+  assert.match(a, /tools: Read, Grep, Glob, Bash, Skill/);
+  assert.match(a, /`mattpocock-skills:codebase-design`/);
+  assert.match(a, /never edits/i);
+  for (const b of [/framework convention/i, /circular dependenc/i, /layer boundary/i]) assert.match(a, b);
+  assert.match(a, /\*\*note\*\*/);
+  assert.match(a, /never install/i);
+  assert.match(a, /Name the source/);
+  assert.match(a, /with no source to name/);
+});
+
+test('check seats Architecture and judges standards against recognised tools and stack skills', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const panel = check.slice(check.indexOf('## 2. The review panel'), check.indexOf('## 3.'));
+  assert.match(panel, /\| \*\*Architecture\*\* \|[^|]*`temper:architecture-reviewer`/);
+  assert.match(panel, /`temper:stack-skills`' Reviewing section/);
+  assert.match(panel, /\| \*\*Standards\*\* \|[^|]*stack skills/);
+  assert.match(panel, /recognised standards/);
+  assert.match(panel, /that config is the standard for the category/);
+  assert.match(panel, /recognised-standard breaches beyond it are notes/);
+  assert.match(panel, /stack-skill rule/);
+  assert.match(panel, /no code/);
+  assert.match(panel, /Take that from the caller when it gives one/);
+  assert.match(check, /- Architecture: <outcome> \| not run — no code in the diff/);
+  assert.match(check, /no installed skill for/);
+  const fixes = check.slice(check.indexOf('## 3. Fixes'), check.indexOf('## 4.'));
+  assert.match(fixes, /`temper:stack-skills`' Writing section/);
+});
+
+test('every writer loads the stack skills before writing code', () => {
+  const writers = [['feature', command('feature')], ['bug', command('bug')], ['reshape', skill('reshape')], ['card', skill('card')]];
+  for (const [name, text] of writers) assert.match(text.replace(/\n\s*/g, ' '), /`temper:stack-skills`' Writing section/, name);
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const pinned = f.slice(f.indexOf('## Handing back to temper'), f.indexOf('### B4.'));
+  assert.match(pinned, /`temper:stack-skills`/);
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /stack skills/);
+});
+
+test('setup loads the standards skill and keeps temper.md free of rules', () => {
+  const setup = command('setup');
+  assert.match(setup, /## 5\. Standard tools/);
+  assert.match(setup, /Load `temper:standards`/);
+  assert.match(setup, /Five passes/);
+  assert.match(setup, /the missing-stack-skills line is shown/);
+  assert.doesNotMatch(setup, /Skills:/);
+});
+
+test('the standards skill offers recognised tools for empty categories only, in their own pull request', () => {
+  const s = skill('standards').replace(/\n\s*/g, ' ');
+  for (const t of ['ESLint', 'typescript-eslint', 'Prettier', 'Ruff', 'gofmt', 'go vet', 'staticcheck', 'rustfmt', 'Clippy']) assert.ok(s.includes(t), t);
+  assert.match(s, /linter, formatter(,| and) type checker/);
+  assert.match(s, /never touched/);
+  assert.match(s, /changed since the merge-base/);
+  assert.match(s, /no matching file changed/);
+  assert.match(s, /leaving out deleted paths/);
+  assert.match(s, /test -z "\$\(gofmt -l/);
+  assert.match(s, /no read-only mode is never run by this skill/);
+  assert.doesNotMatch(s, /git checkout -- \./);
+  assert.match(s, /never `--force`/);
+  assert.match(s, /Any stop or failure after item 3 removes the worktree/);
+  assert.match(s, /`chore\/standard-tools`/);
+  assert.match(s, /`gh pr create`/);
+  assert.match(s, /a new branch `chore\/standard-tools`, pushed and opened as a pull request/);
+  assert.match(s, /declines, nothing is added/);
+  assert.match(s, /`\.claude\/temper\.md` itself/);
+  assert.match(s, /behaves as today/);
+  assert.match(s, /would apply but aren't installed/);
+  assert.match(s, /This step runs on every path/);
+  assert.match(s, /Whenever this pass stops, step 8 still runs/);
+  assert.doesNotMatch(s, /install prompt|\/plugin install/);
+});
+
+test('the project gates chore picks lint, format and type tools as temper:standards does', () => {
+  const p = command('project').replace(/\s+/g, ' ');
+  assert.match(p, /recognised ones in `temper:standards`' `## 2\. The recognised tools` table/);
+  assert.match(p, /a category the repo already has a tool for keeps that tool/);
+});
+
+test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linux', () => {
+  const raw = skill('standards');
+  const s = raw.replace(/\n\s*/g, ' ');
+  const section = s.slice(s.indexOf('## 5. Changed files only'), s.indexOf('## 6.'));
+  assert.match(section, /must run unchanged on macOS, whose `\/bin\/bash` is 3\.2, and on Linux/);
+  assert.match(section, /POSIX sh \(`#!\/bin\/sh`\)/);
+  for (const f of ['`mapfile`', '`readarray`', '`<(...)`', '`[[ ]]`']) assert.ok(section.includes(f), f);
+  assert.match(section, /Test the list for emptiness before `xargs`/);
+  const example = raw.slice(raw.indexOf('## 5. Changed files only')).match(/```sh\n([\s\S]*?)```/)[1];
+  assert.match(example, /\[ -z "\$files" \] && exit 0/);
+  assert.match(example, /xargs npx eslint --/);
+  assert.doesNotMatch(example, /mapfile|readarray|<\(|\[\[/);
+  const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
 });

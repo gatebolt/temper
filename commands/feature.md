@@ -103,6 +103,8 @@ whole-branch review is clean, end with your list of rulings and hand control bac
 to `/temper:feature`, which checks the branch and opens the pull request. temper's
 finish takes the place of `superpowers:finishing-a-development-branch` here.
 
+Before writing code, every implementer loads `temper:stack-skills`' Writing section.
+
 While it runs, post a progress line as each task starts, as its review comes back,
 and as each fix starts, in the shape `build: task <n>/<total> — <what>`.
 
@@ -136,7 +138,9 @@ Done when the user says go.
 
 Load `superpowers:subagent-driven-development` on `.scratch/<slug>/plan.md`, and
 carry the plan's test rule from "Handing back to temper" into every implementer's
-brief as a global constraint: implementers see only their own brief. After the
+brief as a global constraint: implementers see only their own brief. Carry the
+stack skills rule the same way: before writing code, each implementer loads
+`temper:stack-skills`' Writing section. After the
 last task, before the final whole-branch review, run every gate command once
 yourself; when that review changes nothing, B6's check reuses this run. The
 worktree already exists; it works in this one. When its final review is clean it

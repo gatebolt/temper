@@ -20,6 +20,9 @@ Load `temper:progress` before the first step.
 
 ## The rules of an unattended card
 
+- **Stack skills.** Whoever writes code here (you, an implementer, a fix agent)
+  loads `temper:stack-skills`' Writing section first (carried into each
+  implementer's brief).
 - **The watcher lands the work.** Your work ends at commits on the card's branch
   and the `ready-to-land` label. The watcher pushes the branch, opens the pull
   request and lands the card after you end, so never push, in any form, and never

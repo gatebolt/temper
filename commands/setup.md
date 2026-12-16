@@ -4,7 +4,7 @@ description: "Check a repo is ready for temper, link it to its Kaneo board and w
 
 # temper setup
 
-Run from the repo's main checkout. Four passes, in order. Each one ends in a
+Run from the repo's main checkout. Five passes, in order. Each one ends in a
 pass, or a stop that names what to fix.
 
 ## 1. Plugins and tools
@@ -150,9 +150,9 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    - GitHub: <owner>/<repo>
    ```
 
-   Leave it uncommitted, and tell the user to commit it through their usual
-   process: temper commands start only from a clean tree, and every worktree
-   reads the committed copy. The watcher builds from what is on GitHub, so the
+   Leave it uncommitted. Unless pass 5 puts it in the tools pull request, tell
+   the user to commit it through their usual process: temper commands start
+   only from a clean tree, and every worktree reads the committed copy. The watcher builds from what is on GitHub, so the
    file must reach the default branch there.
 6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
    installed there once, with its own key file: `temper-watch install`. It finds
@@ -161,3 +161,12 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
 Done when the project is linked, `.claude/temper.md` is written with every field,
 the `Board:` line and the `GitHub:` line, and the user knows about
 `temper-watch install`.
+
+## 5. Standard tools
+
+Load `temper:standards`. When the user accepts tools on a first setup, the new
+`.claude/temper.md` goes in the tools pull request instead of being left
+uncommitted, and the user isn't asked to commit it.
+
+Done when it has opened the tools pull request, the user has declined it, nothing
+is missing, or the pass stopped, and the missing-stack-skills line is shown.
