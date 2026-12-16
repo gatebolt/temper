@@ -114,7 +114,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `createProject(client, { workspaceId, name, slug, github })`.
   - `listProjects(client, workspaceId, { github })`, whose `attached` is the other repo's `GitHub:` line or null.
   - `listLinkedProjects(client): Promise<Array<{ id, name, slug, workspaceId, github }>>` across every workspace.
-  - Cards gain `createdAt` (from `task.createdAt`, ISO string or null).
+  - Cards gain `position`: `task.position` when Kaneo sends it, else the task's index in its column as listed, so dragging a card up the column moves it up the queue.
 - Removes: `setProjectOrigin`, `findProjectsByRepo`, `attachedElsewhere`'s `Origin`/`Loop` handling, and the `temper-board` verbs `project-set-origin` and `project-find-by-repo`. Adds the verb `projects-linked`.
 
 - [ ] **Step 1: Write the failing tests** against `startFakeKaneo`. Replace the tests for removed functions with:
@@ -123,7 +123,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `linkProject on the same repo again is a no-op link`.
   - `githubRepoOf` — `git@github.com:o/r.git`, `https://github.com/o/r`, `https://x@github.com/o/r.git` → `o/r`; `https://gitlab.com/o/r` → null.
   - `listLinkedProjects returns only projects with a GitHub line, across workspaces`.
-  - `cards carry createdAt`.
+  - `cards carry their position in the column` — two tasks in Ready with positions 1 and 0 come back with `position` 1 and 0; with no position field, their listed order.
 - [ ] **Step 2: Run** `node --test test/board.test.mjs`. Expected: FAIL.
 - [ ] **Step 3: Implement** the changes, and wire the verbs in `bin/temper-board`.
 - [ ] **Step 4: Run** `node --test test/board.test.mjs`. Expected: PASS.
@@ -175,8 +175,8 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `isTicket(card): boolean` — no parent, not an initiative.
   - `treeOf(top, cards): card[]`.
   - `stalledTops(cards): Set<id>` — tops whose tree holds a Blocked card, or that carry `Paused`.
-  - `nextCard(cards): card | null` — the same eligibility as today, minus cards under a stalled top, with the tiers In Progress (resume), Ready, then epic in Testing. Within a tier, oldest `readyAt ?? createdAt` first, then lowest number. `readyAt` is an optional field the watcher sets.
-  - `pickAcross(boards: Array<{ projectId, cards }>): { projectId, card } | null` — the In Progress tier across all boards first, then the oldest eligible Ready card across all, then epics in Testing.
+  - `nextCard(cards): card | null` — the same eligibility as today, minus cards under a stalled top, with the tiers In Progress (resume), Ready, then epic in Testing. Within a tier, lowest `position` first (the top of the column), then lowest number.
+  - `pickAcross(boards: Array<{ projectId, cards }>, after: projectId | null): { projectId, card } | null` — the In Progress tier across all boards first. Then Ready, round-robin: boards in their listed order, starting with the board after `after` (the board of the last pick, or the first board when null) and wrapping, taking that board's top eligible Ready card. Then epics in Testing, in the same order.
   - `wrapUpDue(cards, initiative)` — scoped to the initiative's tree.
   - `projectBlockMove(cards): Array<{ id, to, note }>` — an Initiative whose tree holds a Blocked card goes to Blocked with `Paused: #<n> is Blocked`. One that is Blocked by that rule, whose tree has no Blocked card left, goes back to In Progress.
 - Removes `FIX_FROM`, `isFixRound` and `activeInitiative`. `LANDABLE` becomes `{In Progress, Testing}`: Testing is the epic's.
@@ -185,7 +185,8 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `a Blocked story stalls only its own project` — two initiatives with stories in Ready; the first has a Blocked story, so `nextCard` returns the second tree's story.
   - `a Paused ticket is skipped; a Paused initiative skips its tree`.
   - `In Progress resumes before Ready`.
-  - `oldest readyAt first across boards` — `pickAcross` with two boards picks the earlier `readyAt`.
+  - `the top of the column goes first` — within one board, the Ready card with the lowest `position` is picked, whatever its number.
+  - `round-robin across boards` — boards A and B with two Ready cards each: `pickAcross(…, null)` takes A's top; `pickAcross(…, 'A')` takes B's top; `pickAcross(…, 'B')` takes A's next.
   - `wrapUpDue looks only at its own tree`.
   - `projectBlockMove blocks then frees the initiative`.
   - `a card in In Review is never picked` (In Review now means PR open).
@@ -320,15 +321,15 @@ every gate command in `.claude/temper.md` once; not an implementer.
     5. Follow-ups and roll-ups per board, as today.
     6. Per board, open the project PR for any Initiative labelled `wrapped` without a `PR:` line. Run the wrap-up session when `wrapUpDue`.
     7. `pickAcross`. When a card is picked: move it to In Progress when it is in Ready (the claim), then start `/temper:card <ticket>[ resume] base=<branch>` in the clone, with the card's settings (Task 8). The base is `main`, or `project/…` for a project card. An Initiative being fixed gets `base=<its project branch>`.
+  - **Round-robin:** the watcher keeps the last picked board's id in memory and passes it to `pickAcross`.
   - **Fix rounds:** count each relayed line matching `FIX_LINE` (`check: fixes — round`), and each watcher-made move back to In Progress (`Land failed:`, `'fix'`, `'conflict'`). Past 3, the card goes to Blocked as today.
-  - `readyAt` for Ready cards comes from the newest `Moved to Ready` comment, read only when no card is In Progress, and cached by card id and column.
   - `status.json` is written after every step: `{ updatedAt, current: { ticket, phase } | null, queue: [ticket…], prs: [{ ticket, url, phase }], blocked: [ticket…], paused: [ticket…], kaneoRequestsLastMinute }`.
   - `runWatcher` refuses macOS, writes `watch.pid`, posts `watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM`, reaps leftovers, calls `ensureSafetyNet` and `writeSafetyNetConfig` once, then cycles with backoff as `runLoop` does. A 401 or a missing `claude` throws. Event lines use the phase `watch` where `auto` was. Card sessions get the Kaneo url and key as `TEMPER_KANEO_URL`/`TEMPER_KANEO_TOKEN` in their environment (the existing hand-off, kept out of commands by the env file), plus `TEMPER_CARD`.
 
 - [ ] **Step 1: Write the failing tests** in `test/watch.test.mjs`. Port the `setup()` from `loop.test.mjs` to boot two fake projects with `GitHub:` lines on two bare remotes, with `hostFor` returning `githubHost({ repo, remote: <bare>, gh: <fake gh> })` and `HOME` a temp home. Tests:
   - `claims a Ready ticket by moving it to In Progress and starts /temper:card with base=main`.
   - `resumes a card left In Progress after a restart` — the prompt ends in `resume`.
-  - `builds the oldest Ready card across two boards first`.
+  - `builds the top Ready card, then the other board's top card next`.
   - `one build at a time` — two Ready cards; one cycle runs one session.
   - `a fix line counts a fix round; the fourth blocks`.
   - `each repo gets its own clone under ~/.local/share/temper-watch/repos and the user's folders are untouched` — assert no write outside `home/.local` (and the temp dir) by listing `base`.
