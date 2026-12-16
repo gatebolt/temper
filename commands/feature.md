@@ -76,7 +76,7 @@ previous build stopped partway through. Ask whether to keep them — committed,
 following the Commits field — or discard them.
 
 Commit the spec and research notes following the Commits field of the repo's
-`.claude/temper.md`. `.scratch/` may be git-ignored: add it with `git add -f`.
+`.claude/temper.md`.
 
 If `.scratch/<slug>/plan.md` already exists, this is a resumed build: go to B4.
 
