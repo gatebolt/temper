@@ -252,6 +252,21 @@ test('reshape tests by reference within a step and gates once per step', () => {
   const s = r.slice(r.indexOf('## 3. Move it in steps'));
   assert.match(s, /the name it's known by/);
   assert.match(s, /none do, run no tests/);
-  assert.match(s, /run the Gates once/);
-  assert.match(s, /before its commit/);
+  assert.match(s, /run the Gates once on that commit/);
+  assert.match(s, /amend/);
+});
+
+test('check hands every seat its gate record so seats don\'t re-run the gates', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const panel = check.slice(check.indexOf('## 2. The review panel'), check.indexOf('## 3.'));
+  assert.match(panel, /gate record/);
+  assert.match(panel, /doesn't run the gates again on that commit/);
+  assert.match(panel, /earlier commit/);
+});
+
+test('feature\'s controller runs the gates once before the final whole-branch review', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /run every gate command once yourself/);
+  assert.match(b5, /before (its|the) final whole-branch review/);
 });

@@ -58,6 +58,10 @@ Every **seat** reviews the same commit, against the fixed point and the intent,
 and nothing is changed until every seat has reported. Seats that are agents go out
 together in a single message.
 
+Give every seat the gate record from step 1: the commit, each command and its
+result. A seat doesn't run the gates again on that commit; it may run them on an
+earlier commit, to check that each commit passes its gates.
+
 | Seat | Runs | Blocking findings |
 |---|---|---|
 | **Standards** | `mattpocock-skills:code-review`, given the fixed point and the spec's path — or, with no spec file, the one-line intent as the spec itself | a documented rule broken |

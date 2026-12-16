@@ -136,7 +136,9 @@ Done when the user says go.
 
 Load `superpowers:subagent-driven-development` on `.scratch/<slug>/plan.md`, and
 carry the plan's test rule from "Handing back to temper" into every implementer's
-brief as a global constraint: implementers see only their own brief. The
+brief as a global constraint: implementers see only their own brief. After the
+last task, before the final whole-branch review, run every gate command once
+yourself; when that review changes nothing, B6's check reuses this run. The
 worktree already exists; it works in this one. When its final review is clean it
 hands back here, as the plan's "Handing back to temper" section says, and doesn't
 load `superpowers:finishing-a-development-branch`.
