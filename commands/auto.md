@@ -166,17 +166,26 @@ Done when the user has picked an Initiative, or none is unfinished and you've sa
    Word it so "yes" accepts your recommendation. Wait for the reply before
    choosing the next question. Never list or number the questions still to come,
    and never put two in one message, however short. A fact you can find yourself,
-   in the repo or a library's docs, you find instead of asking.
+   in the repo or a library's docs, you find instead of asking. When the user
+   answers several questions in one reply, that is a one-off: take every answer,
+   and go on asking one question at a time. Never save a preference to memory
+   from a single reply: one question at a time stays the default.
 4. After each answer, update the Initiative's grill record
    (`card-update --project <id> --json '{"ref":"#1","description":"<grill record>"}'`),
    and create or update the draft cards in Backlog
    (`card-create … '{"type":"story","title":"…","description":"…","column":"Backlog","parent":"#2"}'`). Fill each card's contents for its type:
    - **Initiative:** ask, grill record, scope, out-of-scope, wrap-up.
-   - **Epic:** goal, scope, child stories, integration and live-test results.
-   - **Story:** user-story line, acceptance criteria, task checklist, blocked by /
-     blocks, Decisions, activity log, branch name, and review record.
+   - **Epic:** goal, scope, Constraints, child stories, integration and live-test results.
+   - **Story:** user-story line, acceptance criteria, Out of scope, Constraints, task
+     checklist, blocked by / blocks, Decisions, activity log, branch name, and review record.
    - **Spike:** question, investigation, decision, affected cards.
-   - **Bug:** repro, expected vs actual, root cause, regression-test link.
+   - **Bug:** repro, expected vs actual, Out of scope, Constraints, root cause,
+     regression-test link.
+   - **Chore:** scope, Out of scope, Constraints, task checklist, Decisions, review record.
+
+   Constraints are the grill decisions that bind the card, each with its reason,
+   copied word for word from the Initiative's grill record. Out of scope says what
+   the card must not add.
    Every card carries exactly one type label, which `card-create` attaches from
    its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
    `type:spike`, `type:chore` or `type:improvement`.
@@ -190,22 +199,37 @@ Done when the user has picked an Initiative, or none is unfinished and you've sa
 6. Size each story against about 400 hand-written lines, with a hard ceiling of
    2,000. A call that is hard to undo becomes a Spike, decided before the cards
    that depend on it.
-7. For a new app, the first epic is Foundations, and its first card is the gates
+7. For every ask, a new app or an existing repo, the grill settles and records one
+   decision first: whether the app runs a service (a server, API or UI reached
+   over the network) or needs one to run against (a database, queue or cache). If
+   it does either, the compose text below applies. If it does neither, it
+   records it in the grill record as `No Docker: <reason>`, the exact form copied
+   onto cards, and `No Docker: <reason>` is a Constraint on every card, the gates Chore adds no
+   compose file and no `e2e` service, and the `Gates:` line runs the integration
+   and e2e tests directly.
+
+   For a new app, the first epic is Foundations, and its first card is the gates
    Chore. It brings the repo's `Gates:` line up to standard: the install step
    first (such as `npm ci`), then build, lint, typecheck, committed test layers
-   that run against `docker compose`, and coverage. The gates run in a fresh clone
-   of the branch, both in the card and at landing, so a line that relies on
-   something installed or built by hand fails. Every project needs a working `docker compose` setup. The Chore
-   adds an `e2e` service to the compose file that runs the committed integration
-   and e2e tests against the app by its compose service name (`http://app:<port>`),
-   on the compose network. The `Gates:` line runs those tests with
-   `docker compose run --rm e2e`, never against the host's `localhost`, so no
-   stack needs a host port: two never clash over one, and parallel runs will rely
-   on that. Any card
-   whose work changes `.claude/temper.md` says in its body that the `Gates:` line
-   separates commands with `; ` (a semicolon and a space), never commas or `&&`, as in
-   `- Gates: npm ci; npm run build; npm test; docker compose run --rm e2e`: temper splits
+   (against `docker compose` when the app runs a service or needs one), and
+   coverage. The gates run in a fresh clone of the branch, both in the card and at
+   landing, so a line that relies on something installed or built by hand fails.
+
+   When the app runs a service or needs one, it needs a working `docker compose`
+   setup. In that case, the Chore adds an `e2e` service to the compose file that
+   runs the committed integration and e2e tests against the app by its compose
+   service name (`http://app:<port>`), on the compose network. In that case, the
+   `Gates:` line runs those tests with `docker compose run --rm e2e`, never
+   against the host's `localhost`, so no stack needs a host port: two never clash
+   over one, and parallel runs will rely on that.
+
+   Any card whose work changes `.claude/temper.md` says in its body that the
+   `Gates:` line separates commands with `; ` (a semicolon and a space), never
+   commas or `&&`, as in `- Gates: npm ci; npm run build; npm test`: temper splits
    the line on exactly that.
+
+   The grill can rule out any other temper standard the same way, as a Constraint
+   with its reason. Test-first and the 90% changed-line coverage are never ruled out.
 
 Done when the user has no more answers and the tree sits in Backlog.
 
@@ -235,8 +259,8 @@ then `project-rename --project <id> --json '{"name":"<app>"}'`.
 **Existing repo:** run `temper-repo attach --json '{"folder":…,"barePath":…,"loopClonePath":…,"boardLine":"kaneo project <id>"}'`,
 leaving out `loopClonePath` for a repo without a remote.
 Add the gates Chore first if the `Gates:` line falls short of the standard, and a
-Docker Chore if there is no compose file, each with the Initiative as its `parent`
-(`"parent":"#1"`). Link each of them as a blocker of every
+Docker Chore, only when the app runs a service or needs one and there is no
+compose file, each with the Initiative as its `parent` (`"parent":"#1"`). Link each of them as a blocker of every
 feature epic (`card-link`, `"type":"blocks"`, from the Chore to the epic), so no
 feature card starts before they are Done. A repo with no `.claude/temper.md`, or
 none with a `Gates:` line, gets `- Gates: none` and the other default fields, so the
