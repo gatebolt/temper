@@ -33,8 +33,12 @@ never edit.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
-- **For `/temper:auto` only:** Linux, Node 22.21+ or 24+, and `claude` as an
-  executable on your PATH (a shell alias isn't enough).
+- **For `/temper:ticket` and `/temper:project`:** Node 22.21+ or 24+, a Kaneo
+  board and its key file (see [Board work](#board-work)). They run anywhere, macOS
+  included.
+- **For the watcher, `temper-watch`:** a dedicated Linux VM with systemd, Node
+  22.21+ or 24+, `npm`, `gh` signed in, and `claude` as an executable on your
+  PATH (a shell alias isn't enough).
 
 If either is missing anyway — turned off by hand, or temper came from a marketplace
 that doesn't allow dependencies from other marketplaces — `/temper:setup` stops and
@@ -148,9 +152,16 @@ That turns on its dependencies for the repo as well, and writes them to the repo
 ## Set up a repo
 
 Once per repo, from its main checkout, run **`/temper:setup`**. It checks the
-skills are installed and that `.scratch/` isn't gitignored. Then it proposes
-`.claude/temper.md` and writes it once you agree. Its last pass, `temper:standards`,
-is described below the example.
+skills are installed, `gh` is signed in, and `.scratch/` isn't gitignored. Then it
+proposes `.claude/temper.md`'s fields.
+
+Next, it links the repo to a Kaneo project, for the board commands and the
+watcher. It needs the repo's `origin` on GitHub and the
+[Kaneo key file](#the-key-file); without either it stops and says what to fix.
+You pick an existing project or create a new one. Linking an existing one adds
+only the columns and labels it lacks, and never moves or changes a card. Then it
+writes the file. Its last pass, `temper:standards`, is described below the
+example.
 
 ```markdown
 # temper
@@ -159,6 +170,8 @@ is described below the example.
 - Risky paths: packages/auth/** (the ledger skill); packages/db/drizzle/** (none)
 - Verify: pnpm test:live
 - Commits: lowercase subject only, at most 80 characters
+- Board: kaneo project <id>
+- GitHub: <owner>/<repo>
 ```
 
 Commit it, so every worktree has it. temper keeps its settings in its own file, so
@@ -189,7 +202,8 @@ writing side before they build.
 tree** — except `/temper:review`, which runs inside the worktree it's reviewing,
 and `/temper:cleanup`, which runs from the main checkout on any branch or from
 inside the worktree you want gone. temper creates the worktree and the branch
-itself.
+itself. `/temper:ticket` and `/temper:project` only write cards, so they make no
+worktree: see [Board work](#board-work).
 
 ### Build something new
 
@@ -323,115 +337,302 @@ report says what stopped it and where it got to.
 temper never merges. The worktree stays for PR feedback; once the work lands,
 run `/temper:cleanup` from inside it to remove it and its branch.
 
-## `/temper:auto`
+## Board work
 
-```
-/temper:auto a small service that shortens links, with an admin page
-```
-
-For work bigger than one pull request. You answer a grill once; a loop then builds
-the work card by card on a Kaneo board (an open-source kanban you host) and merges
-each card itself.
-
-**Run it only on a dedicated Linux VM.** Cards run unsandboxed, with your rights.
-macOS is refused.
+For work you hand off and walk away from. Two commands grill the work and write it
+as cards on a Kaneo board (an open-source kanban you host). They never build
+anything, and they run anywhere, macOS included. A service on a Linux VM,
+`temper-watch`, is the only builder: it turns the board's Ready cards into GitHub
+pull requests. Merging them is always yours.
 
 ### Before you start
 
-Export your Kaneo URL and API token in the shell that starts `claude`:
+1. **Create the key file**, on each machine that runs the commands or the
+   watcher (see below).
+2. **Run `/temper:setup`** in the repo. Its last pass links the repo to a Kaneo
+   project, and adds `Board:` and `GitHub:` lines to `.claude/temper.md`. Commit
+   that file and get it onto the default branch on GitHub: the watcher builds from
+   what is there.
+3. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
+   linked board itself, so a new repo needs nothing more on the VM.
 
-```sh
-read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=https://kaneo.example.com
-claude
+### The key file
+
+temper reads the Kaneo URL and API key from `~/.config/temper/kaneo`, two lines:
+
+```
+url=https://kaneo.example.com
+key=<your API key>
 ```
 
-Never paste the token into the chat. It reaches temper only through that
-environment, and temper keeps it out of commands, files, the board and the logs.
-Each card session holds it too, for `temper-board`: a card that looks for it can
-find it, and with it reach every project the Kaneo user can (see below). Give
-temper a Kaneo user that belongs to one workspace only.
+Create it in a shell. The prompt is hidden, so the key never shows on screen or
+lands in your history:
 
-### How it runs
+```sh
+umask 077; mkdir -p ~/.config/temper
+read -rs KEY && printf 'url=https://kaneo.example.com\nkey=%s\n' "$KEY" > ~/.config/temper/kaneo; unset KEY
+```
 
-1. **The grill.** One question at a time, each with a recommended answer. The cards
-   appear in Backlog as you go.
-2. **The "go".** You approve the card tree, and for a new app the setup, once.
-   That's the last thing you're asked.
-3. **The loop.** It builds one card at a time, in dependency order, each in a fresh
-   Claude session. Progress shows in your session, such as
-   `#12 check: gates — pass (41s)`.
-4. **Landing.** The loop's own code, never Claude, rebases the card's branch onto
-   `main`, runs the gates in a clean clone, and squash-merges. A red gate or a
-   rebase conflict sends the card back to In Progress; a rebase that fails for any
-   other reason (no git identity, say), or gates that could not run at all, go to
-   Blocked with the error.
+Only you may read it: mode 600 or 400. temper refuses a looser file and says
+what to run, `chmod 600 ~/.config/temper/kaneo`. Never paste the key into the
+chat. temper keeps it out of commands, cards, comments and the logs, and card
+sessions can't read the file.
 
-### Where the code goes
+The watcher builds every linked project its Kaneo user can see. Give temper a
+Kaneo user of its own.
 
-There's no GitHub. `main` lives in a bare repo on your machine (default
-`~/git/<app>.git`), and each card lands as one squash commit; its branch is kept.
-The commit's `Temper-Card:` and `Temper-Branch-Tip:` trailers name the card and the
-branch tip it merged, so an interrupted land is finished, not merged twice. A Done
-card reopened with new work lands again as a second squash commit: only the commits
-since its last merge are rebased, and its kept branch is replaced by the new one.
-`main` is never force-pushed.
+### `/temper:ticket`
 
-- **A new app** gets the bare repo and a clone at `~/Developer/<app>`.
-- **A repo with no remote** gets the bare repo as its `origin`.
-- **A repo with its own remote** keeps it. The loop works in a separate clone
-  (`~/Developer/<repo>-temper`); fetch the results with
-  `git pull temper <default branch>`.
+```
+/temper:ticket add a health endpoint
+```
 
-### The board
+Grills one piece of work into one card: a Story, Bug, Chore or Improvement, with
+no parent.
 
-| Column | What's in it |
-|---|---|
-| Grilling | the Initiative, while the grill runs |
-| Backlog | draft cards and follow-ups, waiting for your "go" |
-| Ready | approved, waiting to be built: the only column you move cards into |
-| In Progress, In Review, Testing | being built, checked, then tried live |
-| Done | merged into `main` |
-| Blocked | needs you: the card's latest comment says what |
+1. **The grill.** It asks in rounds. Each round lists every open question at
+   once, numbered, each with a recommended answer. Answer by number; a number you
+   skip takes its recommendation, and "yes" takes them all. Facts it can find in
+   the repo or a library's docs, it finds itself.
+2. **The card.** It writes the card in Backlog: acceptance criteria,
+   Constraints, Out of scope, and the rest its type needs.
+3. **Ready?** It asks once whether to move the card to Ready. In Ready, the
+   watcher builds it on its next poll. In Backlog, it waits until you move it.
 
-### Stopping, resuming, Blocked cards
+If the grill shows the work is too big for one card (past about 400 hand-written
+lines, or pieces that could ship on their own), it offers to switch to
+`/temper:project` and carries on there with the grill so far.
 
-- **Pause:** add the `Paused` label to the Initiative. **Stop now:** close the
-  terminal.
-- **Resume:** run `/temper:auto` with no argument in the loop folder.
-- **A Blocked card:** do what its comment asks, then move it to Ready.
-- **Limits per card:** 20 minutes without progress, 1 hour in all, 3 fix rounds.
-  Past one, the card goes to Blocked.
+### `/temper:project`
 
-### What an unsandboxed card can do
+```
+/temper:project a small service that shortens links, with an admin page
+```
 
-Anything your user can: write the bare repo and your files, read the Kaneo token,
-and reach any network your machine can. What temper does about it:
+For work bigger than one pull request. It grills the ask into an Initiative tree:
+an Initiative, its Epics and their cards.
 
-- only the loop merges, and it runs `git fsck` and no git hooks while it lands;
-- a guard hook refuses `git push`, `gh`, cloud CLIs, temper's loop tools
-  (`temper-repo`, `temper-loop`, `temper-preflight`), secret
-  files, privileged Docker runs and writes outside the card's worktree; it matches command text, so a
-  script can get past it;
-- a card that changes anything under `.claude/` (other than `.claude/temper.md`) or
-  a `.mcp.json` goes to Blocked for you to review;
-- Docker containers and processes a card started are removed when it ends.
+1. **The grill.** The same numbered rounds as `/temper:ticket`. The Initiative sits
+   in Grilling with the grill record; the draft cards appear in Backlog as you go.
+2. **The "go".** You approve the tree once. It moves to Ready, and the Initiative
+   to In Progress. That's the last thing you're asked, and the command ends there.
 
-Sandboxing is planned as follow-up work.
+With no argument it resumes a grill still in Grilling. A new app's first epic is
+Foundations, whose first card brings the `Gates:` line up to standard. An existing
+repo gets that Chore too when its `Gates:` line falls short.
+
+### Before you run the watcher
+
+The watcher pushes to GitHub with whatever `gh` is logged in as, and card
+sessions run on the same machine. Limit what that login can reach:
+
+- **Use a fine-grained GitHub token, limited to the watched repos.** Give it
+  Contents and Pull requests, read and write, and nothing else with write. Add
+  Actions and Commit statuses, read-only: the watcher reads CI from the Actions
+  runs and commit statuses on the PR's head commit, since a fine-grained token
+  can't be given the Checks permission. Log `gh` in with it:
+  `gh auth login --with-token --insecure-storage < token-file`, then delete the
+  file.
+- **Turn on branch protection for main** (or a ruleset) in each watched repo
+  where your plan has it, requiring a pull request. It's recommended: the token
+  can push branches, so this is what keeps anything but a reviewed pull request
+  off main. Private repos need GitHub Pro, Team or Enterprise for it; without it,
+  only the review of each pull request stands between the watcher and main.
+- **Card sessions share the watcher's Linux user** until sandboxing (TEMPER-1)
+  lands. The guards below keep a card from the token and from the watcher's own
+  files by matching commands, which a script can get past: give the VM nothing
+  that user shouldn't have.
+
+### `temper-watch`
+
+The watcher runs always on, as a systemd user service on the VM. Run these there:
+
+```sh
+temper-watch install     # check gh and lingering, write the unit, start it
+temper-watch status      # the service, current card and phase, queue, open PRs, Blocked, Paused, last events
+temper-watch uninstall   # stop it and remove the unit
+```
+
+`install` writes `~/.config/systemd/user/temper-watch.service` with the `claude`
+it finds on your PATH, and starts it. It first checks that `gh` is 2.50.0 or
+newer and that lingering is on, so the service keeps running after you log out;
+when either isn't, it says what to run and writes nothing. The service's PATH is the folder of the `node` that ran
+`install` (so nvm, fnm and volta work), that `claude`'s folder, then
+`/usr/local/bin`, `/usr/bin` and `/bin`: `git`, `gh`, `npm` and `docker` must be
+found there. On first run it installs CC Safety Net with `npm`.
+
+Before the first `install`, on the VM:
+
+- **Find `temper-watch`.** It lives in the plugin's `bin/`, which is on PATH only
+  inside Claude Code. From a plain shell, run it by its full path:
+  `ls ~/.claude/plugins/cache/*/temper/*/bin/temper-watch` shows it. Or run it from
+  a Claude Code session's Bash tool.
+- **Re-run `temper-watch install` after every plugin update.** The unit names the
+  plugin's versioned folder, so it keeps running the old version until you do.
+- **`systemctl --user` needs a login session.** Log in as the watcher's user over
+  ssh, or use `machinectl shell <user>@`. Under `su`, first run
+  `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.
+- **Turn on lingering:** `sudo loginctl enable-linger $USER`. It needs root, so
+  `install` only checks it.
+- **Install a current `gh`.** The watcher needs 2.50.0 or newer, and Ubuntu's own
+  package is older: install it from
+  [GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
+  `temper-preflight gh` checks it.
+- **Give git an identity:** `git config --global user.name "…"` and
+  `git config --global user.email "…"`. The watcher's squash and merge commits
+  need one.
+- **Store `gh`'s token in a file, not a keyring.** A systemd user service has no
+  keyring, so log in with `--insecure-storage` (the token goes in
+  `~/.config/gh/hosts.yml`), or set `GH_TOKEN` for the service. The watcher hands
+  git `gh`'s credential itself, so `gh auth setup-git` isn't needed.
+
+Every 30 to 60 seconds it reads every linked board and fetches each repo from
+GitHub into its own bare mirror, under `~/.local/share/temper-watch/mirrors/`.
+From the mirror it keeps a clone of each repo, under
+`~/.local/share/temper-watch/repos/`, where cards are built. It builds one card at
+a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
+
+- **Order.** A card already In Progress is resumed first. Then Ready cards, top of
+  the column first: drag a card up to have it built sooner. Across boards, it
+  takes the first board's top card, then goes round-robin. A card waits until its
+  blockers are Done.
+- **Following along.** `temper-watch status` shows what it is doing. Every event
+  is in `~/.local/state/temper-watch/events.log`.
+- **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
+  project is built until you remove it. Stopping the service pauses everything.
+- **A Blocked card** says why in its latest comment, which starts `Needs you:`.
+  Do what it asks, then move it to Ready.
+- **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
+  Backlog.
+- **Between builds.** PR upkeep runs between card sessions, so a PR you merge or
+  close shows on the board (merged to Done, say) once the current session ends.
+
+### The GitHub flow
+
+- **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
+  `feat/kan-12-health-endpoint`), from `origin/main`. When its session ends ready
+  to land, the watcher's own code, never Claude, runs the gates in a fresh clone,
+  pushes the branch and opens a pull request to the default branch.
+- **A project** gets one branch, `project/<initiative ticket>-<slug>`, from
+  `origin/main` when its first card starts. Each card branches from it, and each
+  finished card is gated and squash-merged onto it, then moves to Done: no pull
+  request per card. Once every epic is Done, a wrap-up session writes the
+  Initiative's wrap-up, which becomes the pull request's body, and puts any gaps
+  in Backlog. Then the watcher opens one pull request from the project branch.
+  A gap built after the project's pull request merged (its Initiative Done) is
+  built as a ticket, with its own pull request to main.
+- **GitHub having a bad moment.** A land that fails on `gh` or the network
+  leaves the card labelled and tries again next cycle.
+- **CI.** Green moves the card (or the Initiative) to In Review with the PR link.
+  Red sends it back with the failed log, for up to two fix tries; still red after
+  that, it goes to Blocked. With no CI at all, it moves to In Review once two
+  checks have found none.
+- **Upkeep that keeps failing.** When following a PR fails the same way five
+  times in a row over at least 15 minutes (a token missing a permission, say), its
+  card goes to Blocked with a `Needs you:` comment naming the error, and the error
+  is no longer logged every cycle. Fix the cause and move the card out of Blocked:
+  the watcher follows the PR again.
+- **Keeping PRs current.** When main moves, the watcher merges main into the PR's
+  branch and pushes. It never rebases or force-pushes. A conflict sends the card
+  back with a `Conflict:` comment naming the files, for a session to resolve; one
+  that can't goes to Blocked.
+- **A Blocked card pauses its project.** The Initiative moves to Blocked, with a
+  note naming the card. Once no card in the project is Blocked, it carries on.
+- **Merging is yours.** A merged PR moves the card or Initiative to Done; one
+  closed without merging moves it to Backlog. Either way the watcher removes its
+  local worktree and branch. The remote branch is left to GitHub's auto-delete
+  setting.
+
+The VM's `gh` login needs push and pull request rights only (see
+[Before you run the watcher](#before-you-run-the-watcher)), so the watcher can
+never merge to a protected main or change the repo's settings.
+
+### Budgets
+
+There is no total time limit. A card goes to Blocked when it runs past any of
+these:
+
+- **20 minutes without progress.** Progress is a commit, a card move, a fix line
+  or any progress line.
+- **A cost ceiling**, summed over all the card's sessions: $25, unless
+  `~/.config/temper/watch.json` sets another, as `{"cardCostLimitUsd": 40}`. It is
+  checked before each session starts, so one session can run past it.
+- **3 fix rounds.** A fix the session starts itself (an unclean check, a red gate)
+  is a round, and so is each time the watcher sends the card back: a failed land,
+  red CI or a conflict with main.
+
+Moving a card out of Blocked resets its budgets.
+
+### Guardrails
+
+**Run the watcher only on a dedicated Linux VM.** Card sessions run unsandboxed,
+with your rights, so a card can do anything your user can. The watcher refuses
+macOS. Sandboxing is out of scope for now. What temper does about it:
+
+- **CC Safety Net** ([kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net),
+  pinned at 2.9.6, in strict mode) guards every card session's commands. It
+  refuses destructive commands and reading secrets, including the key file, the
+  watcher's state folder and its mirrors. temper adds rules to it: no `git push`
+  in any form, and no `docker compose -p` aimed at another stack. If the hook
+  fails, the command is refused.
+- **temper's own guard** keeps what Safety Net can't express: `gh` only for the
+  default-branch query, `temper-board` only for the card's own project and never
+  its admin verbs, no Kaneo API calls but through `temper-board`, no cloud or
+  deploy CLIs, no privileged Docker runs, no `temper-watch`, and writes only
+  inside the card's worktree and the temp folder.
+- **Only the watcher pushes**, never forced, and only from its own mirror. All
+  its GitHub git (fetch, ls-remote, push) runs there, naming GitHub by its URL,
+  with `gh`'s credential given on the command line. It takes a card's commits
+  from the clone into the mirror with the clone's hooks and config programs off,
+  and gates them in a scratch clone made from the mirror. So nothing a card
+  writes in the clone's git config (a proxy, a URL rewrite, another remote) or
+  hooks reaches GitHub, and the watcher refuses a clone whose config has any
+  `http.*` key or a URL on a remote other than `origin`. Every git the watcher
+  runs ignores global and system git config, with hooks and fsmonitor off.
+- **Card sessions can't write the mirrors**, under
+  `~/.local/share/temper-watch/mirrors/`: both guards refuse it, and it is never
+  a card session's folder. The watcher checks a mirror before every GitHub call
+  too: its config must hold only the keys `git init --bare` wrote, with no
+  `alternates`, `commondir`, `gitdir` or `grafts` file and no symlink on its path.
+  Otherwise the board waits with a note naming the mirror; remove it and the
+  watcher rebuilds it on its next fetch.
+- **The gates** it runs come from the default branch, so a card can't weaken
+  them.
+- **A project card that changes `.claude/`** (other than `.claude/temper.md`) or
+  a `.mcp.json` goes to Blocked for you to review, since it would land with no
+  pull request of its own. A ticket isn't checked: you review its pull request.
+- **Docker containers and processes** a card started are removed when it ends.
+
+Both guards match command text, so a script can get past them. They are guards,
+not a sandbox.
 
 ### For your project
 
-- **Gates** run as plain commands, with your environment minus the Kaneo token.
-  Start the `Gates:` line with the install step, such as `npm ci`: they run in a
-  clean clone.
+- **Gates** run as plain commands, in a fresh clone. Start the `Gates:` line with
+  the install step, such as `npm ci`.
 - **Tests hit the running app from a container**, with `docker compose run --rm
   e2e` against its service name, never `localhost`. No stack needs a host port, so
-  stacks never clash, and parallel runs will rely on that. That holds when the app
-  runs a service or needs one, such as a database. Otherwise the grill records a
-  `No Docker` Constraint, and tests run the built program directly.
-- **`.claude/temper.md`** gains a `Board:` line (the Kaneo project) and an
-  `Origin:` line (the bare repo). Only `/temper:auto` reads them.
+  stacks never clash. That holds when the app runs a service or needs one, such as
+  a database. Otherwise the grill records a `No Docker` Constraint, and tests run
+  the built program directly.
+- **`.claude/temper.md`** gains a `Board:` line (the Kaneo project) and a
+  `GitHub:` line (`<owner>/<repo>`). Only the board commands and the watcher read
+  them.
 
 ## Uninstall
+
+### Stop the watcher first
+
+On the VM, before the plugin goes: the service runs the plugin's own copy.
+
+```
+temper-watch uninstall
+```
+
+Then delete what it kept: `~/.local/state/temper-watch/` (state, events log,
+Safety Net), `~/.local/share/temper-watch/` (its mirrors and clones: an
+unfinished card's branch exists only there) and `~/.config/temper/` (the key file and
+`watch.json`). Delete the key file on every other machine that has one too.
 
 ### Remove the plugin
 
@@ -469,13 +670,8 @@ Uninstalling leaves every repo's own files as they were. In each one:
   save what you want first.
 - **`.superpowers/`** — a build that stopped partway through can leave its
   workspace here. It's gitignored, so delete the folder.
-- **`/temper:auto`'s leftovers** — stop any loop first. Then delete its state
-  folder, `~/.claude/temper-auto/<project>/`; the bare repo (default
-  `~/git/<repo>.git`) once you have everything from it; for a repo with its own
-  remote, the `temper` remote (`git remote remove temper`) and the loop clone
-  (default `~/Developer/<repo>-temper`); for a repo without one, the `origin` it
-  was given, which is the bare repo. The Kaneo project keeps its `Origin:`,
-  `Repo:` and `Loop:` lines until you edit its description.
+- **The Kaneo project** keeps its `GitHub:` line until you edit its
+  description. Without it, the watcher no longer builds that board.
 
 ## Workflows
 
@@ -685,36 +881,64 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `/temper:auto`
+### `/temper:ticket` and `/temper:project`
+
+They only write cards. Nothing is built until the watcher picks a card up.
 
 ```mermaid
 flowchart TD
-    pre["Preflight<br/>Linux, Node, Kaneo token from your shell"]:::temper
-    board["Link or create the Kaneo project<br/>an Initiative in Grilling"]:::temper
-    grill["The grill, one question at a time<br/>draft cards appear in Backlog"]:::temper
-    go(["You answer Go? once<br/>temper-board go moves the tree to Ready"]):::you
-    setup["Repo setup<br/>bare repo holds main, the loop works in a clone"]:::temper
+    pre["Startup<br/>Board: and GitHub: lines, Node, the Kaneo key file"]:::temper
+    kind{"Which command?"}:::temper
+    tgrill["The grill, in numbered rounds<br/>can offer a switch to /temper:project"]:::temper
+    card["One card in Backlog<br/>Story, Bug, Chore or Improvement"]:::temper
+    ready(["You answer Move it to Ready now?"]):::you
+    init["An Initiative in Grilling"]:::temper
+    pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
+    go(["You answer Go? once<br/>the tree moves to Ready"]):::you
+    watch["The watcher builds it"]:::temper
 
-    subgraph loop["The loop, every 30 to 60 s, nobody at the keyboard"]
-        direction TB
-        next["Next card whose blockers are Done"]:::temper
-        subgraph card["A fresh claude -p session per card, guarded"]
-            direction LR
-            c1["plan and build<br/>Superpowers"]:::sp --> c2["check<br/>review panel"]:::temper --> c3["live test<br/>compose, or the built program"]:::temper --> c4["gates in a fresh clone<br/>review record, ready-to-land"]:::temper
-        end
-        land["Land: the loop's own code, never Claude<br/>rebase, gates, squash-merge, fsck, publish"]:::temper
-        back["Red gate or rebase conflict<br/>back to In Progress, a fix round"]:::temper
-        blocked["Budget or anything else<br/>Blocked, with a Needs you note"]:::temper
-        next --> card --> land
-        land -.-> back -.-> card
-        card -.-> blocked
-        land -.-> blocked
+    pre --> kind
+    kind -- ticket --> tgrill --> card --> ready --> watch
+    kind -- project --> init --> pgrill --> go --> watch
+    tgrill -. too big .-> init
+
+    classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+```
+
+### `temper-watch`
+
+```mermaid
+flowchart TD
+    boards["Every 30 to 60 s<br/>read every linked board, fetch each clone"]:::temper
+    upkeep["Upkeep of open PRs<br/>CI, main moved, merged or closed"]:::temper
+    land["Land what is ready-to-land<br/>the watcher's own code, never Claude"]:::temper
+    next["Next card: In Progress first,<br/>then the top of Ready, round-robin across boards"]:::temper
+
+    subgraph card["A fresh claude -p session per card, guarded by CC Safety Net and temper's guard"]
+        direction LR
+        c1["plan and build<br/>Superpowers"]:::sp --> c2["check<br/>review panel"]:::temper --> c3["live test<br/>compose, or the built program"]:::temper --> c4["gates in a fresh clone<br/>ready-to-land"]:::temper
     end
 
-    done["Wrap-up on the Initiative<br/>gaps wait in Backlog"]:::temper
-    you(["You read the board, pull main<br/>answer Blocked cards, move them to Ready"]):::you
+    ticket["Ticket: gates, push the branch<br/>open a PR to main"]:::temper
+    project["Project card: gates, squash-merge<br/>onto the project branch, Done"]:::temper
+    wrap["Every epic Done: wrap-up<br/>one PR from the project branch"]:::temper
+    ci{"CI on the PR"}:::temper
+    review["In Review, with the PR link"]:::temper
+    back["Red CI, a failed land or a conflict<br/>back to In Progress, a fix round"]:::temper
+    blocked["Over a budget, or needs you<br/>Blocked, and its project pauses"]:::temper
+    merge(["You review and merge<br/>merged: Done, closed: Backlog"]):::you
 
-    pre --> board --> grill --> go --> setup --> loop --> done --> you
+    boards --> upkeep --> land --> next --> card
+    card --> land
+    land --> ticket --> ci
+    land --> project --> wrap --> ci
+    ci -- green or no CI --> review --> merge
+    ci -- red --> back
+    land -.-> back
+    back -.-> card
+    card -.-> blocked
+    back -.-> blocked
 
     classDef sp fill:#FAECE7,stroke:#993C1D,color:#4A1B0C
     classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
@@ -723,22 +947,21 @@ flowchart TD
 
 ### Side by side
 
-| | `/feature` | `/bug` | `/refactor` | `/overhaul` | `/review` | `/cleanup` | `/auto` |
-|---|---|---|---|---|---|---|---|
-| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | `refactor/<effort>`, then `refactor/<effort>-<NN>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` per card |
-| You type a command | `/to-spec` | — | — | `/to-tickets` | — | — | — |
-| Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove | Go? |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing | a fresh session per card, unattended |
-| Review seats | 5 | 6 | 6 | 6 per ticket | 6 | 0 | 3 to 6 per card |
-| Fixes return to the gates | yes | yes | yes | yes | no | no | yes |
-| Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only | squash merges on the bare repo's `main` |
+| | `/feature` | `/bug` | `/refactor` | `/overhaul` | `/review` | `/cleanup` | `/ticket` | `/project` |
+|---|---|---|---|---|---|---|---|---|
+| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | `refactor/<effort>`, then `refactor/<effort>-<NN>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `<kind>/<ticket>-<slug>` per card |
+| You type a command | `/to-spec` | — | — | `/to-tickets` | — | — | — | — |
+| Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove | Move it to Ready now? | Go? |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing | the watcher, unattended | the watcher, a fresh session per card |
+| Review seats | 5 | 6 | 6 | 6 per ticket | 6 | 0 | scaled to the diff | scaled to the diff, per card |
+| Fixes return to the gates | yes | yes | yes | yes | no | no | yes | yes |
+| Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the project |
 
 `/feature` has five review seats rather than six because Superpowers' build loop
-already ran the quality review on the whole branch.
-A `/auto` card scales the panel to its diff. A full panel has five seats on a
-story card, for the same reason, and six on its other cards; a light panel drops
-Comments and Security, leaving three seats on a story card and four on the rest.
-Architecture sits on every panel except where the diff has no code.
+already ran the quality review on the whole branch. A card's review is scaled to
+its diff by `temper-review-plan`: a full or light panel, with or without the
+quality seat. A light panel drops Comments and Security. Architecture sits on
+every panel except where the diff has no code.
 
 ## The shared ending
 
@@ -755,7 +978,7 @@ Every command except `/review` and `/cleanup` finishes with the same two skills.
    code. Comments from `comments-reviewer`, which follows the repo's own comment
    rules; security from `security-review`, only when the branch touches a risky
    path; quality from `requesting-code-review` when Superpowers hasn't already
-   run it. A light panel (used by `/temper:auto` cards) seats Standards, Spec,
+   run it. A light panel (used by board cards) seats Standards, Spec,
    Architecture and Quality.
 3. **Fixes.** One fix agent receives every finding. Then back to the gates, and
    only the fixed findings are checked again. Two rounds on the same finding
@@ -796,14 +1019,18 @@ It never merges.
 | What | Where | Lifetime |
 |---|---|---|
 | Worktree | `.claude/worktrees/<slug>` | until `/temper:cleanup` removes it |
-| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours | `<kind>/<ticket>-<slug>` per card |
+| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours |
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
 | Repo config | `.claude/temper.md` | permanent |
-| `/temper:auto` event log | `~/.claude/temper-auto/<project>/events.log` | permanent; appended to by every board write and the loop |
-| Loop folder | your own folder, or a separate clone (default `~/Developer/<repo>-temper`) when it kept its own remote | permanent |
-| Bare repo | default `~/git/<repo>.git` | permanent: it holds `main` and every card's branch |
+| Kaneo key file | `~/.config/temper/kaneo` | permanent; mode 600 or 400 |
+| Watcher settings | `~/.config/temper/watch.json` | permanent; optional |
+| Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper-watch uninstall` |
+| Watcher state | `~/.local/state/temper-watch/` | permanent: card budgets, open PRs, `status.json`, Safety Net |
+| Watcher event log | `~/.local/state/temper-watch/events.log` | permanent; appended to by the watcher |
+| Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | permanent; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
+| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | permanent; fetched from the mirror; a card's worktree and branch go once its work lands or its PR closes |
 
 ## Design decisions
 
@@ -877,9 +1104,12 @@ not run. These can only be settled by a real run:
 - **GitHub or GitLab issue trackers.** Four things depend on local markdown:
   where tickets live, how status is recorded, how `code-review` finds the spec,
   and what gets deleted before the PR.
-- **Chores, outside `/temper:auto`.** A docs or config change doesn't need a
-  `/temper:feature` or `/temper:bug` pipeline. `/temper:auto`'s Chore cards are
-  the exception.
+- **Chores, outside the board.** A docs or config change doesn't need a
+  `/temper:feature` or `/temper:bug` pipeline. A Chore card, from `/temper:ticket`
+  or `/temper:project`, is the exception.
+- **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
+- **Merging by temper.** The watcher never merges a pull request into the default
+  branch, and it doesn't rework a PR after your review.
 
 ## Files
 
@@ -894,13 +1124,14 @@ temper/
 │   ├── overhaul.md
 │   ├── review.md
 │   ├── cleanup.md
-│   └── auto.md              /temper:auto: grill to board, then the card loop
+│   ├── ticket.md            /temper:ticket: grill one card onto the board
+│   └── project.md           /temper:project: grill an Initiative tree onto the board
 ├── skills/
 │   ├── start/               worktree from main, branch named for the work
 │   ├── baseline/            a refactor's before: the gates, caching off
 │   ├── reshape/             the pin, then the move in green steps
 │   ├── check/               gates, review panel, fixes, verify, the decision
-│   ├── standards/           setup's pass 4: offer missing lint, format and type tools
+│   ├── standards/           setup's pass 5: offer missing lint, format and type tools
 │   ├── stack-skills/        pick up to four installed skills for the repo's stack
 │   ├── finish/              clear .scratch, gate again, open the PR
 │   ├── progress/            one-line updates while a run works
@@ -908,8 +1139,7 @@ temper/
 ├── agents/
 │   ├── architecture-reviewer.md
 │   └── comments-reviewer.md
-├── lib/                     /temper:auto's runner: board, loop, land, guard
-├── bin/                     its commands: temper-board, temper-loop, temper-gates and the rest
-├── shims/                   the gh stand-in card sessions get
+├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
+├── bin/                     its commands: temper-watch, temper-board, temper-gates and the rest
 └── test/                    node --test suites for lib/ and bin/
 ```

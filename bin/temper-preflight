@@ -4,8 +4,8 @@
 // creds: never prints the token.
 var preflight = require(require('path').join(__dirname, '..', 'lib', 'preflight.cjs'));
 var check = process.argv[2];
-if (check !== 'platform' && check !== 'node' && check !== 'creds') {
-  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | creds\n');
+if (check !== 'platform' && check !== 'node' && check !== 'creds' && check !== 'gh') {
+  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | gh | creds\n');
   process.exit(2);
 }
 
@@ -28,25 +28,33 @@ if (check === 'node') {
   process.stdout.write('node v' + found + ' ok\n');
 }
 
-if (check === 'creds') {
-  var url = process.env.TEMPER_KANEO_URL;
-  var token = process.env.TEMPER_KANEO_TOKEN;
-  var missing = [];
-  if (!url) missing.push('TEMPER_KANEO_URL');
-  if (!token) missing.push('TEMPER_KANEO_TOKEN');
-  if (missing.length) {
-    process.stderr.write([
-      'temper:auto needs ' + missing.join(' and ') + ' exported in the shell that starts claude.',
-      'Quit Claude Code, then in that shell run (the token prompt is hidden):',
-      '',
-      '  read -rs TEMPER_KANEO_TOKEN && export TEMPER_KANEO_TOKEN TEMPER_KANEO_URL=<your Kaneo URL>',
-      '  claude',
-      '',
-      'Then run /temper:auto again. Never paste the token into the chat or write it to a file.',
-      '',
-    ].join('\n'));
+if (check === 'gh') {
+  var ran = require('child_process').spawnSync('gh', ['--version'], { encoding: 'utf8' });
+  var gh = preflight.checkGh(ran.status === 0 ? ran.stdout : '');
+  if (!gh.ok) {
+    process.stderr.write(gh.message + '\n');
     process.exit(1);
   }
+  process.stdout.write('gh ' + gh.version + ' ok\n');
+}
+
+if (check === 'creds') {
+  // keyfile.mjs is ESM; import() through Function keeps this file parseable on an old Node.
+  var loadKeyfile = new Function('p', 'return import(p)');
+  loadKeyfile(require('url').pathToFileURL(require('path').join(__dirname, '..', 'lib', 'keyfile.mjs')).href)
+    .then(function (keyfile) {
+      var found;
+      try {
+        found = keyfile.kaneoCredentials({ env: process.env });
+      } catch (err) {
+        process.stderr.write(err.message + '\n');
+        process.exit(1);
+      }
+      credsCheck(found.url, found.key);
+    });
+}
+
+function credsCheck(url, token) {
   // Behind a proxy, Node's fetch uses it only when NODE_USE_ENV_PROXY is set at startup (setting it
   // now is too late), so run once more with it set.
   var env = process.env;
@@ -59,7 +67,7 @@ if (check === 'creds') {
     process.stdout.write(message.split(token).join('***') + '\n');
     process.exit(code);
   };
-  try { new URL(url); } catch (err) { done('kaneo: TEMPER_KANEO_URL is not a URL', 1); }
+  try { new URL(url); } catch (err) { done('kaneo: the url is not a URL', 1); }
   fetch(url.replace(/\/+$/, '') + '/api/workspace', {
     headers: { authorization: 'Bearer ' + token },
     signal: AbortSignal.timeout(15000),

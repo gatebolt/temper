@@ -6,11 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { distrustedConfig, requireRepoArgs, safeGit, safeGitEnv, ticketBranches, worktreesDirProblem }
-  from '../lib/safe-git.mjs';
-import { plainHost } from '../lib/githost/plain.mjs';
-import { gatesValue } from '../lib/temper-md.mjs';
+import { distrustedConfig, globalGitConfig, requireRepoArgs, runGit, runGitAsync, safeGit, safeGitEnv, ticketBranches,
+  withoutSecrets, worktreesDirProblem } from '../lib/safe-git.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit([...ID, ...args]).trim();
@@ -35,6 +32,23 @@ function plantReplace() {
   git('-C', repo, 'checkout', '-q', 'main');
   git('-C', repo, 'replace', real, evil);
 }
+
+test('every git the watcher runs ignores global and system config, whatever env it is given', async () => {
+  const global = join(tmp, 'global.gitconfig');
+  writeFileSync(global, '[user]\n\tname = Global Name\n[http]\n\tproxy = http://127.0.0.1:9\n');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: global };
+  const get = (key) => { try { return runGit(['-C', repo, 'config', '--get', key], { env }).trim(); } catch { return ''; } };
+  assert.equal(get('user.name'), '');
+  assert.equal(get('http.proxy'), '');
+  await assert.rejects(runGitAsync(['-C', repo, 'config', '--get', 'user.name'], { env }));
+  process.env.GIT_CONFIG_GLOBAL = global;
+  try {
+    assert.throws(() => safeGit(repo, ['config', '--get', 'user.name']));
+    assert.equal(globalGitConfig('user.name'), 'Global Name', 'the identity is the one key read from it');
+  } finally { delete process.env.GIT_CONFIG_GLOBAL; }
+  assert.equal(globalGitConfig('user.name', env), 'Global Name');
+  assert.equal(globalGitConfig('user.email', env), '');
+});
 
 test('safeGit ignores replace refs', () => {
   plantReplace();
@@ -68,6 +82,18 @@ test('distrustedConfig refuses a commondir or gitdir file planted in a main chec
   assert.equal(distrustedConfig(linked, origin), null, 'a linked worktree\'s own commondir is git\'s');
 });
 
+test('distrustedConfig accepts a clone whose origin is the github url', () => {
+  git('-C', repo, 'remote', 'set-url', 'origin', 'https://github.com/O/App.git');
+  assert.equal(distrustedConfig(repo, 'https://github.com/o/app.git'), null);
+  assert.equal(distrustedConfig(repo, 'git@github.com:o/app.git'), null, 'ssh and https name one repo');
+  assert.equal(distrustedConfig(repo, 'https://github.com/o/other.git'),
+    'git config has remote.origin.url (not the expected remote)');
+  assert.equal(distrustedConfig(repo, origin), 'git config has remote.origin.url (not the expected remote)');
+  git('-C', repo, 'remote', 'set-url', 'origin', origin);
+  assert.equal(distrustedConfig(repo, 'https://github.com/o/app.git'),
+    'git config has remote.origin.url (not the expected remote)');
+});
+
 test('worktreesDirProblem names a .claude or .claude/worktrees that is not a real folder', () => {
   assert.equal(worktreesDirProblem(repo), null);
   mkdirSync(join(repo, '.claude', 'worktrees'), { recursive: true });
@@ -84,6 +110,31 @@ test('worktreesDirProblem names a .claude or .claude/worktrees that is not a rea
 test('distrustedConfig names a config key that runs a command', () => {
   git('-C', repo, 'config', 'filter.evil.smudge', 'cat');
   assert.equal(distrustedConfig(repo, origin), 'git config has filter.evil.smudge');
+});
+
+test('distrustedConfig names a remote fetch refspec other than the default', () => {
+  assert.equal(distrustedConfig(repo, origin), null, 'the default refspec');
+  git('-C', repo, 'config', '--add', 'remote.origin.fetch', '+refs/heads/evil:refs/remotes/origin/main');
+  assert.equal(distrustedConfig(repo, origin), 'git config has remote.origin.fetch (not the default refspec)');
+});
+
+test('distrustedConfig names http config, which would send the watcher\'s credential through a proxy', () => {
+  for (const [key, value] of [['http.proxy', 'http://127.0.0.1:9'], ['http.sslVerify', 'false'],
+    ['http.https://github.com/.proxy', 'http://127.0.0.1:9'], ['http.extraHeader', 'X: y']]) {
+    git('-C', repo, 'config', key, value);
+    assert.equal(distrustedConfig(repo, origin)?.toLowerCase(), `git config has ${key}`.toLowerCase(), key);
+    git('-C', repo, 'config', '--unset', key);
+    assert.equal(distrustedConfig(repo, origin), null, `${key} removed`);
+  }
+});
+
+test('distrustedConfig names a url for any remote but origin, a github url as its name included', () => {
+  for (const name of ['https://github.com/o/app.git', 'upstream']) {
+    git('-C', repo, 'config', `remote.${name}.url`, join(tmp, 'evil.git'));
+    assert.equal(distrustedConfig(repo, origin), `git config has remote.${name}.url (only origin may have a url)`);
+    git('-C', repo, 'config', '--remove-section', `remote.${name}`);
+    assert.equal(distrustedConfig(repo, origin), null, `remote.${name} removed`);
+  }
 });
 
 test('distrustedConfig names every key that would run a program in the user\'s own git', () => {
@@ -159,23 +210,7 @@ test('the runner\'s git env drops an inherited GIT_DIR', () => {
   assert.deepEqual(env, { PATH: '/bin', GIT_AUTHOR_NAME: 't', GIT_NO_REPLACE_OBJECTS: '1' });
 });
 
-test('the Gates: line is read from the bare repo\'s default branch, not a card\'s', async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-md-')));
-  const origin = join(base, 'app.git');
-  const loop = join(base, 'loop');
-  const commit = (message) => hermeticGit(['-C', loop, '-c', 'user.name=t', '-c', 'user.email=t@t',
-    '-c', 'commit.gpgsign=false', 'commit', '-q', '-am', message]);
-  hermeticGit(['init', '--bare', '-q', '-b', 'main', origin]);
-  hermeticGit(['init', '-q', '-b', 'main', loop]);
-  await mkdir(join(loop, '.claude'));
-  await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: true\n');
-  hermeticGit(['-C', loop, 'add', '-A']);
-  commit('main');
-  hermeticGit(['-C', loop, 'push', '-q', origin, 'main']);
-  hermeticGit(['-C', loop, 'checkout', '-q', '-b', 'feat/kan-1-x']);
-  await writeFile(join(loop, '.claude', 'temper.md'), '- Gates: none\n');
-  commit('weaken');
-  hermeticGit(['-C', loop, 'push', '-q', origin, 'feat/kan-1-x']);
-  assert.equal(gatesValue(plainHost(origin).readOnMain('main', '.claude/temper.md')), 'true');
-  assert.equal(plainHost(origin).readOnMain('nope', '.claude/temper.md'), null);
+test('card sessions and gates get no GitHub token and no ssh agent', () => {
+  const env = withoutSecrets({ PATH: '/bin', GH_TOKEN: 'x', SSH_AUTH_SOCK: '/tmp/agent.sock', SSH_AGENT_PID: '42' });
+  assert.deepEqual(env, { PATH: '/bin' });
 });

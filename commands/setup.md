@@ -1,10 +1,10 @@
 ---
-description: "Check a repo is ready for temper and write its .claude/temper.md. Run once per repo."
+description: "Check a repo is ready for temper, link it to its Kaneo board and write its .claude/temper.md. Run once per repo."
 ---
 
 # temper setup
 
-Run from the repo's main checkout. Four passes, in order. Each one ends in a
+Run from the repo's main checkout. Five passes, in order. Each one ends in a
 pass, or a stop that names what to fix.
 
 ## 1. Plugins and tools
@@ -79,7 +79,7 @@ Work out each field from the repo itself:
 - **Commits** — the repo's documented commit message rules, or the convention
   `git log` shows consistently.
 
-Propose the whole file in exactly this shape, and for each value say where it came
+Propose the fields in exactly this shape, and for each value say where it came
 from, so the user can accept it in a word:
 
 ```markdown
@@ -93,20 +93,80 @@ from, so the user can accept it in a word:
 
 Every field carries a value: a field with nothing to put in it says `none`.
 
-If the file already exists, show the differences field by field and change only
-what the user confirms.
+If the file already exists, show the differences field by field and keep only
+the changes the user confirms. Pass 4 adds the board's lines and writes the file.
 
-Write the file once the user confirms it. Leave it uncommitted, and tell the user
-to commit it through their usual process: temper commands start only from a clean
-tree, and every worktree reads the committed copy.
+Done when every field has a value the user confirmed.
 
-Done when the file is written and every field has a value.
+## 4. Link the board
 
-## 4. Standard tools
+The temper watcher builds cards into pull requests on GitHub, and
+`/temper:ticket` and `/temper:project` write cards to the board this pass links.
+`temper-preflight` and `temper-board` come with this plugin, on PATH while it is
+enabled; if one isn't found, call it by its full path under this plugin's `bin/`.
+
+1. Run `git remote get-url origin` and take `<owner>/<repo>` from it, from the
+   SSH form (`git@github.com:<owner>/<repo>.git`) or the HTTPS one
+   (`https://github.com/<owner>/<repo>.git`), without `.git`. With no `origin`, or
+   one that isn't on GitHub, stop: temper builds only GitHub repos.
+2. Run `temper-preflight creds`. It checks the Kaneo key file,
+   `~/.config/temper/kaneo`, and the key against the server. If it fails, show its
+   message, which says how to create the file or fix its mode, and stop. The key
+   never goes into chat, a command, a file or a log: the user writes the file
+   themselves, at a hidden prompt.
+3. Run `temper-board workspaces`. With exactly one, use it. With more than one,
+   ask which to use, listing them by name.
+4. Run `temper-board projects --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`
+   and show the projects by name and key. A project whose `attached` is not null
+   is linked to another repo: list it as attached, with its line, and say it can't
+   be chosen. When `.claude/temper.md` already has a `- Board: kaneo project <id>`
+   line, name that project first. Then ask once: *Use an existing project or
+   create a new one?*
+   - **Existing project:** the user names one that isn't attached. Run
+     `temper-board project-link --project <id> --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`.
+     It adds only the temper columns the project lacks, after its own, and the
+     type labels and `Paused` the workspace lacks. It never renames, reorders or
+     deletes a column, and never touches a card. It writes the
+     `GitHub: <owner>/<repo>` line into the project's description, in place of
+     any old `Repo:`, `Origin:` or `Loop:` line, and keeps the rest. Tell the user
+     which columns and labels it added (`addedColumns`, `addedLabels`; say so when
+     none were). If it refuses because the project is linked to another repo,
+     show its message and ask again. The project's own cards stay where they are:
+     the watcher builds only cards that carry a `type:` label and sit in a temper
+     column.
+   - **New project:** ask for the project's name and key, recommending a key: 2
+     to 6 letters, such as `LINK`. It is the slug, and every ticket is the key and
+     a number (`LINK-12`), so a key is letters and digits in runs joined by single
+     dashes (`APP2`, `LINK-SHORTENER`); `project-create` refuses anything else,
+     and `project-link` refuses a project whose key is anything else. Then run
+     `temper-board project-create --workspace <workspace id> --json '{"name":"<name>","slug":"<key, lowercase>","github":"<owner>/<repo>"}'`.
+     It adds temper's columns and the workspace labels too; report them as for
+     an existing project (`addedColumns`, `addedLabels`).
+5. Add these two lines to the fields pass 3 settled, dropping any `- Origin:`
+   line an old setup left, and write `.claude/temper.md`:
+
+   ```markdown
+   - Board: kaneo project <id>
+   - GitHub: <owner>/<repo>
+   ```
+
+   Leave it uncommitted. Unless pass 5 puts it in the tools pull request, tell
+   the user to commit it through their usual process: temper commands start
+   only from a clean tree, and every worktree reads the committed copy. The watcher builds from what is on GitHub, so the
+   file must reach the default branch there.
+6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
+   installed there once, with its own key file: `temper-watch install`. It finds
+   every linked board from Kaneo, so a new repo needs nothing more on the VM.
+
+Done when the project is linked, `.claude/temper.md` is written with every field,
+the `Board:` line and the `GitHub:` line, and the user knows about
+`temper-watch install`.
+
+## 5. Standard tools
 
 Load `temper:standards`. When the user accepts tools on a first setup, the new
 `.claude/temper.md` goes in the tools pull request instead of being left
-uncommitted.
+uncommitted, and the user isn't asked to commit it.
 
 Done when it has opened the tools pull request, the user has declined it, nothing
 is missing, or the pass stopped, and the missing-stack-skills line is shown.

@@ -4,13 +4,13 @@ import { parseStreamLine } from '../lib/relay.mjs';
 
 const assistant = (text) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
 
-test('a progress line gets the card prefix', () => {
-  assert.deepEqual(parseStreamLine(assistant('check: gates — pass (41s)'), 12), { lines: ['#12 check: gates — pass (41s)'] });
+test('a progress line gets the ticket prefix', () => {
+  assert.deepEqual(parseStreamLine(assistant('check: gates — pass (41s)'), 'KAN-12'), { lines: ['KAN-12 check: gates — pass (41s)'] });
 });
 
 test('prose mixed with two progress lines gives only the two', () => {
   const text = 'Let me run the gates now.\nbuild: task 1/3 — add the table\nSome prose: with a colon but no dash.\ncheck: fixes — round 1, fixing 2 findings\nDone.';
-  assert.deepEqual(parseStreamLine(assistant(text), 7).lines, ['#7 build: task 1/3 — add the table', '#7 check: fixes — round 1, fixing 2 findings']);
+  assert.deepEqual(parseStreamLine(assistant(text), 'KAN-7').lines, ['KAN-7 build: task 1/3 — add the table', 'KAN-7 check: fixes — round 1, fixing 2 findings']);
 });
 
 test('tool use and other events give no lines', () => {
