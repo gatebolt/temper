@@ -324,6 +324,7 @@ test('check seats Architecture and judges standards against recognised tools and
   assert.match(panel, /recognised-standard breaches beyond it are notes/);
   assert.match(panel, /stack-skill rule/);
   assert.match(panel, /no code/);
+  assert.match(panel, /Take that from the caller when it gives one/);
   assert.match(check, /- Architecture: <outcome> \| not run — no code in the diff/);
   assert.match(check, /no installed skill for/);
   const fixes = check.slice(check.indexOf('## 3. Fixes'), check.indexOf('## 4.'));

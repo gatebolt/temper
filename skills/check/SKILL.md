@@ -88,10 +88,12 @@ and recognised-standard breaches beyond it are notes, not blocking. Recognised
 standards block only in categories the repo leaves empty. Framework conventions
 and stack-skill rules still block.
 
-Architecture sits on both panels, except when the diff changes no code (every
-changed file is a test, config, doc, lockfile or generated file): then it is
-**not run — no code in the diff**. Anything the architecture reviewer rates note
-is not blocking.
+Architecture sits on both panels, except when the diff changes no code: then it
+is **not run — no code in the diff**. Take that from the caller when it gives one,
+the same as Quality's no-code reason: a card's review plan, whose quality reason
+says the diff has no code. Otherwise work it out from the changed paths: no code
+means every changed file is a test, config, doc, lockfile or generated file.
+Anything the architecture reviewer rates note is not blocking.
 
 `code-review`'s smell baseline is a judgement call by its own definition: report
 each smell, and treat it as not blocking.
