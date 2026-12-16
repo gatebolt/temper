@@ -13,6 +13,7 @@ test('check keeps the full panel as its default and offers a light one', () => {
   assert.match(check, /\*\*Panel\*\* — `full`[^\n]*default/);
   assert.match(check, /not run — light panel/);
   assert.match(check, /\*\*Security sits only when the branch earns it\.\*\*/);
+  assert.match(check.replace(/\n\s*/g, ' '), /`light` seats Standards, Spec, Architecture and[^.]*Quality/);
 });
 
 test('the card skill scales its review to the diff with temper-review-plan', () => {
@@ -306,4 +307,18 @@ test('the architecture reviewer blocks only on conventions and clear-cut structu
   for (const b of [/framework convention/i, /circular dependenc/i, /layer boundary/i]) assert.match(a, b);
   assert.match(a, /\*\*note\*\*/);
   assert.match(a, /never install/i);
+});
+
+test('check seats Architecture and judges standards against recognised tools and stack skills', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  const panel = check.slice(check.indexOf('## 2. The review panel'), check.indexOf('## 3.'));
+  assert.match(panel, /\*\*Architecture\*\*[^\n]*`temper:architecture-reviewer`/);
+  assert.match(panel, /`temper:stack-skills`' Reviewing section/);
+  assert.match(panel, /recognised standards/);
+  assert.match(panel, /stack-skill rule/);
+  assert.match(panel, /no code/);
+  assert.match(check, /- Architecture: <outcome> \| not run — no code in the diff/);
+  assert.match(check, /no installed skill for/);
+  const fixes = check.slice(check.indexOf('## 3. Fixes'), check.indexOf('## 4.'));
+  assert.match(fixes, /`temper:stack-skills`' Writing section/);
 });
