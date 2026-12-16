@@ -58,9 +58,11 @@ Every **seat** reviews the same commit, against the fixed point and the intent,
 and nothing is changed until every seat has reported. Seats that are agents go out
 together in a single message.
 
-Give every seat the gate record from step 1: the commit, each command and its
-result. A seat doesn't run the gates again on that commit; it may run them on an
-earlier commit, to check that each commit passes its gates.
+Give every seat the gate record: step 1's run on `HEAD`, and every gate run the
+session made on an earlier commit of this branch (a build's, or a reshape step's),
+each with its commit, commands and results. A seat doesn't run the gates again on a
+commit that has a record; it may run them on a commit without one, to check that
+each commit passes its gates.
 
 | Seat | Runs | Blocking findings |
 |---|---|---|
