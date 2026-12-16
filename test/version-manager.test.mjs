@@ -14,6 +14,9 @@ import { IDENTITY, bootBoard, makeLoopRepo } from './helpers/board-fixture.mjs';
 import { appendEvent } from '../lib/events.mjs';
 import { runCycle } from '../lib/loop.mjs';
 import { landCard } from '../lib/land.mjs';
+import { githubHost } from '../lib/githost/github.mjs';
+import { prStore } from '../lib/prs.mjs';
+import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
@@ -135,15 +138,20 @@ test('landing runs the gates through temper-gates with node only on the fnm-styl
   hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false',
     '-C', t.loop, 'commit', '-qam', 'gates']);
   hermeticGit(['-C', t.loop, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
-  const lines = [];
-  t.opts.land = (card) => landCard({
-    card, board: t.board, loopFolder: t.loop, originPath: t.origin, projectId: t.opts.projectId, home: t.home,
-    env: t.env, events: (l) => { lines.push(l); appendEvent(t.opts.projectId, l, { home: t.home }); } });
-
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'landed');
-  assert.equal(await t.column(), 'Done', lines.join('\n'));
+  // The card session leaves its card In Review; a land takes it from In Progress.
+  await t.board.moveCard(t.card.id, 'In Progress');
+  const stateFile = join(t.base, 'gh-state.json');
+  const host = githubHost({ repo: 'o/app', remote: t.origin, gh: fakeGh(join(t.base, 'ghbin'), stateFile),
+    env: fakeGhEnv(stateFile) });
+  const lines = [];
+  const result = await landCard({
+    card: t.card, board: t.board, clone: t.loop, host, target: 'main', projectId: t.opts.projectId, home: t.home,
+    prs: prStore(join(t.base, 'prs.json')), env: t.env, events: (l) => lines.push(l) });
+
+  assert.equal(result.ok, true, lines.join('\n'));
   assert.match(lines.join('\n'), /^#2 land: gates — node -e 'process\.exit\(0\)': pass/m);
   assert.match(lines.join('\n'), /^#2 land: gates — \[ "\$\(command -v node\)" = .*: pass/m);
-  assert.match(hermeticGit(['--git-dir', t.origin, 'log', '--format=%s', 'main']), /^thing \(KAN-2\)$/m);
+  assert.equal(hermeticGit(['--git-dir', t.origin, 'log', '-1', '--format=%s', 'feat/kan-2-thing']).trim(),
+    'add thing');
 });

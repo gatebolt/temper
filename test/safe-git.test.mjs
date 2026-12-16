@@ -68,6 +68,18 @@ test('distrustedConfig refuses a commondir or gitdir file planted in a main chec
   assert.equal(distrustedConfig(linked, origin), null, 'a linked worktree\'s own commondir is git\'s');
 });
 
+test('distrustedConfig accepts a clone whose origin is the github url', () => {
+  git('-C', repo, 'remote', 'set-url', 'origin', 'https://github.com/O/App.git');
+  assert.equal(distrustedConfig(repo, 'https://github.com/o/app.git'), null);
+  assert.equal(distrustedConfig(repo, 'git@github.com:o/app.git'), null, 'ssh and https name one repo');
+  assert.equal(distrustedConfig(repo, 'https://github.com/o/other.git'),
+    'git config has remote.origin.url (not the expected remote)');
+  assert.equal(distrustedConfig(repo, origin), 'git config has remote.origin.url (not the expected remote)');
+  git('-C', repo, 'remote', 'set-url', 'origin', origin);
+  assert.equal(distrustedConfig(repo, 'https://github.com/o/app.git'),
+    'git config has remote.origin.url (not the expected remote)');
+});
+
 test('worktreesDirProblem names a .claude or .claude/worktrees that is not a real folder', () => {
   assert.equal(worktreesDirProblem(repo), null);
   mkdirSync(join(repo, '.claude', 'worktrees'), { recursive: true });
