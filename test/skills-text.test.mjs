@@ -285,3 +285,14 @@ test('check skips its first gate run whenever the main session\'s own run on HEA
   assert.match(check, /The first gate run is skipped when the main session/);
   assert.doesNotMatch(check, /may be skipped/);
 });
+
+test('the stack-skills skill picks skills from the stack, never from temper.md', () => {
+  const s = skill('stack-skills').replace(/\n\s*/g, ' ');
+  assert.match(s, /name: stack-skills/);
+  for (const h of ['## The stack', '## Choosing', '## Writing', '## Reviewing', '## What to record']) assert.ok(s.includes(h), h);
+  assert.match(s, /package\.json/);
+  assert.match(s, /at most four/);
+  assert.match(s, /Not checked/);
+  assert.match(s, /`Skills:`/);
+  assert.doesNotMatch(s, /Skills field|declared|test-driven-development/);
+});
