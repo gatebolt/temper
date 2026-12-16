@@ -34,7 +34,7 @@ is dirty. Then run every gate command in order, and record the commit
 baseline, also run each command it lists and compare test by test: every test that
 passed at the baseline still passes.
 
-The first gate run may be skipped only when the main session has just run every
+The first gate run is skipped when the main session has just run every
 gate command on the current `HEAD` with a clean tree, and that run's commit, exit
 statuses and output are still in front of you: that run is the record. A
 subagent's report doesn't count. With a baseline, compare that run's output

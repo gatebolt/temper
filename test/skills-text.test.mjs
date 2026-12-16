@@ -279,3 +279,9 @@ test('by-reference testing runs only files that name the change; the gate run co
     assert.match(t, /reaches it only indirectly is left to the gate run/, name);
   }
 });
+
+test('check skips its first gate run whenever the main session\'s own run on HEAD is in front of it', () => {
+  const check = skill('check').replace(/\n\s*/g, ' ');
+  assert.match(check, /The first gate run is skipped when the main session/);
+  assert.doesNotMatch(check, /may be skipped/);
+});
