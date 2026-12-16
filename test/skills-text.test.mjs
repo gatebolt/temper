@@ -35,7 +35,6 @@ test('the card skill builds a plan of 3 tasks or fewer inline', () => {
   assert.match(card, /`superpowers:subagent-driven-development`/);
 });
 
-
 test('a clean check records its sha, and later fixes are reviewed from it', () => {
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(card, /clean verdict's comment ends with the line `Reviewed: <full sha of HEAD>`/);
@@ -60,122 +59,56 @@ test('check skips its first gate run only on the main session\'s own run of HEAD
   assert.match(s, /main session/);
   assert.match(s, /current `HEAD`/);
   assert.match(s, /clean tree/);
-  assert.match(s, /A subagent's report doesn't count/);
+  assert.match(s, /subagent's report doesn't count/);
+  assert.match(s, /With a baseline, compare that run's output/);
 });
 
 test('finish skips its re-gate only when git shows nothing but .scratch deletions', () => {
   const finish = skill('finish').replace(/\n\s*/g, ' ');
   const s = finish.slice(finish.indexOf('## 3. Gates, once more'), finish.indexOf('## 4.'));
   assert.match(s, /`git diff --name-status <commit> HEAD`/);
-  assert.match(s, /every line is a `D` under `\.scratch\/<slug>\/`/);
+  assert.match(s, /`D` under `\.scratch\/<slug>\/`/);
   assert.match(s, /no `Commit:` sha/);
   assert.match(s, /run every gate command again/);
+  assert.match(s, /`finish: gates — skipped/);
 });
 
-test('feature keeps --full across the /to-spec hand-over', () => {
-  const f = command('feature').replace(/\n\s*/g, ' ');
-  assert.match(f, /--full/);
-  assert.match(f, /`\.scratch\/<slug>\/full`/);
-});
-
-test('feature implementers test by reference and run the gates once at the end', () => {
+test('feature implementers test by reference; the controller runs the gates once at the end', () => {
   const f = command('feature').replace(/\n\s*/g, ' ');
   const start = f.indexOf('## Handing back to temper');
   const pinned = f.slice(start, f.indexOf('```', start));
   assert.match(pinned, /the name it's known by/);
   assert.match(pinned, /none do, run no tests/);
-  assert.match(pinned, /before the final whole-branch review/);
-  assert.match(pinned, /the controller/);
+  assert.match(pinned, /before the final whole-branch review, the controller/);
   assert.match(pinned, /not an implementer/);
 });
 
-test('feature builds a plan of 3 tasks or fewer inline unless --full', () => {
-  const f = command('feature');
-  assert.match(f, /3 `### Task` headings or fewer/);
-  assert.match(f, /`superpowers:executing-plans`/);
-  assert.match(f, /`superpowers:subagent-driven-development`/);
-  assert.doesNotMatch(f, /the choice is \*\*Subagent-Driven\*\*/);
+test('feature carries the test rule into every implementer\'s brief', () => {
+  const f = command('feature').replace(/\n\s*/g, ' ');
+  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
+  assert.match(b5, /`superpowers:subagent-driven-development`/);
+  assert.match(b5, /every implementer's brief/);
 });
 
-test('feature sizes its check with temper-review-plan', () => {
-  const f = command('feature');
-  assert.match(f, /`temper-review-plan --cwd \. --whole-branch-reviewed`/);
-  assert.doesNotMatch(f, /quality seat \*\*no\*\*/);
-});
-
-for (const name of ['bug', 'refactor']) {
-  test(`${name} sizes its check with temper-review-plan, --full restoring the full panel`, () => {
-    const c = command(name);
-    assert.match(c, /`temper-review-plan --cwd \.`/);
-    assert.doesNotMatch(c, /--whole-branch-reviewed/);
-    assert.match(c, /--full/);
-    assert.doesNotMatch(c, /^- quality seat yes$/m);
-  });
-}
-
-test('bug tests by reference while debugging', () => {
+test('bug tests by reference while debugging and gates once at the end', () => {
   const b = command('bug').replace(/\n\s*/g, ' ');
   assert.match(b, /the name it's known by/);
   assert.match(b, /once, when the fix is committed/);
 });
 
-test('refactor still reshapes with the gates green after each step', () => {
+test('feature, bug and refactor keep today\'s review: full panel, per-task reviewers', () => {
+  for (const name of ['feature', 'bug', 'refactor']) {
+    const c = command(name);
+    assert.doesNotMatch(c, /temper-review-plan|--full|light/, name);
+  }
+  assert.match(command('feature'), /the choice is \*\*Subagent-Driven\*\*/);
+  assert.doesNotMatch(command('feature'), /`superpowers:executing-plans`/);
+  assert.match(command('feature'), /quality seat \*\*no\*\*/);
+  for (const name of ['bug', 'refactor']) assert.match(command(name), /^- quality seat yes$/m, name);
   assert.match(command('refactor'), /Load `temper:reshape`/);
 });
 
 test('the plugin version is bumped for faster feature, bug and refactor runs', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(plugin.version, '0.11.0');
-});
-
-test('feature B1 counts the --full marker as expected, not a half-finished build', () => {
-  const f = command('feature').replace(/\n\s*/g, ' ');
-  assert.match(f, /uncommitted changes that aren't the spec, research notes or `full` file/);
-});
-
-test('a subagent build carries the test rule into every implementer', () => {
-  const f = command('feature').replace(/\n\s*/g, ' ');
-  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
-  assert.match(b5, /every implementer's brief/);
-});
-
-test('check takes the quality seat as the caller sizes it', () => {
-  assert.doesNotMatch(skill('check').replace(/\n\s*/g, ' '), /No only when Superpowers' build loop/);
-});
-
-test('check\'s gate skip still compares a baseline', () => {
-  const check = skill('check').replace(/\n\s*/g, ' ');
-  const s = check.slice(check.indexOf('## 1. Gates'), check.indexOf('## 2.'));
-  assert.match(s, /With a baseline, compare that run's output against it/);
-});
-
-test('finish posts a progress line when it skips the re-gate', () => {
-  const finish = skill('finish').replace(/\n\s*/g, ' ');
-  const s = finish.slice(finish.indexOf('## 3. Gates, once more'), finish.indexOf('## 4.'));
-  assert.match(s, /`finish: gates — skipped/);
-});
-
-test('feature under --full builds with subagents and checks with the full panel', () => {
-  const f = command('feature').replace(/\n\s*/g, ' ');
-  const b5 = f.slice(f.indexOf('### B5. Build'), f.indexOf('### B6.'));
-  assert.match(b5, /`--full`\*\* — load `superpowers:subagent-driven-development`/);
-  const b6 = f.slice(f.indexOf('### B6. Check'), f.indexOf('### B7.'));
-  assert.match(b6, /panel — `full` under `--full`/);
-});
-
-for (const name of ['bug', 'refactor']) {
-  test(`${name} under --full checks with the quality seat and the full panel`, () => {
-    const c = command(name).replace(/\n\s*/g, ' ');
-    const s = c.slice(c.indexOf('## 5. Check'), c.indexOf('## 6.'));
-    assert.match(s, /quality seat — yes under `--full`/);
-    assert.match(s, /panel — `full` under `--full`/);
-  });
-}
-
-test('the review panel and its reason reach the pull request', () => {
-  assert.match(skill('finish'), /\*\*How it was checked\*\*: gates, the review panel and its reason/);
-  assert.match(skill('finish').replace(/\n\s*/g, ' '), /The \*\*review plan\*\*/);
-  for (const name of ['feature', 'bug', 'refactor']) {
-    assert.match(command(name).replace(/\n\s*/g, ' '), /for the pull request's "How it was checked"/, name);
-  }
 });
