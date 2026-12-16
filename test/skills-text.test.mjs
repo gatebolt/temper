@@ -320,6 +320,8 @@ test('check seats Architecture and judges standards against recognised tools and
   assert.match(panel, /`temper:stack-skills`' Reviewing section/);
   assert.match(panel, /\| \*\*Standards\*\* \|[^|]*stack skills/);
   assert.match(panel, /recognised standards/);
+  assert.match(panel, /that config is the standard for the category/);
+  assert.match(panel, /recognised-standard breaches beyond it are notes/);
   assert.match(panel, /stack-skill rule/);
   assert.match(panel, /no code/);
   assert.match(check, /- Architecture: <outcome> \| not run — no code in the diff/);

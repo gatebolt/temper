@@ -52,7 +52,8 @@ Done when every gate has a recorded result against the current commit.
 
 With Panel `light`, only Standards, Spec, Architecture and (when the quality seat
 is yes) Quality sit. Comments and Security are **not run — light panel**, and the
-security paragraph below doesn't apply. With Panel `full`, every seat below sits, as each one's own rule allows.
+security paragraph below doesn't apply. With Panel `full`, every seat below sits,
+as each one's own rule allows.
 
 Before the seats go out, load `temper:stack-skills`' Reviewing section and choose
 the stack skills from the diff and the stack. Give them to the Standards and
@@ -81,7 +82,11 @@ run them on a commit without one, to check that each commit passes its gates.
 `code-review` judges Standards against the repo's documented rules, the
 **recognised standards** of its stack (the rules its lint, format and type tools
 enforce, and the framework's conventions) and each chosen stack skill. The repo's
-own tool config always wins.
+own tool config always wins: where the repo configures a tool for a category
+(linter, formatter, type checker), that config is the standard for the category,
+and recognised-standard breaches beyond it are notes, not blocking. Recognised
+standards block only in categories the repo leaves empty. Framework conventions
+and stack-skill rules still block.
 
 Architecture sits on both panels, except when the diff changes no code (every
 changed file is a test, config, doc, lockfile or generated file): then it is
