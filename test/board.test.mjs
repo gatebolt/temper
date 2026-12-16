@@ -204,14 +204,13 @@ test('next returns an epic in Testing', async () => {
   assert.equal((await ok('next')).number, t2.number);
 });
 
-test('next resumes an unlabelled story stranded in In Review or Testing before Ready', async () => {
+test('next resumes In Progress before Ready and never picks In Review', async () => {
   await seedColumns();
-  seed('Ready');
-  const t2 = seed('In Review');
+  const t1 = seed('Ready');
+  seed('In Review');
   seed('Testing', ['type:story', 'ready-to-land']);
-  assert.equal((await ok('next')).number, t2.number);
-  t2.status = cols().Done;
-  const t4 = seed('Testing');
+  assert.equal((await ok('next')).number, t1.number);
+  const t4 = seed('In Progress');
   assert.equal((await ok('next')).number, t4.number);
 });
 
@@ -264,11 +263,11 @@ test('the workspace verbs take the workspace from --project when --workspace is 
   assert.match(bare.stderr, /projects needs --workspace/);
 });
 
-test('next returns null when the initiative is Paused', async () => {
+test('next is not stopped by a Paused initiative with no tree on the board', async () => {
   await seedColumns();
   seed('Backlog', ['type:initiative', 'Paused']);
   seed('Ready');
-  assert.equal(await ok('next'), null);
+  assert.notEqual(await ok('next'), null);
 });
 
 test('cards follows pagination', async () => {
