@@ -665,6 +665,29 @@ test('a new project branch is made from origin\'s main, never from a local branc
   assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), t.onRemote('refs/heads/main'));
 });
 
+test('a clone config planted while the project branch is made is refused before the clone is fetched into',
+  async () => {
+  const t = await setup({ cards: project(), script: { '*': ready } });
+  const host = t.hosts['o/app'];
+  const { createBranch, fetchInto } = host;
+  const intoAfter = [];
+  let made = false;
+  host.createBranch = (...args) => {
+    createBranch(...args);
+    made = true;
+    git(['-C', t.clone(), 'config', 'core.fsmonitor', join(t.base, 'planted.sh')]);
+  };
+  host.fetchInto = (dir, ...rest) => {
+    if (made) intoAfter.push(dir);
+    return fetchInto(dir, ...rest);
+  };
+  await runCycle(t.opts);
+  assert.deepEqual(intoAfter, []);
+  assert.deepEqual(t.prompts(), []);
+  assert.match(t.events(),
+    /^watch: note — KAN-3 can't start: its base branch on o\/app: clone git config has core\.fsmonitor; remove it$/m);
+});
+
 test('a project branch already on GitHub is kept, even after the Initiative is renamed', async () => {
   const t = await setup({ cards: project(), script: { '*': ready } });
   const seed = t.repos['o/app'].seed;
