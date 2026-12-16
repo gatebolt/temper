@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { makeBare, makeRepo, refsOf } from './helpers/git-fixture.mjs';
 import { assertInside, hermeticEnv, hermeticGit, tempRoot } from './helpers/hermetic.mjs';
 
 const TMP = realpathSync(tmpdir());
@@ -82,10 +83,18 @@ test('an inherited GIT_DIR cannot redirect a test git to another repo', () => {
 });
 
 test('no plain-git leftovers', () => {
-  const self = join('test', 'hermetic.test.mjs');
   const here = join(dirname(new URL(import.meta.url).pathname), '..');
+  const dirs = ['lib', 'bin', 'test'];
+  for (const d of dirs) assert.ok(existsSync(join(here, d)), `${d} is missing`);
   const r = spawnSync('grep', ['-rnE', 'TEMPER_ORIGIN|temper-repo|temper-loop|plainHost|unshareObjects|verifyBare|originPath',
-    '--exclude', 'hermetic.test.mjs', ...['lib', 'bin', 'shims', 'test'].filter((d) => existsSync(join(here, d)))], { cwd: here, encoding: 'utf8' });
-  assert.notEqual(r.status, 2, r.stderr.replace(/shims: No such file.*\n?/, ''));
-  assert.equal(r.stdout, '', `plain-git leftovers (outside ${self}):\n${r.stdout}`);
+    '--exclude', 'hermetic.test.mjs', ...dirs], { cwd: here, encoding: 'utf8' });
+  assert.notEqual(r.status, 2, r.stderr);
+  assert.equal(r.stdout, '', `plain-git leftovers:\n${r.stdout}`);
+});
+
+test('the fixtures refuse an undefined or outside dir', () => {
+  assert.throws(() => makeRepo(undefined), /hermetic:/);
+  assert.throws(() => makeBare(undefined), /hermetic:/);
+  assert.throws(() => makeRepo(join(process.cwd(), 'x')), /hermetic:/);
+  assert.throws(() => refsOf(undefined), /hermetic:/);
 });
