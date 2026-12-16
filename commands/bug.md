@@ -50,7 +50,8 @@ the spec supports best, note it for the pull request, and carry on.
 ## 4. Root cause, then the fix
 
 Load `superpowers:systematic-debugging`, with `.scratch/<slug>/spec.md` as the
-bug report it works from. It ends in one of three places:
+bug report it works from. Before writing the failing test or the fix, load
+`temper:stack-skills`' Writing section. It ends in one of three places:
 
 - **Fixed** — a failing test first, then the fix, verified. Commit anything left
   uncommitted, following the Commits field. Keep the root cause, in two or three
@@ -60,8 +61,6 @@ bug report it works from. It ends in one of three places:
   cause as far as it got, each attempt and why it failed, and what's committed.
 - **The fix needs design** — a changed contract, a new module, a different data
   shape. Stop, and report that the work needs `/temper:feature`.
-
-Before writing the fix, load `temper:stack-skills`' Writing section.
 
 While it works, post a progress line for each cause tested and each fix attempted,
 in the shape `debug: <cause or attempt> — <result>`.
