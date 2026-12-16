@@ -31,11 +31,19 @@ test('install writes the unit with absolute paths and enables it', () => {
   assert.equal(readFileSync(t.unit, 'utf8'),
     unitText({ node: process.execPath, plugin: ROOT, claude: t.claude, home: t.home }));
   const text = readFileSync(t.unit, 'utf8');
-  assert.match(text, new RegExp(`ExecStart=${process.execPath} ${ROOT}/bin/temper-watch run --claude ${t.claude}\\n`));
+  assert.ok(text.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper-watch" "run" "--claude" "${t.claude}"\n`), text);
   assert.match(text, /Restart=on-failure\nRestartSec=30\n/);
-  assert.match(text, new RegExp(`Environment=PATH=${t.bin}:/usr/local/bin:/usr/bin:/bin\\n`));
+  assert.ok(text.includes(`Environment="PATH=${dirname(process.execPath)}:${t.bin}:/usr/local/bin:/usr/bin:/bin"\n`), text);
   assert.deepEqual(t.calls('loginctl'), [`enable-linger ${os.userInfo().username}`]);
   assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable --now temper-watch']);
+});
+
+test('the unit puts node\'s folder first on PATH and quotes paths per systemd rules', () => {
+  const text = unitText({ node: '/opt/n v/bin/node', plugin: '/p 100%/temper', claude: '/c/"x"/claude' });
+  assert.ok(text.includes('ExecStart="/opt/n v/bin/node" "/p 100%%/temper/bin/temper-watch" "run" "--claude" "/c/\\"x\\"/claude"\n'), text);
+  assert.ok(text.includes('Environment="PATH=/opt/n v/bin:/c/\\"x\\":/usr/local/bin:/usr/bin:/bin"\n'), text);
+  const dollar = unitText({ node: '/n/node', plugin: '/a$b', claude: '/c/claude' });
+  assert.ok(dollar.includes('"/a$$b/bin/temper-watch"'), dollar);
 });
 
 test('install refuses macOS and any non-Linux platform, and a missing claude', () => {
