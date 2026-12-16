@@ -142,6 +142,9 @@ said so.
    (against `docker compose` when the app runs a service or needs one), and
    coverage. The gates run in a fresh clone of the branch, both in the card and at
    landing, so a line that relies on something installed or built by hand fails.
+   Its lint, format and type tools are the recognised ones in `temper:standards`'
+   `## 2. The recognised tools` table, and a category the repo already has a tool
+   for keeps that tool.
 
    When the app runs a service or needs one, it needs a working `docker compose`
    setup. In that case, the Chore adds an `e2e` service to the compose file that

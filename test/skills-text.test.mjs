@@ -463,3 +463,9 @@ test('the standards skill offers recognised tools for empty categories only, in 
   assert.match(s, /Whenever this pass stops, step 8 still runs/);
   assert.doesNotMatch(s, /install prompt|\/plugin install/);
 });
+
+test('the project gates chore picks lint, format and type tools as temper:standards does', () => {
+  const p = command('project').replace(/\s+/g, ' ');
+  assert.match(p, /recognised ones in `temper:standards`' `## 2\. The recognised tools` table/);
+  assert.match(p, /a category the repo already has a tool for keeps that tool/);
+});
