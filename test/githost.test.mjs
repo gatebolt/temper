@@ -127,7 +127,38 @@ test('github host: failedLog returns the last failed run log tail', () => {
   const tail = host.failedLog('feat/x').split('\n');
   assert.equal(tail.length, 200);
   assert.equal(tail.at(-1), 'line 300');
-  assert.equal(host.failedLog('none'), '');
+  assert.match(host.failedLog('none'), /no failed run log found on none/);
+});
+
+test('github host: failedLog skips newer runs that passed and prefers the PR head', () => {
+  const { host, calls } = ghFixture({ runs: { 'feat/x': [
+    { id: 3, log: 'lint passed', conclusion: 'success', headSha: 'bbb' },
+    { id: 2, log: 'FAIL: new test', conclusion: 'failure', headSha: 'bbb' },
+    { id: 1, log: 'FAIL: old test', conclusion: 'failure', headSha: 'aaa' },
+  ], 'feat/y': [{ id: 9, log: 'ok', conclusion: 'success' }] } });
+  assert.equal(host.failedLog('feat/x'), 'FAIL: new test');
+  assert.equal(host.failedLog('feat/x', 'aaa'), 'FAIL: old test');
+  assert.equal(host.failedLog('feat/x', 'ccc'), 'FAIL: new test');
+  assert.match(host.failedLog('feat/y'), /no failed run log found on feat\/y/);
+  const list = calls().find((c) => c[0] === 'run' && c[1] === 'list');
+  assert.ok(list.includes('databaseId,conclusion,headSha'), JSON.stringify(list));
+});
+
+test('github host: gh and network git failures are HostErrors; a non-fast-forward push is rejected', () => {
+  const { host, setState, seed } = ghFixture();
+  setState({ fail: { 'pr create': 'HTTP 502: Bad Gateway' } });
+  assert.throws(() => host.openPr({ head: 'h', base: 'main', title: 't', body: '' }),
+    { name: 'HostError', kind: 'transient', message: /502/ });
+  const lost = join(tmp, 'lost');
+  hermeticGit(['init', '-q', '-b', 'main', lost]);
+  hermeticGit(['-C', lost, 'remote', 'add', 'origin', join(tmp, 'gone.git')]);
+  assert.throws(() => host.fetch(lost), { name: 'HostError', kind: 'transient' });
+  const w = join(tmp, 'w');
+  host.ensureClone(w);
+  hermeticGit([...ID, '-C', seed, 'commit', '-q', '--allow-empty', '-m', 'moved']);
+  git('-C', seed, 'push', '-q', 'origin', 'main');
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
+  assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'rejected' });
 });
 
 test('github host: checks reads the json gh prints with exit 1 or 8', () => {

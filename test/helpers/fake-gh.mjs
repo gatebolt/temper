@@ -11,6 +11,11 @@ const save = () => fs.writeFileSync(STATE, JSON.stringify(state));
 const opt = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1]; };
 const out = (v) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v) + '\\n');
 const [a, b] = argv;
+// state.fail: { '<a> <b>': 'message' } makes that command fail as gh does, on stderr with exit 1.
+const failing = (state.fail ?? {})[a + ' ' + b];
+if (failing) { process.stderr.write(failing + '\\n'); process.exit(1); }
+// state.runs[branch]: one failed run { id, log }, or a list, newest first, of { id, log, conclusion, headSha }.
+const runsOf = (r) => (r === undefined ? [] : [].concat(r).map((x) => ({ conclusion: 'failure', ...x })));
 const pr = () => state.prs.find((p) => p.number === Number(argv[2]));
 if (a === 'repo' && b === 'view') out(state.defaultBranch + '\\n');
 else if (a === 'pr' && b === 'list') {
@@ -32,10 +37,10 @@ else if (a === 'pr' && b === 'checks') {
   if (checks.some((c) => c === 'fail' || c === 'cancel')) process.exit(1);
   if (checks.includes('pending')) process.exit(8);
 } else if (a === 'run' && b === 'list') {
-  const run = state.runs[opt('--branch')];
-  out(run ? [{ databaseId: run.id, conclusion: 'failure' }] : []);
+  out(runsOf(state.runs[opt('--branch')]).slice(0, Number(opt('--limit')))
+    .map((r) => ({ databaseId: r.id, conclusion: r.conclusion, headSha: r.headSha ?? '' })));
 } else if (a === 'run' && b === 'view') {
-  const run = Object.values(state.runs).find((r) => String(r.id) === argv[2]);
+  const run = Object.values(state.runs).flatMap(runsOf).find((r) => String(r.id) === argv[2]);
   out(run.log);
 } else { process.stderr.write('fake gh: unsupported ' + argv.join(' ') + '\\n'); process.exit(2); }
 `;
