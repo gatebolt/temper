@@ -244,5 +244,5 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for faster feature, bug and refactor runs', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.11.0');
+  assert.equal(plugin.version, '0.12.0');
 });
