@@ -120,6 +120,16 @@ test('denies a call hidden behind shell flags, wrappers, find -exec and piped sh
   await assertAllowed(bash('bash -o pipefail script.sh', worktree), 'bash -o pipefail script.sh');
 });
 
+test('denies git --config-env of a refused key, glued or separate', async () => {
+  for (const cmd of [
+    'git --config-env=credential.helper=X fetch',
+    "X='!gh auth token' git --config-env=alias.t=X t",
+    'git --config-env alias.t=X t',
+    'git -C . --config-env=core.sshCommand=X fetch',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+  await assertAllowed(bash('git --config-env=core.autocrlf=X status', worktree), 'a safe key');
+});
+
 test('denies git config writes of aliases and remote URLs in every syntax', async () => {
   for (const cmd of [
     'git config set alias.p push',
