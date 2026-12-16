@@ -13,7 +13,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHIM = join(ROOT, 'shims', 'gh');
 const TOKEN = 'tok-SECRET-123';
 
-const BASH_DENIES = ['Bash(git push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
+const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
   'Bash(gh repo delete *)', 'Bash(temper-watch *)'];
 
 let HOME, base, loop, origin, out, settings, context, stateDir, safetyNet, keyFile;
@@ -85,8 +85,9 @@ test('session settings refuse a Kaneo URL that does not parse', () => {
 
 test('hook registration', () => {
   const entry = settings.hooks.PreToolUse[1];
-  assert.equal(entry.matcher, 'Bash|Read|Write|Edit|MultiEdit|NotebookEdit');
+  assert.equal(entry.matcher, 'Bash|Monitor|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit');
   assert.equal(entry.hooks[0].type, 'command');
+  assert.equal(entry.hooks[0].onFailure, 'block');
   assert.equal(entry.hooks[0].command,
     `"${process.execPath}" "${join(realpathSync(ROOT), 'bin', 'temper-guard')}" --context "${context}"`);
 });
@@ -102,7 +103,7 @@ test('the hook command runs with no node on PATH and denies a gh pr call', () =>
 test('the hook command quotes paths with spaces and shell characters', async () => {
   const odd = join(base, 'odd $dir "q" `x`');
   await mkdir(odd, { recursive: true });
-  const s = buildSettings({ clone: loop, nodePath: join(odd, 'node'), guardScript: join(odd, 'temper-guard'),
+  const s = buildSettings({ nodePath: join(odd, 'node'), guardScript: join(odd, 'temper-guard'),
     contextFile: join(odd, 'ctx.json'), safetyNet, keyFile });
   const command = s.hooks.PreToolUse[1].hooks[0].command;
   const words = execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trim().split('\n');

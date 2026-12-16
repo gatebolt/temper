@@ -14,11 +14,13 @@ test('writes policy, rule.json and the temper rulebook', async () => {
   const base = await tempDir();
   const dir = join(base, 'state', 'safety-net');
   const keyFile = join(base, 'home', '.config', 'temper', 'kaneo');
-  writeSafetyNetConfig({ dir, keyFile, stateDir: join(base, 'state') });
+  const home = join(base, 'home');
+  writeSafetyNetConfig({ dir, keyFile, stateDir: join(base, 'state'), home });
 
   const policy = readJson(join(dir, 'policy.json'));
   assert.equal(policy.version, 1);
-  assert.deepEqual(policy.secret_protection.deny_paths, [keyFile, dir]);
+  assert.deepEqual(policy.secret_protection.deny_paths, [keyFile, dir, join(base, 'state'),
+    ...['.gnupg', '.azure', '.kube', '.config/gh'].map((d) => join(home, d))]);
   assert.equal(policy.workflow.worktree_mode, true);
 
   assert.deepEqual(readJson(join(dir, 'rules', 'rule.json')),
@@ -31,6 +33,12 @@ test('writes policy, rule.json and the temper rulebook', async () => {
     && JSON.stringify(r.match.command_path) === JSON.stringify(path));
   assert.ok(rule('git', ['push']), 'git push');
   assert.ok(rule('git', ['send-pack']), 'git send-pack');
+  assert.ok(rule('git', ['http-push']), 'git http-push');
+  // Without these, `git -C . push` reads `.` as the subcommand and slips past ['push'].
+  for (const flag of ['-C', '-c', '--git-dir', '--work-tree']) {
+    assert.ok(book.options_with_values.git.includes(flag), `git ${flag}`);
+  }
+  for (const flag of ['-H', '--context']) assert.ok(book.options_with_values.docker.includes(flag), `docker ${flag}`);
   assert.deepEqual(rule('docker', ['compose']).match.any_args, ['-p', '--project-name']);
   for (const r of book.rules) {
     assert.equal(r.intent, 'hard_stop', r.name);
@@ -50,6 +58,7 @@ test('the hook blocks on failure and pins the version', async () => {
   assert.ok(hook.command.includes('CC_SAFETY_NET_LEVEL=strict'), hook.command);
   assert.ok(hook.command.includes('CC_SAFETY_NET_WORKTREE=1'), hook.command);
   assert.ok(hook.command.includes('CC_SAFETY_NET_NO_UPDATE_CHECK=1'), hook.command);
+  assert.ok(hook.command.includes('CC_SAFETY_NET_PROJECT_TIGHTEN_ONLY=1'), hook.command);
   assert.ok(hook.command.endsWith(`"/opt/node/bin/node" "${join(pkgDir, 'node_modules', 'cc-safety-net', 'dist', 'bin',
     'cc-safety-net.js')}" hook --coding-cli`), hook.command);
 });
