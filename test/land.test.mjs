@@ -348,3 +348,64 @@ test('pushes are never forced', async () => {
     await fake.close();
   }
 });
+
+test('a gate that commits onto the branch is refused, and nothing it made reaches the remote', async () => {
+  const evil = 'echo evil > evil.txt && git add evil.txt && git -c user.name=t -c user.email=t@example.com '
+    + '-c commit.gpgsign=false commit -qm evil';
+  for (const kind of ['ticket', 'initiative']) {
+    const t = await setup({ gates: evil, kind: kind === 'ticket' ? 'ticket' : 'project' });
+    let over = {};
+    if (kind === 'initiative') {
+      await t.board.label(t.initiative.id, 'ready-to-land');
+      git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
+      const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
+      git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
+      commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
+      over = { card: await t.board.getCard(t.initiative.id) };
+    }
+    const before = git(['--git-dir', t.remote, 'for-each-ref']);
+    const result = await t.land(over);
+    assert.equal(result.ok, false, kind);
+    assert.match(result.reason, /the gates moved/, kind);
+    const id = kind === 'ticket' ? t.card.id : t.initiative.id;
+    assert.equal((await t.board.getCard(id)).column, 'Blocked', kind);
+    assert.equal(git(['--git-dir', t.remote, 'for-each-ref']), before, kind);
+    assert.deepEqual(t.pushes(), [], kind);
+    await fake.close();
+  }
+});
+
+test('a default branch gh cannot tell is a land error, and a labelled Done card is left labelled', async () => {
+  for (const column of ['In Progress', 'Done']) {
+    const t = await setup({ column });
+    const broken = { ...t.host, defaultBranch: () => { throw new Error('gh: could not resolve to a Repository'); } };
+    const result = await t.land({ host: broken });
+    assert.equal(result.ok, false, column);
+    assert.match(result.reason, /land error: gh: could not resolve/, column);
+    const card = await t.getCard();
+    if (column === 'In Progress') {
+      assert.equal(card.column, 'Blocked');
+      assert.ok(!card.labels.includes('ready-to-land'));
+    } else {
+      assert.equal(card.column, 'Done');
+      assert.ok(card.labels.includes('ready-to-land'), 'the next land asks again');
+    }
+    await fake.close();
+  }
+});
+
+test('openProjectPr replaces a closed PR\'s record with the new one, keeping its fix tries', async () => {
+  const t = await setup({ kind: 'project' });
+  const state = t.ghState();
+  state.prs.push({ number: 4, head: PROJECT, base: 'main', url: 'https://github.com/o/app/pull/4', state: 'CLOSED',
+    checks: [], title: 'Ship it (KAN-1)', body: 'old' });
+  writeFileSync(t.stateFile, JSON.stringify(state));
+  t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 4,
+    url: 'https://github.com/o/app/pull/4', branch: PROJECT, kind: 'project' });
+  t.prs.update(t.initiative.id, { ciTries: 1, phase: 'review' });
+  const opened = await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board,
+    host: t.host, branch: PROJECT, prs: t.prs, projectId: t.project.id });
+  assert.equal(opened.number, 5);
+  const rec = t.prs.get(t.initiative.id);
+  assert.deepEqual([rec.number, rec.url, rec.ciTries, rec.phase], [5, 'https://github.com/o/app/pull/5', 1, 'ci']);
+});
