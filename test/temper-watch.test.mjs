@@ -26,7 +26,7 @@ function setup() {
   return { base, home, bin, claude, env, calls, unit: join(home, '.config', 'systemd', 'user', 'temper-watch.service') };
 }
 
-test('install writes the unit with absolute paths and enables it', () => {
+test('install writes the unit with absolute paths, enables it and restarts it', () => {
   const t = setup();
   install({ home: t.home, platform: 'linux', env: t.env });
   assert.equal(readFileSync(t.unit, 'utf8'),
@@ -36,7 +36,15 @@ test('install writes the unit with absolute paths and enables it', () => {
   assert.match(text, /Restart=on-failure\nRestartSec=30\n/);
   assert.ok(text.includes(`Environment="PATH=${dirname(process.execPath)}:${t.bin}:/usr/local/bin:/usr/bin:/bin"\n`), text);
   assert.deepEqual(t.calls('loginctl'), [`show-user ${os.userInfo().username} -p Linger`]);
-  assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable --now temper-watch']);
+  assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable temper-watch', '--user restart temper-watch']);
+});
+
+test('install over a running watcher restarts it, so the new version runs', () => {
+  const t = setup();
+  install({ home: t.home, platform: 'linux', env: t.env });
+  install({ home: t.home, platform: 'linux', env: t.env });
+  assert.deepEqual(t.calls('systemctl').filter((c) => c.includes('restart')),
+    ['--user restart temper-watch', '--user restart temper-watch']);
 });
 
 test('install with lingering off says to turn it on with sudo, and writes nothing', () => {
@@ -82,7 +90,7 @@ test('uninstall disables and removes the unit', () => {
   install({ home: t.home, platform: 'linux', env: t.env });
   uninstall({ home: t.home, env: t.env });
   assert.equal(existsSync(t.unit), false);
-  assert.deepEqual(t.calls('systemctl').slice(2), ['--user disable --now temper-watch', '--user daemon-reload']);
+  assert.deepEqual(t.calls('systemctl').slice(3), ['--user disable --now temper-watch', '--user daemon-reload']);
 });
 
 test('status prints service state, the status file and the last 20 events', () => {
@@ -108,12 +116,20 @@ test('status prints service state, the status file and the last 20 events', () =
   assert.doesNotMatch(out, /line 4\n/);
 });
 
-test('run refuses a 0644 key file', () => {
+test('status prints acting as and skipped boards', () => {
   const t = setup();
-  mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
-  writeFileSync(join(t.home, '.config', 'temper', 'kaneo'), 'url=http://127.0.0.1:1\nkey=SECRET-KEY\n', { mode: 0o644 });
-  const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'temper-watch'), 'run'], { env: t.env, encoding: 'utf8' });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /chmod 600/);
-  assert.doesNotMatch(r.stderr + r.stdout, /SECRET-KEY/);
+  const state = join(t.home, '.local', 'state', 'temper-watch');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'status.json'), JSON.stringify({
+    current: null, queue: [], prs: [], blocked: [], paused: [], kaneoRequestsLastMinute: 0,
+    actingAs: { name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com' },
+    skipped: [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete' },
+      { name: 'OPS (o/ops)', reason: "AI Snr Dev isn't a member: run /temper:setup" }],
+  }));
+  const out = status({ home: t.home, env: t.env });
+  assert.match(out, /^acting as: AI Snr Dev \(ai-snr-dev@gatebolt\.com\)$/m);
+  assert.match(out, /^skipped: APP \(o\/other\): AI Snr Dev has extra right task:delete; /m);
+  assert.match(out, /OPS \(o\/ops\): AI Snr Dev isn't a member: run \/temper:setup$/m);
+  writeFileSync(join(state, 'status.json'), JSON.stringify({ actingAs: null, skipped: [] }));
+  assert.match(status({ home: t.home, env: t.env }), /^skipped: none$/m);
 });

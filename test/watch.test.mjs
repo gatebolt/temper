@@ -2,11 +2,13 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { IDENTITY } from './helpers/board-fixture.mjs';
@@ -18,8 +20,11 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { createClient, KaneoError } from '../lib/kaneo.mjs';
+import { createClient } from '../lib/kaneo.mjs';
 import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
+import { withSession } from '../lib/kaneo-auth.mjs';
+import { keyNames } from '../lib/keys.mjs';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
 import { mirrorDir } from '../lib/paths.mjs';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
@@ -30,6 +35,13 @@ import {
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
+const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
+const BOT_PASSWORD = 'bot-pass-SECRET';
+// Key names carry a hash of the host.
+const HOST = hostname();
+const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NAMES = keyNames(HOST);
+const TAG = NAMES.watcher(0).split(' ')[0];
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (args, opts = {}) => String(hermeticGit(args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts }) ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,25 +56,49 @@ afterEach(async () => { await fake?.close(); fake = undefined; });
 
 // Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
 // `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
+// The bot is AI Snr Dev, a member of ws1 with exactly the agreed rights. `appIn: 'ws2'` puts APP in a second
+// workspace, where the bot is no member until the test says (`t.giveBot`).
 async function setup({
   cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
+  appIn = 'ws1',
 } = {}) {
-  fake = await startFakeKaneo({ token: TOKEN });
+  // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
+  // limit is lifted with it: kaneo-auth.test holds the fake to the limit, and test/live holds Kaneo to it.
+  fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
   const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-')));
   const home = join(base, 'home');
   mkdirSync(join(home, '.config', 'temper'), { recursive: true, mode: 0o700 });
+  // temper-board run by hand reads the user's key file; the watcher and its card sessions never do.
   const keyFile = join(home, '.config', 'temper', 'kaneo');
   writeFileSync(keyFile, `url=${fake.url}\nkey=${TOKEN}\n`, { mode: 0o600 });
+  const botFile = join(home, '.config', 'temper', 'kaneo-bot');
+  writeFileSync(botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\npassword=${BOT_PASSWORD}\n`, { mode: 0o600 });
+  const giveBot = (workspaceId, rights = BOT_RIGHTS) => {
+    for (const [resource, actions] of Object.entries(rights)) {
+      for (const action of actions) fake.state.setRole(workspaceId, BOT_ROLE, `${resource}:${action}`);
+    }
+    if (!fake.state.members.some((x) => x.workspaceId === workspaceId && x.userId === 'u_bot')) {
+      fake.state.addMember(workspaceId, 'u_bot', BOT_ROLE);
+    }
+  };
+  giveBot('ws1');
+  if (appIn !== 'ws1') {
+    fake.state.workspaces.push({ id: appIn, name: 'Other' });
+    fake.state.addMember(appIn, 'u_owner', 'owner');
+  }
   if (watch !== undefined) writeFileSync(join(home, '.config', 'temper', 'watch.json'), watch);
+  // The test's own reads and writes act as the owner; the watcher signs in as the bot.
   const client = createClient({ url: fake.url, token: TOKEN, perMinute: Infinity });
 
   const repos = {};
   const hosts = {};
   const boards = [];
-  for (const [i, { slug, repo, list }] of [
-    { slug: 'kan', repo: 'o/app', list: cards }, { slug: 'app', repo: 'o/other', list: other }].entries()) {
-    const project = fake.state.addProject({ slug, name: slug.toUpperCase(), description: `GitHub: ${repo}\nNotes.` });
-    const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
+  for (const [i, { slug, repo, list, workspaceId }] of [
+    { slug: 'kan', repo: 'o/app', list: cards, workspaceId: 'ws1' },
+    { slug: 'app', repo: 'o/other', list: other, workspaceId: appIn }].entries()) {
+    const project = fake.state.addProject({ slug, name: slug.toUpperCase(), description: `GitHub: ${repo}\nNotes.`,
+      workspaceId });
+    const board = createBoard({ client, projectId: project.id, workspaceId });
     await board.ensureColumns();
     const remote = makeBare(join(base, 'github', `${repo.replace('/', '-')}.git`));
     const seed = makeRepo(join(base, 'seeds', slug), { remote,
@@ -80,7 +116,8 @@ async function setup({
   for (const { project, list } of boards) {
     for (const c of list) {
       tasks[c.key] = fake.state.addTask({ projectId: project.id, title: c.title ?? c.key, column: c.column ?? 'Ready',
-        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position });
+        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position,
+        userId: c.createdBy });
       tasks[c.key].projectId = project.id;
     }
     for (const c of list) {
@@ -110,9 +147,9 @@ async function setup({
   const started = Date.now();
   const fakeMs = () => (existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8') || 0) : 0);
   const opts = {
-    client, home, env, claude, pluginDir: ROOT,
+    home, env, claude, pluginDir: ROOT, perMinute: Infinity,
     hostFor: (repo) => hosts[repo],
-    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, ...limits },
+    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, refusalWaitMs: 5, ...limits },
     pollMs: () => 5, sleep, now: () => started + (Date.now() - started) + fakeMs(), platform: 'linux',
     ...(land ? { land } : {}), ...(upkeep ? { upkeep } : {}),
   };
@@ -120,7 +157,7 @@ async function setup({
   const cardOf = (key) => fake.state.tasks.find((x) => x.id === tasks[key].id);
   const boardOf = (key) => boards.find((b) => b.project.id === tasks[key].projectId).board;
   return {
-    opts, base, home, state, keyFile, tasks, repos, hosts, env, kan, app, clockFile,
+    opts, base, home, state, keyFile, botFile, tasks, repos, hosts, env, kan, app, clockFile, client, giveBot,
     clone: (repo = 'o/app') => join(home, '.local', 'share', 'temper-watch', 'repos', ...repo.split('/')),
     events: () => (existsSync(join(state, 'events.log')) ? unstamp(readFileSync(join(state, 'events.log'), 'utf8')) : ''),
     calls: () => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : []),
@@ -130,6 +167,20 @@ async function setup({
     column: async (key) => (await boardOf(key).getCard(tasks[key].id)).column,
     comments: (key) => fake.state.comments.filter((c) => c.taskId === cardOf(key).id).map((c) => c.content),
     move: (key, column) => boardOf(key).moveCard(tasks[key].id, column),
+    // Alice, a second person in ws1, moves a card with a key of her own.
+    moveAsAlice: (key, column) => {
+      const aliceKey = 'kan_alice-key';
+      if (!fake.state.keys.some((k) => k.key === aliceKey)) {
+        fake.state.keys.push({ id: 'k_alice', userId: 'u_alice', name: 'alice', key: aliceKey,
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+        fake.state.addMember('ws1', 'u_alice', 'member');
+        fake.state.setRole('ws1', 'member', 'task:update');
+      }
+      const alice = createClient({ url: fake.url, token: aliceKey, perMinute: Infinity });
+      return createBoard({ client: alice, projectId: tasks[key].projectId, workspaceId: 'ws1' })
+        .moveCard(tasks[key].id, column);
+    },
+    assignee: (key) => cardOf(key).assigneeId ?? null,
     cardState: (ticket) => JSON.parse(readFileSync(join(state, 'cards', `${ticket}.json`), 'utf8')),
     status: () => JSON.parse(readFileSync(join(state, 'status.json'), 'utf8')),
     ghState: (repo = 'o/app') => JSON.parse(readFileSync(repos[repo].stateFile, 'utf8')),
@@ -191,12 +242,12 @@ test('one build at a time', async () => {
 test('a built ticket is landed as a PR to main in the next cycle', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story', title: 'Add thing' }],
-    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] },
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'feat: add thing' }, ...ready] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'idle');
   const [pr] = t.ghState().prs;
-  assert.deepEqual([pr.head, pr.base, pr.title], ['feat/kan-1-add-thing', 'main', 'Add thing (KAN-1)']);
+  assert.deepEqual([pr.head, pr.base, pr.title], ['feat/kan-1-add-thing', 'main', 'feat(KAN-1): add thing']);
   assert.ok(t.onRemote('refs/heads/feat/kan-1-add-thing'));
   const card = await t.card('s');
   assert.ok(!card.labels.includes('ready-to-land'));
@@ -415,8 +466,10 @@ test('each repo gets its own clone under ~/.local/share/temper-watch/repos and t
   }
   assert.equal(realpathSync(t.calls()[1].cwd), realpathSync(t.clone('o/other')));
   assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
-  assert.deepEqual(readdirSync(t.home).sort(), ['.config', '.local']);
-  assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')), ['kaneo']);
+  // ~/.claude is the (fake) claude's own, where it keeps its transcripts.
+  assert.deepEqual(readdirSync(t.home).sort(), ['.claude', '.config', '.local']);
+  assert.deepEqual(readdirSync(join(t.home, '.claude')), ['projects']);
+  assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')).sort(), ['kaneo', 'kaneo-bot']);
   assert.deepEqual(readdirSync(join(t.home, '.local')).sort(), ['share', 'state']);
 });
 
@@ -630,14 +683,16 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
 
 test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
   const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-settings-')));
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024 });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024 });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
   assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number/);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "uploadLimitBytes": 0 }');
+  assert.throws(() => readWatchSettings({ home: base }), /uploadLimitBytes must be a positive number/);
 });
 
 test('moving a Blocked card out of Blocked resets its fix rounds and spend', async () => {
@@ -758,12 +813,14 @@ test('several project branches for one Initiative are noted once, and the first 
 
 test('a project card is landed onto its project branch', async () => {
   const t = await setup({
-    cards: project(), script: { '*': [{ worktree: 'kan-3-a' }, { commit: 'add a' }, ...ready] } });
+    cards: project(), script: { '*': [{ worktree: 'kan-3-a' }, { commit: 'feat: add a' }, ...ready] } });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('a'), 'Done');
   assert.equal(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%s', 'project/kan-1-ship-it']),
-    'a (KAN-3)');
+    'feat(KAN-3): a');
+  assert.match(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%(trailers:only,unfold)',
+    'project/kan-1-ship-it']), /^Temper-Card: KAN-3\nTemper-Sessions: \S+\nTemper-Branch-Tip: [0-9a-f]+$/);
   assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it',
     '/temper:card KAN-4 base=project/kan-1-ship-it']);
@@ -776,7 +833,7 @@ test('a gap card under a Done Initiative is built and landed as a ticket, with i
       { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
       { key: 'gap', type: 'story', parent: 'epic', title: 'gap' },
     ],
-    script: { '*': [{ worktree: 'kan-3-gap' }, { commit: 'add gap' }, ...ready] },
+    script: { '*': [{ worktree: 'kan-3-gap' }, { commit: 'feat: add gap' }, ...ready] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=main']);
@@ -844,7 +901,8 @@ test('the wrap-up runs once the tree is done, and a wrapped initiative gets one 
   const { prs } = t.ghState();
   assert.equal(prs.length, 1);
   assert.deepEqual([prs[0].head, prs[0].base, prs[0].title, prs[0].body],
-    ['project/kan-1-ship-it', 'main', 'Ship it (KAN-1)', 'Shipped it all.']);
+    ['project/kan-1-ship-it', 'main', 'feat(KAN-1): ship it', prs[0].body]);
+  assert.match(prs[0].body, /^Shipped it all\.\n\nTemper-Card: KAN-1\nTemper-Sessions: [\w-]+\n$/);
   assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
   assert.equal(t.calls().length, 1, 'one wrap-up');
 });
@@ -952,7 +1010,8 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.equal(existsSync(join(wrappers, 'gh')), false, 'no gh shim: the watcher\'s cards use GitHub\'s gh');
   assert.ok(!wrappers.startsWith(t.state), 'Safety Net denies the state dir to card sessions');
   const settingsPath = join(cards, 'KAN-1.settings.json');
-  assert.deepEqual(call.argv, ['-p', '/temper:card KAN-1 base=main', '--settings', settingsPath,
+  assert.deepEqual(call.argv, ['-p', '/temper:card KAN-1 base=main', '--session-id', call.env.TEMPER_SESSION_ID,
+    '--settings', settingsPath,
     '--setting-sources', 'user', '--strict-mcp-config', '--permission-mode', 'bypassPermissions',
     '--output-format', 'stream-json', '--verbose', '--plugin-dir', ROOT]);
   assert.equal(call.env.CLAUDE_ENV_FILE, join(cards, 'KAN-1.settings.env.sh'));
@@ -964,14 +1023,24 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   const envFile = readFileSync(call.env.CLAUDE_ENV_FILE, 'utf8');
   assert.match(envFile, /^export COMPOSE_PROJECT_NAME="temper-kan-1-card"$/m);
   assert.ok(!envFile.includes(TOKEN));
+  assert.ok(!JSON.stringify(call).includes(BOT_PASSWORD), 'the bot password reached the card session');
   const settings = readFileSync(settingsPath, 'utf8');
   assert.ok(!settings.includes(TOKEN));
+  assert.ok(!settings.includes(BOT_PASSWORD));
   const parsed = JSON.parse(settings);
+  assert.ok(parsed.permissions.deny.includes(`Read(/${t.botFile})`), 'the card session may not read the bot file');
   assert.ok(parsed.hooks.PreToolUse[0].hooks[0].command.includes(`CC_SAFETY_NET_HOME="${join(t.state, 'safety-net')}"`));
   const context = JSON.parse(readFileSync(join(cards, 'KAN-1.settings.context.json'), 'utf8'));
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
     stateDir: t.state, safetyNetDir: join(t.state, 'safety-net'),
-    mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors') });
+    mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors'),
+    protectedDirs: [join(t.home, '.local', 'share', 'temper-watch', 'bin'),
+      join(t.home, '.local', 'share', 'temper-watch', 'hooks')] });
+  const hook = join(t.home, '.local', 'share', 'temper-watch', 'hooks', 'commit-msg');
+  assert.ok(statSync(hook).mode & 0o100, 'the commit-msg hook is executable');
+  assert.doesNotMatch(readFileSync(join(t.state, 'card.gitconfig'), 'utf8'), /hooksPath/);
+  assert.deepEqual([call.env.GIT_CONFIG_COUNT, call.env.GIT_CONFIG_KEY_0, call.env.GIT_CONFIG_VALUE_0],
+    ['1', 'core.hooksPath', join(t.home, '.local', 'share', 'temper-watch', 'hooks')]);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
 });
 
@@ -996,30 +1065,38 @@ test('the card session gets no GitHub token and a git config with only the user\
   assert.equal(get('user.email'), 'real@example.com');
 });
 
-test('the token never appears in events.log, the settings files or the fake board\'s request bodies', async () => {
+// Every key the bot has used, read from the requests' bearer headers: deleted keys are gone from the fake's state.
+const botKeys = () => [...new Set(fake.requests.map((r) => /^Bearer ([A-Za-z]{64})$/.exec(r.headers.authorization ?? '')?.[1])
+  .filter(Boolean))];
+
+test('no bot key or the bot password appears in events.log, the settings files or the fake board\'s request bodies',
+  async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: `build: task 1/1 — echoed ${TOKEN} by mistake` }, { exit: 2 }] },
+    script: { '*': [{ emit: `build: task 1/1 — echoed ${BOT_PASSWORD} and ${TOKEN} by mistake` }, { exit: 2 }] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.match(t.events(), /echoed \*\*\* by mistake/);
-  assert.ok(!t.events().includes(TOKEN));
-  for (const f of readdirSync(join(t.state, 'cards'))) {
-    assert.ok(!readFileSync(join(t.state, 'cards', f), 'utf8').includes(TOKEN), f);
+  assert.match(t.events(), /echoed \*\*\* and \*\*\* by mistake/);
+  // The user's key is still redacted, though nothing the watcher starts is given it.
+  const secrets = [BOT_PASSWORD, TOKEN, ...botKeys()];
+  assert.ok(secrets.length > 1, 'the watcher used a key');
+  for (const secret of secrets) {
+    assert.ok(!t.events().includes(secret));
+    for (const f of readdirSync(join(t.state, 'cards'))) {
+      assert.ok(!readFileSync(join(t.state, 'cards', f), 'utf8').includes(secret), f);
+    }
+    assert.ok(!readFileSync(join(t.state, 'status.json'), 'utf8').includes(secret));
+    for (const r of fake.requests.filter((x) => x.path !== '/api/auth/sign-in/email')) {
+      assert.ok(!JSON.stringify(r.body ?? '').includes(secret), `${r.method} ${r.path}`);
+    }
   }
-  for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(TOKEN), `${r.method} ${r.path}`);
 });
 
-test('a card session\'s temper-board reads the key file', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('s'), 'Testing');
-});
 
 test('crash without result is Blocked with the exit code and the stderr line', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: 'build: task 1/2 — add the table' }, { stderr: `Error: bad config ${TOKEN}` }, { exit: 3 }] },
+    script: { '*': [{ emit: 'build: task 1/2 — add the table' }, { stderr: `Error: bad config ${BOT_PASSWORD}` }, { exit: 3 }] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
@@ -1045,19 +1122,194 @@ test('a session that ends without reaching an end state sends its card to Blocke
   assert.equal(t.calls().length, 1);
 });
 
-test('records duration, tokens and cost on the card and in its state', async () => {
+test('records tokens and cost in the card state and the cost in its session comment', async () => {
   const resultEvent = {
     total_cost_usd: 1.25,
     modelUsage: { a: { inputTokens: 10, outputTokens: 5, costUSD: 1 }, b: { inputTokens: 1000, outputTokens: 200 } },
   };
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.ok(t.comments('s').some((c) => /^🔧 temper: Duration \d+ min, tokens in 1010 \/ out 205, cost \$1\.25$/.test(c)),
+  assert.ok(t.comments('s').some((c) => /^🔧 temper: Session [0-9a-f-]{36} — Done\nTime \d+ min · tokens in 1010 \/ out 205 · cost \$1\.25 · fix round 0 of 3\n/.test(c)),
     t.comments('s').join('\n'));
   const state = t.cardState('KAN-1');
   assert.deepEqual(state.tokens, { input: 1010, output: 205 });
   assert.equal(state.costUsd, 1.25);
   assert.equal(state.fixRounds, 0);
+});
+
+test('each session leaves one session comment with its commits, files, check, fix round and keys', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { emit: 'check: verdict — clean' },
+    { label: 'ready-to-land' }, { result: { input_tokens: 1, output_tokens: 1 } }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const mine = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.equal(mine.length, 1, t.comments('s').join('\n'));
+  const [text] = mine;
+  const id = t.cardState('KAN-1').sessions[0];
+  assert.match(text, new RegExp(`^🔧 temper: Session ${id} — ready to land\\nTime \\d+ min · tokens in 1 / out 1 · cost unknown · fix round 0 of 3\\n`));
+  assert.match(text, /\nCommits:\n[0-9a-f]+ feat\(KAN-1\): one\n/);
+  assert.match(text, /\nFiles changed: 1: feat-one\.txt\n/);
+  assert.match(text, /\nCheck: clean\n/);
+  assert.match(text, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\)$`));
+});
+
+test("the session comment's check comes from the verdict the session commented, with no progress line", async () => {
+  const verdict = (result) => ({ board: ['card-comment', { ref: 'KAN-1',
+    markdown: `## Check verdict\n\n- Result: ${result}\n- Commit: abc1234, tree clean` }] });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, verdict('not clean'), verdict('clean'),
+    { label: 'ready-to-land' }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [text] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.match(text, /\nCheck: clean\n/);
+});
+
+test('a verdict commented before the session started is not its check; the progress line is the fallback', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { emit: 'check: verdict — not clean' },
+    { label: 'ready-to-land' }] } });
+  await t.kan.board.comment('KAN-1', '## Check verdict\n\n- Result: clean');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [text] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.match(text, /\nCheck: not clean\n/);
+});
+
+test("a card session's commits carry the conventional title and trailers", async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { label: 'ready-to-land' }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const msg = git(['-C', t.clone(), 'log', '-1', '--format=%B', 'refs/heads/feat/kan-1-add-thing']);
+  assert.equal(msg, `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${id}`);
+});
+
+test("a clone with its own core.hooksPath still gets the card's title and trailers, and runs its own hooks",
+  async () => {
+    const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+    const log = join(t.base, 'own-hooks.log');
+    const hook = (name, line) => `printf '#!/bin/sh\\n${line} >> ${log}\\n' > .husky/${name}`;
+    writeFileSync(join(t.base, 'script.json'), JSON.stringify({ '*': [
+      { worktree: 'kan-1-add-thing' },
+      { sh: ['mkdir -p .husky', hook('pre-commit', 'echo pre-commit'), hook('commit-msg', 'head -n 1 "$1"'),
+        'chmod +x .husky/pre-commit .husky/commit-msg', 'git config core.hooksPath .husky'].join(' && ') },
+      { commit: 'feat: one' }, { label: 'ready-to-land' }] }));
+    assert.equal(await runCycle(t.opts), 'ran');
+    const id = t.cardState('KAN-1').sessions[0];
+    const msg = git(['-C', t.clone(), 'log', '-1', '--format=%B', 'refs/heads/feat/kan-1-add-thing']);
+    assert.equal(msg, `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${id}`);
+    assert.equal(readFileSync(log, 'utf8'), 'pre-commit\nfeat(KAN-1): one\n');
+  });
+
+const keptTranscript = (t, id) => join(t.state, 'transcripts', 'KAN-1', `${id}.jsonl`);
+const sessionLine = (t) => t.comments('s').find((c) => /^🔧 temper: Session /.test(c))?.split('\n').at(-1);
+const gunzipped = (uploads) => gunzipSync(Buffer.concat(uploads.map((u) => u.bytes))).toString('utf8');
+
+test('a session\'s transcript is kept on the VM and linked from its comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ emit: 'build: one — hello' }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const kept = readFileSync(keptTranscript(t, id), 'utf8');
+  assert.match(kept, /build: one — hello/);
+  const uploads = fake.state.uploads;
+  assert.deepEqual(uploads.map((u) => [u.taskId, u.filename, u.contentType]),
+    [[t.tasks.s.id, `${id}.jsonl.gz`, 'application/gzip']]);
+  assert.equal(uploads[0].headers.authorization, undefined, 'no Kaneo key went to S3');
+  assert.equal(gunzipped(uploads), kept);
+  assert.equal(sessionLine(t), `Transcript: [${id}.jsonl.gz](${uploads[0].url})`);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+test('a large transcript is uploaded in parts', async () => {
+  const limit = 200 * 1024;
+  const text = `${randomBytes(500 * 1024).toString('base64')}\n`;
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], watch: JSON.stringify({ uploadLimitBytes: limit }),
+    script: { '*': [{ transcript: text }, ...done] } });
+  fake.state.uploadLimit = limit;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const uploads = fake.state.uploads;
+  assert.ok(uploads.length > 1, `${uploads.length} parts`);
+  const names = uploads.map((u, i) => `${id}.jsonl.part${i + 1}of${uploads.length}.gz`);
+  assert.deepEqual(uploads.map((u) => u.filename), names);
+  assert.equal(gunzipped(uploads), text);
+  assert.equal(sessionLine(t), `Transcript: ${uploads.map((u) => `[${u.filename}](${u.url})`).join(', ')}`);
+});
+
+test('a failed upload is noted and the card still lands', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'feat: add thing' }, ...ready] } });
+  fake.state.uploadFails = true;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  assert.equal(sessionLine(t),
+    `Transcript: not uploaded — storage unavailable; kept on the VM at ${keptTranscript(t, id)}`);
+  assert.ok(existsSync(keptTranscript(t, id)));
+  assert.match(t.events(), /^KAN-1 watch: note — transcript not uploaded: storage unavailable$/m);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.ghState().prs.length, 1);
+  assert.notEqual(await t.column('s'), 'Blocked');
+});
+
+test('a session stopped by a watcher shutdown still leaves its comment, with the VM copy of its transcript', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  controller.abort();
+  await running;
+  const id = t.cardState('KAN-1').sessions[0];
+  const mine = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.equal(mine.length, 1, t.comments('s').join('\n'));
+  assert.match(mine[0], new RegExp(`^🔧 temper: Session ${id} — stopped\n`));
+  assert.match(mine[0], new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.equal(sessionLine(t), `Transcript: on the VM at ${keptTranscript(t, id)}`);
+  assert.deepEqual(fake.state.uploads, []);
+});
+
+test('a missing transcript is noted in the session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  // Claude keeps its transcripts under CLAUDE_CONFIG_DIR when it is set; the fake writes under ~/.claude regardless.
+  const env = { ...t.env, CLAUDE_CONFIG_DIR: join(t.base, 'claude-config') };
+  assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+  assert.equal(sessionLine(t), 'Transcript: none found');
+  assert.deepEqual(fake.state.uploads, []);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+test('no uploaded transcript contains a key, the bot password or the GitHub token', async () => {
+  const fromGh = 'gho_FROM-GH-AUTH-555';
+  const fromEnv = 'ghp_FROM-ENV-444';
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { emit: `found ${BOT_PASSWORD}, ${TOKEN}, ${fromEnv} and ${fromGh}` }, { sh: 'cat "$TEMPER_KANEO_KEY_FILE"' },
+    ...done] } });
+  const ghDir = join(t.base, 'auth-gh');
+  fakeBin(ghDir, 'gh', `#!/bin/sh\n[ "$1 $2" = "auth token" ] && echo ${fromGh}\n`);
+  const env = { ...t.env, PATH: `${ghDir}:${t.env.PATH}`, GH_TOKEN: fromEnv };
+  assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const sessionKey = /key=([A-Za-z]{64})/.exec(readFileSync(keptTranscript(t, id), 'utf8'))?.[1];
+  assert.ok(sessionKey, 'the session read its key into its transcript');
+  const uploaded = gunzipped(fake.state.uploads);
+  assert.match(uploaded, /found \[redacted\], \[redacted\], \[redacted\] and \[redacted\]/);
+  for (const secret of [BOT_PASSWORD, TOKEN, fromEnv, fromGh, sessionKey, ...botKeys()]) {
+    assert.ok(!uploaded.includes(secret), secret);
+    assert.ok(!t.events().includes(secret), secret);
+  }
+});
+
+test('a crashed session still gets its session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ exit: 3 }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(t.comments('s').some((c) => /^🔧 temper: Session \S+ — crashed — 3\n/.test(c)), t.comments('s').join('\n'));
+});
+
+test('the old Duration comment is gone: tokens and cost are on the one session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, result()] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(!t.comments('s').some((c) => /Duration \d+ min/.test(c)), t.comments('s').join('\n'));
+  assert.equal(t.comments('s').filter((c) => /tokens (in|unknown)/.test(c)).length, 1, t.comments('s').join('\n'));
 });
 
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
@@ -1116,6 +1368,462 @@ test('no session starts until Safety Net is installed and configured', async () 
     1, t.events());
 });
 
+const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
+const watcherKeys = () => fake.state.keysOf('u_bot').filter((k) => k.name.startsWith(`${TAG} watcher `));
+const KEY_LINE = /^watch: key — created (temper-\S+ watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
+
+test('the watcher acts as AI Snr Dev: every request after start is made with a bot key', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': [{ label: 'ready-to-land' }, result()] } });
+  const made = keepKeys();
+  const from = fake.requests.length;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const mine = fake.requests.slice(from);
+  assert.ok(mine.length > 10, `${mine.length} requests`);
+  assert.equal(mine.filter(ownerToken).length, 0, 'a request used the user\'s key');
+  for (const r of mine.filter((x) => x.path !== '/api/auth/sign-in/email')) {
+    assert.equal(r.userId, 'u_bot', `${r.method} ${r.path}`);
+  }
+  // The board calls use the watcher's key or the card session's own, never a sign-in session's token.
+  const [key] = watcherKeys();
+  const session = made.find((k) => k.name === NAMES.session('KAN-1', sessionIdOf(t.calls()[0])));
+  const rest = mine.filter((r) => !r.path.startsWith('/api/auth/'));
+  assert.ok(rest.length > 0);
+  for (const r of rest) assert.ok([key.key, session.key].includes(bearerOf(r)), `${r.method} ${r.path}`);
+  assert.ok(rest.some((r) => bearerOf(r) === session.key), 'the session made its own board calls');
+  assert.ok(t.comments('s').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`)));
+  assert.equal(fake.state.comments.find((c) => c.taskId === t.tasks.s.id).userId, 'u_bot');
+});
+
+test('the first events-log lines say acting as AI Snr Dev and log the watcher key, never the key itself', async () => {
+  const t = await setup();
+  assert.equal(await runCycle(t.opts), 'idle');
+  const lines = t.events().split('\n');
+  assert.equal(lines[0], 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)');
+  const [, name, id, start, expires] = KEY_LINE.exec(lines[1]) ?? [];
+  const [key] = watcherKeys();
+  assert.deepEqual([name, id, start, expires], [key.name, key.id, key.start, key.expiresAt], lines[1]);
+  assert.match(name, new RegExp(`^${TAG} watcher \\d{10}$`));
+  assert.ok(!t.events().includes(key.key));
+  assert.deepEqual(t.status().actingAs, { name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com' });
+  assert.deepEqual(t.status().skipped, []);
+});
+
+for (const [problem, spoil, said] of [
+  ['a missing', (t) => rmSync(t.botFile), /~\/\.config\/temper\/kaneo-bot, and it is missing/],
+  ['a too-open', (t) => chmodSync(t.botFile, 0o644), /chmod 600 ~\/\.config\/temper\/kaneo-bot/],
+  ['an incomplete', (t) => writeFileSync(t.botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\n`),
+    /kaneo-bot has no password= line/],
+]) {
+  test(`${problem} kaneo-bot file refuses to start, waits, and never uses the user's key`, async () => {
+    const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+    spoil(t);
+    const from = fake.requests.length;
+    const slept = [];
+    await assert.rejects(runWatcher({ ...t.opts, sleep: (ms) => { slept.push(ms); return sleep(ms); } }), said);
+    assert.deepEqual(slept, [5]);
+    assert.match(t.events(), /^watch: refused — /m);
+    assert.match(t.events(), said);
+    assert.ok(!t.events().includes(BOT_PASSWORD));
+    assert.equal(fake.requests.slice(from).filter(ownerToken).length, 0);
+    assert.equal(t.calls().length, 0);
+    assert.equal(existsSync(join(t.state, 'watch.pid')), false);
+  });
+}
+
+test('a bot url Kaneo does not trust as an origin refuses to start, naming the url, not the password', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const other = fake.url.replace('127.0.0.1', 'localhost');
+  writeFileSync(t.botFile, `url=${other}\nemail=${BOT_EMAIL}\npassword=bot-pass\n`);
+  await assert.rejects(runWatcher({ ...t.opts, sleep: () => sleep(1) }),
+    /INVALID_ORIGIN.*must be the address Kaneo is set up with/);
+  assert.doesNotMatch(t.events(), /Check the email and password/);
+});
+
+test('a wrong bot password refuses to start', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  writeFileSync(t.botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\npassword=wrong-pass-SECRET\n`);
+  const from = fake.requests.length;
+  const slept = [];
+  await assert.rejects(runWatcher({ ...t.opts, sleep: (ms) => { slept.push(ms); return sleep(ms); } }),
+    /could not sign in as ai-snr-dev@gatebolt\.com/);
+  assert.deepEqual(slept, [5]);
+  assert.match(t.events(), /^watch: refused — could not sign in as ai-snr-dev@gatebolt\.com: .*kaneo-bot/m);
+  assert.ok(!t.events().includes('wrong-pass-SECRET'));
+  assert.equal(fake.requests.slice(from).filter(ownerToken).length, 0);
+  assert.equal(await t.column('s'), 'Ready');
+});
+
+test('ai-snr-dev invites are accepted at start; an invite with another role is not', async () => {
+  const t = await setup();
+  for (const ws of ['ws2', 'ws3']) fake.state.workspaces.push({ id: ws, name: ws });
+  fake.state.invitations.push(
+    { id: 'inv_a', organizationId: 'ws2', email: BOT_EMAIL, role: BOT_ROLE, status: 'pending' },
+    { id: 'inv_b', organizationId: 'ws3', email: BOT_EMAIL, role: 'admin', status: 'pending' });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.ok(fake.state.members.some((m) => m.workspaceId === 'ws2' && m.userId === 'u_bot' && m.role === BOT_ROLE));
+  assert.ok(!fake.state.members.some((m) => m.workspaceId === 'ws3' && m.userId === 'u_bot'));
+  assert.equal(fake.state.invitations.find((i) => i.id === 'inv_b').status, 'pending');
+  assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
+  assert.doesNotMatch(t.events(), /ws3/);
+});
+
+test("this host's leftover keys and key files are deleted at startup; any other key is left", async () => {
+  const t = await setup();
+  const login = { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD };
+  const sid = '0b1c2d3e-1234-4abc-8def-0123456789ab';
+  const elsewhere = keyNames(`${HOST}-2`);
+  const kept = ['other', 'temper KAN-1 s1', 'temper notes', elsewhere.watcher(0), elsewhere.session('KAN-1', sid),
+    `${NAMES.session('KAN-1', sid)} copy`, `${TAG} KAN-1 s1`];
+  const made = await withSession(login, async (s) => {
+    const all = [];
+    for (const name of [NAMES.session('KAN-1', sid), NAMES.watcher(0), ...kept]) {
+      all.push(await s.createKey(name));
+    }
+    return all;
+  });
+  const keysDir = join(t.state, 'keys');
+  mkdirSync(keysDir, { recursive: true });
+  writeFileSync(join(keysDir, sid), `url=${fake.url}\nkey=${made[0].key}\n`, { mode: 0o600 });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const left = fake.state.keysOf('u_bot');
+  assert.deepEqual(left.filter((k) => kept.includes(k.name)).map((k) => k.name).sort(), [...kept].sort());
+  assert.equal(watcherKeys().length, 1);
+  assert.ok(!left.some((k) => [made[0].id, made[1].id].includes(k.id)));
+  assert.equal(left.length, kept.length + 1);
+  assert.deepEqual(readdirSync(keysDir), []);
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(NAMES.session('KAN-1', sid))} \\(id ${made[0].id}, starts ${made[0].start}\\)$`, 'm'));
+});
+
+const skipLine = (reason) => `watch: skipped — APP (o/other): ${reason}\n`;
+
+test('a board where the bot has an extra right is skipped and named; the other board builds', async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.equal(await t.column('o'), 'Ready');
+  assert.equal(count(t.events(), skipLine('AI Snr Dev has extra right task:delete')), 1, t.events());
+  assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete' }]);
+});
+
+test('a board where the bot is missing a right is skipped and named', async () => {
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  t.giveBot('ws2', { ...BOT_RIGHTS, label: ['create', 'read'] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  assert.ok(t.events().includes(skipLine('AI Snr Dev is missing right label:update')), t.events());
+});
+
+const inviteBot = (workspaceId) => fake.state.invitations.push({ id: `inv_${workspaceId}`, organizationId: workspaceId,
+  email: BOT_EMAIL, role: BOT_ROLE, status: 'pending' });
+
+test('an invite that arrives mid-run is accepted at the next sign-in, and its board builds without a restart',
+  async () => {
+    const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }],
+      other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+    t.giveBot('ws2', { ...BOT_RIGHTS, label: ['create', 'read'] });
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.ok(t.events().includes(skipLine('AI Snr Dev is missing right label:update')), t.events());
+    // The owner fixes the role, takes the bot out and invites it back.
+    fake.state.members = fake.state.members.filter((x) => !(x.workspaceId === 'ws2' && x.userId === 'u_bot'));
+    fake.state.setRole('ws2', BOT_ROLE, 'label:update');
+    inviteBot('ws2');
+    // KAN-2's session key is the next sign-in; it joins ws2, and ws2's failed check is forgotten.
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-2 base=main',
+      '/temper:card APP-1 base=main']);
+  });
+
+test('an idle watcher signs in every few minutes to accept invites', async () => {
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws2', BOT_ROLE, `${resource}:${action}`);
+  }
+  assert.equal(await runCycle(t.opts), 'idle', 'a workspace the bot isn\'t in is not seen');
+  inviteBot('ws2');
+  assert.equal(await runCycle(t.opts), 'idle');
+  writeFileSync(t.clockFile, String(6 * MIN));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+});
+
+test('a skipped board builds once its role is fixed, without a restart', async () => {
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  fake.state.roles = fake.state.roles.filter((r) => !(r.workspaceId === 'ws2' && r.permission === 'task:delete'));
+  // A skipped board's rights are asked again a few minutes on, not every cycle.
+  writeFileSync(t.clockFile, String(6 * MIN));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.deepEqual(t.status().skipped, []);
+});
+
+test('a passed rights check is made again when the watcher key is swapped', async () => {
+  const t = await setup({ appIn: 'ws2',
+    other: [{ key: 'o', type: 'story' }, { key: 'p', type: 'story' }, { key: 'q', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  assert.equal(await runCycle(t.opts), 'ran');
+  fake.state.setRole('ws2', BOT_ROLE, 'task:delete');
+  assert.equal(await runCycle(t.opts), 'ran', 'before the swap the passed check stands');
+  writeFileSync(t.clockFile, String(23 * 60 * MIN));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.ok(t.events().includes(skipLine('AI Snr Dev has extra right task:delete')), t.events());
+});
+
+test('a 403 from Kaneo on one board skips it for the cycle; the other board builds', async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  let refuse = true;
+  const fetch = (url, init) => {
+    if (refuse && String(url).includes(`/api/task/tasks/${t.app.project.id}`)) {
+      refuse = false;
+      return Promise.resolve(new Response(JSON.stringify({ message: 'no', code: 'MISSING_PERMISSION' }), { status: 403 }));
+    }
+    return globalThis.fetch(url, init);
+  };
+  const opts = { ...t.opts, fetch };
+  assert.equal(await runCycle(opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.match(t.events(), /^watch: skipped — APP \(o\/other\): Kaneo refused a request \(403\)/m);
+  const asked = () => fake.requests.filter((r) => r.path === '/api/auth/organization/has-permission'
+    && r.body.organizationId === 'ws2').length;
+  const before = asked();
+  assert.equal(await runCycle(opts), 'ran');
+  assert.ok(asked() > before, 'the workspace\'s rights were checked again');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+});
+
+const refusing = (when) => (url, init) => (when(String(url), init)
+  ? Promise.resolve(new Response(JSON.stringify({ message: 'no', code: 'MISSING_PERMISSION' }), { status: 403 }))
+  : globalThis.fetch(url, init));
+
+test('a 403 during a card run skips that board for the cycle, re-checks its rights, and the other board builds',
+  async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  // The watcher's end-of-session comment on KAN-1, made with the bot key after the session, is refused once.
+  let refuse = true;
+  const fetch = refusing((url, init) => {
+    const hit = refuse && init?.method === 'POST' && url.includes(`/api/comment/${t.tasks.k.id}`)
+      && String(init.body).includes('Session ');
+    if (hit) refuse = false;
+    return hit;
+  });
+  const opts = { ...t.opts, fetch };
+  const asked = (ws) => fake.requests.filter((r) => r.path === '/api/auth/organization/has-permission'
+    && r.body.organizationId === ws).length;
+  await runCycle(opts);
+  assert.equal(refuse, false, 'the comment was refused');
+  assert.match(t.events(), /^watch: skipped — KAN \(o\/app\): Kaneo refused a request \(403\)/m);
+  assert.doesNotMatch(t.events(), /Kaneo unreachable/);
+  const before = asked('ws1');
+  assert.equal(await runCycle(opts), 'ran');
+  assert.ok(asked('ws1') > before, 'ws1\'s rights were checked again');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+  assert.deepEqual(t.status().skipped, []);
+});
+
+test('a 403 in a per-board step skips each refused board under its own name', async () => {
+  const t = await setup({ cards: [{ key: 'kd', type: 'story', column: 'Done' }],
+    other: [{ key: 'od', type: 'story', column: 'Done' }] });
+  // The follow-up scan reads each Done card's comments: both are refused.
+  const fetch = refusing((url, init) => (init?.method ?? 'GET') === 'GET'
+    && [t.tasks.kd.id, t.tasks.od.id].some((id) => url.endsWith(`/api/comment/${id}`)));
+  assert.equal(await runCycle({ ...t.opts, fetch }), 'idle');
+  const reason = 'Kaneo refused a request (403); checking AI Snr Dev\'s rights again next cycle';
+  assert.equal(count(t.events(), `watch: skipped — KAN (o/app): ${reason}\n`), 1, t.events());
+  assert.equal(count(t.events(), `watch: skipped — APP (o/other): ${reason}\n`), 1, t.events());
+  assert.deepEqual(t.status().skipped.map((x) => x.name).sort(), ['APP (o/other)', 'KAN (o/app)']);
+});
+
+test('the watcher key is deleted when runWatcher stops', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let during;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1, sleep: async () => {
+    during ??= watcherKeys().map((k) => k.id);
+    controller.abort();
+  } });
+  assert.equal(during.length, 1);
+  assert.deepEqual(watcherKeys(), []);
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${TAG} watcher \\S+ \\(id ${during[0]}, starts \\S+\\)`, 'm'));
+  assert.equal(t.events().split('\n')[0], 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)');
+});
+
+test('the watcher swaps its own key after 22 hours of fake time', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], limits: { stallMs: 100 * 3_600_000 },
+    script: { '*': [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const [first] = watcherKeys();
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const keys = watcherKeys();
+  assert.equal(keys.length, 1);
+  assert.notEqual(keys[0].id, first.id);
+  assert.ok(!fake.state.keys.some((k) => k.id === first.id));
+  assert.match(t.events(), new RegExp(`^watch: key — swapped ${keys[0].name} \\(id ${keys[0].id}, starts ${keys[0].start}\\), `
+    + 'expires \\S+$', 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${first.name} \\(id ${first.id}, starts \\S+\\)`, 'm'));
+  assert.equal(await t.column('s'), 'Done');
+});
+
+// Every key the fake makes, kept after it is deleted. `edit` changes each as it is made.
+function keepKeys(edit = () => {}) {
+  const all = [];
+  const push = fake.state.keys.push;
+  fake.state.keys.push = (...made) => {
+    for (const k of made) edit(k);
+    all.push(...made);
+    return push.apply(fake.state.keys, made);
+  };
+  return all;
+}
+const sessionIdOf = (call) => call.argv[call.argv.indexOf('--session-id') + 1];
+const bearerOf = (r) => /^Bearer (.+)$/.exec(r.headers.authorization ?? '')?.[1];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const sessionKeysLeft = () => fake.state.keysOf('u_bot')
+  .filter((k) => new RegExp(`^${TAG} [A-Z]+-\\d+ `).test(k.name));
+
+test('a card session\'s temper-board reads its session key file', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
+  rmSync(t.keyFile);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Testing');
+});
+
+test('each session gets its own key, named temper <ticket> <session id>, and its board moves are made with it',
+  async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
+  const made = keepKeys();
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = sessionIdOf(t.calls()[0]);
+  const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
+  assert.ok(key, made.map((k) => k.name).join(', '));
+  const [watcher] = watcherKeys();
+  assert.notEqual(key.id, watcher.id);
+  const move = fake.requests.find((r) => r.method === 'PUT' && r.path === `/api/task/status/${t.tasks.s.id}`
+    && r.body.status === 'testing');
+  assert.ok(move, 'the session moved its card');
+  assert.equal(move.userId, 'u_bot');
+  assert.equal(bearerOf(move), key.key, 'the move was made with the session key');
+  assert.match(t.events(), new RegExp(`^watch: key — created ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
+  assert.ok(!t.events().includes(key.key));
+});
+
+test('the session\'s argv carries --session-id <uuid> and its env names the key file, never a key', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  const shLog = join(t.base, 'sh.log');
+  const script = { '*': [{ sh: 'ls -l "$TEMPER_KANEO_KEY_FILE"; cat "$TEMPER_KANEO_KEY_FILE"' }, ...done] };
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify(script));
+  const made = keepKeys();
+  assert.equal(await runCycle({ ...t.opts, env: { ...t.env, FAKE_CLAUDE_SH_LOG: shLog } }), 'ran');
+  const [call] = t.calls();
+  const id = sessionIdOf(call);
+  assert.match(id, UUID);
+  assert.deepEqual(call.argv.slice(0, 4), ['-p', '/temper:card KAN-1 base=main', '--session-id', id]);
+  assert.equal(call.env.TEMPER_SESSION_ID, id);
+  assert.equal(call.env.TEMPER_KANEO_KEY_FILE, join(t.state, 'keys', id));
+  assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
+  for (const k of made) assert.ok(!JSON.stringify(call).includes(k.key), `${k.name} reached the session's env`);
+  const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
+  const shown = readFileSync(shLog, 'utf8');
+  assert.match(shown, /^-rw------- /m);
+  assert.ok(shown.includes(`url=${fake.url}\nkey=${key.key}\n`), shown);
+  assert.deepEqual(t.cardState('KAN-1').sessions, [id]);
+});
+
+test('the session key and its file are gone after the session, after a crash, and after a stall stop', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }, { key: 'c', type: 'story' }],
+    script: { 'KAN-1': done, 'KAN-2': [{ exit: 2 }], 'KAN-3': [{ advanceClock: 11_000 }, { sleep: 30_000 }] },
+  });
+  const made = keepKeys();
+  const keysDir = join(t.state, 'keys');
+  for (const [i, ticket] of ['KAN-1', 'KAN-2', 'KAN-3'].entries()) {
+    assert.equal(await runCycle(t.opts), 'ran');
+    const call = t.calls()[i];
+    assert.equal(call.argv[1].split(' ')[1], ticket);
+    const id = sessionIdOf(call);
+    assert.ok(made.some((k) => k.name === NAMES.session(ticket, id)), ticket);
+    assert.deepEqual(sessionKeysLeft(), [], ticket);
+    assert.deepEqual(readdirSync(keysDir), [], ticket);
+  }
+  assert.equal(await t.column('b'), 'Blocked');
+  assert.equal(await t.column('c'), 'Blocked');
+});
+
+test('a stopped watcher deletes its session\'s key and file', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
+  await waitFor(() => t.calls().length, 'the card session');
+  assert.equal(sessionKeysLeft().length, 1);
+  controller.abort();
+  await running;
+  assert.deepEqual(sessionKeysLeft(), []);
+  assert.deepEqual(readdirSync(join(t.state, 'keys')), []);
+});
+
+test('two sessions of one card use two different keys', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { 'KAN-1#1': [{ exit: 2 }], 'KAN-1#2': done } });
+  const made = keepKeys();
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const ids = t.calls().map(sessionIdOf);
+  assert.equal(new Set(ids).size, 2);
+  const keys = ids.map((id) => made.find((k) => k.name === NAMES.session('KAN-1', id)));
+  assert.ok(keys.every(Boolean));
+  assert.notEqual(keys[0].id, keys[1].id);
+  assert.deepEqual(t.cardState('KAN-1').sessions, ids);
+});
+
+const SWAP_SCRIPT = [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 },
+  { move: 'Testing' }, ...ready];
+
+test('a session past 22 hours of fake time gets a new key in the same file without being stopped', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: 100 * 3_600_000 },
+    script: { '*': SWAP_SCRIPT } });
+  const made = keepKeys();
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 1);
+  assert.equal(await t.column('s'), 'Testing');
+  const id = sessionIdOf(t.calls()[0]);
+  const [first, second, ...more] = made.filter((k) => k.name === NAMES.session('KAN-1', id));
+  assert.ok(second, 'the session key was swapped');
+  assert.deepEqual(more, []);
+  const move = fake.requests.find((r) => r.method === 'PUT' && r.path === `/api/task/status/${t.tasks.s.id}`
+    && r.body.status === 'testing');
+  assert.equal(bearerOf(move), second.key, 'the move after the swap used the new key, read from the same file');
+  const swapped = t.comments('s').find((c) => c.includes('Key swapped'));
+  assert.equal(swapped, `🔧 temper: Key swapped — ${NAMES.session('KAN-1', id)} (${first.id}, starts ${first.start}) → `
+    + `${second.id}, starts ${second.start}`);
+  assert.ok(!fake.state.keys.some((k) => k.id === first.id), 'the old key is gone');
+  assert.deepEqual(sessionKeysLeft(), []);
+});
+
+test('a key swap uses the watcher\'s clock', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: 100 * 3_600_000 },
+    script: { '*': SWAP_SCRIPT } });
+  const made = keepKeys((k) => { k.expiresAt = '2100-01-01T00:00:00.000Z'; });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = sessionIdOf(t.calls()[0]);
+  assert.equal(made.filter((k) => k.name === NAMES.session('KAN-1', id)).length, 2);
+  assert.ok(t.comments('s').some((c) => c.includes('Key swapped')));
+});
+
 // --- runWatcher ------------------------------------------------------------------------------------------------
 
 test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxed and writes watch.pid', async () => {
@@ -1151,23 +1859,42 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', asyn
   const t = await setup();
   const controller = new AbortController();
   let failures = 6;
-  const client = { ...t.opts.client, request: async (...args) => {
-    if (failures-- > 0) throw new KaneoError({ status: 0, code: 'NETWORK', message: 'Kaneo request failed: ECONNREFUSED' });
-    return t.opts.client.request(...args);
-  } };
+  // Signing in works; the board calls after it fail.
+  const fetch = async (url, init) => {
+    if (!String(url).includes('/api/auth/') && failures-- > 0) throw new TypeError('ECONNREFUSED');
+    return globalThis.fetch(url, init);
+  };
   const slept = [];
-  await runWatcher({ ...t.opts, client, signal: controller.signal, pollMs: () => 1,
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal, pollMs: () => 1,
     sleep: async (ms) => { slept.push(ms); if (ms === 1) controller.abort(); } });
   assert.deepEqual(slept, [65_000, 130_000, 260_000, 520_000, 600_000, 600_000, 1]);
   assert.equal(count(t.events(), 'watch: waiting — Kaneo unreachable (Kaneo request failed: ECONNREFUSED)\n'), 1);
   assert.equal(count(t.events(), 'watch: resumed\n'), 1);
 });
 
+test('a watcher key Kaneo stops taking is replaced once, and the watcher goes on', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let polls = 0;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: async (ms) => {
+    if (ms !== 7777) return;
+    polls += 1;
+    if (polls === 1) fake.state.keys = fake.state.keys.filter((k) => !k.name.includes(' watcher '));
+    else controller.abort();
+  } });
+  assert.equal(polls, 2);
+  assert.equal(count(t.events(), "watch: note — Kaneo rejected the watcher's key (401); signing in again for a new one\n"), 1);
+  assert.equal(t.events().match(/^watch: key — created temper-\S+ watcher /gm).length, 2, t.events());
+  assert.doesNotMatch(t.events(), /refused|waiting/);
+});
+
 test('a rejected token or a missing claude stops runWatcher', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
-  const client = { ...t.opts.client, request: async () => {
-    throw new KaneoError({ status: 401, code: 'UNAUTHORIZED', message: 'Kaneo rejected the token (401)' }); } };
-  await assert.rejects(runWatcher({ ...t.opts, client, sleep: async () => {} }), /Kaneo rejected the token/);
+  const fetch = async (url, init) => (String(url).includes('/api/auth/') ? globalThis.fetch(url, init)
+    : new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 }));
+  await assert.rejects(runWatcher({ ...t.opts, fetch, sleep: async () => {} }),
+    /Kaneo rejected the watcher's key, and the new one made for it too/);
+  assert.equal(count(t.events(), "watch: note — Kaneo rejected the watcher's key (401); signing in again for a new one\n"), 1);
   await assert.rejects(runWatcher({ ...t.opts, claude: join(t.base, 'missing', 'claude'), sleep: async () => {} }),
     /claude not found/);
   await assert.rejects(runCycle({ ...t.opts, claude: join(t.base, 'missing', 'claude') }), /claude not found/);
@@ -1220,6 +1947,100 @@ test('idling says how many cards are Blocked, once', async () => {
   assert.equal(count(t.events(), 'watch: idle — 2 Blocked, nothing Ready\n'), 1);
 });
 
+const crash = { '*': [{ exit: 3 }] };
+
+test('a claimed card is assigned to AI Snr Dev', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.equal(t.assignee('s'), 'u_bot');
+});
+
+test('a card sent to Blocked is handed to whoever moved it to Ready', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog', createdBy: 'u_alice' }],
+    script: crash });
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.equal(t.assignee('s'), 'u_owner');
+});
+
+test('a card nobody moved to Ready goes to its creator, else the workspace owner', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story', createdBy: 'u_alice', position: 1 },
+      { key: 'b', type: 'story', createdBy: 'u_bot', position: 2 }],
+    script: crash });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual([await t.column('a'), await t.column('b')], ['Blocked', 'Blocked']);
+  assert.equal(t.assignee('a'), 'u_alice');
+  assert.equal(t.assignee('b'), 'u_owner');
+});
+
+test('a card session that Blocks its own card is handed back after the session', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }],
+    script: { '*': [{ move: 'Blocked' }, result()] } });
+  await t.moveAsAlice('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.equal(t.assignee('s'), 'u_alice');
+});
+
+test('a card moving to In Review is handed back the same way', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog', title: 'Add thing' }],
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'feat: add thing' }, ...ready] } });
+  await t.moveAsAlice('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.assignee('s'), 'u_bot');
+  assert.equal(await runCycle(t.opts), 'idle');
+  const gh = t.ghState();
+  gh.prs[0].checks = ['pass'];
+  writeFileSync(t.repos['o/app'].stateFile, JSON.stringify(gh));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('s'), 'In Review');
+  assert.equal(t.assignee('s'), 'u_alice');
+});
+
+test('a project card goes back to whoever said go on the project', async () => {
+  const t = await setup({
+    cards: [
+      { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it', createdBy: 'u_owner' },
+      { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot' },
+    ],
+    script: crash });
+  await t.moveAsAlice('init', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('a'), 'Blocked');
+  assert.equal(t.assignee('a'), 'u_alice');
+});
+
+test('a project card landed to Done is handed back to whoever said go', async () => {
+  const t = await setup({
+    cards: [
+      { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it' },
+      { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot', title: 'a' },
+    ],
+    script: { '*': [{ worktree: 'kan-2-a' }, { commit: 'feat: add a' }, ...ready] } });
+  await t.moveAsAlice('init', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.assignee('a'), 'u_bot');
+  await runCycle(t.opts);
+  assert.equal(await t.column('a'), 'Done');
+  assert.equal(t.assignee('a'), 'u_alice');
+});
+
+test('a session that moves its card to Done leaves it with whoever said go', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'spike', column: 'Backlog' }], script: { '*': done } });
+  await t.moveAsAlice('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Done');
+  assert.equal(t.assignee('s'), 'u_alice');
+  const assigns = () => fake.requests.filter((r) => r.path.startsWith('/api/task/assignee/')).length;
+  const before = assigns();
+  await runCycle(t.opts);
+  assert.equal(assigns(), before, 'a card already handed back is not assigned again');
+});
+
 const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
   .filter((e) => e.taskId === t.tasks[key].id && e.description.startsWith(prefix));
 const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
@@ -1233,14 +2054,21 @@ test('a card session logs one time entry with its tokens and cost', async () => 
   assert.equal(rest.length, 0);
   assert.equal(entry.description, 'temper: card session — tokens in 1010 / out 205, $1.25');
   assert.ok(Date.parse(entry.startTime) <= Date.parse(entry.endTime));
-  assert.ok(t.comments('s').some((c) => c.includes('Duration ')));
+  assert.equal(entry.userId, 'u_bot', 'written as AI Snr Dev');
+  const sessions = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.equal(sessions.length, 1);
+  assert.match(sessions[0], /^Time \d+ min · tokens in 1010 \/ out 205 · cost \$1\.25 · fix round /m);
+  assert.ok(!t.comments('s').some((c) => /Duration \d+ min/.test(c)), 'no second comment with the duration and cost');
 });
 
 test('a session with no result still logs its time, with its figures unknown', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }] } });
   await runCycle(t.opts);
   assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens unknown, cost unknown']);
-  assert.ok(t.comments('s').some((c) => /Duration \d+ min, tokens unknown, cost unknown$/.test(c)));
+  const sessions = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.equal(sessions.length, 1);
+  assert.match(sessions[0], /^Time \d+ min · tokens unknown · cost unknown · fix round /m);
+  assert.doesNotMatch(sessions[0], /\$0\.00/);
 });
 
 test('a refused time entry is a note, and the card goes on', async () => {
@@ -1249,13 +2077,14 @@ test('a refused time entry is a note, and the card goes on', async () => {
   await runCycle(t.opts);
   assert.match(t.events(), /watch: note — time entry for KAN-1 failed: /);
   assert.equal(await t.column('s'), 'Done');
-  assert.ok(t.comments('s').some((c) => c.includes('Duration ')));
+  assert.equal(t.comments('s').filter((c) => /^🔧 temper: Session /.test(c)).length, 1);
 });
 
 test('a land logs one landing entry', async () => {
   const t = await landing(async ({ card, board }) => { await board.unlabel(card.id, 'ready-to-land'); return { ok: true }; });
   await runCycle(t.opts);
   assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description), ['temper: landing — landed']);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.userId), ['u_bot']);
 });
 
 test('a failed land logs its reason', async () => {
@@ -1279,6 +2108,13 @@ test('a land that throws logs its time as failed', async () => {
   await runCycle(t.opts);
   assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description),
     ['temper: landing — failed: Kaneo hiccup']);
+});
+
+test('a landing time entry never carries a secret', async () => {
+  const t = await landing(async () => { throw new Error(`rejected ${TOKEN}`); });
+  await runCycle(t.opts);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description),
+    ['temper: landing — failed: rejected [redacted]']);
 });
 
 test('a session and a land cut short by a stop log the time they took', async () => {
@@ -1355,6 +2191,10 @@ test("the Initiative's description adds up the time and cost of its whole tree",
   assert.equal(count(text, '## Time and cost'), 1);
   assert.ok(text.includes('The ask.\n\n## Notes\n\nKeep me.\n\n## Time and cost\n'), text);
   assert.equal(entriesOf(t, 'init').length, 1, "only the Initiative's own session is on it");
+  const timeAndCost = fake.requests.filter((r) => r.path.startsWith('/api/time-entry')
+    || r.path === `/api/task/description/${t.tasks.init.id}`);
+  assert.ok(timeAndCost.some((r) => r.method === 'GET') && timeAndCost.some((r) => r.method === 'PUT'));
+  assert.deepEqual([...new Set(timeAndCost.map((r) => r.userId))], ['u_bot']);
 });
 
 test('time and cost that cannot be read is a note, and the card goes on', async () => {

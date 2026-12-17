@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+// git's commit-msg hook for a card session: conventional title scoped to the card, plus trailers.
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
+const { scopeTitle, withTrailers } = await import(pathToFileURL(join(lib, 'conventional.mjs')).href);
+
+const card = process.env.TEMPER_CARD;
+const file = process.argv[2];
+if (!card || !file) process.exit(0);
+
+const message = readFileSync(file, 'utf8');
+// The titles rebase --autosquash needs stay as they are.
+if (/^(fixup|squash|amend)! /.test(message)) process.exit(0);
+const [title, ...body] = message.split('\n');
+const scoped = /^Merge /.test(title) ? { ok: true, title } : scopeTitle(title, card);
+if (!scoped.ok) {
+  process.stderr.write(`temper: ${scoped.reason}\n`);
+  process.exit(1);
+}
+const sessions = process.env.TEMPER_SESSION_ID ? [process.env.TEMPER_SESSION_ID] : [];
+writeFileSync(file, withTrailers([scoped.title, ...body].join('\n'), { card, sessions }));

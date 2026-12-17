@@ -115,7 +115,7 @@ process.exit(r.status ?? 1);
 test('a ticket is pushed and a PR opened', async () => {
   const t = await setup();
   const tip = git(['-C', t.clone, 'rev-parse', t.branch]);
-  const result = await t.land();
+  const result = await t.land({ sessions: ['s1', 's2'] });
   assert.equal(result.ok, true, result.reason);
   assert.deepEqual(result.pr, { number: 1, url: 'https://github.com/o/app/pull/1' });
 
@@ -124,8 +124,9 @@ test('a ticket is pushed and a PR opened', async () => {
   const [pr] = t.ghState().prs;
   assert.equal(pr.head, t.branch);
   assert.equal(pr.base, 'main');
-  assert.equal(pr.title, 'Add thing (KAN-1)');
+  assert.equal(pr.title, 'feat(KAN-1): add thing', 'a ticket PR is titled feat(KAN-1): …');
   assert.match(pr.body, /Adds the thing\.\n- Checked: gates green, live run passed\./);
+  assert.match(pr.body, /\n\nTemper-Card: KAN-1\nTemper-Sessions: s1, s2\n$/, 'the body ends with the trailers');
   assert.doesNotMatch(pr.body, /## Activity/);
 
   const card = await t.getCard();
@@ -144,7 +145,7 @@ test('an existing open PR for the head is reused', async () => {
   const t = await setup();
   const state = t.ghState();
   state.prs.push({ number: 5, head: t.branch, base: 'main', url: 'https://github.com/o/app/pull/5', state: 'OPEN',
-    checks: [], title: 'Add thing (KAN-1)', body: 'old' });
+    checks: [], title: 'feat(KAN-1): add thing', body: 'old' });
   writeFileSync(t.stateFile, JSON.stringify(state));
   t.prs.track({ cardId: t.card.id, projectId: t.project.id, repo: 'o/app', number: 5,
     url: 'https://github.com/o/app/pull/5', branch: t.branch, kind: 'ticket' });
@@ -240,6 +241,32 @@ test('a labelled ticket in Done or Blocked is skipped and unlabelled', async () 
   }
 });
 
+test("a project card's squash commit is conventional and lists every session", async () => {
+  const t = await setup({ kind: 'project' });
+  const tip = git(['-C', t.clone, 'rev-parse', t.branch]);
+  const result = await t.land({ sessions: ['s1', 's2'] });
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%s', PROJECT]), 'feat(KAN-3): add thing');
+  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%(trailers:only,unfold)', PROJECT]),
+    `Temper-Card: KAN-3\nTemper-Sessions: s1, s2\nTemper-Branch-Tip: ${tip}`);
+});
+
+test('a card with no recorded sessions gets no Temper-Sessions line', async () => {
+  const t = await setup();
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.match(t.ghState().prs[0].body, /\n\nTemper-Card: KAN-1\n$/);
+});
+
+test('a bug card\'s PR is a fix', async () => {
+  const t = await setup();
+  await t.board.unlabel(t.card.id, 'type:story');
+  await t.board.label(t.card.id, 'type:bug');
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.match(t.ghState().prs[0].title, /^fix\(KAN-1\): /);
+});
+
 test('a project card is squash-merged onto the project branch and goes to Done', async () => {
   const t = await setup({ kind: 'project' });
   const before = t.onRemote(`refs/heads/${PROJECT}`);
@@ -248,7 +275,7 @@ test('a project card is squash-merged onto the project branch and goes to Done',
   assert.equal(result.ok, true, result.reason);
 
   assert.deepEqual(git(['--git-dir', t.remote, 'log', '--format=%s', `${before}..${PROJECT}`]).split('\n'),
-    ['Add thing (KAN-3)']);
+    ['feat(KAN-3): add thing']);
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), result.merged);
   assert.equal(git(['--git-dir', t.remote, 'rev-parse', `${PROJECT}^`]), before, 'a fast-forward of the branch');
   assert.match(git(['--git-dir', t.remote, 'log', '-1', '--format=%b', PROJECT]), /Adds the thing\./);
@@ -340,11 +367,11 @@ test('openProjectPr opens one PR from the project branch to main', async () => {
   const t = await setup({ kind: 'project' });
   const initiative = await t.board.getCard(t.initiative.id);
   const opened = await openProjectPr({ initiative, board: t.board, host: t.host, branch: PROJECT, prs: t.prs,
-    projectId: t.project.id });
+    projectId: t.project.id, sessions: ['i1'] });
   assert.deepEqual(opened, { number: 1, url: 'https://github.com/o/app/pull/1' });
   const [pr] = t.ghState().prs;
-  assert.deepEqual([pr.head, pr.base, pr.title], [PROJECT, 'main', 'Ship it (KAN-1)']);
-  assert.equal(pr.body, 'Shipped it all.');
+  assert.deepEqual([pr.head, pr.base, pr.title], [PROJECT, 'main', 'feat(KAN-1): ship it']);
+  assert.equal(pr.body, 'Shipped it all.\n\nTemper-Card: KAN-1\nTemper-Sessions: i1\n');
   assert.match((await t.board.getCard(t.initiative.id)).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1$/m);
   assert.deepEqual(t.prs.get(t.initiative.id), { cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app',
     number: 1, url: 'https://github.com/o/app/pull/1', branch: PROJECT, kind: 'project', ciTries: 0, phase: 'ci' });
@@ -464,7 +491,7 @@ test('openProjectPr replaces a closed PR\'s record with the new one, keeping its
   const t = await setup({ kind: 'project' });
   const state = t.ghState();
   state.prs.push({ number: 4, head: PROJECT, base: 'main', url: 'https://github.com/o/app/pull/4', state: 'CLOSED',
-    checks: [], title: 'Ship it (KAN-1)', body: 'old' });
+    checks: [], title: 'feat(KAN-1): ship it', body: 'old' });
   writeFileSync(t.stateFile, JSON.stringify(state));
   t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 4,
     url: 'https://github.com/o/app/pull/4', branch: PROJECT, kind: 'project' });

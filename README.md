@@ -334,8 +334,24 @@ pull requests. Merging them is always yours.
    project, and adds `Board:` and `GitHub:` lines to `.claude/temper.md`. Commit
    that file and get it onto the default branch on GitHub: the watcher builds from
    what is there.
-3. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
+3. **Make the AI Snr Dev account** in Kaneo's admin panel, by hand, with its
+   email marked verified, and put its login in `kaneo-bot` on the VM (see
+   [The AI Snr Dev account](#the-ai-snr-dev-account)). `/temper:setup` provides
+   the role and the invite.
+4. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
    linked board itself, so a new repo needs nothing more on the VM.
+
+**Upgrading from before 0.17.0.** From 0.17.0 the watcher acts as AI Snr Dev and
+won't start without it. After updating the plugin:
+
+1. Make the AI Snr Dev account and the `kaneo-bot` file on the VM (see
+   [The AI Snr Dev account](#the-ai-snr-dev-account)).
+2. Re-run `temper-watch install`, which restarts the watcher on the new version.
+3. Re-run `/temper:setup` once in one repo of each workspace: it asks for the
+   bot's email, creates the `ai-snr-dev` role and invites the account.
+
+The running watcher accepts each invite within a few minutes and starts building
+on that workspace's boards, with no restart.
 
 ### The key file
 
@@ -359,8 +375,44 @@ what to run, `chmod 600 ~/.config/temper/kaneo`. Never paste the key into the
 chat. temper keeps it out of commands, cards, comments and the logs, and card
 sessions can't read the file.
 
-The watcher builds every linked project its Kaneo user can see. Give temper a
-Kaneo user of its own.
+#### The AI Snr Dev account
+
+The watcher never uses your key. It signs in as a Kaneo account of its own,
+**AI Snr Dev**, so the board shows what the bot did and what you did. You make
+the account once, by hand, in Kaneo's admin panel, with an email address of its own
+that is not yours. Make sure its email is marked verified there: Kaneo
+refuses a password sign-in until it is.
+
+The watcher reads the account from `~/.config/temper/kaneo-bot`, three lines:
+
+```
+url=https://kaneo.example.com
+email=<the bot email>
+password=<the account's password>
+```
+
+Create it with the same kind of hidden prompt:
+
+```sh
+umask 077; mkdir -p ~/.config/temper
+read -rs PW && printf 'url=https://kaneo.example.com\nemail=<the bot email>\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
+```
+
+It has the same rules as the key file: mode 600 or 400, refused when looser,
+and only the watcher reads it. Card sessions are denied it. The `kaneo-bot` file
+goes on the VM. Your own key file stays on your own machine, where
+`/temper:setup` runs as you; the watcher doesn't need it.
+
+`/temper:setup`, run as you, creates the `ai-snr-dev` role and invites the
+account. The role can read the workspace and projects, create, read, update and
+assign tasks, and create, read and update labels. It can't delete anything. Setup
+asks once for the account's email, with no suggested address, and saves it as a
+`bot=` line in your key file; it refuses an `example.com`, `example.net` or
+`example.org` address, which can only be a placeholder. When the account is
+already in the workspace with another role, setup tells you that role and asks
+before changing it to `ai-snr-dev` (`temper-board bot-role`); until then the
+watcher skips that workspace's boards. It never changes an owner's role. The
+watcher accepts `ai-snr-dev` invites when it signs in.
 
 ### `/temper:ticket`
 
@@ -429,6 +481,9 @@ sessions run on the same machine. Limit what that login can reach:
   can't be given the Checks permission. Log `gh` in with it:
   `gh auth login --with-token --insecure-storage < token-file`, then delete the
   file.
+- **Put `kaneo-bot` on the VM**, the AI Snr Dev login, mode 600. The watcher
+  won't start without it. See
+  [The AI Snr Dev account](#the-ai-snr-dev-account).
 - **Turn on branch protection for main** (or a ruleset) in each watched repo
   where your plan has it, requiring a pull request. It's recommended: the token
   can push branches, so this is what keeps anything but a reviewed pull request
@@ -444,7 +499,7 @@ sessions run on the same machine. Limit what that login can reach:
 The watcher runs always on, as a systemd user service on the VM. Run these there:
 
 ```sh
-temper-watch install     # check gh and lingering, write the unit, start it
+temper-watch install     # check gh and lingering, write the unit, start or restart it
 temper-watch status      # the service, current card and phase, queue, open PRs, Blocked, Paused, last events
 temper-watch uninstall   # stop it and remove the unit
 ```
@@ -493,14 +548,46 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   takes the first board's top card, then goes round-robin. A card waits until its
   blockers are Done.
 - **Following along.** `temper-watch status` shows what it is doing. Every event
-  is in `~/.local/state/temper-watch/events.log`.
+  is in `~/.local/state/temper-watch/events.log`. Both show
+  `acting as AI Snr Dev (…)`.
+- **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
+  and never falls back to your key. It waits about 5 minutes, then exits. It
+  skips, and names, any board where the bot doesn't have exactly the agreed
+  rights.
+- **Keys.** The watcher's own key lives in memory only: one day, swapped after
+  about 22 hours. Each card session gets one key of its own, also one day, in a
+  mode-600 file under the watcher's state, swapped in place past about 22 hours
+  and deleted when the session ends. Kaneo takes key names of at most 32
+  characters, so each name starts with a short hash of the VM's host name:
+  `temper-<hash> watcher <YYMMDDhhmm>` and `temper-<hash> <TICKET> <first 8 of
+  the session id>`, with a long ticket shortened. At startup the watcher deletes
+  its own host's leftovers of exactly those two forms, so a second watcher on
+  another VM, or a key you made, is never touched. The card's session comment
+  keeps the full session id beside the key's name and id.
+  A watcher key Kaneo stops taking is replaced once; if Kaneo refuses the new
+  one too, the watcher stops.
+  Each key is recorded by name, id and first 6 characters, never the key itself:
+  on the card for a session key, in the events log for a watcher key.
+- **Assignee.** AI Snr Dev while it builds. At In Review, Blocked or Done the card
+  is handed to whoever said go, else the card's creator, else the workspace owner.
+- **The session comment.** Each session leaves one comment: its id, outcome, time,
+  tokens, cost, fix round, commits, files, check, keys and transcript. Tokens or a
+  cost the session never reported say `unknown`.
+- **Transcripts.** Kept for ever on the VM under
+  `~/.local/state/temper-watch/transcripts/<TICKET>/`. A gzipped copy, with known
+  secrets replaced by `[redacted]`, is uploaded to the card. That needs Kaneo's
+  file storage (S3). A copy over `uploadLimitBytes` in `watch.json` (default
+  10 MiB) is split into parts, `<session id>.jsonl.part1of3.gz` and so on. The
+  parts are one gzip stream cut in pieces: download them all, join them in order,
+  then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`.
 - **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
   project is built until you remove it. Stopping the service pauses everything.
 - **Time entries.** After every card session and every land, the watcher logs a
   time entry on the card: `temper: card session — tokens in … / out …, $…`, or
   `temper: landing — landed` or `failed: <reason>`. A session that ended without
-  reporting its figures says `tokens unknown, cost unknown`. It comes alongside
-  the per-session comment. A refused entry shows as a `watch: note`; it never
+  reporting its figures says `tokens unknown, cost unknown`. The watcher writes
+  entries and the table below as AI Snr Dev, whose role already holds the
+  `task:update` and `task:read` they need. A refused entry shows as a `watch: note`; it never
   blocks the card.
 - **Time and cost of a project.** The watcher keeps a `## Time and cost` table in
   the Initiative's description, added up from those entries: a row per card, a
@@ -517,6 +604,12 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 
 ### The GitHub flow
 
+- **Titles and trailers.** Commit and PR titles are Conventional Commits with the
+  ticket as scope, such as `feat(TEMPER-6): add the health endpoint`. A commit-msg
+  hook refuses a title with no valid type, and the guard denies
+  `git commit --no-verify`. Every commit and PR ends with a `Temper-Card` trailer, and a
+  `Temper-Sessions` trailer once the card has a recorded session. The repo's own git hooks (`.git/hooks`, or husky's
+  or lefthook's `core.hooksPath`) still run, after temper's.
 - **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
   `feat/kan-12-health-endpoint`), from `origin/main`. When its session ends ready
   to land, the watcher's own code, never Claude, runs the gates in a fresh clone,
@@ -604,6 +697,9 @@ macOS. Sandboxing is out of scope for now. What temper does about it:
   `alternates`, `commondir`, `gitdir` or `grafts` file and no symlink on its path.
   Otherwise the board waits with a note naming the mirror; remove it and the
   watcher rebuilds it on its next fetch.
+- **The bot account** is the only Kaneo identity the watcher uses, with the
+  `ai-snr-dev` role and no delete rights. Its file is denied to card sessions,
+  and its session keys expire after a day.
 - **The gates** it runs come from the default branch, so a card can't weaken
   them.
 - **A project card that changes `.claude/`** (other than `.claude/temper.md`) or
@@ -639,8 +735,9 @@ temper-watch uninstall
 
 Then delete what it kept: `~/.local/state/temper-watch/` (state, events log,
 Safety Net), `~/.local/share/temper-watch/` (its mirrors and clones: an
-unfinished card's branch exists only there) and `~/.config/temper/` (the key file and
-`watch.json`). Delete the key file on every other machine that has one too.
+unfinished card's branch exists only there) and `~/.config/temper/` (the key file, `kaneo-bot`
+and `watch.json`). Delete the key file, and `kaneo-bot` with the bot's password,
+on every other machine that has them too.
 
 ### Remove the plugin
 
@@ -876,7 +973,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    boards["Every 30 to 60 s<br/>read every linked board, fetch each clone"]:::temper
+    boards["Signed in as AI Snr Dev. Every 30 to 60 s<br/>read every linked board, fetch each clone"]:::temper
     upkeep["Upkeep of open PRs<br/>CI, main moved, merged or closed"]:::temper
     land["Land what is ready-to-land<br/>the watcher's own code, never Claude"]:::temper
     next["Next card: In Progress first,<br/>then the top of Ready, round-robin across boards"]:::temper
@@ -990,6 +1087,7 @@ It never merges.
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo` | permanent; mode 600 or 400 |
+| AI Snr Dev login | `~/.config/temper/kaneo-bot` | permanent; mode 600 or 400 |
 | Watcher settings | `~/.config/temper/watch.json` | permanent; optional |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper-watch uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | permanent: card budgets, open PRs, `status.json`, Safety Net |
@@ -1102,4 +1200,12 @@ temper/
 ├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
 ├── bin/                     its commands: temper-watch, temper-board, temper-gates and the rest
 └── test/                    node --test suites for lib/ and bin/
+    └── live/                the bot's path against a real Kaneo in Docker, opt-in
 ```
+
+`node --test 'test/*.test.mjs'` runs the suites against a fake Kaneo. To check the
+bot's path against the real one, with Docker running, run
+`node --test test/live/kaneo.live.mjs`. It starts Kaneo, Postgres and a local S3
+in throwaway containers, uses made-up accounts only, and removes the containers
+when it ends. It takes a little over a minute once the images are pulled. `KANEO_IMAGE` picks another
+Kaneo release than the pinned one.

@@ -234,9 +234,12 @@ test('main moved merges main in and pushes without force', async () => {
   const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
   const oldTip = t.onRemote(`refs/heads/${t.branch}`);
   const main = moveMain(t);
-  assert.equal(await t.upkeep(), 'updated');
+  assert.equal(await t.upkeep({ sessions: ['s1', 's2'] }), 'updated');
   const tip = t.onRemote(`refs/heads/${t.branch}`);
   assert.notEqual(tip, oldTip);
+  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%B', tip]).trim(),
+    'chore(KAN-1): merge main\n\nTemper-Card: KAN-1\nTemper-Sessions: s1, s2',
+    'main merged into a PR branch is chore(<ticket>): merge main with trailers');
   assert.equal(git(['--git-dir', t.remote, 'rev-parse', `${tip}^1`]), oldTip, 'the old tip is the first parent');
   git(['--git-dir', t.remote, 'merge-base', '--is-ancestor', main, tip]);
   assert.equal(t.prs.get(t.card.id).phase, 'ci');

@@ -12,7 +12,7 @@ const GUARD = join(ROOT, 'bin', 'temper-guard');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
-let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir;
+let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, wrapperDir, hooksDir;
 
 before(async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-')));
@@ -24,11 +24,13 @@ before(async () => {
   await mkdir(safetyNetDir, { recursive: true });
   mirrorsDir = join(base, 'share', 'mirrors');
   await mkdir(join(mirrorsDir, 'o', 'app.git'), { recursive: true });
+  wrapperDir = join(base, 'share', 'bin');
+  hooksDir = join(base, 'share', 'hooks');
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
   await writeFile(contextFile, JSON.stringify({ clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
-    stateDir, safetyNetDir, mirrorsDir }));
+    stateDir, safetyNetDir, mirrorsDir, protectedDirs: [wrapperDir, hooksDir] }));
 });
 
 function runGuard(stdin) {
@@ -150,6 +152,34 @@ test('denies setting the variables git reads config, credentials or ssh from, be
   await assertAllowed(bash('export FOO=1', worktree), 'export FOO');
 });
 
+test("denies changing or dropping the commit hook's environment", async () => {
+  for (const cmd of [
+    'TEMPER_CARD= git commit -m "feat: x"',
+    'TEMPER_SESSION_ID=other git commit -m "feat: x"',
+    'export TEMPER_CARD=KAN-9',
+    'export -n TEMPER_CARD',
+    'declare TEMPER_SESSION_ID=x',
+    'unset TEMPER_CARD',
+    'unset -v TEMPER_SESSION_ID',
+    'unset GIT_CONFIG_COUNT',
+    'unset GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0',
+    'env -u TEMPER_CARD git commit -m "feat: x"',
+    'env -uGIT_CONFIG_COUNT git commit -m "feat: x"',
+    'env --unset=GIT_CONFIG_COUNT git commit -m "feat: x"',
+    'env --unset TEMPER_SESSION_ID git commit -m "feat: x"',
+    'TEMPER_KANEO_KEY_FILE= temper-board projects',
+    'export TEMPER_KANEO_URL=http://x',
+    'unset TEMPER_KANEO_KEY_FILE',
+    'env -u TEMPER_KANEO_TOKEN temper-board projects',
+    'env -i git commit -m "feat: x"',
+    'env --ignore-environment PATH=/usr/bin git commit -m "feat: x"',
+    'env - git commit -m "feat: x"',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+  await assertAllowed(bash('unset FOO', worktree), 'unset FOO');
+  await assertAllowed(bash('env -u FOO npm test', worktree), 'env -u FOO');
+  await assertAllowed(bash('echo "$TEMPER_CARD"', worktree), 'reading TEMPER_CARD');
+});
+
 test('denies git config writes of aliases and remote URLs in every syntax', async () => {
   for (const cmd of [
     'git config set alias.p push',
@@ -248,6 +278,27 @@ test('a write to the watcher\'s mirrors is denied', async () => {
   await assertDenied(bash(`ln -s /tmp/x ${join(mirrorsDir, 'o', 'other.git')}`, worktree), 'plant a mirror');
 });
 
+test('a write to the wrappers or the commit hook is denied', async () => {
+  const hook = join(hooksDir, 'commit-msg');
+  await assertDenied(bash(`echo x > ${hook}`, worktree), 'redirect over the hook');
+  await assertDenied(bash(`cp /tmp/x ${hook}`, worktree), 'cp over the hook');
+  await assertDenied(bash(`echo x | tee ${hook}`, worktree), 'tee the hook');
+  await assertDenied(bash(`sed -i s/a/b/ ${hook}`, worktree), 'sed -i the hook');
+  await assertDenied(bash(`cp /tmp/x ${join(wrapperDir, 'temper-board')}`, worktree), 'cp over a wrapper');
+  await assertDenied(decide('Write', { file_path: hook, content: 'x' }, worktree), 'Write the hook');
+});
+
+test('git commit may not skip the commit-msg hook', async () => {
+  for (const c of ['git commit --no-verify -m x', 'git commit -n -m x', 'git commit -nm x', 'git commit -anm x',
+    `git -C ${worktree} commit -m x --no-verify`, 'git commit --no-ver -m x',
+    'git commit -S -n -m x', 'git commit -S --no-verify -m x', 'git commit -u -n -m x', 'git commit --trailer a=b -n -m x']) {
+    await assertDenied(bash(c, worktree), c);
+  }
+  for (const c of ['git commit -m x', 'git commit -m "-n"', 'git commit -am "no verify"', 'git commit -mnote']) {
+    await assertAllowed(bash(c, worktree), c);
+  }
+});
+
 test('denies file-tool writes outside the worktrees and the temp dir', async () => {
   await symlink(HOME, join(worktree, 'home-link'));
   const cases = [
@@ -336,12 +387,13 @@ test('denies cloud and deploy CLIs', async () => {
 
 test('denies Kaneo calls that bypass the adapter', async () => {
   await assertDenied(bash('curl -H "Authorization: Bearer x" https://other.example/api/task/abc'), 'curl kaneo api');
+  await assertDenied(bash('curl -X POST https://other.example/api/time-entry'), 'curl kaneo time-entry api');
   await assertDenied(bash('temper-board card-get --project proj-other --json \'{"ref":"#1"}\''), 'other project');
 });
 
 test('denies temper-board verbs about the workspace or other projects, and go', async () => {
   for (const verb of ['workspaces', 'projects', 'project-create', 'project-link', 'project-rename',
-    'projects-linked', 'project-find-grilling', 'go']) {
+    'projects-linked', 'project-find-grilling', 'go', 'column-delete-todo', 'columns-ensure', 'bot-role']) {
     await assertDenied(bash(`temper-board ${verb} --project ${PROJECT}`, worktree), verb);
   }
   await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree),
