@@ -396,7 +396,7 @@ test('the stack-skills skill picks skills from the stack, never from temper.md',
   assert.match(s, /at most four/);
   assert.match(s, /Not checked/);
   assert.match(s, /`Skills:`/);
-  assert.doesNotMatch(s, /Skills field|declared|test-driven-development/);
+  assert.doesNotMatch(s, /Skills field|declared/);
 });
 
 test('the architecture reviewer blocks only on conventions and clear-cut structure', () => {
@@ -508,4 +508,16 @@ test("an Epic's end-state move comes last and it stops its background work", () 
   assert.ok(order.every((i) => i !== -1), String(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok((section.match(/TaskStop/g) || []).length >= 2);
+});
+
+test("stack-skills routes tests to superpowers' test-driven-development, judged on the diff", () => {
+  const s = skill('stack-skills').replace(/\n\s*/g, ' ');
+  const writing = s.slice(s.indexOf('## Writing'), s.indexOf('## Reviewing'));
+  const reviewing = s.slice(s.indexOf('## Reviewing'), s.indexOf('## What to record'));
+  assert.match(writing, /superpowers:test-driven-development/);
+  assert.match(writing, /outside the four-skill cap/);
+  assert.match(reviewing, /superpowers:test-driven-development/);
+  assert.match(reviewing, /only on what the diff shows/);
+  assert.match(reviewing, /mocks/);
+  assert.match(reviewing, /refactor/);
 });
