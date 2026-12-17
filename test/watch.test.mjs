@@ -23,6 +23,7 @@ import { waitFor } from './helpers/wait-for.mjs';
 import { createClient } from '../lib/kaneo.mjs';
 import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
 import { withSession } from '../lib/kaneo-auth.mjs';
+import { keyNames } from '../lib/keys.mjs';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
 import { mirrorDir } from '../lib/paths.mjs';
@@ -36,9 +37,11 @@ const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
 const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
 const BOT_PASSWORD = 'bot-pass-SECRET';
-// Key names carry the host: HOST as written, H for inside a RegExp.
+// Key names carry a hash of the host: NAMES builds them, TAG is their first word, esc readies one for a RegExp.
 const HOST = hostname();
-const H = HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NAMES = keyNames(HOST);
+const TAG = NAMES.watcher(0).split(' ')[0];
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (args, opts = {}) => String(hermeticGit(args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts }) ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,7 +62,9 @@ async function setup({
   cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
   appIn = 'ws1',
 } = {}) {
-  fake = await startFakeKaneo({ token: TOKEN });
+  // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
+  // limit is lifted with it: kaneo-auth.test holds the fake to the limit, and test/live holds Kaneo to it.
+  fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
   const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-')));
   const home = join(base, 'home');
   mkdirSync(join(home, '.config', 'temper'), { recursive: true, mode: 0o700 });
@@ -1061,7 +1066,7 @@ test('the card session gets no GitHub token and a git config with only the user\
 });
 
 // Every key the bot has used, read from the requests' bearer headers: deleted keys are gone from the fake's state.
-const botKeys = () => [...new Set(fake.requests.map((r) => /^Bearer (kan_\S+)$/.exec(r.headers.authorization ?? '')?.[1])
+const botKeys = () => [...new Set(fake.requests.map((r) => /^Bearer ([A-Za-z]{64})$/.exec(r.headers.authorization ?? '')?.[1])
   .filter(Boolean))];
 
 test('no bot key or the bot password appears in events.log, the settings files or the fake board\'s request bodies',
@@ -1145,7 +1150,7 @@ test('each session leaves one session comment with its commits, files, check, fi
   assert.match(text, /\nCommits:\n[0-9a-f]+ feat\(KAN-1\): one\n/);
   assert.match(text, /\nFiles changed: 1: feat-one\.txt\n/);
   assert.match(text, /\nCheck: clean\n/);
-  assert.match(text, new RegExp(`\\nKeys: temper ${H} KAN-1 ${id} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(text, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
   assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\)$`));
 });
 
@@ -1237,7 +1242,7 @@ test('a session stopped by a watcher shutdown still leaves its comment, with the
   const mine = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
   assert.equal(mine.length, 1, t.comments('s').join('\n'));
   assert.match(mine[0], new RegExp(`^🔧 temper: Session ${id} — stopped\n`));
-  assert.match(mine[0], new RegExp(`\\nKeys: temper ${H} KAN-1 ${id} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(mine[0], new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
   assert.equal(sessionLine(t), `Transcript: on the VM at ${keptTranscript(t, id)}`);
   assert.deepEqual(fake.state.uploads, []);
 });
@@ -1263,7 +1268,7 @@ test('no uploaded transcript contains a key, the bot password or the GitHub toke
   const env = { ...t.env, PATH: `${ghDir}:${t.env.PATH}`, GH_TOKEN: fromEnv };
   assert.equal(await runCycle({ ...t.opts, env }), 'ran');
   const id = t.cardState('KAN-1').sessions[0];
-  const sessionKey = /key=(kan_\S+)/.exec(readFileSync(keptTranscript(t, id), 'utf8'))?.[1];
+  const sessionKey = /key=([A-Za-z]{64})/.exec(readFileSync(keptTranscript(t, id), 'utf8'))?.[1];
   assert.ok(sessionKey, 'the session read its key into its transcript');
   const uploaded = gunzipped(fake.state.uploads);
   assert.match(uploaded, /found \[redacted\], \[redacted\], \[redacted\] and \[redacted\]/);
@@ -1343,8 +1348,8 @@ test('no session starts until Safety Net is installed and configured', async () 
 });
 
 const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
-const watcherKeys = () => fake.state.keysOf('u_bot').filter((k) => k.name.startsWith(`temper ${HOST} watcher `));
-const KEY_LINE = /^watch: key — created (temper \S+ watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
+const watcherKeys = () => fake.state.keysOf('u_bot').filter((k) => k.name.startsWith(`${TAG} watcher `));
+const KEY_LINE = /^watch: key — created (temper-\S+ watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
 
 test('the watcher acts as AI Snr Dev: every request after start is made with a bot key', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], other: [{ key: 'o', type: 'story' }],
@@ -1360,7 +1365,7 @@ test('the watcher acts as AI Snr Dev: every request after start is made with a b
   }
   // The board calls use the watcher's key or the card session's own, never a sign-in session's token.
   const [key] = watcherKeys();
-  const session = made.find((k) => k.name === `temper ${HOST} KAN-1 ${sessionIdOf(t.calls()[0])}`);
+  const session = made.find((k) => k.name === NAMES.session('KAN-1', sessionIdOf(t.calls()[0])));
   const rest = mine.filter((r) => !r.path.startsWith('/api/auth/'));
   assert.ok(rest.length > 0);
   for (const r of rest) assert.ok([key.key, session.key].includes(bearerOf(r)), `${r.method} ${r.path}`);
@@ -1377,7 +1382,7 @@ test('the first events-log lines say acting as AI Snr Dev and log the watcher ke
   const [, name, id, start, expires] = KEY_LINE.exec(lines[1]) ?? [];
   const [key] = watcherKeys();
   assert.deepEqual([name, id, start, expires], [key.name, key.id, key.start, key.expiresAt], lines[1]);
-  assert.match(name, new RegExp(`^temper ${H} watcher \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$`));
+  assert.match(name, new RegExp(`^${TAG} watcher \\d{10}$`));
   assert.ok(!t.events().includes(key.key));
   assert.deepEqual(t.status().actingAs, { name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com' });
   assert.deepEqual(t.status().skipped, []);
@@ -1437,11 +1442,12 @@ test("this host's leftover keys and key files are deleted at startup; any other 
   const t = await setup();
   const login = { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD };
   const sid = '0b1c2d3e-1234-4abc-8def-0123456789ab';
-  const kept = ['other', 'temper KAN-1 s1', 'temper notes', `temper ${HOST}-2 watcher 2026-01-01T00:00:00.000Z`,
-    `temper elsewhere KAN-1 ${sid}`, `temper ${HOST} KAN-1 ${sid} copy`];
+  const elsewhere = keyNames(`${HOST}-2`);
+  const kept = ['other', 'temper KAN-1 s1', 'temper notes', elsewhere.watcher(0), elsewhere.session('KAN-1', sid),
+    `${NAMES.session('KAN-1', sid)} copy`, `${TAG} KAN-1 s1`];
   const made = await withSession(login, async (s) => {
     const all = [];
-    for (const name of [`temper ${HOST} KAN-1 ${sid}`, `temper ${HOST} watcher 2026-01-01T00:00:00.000Z`, ...kept]) {
+    for (const name of [NAMES.session('KAN-1', sid), NAMES.watcher(0), ...kept]) {
       all.push(await s.createKey(name));
     }
     return all;
@@ -1456,7 +1462,7 @@ test("this host's leftover keys and key files are deleted at startup; any other 
   assert.ok(!left.some((k) => [made[0].id, made[1].id].includes(k.id)));
   assert.equal(left.length, kept.length + 1);
   assert.deepEqual(readdirSync(keysDir), []);
-  assert.match(t.events(), new RegExp(`^watch: key — deleted temper ${H} KAN-1 ${sid} \\(id ${made[0].id}, starts ${made[0].start}\\)$`, 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(NAMES.session('KAN-1', sid))} \\(id ${made[0].id}, starts ${made[0].start}\\)$`, 'm'));
 });
 
 const skipLine = (reason) => `watch: skipped — APP (o/other): ${reason}\n`;
@@ -1620,7 +1626,7 @@ test('the watcher key is deleted when runWatcher stops', async () => {
   } });
   assert.equal(during.length, 1);
   assert.deepEqual(watcherKeys(), []);
-  assert.match(t.events(), new RegExp(`^watch: key — deleted temper ${H} watcher \\S+ \\(id ${during[0]}, starts \\S+\\)`, 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${TAG} watcher \\S+ \\(id ${during[0]}, starts \\S+\\)`, 'm'));
   assert.equal(t.events().split('\n')[0], 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)');
 });
 
@@ -1656,7 +1662,7 @@ const sessionIdOf = (call) => call.argv[call.argv.indexOf('--session-id') + 1];
 const bearerOf = (r) => /^Bearer (.+)$/.exec(r.headers.authorization ?? '')?.[1];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sessionKeysLeft = () => fake.state.keysOf('u_bot')
-  .filter((k) => new RegExp(`^temper ${H} [A-Z]+-\\d+ `).test(k.name));
+  .filter((k) => new RegExp(`^${TAG} [A-Z]+-\\d+ `).test(k.name));
 
 test('a card session\'s temper-board reads its session key file', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
@@ -1671,7 +1677,7 @@ test('each session gets its own key, named temper <ticket> <session id>, and its
   const made = keepKeys();
   assert.equal(await runCycle(t.opts), 'ran');
   const id = sessionIdOf(t.calls()[0]);
-  const key = made.find((k) => k.name === `temper ${HOST} KAN-1 ${id}`);
+  const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
   assert.ok(key, made.map((k) => k.name).join(', '));
   const [watcher] = watcherKeys();
   assert.notEqual(key.id, watcher.id);
@@ -1680,8 +1686,8 @@ test('each session gets its own key, named temper <ticket> <session id>, and its
   assert.ok(move, 'the session moved its card');
   assert.equal(move.userId, 'u_bot');
   assert.equal(bearerOf(move), key.key, 'the move was made with the session key');
-  assert.match(t.events(), new RegExp(`^watch: key — created temper ${H} KAN-1 ${id} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
-  assert.match(t.events(), new RegExp(`^watch: key — deleted temper ${H} KAN-1 ${id} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — created ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
   assert.ok(!t.events().includes(key.key));
 });
 
@@ -1700,7 +1706,7 @@ test('the session\'s argv carries --session-id <uuid> and its env names the key 
   assert.equal(call.env.TEMPER_KANEO_KEY_FILE, join(t.state, 'keys', id));
   assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
   for (const k of made) assert.ok(!JSON.stringify(call).includes(k.key), `${k.name} reached the session's env`);
-  const key = made.find((k) => k.name === `temper ${HOST} KAN-1 ${id}`);
+  const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
   const shown = readFileSync(shLog, 'utf8');
   assert.match(shown, /^-rw------- /m);
   assert.ok(shown.includes(`url=${fake.url}\nkey=${key.key}\n`), shown);
@@ -1719,7 +1725,7 @@ test('the session key and its file are gone after the session, after a crash, an
     const call = t.calls()[i];
     assert.equal(call.argv[1].split(' ')[1], ticket);
     const id = sessionIdOf(call);
-    assert.ok(made.some((k) => k.name === `temper ${HOST} ${ticket} ${id}`), ticket);
+    assert.ok(made.some((k) => k.name === NAMES.session(ticket, id)), ticket);
     assert.deepEqual(sessionKeysLeft(), [], ticket);
     assert.deepEqual(readdirSync(keysDir), [], ticket);
   }
@@ -1748,7 +1754,7 @@ test('two sessions of one card use two different keys', async () => {
   assert.equal(await runCycle(t.opts), 'ran');
   const ids = t.calls().map(sessionIdOf);
   assert.equal(new Set(ids).size, 2);
-  const keys = ids.map((id) => made.find((k) => k.name === `temper ${HOST} KAN-1 ${id}`));
+  const keys = ids.map((id) => made.find((k) => k.name === NAMES.session('KAN-1', id)));
   assert.ok(keys.every(Boolean));
   assert.notEqual(keys[0].id, keys[1].id);
   assert.deepEqual(t.cardState('KAN-1').sessions, ids);
@@ -1765,14 +1771,14 @@ test('a session past 22 hours of fake time gets a new key in the same file witho
   assert.equal(t.calls().length, 1);
   assert.equal(await t.column('s'), 'Testing');
   const id = sessionIdOf(t.calls()[0]);
-  const [first, second, ...more] = made.filter((k) => k.name === `temper ${HOST} KAN-1 ${id}`);
+  const [first, second, ...more] = made.filter((k) => k.name === NAMES.session('KAN-1', id));
   assert.ok(second, 'the session key was swapped');
   assert.deepEqual(more, []);
   const move = fake.requests.find((r) => r.method === 'PUT' && r.path === `/api/task/status/${t.tasks.s.id}`
     && r.body.status === 'testing');
   assert.equal(bearerOf(move), second.key, 'the move after the swap used the new key, read from the same file');
   const swapped = t.comments('s').find((c) => c.includes('Key swapped'));
-  assert.equal(swapped, `🔧 temper: Key swapped — temper ${HOST} KAN-1 ${id} (${first.id}, starts ${first.start}) → `
+  assert.equal(swapped, `🔧 temper: Key swapped — ${NAMES.session('KAN-1', id)} (${first.id}, starts ${first.start}) → `
     + `${second.id}, starts ${second.start}`);
   assert.ok(!fake.state.keys.some((k) => k.id === first.id), 'the old key is gone');
   assert.deepEqual(sessionKeysLeft(), []);
@@ -1784,7 +1790,7 @@ test('a key swap uses the watcher\'s clock', async () => {
   const made = keepKeys((k) => { k.expiresAt = '2100-01-01T00:00:00.000Z'; });
   assert.equal(await runCycle(t.opts), 'ran');
   const id = sessionIdOf(t.calls()[0]);
-  assert.equal(made.filter((k) => k.name === `temper ${HOST} KAN-1 ${id}`).length, 2);
+  assert.equal(made.filter((k) => k.name === NAMES.session('KAN-1', id)).length, 2);
   assert.ok(t.comments('s').some((c) => c.includes('Key swapped')));
 });
 
@@ -1848,7 +1854,7 @@ test('a watcher key Kaneo stops taking is replaced once, and the watcher goes on
   } });
   assert.equal(polls, 2);
   assert.equal(count(t.events(), "watch: note — Kaneo rejected the watcher's key (401); signing in again for a new one\n"), 1);
-  assert.equal(t.events().match(/^watch: key — created temper \S+ watcher /gm).length, 2, t.events());
+  assert.equal(t.events().match(/^watch: key — created temper-\S+ watcher /gm).length, 2, t.events());
   assert.doesNotMatch(t.events(), /refused|waiting/);
 });
 
