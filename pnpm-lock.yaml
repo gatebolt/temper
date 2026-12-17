@@ -118,6 +118,9 @@ importers:
       eslint:
         specifier: ^9.0.0
         version: 9.39.5(supports-color@7.2.0)
+      js-yaml:
+        specifier: ^4.3.3
+        version: 4.3.3
       prettier:
         specifier: ^3.5.0
         version: 3.10.3
