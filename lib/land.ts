@@ -18,6 +18,7 @@ import { GATE_FAILED, GATE_TIMED_OUT, gatesValue } from './temper-md.ts';
 import { sectionOf } from './description.ts';
 import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
+import { versionText } from './version.ts';
 import { COLUMN, LABEL, LANDABLE, epicRollUp } from './workflow.ts';
 import type { ColumnName } from './workflow.ts';
 import { HostError, MirrorRefusal } from './githost/github.ts';
@@ -36,7 +37,8 @@ type Sg = (dir: string, args: string[]) => string;
 // What every step of a land shares. `main` is only known once the card is to be landed.
 export type Land = {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
-  prs: PrStore; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[]; gateTimeoutMs?: number;
+  prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
+  gateTimeoutMs?: number;
   killGraceMs: number; landDir: string; scratches: string[]; sg: Sg; step: Step; say: (line: string) => void;
 };
 
@@ -511,18 +513,18 @@ function withPrLine(description: string, url: string) {
 }
 
 // The link goes on the card once: a PR reused by a later land is already there.
-async function recordPr(board: Board, card: Card, url: string) {
+async function recordPr(board: Board, card: Card, url: string, version: string | null) {
   const description = withPrLine(card.description, url);
   if (description === card.description) return;
   await board.updateCard(card.id, { description });
-  await board.comment(card.id, `PR: ${url}`);
+  await board.comment(card.id, `PR: ${url}\nOpened by temper ${versionText(version)}`);
 }
 
 // The board side of a land. The label comes off last, so a Kaneo failure anywhere here leaves the card
 // labelled: the next cycle comes back through it and finishes.
 async function finishTicket(land: Land, branch: string, pr: Pr): Promise<LandResult> {
-  const { card, board, host, prs, projectId, step } = land;
-  await recordPr(board, card, pr.url);
+  const { card, board, host, prs, projectId, version, step } = land;
+  await recordPr(board, card, pr.url, version);
   prs.track({ cardId: card.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch, kind: 'ticket' });
   await board.unlabel(card.id, LABEL.readyToLand);
   step('pushed', `${branch}, PR ${pr.url}`);
@@ -583,12 +585,12 @@ function landFailure(err: unknown, kind: string | null, branch: string | null):
 // `target` is the host's default branch for a ticket, or the project branch for a project card or an Initiative's
 // fix.
 export async function landCard({
-  card: given, board, clone, host, target, projectId, prs, home = os.homedir(), events = () => {},
+  card: given, board, clone, host, target, projectId, prs, version, home = os.homedir(), events = () => {},
   gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
-  home?: string; events?: (line: string) => void; gatesCommand?: string[]; env?: NodeJS.ProcessEnv;
-  signal?: AbortSignal; gateTimeoutMs?: number; killGraceMs?: number;
+  version: string | null; home?: string; events?: (line: string) => void; gatesCommand?: string[];
+  env?: NodeJS.ProcessEnv; signal?: AbortSignal; gateTimeoutMs?: number; killGraceMs?: number;
 }): Promise<LandResult> {
   requireRepoPath(clone, 'clone');
   if (typeof target !== 'string' || !target) throw new Error('target is missing');
@@ -597,7 +599,8 @@ export async function landCard({
   // What every step of this land shares. `step(name, what)` posts `#N land: name — what`; `say(line)` posts
   // `#N line`.
   const land: Land = {
-    card, board, clone, host, main: null, target, projectId, prs, env, signal, gatesCommand, gateTimeoutMs, killGraceMs,
+    card, board, clone, host, main: null, target, projectId, prs, version, env, signal, gatesCommand, gateTimeoutMs,
+    killGraceMs,
     landDir: path.join(home, '.local', 'state', 'temper-watch', 'land'),
     scratches: [],
     // The identity is read only once the clone's config has been checked.
@@ -685,15 +688,16 @@ export async function landCard({
 
 // The project's one PR, from its branch to main, with the Initiative's wrap-up as its body: the open one, or a new
 // one. Returns { number, url }.
-export async function openProjectPr({ initiative, board, host, branch, prs, projectId }: {
+export async function openProjectPr({ initiative, board, host, branch, prs, projectId, version }: {
   initiative: Card; board: Board; host: GitHost; branch: string; prs: PrStore; projectId: string;
+  version: string | null;
 }): Promise<Pr> {
   const found = host.findPr(branch);
   const pr = found?.state === 'OPEN' ? { number: found.number, url: found.url } : host.openPr({
     head: branch, base: host.defaultBranch(), title: `${initiative.title} (${initiative.ticket})`,
     body: sectionText(initiative.description, 'Wrap-up') || 'No wrap-up on the Initiative.',
   });
-  await recordPr(board, initiative, pr.url);
+  await recordPr(board, initiative, pr.url, version);
   // A PR reopened under a new number replaces the old record; its fix tries are kept.
   prs.track({ cardId: initiative.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch,
     kind: 'project' });

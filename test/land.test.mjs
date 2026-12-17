@@ -140,6 +140,25 @@ test('a ticket is pushed and a PR opened', async () => {
   assert.equal(t.scratchLeft(), false, 'the scratch clone is removed');
 });
 
+test('the PR comment says which temper opened it, and the description only the link', async () => {
+  for (const [version, said] of [['0.17.0', '0.17.0'], [null, 'unknown']]) {
+    const t = await setup();
+    await t.land({ version });
+    assert.ok(t.comments().includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${said}`),
+      t.comments().join('\n'));
+    assert.doesNotMatch((await t.getCard()).description, /Opened by/);
+    await fake.close();
+  }
+});
+
+test('the project PR\'s comment says which temper opened it', async () => {
+  const t = await setup({ kind: 'project' });
+  await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board, host: t.host,
+    branch: PROJECT, prs: t.prs, projectId: t.project.id, version: '0.17.0' });
+  assert.ok(t.comments(t.initiative.id)
+    .includes('🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper 0.17.0'));
+});
+
 test('an existing open PR for the head is reused', async () => {
   const t = await setup();
   const state = t.ghState();

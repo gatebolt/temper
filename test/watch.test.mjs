@@ -24,6 +24,7 @@ import { githubHost } from '../lib/githost/github.ts';
 import { mirrorDir, statePaths } from '../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
   FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
@@ -202,6 +203,8 @@ test('a built ticket is landed as a PR to main in the next cycle', async () => {
   const card = await t.card('s');
   assert.ok(!card.labels.includes('ready-to-land'));
   assert.match(card.description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
+  assert.ok(t.comments('s').includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${readVersion(ROOT)}`),
+    t.comments('s').join('\n'));
   assert.equal(t.calls().length, 1, 'no session for a landed card');
 });
 
@@ -853,6 +856,8 @@ test('the wrap-up runs once the tree is done, and a wrapped initiative gets one 
   assert.deepEqual([prs[0].head, prs[0].base, prs[0].title, prs[0].body],
     ['project/kan-1-ship-it', 'main', 'Ship it (KAN-1)', 'Shipped it all.']);
   assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
+  assert.ok(t.comments('init').includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${readVersion(ROOT)}`),
+    t.comments('init').join('\n'));
   assert.equal(t.calls().length, 1, 'one wrap-up');
 });
 
@@ -1059,12 +1064,88 @@ test('records duration, tokens and cost on the card and in its state', async () 
   };
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.ok(t.comments('s').some((c) => /^🔧 temper: Duration \d+ min, tokens in 1010 \/ out 205, cost \$1\.25$/.test(c)),
+  assert.ok(t.comments('s').some((c) => /^🔧 temper: Duration \d+ min, tokens in 1010 \/ out 205, cost \$1\.25$/m.test(c)),
     t.comments('s').join('\n'));
   const state = t.cardState('KAN-1');
   assert.deepEqual(state.tokens, { input: 1010, output: 205 });
   assert.equal(state.costUsd, 1.25);
   assert.equal(state.fixRounds, 0);
+});
+
+const initEvent = { raw: JSON.stringify({ type: 'system', subtype: 'init', claude_code_version: '2.1.351',
+  plugins: [{ name: 'superpowers', version: '7.0.2' }, { name: 'mattpocock-skills', version: '1.3.1' }] }) };
+const sessionComment = (t, key) => t.comments(key).find((c) => c.includes('Duration ')).split('\n');
+const UPDATED = '⚠ temper was updated from 0.17.0 to 0.18.0 while this session was running, so it may have used files '
+  + 'from both.';
+const noteOf = (t, key) => t.comments(key).find((c) => c.includes('Moved to Blocked')) ?? '';
+
+test('the session comment says which versions the card was built with', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [initEvent, ...done] } });
+  const { pluginDir } = pluginOf(t, '0.17.0');
+  await runCycle({ ...t.opts, pluginDir });
+  const lines = sessionComment(t, 's');
+  assert.match(lines[0], /^🔧 temper: Duration \d+ min, tokens in 1 \/ out 1, cost unknown$/);
+  assert.deepEqual(lines.slice(1),
+    ["temper 0.17.0, Claude Code 2.1.351, Superpowers 7.0.2, Matt's skills 1.3.1"]);
+});
+
+test('a version that is not known is written unknown', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  const { pluginDir } = pluginOf(t, null);
+  await runCycle({ ...t.opts, pluginDir });
+  assert.deepEqual(sessionComment(t, 's').slice(1),
+    ["temper unknown, Claude Code unknown, Superpowers unknown, Matt's skills unknown"]);
+});
+
+test('a wrap-up\'s comment has the versions too', async () => {
+  const t = await setup({
+    cards: [{ key: 'init', type: 'initiative', column: 'In Progress' }, { key: 'e', type: 'epic', column: 'Done',
+      parent: 'init' }],
+    script: { '*': [initEvent, { label: 'wrapped' }, result()] },
+  });
+  await runCycle(t.opts);
+  assert.match(sessionComment(t, 'init')[1], /, Claude Code 2\.1\.351, Superpowers 7\.0\.2, /);
+});
+
+// Each way the watcher Blocks a card after its session, with temper updated while the session ran.
+for (const [how, card, script, limits, why] of [
+  ['a session that ends too early', { type: 'story' }, [result()], {}, 'card session ended at In Progress'],
+  ['a session that takes its card over its cost', { type: 'epic', column: 'Testing' }, [
+    { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
+    { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
+    { move: 'In Progress' }, { resultEvent: { total_cost_usd: 9 } }],
+  { cardCostLimitUsd: 5 }, 'budget exceeded — cost $9.00 of $5.00'],
+  ['a wrap-up that leaves no label', { type: 'initiative', column: 'In Progress' }, [result()], {},
+    'the wrap-up session ended without labelling the Initiative wrapped'],
+]) {
+  test(`a temper update during ${how} is in its Needs you: note and its comment`, async () => {
+    const t = await setup({ cards: [{ key: 's', ...card }, ...(card.type === 'initiative'
+      ? [{ key: 'e', type: 'epic', column: 'Done', parent: 's' }] : [])], script: { '*': script }, limits });
+    const plugin = pluginOf(t, '0.17.0');
+    updateDuringSession(t, plugin, '0.18.0');
+    assert.equal(await runCycle({ ...t.opts, pluginDir: plugin.pluginDir }), 'ran');
+    assert.ok(noteOf(t, 's').includes(`Needs you: ${why}`), t.comments('s').join('\n'));
+    assert.equal(noteOf(t, 's').split('\n').at(-1), UPDATED);
+    assert.equal(sessionComment(t, 's')[2], UPDATED);
+  });
+}
+
+test('a temper update during a session that Blocked its own card is only in the session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Blocked' }, result()] } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, plugin, '0.18.0');
+  await runCycle({ ...t.opts, pluginDir: plugin.pluginDir });
+  assert.equal(t.comments('s').filter((c) => c.includes(UPDATED)).length, 1);
+  assert.equal(sessionComment(t, 's')[2], UPDATED);
+});
+
+test('a version on disk that can not be read at the end of a session is not called an update', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [result()] } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, plugin, null);
+  await runCycle({ ...t.opts, pluginDir: plugin.pluginDir });
+  assert.equal(sessionComment(t, 's').length, 2);
+  assert.doesNotMatch(noteOf(t, 's'), /⚠/);
 });
 
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
@@ -1267,7 +1348,7 @@ function pluginOf(t, version) {
   mkdirSync(dirname(file), { recursive: true });
   const set = (v) => (v === null ? rmSync(file, { force: true }) : writeFileSync(file, JSON.stringify({ version: v })));
   set(version);
-  return { pluginDir, set };
+  return { pluginDir, file, set };
 }
 // Runs the watcher until its first poll wait, or until it stops on its own.
 async function watchUntilIdle(opts) {
@@ -1277,14 +1358,13 @@ async function watchUntilIdle(opts) {
     else await sleep(ms);
   } });
 }
-// Runs `change` at the watcher's first board read after a session has started.
-function updateDuringSession(t, change) {
-  const { request } = t.opts.client;
-  let changed = false;
-  t.opts.client = { ...t.opts.client, request: async (...args) => {
-    if (!changed && t.calls().length) { changed = true; change(); }
-    return request(...args);
-  } };
+// Every session starts by writing the version on disk, or taking it away with null, as an npm update would.
+function updateDuringSession(t, { file }, version) {
+  const scriptFile = join(t.base, 'script.json');
+  const sh = version === null ? `rm -f '${file}'` : `printf '{"version": "${version}"}' > '${file}'`;
+  const script = Object.entries(JSON.parse(readFileSync(scriptFile, 'utf8')));
+  writeFileSync(scriptFile, JSON.stringify(Object.fromEntries(script.map(([k, actions]) => [k, [{ sh }, ...actions]]))));
+  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
 }
 
 test('each start is logged with its version', async () => {
@@ -1301,7 +1381,7 @@ test('each start is logged with its version', async () => {
 test('a new version on disk stops the watcher before the next card', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
   const plugin = pluginOf(t, '0.17.0');
-  updateDuringSession(t, () => plugin.set('0.18.0'));
+  updateDuringSession(t, plugin, '0.18.0');
   await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
     { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
@@ -1331,7 +1411,7 @@ test('a paused watcher lands what is finished, then restarts on a new version to
 test('an unreadable version on disk never stops the watcher', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
   const plugin = pluginOf(t, '0.17.0');
-  updateDuringSession(t, () => plugin.set(null));
+  updateDuringSession(t, plugin, null);
   await watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir });
   assert.equal(t.prompts().length, 2);
   assert.doesNotMatch(t.events(), /installed version changed/);
@@ -1341,7 +1421,7 @@ test('an unreadable version on disk never stops the watcher', async () => {
 test('a watcher whose own version could not be read restarts once one can be', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
   const plugin = pluginOf(t, null);
-  updateDuringSession(t, () => plugin.set('0.18.0'));
+  updateDuringSession(t, plugin, '0.18.0');
   await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
     { name: 'VersionChanged', from: 'unknown', to: '0.18.0' });
 });
@@ -1451,7 +1531,7 @@ test('a session with no result still logs its time, with its figures unknown', a
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }] } });
   await runCycle(t.opts);
   assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens unknown, cost unknown']);
-  assert.ok(t.comments('s').some((c) => /Duration \d+ min, tokens unknown, cost unknown$/.test(c)));
+  assert.ok(t.comments('s').some((c) => /Duration \d+ min, tokens unknown, cost unknown$/m.test(c)));
 });
 
 test('a refused time entry is a note, and the card goes on', async () => {

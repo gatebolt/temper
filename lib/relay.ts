@@ -1,5 +1,7 @@
 const PROGRESS = /^[a-z][\w-]*: .+ — .+$/;
 
+// Null for a version the session didn't say.
+export type Versions = { claude: string | null; superpowers: string | null; skills: string | null };
 export type Usage = { input_tokens: number | null; output_tokens: number | null; cost_usd: number | null };
 
 const num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
@@ -13,6 +15,9 @@ type ModelUsage = {
 };
 type StreamEvent = {
   type?: string;
+  subtype?: string;
+  claude_code_version?: unknown;
+  plugins?: unknown;
   message?: { content?: { type?: string; text?: unknown }[] };
   modelUsage?: Record<string, ModelUsage | null>;
   usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number };
@@ -31,8 +36,21 @@ function resultUsage(event: StreamEvent): Usage {
   return { input_tokens: input, output_tokens: output, cost_usd: cost };
 }
 
+const versionOf = (v: unknown) => (typeof v === 'string' ? v : null);
+function initVersions(event: StreamEvent): Versions {
+  const plugins: ({ name?: unknown; version?: unknown } | null)[] = Array.isArray(event.plugins) ? event.plugins : [];
+  const plugin = (name: string) => versionOf(plugins.find((p) => p?.name === name)?.version);
+  return {
+    claude: versionOf(event.claude_code_version),
+    superpowers: plugin('superpowers'),
+    skills: plugin('mattpocock-skills'),
+  };
+}
+
 // `ticket` starts each relayed line, as in `KAN-3 build: task 1/3 — add the table`.
-export function parseStreamLine(jsonText: string, ticket: string): { lines: string[]; usage?: Usage; done?: { exitOk: boolean } } {
+export function parseStreamLine(jsonText: string, ticket: string): {
+  lines: string[]; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
+} {
   let event: StreamEvent | null;
   try { event = JSON.parse(jsonText); } catch { return { lines: [] }; }
   if (!event || typeof event !== 'object') return { lines: [] };
@@ -42,6 +60,8 @@ export function parseStreamLine(jsonText: string, ticket: string): { lines: stri
     const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
     return { lines: lines.map((l) => `${ticket} ${l}`) };
   }
+
+  if (event.type === 'system' && event.subtype === 'init') return { lines: [], versions: initVersions(event) };
 
   if (event.type === 'result') return { lines: [], usage: resultUsage(event), done: { exitOk: !event.is_error } };
 

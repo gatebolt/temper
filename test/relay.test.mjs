@@ -16,7 +16,27 @@ test('prose mixed with two progress lines gives only the two', () => {
 test('tool use and other events give no lines', () => {
   const toolUse = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'echo "check: gates — pass (1s)"' } }] } });
   assert.deepEqual(parseStreamLine(toolUse, 3), { lines: [] });
-  assert.deepEqual(parseStreamLine(JSON.stringify({ type: 'system', subtype: 'init' }), 3), { lines: [] });
+  const hook = { type: 'system', subtype: 'hook_started', claude_code_version: '2.1.351' };
+  assert.deepEqual(parseStreamLine(JSON.stringify(hook), 3), { lines: [] });
+});
+
+const init = (fields) => parseStreamLine(JSON.stringify({ type: 'system', subtype: 'init', ...fields }), 3);
+
+// Fields from a real claude -p init event.
+test('the init event gives the versions of Claude Code and the two plugins', () => {
+  const plugins = [
+    { name: 'superpowers', path: '/p/superpowers/7.0.2', source: 'superpowers@claude-plugins-official', version: '7.0.2' },
+    { name: 'mattpocock-skills', version: '1.3.1' }, { name: 'temper', version: '0.17.0' }];
+  assert.deepEqual(init({ claude_code_version: '2.1.351', plugins }),
+    { lines: [], versions: { claude: '2.1.351', superpowers: '7.0.2', skills: '1.3.1' } });
+});
+
+test('a version the init event does not say is null, whatever is there instead', () => {
+  const none = { claude: null, superpowers: null, skills: null };
+  assert.deepEqual(init({}), { lines: [], versions: none });
+  assert.deepEqual(init({ claude_code_version: 2, plugins: {} }).versions, none);
+  assert.deepEqual(init({ plugins: [null, 'superpowers', { name: 'superpowers' }, { name: 'mattpocock-skills', version: 1 }] })
+    .versions, none);
 });
 
 test('a result event gives usage and done', () => {

@@ -21,7 +21,7 @@ import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { parseStreamLine } from './relay.ts';
-import type { Usage } from './relay.ts';
+import type { Usage, Versions } from './relay.ts';
 import {
   cloneProblem, distrustedConfig, globalGitConfig, runGit, runGitAsync, safeGit, ticketBranches, withoutSecrets,
   worktreesDirProblem,
@@ -35,7 +35,7 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, sessionFigures, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
-import { readVersion } from './version.ts';
+import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
@@ -113,6 +113,7 @@ type BoardState = {
 
 type CardRun = {
   started: number | null; lastProgress: number | null; lastLine: string | null; usage: Usage | null;
+  versions: Versions | null;
   result: { exitOk: boolean } | null; endedAt: number | null; endStopped: boolean; over: string | null;
 };
 type Moves = { over: string | null; read(): Promise<boolean> };
@@ -354,11 +355,12 @@ function loadCardState(o: Options, card: Card): CardState {
   return { ...fresh, ...readJson(o, cardFile(o, card.ticket), fresh) };
 }
 
-async function block(o: Options, ctx: Ctx, card: Card, reason: string, gotTo: string | false | null) {
+async function block(o: Options, ctx: Ctx, card: Card, reason: string, gotTo: string | false | null,
+  warning: string | null = null) {
   const note = gotTo === false
     ? `Needs you: ${reason}`
     : `Needs you: ${reason}. Got to: ${gotTo ?? 'no progress line yet'}`;
-  await ctx.board.moveCard(card.id, COLUMN.blocked, note);
+  await ctx.board.moveCard(card.id, COLUMN.blocked, warning ? `${note}\n${warning}` : note);
   markBlocked(o, card);
   o.post(`${card.ticket} watch: blocked — ${reason}`);
 }
@@ -625,7 +627,8 @@ async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
       setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
       const result = await o.land({
         card, board: ctx.board, clone: ctx.clone, host: ctx.host, target, projectId: ctx.projectId, prs,
-        home: o.home, events: o.post, signal: o.signal, env: o.env, killGraceMs: o.limits.killGraceMs,
+        version: m.version, home: o.home, events: o.post, signal: o.signal, env: o.env,
+        killGraceMs: o.limits.killGraceMs,
       }).catch(async (err) => {
         await log(landStart, `failed: ${firstLine(err)}`);
         throw err;
@@ -661,7 +664,7 @@ async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: 
       return;
     }
     const pr = await openProjectPr({ initiative, board: ctx.board, host: ctx.host, branch, prs: prStore(o.paths.prs),
-      projectId: ctx.projectId });
+      projectId: ctx.projectId, version: m.version });
     o.post(`${initiative.ticket} watch: project PR — ${pr.url}`);
     ctx.dirty = true;
   } catch (err) {
@@ -898,6 +901,7 @@ function startCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: strin
       }
       if (parsed.usage) run.usage = parsed.usage;
       if (parsed.done) run.result = parsed.done;
+      if (parsed.versions) run.versions = parsed.versions;
     },
   });
   run.started = o.now();
@@ -963,21 +967,23 @@ async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: 
 }
 
 // Claims the card (Ready to In Progress) and runs its session in the clone. `resume` is decided here for a card
-// picked from the board; the Initiative's sessions say it.
-async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, resume }: { base?: string; resume?: boolean } = {}) {
+// picked from the board; the Initiative's sessions say it. Returns the update warning its comments
+// carry, or null when no session ran to its end.
+async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
+  { base, resume }: { base?: string; resume?: boolean } = {}): Promise<{ warning: string | null } | null> {
   let card = given;
   const isInitiative = card.type === 'initiative';
   const branches = isInitiative ? [] : ticketBranches(ctx.clone, card.ticket);
   if (branches.length > 1) {
     await block(o, ctx, card, `several branches for ${card.ticket}: ${branches.join(', ')}`, false);
-    return;
+    return null;
   }
   const state = loadCardState(o, card);
   writeJson(cardFile(o, card.ticket), state);
   const spent = costOver(o, state);
   if (spent) {
     await block(o, ctx, card, `budget exceeded — ${spent}`, false);
-    return;
+    return null;
   }
   const resuming = resume ?? (card.column === COLUMN.inProgress || branches.length === 1);
   if (card.column === COLUMN.ready) {
@@ -988,8 +994,8 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, 
   const prompt = `/temper:card ${card.ticket}${resuming ? ' resume' : ''} base=${base}`;
 
   const moves = await watchMoves(o, ctx, card, state);
-  const run: CardRun = { started: null, lastProgress: null, lastLine: null, usage: null, result: null, endedAt: null,
-    endStopped: false, over: null };
+  const run: CardRun = { started: null, lastProgress: null, lastLine: null, usage: null, versions: null, result: null,
+    endedAt: null, endStopped: false, over: null };
   setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
   try {
     const session = startCard(o, m, ctx, card, prompt, run, state);
@@ -1000,6 +1006,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, 
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+    const warning = updatedWarning(o, m);
 
     let last = null;
     if (!o.signal?.aborted) {
@@ -1014,21 +1021,23 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, 
     await logTime(o, m, ctx, card, run.started as number, (run.started as number) + ms, sessionEntry(run.usage));
     // A session may Block its own card: the user's move out of Blocked must still reset the budget.
     if (last?.column === COLUMN.blocked) markBlocked(o, card);
-    if (o.signal?.aborted && !over) return;
+    if (o.signal?.aborted && !over) return null;
 
     const why = await verdict(o, ctx, job, over);
-    if (why) await block(o, ctx, card, why, run.lastLine);
+    if (why) await block(o, ctx, card, why, run.lastLine, warning);
     else {
       // Over the ceiling, a card that needs another session is Blocked now; one ready to land or Done is left to go
       // on, and is stopped before any later session.
       const cost = costOver(o, state);
       const needsNoSession = last && (last.labels.includes(LABEL.readyToLand) || last.column === COLUMN.done);
       if (cost && last && !needsNoSession && last.column !== COLUMN.blocked) {
-        await block(o, ctx, card, `budget exceeded — ${cost}`, false);
+        await block(o, ctx, card, `budget exceeded — ${cost}`, false, warning);
       }
     }
     const { tokens, cost } = sessionFigures(run.usage);
-    await ctx.board.comment(card.id, `Duration ${Math.round(ms / 60_000)} min, ${tokens}, cost ${cost}`);
+    await ctx.board.comment(card.id, [`Duration ${Math.round(ms / 60_000)} min, ${tokens}, cost ${cost}`,
+      versionsLine(m, run.versions), ...(warning ? [warning] : [])].join('\n'));
+    return { warning };
   } finally {
     setCurrent(o, m, null);
   }
@@ -1039,13 +1048,14 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, 
 // making them twice.
 async function wrapUp(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, base: string) {
   const resume = /^##\s+Wrap-up\s*$/im.test(initiative.description ?? '') || existsSync(cardFile(o, initiative.ticket));
-  await runCard(o, m, ctx, initiative, { base, resume });
-  if (o.signal?.aborted) return;
+  const ended = await runCard(o, m, ctx, initiative, { base, resume });
+  if (!ended || o.signal?.aborted) return;
   const after = await ctx.board.getCard(initiative.id);
   if (after.labels.includes(LABEL.wrapped)) {
     await openProjectPrFor(o, m, ctx, after);
   } else if (after.column !== COLUMN.blocked) {
-    await block(o, ctx, initiative, 'the wrap-up session ended without labelling the Initiative wrapped', null);
+    await block(o, ctx, initiative, 'the wrap-up session ended without labelling the Initiative wrapped', null,
+      ended.warning);
   }
 }
 
@@ -1100,14 +1110,23 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
 }
 
-const versionText = (version: string | null) => version ?? 'unknown';
-
 // The version on disk, when it isn't the one this watcher started with. One that can't be read (npm may be halfway
 // through replacing it) is no change.
 function newVersion(o: Options, m: Memo) {
   const onDisk = readVersion(o.pluginDir);
   return onDisk === m.version ? null : onDisk;
 }
+
+// What a card's comments say when temper was updated while its session ran.
+function updatedWarning(o: Options, m: Memo) {
+  const to = newVersion(o, m);
+  return to && `⚠ temper was updated from ${versionText(m.version)} to ${to} while this session was running, so it may `
+    + 'have used files from both.';
+}
+
+const versionsLine = (m: Memo, v: Versions | null) => `temper ${versionText(m.version)}, `
+  + `Claude Code ${versionText(v?.claude)}, Superpowers ${versionText(v?.superpowers)}, `
+  + `Matt's skills ${versionText(v?.skills)}`;
 
 function stopIfUpdated(o: Options, m: Memo) {
   const to = newVersion(o, m);
