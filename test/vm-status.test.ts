@@ -74,10 +74,7 @@ async function healthy({ repos, kaneo, github, wrong, ...options }: Options = {}
   const bot = saveBot(t.home);
   t.report(REPORT);
   writeFileSync(statePaths(t.home).events, `${EVENTS.join('\n')}\n`);
-  // On a busy machine even a fake program can take longer than its limit.
-  const { run } = t.vm;
-  t.vm.run = (cmd, args, options) => run(cmd, args, { ...options, timeoutMs: undefined });
-  return { ...t, bot, asked: net.asked, open: net.open, events: statePaths(t.home).events, run };
+  return { ...t, bot, asked: net.asked, open: net.open, events: statePaths(t.home).events };
 }
 
 const without = <T extends object>(calls: T, changes: Partial<Record<keyof T, string>>) =>
@@ -475,7 +472,7 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
   ],
 ];
 
-describe('broken', { concurrency: true }, () => {
+describe('broken', { concurrency: 4 }, () => {
   for (const [name, options, change, expected] of BROKEN) {
     test(name, async () => {
       const t = await healthy(options);
@@ -594,7 +591,7 @@ const WARNINGS: [string, Options, RegExp][] = [
   ],
 ];
 
-describe('only a warning', { concurrency: true }, () => {
+describe('only a warning', { concurrency: 4 }, () => {
   for (const [name, options, expected] of WARNINGS) {
     test(name, async () => {
       const { code, text } = await status(await healthy(options));
@@ -688,7 +685,7 @@ test("a secret under test has the caller's fix, or none, and no word of the save
   assert.ok(expiry && expiry.fix === undefined);
 });
 
-describe('as the service sees it', { concurrency: true }, () => {
+describe('as the service sees it', { concurrency: 4 }, () => {
   const oldGh = { gh: without(GH, { '--version': "echo 'gh version 2.45.0 (2024-03-04)'" }) };
   // The service has the usual programs with `changes`, in a folder of its own.
   async function apart(shell: Record<string, string>, changes: Record<string, string>) {
@@ -887,9 +884,9 @@ test("a sign-in file that can't be opened is named, with the reason", { skip: pr
   assert.equal(code, 1);
 });
 
-test('a command at work is named, with its pause, and what it left is broken once it is gone', async () => {
+test('a command at work is named, with its pause, and what it left is broken once it is gone', async (ctx) => {
   const t = await healthy();
-  const other = await temperProcess('update');
+  const other = await temperProcess(ctx, 'update');
   holdLock(t.home, 'update', other.pid);
   writePause(t.home, 'update', () => NOON - 60_000);
   t.state.active = 'inactive';
@@ -1195,15 +1192,16 @@ test('requests that never answer end it in 20 seconds', async () => {
 test('programs that never answer are cut off, and each says so', async () => {
   const hang = 'exec /bin/sleep 60';
   const names = ['npm', 'git', 'gh', 'claude', 'docker', 'loginctl', 'systemctl'];
-  const t = await healthy();
+  const t = await healthy({ limits: true });
   for (const name of names) {
     rmSync(join(t.vm.env.PATH!, name));
     writeFileSync(join(t.vm.env.PATH!, name), `#!/bin/sh\n${hang}\n`, { mode: 0o755 });
   }
   const limits: (number | undefined)[] = [];
+  const { run } = t.vm;
   t.vm.run = (cmd, args, options) => {
     limits.push(options?.timeoutMs);
-    return t.run(cmd, args, { ...options, timeoutMs: 200 });
+    return run(cmd, args, { ...options, timeoutMs: 200 });
   };
   const { code, text } = await status(t);
   assert.equal(code, 1);

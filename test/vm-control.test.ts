@@ -255,10 +255,10 @@ test('when systemctl can not answer, every switch says why and how to fix it, an
   }
 });
 
-test('resume and start refuse while another command is at work, and stop and pause do not', async () => {
+test('resume and start refuse while another command is at work, and stop and pause do not', async (ctx) => {
   for (const by of ['update', 'rotate', 'prune', 'install'] as const) {
     const t = await running();
-    const other = await temperProcess(by);
+    const other = await temperProcess(ctx, by);
     const file = statePaths(t.home).pause;
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by: 'update', pid: other.pid }));
@@ -284,7 +284,7 @@ test('resume and start refuse while another command is at work, and stop and pau
   }
 });
 
-test("a command's pause is left behind once its command has ended, whoever holds the lock then", async () => {
+test("a command's pause is left behind once its command has ended, whoever holds the lock then", async (ctx) => {
   const t = fakeVm();
   assert.equal(isLeftBy(t.home, 'update'), false);
   writePause(t.home, 'user');
@@ -292,7 +292,7 @@ test("a command's pause is left behind once its command has ended, whoever holds
   writePause(t.home, 'update');
   assert.equal(isLeftBy(t.home, 'update'), true);
   assert.equal(isLeftBy(t.home, 'rotate'), false);
-  const other = await temperProcess('update');
+  const other = await temperProcess(ctx, 'update');
   try {
     holdLock(t.home, 'update', other.pid);
     assert.equal(isLeftBy(t.home, 'update'), false);

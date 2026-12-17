@@ -29,6 +29,7 @@ import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
 import { GH, GONE, NOON, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { SIGN_IN, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
+import { stopAfter } from './helpers/stop-after.ts';
 // @ts-expect-error plain JavaScript
 import { makeRepo } from './helpers/git-fixture.mjs';
 // @ts-expect-error plain JavaScript
@@ -149,7 +150,7 @@ function whileAsked(t: World, change: () => void) {
 const LIST = 'Can be deleted:';
 const LINK_20 = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
 
-describe('what is offered', { concurrency: true }, () => {
+describe('what is offered', { concurrency: 4 }, () => {
   test('lists as agreed, keeps what exists only here, and y deletes exactly the list', async () => {
     const t = vm([links(card(12, 'Done'), card(9, 'Done'), card(15, 'Done'))], { answers: ['y'] });
     const dir = t.clone(LINKS);
@@ -286,7 +287,7 @@ describe('what is offered', { concurrency: true }, () => {
   });
 });
 
-describe('work that exists only here', { concurrency: true }, () => {
+describe('work that exists only here', { concurrency: 4 }, () => {
   const kept = async (t: World, says: RegExp) => {
     assert.equal(await t.prune(), 0, t.output());
     assert.doesNotMatch(t.output(), new RegExp(LIST));
@@ -439,7 +440,7 @@ describe('work that exists only here', { concurrency: true }, () => {
   });
 });
 
-describe("work that git status can't see", { concurrency: true }, () => {
+describe("work that git status can't see", { concurrency: 4 }, () => {
   const one = (options?: Options) => {
     const t = vm([links(card(12, 'Done'))], options);
     const dir = t.clone(LINKS);
@@ -568,7 +569,7 @@ describe("work that git status can't see", { concurrency: true }, () => {
 const trashOf = (t: World) => join(shareDir(t.home), 'pruned');
 const inTrash = (t: World) => (existsSync(trashOf(t)) ? readdirSync(trashOf(t)) : []);
 
-describe('a deletion that fails partway', { concurrency: true }, () => {
+describe('a deletion that fails partway', { concurrency: 4 }, () => {
   // A file that can be deleted, then one that can't.
   const stick = (dir: string) => {
     const locked = join(dir, 'locked');
@@ -653,7 +654,7 @@ describe('a deletion that fails partway', { concurrency: true }, () => {
   });
 });
 
-describe('what changes after it was judged', { concurrency: true }, () => {
+describe('what changes after it was judged', { concurrency: 4 }, () => {
   const OLD = 'gatebolt/old-app';
   // Calls `then` when GitHub is asked about this commit for the nth time: for the list, after the answer, in the trash.
   const onAsk = (nth: number, sha: () => string, then: () => void): Route => {
@@ -664,7 +665,7 @@ describe('what changes after it was judged', { concurrency: true }, () => {
     };
   };
 
-  test('a file written to its path while it is deleted is not lost', async () => {
+  test('a file written to its path while it is deleted is not lost', async (ctx) => {
     for (const repo of [LINKS, OLD]) {
       const t = vm([links(card(12, 'Done'))], { answers: ['y'] });
       const dir = t.clone(repo);
@@ -675,6 +676,7 @@ describe('what changes after it was judged', { concurrency: true }, () => {
       for (let n = 0; n < 5000; n++) writeFileSync(join(at, 'data', String(n)), 'x');
       const script = 'while [ -e "$0/a" ]; do :; done; echo "only here" > "$0/NOTES.md"';
       const writer = spawn('sh', ['-c', script, at], { stdio: 'ignore' });
+      stopAfter(ctx, writer);
       const ended = once(writer, 'exit');
       assert.equal(await t.prune(), 0, t.output());
       const [code] = await ended;
@@ -840,7 +842,7 @@ describe('what changes after it was judged', { concurrency: true }, () => {
   });
 });
 
-describe('what else lies in the trash', { concurrency: true }, () => {
+describe('what else lies in the trash', { concurrency: 4 }, () => {
   test('only a folder of its own counts there: a file or a link is kept and named, whatever its name', async () => {
     const t = vm([links()]);
     const outside = join(t.home, 'outside');
@@ -917,7 +919,7 @@ describe('what else lies in the trash', { concurrency: true }, () => {
   });
 });
 
-describe('clones on another disk than the trash', { concurrency: true }, () => {
+describe('clones on another disk than the trash', { concurrency: 4 }, () => {
   test('are said to be, and kept, instead of offered by every run', async () => {
     const t = vm([links(card(12, 'Done'), card(13, 'Done'))], { answers: ['y'] });
     const dir = t.clone(LINKS);
@@ -945,7 +947,7 @@ describe('clones on another disk than the trash', { concurrency: true }, () => {
   });
 });
 
-describe('which card a worktree belongs to', { concurrency: true }, () => {
+describe('which card a worktree belongs to', { concurrency: 4 }, () => {
   test("a Blocked card's folder with a Done card's branch in it stays", async () => {
     const t = vm([links(card(12, 'Done'), card(5, 'Blocked'))]);
     t.clone(LINKS);
@@ -997,7 +999,7 @@ describe('which card a worktree belongs to', { concurrency: true }, () => {
   });
 });
 
-describe('an unlinked repo', { concurrency: true }, () => {
+describe('an unlinked repo', { concurrency: 4 }, () => {
   const OLD = 'gatebolt/old-app';
   const keeps = async (t: World, says: RegExp) => {
     assert.equal(await t.prune(), 0, t.output());
@@ -1115,7 +1117,7 @@ describe('an unlinked repo', { concurrency: true }, () => {
   });
 });
 
-describe('two boards', { concurrency: true }, () => {
+describe('two boards', { concurrency: 4 }, () => {
   const twice = (...cards: Card[]): Board => ({ key: 'link', repo: 'gatebolt/site', cards });
 
   test("with one key: a worktree is judged by its repo's board, Docker and state by both", async () => {
@@ -1152,7 +1154,7 @@ describe('two boards', { concurrency: true }, () => {
   });
 });
 
-describe('Kaneo', { concurrency: true }, () => {
+describe('Kaneo', { concurrency: 4 }, () => {
   test('out of reach, or with part of the list of projects failing: nothing is deleted, exit 1', async () => {
     const down: Route = () => new TypeError('fetch failed');
     const half: Route = (path) => {
@@ -1227,7 +1229,7 @@ describe('Kaneo', { concurrency: true }, () => {
   });
 });
 
-describe('whether a repo is unlinked', { concurrency: true }, () => {
+describe('whether a repo is unlinked', { concurrency: 4 }, () => {
   const OLD = 'gatebolt/old-app';
   const NOT_SEEN =
     /\n {2}old-app {3}AI Snr Dev can't see its board: run \/temper:setup in that repo to invite it, or, if the board was deleted, remove its Board: line\n/;
@@ -1305,7 +1307,7 @@ describe('whether a repo is unlinked', { concurrency: true }, () => {
   });
 });
 
-describe('a change while the question is open', { concurrency: true }, () => {
+describe('a change while the question is open', { concurrency: 4 }, () => {
   const both = () => {
     const t = vm([links(card(1, 'Done'), card(2, 'Done'))]);
     t.clone(LINKS);
@@ -1393,7 +1395,7 @@ describe('a change while the question is open', { concurrency: true }, () => {
   });
 });
 
-describe('Docker', { concurrency: true }, () => {
+describe('Docker', { concurrency: 4 }, () => {
   test("lists only the names temper gives a card's projects", async () => {
     const t = vm([]);
     t.docker(
@@ -1437,7 +1439,7 @@ describe('Docker', { concurrency: true }, () => {
   });
 });
 
-describe('beside a watcher', { concurrency: true }, () => {
+describe('beside a watcher', { concurrency: 4 }, () => {
   const busy = (...more: Board[]) => {
     const t = vm([links(card(20, 'In Progress'), card(12, 'Done')), ...more], { answers: ['y'] });
     t.clone(LINKS);
@@ -1536,7 +1538,7 @@ describe('beside a watcher', { concurrency: true }, () => {
   });
 });
 
-describe('the helpers', { concurrency: true }, () => {
+describe('the helpers', { concurrency: 4 }, () => {
   test('onlyHere counts the commits GitHub lacks, and says -1 when it can not tell', async () => {
     const t = vm([]);
     const dir = t.clone(LINKS);

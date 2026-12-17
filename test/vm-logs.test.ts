@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
 import { runner, spawner } from '../lib/vm/context.ts';
@@ -11,6 +12,7 @@ import { main } from '../lib/vm/main.ts';
 import { GONE, ROOT, STORED_TOKEN, fakeVm, installed } from './helpers/fake-vm.ts';
 import { BOT, saveBot } from './helpers/fake-web.ts';
 import { holdLock } from './helpers/temper-process.ts';
+import { stopAfter } from './helpers/stop-after.ts';
 
 const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
 const { waitFor } = await helper('wait-for.mjs');
@@ -79,7 +81,7 @@ async function ends(t: Running, ended: Promise<number>, code = 0) {
 }
 const count = (text: string, part: string) => text.split(part).length - 1;
 
-describe('temper logs --no-follow', { concurrency: true }, () => {
+describe('temper logs --no-follow', { concurrency: 4 }, () => {
   test('prints events and service lines in time order, in local time', async () => {
     const t = setUp({
       events:
@@ -263,7 +265,7 @@ describe('temper logs --no-follow', { concurrency: true }, () => {
   });
 });
 
-describe('temper logs', { concurrency: true }, () => {
+describe('temper logs', { concurrency: 4 }, () => {
   test('follows both, and ends with 0 on Ctrl-C with nothing left running', async () => {
     const t = setUp({ events: event(at('10:00:00.000'), 'one') });
     const ended = main(['logs'], t.vm);
@@ -386,7 +388,7 @@ describe('temper logs', { concurrency: true }, () => {
   });
 
   // The real command, in a process of its own that takes itself for Linux.
-  function real(t: Running) {
+  function real(ctx: TestContext, t: Running) {
     const preload = join(t.home, 'preload.mjs');
     writeFileSync(
       preload,
@@ -394,6 +396,7 @@ describe('temper logs', { concurrency: true }, () => {
     );
     const args = ['--import', pathToFileURL(preload).href, join(ROOT, 'bin', 'temper'), 'logs'];
     const child = spawn(process.execPath, args, { env: t.vm.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    stopAfter(ctx, child);
     let stderr = '';
     child.stderr.on('data', (d) => {
       stderr += d;
@@ -402,19 +405,19 @@ describe('temper logs', { concurrency: true }, () => {
   }
   const many = Array.from({ length: 30 }, (_, n) => event(at('10:00:00.000'), `line ${n}`)).join('');
 
-  test('a reader that goes away after the first lines ends it quietly, with nothing left running', async () => {
+  test('a reader that goes away after the first lines ends it quietly, with nothing left running', async (ctx) => {
     const t = setUp({ events: many });
-    const { child, closed } = real(t);
+    const { child, closed } = real(ctx, t);
     await once(child.stdout, 'data');
     child.stdout.destroy();
     assert.deepEqual(await closed, [0, '']);
     for (const pid of t.pids()) assert.equal(alive(pid), false);
   });
 
-  test('a hang-up and Ctrl-C end the real command with 0 and nothing left running', async () => {
+  test('a hang-up and Ctrl-C end the real command with 0 and nothing left running', async (ctx) => {
     for (const sig of ['SIGHUP', 'SIGINT'] as const) {
       const t = setUp({ events: many });
-      const { child, closed } = real(t);
+      const { child, closed } = real(ctx, t);
       child.stdout.resume();
       await t.followed();
       child.kill(sig);
@@ -424,7 +427,7 @@ describe('temper logs', { concurrency: true }, () => {
   });
 });
 
-describe('Vm.spawn', { concurrency: true }, () => {
+describe('Vm.spawn', { concurrency: 4 }, () => {
   const ENV = { PATH: '/usr/bin:/bin' };
   const never = new AbortController().signal;
 

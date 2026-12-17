@@ -27,6 +27,7 @@ import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
 import { GONE, fakeVm, installed } from './helpers/fake-vm.ts';
 import { botFile, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
+import { stopAfter } from './helpers/stop-after.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 // @ts-expect-error plain JavaScript
 import { sealProcessEnv } from './helpers/hermetic.mjs';
@@ -146,7 +147,7 @@ const BUILDING = {
 };
 const DELETE = '  Delete?';
 
-describe('temper uninstall', { concurrency: true }, () => {
+describe('temper uninstall', { concurrency: 4 }, () => {
   test('y removes the service, the keys and every file of temper, and nothing else in the home folder', async () => {
     const t = vm({ answers: ['y'] });
     t.docker('temper-link-9-card', 'kaneo');
@@ -250,15 +251,15 @@ describe('temper uninstall', { concurrency: true }, () => {
     assert.equal(lockHolder(t.home), null);
   });
 
-  test('is refused while another command is at work, and holds the lock itself at the question', async () => {
+  test('is refused while another command is at work, and holds the lock itself at the question', async (ctx) => {
     const t = vm();
-    const other = await temperProcess('update');
+    const other = await temperProcess(ctx, 'update');
     holdLock(t.home, 'update', other.pid);
     assert.equal(await t.uninstall(), 1);
     assert.equal(t.output(), `temper update is running (pid ${other.pid}). Try again when it ends.`);
     assert.equal(t.service.active, 'active');
     await other.end();
-    const same = await temperProcess('uninstall');
+    const same = await temperProcess(ctx, 'uninstall');
     holdLock(t.home, 'uninstall', same.pid);
     assert.equal(await t.uninstall(), 1);
     assert.match(t.output(), new RegExp(`temper uninstall is running \\(pid ${same.pid}\\)`));
@@ -271,7 +272,7 @@ describe('temper uninstall', { concurrency: true }, () => {
   });
 });
 
-describe('a card being built', { concurrency: true }, () => {
+describe('a card being built', { concurrency: 4 }, () => {
   const ASKS =
     'LINK-20 is being built and will be cut off. Use temper pause to let it finish. Uninstall the watcher now?';
 
@@ -314,7 +315,7 @@ describe('a card being built', { concurrency: true }, () => {
   });
 });
 
-describe("the watcher's keys in Kaneo", { concurrency: true }, () => {
+describe("the watcher's keys in Kaneo", { concurrency: 4 }, () => {
   test("only this host's go, once the watcher is off, whatever is answered, and the session ends", async () => {
     for (const options of [{ answers: ['y'] }, { answers: [''] }, { tty: false }]) {
       const t = vm(options);
@@ -368,7 +369,7 @@ describe("the watcher's keys in Kaneo", { concurrency: true }, () => {
   });
 });
 
-describe('what is said before the files go', { concurrency: true }, () => {
+describe('what is said before the files go', { concurrency: 4 }, () => {
   test('each branch, stash, worktree and trash item with work only here', async () => {
     const t = vm({ answers: [''] });
     const dir = cloneDir(t.home, LINKS);
@@ -523,7 +524,7 @@ describe('what is said before the files go', { concurrency: true }, () => {
   });
 });
 
-describe('links and disks', { concurrency: true }, () => {
+describe('links and disks', { concurrency: 4 }, () => {
   test('a folder that is a link: the link goes, what it leads to stays, and that is said', async () => {
     const t = vm({ answers: ['y'] });
     const elsewhere = join(t.home, 'elsewhere');
@@ -594,7 +595,7 @@ describe('links and disks', { concurrency: true }, () => {
   });
 });
 
-describe('what fails', { concurrency: true }, () => {
+describe('what fails', { concurrency: 4 }, () => {
   test("a file that can't be deleted is named, the rest goes, exit 1, and the next run offers what is left", async () => {
     const t = vm({ answers: ['y', 'y'] });
     const shut = join(t.share, 'repos', 'gatebolt', 'links', 'shut');
@@ -664,7 +665,7 @@ describe('what fails', { concurrency: true }, () => {
   });
 });
 
-describe('a half-broken VM', { concurrency: true }, () => {
+describe('a half-broken VM', { concurrency: 4 }, () => {
   test('systemd that gives no answer: refused, with a unit file or without', async () => {
     for (const hasUnit of [true, false]) {
       const t = vm();
@@ -685,10 +686,10 @@ describe('a half-broken VM', { concurrency: true }, () => {
     assert.equal(t.service.active, 'inactive');
   });
 
-  test('a watcher that runs outside its service: refused, with the way to stop it', async () => {
+  test('a watcher that runs outside its service: refused, with the way to stop it', async (ctx) => {
     const t = vm();
     t.service.active = 'inactive';
-    const other = await temperProcess('run');
+    const other = await temperProcess(ctx, 'run');
     writeFileSync(statePaths(t.home).pid, `${other.pid}\n`);
     assert.equal(await t.uninstall(), 1);
     assert.match(t.output(), new RegExp(`runs outside its service.*Nothing was removed\\. .*kill ${other.pid}`));
@@ -696,10 +697,10 @@ describe('a half-broken VM', { concurrency: true }, () => {
     await other.end();
   });
 
-  test('a watcher started by hand, over which the service keeps starting again: its files and its keys stay', async () => {
+  test('a watcher started by hand, over which the service keeps starting again: its files and its keys stay', async (ctx) => {
     const t = vm();
     t.service.active = 'activating';
-    const other = await temperProcess('run');
+    const other = await temperProcess(ctx, 'run');
     writeFileSync(statePaths(t.home).pid, `${other.pid}\n`);
     assert.equal(await t.uninstall(), 1);
     assert.equal(
@@ -713,9 +714,9 @@ describe('a half-broken VM', { concurrency: true }, () => {
     await other.end();
   });
 
-  test('a watcher started by hand while the question is open keeps its files', async () => {
+  test('a watcher started by hand while the question is open keeps its files', async (ctx) => {
     const t = vm();
-    const other = await temperProcess('run');
+    const other = await temperProcess(ctx, 'run');
     whileAsked(t, () => writeFileSync(statePaths(t.home).pid, `${other.pid}\n`));
     assert.equal(await t.uninstall(), 1);
     assert.match(t.output(), new RegExp(`so the rest stays\\. First stop it: kill ${other.pid}\nThen run temper`));
@@ -793,11 +794,11 @@ describe('a half-broken VM', { concurrency: true }, () => {
     test(
       'another temper command is then found by its process',
       { skip: !existsSync('/proc/self/cmdline') },
-      async () => {
+      async (ctx) => {
         const t = vm();
         chmodSync(t.state, 0o555);
-        const other = await temperProcess('prune', { HOME: t.home });
-        const elsewhere = await temperProcess('update', { HOME: '/home/other' });
+        const other = await temperProcess(ctx, 'prune', { HOME: t.home });
+        const elsewhere = await temperProcess(ctx, 'update', { HOME: '/home/other' });
         assert.equal(await t.uninstall(), 1);
         assert.equal(t.output(), `temper prune is running (pid ${other.pid}). Try again when it ends.`);
         assert.equal(t.service.active, 'active');
@@ -807,7 +808,7 @@ describe('a half-broken VM', { concurrency: true }, () => {
     );
   });
 
-  test('a card session that a killed watcher left running is ended', async () => {
+  test('a card session that a killed watcher left running is ended', async (ctx) => {
     const t = vm({ answers: [''] });
     const { cards } = statePaths(t.home);
     mkdirSync(cards);
@@ -817,6 +818,7 @@ describe('a half-broken VM', { concurrency: true }, () => {
       stdio: 'ignore',
       env,
     });
+    stopAfter(ctx, session);
     const ended = once(session, 'exit');
     writeFileSync(join(cards, 'LINK-9.pid'), `${session.pid} abcdef012345\n`);
     assert.equal(await t.uninstall(), 0, t.output());

@@ -75,7 +75,7 @@ function leavePause(t: Running, by: string, pid: number) {
   writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by, pid }));
 }
 
-describe('waiting until the watcher is idle', { concurrency: true }, () => {
+describe('waiting until the watcher is idle', { concurrency: 4 }, () => {
   test('waits for the card, says so once, and lifts its pause', async () => {
     const t = await running();
     t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
@@ -210,7 +210,7 @@ describe('waiting until the watcher is idle', { concurrency: true }, () => {
   });
 });
 
-describe('temper rotate github', { concurrency: true }, () => {
+describe('temper rotate github', { concurrency: 4 }, () => {
   test('tests the new token, stores it, and says how to revoke the old one', async () => {
     const t = await running({ answers: [NEW_TOKEN] });
     const before = t.switched();
@@ -349,7 +349,7 @@ Nothing was saved: the old one stays in use.`,
   });
 });
 
-describe('temper rotate kaneo', { concurrency: true }, () => {
+describe('temper rotate kaneo', { concurrency: 4 }, () => {
   const rotate = (t: Running, ...args: string[]) => main(['rotate', 'kaneo', ...args], t.vm);
 
   test('keeps the stored url and email, saves the password when the watcher is idle, and restarts it', async () => {
@@ -552,8 +552,8 @@ The old password no longer works: Kaneo keeps only one.`,
   });
 });
 
-test('rotate refuses before it asks while another command is at work, and takes over from one that is gone', async () => {
-  const other = await temperProcess('update');
+test('rotate refuses before it asks while another command is at work, and takes over from one that is gone', async (ctx) => {
+  const other = await temperProcess(ctx, 'update');
   for (const which of ['github', 'kaneo']) {
     const t = await running({ answers: which === 'kaneo' ? [NEW_PASSWORD] : [NEW_TOKEN] });
     holdLock(t.home, 'update', other.pid);
@@ -569,9 +569,9 @@ test('rotate refuses before it asks while another command is at work, and takes 
   await other.end();
 });
 
-test('a rotate at its prompt holds up nothing, and waits for a command that began meanwhile', async () => {
+test('a rotate at its prompt holds up nothing, and waits for a command that began meanwhile', async (ctx) => {
   for (const which of ['github', 'kaneo']) {
-    const other = await temperProcess('update');
+    const other = await temperProcess(ctx, 'update');
     const t = await running({ answers: which === 'kaneo' ? [NEW_PASSWORD] : [NEW_TOKEN] });
     const { secret } = t.vm.term;
     t.vm.term.secret = async (question) => {
@@ -594,8 +594,8 @@ test('a rotate at its prompt holds up nothing, and waits for a command that bega
   }
 });
 
-test('Ctrl-C while it waits for another command saves nothing', async () => {
-  const other = await temperProcess('update');
+test('Ctrl-C while it waits for another command saves nothing', async (ctx) => {
+  const other = await temperProcess(ctx, 'update');
   const t = await running({ answers: [NEW_TOKEN] });
   const { secret } = t.vm.term;
   t.vm.term.secret = async (question) => {

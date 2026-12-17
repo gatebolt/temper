@@ -21,6 +21,8 @@ type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fet
   // Shell for a program's own behaviour, in place of the one below. Each call is recorded either way.
   // GONE is a program that isn't installed.
   programs?: Record<string, string>;
+  // Keeps temper's own limits on how long a program may take. On a busy machine even a fake one can take longer.
+  limits?: boolean;
 };
 
 // Its state is the shell file `systemctl.state`, so it outlives a call. What isn't faked fails loudly.
@@ -227,7 +229,9 @@ export function fakeVm(options: Options = {}) {
   const controller = new AbortController();
   let clock = options.now ?? NOON;
   const env = { PATH: bin, HOME: home, USER: 'watcher', ...options.env };
-  const run = runner(env, controller.signal);
+  const runs = runner(env, controller.signal);
+  const run: Vm['run'] = (cmd, args, opts) =>
+    runs(cmd, args, options.limits ? opts : { ...opts, timeoutMs: undefined });
   const vm: Vm = {
     home,
     env,

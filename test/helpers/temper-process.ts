@@ -2,26 +2,25 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { TestContext } from 'node:test';
 import { statePaths } from '../../lib/paths.ts';
+import { stopAfter } from './stop-after.ts';
 import { tempDir } from './temp-dir.ts';
 
 // A real process that looks like `temper <verb>`, until the test ends it.
-export async function temperProcess(verb: string, env: NodeJS.ProcessEnv = {}) {
+export async function temperProcess(ctx: TestContext, verb: string, env: NodeJS.ProcessEnv = {}) {
   const script = join(tempDir('temper-proc-'), 'temper');
   writeFileSync(script, "console.log('up'); setInterval(() => {}, 1000);");
   const child = spawn(process.execPath, [script, verb], {
     stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, ...env },
   });
+  stopAfter(ctx, child);
   await once(child.stdout, 'data');
-  // A test that fails before it ends this must not keep the test run from ending.
-  child.unref();
   child.stdout.destroy();
-  process.on('exit', () => child.kill('SIGKILL'));
   return {
     pid: child.pid!,
     end: async () => {
-      child.ref();
       child.kill('SIGKILL');
       await once(child, 'exit');
     },

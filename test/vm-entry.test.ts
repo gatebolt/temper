@@ -13,10 +13,12 @@ import {
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { OutputClosed, runner } from '../lib/vm/context.ts';
 import { main } from '../lib/vm/main.ts';
 import { ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
+import { killAfter, stopAfter } from './helpers/stop-after.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
@@ -107,36 +109,41 @@ test('a program whose own child keeps its output open does not hold up the answe
 });
 
 // A program that prints, leaves a process in a session of its own holding its output, and ends.
-const leaves = (daemon: string) => [
-  '-e',
-  `const { spawn } = require('node:child_process');
-spawn('sh', ['-c', ${JSON.stringify(daemon)}], { detached: true, stdio: 'inherit' }).unref();
+function leaves(ctx: TestContext, daemon: string) {
+  const file = join(tempDir('temper-daemon-'), 'pid');
+  killAfter(ctx, () => -Number(readFileSync(file, 'utf8')));
+  return [
+    '-e',
+    `const child = require('node:child_process').spawn('sh', ['-c', ${JSON.stringify(daemon)}], { detached: true, stdio: 'inherit' });
+child.unref();
+require('node:fs').writeFileSync(${JSON.stringify(file)}, String(child.pid));
 console.log('printed');`,
-];
+  ];
+}
 const SILENT = 'sleep 12';
 const CHATTY = 'i=0; while [ $i -lt 240 ]; do echo more; i=$((i+1)); sleep 0.05; done';
 
-test('a program that has ended is not waited for longer because something it left holds its output', async () => {
+test('a program that has ended is not waited for longer because something it left holds its output', async (ctx) => {
   for (const [daemon, limitMs] of [
     [SILENT, 1500],
     [CHATTY, 4000],
   ] as [string, number][]) {
     const started = Date.now();
-    const r = await runner(ENV, never)(process.execPath, leaves(daemon));
+    const r = await runner(ENV, never)(process.execPath, leaves(ctx, daemon));
     assert.ok(Date.now() - started < limitMs, `${daemon}: ${Date.now() - started} ms`);
     assert.equal(r.status, 0);
     assert.match(r.stdout, /^printed$/m);
   }
 });
 
-test('the timeout and Ctrl-C end the wait for what a program left behind', async () => {
+test('the timeout and Ctrl-C end the wait for what a program left behind', async (ctx) => {
   for (const daemon of [SILENT, CHATTY]) {
     const started = Date.now();
     const controller = new AbortController();
     const abort = setTimeout(() => controller.abort(), 500);
     const [timed, cancelled] = await Promise.all([
-      runner(ENV, never)(process.execPath, leaves(daemon), { timeoutMs: 500 }),
-      runner(ENV, controller.signal)(process.execPath, leaves(daemon)),
+      runner(ENV, never)(process.execPath, leaves(ctx, daemon), { timeoutMs: 500 }),
+      runner(ENV, controller.signal)(process.execPath, leaves(ctx, daemon)),
     ]);
     clearTimeout(abort);
     assert.ok(Date.now() - started < 1500, `${daemon}: ${Date.now() - started} ms`);
@@ -144,12 +151,14 @@ test('the timeout and Ctrl-C end the wait for what a program left behind', async
   }
 });
 
-test('what a program printed last is all there, however slowly it is read', async () => {
+test('what a program printed last is all there, however slowly it is read', async (ctx) => {
+  let pid = 0;
+  killAfter(ctx, () => -pid);
   // Longer than the wait for the last output, each time round.
   const busy = setInterval(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300), 0);
   try {
     const script = `head -c 100000 /dev/zero | tr '\\0' x; (trap '' HUP; exec sleep 12) &`;
-    const r = await runner(ENV, never)('sh', ['-c', script]);
+    const r = await runner(ENV, never)('sh', ['-c', script], { onStart: (its) => (pid = its) });
     assert.deepEqual([r.status, r.stdout.length], [0, 100_000]);
   } finally {
     clearInterval(busy);
@@ -176,9 +185,10 @@ test('Ctrl-C stops the program that runs, and no other starts unless it has to',
   assert.equal((await run('echo', ['hi'], { evenCancelled: true })).stdout, 'hi\n');
 });
 
-test('a reader that has gone away ends the command quietly', async () => {
+test('a reader that has gone away ends the command quietly', async (ctx) => {
   const file = join(tempDir('temper-talk-'), 'answers');
   const child = spawn(process.execPath, [join(ROOT, 'test', 'helpers', 'ask.ts'), 'talk', file]);
+  stopAfter(ctx, child);
   let stderr = '';
   child.stderr.on('data', (d) => {
     stderr += d;

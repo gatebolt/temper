@@ -4,9 +4,11 @@ import { once } from 'node:events';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { CommandRunning, isUnderLock, lockHolder, locked } from '../lib/vm/lock.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
+import { stopAfter } from './helpers/stop-after.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 const skip = !existsSync('/proc/self/stat') && 'no /proc';
@@ -14,8 +16,9 @@ const files = (home: string) =>
   existsSync(statePaths(home).state) ? readdirSync(statePaths(home).state).filter((f) => f.startsWith('command')) : [];
 const started = (pid: number) => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[19];
 
-async function program() {
+async function program(ctx: TestContext) {
   const child = spawn('sleep', ['30']);
+  stopAfter(ctx, child);
   await once(child, 'spawn');
   return {
     pid: child.pid!,
@@ -38,9 +41,9 @@ test('the lock is held while the command works, and given back however it ends',
   assert.deepEqual(files(t.home), []);
 });
 
-test('a live command keeps another out, and its lock is left as it is', async () => {
+test('a live command keeps another out, and its lock is left as it is', async (ctx) => {
   const t = fakeVm();
-  const other = await temperProcess('prune');
+  const other = await temperProcess(ctx, 'prune');
   holdLock(t.home, 'prune', other.pid);
   const says = `temper prune is running (pid ${other.pid}). Try again when it ends.`;
   let ran = false;
@@ -66,13 +69,13 @@ test('the programs a command runs are recorded while they run, and only then', a
   });
 });
 
-test('a command that is gone holds the lock for as long as a program it started runs', async () => {
+test('a command that is gone holds the lock for as long as a program it started runs', async (ctx) => {
   const t = fakeVm();
-  const npm = await program();
+  const npm = await program(ctx);
   holdLock(t.home, 'update', 0, [{ pid: npm.pid, started: null }]);
   // No pid of 0 is ever a lock's: the same with one that is gone.
   assert.equal(lockHolder(t.home), null);
-  const gone = await program();
+  const gone = await program(ctx);
   await gone.end();
   holdLock(t.home, 'update', gone.pid, [{ pid: npm.pid, started: null }]);
   assert.deepEqual(lockHolder(t.home), { by: 'update', pid: npm.pid });
@@ -84,11 +87,11 @@ test('a command that is gone holds the lock for as long as a program it started 
   assert.equal(await locked(t.vm, 'update', async () => 'ran'), 'ran');
 });
 
-test('a program is told from another that got its pid', { skip }, async () => {
+test('a program is told from another that got its pid', { skip }, async (ctx) => {
   const t = fakeVm();
-  const gone = await program();
+  const gone = await program(ctx);
   await gone.end();
-  const npm = await program();
+  const npm = await program(ctx);
   holdLock(t.home, 'update', gone.pid, [{ pid: npm.pid, started: started(npm.pid) }]);
   assert.equal(lockHolder(t.home)?.pid, npm.pid);
   holdLock(t.home, 'update', gone.pid, [{ pid: npm.pid, started: '1' }]);

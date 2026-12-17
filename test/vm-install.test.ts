@@ -152,7 +152,7 @@ function onSleep(t: Bare, steps: (() => void)[]) {
   };
 }
 
-describe('temper install checks first', { concurrency: true }, () => {
+describe('temper install checks first', { concurrency: 4 }, () => {
   test('two problems are listed with their fixes, and nothing is changed or asked', async () => {
     const t = bare({
       programs: {
@@ -241,9 +241,9 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.equal(await install(t), 0, t.output());
   });
 
-  test('a watcher that runs outside the service is a problem', async () => {
+  test('a watcher that runs outside the service is a problem', async (ctx) => {
     const t = bare();
-    const other = await temperProcess('run');
+    const other = await temperProcess(ctx, 'run');
     mkdirSync(statePaths(t.home).state, { recursive: true });
     writeFileSync(statePaths(t.home).pid, `${other.pid}\n`);
     try {
@@ -255,9 +255,9 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     }
   });
 
-  test('it refuses while another command is at work, and while files may be incomplete', async () => {
+  test('it refuses while another command is at work, and while files may be incomplete', async (ctx) => {
     const t = bare();
-    const other = await temperProcess('update');
+    const other = await temperProcess(ctx, 'update');
     holdLock(t.home, 'update', other.pid);
     try {
       assert.equal(await install(t), 1);
@@ -274,7 +274,7 @@ Nothing was changed. Fix these 2 and run temper install again.`),
   });
 });
 
-describe('a first temper install', { concurrency: true }, () => {
+describe('a first temper install', { concurrency: 4 }, () => {
   test('asks for both secrets, tests them, then sets all up and starts the watcher', async () => {
     const t = bare({ answers: [...LOG_IN, TOKEN] });
     assert.equal(await install(t), 0, t.output());
@@ -564,7 +564,7 @@ const killed = () => Promise.reject(new Error('killed'));
 const RELOAD = 'systemctl --user daemon-reload';
 const ENABLE = 'systemctl --user enable';
 
-describe('an install that did not finish', { concurrency: true }, () => {
+describe('an install that did not finish', { concurrency: 4 }, () => {
   const first = { answers: [...LOG_IN, TOKEN] };
   // After the failure, whatever it was: status names it, and the next install asks nothing and ends with a live watcher.
   async function isFinishedByTheNext(t: Bare, restore: () => void) {
@@ -708,7 +708,7 @@ describe('an install that did not finish', { concurrency: true }, () => {
   });
 });
 
-describe('a gh that is signed in already', { concurrency: true }, () => {
+describe('a gh that is signed in already', { concurrency: 4 }, () => {
   const QUESTION = 'gh is signed in as watcher. Use this sign-in for the watcher?';
 
   test('is offered by its account, once tested, and kept with a Yes', async () => {
@@ -782,7 +782,7 @@ Nothing was changed. Fix this and run temper install again.`),
   });
 });
 
-describe('temper install again', { concurrency: true }, () => {
+describe('temper install again', { concurrency: 4 }, () => {
   test('with nothing to do it says so in one line, and touches nothing', async () => {
     const t = await running();
     const before = t.files();
@@ -937,7 +937,7 @@ test('variables of this shell that the service lacks are warned about, by name o
   assert.doesNotMatch(t.output(), /other\.test|proxy\.test/);
 });
 
-describe('a watcher that the old command set up', { concurrency: true }, () => {
+describe('a watcher that the old command set up', { concurrency: 4 }, () => {
   test('is waited for, then rewritten and restarted, with its state, clones and sign-in untouched', async () => {
     const t = await old();
     const clone = join(cloneDir(t.home, 'gatebolt/links'), 'README.md');
@@ -1011,7 +1011,7 @@ Done. temper status shows how it's doing.`,
   });
 });
 
-describe("a VM whose watcher used the user's own Kaneo key", { concurrency: true }, () => {
+describe("a VM whose watcher used the user's own Kaneo key", { concurrency: 4 }, () => {
   const KEY_TEXT = `url=${KANEO}\nkey=kaneo-key-1\n`;
   const upgraded = async (options: Options) => {
     const t = await old(options);
@@ -1048,7 +1048,7 @@ describe("a VM whose watcher used the user's own Kaneo key", { concurrency: true
   });
 });
 
-describe('without a terminal', { concurrency: true }, () => {
+describe('without a terminal', { concurrency: 4 }, () => {
   test('a missing secret stops it before anything is changed, and is named', async () => {
     const none = bare({ tty: false, plugins: [] });
     const before = none.files();

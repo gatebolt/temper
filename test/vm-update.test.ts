@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import {
   existsSync,
@@ -14,6 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
@@ -22,6 +22,7 @@ import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { CLAUDE, NOON, NPM, ROOT, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { saveBot, web } from './helpers/fake-web.ts';
+import { stopAfter } from './helpers/stop-after.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
@@ -175,7 +176,7 @@ function leavePause(t: Running, pid = 0, by = 'update') {
   writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by, pid }));
 }
 
-describe('temper update', { concurrency: true }, () => {
+describe('temper update', { concurrency: 4 }, () => {
   test('with nothing newer it says so and changes nothing', async () => {
     for (const latest of ['echo 0.17.0', 'echo 0.16.9']) {
       const t = await running({ latest });
@@ -526,7 +527,10 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
   const limitNpm = (t: Running) => {
     const { run } = t.vm;
     t.vm.run = (cmd, args, options) =>
-      run(cmd, args, cmd === 'npm' && args[0] === 'install' ? { ...options, timeoutMs: 1000 } : options);
+      run(cmd, args, {
+        ...options,
+        timeoutMs: cmd === 'npm' && args[0] === 'install' ? 1000 : undefined,
+      });
   };
 
   test('an install cut off by the time limit is not taken for whole, of the same version either', async () => {
@@ -534,6 +538,7 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
       const t = await running({
         install: [AWAY, PUT, '/bin/sleep 30'].join('\n'),
         latest: again ? 'echo 0.17.0' : undefined,
+        limits: true,
       });
       if (again) leavePause(t);
       limitNpm(t);
@@ -577,8 +582,8 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
     assert.equal(readPause(t.home)?.by, 'user');
   });
 
-  test('another update that runs is named, and left alone', async () => {
-    const other = await temperProcess('update');
+  test('another update that runs is named, and left alone', async (ctx) => {
+    const other = await temperProcess(ctx, 'update');
     try {
       const t = await running();
       leavePause(t, other.pid);
@@ -593,7 +598,7 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
   });
 });
 
-describe("a service that runs another copy of temper than npm's", { concurrency: true }, () => {
+describe("a service that runs another copy of temper than npm's", { concurrency: 4 }, () => {
   const OLD = '/old/node/lib/node_modules/@gatebolt/temper/dist/bin/temper';
   const FOUND = `The watcher's service runs another copy of temper: ${OLD}\n      Fix: temper install`;
   async function two(options?: Options, report: object = { version: '0.16.9' }) {
@@ -662,7 +667,7 @@ describe("a service that runs another copy of temper than npm's", { concurrency:
   });
 });
 
-describe('Ctrl-C during an update', { concurrency: true }, () => {
+describe('Ctrl-C during an update', { concurrency: 4 }, () => {
   test('while it waits leaves everything as it was', async () => {
     const t = await running();
     t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
@@ -692,13 +697,12 @@ describe('Ctrl-C during an update', { concurrency: true }, () => {
   });
 });
 
-const launched: ChildProcess[] = [];
-process.on('exit', () => launched.forEach((child) => child.kill('SIGKILL')));
-
 // The real process, as npm's temper runs it, with npm held up until `go`. Its pause must be one the watcher has seen.
-async function launch(t: Running, ...args: string[]) {
+async function launch(ctx: TestContext, t: Running, ...args: string[]) {
   const child = spawn(process.execPath, [join(t.dist, 'bin', 'temper'), ...args], { env: t.vm.env, detached: true });
-  launched.push(child);
+  stopAfter(ctx, child);
+  // An npm that outlives it ends too.
+  ctx.after(() => go(t));
   let printed = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (printed += chunk));
   const ended = once(child, 'exit').then(([code]) => code as number | null);
@@ -707,14 +711,14 @@ async function launch(t: Running, ...args: string[]) {
 const npmRuns = (t: Running) => waitFor(() => t.did().includes(INSTALL), 'npm to run');
 const go = (t: Running) => writeFileSync(join(t.home, 'go'), '');
 
-describe('an update in a process of its own', { concurrency: true }, () => {
+describe('an update in a process of its own', { concurrency: 4 }, () => {
   const held = { install: [AWAY, WAITS, PUT, CLEAR].join('\n') };
 
-  test('hang-ups, however many, do not end it, and a second Ctrl-C does', async () => {
+  test('hang-ups, however many, do not end it, and a second Ctrl-C does', async (ctx) => {
     const t = await running(held);
     leavePause(t);
     t.seen();
-    const a = await launch(t, 'update');
+    const a = await launch(ctx, t, 'update');
     await npmRuns(t);
     a.child.kill('SIGHUP');
     a.child.kill('SIGHUP');
@@ -734,7 +738,7 @@ describe('an update in a process of its own', { concurrency: true }, () => {
     const twice = await running(held);
     leavePause(twice);
     twice.seen();
-    const b = await launch(twice, 'update');
+    const b = await launch(ctx, twice, 'update');
     await npmRuns(twice);
     b.child.kill('SIGINT');
     await waitFor(() => /Finishing first/.test(b.printed()), 'the first Ctrl-C to be seen');
@@ -743,11 +747,11 @@ describe('an update in a process of its own', { concurrency: true }, () => {
     assert.equal(twice.state.active, 'inactive');
   });
 
-  test("a second update refuses while the first runs, also under the user's own pause", async () => {
+  test("a second update refuses while the first runs, also under the user's own pause", async (ctx) => {
     const t = await running(held);
     writePause(t.home, 'user', () => NOON);
     t.seen();
-    const a = await launch(t, 'update');
+    const a = await launch(ctx, t, 'update');
     await npmRuns(t);
     const did = t.did();
     // npm has the files aside, so this one runs from a copy of them.
@@ -761,11 +765,11 @@ describe('an update in a process of its own', { concurrency: true }, () => {
     assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
   });
 
-  test('when temper alone is killed, the next waits for what it left running', async () => {
+  test('when temper alone is killed, the next waits for what it left running', async (ctx) => {
     const t = await running(held);
     leavePause(t);
     t.seen();
-    const a = await launch(t, 'update');
+    const a = await launch(ctx, t, 'update');
     await npmRuns(t);
     a.child.kill('SIGKILL');
     await a.ended;
@@ -783,7 +787,7 @@ describe('an update in a process of its own', { concurrency: true }, () => {
 });
 
 // Each: where update was killed, what that leaves, what status says the fix is, and what the next update does.
-describe('an update that was killed is completed by the next', { concurrency: true }, () => {
+describe('an update that was killed is completed by the next', { concurrency: 4 }, () => {
   const scope = (t: Running) => dirname(dirname(t.dist));
   const retire = (t: Running) => mkdirSync(join(scope(t), '.temper-Epl2zf0J', 'dist'), { recursive: true });
   const off = (t: Running) => void (t.state.active = 'inactive');
@@ -915,11 +919,11 @@ describe('an update that was killed is completed by the next', { concurrency: tr
       assert.equal(t.did().length, did);
     });
 
-    test(`killed as npm's own sign was cleared and nothing was installed yet, ${pause}`, async () => {
+    test(`killed as npm's own sign was cleared and nothing was installed yet, ${pause}`, async (ctx) => {
       const t = await running({ install: [WAITS, INSTALLS].join('\n') });
       failing(t);
       retire(t);
-      const a = await launch(t, 'update');
+      const a = await launch(ctx, t, 'update');
       await npmRuns(t);
       a.child.kill('SIGINT');
       await waitFor(() => /Finishing first/.test(a.printed()), 'the first Ctrl-C to be seen');
@@ -979,7 +983,7 @@ describe('an update that was killed is completed by the next', { concurrency: tr
   });
 });
 
-describe('temper finish-update', { concurrency: true }, () => {
+describe('temper finish-update', { concurrency: 4 }, () => {
   test('is left out of the help', async () => {
     const t = fakeVm();
     await main([], t.vm);
