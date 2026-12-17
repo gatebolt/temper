@@ -12,10 +12,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { addBot, createBoard, createProject, linkProject, setBotRole, whoSaidGo } from '../../lib/board.mjs';
+import { checkBoards, fixBoards } from '../../lib/board-layout.mjs';
 import { createClient } from '../../lib/kaneo.mjs';
 import { withSession } from '../../lib/kaneo-auth.mjs';
 import { keyManager, keyNames, SWAP_AFTER_MS } from '../../lib/keys.mjs';
 import { BOT_RIGHTS, BOT_ROLE, checkRights } from '../../lib/rights.mjs';
+import { COLUMNS } from '../../lib/workflow.mjs';
 
 const IMAGE = process.env.KANEO_IMAGE ?? 'ghcr.io/usekaneo/kaneo:2.53.0';
 const POSTGRES = 'postgres:16-alpine';
@@ -221,6 +223,58 @@ test('as the bot: adding, renaming, reordering and deleting columns are refused'
   const owner = createBoard({ client: live.owner, projectId: live.projectId });
   await owner.ensureColumns();
   assert.deepEqual(await owner.deleteTodo(), { deleted: 'To Do' });
+});
+
+test('columns-check reports and columns-fix arranges real boards, without touching a card', async () => {
+  const workspaceId = live.workspaceId;
+  const make = async (name) => (await live.owner.request('POST', '/project',
+    { name, workspaceId, icon: 'Layout', slug: `${name}-${RUN}`.toLowerCase().slice(0, 24) })).id;
+  const [plain, reversed] = [await make('Layout A'), await make('Layout B')];
+  const boardOf = (projectId, client = live.owner) => createBoard({ client, projectId, workspaceId });
+  const addCard = async (projectId, title, column) => {
+    const slug = (await boardOf(projectId).columns()).find((c) => c.name === column).slug;
+    await live.owner.request('POST', `/task/${projectId}`, { title, description: `${title} body`, priority: 'no-priority', status: slug });
+  };
+  await addCard(plain, 'one', 'To Do');
+  await addCard(plain, 'two', 'In Progress');
+  await boardOf(reversed).ensureColumns();
+  const ours = await boardOf(reversed).columns();
+  await live.owner.request('PUT', `/column/reorder/${reversed}`,
+    { columns: ours.map((c, i) => ({ id: c.id, position: ours.length - i })) });
+  await addCard(reversed, 'three', COLUMNS[0]);
+
+  const snapshot = async (projectId) => ({
+    columns: await boardOf(projectId).columns(),
+    cards: await boardOf(projectId).listCards(),
+  });
+  const before = { [plain]: await snapshot(plain), [reversed]: await snapshot(reversed) };
+  const mine = (entries) => [plain, reversed].map((id) => entries.find((e) => e.id === id));
+  const unchanged = async () => {
+    for (const id of [plain, reversed]) assert.deepEqual((await snapshot(id)).columns, before[id].columns);
+  };
+
+  const [checkedPlain, checkedReversed] = mine(await checkBoards(live.owner, workspaceId));
+  assert.deepEqual(checkedPlain.renameTodo, { cards: 1 });
+  assert.equal(checkedPlain.missing.length, 4);
+  assert.deepEqual(checkedReversed.missing, []);
+  assert.equal(checkedReversed.wrongOrder, true);
+  await unchanged();
+
+  for (const entry of mine(await fixBoards(live.manager.client(), workspaceId, [plain, reversed]))) {
+    assert.ok(entry.error, `${entry.name} should have failed for the bot`);
+  }
+  await unchanged();
+
+  for (const entry of mine(await fixBoards(live.owner, workspaceId, [plain, reversed]))) assert.equal(entry.changed, true);
+  for (const entry of mine(await checkBoards(live.owner, workspaceId))) assert.equal(entry.ok, true);
+
+  for (const id of [plain, reversed]) {
+    const after = await snapshot(id);
+    assert.deepEqual(after.columns.toSorted((a, b) => a.position - b.position).map((c) => c.name), COLUMNS);
+    const view = (cards) => cards.map(({ id: cardId, title, description, labels, column }) =>
+      ({ cardId, title, description, labels, column: column === 'To Do' ? 'Backlog' : column }));
+    assert.deepEqual(view(after.cards), view(before[id].cards));
+  }
 });
 
 test('the watcher and session keys swap, and every key is deleted at the end', async () => {
