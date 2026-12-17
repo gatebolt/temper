@@ -484,13 +484,15 @@ Two modes, for keeping a board's columns the way `/temper:setup` gives them.
   says what is off on each. Name the workspace, or leave it out when there is only
   one. It changes nothing until you answer one question: fix all of them, some, or
   none. A board it couldn't read is shown as an error, never as right.
-- **`/temper:board fix`** arranges the board linked to the repo you are in. It
-  asks nothing, because running it is the go. With no linked board it says so and
-  points to `/temper:setup`.
+- **`/temper:board fix`** arranges the board linked to the repo you are in,
+  without asking first. It asks only which board, when several are linked, and
+  before deleting an empty To Do column. With no linked board it says so and points
+  to `/temper:setup`. Put nothing after `fix`: extra words change nothing, and it
+  tells you `check` fixes other boards.
 
-Both then offer to delete an empty To Do column that stands beside Backlog, and
-ask first. With no mode, or any other word, it explains the two modes and changes
-nothing.
+Both offer to delete an empty To Do column that stands beside Backlog. With no
+mode, or any other word, it explains the two modes and changes nothing. When a
+workspace or board name matches more than one, it asks which, by id.
 
 It never moves or deletes a card, and never writes a label, a project's `GitHub:`
 line, a member, a role or an invitation.

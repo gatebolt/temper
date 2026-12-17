@@ -683,3 +683,49 @@ test('the README documents both board modes', () => {
   assert.ok(!readme.includes('/temper:board-check'));
   assert.ok(!readme.includes('/temper:board-fix'));
 });
+
+const flat = (text) => text.replace(/\s+/g, ' ');
+const boardReadme = () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const at = readme.indexOf('### `/temper:board`');
+  return readme.slice(at, readme.indexOf('### Before you run the watcher'));
+};
+
+test('neither the board command nor the README says fix asks nothing', () => {
+  for (const text of [flat(command('board')), flat(boardReadme())]) {
+    assert.doesNotMatch(text, /asks nothing/i);
+    assert.match(text, /only which board[^.]*before deleting/i);
+  }
+});
+
+test('words after fix change nothing', () => {
+  const { top, fix } = boardParts();
+  const text = flat(top + fix);
+  assert.match(text, /`fix` takes nothing after it/);
+  assert.match(text, /more words[^.]*only this repo's linked board[^.]*`check` fixes others[^.]*changes nothing[^.]*runs no command[^.]*stops/i);
+  assert.match(flat(boardReadme()), /nothing after `fix`/i);
+});
+
+test('a name that matches several is asked about', () => {
+  const { check, fix, empty } = boardParts();
+  assert.match(flat(check), /more than one workspace[^.]*ask which[^.]*\bid\b/i);
+  assert.match(flat(check), /more than one board[^.]*ask which[^.]*\bid\b/i);
+  assert.match(flat(fix), /more than one[^.]*`github`/i);
+  assert.match(flat(empty), /more than one board[^.]*ask which/i);
+});
+
+test('the columns-fix result is explained', () => {
+  const { all } = boardParts();
+  const text = flat(all);
+  assert.match(text, /`changed` true[^.]*arranged[^.]*other fields[^.]*off before/i);
+  assert.match(text, /`changed` false[^.]*already right/i);
+  assert.match(text, /never read a `needsFix` true or `ok` false[^.]*still broken/i);
+  assert.match(text, /`ok` true[^.]*board is right/i);
+  assert.match(text, /entry has `ok` true/i);
+});
+
+test('a board command that fails outright stops the run', () => {
+  const text = flat(boardParts().all);
+  assert.match(text, /exits non-zero or times out[^.]*show its message[^.]*stop/i);
+  assert.match(text, /don't say any board was fixed[^.]*safe[^.]*finishes what is left/i);
+});
