@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import fs from 'node:fs';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -15,7 +14,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, mirrorDir, shareDir, statePaths } from '../lib/paths.ts';
@@ -26,6 +24,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { isElsewhere } from '../lib/vm/trash.ts';
+import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
 import { GH, GONE, NOON, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { SIGN_IN, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
@@ -44,25 +43,7 @@ const LINKS = 'gatebolt/links';
 const card = (n: number, column: string, labels: string[] = []): Card => ({ n, column, labels });
 const links = (...cards: Card[]): Board => ({ key: 'link', repo: LINKS, cards });
 
-// Docker with the compose projects named in ~/docker, one per line. Each has one container.
-const DOCKER = `
-file="$HOME/docker"
-[ -e "$file" ] || { echo 'Cannot connect to the Docker daemon' >&2; exit 1; }
-case "$*" in
-  'ps -a --filter label=com.docker.compose.project --format '*) /bin/cat "$file" ;;
-  'ps -aq --filter label=com.docker.compose.project='*)
-    while read -r name; do [ "$name" != "\${4#label=com.docker.compose.project=}" ] || echo "id-$name"; done < "$file" ;;
-  'rm -f -v id-'*)
-    [ ! -e "$HOME/docker-stuck" ] || exit 1
-    while read -r name; do [ "id-$name" = "$4" ] || echo "$name"; done < "$file" > "$file.new"; /bin/mv "$file.new" "$file" ;;
-  'network ls '*|'volume ls '*|'image ls '*) ;;
-  *) echo "fake docker: $*" >&2; exit 64 ;;
-esac`;
-
 type Options = Parameters<typeof fakeVm>[0] & { github?: Route; kaneo?: Route };
-
-const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-const git = (dir: string, ...args: string[]): string => hermeticGit([...ID, '-C', dir, ...args]).trim();
 
 // A VM whose boards, GitHub and clones the test fills in. Both can change while the command runs.
 function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = {}) {
@@ -118,40 +99,7 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
   const t = fakeVm({ fetch: net.fetch, programs: { docker: DOCKER, ...programs }, ...options });
   saveBot(t.home);
 
-  // A clone and its mirror, as the watcher makes them.
-  const clone = (repo: string, temperMd?: string) => {
-    const files = { 'README.md': '# a repo\n', ...(temperMd && { '.claude/temper.md': temperMd }) };
-    const source = makeRepo(join(t.home, '..', 'github', repo), { files });
-    const mirror = mirrorDir(t.home, repo);
-    const dir = cloneDir(t.home, repo);
-    mkdirSync(mirror, { recursive: true });
-    mkdirSync(dir, { recursive: true });
-    hermeticGit(['init', '-q', '--bare', mirror]);
-    git(mirror, 'fetch', '-q', source, '+refs/heads/*:refs/remotes/origin/*');
-    hermeticGit(['init', '-q', '-b', 'main', dir]);
-    git(dir, 'remote', 'add', 'origin', `https://github.com/${repo}.git`);
-    git(dir, 'fetch', '-q', mirror, '+refs/remotes/origin/*:refs/remotes/origin/*');
-    git(dir, 'checkout', '-q', '-B', 'main', '--track', 'refs/remotes/origin/main');
-    return dir;
-  };
-  // A card's worktree with one commit. `at` says where GitHub has it: in a branch, in its pull request only, or nowhere.
-  const build = (repo: string, branch: string, at: 'branch' | 'pr' | 'nowhere' = 'pr') => {
-    const dir = cloneDir(t.home, repo);
-    const tree = join(dir, '.claude', 'worktrees', branch.split('/')[1]);
-    git(dir, 'worktree', 'add', '-q', '-b', branch, tree, 'origin/main');
-    const sha = commit(tree, branch);
-    if (at === 'branch') {
-      git(mirrorDir(t.home, repo), 'fetch', '-q', dir, `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
-    }
-    if (at === 'pr') onGithub.add(sha);
-    return tree;
-  };
-  const commit = (tree: string, text: string) => {
-    writeFileSync(join(tree, 'work.txt'), text);
-    git(tree, 'add', '-A');
-    git(tree, 'commit', '-q', '-m', text);
-    return git(tree, 'rev-parse', 'HEAD');
-  };
+  const { clone, build, commit } = cloner(t.home, onGithub);
   const cardFiles = (ticket: string) => {
     const { cards } = statePaths(t.home);
     mkdirSync(cards, { recursive: true });
@@ -967,23 +915,6 @@ describe('what else lies in the trash', { concurrency: true }, () => {
     for (const kept of [closed, stuck]) assert.ok(existsSync(join(kept, '0', 'new.txt')));
   });
 });
-
-// As if a disk were mounted at `dir`: no test can mount one without root.
-function onAnotherDisk(dir: string) {
-  const { lstatSync: stat, renameSync: rename } = fs;
-  const live = fs as { -readonly [name in keyof typeof fs]: (typeof fs)[name] };
-  const isThere = (file: unknown) => String(file).startsWith(`${dir}/`) || file === dir;
-  live.lstatSync = ((file: string, options: object) => {
-    const st = stat(file, options);
-    if (st && isThere(file)) Object.assign(st, { dev: Number(st.dev) + 1 });
-    return st;
-  }) as typeof fs.lstatSync;
-  live.renameSync = (from, to) => {
-    if (isThere(from) !== isThere(to)) throw Object.assign(new Error('EXDEV: cross-device link'), { code: 'EXDEV' });
-    rename(from, to);
-  };
-  syncBuiltinESMExports();
-}
 
 describe('clones on another disk than the trash', { concurrency: true }, () => {
   test('are said to be, and kept, instead of offered by every run', async () => {
