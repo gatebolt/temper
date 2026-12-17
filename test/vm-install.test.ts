@@ -429,7 +429,10 @@ describe('a gh that is signed in already', { concurrency: true }, () => {
   test('is offered by its account, once tested, and kept with a Yes', async () => {
     const t = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'] });
     assert.equal(await install(t), 0, t.output());
-    assert.match(t.output(), /\n {2}A token of its own, with only the linked repos, is safer\.\n/);
+    assert.match(
+      t.output(),
+      /\n {2}A token just for the watcher, with only the linked repos, is safer than your own sign-in\.\n/,
+    );
     assert.ok(t.output().includes(`${QUESTION}\n    ✓ can read all 3 linked repos\n`), t.output());
     assert.deepEqual(
       t.calls('gh').filter((c) => c.args[1] === 'login'),

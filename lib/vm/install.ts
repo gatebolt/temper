@@ -164,7 +164,7 @@ async function maySignIn(vm: Vm, token: string, kaneo: KaneoKey): Promise<boolea
     return false;
   }
   printChecks(vm, lacking);
-  vm.out('  A token of its own, with only the linked repos, is safer.');
+  vm.out('  A token just for the watcher, with only the linked repos, is safer than your own sign-in.');
   const account = own.account ?? 'an account without a name';
   if (await vm.term.confirm(`  gh is signed in as ${account}. Use this sign-in for the watcher?`)) {
     vm.out(`    ✓ ${own.found}`);
