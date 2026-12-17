@@ -325,7 +325,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.14.0');
+  assert.equal(plugin.version, '0.15.0');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
