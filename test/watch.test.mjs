@@ -2074,6 +2074,13 @@ test('a land that throws logs its time as failed', async () => {
     ['temper: landing — failed: Kaneo hiccup']);
 });
 
+test('a landing time entry never carries a secret', async () => {
+  const t = await landing(async () => { throw new Error(`rejected ${TOKEN}`); });
+  await runCycle(t.opts);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description),
+    ['temper: landing — failed: rejected [redacted]']);
+});
+
 test('a session and a land cut short by a stop log the time they took', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ sleep: 30_000 }] } });
   const controller = new AbortController();
