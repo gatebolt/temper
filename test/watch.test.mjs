@@ -2148,7 +2148,6 @@ test("the Initiative's description adds up the time and cost of its whole tree",
   assert.equal(count(text, '## Time and cost'), 1);
   assert.ok(text.includes('The ask.\n\n## Notes\n\nKeep me.\n\n## Time and cost\n'), text);
   assert.equal(entriesOf(t, 'init').length, 1, "only the Initiative's own session is on it");
-  // Written and read as AI Snr Dev, with no right beyond the ai-snr-dev role's.
   const timeAndCost = fake.requests.filter((r) => r.path.startsWith('/api/time-entry')
     || r.path === `/api/task/description/${t.tasks.init.id}`);
   assert.ok(timeAndCost.some((r) => r.method === 'GET') && timeAndCost.some((r) => r.method === 'PUT'));
