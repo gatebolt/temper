@@ -29,6 +29,7 @@ import {
   readStatus,
   runningSince,
   stateOf,
+  whyFailed,
 } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
@@ -116,7 +117,6 @@ async function settled(ms: number, ending: Promise<unknown>): Promise<void> {
   clearTimeout(timer);
 }
 
-const why = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 const majorMinor = (text: string) => /\d+\.\d+/.exec(text)?.[0] ?? 'an unknown version';
 
 export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -153,8 +153,8 @@ function program(tool: Tool, found: (printed: string) => string): Check {
   const { name, label, r, fix } = tool;
   if (r.status === 0) return ok(name, found(r.stdout));
   if (r.status === 127) return missing(tool);
-  if (r.status === 124) return warning(name, `can't tell whether ${label} works: ${why(r)}`);
-  return broken(name, `${label} can't be run: ${why(r)}`, fix);
+  if (r.status === 124) return warning(name, `can't tell whether ${label} works: ${whyFailed(r)}`);
+  return broken(name, `${label} can't be run: ${whyFailed(r)}`, fix);
 }
 
 function nodeCheck(tool: Tool): Check {
@@ -176,7 +176,7 @@ function ghCheck(tool: Tool, shell: RunResult): Check {
 
 function signInCheck(vm: Vm, r: RunResult): Check {
   if (r.status === 0) return ok('sign-in', 'signed in');
-  if (r.status !== 1) return warning('sign-in', `can't tell whether Claude Code is signed in: ${why(r)}`);
+  if (r.status !== 1) return warning('sign-in', `can't tell whether Claude Code is signed in: ${whyFailed(r)}`);
   return broken(
     'sign-in',
     `Claude Code isn't signed in${onlyInShell(vm, CLAUDE_VARS, 'the sign-in Claude Code has stored')}`,
@@ -186,14 +186,14 @@ function signInCheck(vm: Vm, r: RunResult): Check {
 
 function identityCheck(answers: RunResult[]): Check {
   const late = answers.find((r) => r.status === 124);
-  if (late) return warning('git identity', `can't read git's name and email: ${why(late)}`);
+  if (late) return warning('git identity', `can't read git's name and email: ${whyFailed(late)}`);
   if (answers.every((r) => r.status === 0 && r.stdout.trim())) return ok('git identity', 'git has a name and email');
   return broken('git identity', 'git has no name and email to commit with', IDENTITY_FIX);
 }
 
 function lingerCheck(vm: Vm, r: RunResult): Check {
   if (r.status === 124 || r.status === 127) {
-    return warning('linger', `can't tell whether the watcher stays on when you log out: ${why(r)}`);
+    return warning('linger', `can't tell whether the watcher stays on when you log out: ${whyFailed(r)}`);
   }
   // loginctl fails for a user without a session, who has no lingering either.
   if (r.stdout.trim() === 'Linger=yes') return ok('linger', 'stays on after you log out');
@@ -213,7 +213,8 @@ function writable(folder: string): boolean {
 
 export function npmFolderCheck(r: RunResult): Check {
   const prefix = r.stdout.trim();
-  if (r.status !== 0 || !prefix) return warning('npm folder', `can't tell where npm's global folder is: ${why(r)}`);
+  if (r.status !== 0 || !prefix)
+    return warning('npm folder', `can't tell where npm's global folder is: ${whyFailed(r)}`);
   if ([path.join(prefix, 'lib', 'node_modules'), path.join(prefix, 'bin')].every(writable)) {
     return ok('npm folder', `npm's global folder, ${prefix}, can be written`);
   }
@@ -223,7 +224,7 @@ export function npmFolderCheck(r: RunResult): Check {
 
 function dockerCheck(r: RunResult): Check {
   if (r.status === 0) return ok('docker', `Docker ${majorMinor(r.stdout)}`);
-  const found = r.status === 127 ? "Docker isn't installed" : `Docker can't be run: ${why(r)}`;
+  const found = r.status === 127 ? "Docker isn't installed" : `Docker can't be run: ${whyFailed(r)}`;
   return warning('docker', `${found}. Only needed for repos whose tests use it.`);
 }
 
@@ -324,7 +325,7 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
     /* said below */
   }
   if (!all) {
-    const reason = r.status === 0 ? "its list can't be read" : why(r);
+    const reason = r.status === 0 ? "its list can't be read" : whyFailed(r);
     return warning('plugins', `can't tell which plugins Claude Code has: ${reason}`);
   }
   return PLUGINS.map((known) => {
@@ -647,7 +648,7 @@ export async function storedToken(vm: Vm, options: { installing?: boolean } = {}
     const note = `. ${name} is set in this shell, where gh uses it in place of the stored one; temper reads the stored one`;
     return { token, note: name && note, fix: 'temper rotate github' };
   }
-  if ([124, 126, 127].includes(r.status)) return warning('github', `can't read the GitHub token: ${why(r)}`);
+  if ([124, 126, 127].includes(r.status)) return warning('github', `can't read the GitHub token: ${whyFailed(r)}`);
   return broken(
     'github',
     `gh holds no GitHub token${onlyInShell(vm, GITHUB_VARS, 'the token gh has stored')}`,

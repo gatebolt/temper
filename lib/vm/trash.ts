@@ -16,7 +16,8 @@ import {
 import path from 'node:path';
 import { mirrorsDir, reposDir, shareDir, trashDir } from '../paths.ts';
 import type { Vm } from './context.ts';
-import { deleteAt, entries, isThere, mountPoints, pathProblem, realOf, reasonOf } from './files.ts';
+import { realOf } from './disk.ts';
+import { deleteAt, entries, isThere, mountPoints, pathProblem, reasonOf } from './files.ts';
 import type { Tally } from './files.ts';
 
 const MOVED = 'moved-';

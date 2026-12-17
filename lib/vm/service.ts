@@ -3,7 +3,7 @@ import path from 'node:path';
 import { loopAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import type { StatusFile } from '../watch.ts';
-import type { Vm } from './context.ts';
+import type { RunResult, Vm } from './context.ts';
 import { findClaude, limited, locate, sameFile, toolFolders } from './programs.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -103,6 +103,8 @@ export const unfit = (home: string) =>
 export type ServiceState = 'running' | 'stopped' | 'missing';
 
 export const firstLine = (text: string) => text.trim().split('\n')[0];
+// Why a program that failed did.
+export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
 async function systemctl(vm: Vm, ...args: string[]) {
   const r = await vm.run('systemctl', ['--user', ...args]);

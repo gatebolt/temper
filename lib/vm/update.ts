@@ -2,7 +2,7 @@
 //
 // It can be killed anywhere, and nothing here depends on its own cleanup: the service stays enabled, its pause names it,
 // and npm keeps the old package beside the new one until that is whole. From these the next update knows what is left.
-import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { appendEvent } from '../events.ts';
@@ -17,8 +17,9 @@ import {
   serviceFacts,
 } from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
-import type { RunResult, Vm } from './context.ts';
+import type { Vm } from './context.ts';
 import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
+import { isLink } from './disk.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
 import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
@@ -27,7 +28,6 @@ import { limited, readNpm, sameFile } from './programs.ts';
 import {
   activity,
   asService,
-  firstLine,
   incompleteFile,
   isEnabled,
   readStatus,
@@ -35,6 +35,7 @@ import {
   serviceState,
   switchService,
   unitPath,
+  whyFailed,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -64,16 +65,13 @@ const PLAIN = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 async function newest(vm: Vm): Promise<string | Error> {
   const r = await readNpm(limited(vm, VIEW_MS), ['view', PACKAGE, 'version']);
   if (vm.signal.aborted) throw new Cancelled();
-  if (r.status !== 0) return new Error(`can't ask npm for the newest version: ${reason(r)}`);
+  if (r.status !== 0) return new Error(`can't ask npm for the newest version: ${whyFailed(r)}`);
   const version = r.stdout.trim();
   return PLAIN.test(version) ? version : new Error('npm gave no version of temper that can be installed');
 }
 
-const reason = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
-
 // Where npm keeps this package.
 const packageIn = (prefix: string) => path.join(prefix, 'lib', 'node_modules', PACKAGE);
-const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 
 // Why npm can't replace this temper, or null.
 function notGlobal(vm: Vm, prefix: string): string | null {
@@ -276,7 +274,7 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   const asked = await readNpm(limited(vm), ['prefix', '-g']);
   if (vm.signal.aborted) throw new Cancelled();
   const prefix = asked.stdout.trim();
-  if (asked.status !== 0 || !prefix) throw new Error(`can't tell where npm's global folder is: ${reason(asked)}`);
+  if (asked.status !== 0 || !prefix) throw new Error(`can't tell where npm's global folder is: ${whyFailed(asked)}`);
   const elsewhere = notGlobal(vm, prefix);
   if (elsewhere) {
     vm.err(elsewhere);
@@ -345,7 +343,7 @@ async function updatePlugins(vm: Vm) {
   const problems: string[][] = [];
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
-    if (r.status !== 0) problems.push([`${what} couldn't be updated: ${reason(r)}`, `claude ${args.join(' ')}`]);
+    if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);
   };
   await claude("Claude Code's list of plugins", ['plugin', 'marketplace', 'update', 'claude-plugins-official']);
   for (const { id } of PLUGINS) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);

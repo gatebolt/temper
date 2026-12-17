@@ -1,7 +1,8 @@
 // How the commands run other programs: which folder one is in, and how long it may take.
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import type { RunResult, Vm } from './context.ts';
+import { realOf } from './disk.ts';
 
 // `temper status` has to end within 20 s. A program gets up to 4 s more to end.
 const PROGRAM_MS = 8000;
@@ -33,13 +34,7 @@ export function locate(name: string, folders: string | undefined): string | null
   return null;
 }
 
-const real = (file: string) => {
-  try {
-    return realpathSync(file);
-  } catch {
-    return file;
-  }
-};
+const real = (file: string) => realOf(file) ?? file;
 
 export const sameFile = (a: string | null, b: string | null) => a !== null && b !== null && real(a) === real(b);
 

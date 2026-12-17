@@ -1,10 +1,11 @@
 // One at a time of the commands that change what the watcher runs on. The pause can't say so: the user's own pause looks
 // the same whoever works under it.
-import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { commandAlive, commandVerb, releaseLock, takeLock } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import type { Vm } from './context.ts';
+import { writeWhole } from './disk.ts';
 
 export type LockedBy = 'update' | 'rotate' | 'prune' | 'install' | 'uninstall';
 // `by` is null when the command hasn't written its name yet.
@@ -19,9 +20,10 @@ const POLL_MS = 2000;
 const VERBS = ['update', 'finish-update', 'rotate', 'prune', 'install', 'uninstall'];
 const lockFile = (home: string) => path.join(statePaths(home).state, 'command.pid');
 const recordFile = (home: string) => path.join(statePaths(home).state, 'command.json');
+const recordTemp = (home: string) => `${recordFile(home)}.tmp`;
 
 // All that the lock is, for temper uninstall, which deletes the folder they are in.
-export const lockFiles = (home: string) => [recordFile(home), `${recordFile(home)}.tmp`, lockFile(home)];
+export const lockFiles = (home: string) => [recordFile(home), recordTemp(home), lockFile(home)];
 
 export class CommandRunning extends Error {}
 // The state folder takes no lock. Nothing was run.
@@ -47,11 +49,8 @@ function readRecord(home: string): LockRecord | null {
   }
 }
 
-function writeRecord(home: string, record: LockRecord) {
-  const temp = `${recordFile(home)}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(record)}\n`);
-  renameSync(temp, recordFile(home));
-}
+const writeRecord = (home: string, record: LockRecord) =>
+  writeWhole(recordFile(home), `${JSON.stringify(record)}\n`, { temp: recordTemp(home) });
 
 // The state, parent and start time of a process, from the part of its stat line after its name, which can hold anything.
 function statOf(pid: number) {

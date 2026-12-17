@@ -9,19 +9,9 @@ import { reapLeftover } from '../session.ts';
 import { PLUGINS, TOKENS_URL, deleteWatcherKeys, oneLine, storedToken } from './checks.ts';
 import type { Vm } from './context.ts';
 import { atWork, currentCard } from './control.ts';
+import { isLink, realOf } from './disk.ts';
 import { finishing } from './drain.ts';
-import {
-  deleteMost,
-  entries,
-  isThere,
-  measure,
-  mountIn,
-  pathProblem,
-  realOf,
-  reasonOf,
-  shown,
-  sizeText,
-} from './files.ts';
+import { deleteMost, entries, isThere, measure, mountIn, pathProblem, reasonOf, shown, sizeText } from './files.ts';
 import type { Tally } from './files.ts';
 import { composeProjects, copies, foundText, hasIgnored, removeProjects, seeText, workOnlyHere } from './leftovers.ts';
 import type { Work } from './leftovers.ts';
@@ -43,7 +33,6 @@ type Survey = { parts: Part[]; work: string[]; notes: string[]; stays: string[] 
 
 const UNKNOWN: Size = { bytes: 0, isSure: false };
 
-const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 const isFolder = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 function mountedIn(dir: string): string | null {

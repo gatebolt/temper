@@ -1,8 +1,9 @@
 // The sign of a temper install that changed something and hasn't ended well yet. It outlasts a killed process and any
 // pause, and lets the next install tell a service that was never switched on from one that temper stop switched off.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { statePaths } from '../paths.ts';
+import { writeWhole } from './disk.ts';
 import { lockHolder } from './lock.ts';
 
 // `on`: the service is to run in the end. `token`: the token gh holds is the watcher's, not the user's own sign-in.
@@ -23,9 +24,7 @@ export function readMark(home: string): InstallMark | null {
 export function writeMark(home: string, mark: InstallMark) {
   const file = markFile(home);
   mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(mark)}\n`);
-  renameSync(temp, file);
+  writeWhole(file, `${JSON.stringify(mark)}\n`);
 }
 
 export const clearMark = (home: string) => rmSync(markFile(home), { force: true });

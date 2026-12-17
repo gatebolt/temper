@@ -5,6 +5,7 @@ import path from 'node:path';
 import { setImmediate as nextRound } from 'node:timers/promises';
 import { shellWord } from '../shell-words.ts';
 import type { Vm } from './context.ts';
+import { realOf } from './disk.ts';
 import { firstLine } from './service.ts';
 
 export const reasonOf = (err: unknown) => {
@@ -20,14 +21,6 @@ export const entries = (dir: string) => {
     return readdirSync(dir).toSorted();
   } catch {
     return [];
-  }
-};
-
-export const realOf = (file: string) => {
-  try {
-    return realpathSync(file);
-  } catch {
-    return null;
   }
 };
 

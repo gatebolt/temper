@@ -1,5 +1,5 @@
 // The one place that knows each secret: what to ask, how to test it, where it is kept and how the old one is revoked.
-import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { botEmailProblem, botFilePath, readKaneoKey } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
@@ -17,7 +17,8 @@ import {
 } from './checks.ts';
 import type { BotLogin, Check, LinkedProject } from './checks.ts';
 import type { Vm } from './context.ts';
-import { asService, firstLine } from './service.ts';
+import { writeWhole } from './disk.ts';
+import { asService, whyFailed } from './service.ts';
 
 // `installing`: as temper install asks for it, and with the programs that the unit it writes will find.
 type Options = { installing?: boolean };
@@ -104,7 +105,7 @@ const github: Secret<string> = {
     const args = ['auth', 'login', '--hostname', 'github.com', '--with-token', '--insecure-storage'];
     const r = await asService(vm, options).run('gh', args, { input: `${token}\n`, timeoutMs: 30_000 });
     if (r.status !== 0) {
-      throw new Error(`gh couldn't store the token: ${firstLine(r.stderr) || `it ended with ${r.status}`}`);
+      throw new Error(`gh couldn't store the token: ${whyFailed(r)}`);
     }
     if ((await storedGithub(vm, options)) !== token) {
       const fix = options?.installing ? LOGOUT_FIX.install : LOGOUT_FIX.rotate;
@@ -199,19 +200,9 @@ const kaneo: Secret<BotLogin> = {
     const folder = dirname(file);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     chmodSync(folder, 0o700);
-    const temp = `${file}.tmp`;
-    try {
-      // A killed run can have left its own, with a secret in it. One name for all, so that this clears it.
-      rmSync(temp, { force: true });
-      writeFileSync(temp, `url=${url}\nemail=${email}\npassword=${password}\n`, {
-        mode: 0o600,
-        flag: 'wx',
-        flush: true,
-      });
-      renameSync(temp, file);
-    } finally {
-      rmSync(temp, { force: true });
-    }
+    // A killed run can have left its own, with a secret in it. One name for all, so that this clears it.
+    const options = { temp: `${file}.tmp`, mode: 0o600, flush: true };
+    writeWhole(file, `url=${url}\nemail=${email}\npassword=${password}\n`, options);
   },
   stored: storedKaneo,
   isSame: (a, b) => a.password === b.password,

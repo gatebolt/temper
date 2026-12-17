@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { statePaths } from '../paths.ts';
+import { writeWhole } from './disk.ts';
 import { lockHolder } from './lock.ts';
 
 const BY = ['user', 'update', 'rotate', 'prune', 'install'] as const;
@@ -36,9 +37,7 @@ export function writePause(home: string, by: Pause['by'], now: () => number = Da
   const file = statePaths(home).pause;
   const pause: Pause = { since: new Date(now()).toISOString(), by, ...(by === 'user' ? {} : { pid: process.pid }) };
   mkdirSync(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(pause)}\n`);
-  renameSync(temp, file);
+  writeWhole(file, `${JSON.stringify(pause)}\n`);
   return pause;
 }
 

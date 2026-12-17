@@ -32,11 +32,11 @@ import {
   activityNow,
   asService,
   enable,
-  firstLine,
   isUnitCurrent,
   strayWatcher,
   unfit,
   unitPath,
+  whyFailed,
   writeUnit,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
@@ -219,8 +219,7 @@ async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (vm.signal.aborted) throw new Cancelled();
     if (r.status === 0) return true;
-    const why = firstLine(r.stderr) || `it ended with ${r.status}`;
-    printChecks(vm, [broken('plugin', `${what}: ${why}`, `claude ${args.join(' ')}`)]);
+    printChecks(vm, [broken('plugin', `${what}: ${whyFailed(r)}`, `claude ${args.join(' ')}`)]);
     vm.out('No password or token was saved. Once that command works, run temper install again.');
     return false;
   };
