@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loopAlive } from '../lib/loop-lock.ts';
@@ -12,6 +9,7 @@ import { heldBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, readStatus, removeUnit, serviceState, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GONE, NOON, ROOT, fakeVm, installed, putPrograms } from './helpers/fake-vm.ts';
+import { temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
 
@@ -209,21 +207,6 @@ test('when systemctl can not answer, every switch says why and how to fix it, an
     assert.equal(t.calls('systemctl').at(-1)!.args[1], 'is-active');
   }
 });
-
-// A real process that looks like `temper <verb>`, until the test ends it.
-async function temperProcess(verb: string) {
-  const script = join(mkdtempSync(join(tmpdir(), 'temper-proc-')), 'temper');
-  writeFileSync(script, "console.log('up'); setInterval(() => {}, 1000);");
-  const child = spawn(process.execPath, [script, verb], { stdio: ['ignore', 'pipe', 'inherit'] });
-  await once(child.stdout, 'data');
-  return {
-    pid: child.pid!,
-    end: async () => {
-      child.kill('SIGKILL');
-      await once(child, 'exit');
-    },
-  };
-}
 
 test('resume leaves the pause of a command that still runs, and clears it once that is gone', async () => {
   for (const by of ['update', 'rotate', 'prune'] as const) {

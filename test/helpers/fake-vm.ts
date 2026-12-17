@@ -20,7 +20,7 @@ import { Cancelled, NoTerminal } from '../../lib/vm/terminal.ts';
 export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 export const NOON = Date.UTC(2026, 11, 17, 12);
 
-type Service = { enabled: boolean; active: string; fail: string; exit: string };
+type Service = { enabled: boolean; active: string; fail: string; exit: string; comes: string };
 // An Error is thrown in place of an answer, as `new Cancelled()` is for Ctrl-C.
 type Answer = string | Error;
 type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fetch'>> & {
@@ -37,7 +37,7 @@ type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fet
 const SYSTEMCTL = `
 here="\${0%/*}"
 . "$here/systemctl.state"
-save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\nexit=%s\\n" "$enabled" "$active" "$fail" "$exit" > "$here/systemctl.state"; }
+save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\nexit=%s\\ncomes=%s\\n" "$enabled" "$active" "$fail" "$exit" "$comes" > "$here/systemctl.state"; }
 [ -z "$fail" ] || { echo "$fail" >&2; exit 1; }
 unit() { [ -e "$HOME/.config/systemd/user/temper-watch.service" ] || { echo "Unit file temper-watch.service does not exist." >&2; exit 1; }; }
 case "$*" in
@@ -45,6 +45,9 @@ case "$*" in
   '--user is-enabled temper-watch') unit; [ "$enabled" = true ] && echo enabled || { echo disabled; exit 1; } ;;
   '--user enable --now temper-watch') unit; enabled=true; active=active; save ;;
   '--user disable --now temper-watch') unit; enabled=false; active=inactive; save ;;
+  '--user start temper-watch') unit; [ "$active" = active ] || active=$comes; save ;;
+  '--user restart temper-watch') unit; active=$comes; save ;;
+  '--user stop temper-watch') unit; active=inactive; save ;;
   '--user daemon-reload') ;;
   '--user show temper-watch -p ActiveEnterTimestamp --value')
     [ "$TZ" = UTC ] || { echo "fake systemctl: show needs TZ=UTC" >&2; exit 64; }
@@ -98,7 +101,12 @@ export const GONE = 'gone';
 const PROGRAMS: Record<string, string> = {
   systemctl: SYSTEMCTL,
   loginctl: only('show-user watcher -p Linger', 'Linger=yes'),
-  journalctl: only('--version', 'systemd 255 (255.4-1ubuntu8.11)'),
+  journalctl: `
+case "$*" in
+  --version) echo 'systemd 255 (255.4-1ubuntu8.11)' ;;
+  '--user -u temper-watch --since @'*) printf '%s\\n' '-- No entries --' 'temper: Kaneo rejected the key' ;;
+  *) echo "fake journalctl: $*" >&2; exit 64 ;;
+esac`,
   npm: knows(NPM),
   git: knows(GIT),
   gh: knows(GH),
@@ -113,6 +121,7 @@ n=0
 until /bin/mkdir "$0.calls/$n" 2>/dev/null; do n=$((n+1)); done
 [ $# = 0 ] || printf '%s\\0' "$@" > "$0.calls/$n/args"
 /bin/cat > "$0.calls/$n/input"
+printf '%s\\n' "\${0##*/} $*" >> "\${0%/*}/order"
 exec < "$0.calls/$n/input"`;
 
 // macOS takes a tenth of a second to check a file it runs for the first time, so VMs share theirs, through links.
@@ -149,11 +158,20 @@ export function fakeVm(options: Options = {}) {
   const serviceFile = join(bin, 'systemctl.state');
   const readService = (): Service => {
     const of = (name: string) => new RegExp(`^${name}='?(.*?)'?$`, 'm').exec(readFileSync(serviceFile, 'utf8'))![1];
-    return { enabled: of('enabled') === 'true', active: of('active'), fail: of('fail'), exit: of('exit') };
+    return {
+      enabled: of('enabled') === 'true',
+      active: of('active'),
+      fail: of('fail'),
+      exit: of('exit'),
+      comes: of('comes'),
+    };
   };
   const saveService = (s: Service) =>
-    writeFileSync(serviceFile, `enabled=${s.enabled}\nactive=${s.active}\nfail='${s.fail}'\nexit=${s.exit}\n`);
-  saveService({ enabled: false, active: 'inactive', fail: '', exit: '0' });
+    writeFileSync(
+      serviceFile,
+      `enabled=${s.enabled}\nactive=${s.active}\nfail='${s.fail}'\nexit=${s.exit}\ncomes=${s.comes}\n`,
+    );
+  saveService({ enabled: false, active: 'inactive', fail: '', exit: '0', comes: 'active' });
   // The service as systemd has it. `fail` makes every systemctl call fail with that message.
   const state = {
     get enabled() {
@@ -180,6 +198,10 @@ export function fakeVm(options: Options = {}) {
     },
     set exit(exit) {
       saveService({ ...readService(), exit });
+    },
+    // What a start or restart makes of it.
+    set comes(comes: string) {
+      saveService({ ...readService(), comes });
     },
   };
 
@@ -232,10 +254,10 @@ export function fakeVm(options: Options = {}) {
         throw new TypeError('fetch failed');
       }),
     now: () => clock,
-    sleep: async (ms) => {
+    sleep: async (ms, { evenCancelled = false } = {}) => {
       clock += ms;
       await new Promise((resolve) => setImmediate(resolve));
-      if (controller.signal.aborted) throw new Cancelled();
+      if (controller.signal.aborted && !evenCancelled) throw new Cancelled();
     },
     signal: controller.signal,
   };
@@ -257,6 +279,11 @@ export function fakeVm(options: Options = {}) {
         args: read(n, 'args').split('\0').slice(0, -1),
         input: read(n, 'input'),
       }));
+    },
+    // Each call of every program so far, in order, as `npm view …`.
+    order: () => {
+      const file = join(bin, 'order');
+      return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
     },
     // Everything printed and asked, in order.
     output: () => lines.join('\n'),
