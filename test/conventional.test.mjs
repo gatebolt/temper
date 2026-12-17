@@ -108,8 +108,8 @@ test('a repo whose hooksPath points at temper\'s hooks folder does not loop', ()
   assert.equal(r.commit('feat: add x').log, 'feat(KAN-1): add x\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
 });
 
-test('a Merge title is left alone, and no TEMPER_CARD leaves any message alone', () => {
-  assert.equal(repo().commit('Merge branch x').log, 'Merge branch x');
+test('a Merge title is left alone but gets trailers, and no TEMPER_CARD leaves any message alone', () => {
+  assert.equal(repo().commit('Merge branch x').log, 'Merge branch x\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
   assert.equal(repo().commit('whatever', {}).log, 'whatever');
 });
 
