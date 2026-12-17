@@ -35,7 +35,7 @@ async function run(flags: Record<string, string | undefined>) {
   const { requireGh } = await load('service.ts') as typeof import('../service.ts');
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const { githubHost } = await load('githost/github.ts') as typeof import('../githost/github.ts');
-  const { runWatcher, UNSANDBOXED_WARNING } = await load('watch.ts') as typeof import('../watch.ts');
+  const { runWatcher, UNSANDBOXED_WARNING, VersionChanged } = await load('watch.ts') as typeof import('../watch.ts');
   const { appendEvent, redact } = await load('events.ts') as typeof import('../events.ts');
   const { url, key } = readKaneoKey({ home: os.homedir() });
   const controller = new AbortController();
@@ -53,6 +53,8 @@ async function run(flags: Record<string, string | undefined>) {
       signal: controller.signal,
     });
   } catch (caught) {
+    // Any failure makes systemd start the watcher again, on the new version; the watcher has logged why.
+    if (caught instanceof VersionChanged) process.exit(75);
     const err = caught as Error & { detail?: string };
     const message = redact(err.detail ? `${err.message}: ${err.detail}` : err.message, [key]);
     try { appendEvent(`watch: stopped — ${message}`, { secrets: [key] }); } catch { /* no state dir to write to */ }

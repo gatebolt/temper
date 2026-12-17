@@ -35,6 +35,7 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, sessionFigures, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
+import { readVersion } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
@@ -99,7 +100,7 @@ type Memo = {
   waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
   lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
   current: CurrentCard | null; ctxs: Ctx[]; timeEntries: Parameters<typeof timeAndCostTable>[2];
-  watcherPaused: StatusFile['watcherPaused'];
+  version: string | null; watcherPaused: StatusFile['watcherPaused'];
 };
 
 type CardState = {
@@ -119,6 +120,7 @@ type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
 
 export type StatusFile = {
   updatedAt: string;
+  version: string | null;
   current: CurrentCard | null;
   queue: string[];
   prs: { ticket: string | null; url: string; phase: PrRecord['phase'] }[];
@@ -145,6 +147,17 @@ export class ClaudeMissing extends Error {
     super('claude not found');
     this.name = 'ClaudeMissing';
     this.detail = detail;
+  }
+}
+
+export class VersionChanged extends Error {
+  declare from: string;
+  declare to: string;
+  constructor(from: string, to: string) {
+    super(`installed version changed from ${from} to ${to}`);
+    this.name = 'VersionChanged';
+    this.from = from;
+    this.to = to;
   }
 }
 
@@ -222,7 +235,7 @@ function memoOf(opts: WatchOptions): Memo {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
       safetyNet: null, safetyNetProblem: null, current: null, ctxs: [], timeEntries: new Map(),
-      watcherPaused: null,
+      version: readVersion(opts.pluginDir ?? ROOT), watcherPaused: null,
     });
   }
   return memos.get(opts) as Memo;
@@ -317,6 +330,7 @@ function writeStatus(o: Options, m: Memo) {
   const all = ctxs.flatMap((c) => c.cards);
   writeJson(o.paths.status, {
     updatedAt: new Date(o.now()).toISOString(),
+    version: m.version,
     current: m.current,
     queue: ctxs.flatMap((c) => queueOf(o, c, m.current?.ticket)),
     prs: prStore(o.paths.prs).all().map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),
@@ -1086,6 +1100,23 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
 }
 
+const versionText = (version: string | null) => version ?? 'unknown';
+
+// The version on disk, when it isn't the one this watcher started with. One that can't be read (npm may be halfway
+// through replacing it) is no change.
+function newVersion(o: Options, m: Memo) {
+  const onDisk = readVersion(o.pluginDir);
+  return onDisk === m.version ? null : onDisk;
+}
+
+function stopIfUpdated(o: Options, m: Memo) {
+  const to = newVersion(o, m);
+  if (!to) return;
+  const changed = new VersionChanged(versionText(m.version), to);
+  o.post(`watch: ${changed.message}, restarting`);
+  throw changed;
+}
+
 // Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
 // card session runs or will start, so it is written only here, where the cycle is about to start one or not.
 function pausedNow(o: Options, m: Memo) {
@@ -1125,7 +1156,9 @@ async function cycle(o: CycleOptions, m: Memo) {
     if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
   }
   writeStatus(o, m);
-  if (o.signal?.aborted || pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
+  if (o.signal?.aborted) return 'idle';
+  stopIfUpdated(o, m);
+  if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
   const ran = await buildOne(o, m, ctxs);
   for (const ctx of ctxs) await refresh(ctx);
   writeStatus(o, m);
@@ -1148,7 +1181,8 @@ export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
 
-// Retries for ever with backoff so an outage can't end an overnight run; only a bad token or missing claude stops it.
+// Retries for ever with backoff so an outage can't end an overnight run; only a bad token, a missing claude or a new
+// version on disk stops it.
 export async function runWatcher(given: WatchOptions) {
   if ((given.platform ?? process.platform) === 'darwin') throw new MacosRefused();
   const o = resolveOptions(given);
@@ -1156,9 +1190,11 @@ export async function runWatcher(given: WatchOptions) {
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
+    const m = memoOf(opts);
+    o.post(`watch: started — temper ${versionText(m.version)}`);
     o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
-    safetyNetReady(o, memoOf(opts));
+    safetyNetReady(o, m);
     let backoff = 0;
     while (!o.signal?.aborted) {
       let status;
@@ -1169,7 +1205,7 @@ export async function runWatcher(given: WatchOptions) {
       } catch (err) {
         if (o.signal?.aborted) return;
         if ((err as KaneoError).status === 401) throw new Error('Kaneo rejected the token');
-        if (err instanceof ClaudeMissing) throw err;
+        if (err instanceof ClaudeMissing || err instanceof VersionChanged) throw err;
         const reason = (err as Error).message.split('\n')[0];
         const what = err instanceof KaneoError ? `Kaneo unreachable (${reason})` : `cycle failed (${reason})`;
         if (!backoff) o.post(`watch: waiting — ${what}`);

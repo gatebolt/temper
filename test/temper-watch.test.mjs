@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 import { install, status, uninstall, unitText } from '../lib/service.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -106,6 +108,42 @@ test('status prints service state, the status file and the last 20 events', () =
   assert.match(out, /last events:\nline 5\n/);
   assert.match(out, /line 24$/);
   assert.doesNotMatch(out, /line 4\n/);
+});
+
+test('run exits 75 on a new version, so systemd starts it again, and does not log that as a stop', async () => {
+  const t = setup();
+  const fake = await startFakeKaneo({ token: 'tok' });
+  const plugin = join(t.base, 'plugin');
+  for (const dir of ['bin', 'lib', 'package.json']) cpSync(join(ROOT, dir), join(plugin, dir), { recursive: true });
+  const manifest = join(plugin, '.claude-plugin', 'plugin.json');
+  mkdirSync(dirname(manifest), { recursive: true });
+  writeFileSync(manifest, '{"version": "0.17.0"}');
+  mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(t.home, '.config', 'temper', 'kaneo'), `url=${fake.url}\nkey=tok\n`, { mode: 0o600 });
+  // Linux to the watcher wherever the test runs, with the poll wait cut short.
+  const preload = join(t.base, 'preload.mjs');
+  writeFileSync(preload, `Object.defineProperty(process, 'platform', { value: 'linux' });
+const wait = globalThis.setTimeout;
+globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...args);
+`);
+  const log = join(t.home, '.local', 'state', 'temper-watch', 'events.log');
+  const events = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
+  const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, join(plugin, 'bin', 'temper-watch'), 'run'],
+    { env: t.env, stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (d) => { stderr += d; });
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  try {
+    await waitFor(() => events().includes('watch: started') || child.exitCode !== null, 'the watcher to start');
+    writeFileSync(manifest, '{"version": "0.18.0"}');
+    await waitFor(() => child.exitCode !== null, 'the watcher to exit');
+    assert.equal(await exited, 75, stderr + events());
+    assert.match(events(), /watch: installed version changed from 0\.17\.0 to 0\.18\.0, restarting\n$/);
+    assert.doesNotMatch(events(), /watch: stopped/);
+  } finally {
+    child.kill('SIGKILL');
+    await fake.close();
+  }
 });
 
 test('run refuses a 0644 key file', () => {

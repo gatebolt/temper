@@ -1260,6 +1260,92 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
   assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
 });
 
+// A plugin folder whose version a test can change, or take away with null.
+function pluginOf(t, version) {
+  const pluginDir = join(t.base, 'plugin');
+  const file = join(pluginDir, '.claude-plugin', 'plugin.json');
+  mkdirSync(dirname(file), { recursive: true });
+  const set = (v) => (v === null ? rmSync(file, { force: true }) : writeFileSync(file, JSON.stringify({ version: v })));
+  set(version);
+  return { pluginDir, set };
+}
+// Runs the watcher until its first poll wait, or until it stops on its own.
+async function watchUntilIdle(opts) {
+  const controller = new AbortController();
+  await runWatcher({ ...opts, signal: controller.signal, pollMs: () => 7777, sleep: async (ms) => {
+    if (ms === 7777) controller.abort();
+    else await sleep(ms);
+  } });
+}
+// Runs `change` at the watcher's first board read after a session has started.
+function updateDuringSession(t, change) {
+  const { request } = t.opts.client;
+  let changed = false;
+  t.opts.client = { ...t.opts.client, request: async (...args) => {
+    if (!changed && t.calls().length) { changed = true; change(); }
+    return request(...args);
+  } };
+}
+
+test('each start is logged with its version', async () => {
+  for (const [version, said] of [['0.17.0', '0.17.0'], [null, 'unknown']]) {
+    const t = await setup();
+    const { pluginDir } = pluginOf(t, version);
+    await watchUntilIdle({ ...t.opts, pluginDir });
+    assert.deepEqual(t.events().split('\n').slice(0, 2), [`watch: started — temper ${said}`, UNSANDBOXED_WARNING]);
+    assert.equal(t.status().version, version);
+    await fake.close();
+  }
+});
+
+test('a new version on disk stops the watcher before the next card', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, () => plugin.set('0.18.0'));
+  await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
+    { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.equal(await t.column('a'), 'Done', 'the card being built finished');
+  assert.equal(await t.column('b'), 'Ready');
+  assert.equal(count(t.events(), 'watch: installed version changed from 0.17.0 to 0.18.0, restarting\n'), 1, t.events());
+  assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'the next watcher can start');
+});
+
+test('a paused watcher lands what is finished, then restarts on a new version too', async () => {
+  const landed = [];
+  const t = await setup({ cards: [landingCard], land: async ({ card, board }) => {
+    landed.push(card.ticket);
+    await board.unlabel(card.id, 'ready-to-land');
+    return { ok: true };
+  } });
+  const plugin = pluginOf(t, '0.17.0');
+  const opts = { ...t.opts, pluginDir: plugin.pluginDir };
+  writePause(t.home, 'user');
+  const land = opts.land;
+  opts.land = async (given) => { plugin.set('0.18.0'); return land(given); };
+  await assert.rejects(watchUntilIdle(opts), { name: 'VersionChanged' });
+  assert.deepEqual(landed, ['KAN-1']);
+  assert.equal(t.status().watcherPaused, null, 'the pause is left to the new watcher to acknowledge');
+});
+
+test('an unreadable version on disk never stops the watcher', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, () => plugin.set(null));
+  await watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir });
+  assert.equal(t.prompts().length, 2);
+  assert.doesNotMatch(t.events(), /installed version changed/);
+  assert.equal(t.status().version, '0.17.0', 'the version it runs, not the one on disk');
+});
+
+test('a watcher whose own version could not be read restarts once one can be', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
+  const plugin = pluginOf(t, null);
+  updateDuringSession(t, () => plugin.set('0.18.0'));
+  await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
+    { name: 'VersionChanged', from: 'unknown', to: '0.18.0' });
+});
+
 test('runWatcher sleeps the poll interval only after a cycle with nothing to do', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
   const controller = new AbortController();
