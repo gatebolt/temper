@@ -552,10 +552,13 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **Keys.** The watcher's own key lives in memory only: one day, swapped after
   about 22 hours. Each card session gets one key of its own, also one day, in a
   mode-600 file under the watcher's state, swapped in place past about 22 hours
-  and deleted when the session ends. Keys are named after the VM's host name,
-  `temper <host> watcher <start time>` and `temper <host> <TICKET> <session id>`.
-  At startup the watcher deletes its own host's leftovers of exactly those two
-  forms, so a second watcher on another VM, or a key you made, is never touched.
+  and deleted when the session ends. Kaneo takes key names of at most 32
+  characters, so each name starts with a short hash of the VM's host name:
+  `temper-<hash> watcher <YYMMDDhhmm>` and `temper-<hash> <TICKET> <first 8 of
+  the session id>`, with a long ticket shortened. At startup the watcher deletes
+  its own host's leftovers of exactly those two forms, so a second watcher on
+  another VM, or a key you made, is never touched. The card's session comment
+  keeps the full session id beside the key's name and id.
   A watcher key Kaneo stops taking is replaced once; if Kaneo refuses the new
   one too, the watcher stops.
   Each key is recorded by name, id and first 6 characters, never the key itself:
@@ -1192,4 +1195,12 @@ temper/
 ├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
 ├── bin/                     its commands: temper-watch, temper-board, temper-gates and the rest
 └── test/                    node --test suites for lib/ and bin/
+    └── live/                the bot's path against a real Kaneo in Docker, opt-in
 ```
+
+`node --test 'test/*.test.mjs'` runs the suites against a fake Kaneo. To check the
+bot's path against the real one, with Docker running, run
+`node --test test/live/kaneo.live.mjs`. It starts Kaneo, Postgres and a local S3
+in throwaway containers, uses made-up accounts only, and removes the containers
+when it ends. It takes a little over a minute once the images are pulled. `KANEO_IMAGE` picks another
+Kaneo release than the pinned one.
