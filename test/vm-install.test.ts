@@ -763,6 +763,32 @@ describe('temper install again', { concurrency: true }, () => {
   });
 });
 
+test('variables of this shell that the service lacks are warned about, by name only', async () => {
+  const PROXY = 'http://me:pw@proxy.test:8080/?a&b';
+  const env = { HTTPS_PROXY: PROXY, no_proxy: 'x.test', NODE_USE_ENV_PROXY: '1' };
+  const t = await running({ env });
+  assert.equal(await install(t), 0);
+  assert.match(
+    t.output(),
+    / {2}! HTTPS_PROXY is set in this shell, but the watcher's service doesn't see it\n {6}Fix: put it in ~\/\.config\/environment\.d\/temper\.conf, /,
+  );
+  assert.match(t.output(), /! no_proxy is set/);
+  assert.match(t.output(), /! NODE_USE_ENV_PROXY is set/);
+  assert.match(t.output(), /\nAlready set up/);
+  assert.doesNotMatch(t.output(), /proxy\.test|me:pw/);
+  writeFileSync(join(t.home, 'manager-env'), `HTTPS_PROXY=$'${PROXY}'\nNO_PROXY=x.test\nNODE_USE_ENV_PROXY=1\n`);
+  const before = t.output().length;
+  assert.equal(await install(t), 0);
+  assert.doesNotMatch(t.output().slice(before), /is set in this shell/);
+  writeFileSync(join(t.home, 'manager-env'), 'HTTPS_PROXY=http://other.test\nNO_PROXY=x.test\nNODE_USE_ENV_PROXY=1\n');
+  await main(['status'], t.vm);
+  assert.match(
+    t.output().slice(before),
+    /! HTTPS_PROXY is set in this shell, but the watcher's service has another value\n/,
+  );
+  assert.doesNotMatch(t.output(), /other\.test|proxy\.test/);
+});
+
 describe('a watcher that the old command set up', { concurrency: true }, () => {
   test('is waited for, then rewritten and restarted, with its state, clones and key untouched', async () => {
     const t = await old();

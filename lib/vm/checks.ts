@@ -206,6 +206,35 @@ function dockerCheck(r: RunResult): Check {
   return warning('docker', `${found}. Only needed for repos whose tests use it.`);
 }
 
+// Those by which a program reaches the web, and which the watcher has only from systemd.
+const WEB_VARS = [
+  ['HTTP_PROXY', 'http_proxy'],
+  ['HTTPS_PROXY', 'https_proxy'],
+  ['NO_PROXY', 'no_proxy'],
+  ['NODE_EXTRA_CA_CERTS'],
+  ['NODE_USE_ENV_PROXY'],
+];
+// temper start has systemd read its own files again, but not the variables of a service that runs. A new login reads
+// none of them: a user's systemd stays on with lingering.
+const WEB_FIX =
+  'put it in ~/.config/environment.d/temper.conf, then run systemctl --user daemon-reload, temper stop and temper start';
+
+// Never prints a value: a proxy's address can hold a password.
+function webVarChecks(vm: Vm, r: RunResult): Check[] {
+  if (r.status !== 0) return [];
+  const inService = new Map<string, string>();
+  for (const [, name, quoted, bare] of r.stdout.matchAll(/^(\w+)=(?:\$'(.*)'|(.*))$/gm)) {
+    inService.set(name, quoted?.replace(/\\(.)/g, '$1') ?? bare);
+  }
+  return WEB_VARS.flatMap((names) => {
+    const name = names.find((n) => vm.env[n]);
+    const theirs = names.map((n) => inService.get(n)).filter((value) => value !== undefined);
+    if (!name || theirs.includes(vm.env[name]!)) return [];
+    const lack = theirs.length ? 'has another value' : "doesn't see it";
+    return [warning('web', `${name} is set in this shell, but the watcher's service ${lack}`, WEB_FIX)];
+  });
+}
+
 // What the watcher's service finds, or with `installing` what the unit that temper install writes will. What a missing
 // program would also fail is left out: its own check says it.
 export async function toolChecks(given: Vm, { installing = false } = {}): Promise<Check[]> {
@@ -213,20 +242,23 @@ export async function toolChecks(given: Vm, { installing = false } = {}): Promis
   const shell = limited(given);
   const service = asService(given, { installing });
   const ours = service.node === process.execPath;
-  const [node, npm, prefix, git, userName, email, gh, shellGh, claude, signIn, linger, docker] = await Promise.all([
-    ours ? { status: 0, stdout: process.version, stderr: '' } : service.run(service.node, ['--version']),
-    readNpm(service, ['--version']),
-    readNpm(shell, ['prefix', '-g']),
-    service.run('git', ['--version']),
-    service.run('git', ['config', '--global', 'user.name']),
-    service.run('git', ['config', '--global', 'user.email']),
-    service.run('gh', ['--version']),
-    service.run('gh', ['--version'], { env: { ...service.env, PATH: given.env.PATH } }),
-    service.run(service.claude, ['--version']),
-    service.run(service.claude, ['auth', 'status']),
-    shell.run('loginctl', ['show-user', given.user, '-p', 'Linger']),
-    service.run('docker', ['--version']),
-  ]);
+  const [node, npm, prefix, git, userName, email, gh, shellGh, claude, signIn, linger, docker, env] = await Promise.all(
+    [
+      ours ? { status: 0, stdout: process.version, stderr: '' } : service.run(service.node, ['--version']),
+      readNpm(service, ['--version']),
+      readNpm(shell, ['prefix', '-g']),
+      service.run('git', ['--version']),
+      service.run('git', ['config', '--global', 'user.name']),
+      service.run('git', ['config', '--global', 'user.email']),
+      service.run('gh', ['--version']),
+      service.run('gh', ['--version'], { env: { ...service.env, PATH: given.env.PATH } }),
+      service.run(service.claude, ['--version']),
+      service.run(service.claude, ['auth', 'status']),
+      shell.run('loginctl', ['show-user', given.user, '-p', 'Linger']),
+      service.run('docker', ['--version']),
+      shell.run('systemctl', ['--user', 'show-environment']),
+    ],
+  );
   const shellClaude = locate('claude', given.env.PATH);
   const next = toolFolders(given, shellClaude).join(':');
   const tool = (name: string, label: string, r: RunResult, fix: string, now = locate(name, service.env.PATH)): Tool => {
@@ -252,6 +284,7 @@ export async function toolChecks(given: Vm, { installing = false } = {}): Promis
     lingerCheck(given, linger),
     ...installed(prefix, () => npmFolderCheck(prefix)),
     dockerCheck(docker),
+    ...webVarChecks(given, env),
   ];
 }
 
