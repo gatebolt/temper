@@ -36,6 +36,8 @@ export function unitText({
     `ExecStart=${exec}`,
     'Restart=on-failure',
     'RestartSec=30',
+    // More than STOP_MS in watch.ts, for what it does besides.
+    'TimeoutStopSec=90',
     `Environment=${quoteEnv(`PATH=${PATH}`)}`,
     '',
     '[Install]',
@@ -207,7 +209,7 @@ export async function removeUnit(vm: Vm): Promise<void> {
   await systemctl(vm, 'daemon-reload');
 }
 
-// What the watcher last reported; a stopped watcher's report is old. One from before 0.17.0 has no `version`,
+// What the watcher last reported; a stopped watcher's report is old. One from before 0.18.0 has no `version`,
 // `watcherPaused` or `current.startedAt`.
 export function readStatus(vm: Vm): StatusFile | null {
   try {

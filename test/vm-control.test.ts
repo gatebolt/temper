@@ -333,7 +333,7 @@ test('the unit runs this temper, in words systemd reads back and the lock knows 
   const t = await running();
   const text = readFileSync(t.unit, 'utf8');
   assert.ok(text.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "run" "--claude" "${CLAUDE}"\n`), text);
-  assert.match(text, /\nRestart=on-failure\nRestartSec=30\n/);
+  assert.match(text, /\nRestart=on-failure\nRestartSec=30\nTimeoutStopSec=90\n/);
   const argv = [.../^ExecStart=(.*)$/m.exec(text)![1].matchAll(/"([^"]*)"/g)].map((m) => `${m[1]}\0`).join('');
   assert.equal(loopAlive(process.ppid, { commandLine: () => argv }), true);
 });

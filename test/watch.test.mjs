@@ -2421,6 +2421,92 @@ test('a pause written or cleared in the last of that wait is right in the status
   }
 });
 
+test('a watcher told to stop while it waits out a refused sign-in installs no Safety Net', async () => {
+  const t = await setup({ safetyNet: false });
+  const ran = join(t.base, 'npm-ran');
+  const npm = fakeBin(join(t.base, 'npmbin'), 'npm', `#!/bin/sh\ntouch '${ran}'\nexit 1\n`);
+  const controller = new AbortController();
+  await refusedStart(t, () => controller.abort(), { signal: controller.signal, npm });
+  assert.equal(existsSync(ran), false);
+});
+
+test('status.json says who the watcher acts as once it is signed in, before any board is read', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const left = JSON.parse(readFileSync(join(t.state, 'status.json'), 'utf8'));
+  writeFileSync(join(t.state, 'status.json'), JSON.stringify({ ...left, skipped: [{ name: 'OLD', reason: 'gone' }] }));
+  const controller = new AbortController();
+  let first;
+  const fetch = (url, init) => {
+    if (!String(url).includes('/api/auth/')) { first ??= t.status(); controller.abort(); }
+    return globalThis.fetch(url, init);
+  };
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal });
+  assert.deepEqual(first.actingAs, { name: 'AI Snr Dev', email: BOT_EMAIL });
+  assert.deepEqual(first.skipped, []);
+  assert.deepEqual(listsOf(first), LISTS);
+});
+
+// Kaneo takes every request and answers none, from when `isSilent` says so.
+const silentFetch = (isSilent) => (url, init) => (isSilent(String(url), init) ? new Promise((_, reject) => {
+  if (init.signal?.aborted) reject(init.signal.reason);
+  init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+}) : globalThis.fetch(url, init));
+
+test('a stop ends within its limit though Kaneo answers nothing any more', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1000 },
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal,
+    fetch: silentFetch(() => controller.signal.aborted) });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  const began = Date.now();
+  controller.abort();
+  await running;
+  const took = Date.now() - began;
+  assert.ok(took < 6000, `${took} ms`);
+  assert.match(t.events(), /could not post the session comment/);
+  assert.equal(alive(t.calls()[0].pid), false);
+});
+
+test('a stop deletes the session\'s key and posts its comment before anything else it tells Kaneo', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1500 },
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const asked = [];
+  const answers = silentFetch((url) => controller.signal.aborted && url.includes('/time-entry'));
+  const fetch = (url, init) => {
+    if (controller.signal.aborted) asked.push(`${init.method} ${String(url).split('/api/')[1].split('/').slice(0, 3).join('/')}`);
+    return answers(url, init);
+  };
+  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal, fetch });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  controller.abort();
+  await running;
+  const id = t.cardState('KAN-1').sessions[0];
+  const [comment] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.match(comment, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(t.events(), /time entry for KAN-1 failed/);
+  const at = (what) => asked.findIndex((a) => a.startsWith(what));
+  assert.ok(at('POST auth/api-key/delete') < at('POST comment/'), asked.join('\n'));
+  assert.ok(at('POST comment/') > 0 && at('POST comment/') < at('POST time-entry'), asked.join('\n'));
+});
+
+test('a watcher told to stop while it makes a new key ends as one that was told to stop', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let signIns = 0;
+  const fetch = async (url, init) => {
+    if (String(url).endsWith('/sign-in/email') && ++signIns === 2) {
+      controller.abort();
+      throw new TypeError('ECONNRESET');
+    }
+    return failingFetch(REFUSED)(url, init);
+  };
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal });
+  assert.equal(signIns >= 2, true);
+});
+
 test('a new version on disk restarts the watcher while it waits out a refused sign-in', async () => {
   const t = await setup();
   const plugin = pluginOf(t, '0.17.0');

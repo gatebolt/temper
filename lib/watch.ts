@@ -58,7 +58,7 @@ import {
 type Limits = {
   stallMs: number; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
   backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number;
-  refusalWaitMs: number; uploadLimitBytes: number;
+  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
@@ -87,7 +87,7 @@ type Options = {
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
-  fetch?: typeof globalThis.fetch;
+  fetch: typeof globalThis.fetch;
   perMinute?: number;
   pluginDir: string;
   env: NodeJS.ProcessEnv;
@@ -125,7 +125,7 @@ type Memo = {
   version: string | null; watcherPaused: StatusFile['watcherPaused'];
   secrets: string[]; login: ReturnType<typeof readBotLogin> | null; keys: KeyManager | null; started: boolean;
   rights: Map<string, { result: RightsResult; at: number }>; skipped: Map<string, StatusFile['skipped'][number]>;
-  githubTokensRead: boolean;
+  githubTokensRead: boolean; kaneoUntil: KaneoUntil;
 };
 
 type CardState = {
@@ -161,9 +161,11 @@ export type StatusFile = {
 };
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
+// How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
+const STOP_MS = 60_000;
 const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
-  backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000,
+  backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
 const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number } = {
   cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT,
@@ -252,6 +254,26 @@ function abortableSleep(signal?: AbortSignal) {
   });
 }
 
+type KaneoUntil = { fetch: typeof globalThis.fetch; sleep: (ms: number) => Promise<void> };
+
+// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop.
+function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeof globalThis.fetch): KaneoUntil {
+  const late = new AbortController();
+  const begin = () => { setTimeout(() => late.abort(new Error('the watcher is stopping')), ms).unref(); };
+  if (signal?.aborted) begin();
+  else signal?.addEventListener('abort', begin, { once: true });
+  return {
+    fetch: (input, init) => (fetch ?? globalThis.fetch)(input, { ...init,
+      signal: AbortSignal.any([late.signal, ...(init?.signal ? [init.signal] : [])]) }),
+    sleep: (wait) => new Promise((resolve, reject) => {
+      if (late.signal.aborted) return reject(late.signal.reason);
+      const stop = () => { clearTimeout(timer); reject(late.signal.reason); };
+      const timer = setTimeout(() => { late.signal.removeEventListener('abort', stop); resolve(); }, wait);
+      late.signal.addEventListener('abort', stop, { once: true });
+    }),
+  };
+}
+
 function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
@@ -277,6 +299,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   o.keys = m.started ? m.keys : null;
   o.client = o.keys?.client() ?? null;
   o.secrets = m.secrets;
+  o.fetch = m.kaneoUntil.fetch;
   o.post = (line: string) => appendEvent(line, { home, secrets: o.secrets });
   return o;
 }
@@ -290,6 +313,7 @@ function memoOf(opts: WatchOptions): Memo {
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version, watcherPaused: null,
       secrets: [], login: null, keys: null, started: false, rights: new Map(), skipped: new Map(),
       githubTokensRead: false,
+      kaneoUntil: untilStopped(opts.signal, opts.limits?.stopMs ?? STOP_MS, opts.fetch),
     });
   }
   return memos.get(opts) as Memo;
@@ -333,7 +357,7 @@ async function startKeys(o: Options, m: Memo) {
     o.kaneo = { url: m.login.url };
     m.keys ??= keyManager({
       login: m.login, now: o.now, post: o.post, secrets: m.secrets, keysDir: path.join(o.paths.state, 'keys'),
-      board: (projectId) => m.ctxs?.find((c) => c.projectId === projectId)?.board, fetch: o.fetch,
+      board: (projectId) => m.ctxs?.find((c) => c.projectId === projectId)?.board, fetch: o.fetch, sleep: m.kaneoUntil.sleep,
       perMinute: o.perMinute, onJoin: (workspaceId) => m.rights.delete(workspaceId),
     });
     try {
@@ -351,6 +375,8 @@ async function startKeys(o: Options, m: Memo) {
       throw err;
     }
     m.started = true;
+    // Reading the boards can take minutes, with clones to make.
+    writeStatus(o, m);
   }
   o.keys = m.keys;
   o.client = (m.keys as KeyManager).client();
@@ -454,12 +480,12 @@ const botIdentity = (m: Memo) => {
 };
 
 // What status.json says of the boards. Until this watcher has read them, what the last one wrote stands.
-function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'blocked' | 'paused' | 'skipped'> {
+function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'blocked' | 'paused'> {
   const ctxs = m.ctxs;
   if (!ctxs) {
     const saved = readJson<Partial<StatusFile> | null>(o, o.paths.status, null);
     return { queue: saved?.queue ?? [], prs: saved?.prs ?? [], blocked: saved?.blocked ?? [],
-      paused: saved?.paused ?? [], skipped: saved?.skipped ?? [] };
+      paused: saved?.paused ?? [] };
   }
   const tickets = new Map(ctxs.flatMap((c) => c.cards.map((card) => [card.id, card.ticket])));
   const all = ctxs.flatMap((c) => c.cards);
@@ -468,7 +494,6 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
     prs: prStore(o.paths.prs).all().map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),
     blocked: all.filter((c) => c.column === COLUMN.blocked).map((c) => c.ticket),
     paused: all.filter((c) => c.labels.includes(LABEL.paused)).map((c) => c.ticket),
-    skipped: [...m.skipped.values()],
   };
 }
 
@@ -481,6 +506,7 @@ function writeStatus(o: Options, m: Memo) {
     watcherPaused: m.watcherPaused,
     kaneoRequestsLastMinute: m.keys?.client().recentRequests() ?? 0,
     actingAs: botIdentity(m),
+    skipped: [...m.skipped.values()],
   } satisfies StatusFile);
 }
 
@@ -730,7 +756,7 @@ async function openBoards(o: CycleOptions, m: Memo) {
     }
     m.waiting.delete(project.id);
     const board = createBoard({ client: o.client, projectId: project.id, workspaceId: project.workspaceId,
-      events: o.post });
+      events: o.post, fetch: o.fetch });
     let cards: Card[];
     try {
       cards = await board.listCards();
@@ -1334,13 +1360,13 @@ async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept): P
 }
 
 // The commented verdict wins over the progress line.
-async function postSessionComment(o: Options, ctx: Ctx, { card, run, moves, state, last, why, over, exit, stopped, base, ms,
+async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
   transcript, versions, warning }: Outcome & {
-  card: Card; run: CardRun; moves: Moves; state: CardState; base?: string; ms: number; transcript: Transcript | null;
+  card: Card; run: CardRun; checked: Promise<string | null>; state: CardState; base?: string; ms: number; transcript: Transcript | null;
   versions: string; warning: string | null;
 }) {
   const { commits, files } = sessionChanges(o, ctx, card.ticket, run.startHead, base);
-  const commented = await moves.checkResult().catch(() => null);
+  const commented = await checked;
   const text = sessionComment({
     sessionId: run.sessionId, outcome: sessionOutcome({ last, why, over, exit, stopped }), ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
@@ -1405,10 +1431,23 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     m.session = null;
+    const ms = o.now() - (run.started as number);
+    account(o, card, state, ms, run.usage);
+    const checked = moves.checkResult().catch(() => null);
     await endKey();
-    removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
-    const kept = keepSessionTranscript(o, card, run);
     const warning = updatedWarning(o, m);
+    const kept = keepSessionTranscript(o, card, run);
+    // Stopped by a shutdown: said on the card before all else, with no upload, as the stop has a limit.
+    const sayStopped = async () => {
+      const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept as Transcript | null;
+      await postSessionComment(o, ctx, { card, run, checked, state, stopped: true, base, ms, transcript,
+        versions: versionsLine(m, run.versions), warning })
+        .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
+    };
+    over ??= run.over ?? moves.over;
+    const isStopped = !!o.signal?.aborted && !over;
+    if (isStopped) await sayStopped();
+    removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
 
     let last: Card | null = null;
     let deleted = false;
@@ -1420,8 +1459,6 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       deleted = !!cards && !last;
     }
     over ??= run.over ?? moves.over;
-    const ms = o.now() - (run.started as number);
-    account(o, card, state, ms, run.usage);
     if (deleted) {
       o.post(`${card.ticket} watch: note — deleted from the board during its session; nothing to Block or comment on`);
       return null;
@@ -1433,12 +1470,8 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       markBlocked(o, card);
       await handBack(o, ctx, card);
     }
-    // Stopped by a shutdown: said on the card, with no upload holding up the stop.
     if (o.signal?.aborted && !over) {
-      const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept;
-      await postSessionComment(o, ctx, { card, run, moves, state, stopped: true, base, ms, transcript,
-        versions: versionsLine(m, run.versions), warning })
-        .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
+      if (!isStopped) await sayStopped();
       return null;
     }
 
@@ -1454,7 +1487,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       }
     }
     const transcript = await uploadTranscript(o, ctx, card, kept);
-    await postSessionComment(o, ctx, { card, run, moves, state, last, why, over, exit: session.exit, base, ms, transcript,
+    await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript,
       versions: versionsLine(m, run.versions), warning });
     return { warning };
   } finally {
@@ -1615,7 +1648,7 @@ async function cycle(o: CycleOptions, m: Memo) {
   if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
   const ran = await buildOne(o, m, ctxs);
   dropRefused();
-  await eachBoard(async (ctx) => {
+  if (!o.signal?.aborted) await eachBoard(async (ctx) => {
     await refresh(ctx);
     await handBackLeftovers(o, ctx);
   });
@@ -1679,6 +1712,7 @@ async function renewWatcherKey(o: Options, m: Memo) {
   try {
     await (m.keys as KeyManager).renewWatcherKey();
   } catch (err) {
+    if (o.signal?.aborted) return;
     stopFor(o, m, new Error(`Kaneo rejected the watcher's key, and a new one could not be made: ${(err as Error).message}`));
   }
 }
@@ -1701,7 +1735,7 @@ export async function runWatcher(given: WatchOptions) {
     pausedNow(o, m);
     // Any other failure here is tried again by the first cycle.
     await startKeys(o, m).catch((err) => (err instanceof WatchRefused ? refuse(o, m, err) : null));
-    safetyNetReady(o, m);
+    if (!o.signal?.aborted) safetyNetReady(o, m);
     let backoff = 0;
     let renewed = false;
     while (!o.signal?.aborted) {

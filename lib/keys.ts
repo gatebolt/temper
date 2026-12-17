@@ -51,10 +51,11 @@ const keyLine = (verb: string, k: { name: string | null; id: string; start: stri
   + (k.expiresAt ? `, expires ${k.expiresAt}` : '');
 
 // `board` is (projectId) => board, for the session keys' records on their cards.
-export function keyManager({ login, now = Date.now, post, secrets, keysDir, board, fetch, perMinute,
+export function keyManager({ login, now = Date.now, post, secrets, keysDir, board, fetch, sleep, perMinute,
   host = os.hostname(), onJoin = () => {} }: {
   login: BotLogin; now?: () => number; post: (line: string) => void; secrets: string[]; keysDir: string;
-  board: (projectId: string) => Pick<Board, 'comment'> | undefined; fetch?: typeof globalThis.fetch; perMinute?: number;
+  board: (projectId: string) => Pick<Board, 'comment'> | undefined; fetch?: typeof globalThis.fetch;
+  sleep?: (ms: number) => Promise<void>; perMinute?: number;
   host?: string; onJoin?: (workspaceId: string) => void;
 }) {
   const names = keyNames(host);
@@ -95,7 +96,7 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
     const name = names.watcher(now());
     const made = await s.createKey(name);
     secrets.push(made.key);
-    const client = createClient({ url: login.url, token: made.key, ...(fetch ? { fetch } : {}),
+    const client = createClient({ url: login.url, token: made.key, ...(fetch ? { fetch } : {}), ...(sleep ? { sleep } : {}),
       ...(perMinute ? { perMinute } : {}) });
     return { ...made, name, createdAt: now(), client };
   }
