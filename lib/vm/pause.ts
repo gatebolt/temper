@@ -55,3 +55,11 @@ export function heldBy(home: string, seam: { commandLine?: (pid: number) => stri
   const verbs = pause.by === 'update' ? ['update', 'finish-update'] : [pause.by];
   return pause.pid !== undefined && commandAlive(pause.pid, verbs, seam) ? pause.by : null;
 }
+
+// Whether this command's pause is there though the command is gone. A pid can come round again, so one under this
+// process's own was left by another: ask before this process writes its own.
+export function isLeftBy(home: string, by: Pause['by']): boolean {
+  const pause = readPause(home);
+  if (by === 'user' || pause?.by !== by) return false;
+  return pause.pid === process.pid || heldBy(home) === null;
+}

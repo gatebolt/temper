@@ -2,7 +2,7 @@
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
 import { atWork } from './control.ts';
-import { clearPause, heldBy, readPause, writePause } from './pause.ts';
+import { clearPause, isLeftBy, readPause, writePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
 import { UNIT, activity, readStatus, stateOf, switchService } from './service.ts';
@@ -28,8 +28,7 @@ const isOurs = (pause: Pause | null, by: Pause['by']) => pause?.by === by && pau
 function hold(vm: Vm, by: Pause['by']): Pause {
   const pause = readPause(vm.home);
   if (pause && (pause.by === 'user' || isOurs(pause, by))) return pause;
-  // A pid can come round again, so a pause under this process's own was left by another.
-  if (pause && pause.pid !== process.pid && heldBy(vm.home)) {
+  if (pause && !isLeftBy(vm.home, pause.by)) {
     throw new Error(`temper ${pause.by} is running: wait for it to end, then try again`);
   }
   const since = Date.parse(pause?.since ?? '');
@@ -82,6 +81,17 @@ export async function whileIdle<T>(
     return await fn();
   } finally {
     if (isOurs(readPause(vm.home), by)) clearPause(vm.home);
+  }
+}
+
+// Runs `fn`, which `finishing` keeps going after Ctrl-C, and says so then: a second one would leave it undone.
+export async function finishesFirst<T>(vm: Vm, fn: () => Promise<T>): Promise<T> {
+  const say = () => vm.err('Finishing first. Ctrl-C once more ends this at once and can leave the watcher off.');
+  vm.signal.addEventListener('abort', say);
+  try {
+    return await fn();
+  } finally {
+    vm.signal.removeEventListener('abort', say);
   }
 }
 

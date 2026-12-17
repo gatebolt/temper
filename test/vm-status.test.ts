@@ -311,7 +311,7 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
       writePause(t.home, 'update', () => NOON);
       writeFileSync(file, readFileSync(file, 'utf8').replace(/"pid":\d+/, '"pid":0'));
     },
-    '  ✗ Paused by a temper update that no longer runs, so no card starts\n      Fix: temper resume',
+    '  ✗ Paused by a temper update that no longer runs, so no card starts\n      Fix: temper update',
   ],
   [
     'a key file others can read',

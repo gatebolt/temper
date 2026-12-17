@@ -7,9 +7,9 @@ import type { RunResult, Vm } from './context.ts';
 const PROGRAM_MS = 8000;
 
 // The same VM, with a time limit on every program that has none of its own.
-export const limited = (vm: Vm): Vm => ({
+export const limited = (vm: Vm, timeoutMs = PROGRAM_MS): Vm => ({
   ...vm,
-  run: (cmd, args, options) => vm.run(cmd, args, { timeoutMs: PROGRAM_MS, ...options }),
+  run: (cmd, args, options) => vm.run(cmd, args, { timeoutMs, ...options }),
 });
 
 // For npm commands that only read: without these settings each one leaves a log file, and may look for a newer npm.

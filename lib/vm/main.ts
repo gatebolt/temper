@@ -6,6 +6,7 @@ import { pause, resume, start, stop } from './control.ts';
 import { rotate } from './rotate.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
+import { finishUpdate, update } from './update.ts';
 
 export interface Command {
   name: string;
@@ -15,7 +16,7 @@ export interface Command {
 }
 
 // In the order the help lists them.
-const COMMANDS: Command[] = [status, pause, resume, stop, start, rotate];
+const COMMANDS: Command[] = [status, pause, resume, stop, start, update, rotate];
 
 const help = () =>
   [
@@ -51,7 +52,7 @@ async function dispatch(argv: string[], vm: Vm): Promise<number> {
     vm.out(versionText(readVersion(vm.pluginDir)));
     return 0;
   }
-  const command = COMMANDS.find((c) => c.name === name);
+  const command = [...COMMANDS, finishUpdate].find((c) => c.name === name);
   if (!command) {
     vm.err(`temper: there is no ${name.startsWith('-') ? 'option' : 'command'} ${name}. temper --help lists them.`);
     return 2;

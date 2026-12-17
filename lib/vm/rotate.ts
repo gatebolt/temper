@@ -3,7 +3,7 @@ import { UsageError } from '../cli.ts';
 import { printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
-import { bringUp, finishing, printDown, whileIdle } from './drain.ts';
+import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
 import type { Command } from './main.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
@@ -44,10 +44,11 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
   const save = () => secret.save(finishing(vm), value);
   let saved: string | null = 'Saved. The watcher uses it from now on.';
   if (secret.restart) {
-    saved = await whileIdle(vm, 'rotate', { now }, async () => {
+    const saveAndRestart = async () => {
       await save();
       return restart(vm);
-    });
+    };
+    saved = await whileIdle(vm, 'rotate', { now }, () => finishesFirst(vm, saveAndRestart));
     if (saved === null) return vm.signal.aborted ? 130 : 1;
   } else await save();
   vm.out(saved);

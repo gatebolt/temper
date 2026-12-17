@@ -11,7 +11,7 @@ import { boardValue, githubValue } from '../temper-md.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
 import { eventText, lastEvents } from './events.ts';
-import { heldBy, readPause } from './pause.ts';
+import { heldBy, isLeftBy, readPause } from './pause.ts';
 import { limited, locate, readNpm, sameFile, toolFolders } from './programs.ts';
 import { activity, asService, firstLine, isEnabled, lastExit, readStatus, runningSince, stateOf } from './service.ts';
 import type { ServiceState } from './service.ts';
@@ -52,7 +52,7 @@ export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), A
 // The watcher's exit status when it ends to start again on the installed version.
 const VERSION_CHANGED = '75';
 
-const PLUGINS = [
+export const PLUGINS = [
   { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't" },
   { id: 'mattpocock-skills@claude-plugins-official', label: "Matt's skills", is: 'are', isnt: "aren't" },
 ];
@@ -172,7 +172,7 @@ function writable(folder: string): boolean {
   }
 }
 
-function npmFolderCheck(r: RunResult): Check {
+export function npmFolderCheck(r: RunResult): Check {
   const prefix = r.stdout.trim();
   if (r.status !== 0 || !prefix) return warning('npm folder', `can't tell where npm's global folder is: ${why(r)}`);
   if ([path.join(prefix, 'lib', 'node_modules'), path.join(prefix, 'bin')].every(writable)) {
@@ -311,7 +311,8 @@ function activeCheck(vm: Vm, { state, active, enabled, exit }: ServiceFacts): Ch
   // `temper stop` disables the service too, so one that is off but still enabled ended some other way.
   if (!enabled) return warning('service', 'The watcher is stopped', 'temper start');
   const found = `The watcher is switched on but doesn't run (${active})`;
-  return broken('service', found, 'temper logs shows why; then temper start');
+  const fix = isLeftBy(vm.home, 'update') ? 'temper update' : 'temper logs shows why; then temper start';
+  return broken('service', found, fix);
 }
 
 function versionCheck(vm: Vm, facts: ServiceFacts): Check {
@@ -325,7 +326,9 @@ function pauseCheck(vm: Vm): Check {
   const pause = readPause(vm.home);
   if (!pause) return ok('pause', 'Not paused');
   if (heldBy(vm.home)) return ok('pause', 'Paused');
-  return broken('pause', `Paused by a temper ${pause.by} that no longer runs, so no card starts`, 'temper resume');
+  // An update that was cut off has more to put right than its pause.
+  const fix = pause.by === 'update' ? 'temper update' : 'temper resume';
+  return broken('pause', `Paused by a temper ${pause.by} that no longer runs, so no card starts`, fix);
 }
 
 export async function serviceChecks(vm: Vm, known?: ServiceFacts): Promise<Check[]> {
