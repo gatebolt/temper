@@ -548,6 +548,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   `temper <host> watcher <start time>` and `temper <host> <TICKET> <session id>`.
   At startup the watcher deletes its own host's leftovers of exactly those two
   forms, so a second watcher on another VM, or a key you made, is never touched.
+  A watcher key Kaneo stops taking is replaced once; if Kaneo refuses the new
+  one too, the watcher stops.
   Each key is recorded by name, id and first 6 characters, never the key itself:
   on the card for a session key, in the events log for a watcher key.
 - **Assignee.** AI Snr Dev while it builds. At In Review, Blocked or Done the card

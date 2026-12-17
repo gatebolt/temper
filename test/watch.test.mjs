@@ -1791,11 +1791,29 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', asyn
   assert.equal(count(t.events(), 'watch: resumed\n'), 1);
 });
 
+test('a watcher key Kaneo stops taking is replaced once, and the watcher goes on', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let polls = 0;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: async (ms) => {
+    if (ms !== 7777) return;
+    polls += 1;
+    if (polls === 1) fake.state.keys = fake.state.keys.filter((k) => !k.name.includes(' watcher '));
+    else controller.abort();
+  } });
+  assert.equal(polls, 2);
+  assert.equal(count(t.events(), "watch: note — Kaneo rejected the watcher's key (401); signing in again for a new one\n"), 1);
+  assert.equal(t.events().match(/^watch: key — created temper \S+ watcher /gm).length, 2, t.events());
+  assert.doesNotMatch(t.events(), /refused|waiting/);
+});
+
 test('a rejected token or a missing claude stops runWatcher', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   const fetch = async (url, init) => (String(url).includes('/api/auth/') ? globalThis.fetch(url, init)
     : new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 }));
-  await assert.rejects(runWatcher({ ...t.opts, fetch, sleep: async () => {} }), /Kaneo rejected the token/);
+  await assert.rejects(runWatcher({ ...t.opts, fetch, sleep: async () => {} }),
+    /Kaneo rejected the watcher's key, and the new one made for it too/);
+  assert.equal(count(t.events(), "watch: note — Kaneo rejected the watcher's key (401); signing in again for a new one\n"), 1);
   await assert.rejects(runWatcher({ ...t.opts, claude: join(t.base, 'missing', 'claude'), sleep: async () => {} }),
     /claude not found/);
   await assert.rejects(runCycle({ ...t.opts, claude: join(t.base, 'missing', 'claude') }), /claude not found/);
