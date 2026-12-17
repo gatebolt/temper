@@ -6,7 +6,7 @@ import { commandAlive, releaseLock, takeLock } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import type { Vm } from './context.ts';
 
-export type LockedBy = 'update' | 'rotate' | 'prune' | 'install';
+export type LockedBy = 'update' | 'rotate' | 'prune' | 'install' | 'uninstall';
 // `by` is null when the command hasn't written its name yet.
 export type Holder = { by: LockedBy | null; pid: number };
 
@@ -16,9 +16,12 @@ type Child = { pid: number; started: string | null };
 type LockRecord = { by: LockedBy; pid: number; children: Child[] };
 
 const POLL_MS = 2000;
-const VERBS = ['update', 'finish-update', 'rotate', 'prune', 'install'];
+const VERBS = ['update', 'finish-update', 'rotate', 'prune', 'install', 'uninstall'];
 const lockFile = (home: string) => path.join(statePaths(home).state, 'command.pid');
 const recordFile = (home: string) => path.join(statePaths(home).state, 'command.json');
+
+// All that the lock is, for temper uninstall, which deletes the folder they are in.
+export const lockFiles = (home: string) => [recordFile(home), `${recordFile(home)}.tmp`, lockFile(home)];
 
 export class CommandRunning extends Error {}
 export const holderName = ({ by }: Holder) => (by ? `temper ${by}` : 'another temper command');

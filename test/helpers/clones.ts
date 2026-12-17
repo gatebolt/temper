@@ -19,6 +19,7 @@ case "$*" in
   'rm -f -v id-'*)
     [ ! -e "$HOME/docker-stuck" ] || exit 1
     while read -r name; do [ "id-$name" = "$4" ] || echo "$name"; done < "$file" > "$file.new"; /bin/mv "$file.new" "$file" ;;
+  'ps -q') ;;
   'network ls '*|'volume ls '*|'image ls '*) ;;
   *) echo "fake docker: $*" >&2; exit 64 ;;
 esac`;

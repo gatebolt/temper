@@ -345,12 +345,25 @@ test('the help lists the commands in order, each with what it does', async () =>
   rotate     Replace the GitHub token or AI Snr Dev's Kaneo password.
   logs       Follow what the watcher is doing.
   prune      Delete what finished cards and unlinked repos left on this VM.
+  uninstall  Remove the watcher from this VM, and its files if you want.
 `;
   assert.ok(t.output().includes(listed), t.output());
 });
 
 test("a command's own help works on any platform and does nothing", async () => {
-  for (const name of ['install', 'status', 'pause', 'resume', 'stop', 'start', 'update', 'rotate', 'logs', 'prune']) {
+  for (const name of [
+    'install',
+    'status',
+    'pause',
+    'resume',
+    'stop',
+    'start',
+    'update',
+    'rotate',
+    'logs',
+    'prune',
+    'uninstall',
+  ]) {
     const t = fakeVm({ platform: 'darwin', uid: 0 });
     assert.equal(await main([name, '--help'], t.vm), 0);
     assert.match(t.output(), new RegExp(`^Usage: temper ${name}[ \n]`));

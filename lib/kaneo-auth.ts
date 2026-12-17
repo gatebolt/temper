@@ -21,7 +21,7 @@ export class BotLoginError extends Error {
 
 export type BotUser = { id: string; name: string; email: string };
 export type NewKey = { id: string; key: string; start: string; expiresAt: string };
-type ListedKey = { id: string; name: string | null; start: string };
+export type ListedKey = { id: string; name: string | null; start: string };
 type Invite = { id: string; organizationId: string; role: string };
 export type BotSession = {
   user: BotUser;

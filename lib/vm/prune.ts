@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBoard, githubOf, githubRepoOf } from '../board.ts';
 import type { Card } from '../board.ts';
-import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
+import { composeProjectFor } from '../docker-cleanup.ts';
 import { createClient } from '../kaneo.ts';
 import type { Client, KaneoError } from '../kaneo.ts';
 import { isRepo, shareDir, statePaths, trashDir } from '../paths.ts';
@@ -18,7 +18,7 @@ import type { LinkedProject } from './checks.ts';
 import type { Vm } from './context.ts';
 import { currentCard } from './control.ts';
 import { isOld, whileIdle } from './drain.ts';
-import { deleteAt, isThere, measure, pathProblem, reasonOf, shown } from './files.ts';
+import { deleteAt, isThere, measure, pathProblem, reasonOf, shown, sizeText } from './files.ts';
 import type { Tally } from './files.ts';
 import {
   allWorkIn,
@@ -30,6 +30,8 @@ import {
   foundText,
   github,
   mirrorWork,
+  removeProjects,
+  seeText,
   strayFolders,
   temperMdIn,
   tipOf,
@@ -527,20 +529,13 @@ async function lookAtDocker(vm: Vm, boards: Board[], tickets: string[], projects
   const isBusy = (ticket: string) => ticket === now?.ticket || mayStillRun(filesOf(vm, ticket));
   const verdict = tickets.some(isBusy) ? null : allFinished(tickets, boards);
   if (!verdict || 'unread' in verdict) return { reason: '', found: verdict };
-  const left = async () => (await composeProjects(vm)).filter((p) => projects.includes(p));
-  const removeAll = () => {
-    const found = projects.flatMap((p) => Object.values(removeComposeProject(p, { env: vm.env }) ?? {}));
-    return found.reduce((sum, n) => sum + n, 0);
-  };
   let still = projects;
   const remove = async (tally: Tally) => {
-    const before = removeAll();
-    still = await left();
-    if (!still.length) return;
-    // It counts what it finds, not what goes, so a second try tells how much the first one left.
-    tally.things += Math.max(0, before - removeAll());
-    still = await left();
-    if (still.length) throw new Error('Docker still has some of them');
+    const { gone, left } = await removeProjects(vm, projects);
+    still = left;
+    if (!left.length) return;
+    tally.things += gone;
+    throw new Error('Docker still has some of them');
   };
   const { reason } = verdict;
   return { reason, found: { offer: { reason, size: null, isSure: false, remove, left: () => still } } };
@@ -702,18 +697,6 @@ async function survey(vm: Vm, boards: Board[], stuck: Map<string, string>): Prom
   return result;
 }
 
-function sizeText(bytes: number) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 999.5 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  const digits = unit && value < 9.95 ? value.toFixed(1).replace('.0', '') : String(Math.round(value));
-  return `${digits} ${units[unit]}`;
-}
-
 type Offered = Leftover & { offer: Offer };
 
 function printOffered(vm: Vm, offered: Offered[]) {
@@ -739,8 +722,7 @@ function printKept(vm: Vm, kept: Survey['kept']) {
   vm.out('Keeping:');
   for (const { name, what, see } of kept) {
     vm.out(`  ${oneLine(name).padEnd(width)}   ${oneLine(what)}`);
-    const it = /\b(commits|changes)\b/.test(what) ? 'them' : 'it';
-    if (see) vm.out(`  ${' '.repeat(width)}   see ${it}: ${oneLine(see)}`);
+    if (see) vm.out(`  ${' '.repeat(width)}   ${seeText({ what, see })}`);
   }
 }
 

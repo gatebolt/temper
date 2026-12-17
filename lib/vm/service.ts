@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { loopAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import type { StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
@@ -126,8 +127,8 @@ async function ask(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string
 const word = async (vm: Vm, question: 'is-active' | 'is-enabled') =>
   existsSync(unitPath(vm.home)) ? ask(vm, question) : null;
 
-// Throws when systemd can't be asked, also without a unit file.
-export const reachSystemd = async (vm: Vm): Promise<void> => void (await ask(vm, 'is-active'));
+// As `activity`, but asks systemd without a unit file too: it runs a service on whose file was deleted.
+export const activityNow = (vm: Vm): Promise<string> => ask(vm, 'is-active');
 
 // systemd's own word for the service, null without a unit file. Throws when systemd can't be asked: taking that for
 // stopped would have files replaced under a live watcher.
@@ -198,6 +199,16 @@ export async function renewUnit(vm: Vm): Promise<boolean> {
 export const enable = (vm: Vm): Promise<void> => systemctl(vm, 'enable', '--now', UNIT);
 
 export const disable = (vm: Vm): Promise<void> => systemctl(vm, 'disable', '--now', UNIT);
+
+// The pid of a watcher that somebody started by hand, or null. Only when the service doesn't run: it writes the same file.
+export function strayWatcher(home: string): number | null {
+  try {
+    const pid = Number(readFileSync(statePaths(home).pid, 'utf8').trim());
+    return loopAlive(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
 
 // For a while only: unlike `disable`, the service still comes back after a reboot.
 export const switchService = (vm: Vm, how: 'start' | 'stop' | 'restart'): Promise<void> => systemctl(vm, how, UNIT);

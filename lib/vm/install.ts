@@ -1,10 +1,8 @@
 // temper install. All that can stop it comes first, then the questions, and only then does it change anything: a Ctrl-C
 // at a question leaves the VM as it was.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { BOT_FILE_REL, KEY_FILE_REL, botFilePath, keyFilePath } from '../keyfile.ts';
-import { loopAlive } from '../loop-lock.ts';
-import { statePaths } from '../paths.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
@@ -30,7 +28,17 @@ import { isLeftBy, readPause, takePause } from './pause.ts';
 import { findClaude, limited } from './programs.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
-import { asService, enable, firstLine, isUnitCurrent, reachSystemd, unfit, unitPath, writeUnit } from './service.ts';
+import {
+  activityNow,
+  asService,
+  enable,
+  firstLine,
+  isUnitCurrent,
+  strayWatcher,
+  unfit,
+  unitPath,
+  writeUnit,
+} from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const INSTALLING = { installing: true };
@@ -63,20 +71,15 @@ async function serviceProblems(vm: Vm, { state, problem }: ServiceFacts): Promis
   if (state === null) return [broken('service', problem)];
   if (state === 'missing') {
     try {
-      await reachSystemd(limited(vm));
+      await activityNow(limited(vm));
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       return [broken('service', (err as Error).message)];
     }
   }
   if (state === 'running') return [];
-  let pid: number;
-  try {
-    pid = Number(readFileSync(statePaths(vm.home).pid, 'utf8').trim());
-  } catch {
-    return [];
-  }
-  return loopAlive(pid) ? [broken('service', `A watcher runs outside its service (pid ${pid})`, `kill ${pid}`)] : [];
+  const pid = strayWatcher(vm.home);
+  return pid ? [broken('service', `A watcher runs outside its service (pid ${pid})`, `kill ${pid}`)] : [];
 }
 
 // The plugins and what systemd has, once nothing is in the way.

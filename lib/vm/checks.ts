@@ -1,10 +1,12 @@
 // The health checks that status, install and rotate share. Each is asked about what the watcher's service will find,
 // which can differ from what this shell finds.
 import { accessSync, constants, existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { listLinkedProjects, listWorkspaces } from '../board.ts';
 import { BotLoginError, withSession } from '../kaneo-auth.ts';
 import { KaneoError, createClient } from '../kaneo.ts';
+import { deleteHostKeys } from '../keys.ts';
 import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
@@ -57,6 +59,8 @@ const TOKEN_MS = 4000;
 const KANEO_MS = 8000;
 // For ending the session of a check that is over. One that isn't ended stays good for days.
 const SIGN_OUT_MS = 2000;
+// For a handful of keys, one request each.
+const KEYS_MS = 15_000;
 const GITHUB_MS = 10_000;
 // Kaneo can ask for a minute's wait.
 const KANEO_WAIT_MS = 2000;
@@ -571,6 +575,32 @@ export async function kaneoCheck(
   }
   if (vm.signal.aborted) throw new Cancelled();
   return answer!;
+}
+
+// Deletes the keys that this host's watcher made on the bot account, and ends the session. `problem` is why some may be left.
+export async function deleteWatcherKeys(vm: Vm): Promise<{ deleted: number; problem: Check | null }> {
+  const login = savedLogin(vm);
+  if ('result' in login) return { deleted: 0, problem: login };
+  vm.secrets.push(login.password);
+  const stop = new AbortController();
+  let deleted = 0;
+  const session = withSession({ ...login, fetch: vm.fetch }, async (s) => {
+    vm.secrets.push(s.token);
+    const deleteKey = (id: string) => {
+      stop.signal.throwIfAborted();
+      return s.deleteKey(id);
+    };
+    await deleteHostKeys({ listKeys: s.listKeys, deleteKey }, os.hostname(), () => (deleted += 1));
+  });
+  try {
+    await within(vm, KEYS_MS, session);
+    return { deleted, problem: null };
+  } catch (err) {
+    stop.abort();
+    await settled(SIGN_OUT_MS, session);
+    if (err instanceof Cancelled) throw err;
+    return { deleted, problem: kaneoProblem(login, err as Error, true) };
+  }
 }
 
 // A token to test, with what to add to the line when it works and the fix to give when it is refused or runs out.

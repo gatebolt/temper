@@ -47,7 +47,8 @@ case "$*" in
   '--user disable --now temper-watch') unit; enabled=false; active=inactive; save ;;
   '--user start temper-watch') unit; [ "$active" = active ] || active=$comes; save ;;
   '--user restart temper-watch') unit; active=$comes; save ;;
-  '--user stop temper-watch') unit; active=inactive; save ;;
+  # A service that runs goes on when its file is deleted.
+  '--user stop temper-watch') [ "$active" = active ] || unit; active=inactive; save ;;
   '--user daemon-reload') ;;
   '--user show-environment') /bin/cat "$HOME/manager-env" 2>/dev/null || true ;;
   '--user show temper-watch -p ActiveEnterTimestamp --value')

@@ -10,6 +10,7 @@ import { prune } from './prune.ts';
 import { rotate } from './rotate.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
+import { uninstall } from './uninstall.ts';
 import { finishUpdate, update } from './update.ts';
 
 export interface Command {
@@ -20,7 +21,7 @@ export interface Command {
 }
 
 // In the order the help lists them.
-const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate, logs, prune];
+const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate, logs, prune, uninstall];
 
 const help = () =>
   [

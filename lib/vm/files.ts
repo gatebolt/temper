@@ -8,7 +8,8 @@ import type { Vm } from './context.ts';
 import { firstLine } from './service.ts';
 
 export const reasonOf = (err: unknown) => {
-  const { stderr, message } = err as { stderr?: unknown; message?: unknown };
+  const { stderr, message, code, syscall, path: file } = err as NodeJS.ErrnoException & { stderr?: unknown };
+  if (code === 'ENOENT' && syscall?.startsWith('spawn')) return `${file} isn't installed`;
   return firstLine(String(stderr || message || err));
 };
 
@@ -105,6 +106,18 @@ export function measure(file: string): { bytes: number; isSure: boolean } {
 
 export const sizeOf = (file: string): number => measure(file).bytes;
 
+export function sizeText(bytes: number) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 999.5 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  const digits = unit && value < 9.95 ? value.toFixed(1).replace('.0', '') : String(Math.round(value));
+  return `${digits} ${units[unit]}`;
+}
+
 // What has been deleted so far, also by a deletion that then fails.
 export type Tally = { things: number; bytes: number };
 
@@ -126,4 +139,35 @@ export async function deleteAt(vm: Vm, file: string, tally: Tally, dev?: number)
     if (st.isFile() && st.nlink === 1) tally.bytes += st.size;
   }
   tally.things += 1;
+}
+
+// Deletes as `deleteAt` does, but goes on past what can't be deleted. Gives why for each of those. `spared` stay, and so do
+// the folders they are in.
+export async function deleteMost(
+  vm: Vm,
+  file: string,
+  tally: Tally,
+  spared: string[] = [],
+  dev?: number,
+): Promise<string[]> {
+  try {
+    const st = lstatSync(file, { throwIfNoEntry: false });
+    if (!st?.isDirectory() || (dev !== undefined && st.dev !== dev)) {
+      await deleteAt(vm, file, tally, dev);
+      return [];
+    }
+    const problems: string[] = [];
+    const names = readdirSync(file).map((name) => path.join(file, name));
+    for (const at of names.filter((name) => !spared.includes(name))) {
+      problems.push(...(await deleteMost(vm, at, tally, spared, st.dev)));
+    }
+    if (!problems.length && !names.some((name) => spared.includes(name))) {
+      rmdirSync(file);
+      tally.things += 1;
+    }
+    return problems;
+  } catch (err) {
+    if (vm.signal.aborted) throw err;
+    return [reasonOf(err)];
+  }
 }

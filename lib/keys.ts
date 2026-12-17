@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Board } from './board.ts';
 import { withSession } from './kaneo-auth.ts';
-import type { BotSession, BotUser, NewKey } from './kaneo-auth.ts';
+import type { BotSession, BotUser, ListedKey, NewKey } from './kaneo-auth.ts';
 import { createClient } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BOT_ROLE } from './rights.ts';
@@ -46,6 +46,17 @@ export const keyNames = (host: string) => {
     ours: new RegExp(`^${tag} (watcher \\d{10}|[A-Za-z0-9-]{1,${TICKET_MAX}} [0-9a-f]{8})$`),
   };
 };
+
+// Deletes the keys that this host's watchers left on the bot account: never another host's, nor a person's.
+export async function deleteHostKeys(s: Pick<BotSession, 'listKeys' | 'deleteKey'>, host: string,
+  onDeleted: (key: ListedKey) => void) {
+  const { ours } = keyNames(host);
+  for (const k of await s.listKeys()) {
+    if (!ours.test(k.name ?? '')) continue;
+    await s.deleteKey(k.id);
+    onDeleted(k);
+  }
+}
 
 const keyLine = (verb: string, k: { name: string | null; id: string; start: string; expiresAt?: string }) => `watch: key — ${verb} ${k.name} (id ${k.id}, starts ${k.start})`
   + (k.expiresAt ? `, expires ${k.expiresAt}` : '');
@@ -130,11 +141,7 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       const lines: string[] = [];
       await session(async (s) => {
         user = s.user;
-        for (const k of await s.listKeys()) {
-          if (!names.ours.test(k.name ?? '')) continue;
-          await s.deleteKey(k.id);
-          lines.push(keyLine('deleted', k));
-        }
+        await deleteHostKeys(s, host, (k) => lines.push(keyLine('deleted', k)));
         if (existsSync(keysDir)) for (const f of readdirSync(keysDir)) rmSync(path.join(keysDir, f), { force: true });
         current = await createWatcherKey(s);
       }, (line) => lines.push(line));

@@ -2,15 +2,16 @@
 // sessions can write the clones, so their folders, config and .git files are checked before any other git runs in them.
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { removeComposeProject } from '../docker-cleanup.ts';
 import { mirrorProblem } from '../githost/github.ts';
 import { cloneDir, isRepo, mirrorDir, mirrorsDir, reposDir, shareDir } from '../paths.ts';
 import { distrustedConfig, realish, runGit, safeGit, worktreesDirProblem } from '../safe-git.ts';
-import { askGithub, storedToken } from './checks.ts';
+import { askGithub, oneLine, storedToken } from './checks.ts';
 import type { Vm } from './context.ts';
 import { entries, isThere, mountIn, pathProblem, reasonOf, shown, word } from './files.ts';
 import { limited } from './programs.ts';
 import { firstLine } from './service.ts';
-import { trashOf } from './trash.ts';
+import { strangersIn, trashOf } from './trash.ts';
 
 export { sizeOf } from './files.ts';
 
@@ -22,8 +23,11 @@ export type Worktree = { path: string; at: string; branch: string | null; head: 
 // Something found here: `what`, as in `has uncommitted changes`, then the place `at`, if that says more.
 export type Found = { what: string; at?: string };
 // Work that exists only here, or may. `what` follows the name of its branch, or "it" without one.
-export type Work = Found & { branch: string | null; see?: string };
+// `unsure` is why GitHub's side of it can't be told.
+export type Work = Found & { branch: string | null; see?: string; unsure?: string };
 
+export const seeText = ({ what, see }: { what: string; see: string }) =>
+  `see ${/\b(commits|changes)\b/.test(what) ? 'them' : 'it'}: ${oneLine(see)}`;
 export const foundText = (vm: Vm, { what, at }: Found) => (at === undefined ? what : `${what}: ${shown(vm, at)}`);
 
 const WORKTREES = path.join('.claude', 'worktrees');
@@ -256,7 +260,10 @@ async function commitWork(vm: Vm, copy: Copy, { rev, name, branch }: Tip, inMirr
   const { count, why } = await unpushed(vm, copy, [flag, dir], rev);
   if (count === 0) return [];
   const log = `git ${flag} ${shown(vm, dir)} log ${word(name)}`;
-  if (count < 0) return [{ branch, what: `temper can't tell whether GitHub has its commits: ${why}`, see: log }];
+  if (count < 0) {
+    const what = `temper can't tell whether GitHub has its commits: ${why}`;
+    return [{ branch, what, see: log, unsure: why }];
+  }
   const many = count === 1 ? '1 commit that was' : `${count} commits that were`;
   return [{ branch, what: `has ${many} never pushed`, see: log }];
 }
@@ -452,21 +459,26 @@ export async function mirrorWork(vm: Vm, copy: Copy): Promise<Work[]> {
   return found;
 }
 
-// Every branch in every clone that exists only on this VM, or may. One without a branch is about the clone.
+// Every branch in every clone that exists only on this VM, or may. One without a branch is about the clone. A mirror counts
+// only without its clone: beside one it holds squashed branches, whose commits were never to be pushed.
 export async function workOnlyHere(vm: Vm): Promise<(Work & { repo: string })[]> {
   const found: (Work & { repo: string })[] = trashOf(vm.home)
     .filter((trash) => !trash.isJudged)
     .map(({ name, dir }) => ({ repo: name, branch: null, what: `was moved to ${shown(vm, dir)} by a cut-off prune` }));
+  for (const file of strangersIn(vm.home).filter(isThere)) {
+    found.push({ repo: path.basename(file), branch: null, what: "isn't a folder that temper made", at: file });
+  }
   for (const copy of copies(vm.home)) {
-    if (!isThere(copy.clone)) continue;
     const { repo } = copy;
-    const problem = distrust(vm.home, copy);
+    const hasClone = isThere(copy.clone);
+    const problem = hasClone ? distrust(vm.home, copy) : null;
     if (problem) {
       found.push({ repo, branch: null, what: `can't be looked at: ${problem}` });
       continue;
     }
     try {
-      found.push(...(await allWorkIn(vm, copy)).map((work) => ({ ...work, repo })));
+      const work = await (hasClone ? allWorkIn : mirrorWork)(vm, copy);
+      found.push(...work.map((w) => ({ ...w, repo })));
     } catch (err) {
       if (vm.signal.aborted) throw err;
       found.push({ repo, branch: null, what: `can't be looked at: ${reasonOf(err)}` });
@@ -495,4 +507,18 @@ export async function composeProjects(vm: Vm): Promise<string[]> {
     names.push(...(await docker(['image', 'inspect', '--format', format, ...new Set(images)])));
   }
   return [...new Set(names)].filter((name) => PROJECT.test(name)).toSorted();
+}
+
+// Deletes all that these Docker projects have. `gone` is how many things went, when some are left.
+export async function removeProjects(vm: Vm, projects: string[]): Promise<{ gone: number; left: string[] }> {
+  const left = async () => (await composeProjects(vm)).filter((p) => projects.includes(p));
+  const removeAll = () => {
+    const found = projects.flatMap((p) => Object.values(removeComposeProject(p, { env: vm.env }) ?? {}));
+    return found.reduce((sum, n) => sum + n, 0);
+  };
+  const before = removeAll();
+  if (!(await left()).length) return { gone: before, left: [] };
+  // It counts what it finds, not what goes, so a second try tells how much the first one left.
+  const gone = Math.max(0, before - removeAll());
+  return { gone, left: await left() };
 }
