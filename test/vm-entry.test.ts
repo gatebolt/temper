@@ -24,6 +24,7 @@ import { ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
 const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
 const { startFakeKaneo } = await helper('fake-kaneo.mjs');
 const { waitFor } = await helper('wait-for.mjs');
+const { alive } = await helper('alive.mjs');
 
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const TEMPER = join(ROOT, 'bin', 'temper');
@@ -75,7 +76,6 @@ const ENV = { PATH: '/usr/bin:/bin', GREETING: 'hello' };
 const never = new AbortController().signal;
 // Ends only when it is killed.
 const STUBBORN = 'trap "" TERM INT; echo so far; echo $$ >&2; while :; do sleep 0.1; done';
-const isAlive = (pid: string) => spawnSync('kill', ['-0', pid.trim()]).status === 0;
 
 test('a program gets its arguments, environment and input, and its failure comes back as a result', async () => {
   const run = runner(ENV, never);
@@ -97,7 +97,8 @@ test('a program that ignores being told to end is killed at its timeout, and wha
   assert.equal(r.stdout, 'so far\n');
   const [why, pid] = r.stderr.split('\n');
   assert.equal(why, 'sh gave no answer in 0.3 s');
-  assert.equal(isAlive(pid), false);
+  assert.match(pid, /^\d+$/);
+  assert.equal(alive(Number(pid)), false);
 });
 
 test('a program whose own child keeps its output open does not hold up the answer', async () => {
@@ -170,7 +171,9 @@ test('Ctrl-C stops the program that runs, and no other starts unless it has to',
   controller.abort();
   const r = await running;
   assert.equal(r.status, 130);
-  assert.equal(isAlive(r.stderr.split('\n')[1]), false);
+  const pid = r.stderr.split('\n')[1];
+  assert.match(pid, /^\d+$/);
+  assert.equal(alive(Number(pid)), false);
   assert.deepEqual(await run('echo', ['hi']), { status: 130, stdout: '', stderr: 'echo was cancelled' });
   assert.equal((await run('echo', ['hi'], { evenCancelled: true })).stdout, 'hi\n');
 });

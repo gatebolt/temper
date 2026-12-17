@@ -4,9 +4,11 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers/fake-vm.ts';
 
 const HELPERS = join(ROOT, 'test', 'helpers');
+const { alive } = await import(pathToFileURL(join(HELPERS, 'alive.mjs')).href);
 const skip = spawnSync('python3', ['-c', 'import pty, termios']).status !== 0 && 'no python3 with pty';
 const PASTE_ON = '\x1b[?2004h';
 const PASTE_OFF = '\x1b[?2004l';
@@ -31,7 +33,6 @@ async function play(scene: string, steps: Step[]) {
 
 // Once it was on.
 const pasteIsOff = (shown: string) => shown.lastIndexOf(PASTE_OFF) > shown.lastIndexOf(PASTE_ON);
-const alive = (pid: number) => spawnSync('kill', ['-0', String(pid)]).status === 0;
 
 test('what follows an answer at once is neither shown nor the next answer', { skip }, async () => {
   const r = await play('two', [
@@ -112,5 +113,6 @@ test('a second Ctrl-C ends it at once, and the program it was running', { skip }
   ]);
   assert.deepEqual([r.code, r.answers], [130, null]);
   assert.ok(Date.now() - started < 8000);
-  assert.equal(alive(r.pid!), false);
+  assert.ok(r.pid, 'the program ran');
+  assert.equal(alive(r.pid), false);
 });
