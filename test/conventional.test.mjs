@@ -117,8 +117,8 @@ test('prTitle maps each card type', () => {
   const t = (type, title) => prTitle({ type, ticket: 'KAN-2', title });
   assert.equal(t('story', 'Add Thing'), 'feat(KAN-2): add Thing');
   assert.equal(t('bug', 'Fix it'), 'fix(KAN-2): fix it');
-  assert.equal(t('chore', 'Tidy'), 'chore(KAN-2): tidy');
-  assert.equal(t('improvement', 'Faster'), 'refactor(KAN-2): faster');
+  assert.equal(t('chore', 'Tidy'), 'refactor(KAN-2): tidy');
+  assert.equal(t('improvement', 'Faster'), 'feat(KAN-2): faster');
   assert.equal(t('spike', 'Look'), 'chore(KAN-2): look');
   assert.equal(t('epic', 'Big'), 'feat(KAN-2): big');
   assert.equal(t('initiative', 'API v2'), 'feat(KAN-2): API v2');

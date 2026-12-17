@@ -31,7 +31,9 @@ Load `temper:progress` before the first step.
   exactly so; any other `gh` command, or another form of this one, is refused.
 - **Commit titles are `<type>: <what>`**, the type one of feat, fix, refactor,
   chore, docs, test, perf, build, ci, style, revert; any other title is refused.
-  A commit hook adds the card's ticket as the scope and the `Temper-Card` and
+  A commit that changes what the code does takes the card's kind (see **Read the
+  card**) as its type, the same type the pull request's title gets. A commit hook
+  adds the card's ticket as the scope and the `Temper-Card` and
   `Temper-Sessions` trailers, so write neither.
 - **The card stays In Progress** for the whole build. The watcher alone moves it
   to In Review, once its pull request is open and its CI is green. Verdicts and

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { CARD_TYPES } from '../lib/conventional.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -35,6 +36,16 @@ test('the card skill says commit titles are conventional and the hook adds scope
   assert.match(card, /`<type>: <what>`/);
   assert.match(card, /feat, fix, refactor, chore, docs, test, perf, build, ci, style, revert/);
   assert.match(card, /hook adds the card's ticket as the scope and the `Temper-Card` and `Temper-Sessions` trailers/);
+});
+
+test("the card skill's branch kind for each card type is the type its PR title and commits get", () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  const m = /The \*\*kind\*\* is `feat` for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a Chore/
+    .exec(card);
+  assert.ok(m, 'the kind sentence');
+  const said = { story: 'feat', improvement: 'feat', epic: 'feat', bug: 'fix', chore: 'refactor' };
+  for (const [type, kind] of Object.entries(said)) assert.equal(CARD_TYPES[type], kind, type);
+  assert.match(card, /A commit that changes what the code does takes the card's kind/);
 });
 
 test('the card skill builds a plan of 3 tasks or fewer inline', () => {
