@@ -191,6 +191,16 @@ test('setup links the board and writes both link lines', () => {
   assert.match(s, /- GitHub:/);
 });
 
+test('setup orders the columns and asks before deleting an empty To Do', () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.doesNotMatch(s, /never renames, reorders/);
+  assert.match(s, /column-delete-todo/);
+  assert.match(s, /column-delete-todo[^]*If it refuses[^]*To Do is kept[^]*carry on/);
+  assert.match(s, /otherFinalColumns/);
+  assert.match(s, /without a status/);
+  assert.match(s, /Delete the empty To Do column\?/);
+});
+
 test('ticket offers Ready at once, and the switch to a project when the ask is too big', () => {
   const t = command('ticket').replace(/\n\s*/g, ' ');
   assert.match(t, /Move it to Ready now\?/);
@@ -387,7 +397,7 @@ test('the stack-skills skill picks skills from the stack, never from temper.md',
   assert.match(s, /at most four/);
   assert.match(s, /Not checked/);
   assert.match(s, /`Skills:`/);
-  assert.doesNotMatch(s, /Skills field|declared|test-driven-development/);
+  assert.doesNotMatch(s, /Skills field|declared/);
 });
 
 test('the architecture reviewer blocks only on conventions and clear-cut structure', () => {
@@ -485,6 +495,42 @@ test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linu
   assert.doesNotMatch(example, /mapfile|readarray|<\(|\[\[/);
   const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
+});
+
+test("an Epic's end-state move comes last and it stops its background work", () => {
+  const raw = skill('card');
+  const from = raw.indexOf('## Epic in Testing');
+  const section = raw.slice(from, raw.indexOf('\n## ', from + 1)).replace(/\n\s*/g, ' ');
+  const step5 = section.slice(section.indexOf(' 5. '), section.indexOf(' 6. '));
+  const step6 = section.slice(section.indexOf(' 6. '));
+  assert.ok(step5.includes('ExitWorktree'));
+  assert.ok(step5.indexOf('ExitWorktree') < step5.indexOf('move the epic to Done'));
+  const order = ['card-create', 'Commit', 'move the epic to In Progress', 'card-link'].map((t) => step6.indexOf(t));
+  assert.ok(order.every((i) => i !== -1), String(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok((section.match(/TaskStop/g) || []).length >= 2);
+  assert.match(section, /The step that puts the card in its end state \(Done, or the blocking link\) goes last/);
+});
+
+test("stack-skills routes tests to superpowers' test-driven-development, judged on the diff", () => {
+  const s = skill('stack-skills').replace(/\n\s*/g, ' ');
+  const writing = s.slice(s.indexOf('## Writing'), s.indexOf('## Reviewing'));
+  const reviewing = s.slice(s.indexOf('## Reviewing'), s.indexOf('## What to record'));
+  assert.match(writing, /superpowers:test-driven-development/);
+  assert.match(writing, /outside the four-skill cap/);
+  assert.match(reviewing, /superpowers:test-driven-development/);
+  assert.match(reviewing, /only on what the diff shows/);
+  assert.match(reviewing, /mocks/);
+  assert.match(reviewing, /refactor/);
+});
+
+test("cleanup treats chore/ branches as temper's", () => {
+  const c = command('cleanup').replace(/\n\s*/g, ' ');
+  assert.match(c, /--list 'feat\/\*' 'fix\/\*' 'refactor\/\*' 'chore\/\*' 'worktree-\*'/);
+  assert.match(c, /Only temper's items can be deleted: local `feat\/`, `fix\/`, `refactor\/`, `chore\/`/);
+  const r = readme();
+  assert.match(r, /`feat\/`, `fix\/`, `refactor\/`, `chore\/`/);
+  assert.match(r, /feat\/ fix\/ refactor\/ chore\/ worktree-/);
 });
 
 test('the card skill runs a docs-only Chore without tests or a live run', () => {

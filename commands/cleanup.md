@@ -5,7 +5,7 @@ description: "Show every worktree in this project with its PR and merge details,
 # temper cleanup
 
 Deletes temper's leftover worktrees and branches, and only the ones the user
-approves. Only temper's items can be deleted: local `feat/`, `fix/`, `refactor/`
+approves. Only temper's items can be deleted: local `feat/`, `fix/`, `refactor/`, `chore/`
 or `worktree-` branches and their worktrees under `.claude/worktrees/`. It never
 touches the remote: no `git push`, no `git fetch --prune`, no `gh pr close`.
 Single-quote every branch and path you put in a command.
@@ -23,7 +23,7 @@ worktree alone.
 
 Run `git fetch --no-prune origin`; if it fails, say so and carry on. Then list
 every worktree from `git worktree list --porcelain`, and the temper branches from
-`git branch --format='%(refname:short)' --list 'feat/*' 'fix/*' 'refactor/*' 'worktree-*'`.
+`git branch --format='%(refname:short)' --list 'feat/*' 'fix/*' 'refactor/*' 'chore/*' 'worktree-*'`.
 
 A **temper item** is one of those branches, with its worktree if one under
 `.claude/worktrees/` is on it. Everything else (the main checkout, the default

@@ -109,6 +109,15 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
         Object.assign(column, body);
         return [200, column];
       }
+      case 'DELETE column': {
+        const column = state.columns.find((c) => c.id === a);
+        if (!column) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+        if (state.deleteConflict || state.tasks.some((t) => t.projectId === column.projectId && t.status === column.slug)) {
+          return [409, { message: 'Cannot delete column that contains tasks. Move or delete tasks first.', code: 'CONFLICT' }];
+        }
+        state.columns.splice(state.columns.indexOf(column), 1);
+        return [200, column];
+      }
       case 'POST task': {
         const task = state.addTask({ projectId: a, title: body.title, status: body.status, description: body.description });
         task.priority = body.priority;

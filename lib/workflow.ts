@@ -2,8 +2,8 @@
 import type { Card } from './board.ts';
 
 export const COLUMN = Object.freeze({
-  backlog: 'Backlog', ready: 'Ready', inProgress: 'In Progress', inReview: 'In Review', testing: 'Testing',
-  done: 'Done', blocked: 'Blocked', grilling: 'Grilling',
+  grilling: 'Grilling', backlog: 'Backlog', ready: 'Ready', inProgress: 'In Progress', testing: 'Testing',
+  inReview: 'In Review', done: 'Done', blocked: 'Blocked',
 });
 export type ColumnName = (typeof COLUMN)[keyof typeof COLUMN];
 // In the board's order.

@@ -158,8 +158,11 @@ proposes `.claude/temper.md`'s fields.
 Next, it links the repo to a Kaneo project, for the board commands and the
 watcher. It needs the repo's `origin` on GitHub and the
 [Kaneo key file](#the-key-file); without either it stops and says what to fix.
-You pick an existing project or create a new one. Linking an existing one adds
-only the columns and labels it lacks, and never moves or changes a card. Then it
+You pick an existing project or create a new one. Linking an existing one
+renames To Do to Backlog when there is no Backlog, adds the temper columns it
+lacks, orders every column by flow with the project's own after them, offers to
+delete an empty To Do left beside a Backlog, and never moves a card. A column of
+the project's own marked final is left as it is, and setup names it. Then it
 writes the file. Its last pass, `temper:standards`, is described below the
 example.
 
@@ -188,9 +191,10 @@ adds the install step to a Gates line that lacks it.
 categories the repo has none for, and offers them. The repo's own tool config
 always wins; it's never overridden or extended. New tools, and existing ones that
 fail on old code, are scoped to changed files and arrive in their own
-`chore/standard-tools` pull request (on a first setup, the new `.claude/temper.md`
-travels in it). Decline and temper carries on with what exists. It also lists stack skills that would apply to the
-repo but aren't installed.
+`chore/standard-tools` pull request (on a first setup, the new
+`.claude/temper.md` travels in it; `/temper:cleanup` removes that branch like the
+others). Decline and temper carries on with what exists. It also lists stack
+skills that would apply to the repo but aren't installed.
 
 Stack skills are picked automatically. `temper:stack-skills` reads the repo's
 manifests and framework config and picks up to four installed skills, for
@@ -270,7 +274,7 @@ From the main checkout, to see everything:
 /temper:cleanup
 ```
 
-It shows every worktree in the project. Each local `feat/`, `fix/`, `refactor/`
+It shows every worktree in the project. Each local `feat/`, `fix/`, `refactor/`, `chore/`
 or `worktree-` branch gets a number and its details: whether its PR is open,
 merged or closed, whether it's already in `main`, whether anything exists only
 locally, and whether its worktree has uncommitted changes. Other worktrees are
@@ -823,7 +827,7 @@ flowchart TD
 flowchart TD
     here{"Where is the session?"}:::temper
     fetch["git fetch --no-prune origin<br/>PR checks if gh works"]:::temper
-    find["List every worktree<br/>number temper's: feat/ fix/ refactor/ worktree-"]:::temper
+    find["List every worktree<br/>number temper's: feat/ fix/ refactor/ chore/ worktree-"]:::temper
     sort["Details for each<br/>PR, in main, pushed, uncommitted changes"]:::temper
     ask(["You name the numbers to delete<br/>or none"]):::you
     remove["Delete the named ones, local only"]:::temper
@@ -981,7 +985,7 @@ It never merges.
 | What | Where | Lifetime |
 |---|---|---|
 | Worktree | `.claude/worktrees/<slug>` | until `/temper:cleanup` removes it |
-| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours |
+| Branch | `feat/`, `fix/` or `refactor/` + slug (and setup's `chore/standard-tools`) | until `/temper:cleanup` removes it; the remote copy is yours |
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Repo config | `.claude/temper.md` | permanent |

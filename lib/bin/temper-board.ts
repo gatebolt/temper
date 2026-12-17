@@ -46,6 +46,7 @@ async function main() {
     'projects-linked': () => board.listLinkedProjects(client),
     'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
     'columns-ensure': () => boardFor().ensureColumns(),
+    'column-delete-todo': () => boardFor().deleteTodo(),
     'card-create': () => boardFor().createCard(args as Parameters<ReturnType<typeof board.createBoard>['createCard']>[0]),
     'card-get': () => boardFor().getCard(args.ref),
     'card-update': () => boardFor().updateCard(args.ref, args),

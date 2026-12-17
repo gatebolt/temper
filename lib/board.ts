@@ -14,7 +14,7 @@ export type Card = {
   blockedBy: string[];
   parentId: string | null;
 };
-type Column = { id: string; name: string; slug: string; isFinal?: boolean };
+type Column = { id: string; name: string; slug: string; position: number; isFinal?: boolean };
 type LabelRow = { id: string; name: string };
 type Task = {
   id: string; number: number; title: string; description?: string | null; position?: unknown;
@@ -101,32 +101,65 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     return client.request('GET', `/column/${projectId}`);
   }
 
-  async function ensureColumns() {
+  // Renames To Do to Backlog when there is no Backlog, even if To Do holds cards. Only temper's own columns are
+  // re-flagged; the project's own are reordered after them but never renamed, re-flagged or deleted. Never touches a card.
+  async function arrangeColumns() {
     const existing = await columns();
-    const todo = existing.find((c) => c.slug === 'to-do' && c.name !== COLUMN.backlog);
-    if (todo && !existing.some((c) => c.name === COLUMN.backlog)) {
+    const renamedColumns: string[] = [];
+    const addedColumns: string[] = [];
+    const todo = existing.find((c) => sameColumn(c.name, 'To Do'));
+    if (todo && !existing.some((c) => sameColumn(c.name, COLUMN.backlog))) {
       await client.request('PUT', `/column/${todo.id}`, { name: COLUMN.backlog });
       todo.name = COLUMN.backlog;
+      renamedColumns.push(`To Do → ${COLUMN.backlog}`);
     }
     for (const name of COLUMNS) {
-      if (!existing.some((c) => sameColumn(c.name, name))) {
-        const made = await client.request('POST', `/column/${projectId}`, { name, isFinal: name === COLUMN.done });
-        existing.push(made);
+      if (existing.some((c) => sameColumn(c.name, name))) continue;
+      const made = await client.request('POST', `/column/${projectId}`, { name, isFinal: name === COLUMN.done });
+      existing.push(made);
+      addedColumns.push(name);
+    }
+    const ours = COLUMNS.map((name) => existing.find((c) => sameColumn(c.name, name))) as Column[];
+    for (const col of ours) {
+      const isDone = columnName(col.name) === COLUMN.done;
+      if (Boolean(col.isFinal) !== isDone) {
+        await client.request('PUT', `/column/${col.id}`, { isFinal: isDone });
+        col.isFinal = isDone;
       }
     }
-    for (const col of existing) {
-      const name = columnName(col.name);
-      if ((COLUMNS as string[]).includes(name) && Boolean(col.isFinal) !== (name === COLUMN.done)) {
-        await client.request('PUT', `/column/${col.id}`, { isFinal: name === COLUMN.done });
-        col.isFinal = name === COLUMN.done;
-      }
+    const others = existing.filter((c) => !ours.includes(c)).sort((a, b) => a.position - b.position);
+    const ordered = [...ours, ...others];
+    const reordered = ordered.some((c, position) => c.position !== position);
+    if (reordered) {
+      await client.request('PUT', `/column/reorder/${projectId}`, {
+        columns: ordered.map((c, position) => ({ id: c.id, position })),
+      });
     }
-    const ordered = COLUMNS.map((name) => existing.find((c) => sameColumn(c.name, name))) as Column[];
-    await client.request('PUT', `/column/reorder/${projectId}`, {
-      columns: ordered.map((c, position) => ({ id: c.id, position })),
-    });
-    return Object.fromEntries(ordered.map((c) => [columnName(c.name), c.slug]));
+    const left = others.find((c) => sameColumn(c.name, 'To Do'));
+    const tasks = left ? (await listCards()).filter((card) => sameColumn(card.column, 'To Do')).length : 0;
+    return {
+      renamedColumns, addedColumns, reordered,
+      todo: left ? { id: left.id, tasks } : null,
+      otherFinalColumns: others.filter((c) => c.isFinal).map((c) => c.name),
+      slugs: Object.fromEntries(ours.map((c) => [columnName(c.name), c.slug])),
+    };
   }
+
+  // Kaneo refuses (409) to delete a column holding tasks; checking first gives a clearer refusal.
+  async function deleteTodo() {
+    const existing = await columns();
+    const todo = existing.find((c) => sameColumn(c.name, 'To Do'));
+    if (!todo) throw new Error('This board has no To Do column to delete.');
+    if (!existing.some((c) => sameColumn(c.name, COLUMN.backlog))) {
+      throw new Error('This board has no Backlog next to To Do, so To Do is not deleted.');
+    }
+    const held = (await listCards()).filter((card) => sameColumn(card.column, 'To Do')).length;
+    if (held > 0) throw new Error(`To Do holds ${held} card${held === 1 ? '' : 's'}, so it is not deleted.`);
+    await client.request('DELETE', `/column/${todo.id}`);
+    return { deleted: 'To Do' };
+  }
+
+  const ensureColumns = async () => (await arrangeColumns()).slugs;
 
   // Kaneo serves a description in pages, each tagged with the version it was read at: a change between
   // pages answers 409, and the read starts over.
@@ -361,15 +394,8 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     return { initiative: initiative.ticket, ready: ready.map((c) => c.ticket), started: start };
   }
 
-  // Never renames, reorders, deletes or re-flags a column, and never touches a card.
   async function linkColumnsAndLabels() {
-    const existing = await columns();
-    const addedColumns = [];
-    for (const name of COLUMNS) {
-      if (existing.some((c) => sameColumn(c.name, name))) continue;
-      existing.push(await client.request('POST', `/column/${projectId}`, { name, isFinal: name === COLUMN.done }));
-      addedColumns.push(name);
-    }
+    const { renamedColumns, addedColumns, reordered, todo, otherFinalColumns } = await arrangeColumns();
     const ws = await getWorkspaceId();
     const have = new Set((await client.request('GET', `/label/workspace/${ws}`)).map((l: LabelRow) => l.name));
     const addedLabels = [];
@@ -378,11 +404,11 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
       await client.request('POST', '/label', { name, color: LABEL_COLOR, workspaceId: ws });
       addedLabels.push(name);
     }
-    return { addedColumns, addedLabels };
+    return { renamedColumns, addedColumns, reordered, todo, otherFinalColumns, addedLabels };
   }
 
   return {
-    ensureColumns, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
+    ensureColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go,
   };
 }
