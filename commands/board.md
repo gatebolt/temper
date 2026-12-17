@@ -22,7 +22,7 @@ says `fix` arranges only this repo's linked board and `check` fixes others, chan
 nothing, runs no command, and stops.
 
 For `check`, the rest of `$ARGUMENTS` is the workspace's name. Go to Check. For
-`fix`, go to Fix.
+`fix` with nothing after it, go to Fix.
 
 Before either mode reads the board, run `temper-preflight creds`. It checks the
 Kaneo key file and the key against the server. If it fails, show its message and
