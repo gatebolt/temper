@@ -40,7 +40,7 @@ import { locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
-import { approve, emptyTrash, moveAside, placeOf, putBack, trashOf } from './trash.ts';
+import { approve, emptyTrash, moveAside, placeOf, putBack, strangersIn, trashOf } from './trash.ts';
 import type { Trash } from './trash.ts';
 
 const NOTHING = 'Nothing was deleted.';
@@ -661,6 +661,9 @@ async function survey(vm: Vm, boards: Board[]): Promise<Survey> {
       const where = shown(vm, trash.dir);
       result.kept.push({ name, what: `was moved to ${where} by a prune that was cut off, and its old place is taken` });
     }
+  }
+  for (const file of strangersIn(vm.home)) {
+    result.kept.push({ name: path.basename(file), what: `isn't a folder that temper made: ${shown(vm, file)}` });
   }
   return result;
 }

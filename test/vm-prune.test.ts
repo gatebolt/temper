@@ -841,6 +841,26 @@ describe('what changes after it was judged', { concurrency: true }, () => {
   });
 });
 
+describe('what else lies in the trash', { concurrency: true }, () => {
+  test('only a folder of its own counts there: a file or a link is kept and named, whatever its name', async () => {
+    const t = vm([links()]);
+    const outside = join(t.home, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'mine'), '');
+    mkdirSync(trashOf(t), { recursive: true });
+    for (const name of ['moved-a', 'judged-b', 'notes.txt']) writeFileSync(join(trashOf(t), name), 'only here');
+    symlinkSync(outside, join(trashOf(t), 'moved-c'));
+    assert.equal(await t.prune(), 0, t.output());
+    for (const name of ['moved-a', 'judged-b', 'notes.txt', 'moved-c']) {
+      const line = `${name} +isn't a folder that temper made: ~/.local/share/temper-watch/pruned/${name}\n`;
+      assert.match(t.output(), new RegExp(line));
+    }
+    assert.match(t.output(), /Nothing to delete\.$/);
+    assert.equal(inTrash(t).length, 4);
+    assert.ok(existsSync(join(outside, 'mine')));
+  });
+});
+
 describe('which card a worktree belongs to', { concurrency: true }, () => {
   test("a Blocked card's folder with a Done card's branch in it stays", async () => {
     const t = vm([links(card(12, 'Done'), card(5, 'Blocked'))]);

@@ -1,7 +1,7 @@
 // Where prune moves a folder before it deletes it. Nothing that looks its old path up can write into it any more, so it is
 // judged for the last time in here, and only then deleted. The name says how far that came: a folder that was only moved
 // goes back to its place, and one that was judged is deleted without another look.
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { mirrorsDir, reposDir, shareDir } from '../paths.ts';
 import type { Vm } from './context.ts';
@@ -88,12 +88,24 @@ export async function emptyTrash(vm: Vm, { dir }: Trash, tally: Tally) {
   tidy(vm.home);
 }
 
+const isMadeHere = (root: string, name: string) =>
+  [MOVED, JUDGED].some((start) => name.startsWith(start)) && lstatSync(path.join(root, name)).isDirectory();
+
+// What lies in the trash, or in its place, and isn't a folder that `moveAside` makes.
+export function strangersIn(home: string): string[] {
+  const root = trashDir(home);
+  if (pathProblem(shareDir(home), root)) return [root];
+  return entries(root)
+    .filter((name) => !isMadeHere(root, name))
+    .map((name) => path.join(root, name));
+}
+
 // What earlier runs left in the trash.
 export function trashOf(home: string): Trash[] {
   const root = trashDir(home);
   if (pathProblem(shareDir(home), root)) return [];
   return entries(root)
-    .filter((name) => [MOVED, JUDGED].some((start) => name.startsWith(start)))
+    .filter((name) => isMadeHere(root, name))
     .map((name) => {
       const dir = path.join(root, name);
       const trash = { name, what: 'files', from: [], dir, isJudged: name.startsWith(JUDGED) };
