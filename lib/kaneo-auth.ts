@@ -7,10 +7,15 @@ export type BotLoginCode = 'SIGN_IN' | 'NETWORK' | 'REQUEST';
 
 export class BotLoginError extends Error {
   declare code: BotLoginCode;
-  constructor(code: BotLoginCode, message: string) {
+  // Kaneo's own answer: its status, 0 without one, and the code it gave, if any.
+  declare status: number;
+  declare reason: string | null;
+  constructor(code: BotLoginCode, message: string, { status = 0, reason = null }: { status?: number; reason?: string | null } = {}) {
     super(message);
     this.name = 'BotLoginError';
     this.code = code;
+    this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -20,6 +25,8 @@ type ListedKey = { id: string; name: string | null; start: string };
 type Invite = { id: string; organizationId: string; role: string };
 export type BotSession = {
   user: BotUser;
+  // Good for Kaneo's other routes too, until the session ends.
+  token: string;
   createKey(name: string): Promise<NewKey>;
   listKeys(): Promise<ListedKey[]>;
   deleteKey(id: string): Promise<void>;
@@ -54,7 +61,8 @@ async function call({ url, fetch: fetchFn = fetch }: { url: string; fetch?: Fetc
     const code = payload?.code ?? 'ERROR';
     // A busy or failing server says nothing about the email and password.
     const busy = refused === 'SIGN_IN' && (res.status >= 500 || res.status === 429);
-    throw new BotLoginError(busy ? 'NETWORK' : refused, `Kaneo refused ${method} ${path}: ${res.status} ${code}`);
+    throw new BotLoginError(busy ? 'NETWORK' : refused, `Kaneo refused ${method} ${path}: ${res.status} ${code}`,
+      { status: res.status, reason: payload?.code ?? null });
   }
   return payload;
 }
@@ -89,6 +97,7 @@ export async function withSession<T>({ url, email, password, fetch: fetchFn }: {
   }
   const session: BotSession = {
     user,
+    token,
     createKey: async (name) => {
       const { id, key, start, expiresAt } = shaped<NewKey>(
         await call(ctx, 'api-key/create', { method: 'POST', token, body: { name, expiresIn: KEY_LIFETIME_SECONDS } }),

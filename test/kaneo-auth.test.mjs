@@ -34,6 +34,27 @@ test('a wrong password is a BotLoginError SIGN_IN, and the password is not in it
   assert.ok(!err.message.includes('wrong-pass-XYZ'));
 }));
 
+test("a refusal carries Kaneo's status and code, and an error without an answer neither", () => withFake(async (fake, login) => {
+  const refusal = async (changes) => {
+    const err = await withSession({ ...login, ...changes }, async () => {}).catch((e) => e);
+    return [err.code, err.status, err.reason];
+  };
+  assert.deepEqual(await refusal({ password: 'wrong' }), ['SIGN_IN', 401, 'INVALID_EMAIL_OR_PASSWORD']);
+  assert.deepEqual(await refusal({ url: fake.url.replace('127.0.0.1', 'localhost') }), ['SIGN_IN', 403, 'INVALID_ORIGIN']);
+  const html = async () => new Response('<html>', { status: 404 });
+  assert.deepEqual(await refusal({ fetch: html }), ['SIGN_IN', 404, null]);
+  assert.deepEqual(await refusal({ url: 'http://127.0.0.1:1' }), ['NETWORK', 0, null]);
+}));
+
+test("the session's own token reads Kaneo as the bot, until it ends", () => withFake(async (fake, login) => {
+  const token = await withSession(login, async (s) => {
+    assert.equal((await rest(fake, s.token)).status, 200);
+    assert.equal(fake.requests.at(-1).userId, 'u_bot');
+    return s.token;
+  });
+  assert.equal((await rest(fake, token)).status, 401);
+}));
+
 test('an unreachable server is a BotLoginError NETWORK', async () => {
   const err = await withSession({ url: 'http://127.0.0.1:1', email: 'a@b.c', password: 'pw-SECRET' }, async () => {}).catch((e) => e);
   assert.equal(err.code, 'NETWORK');
