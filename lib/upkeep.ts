@@ -2,31 +2,34 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.mjs';
+import type { Board } from './board.ts';
+import type { GitHost } from './githost/github.ts';
+import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.ts';
+import type { PrRecord, PrStore } from './prs.ts';
 import { runGit, safeGit } from './safe-git.ts';
 import { COLUMN, LABEL } from './workflow.ts';
 
 // A fence longer than any run of backticks in the log, so the log can't close it.
-function fenced(text) {
+function fenced(text: string) {
   const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((r) => r.length));
   const fence = '`'.repeat(longest + 1);
   return `${fence}\n${text.trimEnd()}\n${fence}`;
 }
 
-function hasBranch(clone, branch) {
+function hasBranch(clone: string, branch: string) {
   try { safeGit(clone, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
 }
 
 // The PR's local worktree and branch go once it is merged or closed.
-function cleanUp({ clone, host, say }, branch) {
-  const step = (name, what) => say(`${name} — ${what}`);
+function cleanUp({ clone, host, say }: { clone: string; host: GitHost; say: (what: string) => void }, branch: string) {
+  const step = (name: string, what: string) => say(`${name} — ${what}`);
   removeWorktree({ clone, host, step }, branch);
   if (hasBranch(clone, branch)) deleteBranch({ clone, host, step }, branch);
 }
 
 // Whether <main> is in the PR's branch, as the host's mirror last fetched them from GitHub: never the clone's refs,
 // which a card can write. A ref missing there counts as moved, for the scratch clone to settle.
-function mainIsIn(mirror, main, branch) {
+function mainIsIn(mirror: string, main: string, branch: string) {
   try {
     runGit(['--git-dir', mirror, 'merge-base', '--is-ancestor', `refs/remotes/origin/${main}`,
       `refs/remotes/origin/${branch}`]);
@@ -36,7 +39,9 @@ function mainIsIn(mirror, main, branch) {
 
 // Merges origin/<main> into the PR's branch, in a scratch clone fetched from the host's mirror, so nothing a card
 // wrote in the clone reaches the push. Returns 'current', 'updated', or the files in conflict.
-function mergeMain({ rec, host, clone, home, main }) {
+function mergeMain({ rec, host, clone, home, main }: {
+  rec: PrRecord; host: GitHost; clone: string; home: string; main: string;
+}): 'current' | 'updated' | string[] {
   const dir = path.join(home, '.local', 'state', 'temper-watch', 'upkeep');
   mkdirSync(dir, { recursive: true });
   const scratch = mkdtempSync(path.join(dir, `pr-${rec.number}-`));
@@ -45,8 +50,8 @@ function mergeMain({ rec, host, clone, home, main }) {
     scratchGit(scratch, ['remote', 'add', 'origin', host.remote]);
     host.fetch();
     host.fetchInto(scratch);
-    let identity;
-    const sg = (args) => scratchGit(scratch, args, (identity ??= userIdentity(clone)));
+    let identity: string[] | undefined;
+    const sg = (args: string[]) => scratchGit(scratch, args, (identity ??= userIdentity(clone)));
     try {
       sg(['merge-base', '--is-ancestor', `refs/remotes/origin/${main}`, `refs/remotes/origin/${rec.branch}`]);
       return 'current';
@@ -67,6 +72,9 @@ function mergeMain({ rec, host, clone, home, main }) {
   }
 }
 
+export type UpkeepResult =
+  'done' | 'backlog' | 'review' | 'fix' | 'blocked' | 'conflict' | 'waiting' | 'updated' | 'skipped';
+
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
 // moved, and fetches into a scratch clone only when it has.
@@ -74,10 +82,13 @@ function mergeMain({ rec, host, clone, home, main }) {
 // 'skipped'.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, maxCiTries = 2,
-}) {
+}: {
+  rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
+  events?: (line: string) => void; maxCiTries?: number;
+}): Promise<UpkeepResult> {
   const card = await board.getCard(rec.cardId);
-  const say = (what) => events(`#${card.number} upkeep: ${what}`);
-  const fixing = (changes = {}) => prs.update(rec.cardId, { ...changes, phase: 'fixing', noneSeen: 0 });
+  const say = (what: string) => events(`#${card.number} upkeep: ${what}`);
+  const fixing = (changes: Partial<PrRecord> = {}) => prs.update(rec.cardId, { ...changes, phase: 'fixing', noneSeen: 0 });
 
   // Merged or closed wins over anything else, a fix under way included.
   const state = host.prState(rec.number);

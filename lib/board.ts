@@ -386,6 +386,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go,
   };
 }
+export type Board = ReturnType<typeof createBoard>;
 
 // PUT /project/{id} replaces the whole project, and wants icon and description as strings, though a
 // project the user made may hold null in either.

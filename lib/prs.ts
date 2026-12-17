@@ -53,3 +53,4 @@ export function prStore(file: string) {
     drop(cardId: string) { write(read().filter((r) => r.cardId !== cardId)); },
   };
 }
+export type PrStore = ReturnType<typeof prStore>;

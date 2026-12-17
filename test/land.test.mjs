@@ -10,7 +10,7 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost } from '../lib/githost/github.ts';
 import { prStore } from '../lib/prs.ts';
-import { landCard, openProjectPr } from '../lib/land.mjs';
+import { landCard, openProjectPr } from '../lib/land.ts';
 
 const TOKEN = 'tok-LAND-SECRET-123';
 sealProcessEnv();

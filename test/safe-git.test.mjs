@@ -199,7 +199,7 @@ test('no file in lib/ or bin/ but lib/safe-git.ts starts git itself', () => {
     .filter((e) => e.isFile()).map((e) => `${dir}/${e.name}`));
   const spawning = files.filter((f) => f !== 'lib/safe-git.ts'
     && /\w+\(\s*['"`]git['"`]\s*,/.test(readFileSync(join(root, f), 'utf8')));
-  assert.ok(files.includes('lib/land.mjs') && files.includes('bin/temper-gates'));
+  assert.ok(files.includes('lib/land.ts') && files.includes('bin/temper-gates'));
   assert.deepEqual(spawning, []);
 });
 

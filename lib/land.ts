@@ -8,6 +8,8 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync }
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Board, Card } from './board.ts';
+import type { PrStore } from './prs.ts';
 import {
   cloneProblem, distrustedConfig, gitHead, globalGitConfig, isolatedGitEnv, requireRepoPath, runGit, safeGit as git,
   ticketBranches, withoutSecrets, worktreesDirProblem,
@@ -17,24 +19,45 @@ import { sectionOf } from './description.ts';
 import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { COLUMN, LABEL, LANDABLE, epicRollUp } from './workflow.ts';
+import type { ColumnName } from './workflow.ts';
 import { HostError, MirrorRefusal } from './githost/github.ts';
+import type { GitHost } from './githost/github.ts';
 
 const GATES_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin', 'temper-gates');
 const STDERR_KEPT = 1024 * 1024;
 
 const TEMPER_MD_MAX = 64 * 1024;
 
-const firstLine = (err) => String(err.stderr || err.message).trim().split('\n')[0];
+type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown };
+type Pr = { number: number; url: string };
+type Step = (name: string, what: string) => void;
+type Sg = (dir: string, args: string[]) => string;
+
+// What every step of a land shares. `main` is only known once the card is to be landed.
+export type Land = {
+  card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
+  prs: PrStore; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[]; gateTimeoutMs?: number;
+  killGraceMs: number; landDir: string; scratches: string[]; sg: Sg; step: Step; say: (line: string) => void;
+};
+
+// What a land came to: `pr` for a ticket, `merged` for a project card, `skip` to leave the card labelled for the next
+// land, `aborted` when the watcher was stopping.
+export type LandResult =
+  | { ok: true; pr?: Pr; merged?: string }
+  | { ok: false; reason: string; skip?: boolean; aborted?: boolean };
+
+const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Failure).message).trim().split('\n')[0];
 
 class Refusal extends Error {
-  constructor(reason, column = COLUMN.inProgress) {
+  declare column: ColumnName;
+  constructor(reason: string, column: ColumnName = COLUMN.inProgress) {
     super(reason);
     this.name = 'Refusal';
     this.column = column;
   }
 }
 
-function configRefusal(cwd, host) {
+function configRefusal(cwd: string, host: GitHost) {
   const why = distrustedConfig(cwd, host.remote);
   return why ? new Refusal(`clone ${why}`, COLUMN.blocked) : null;
 }
@@ -45,12 +68,12 @@ const CARD_TRAILER = 'Temper-Card';
 const TIP_TRAILER = 'Temper-Branch-Tip';
 const MERGES_SEARCHED = 20;
 
-const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The card's squash merges on origin/<target> as the scratch clone fetched it from the host, newest first, each as
 // [sha, tree, card, branch tip it merged].
-function cardMerges(scratch, target, ticket) {
-  const trailer = (k) => `%x00%(trailers:key=${k},valueonly,separator=%x1f)`;
+function cardMerges(scratch: string, target: string, ticket: string) {
+  const trailer = (k: string) => `%x00%(trailers:key=${k},valueonly,separator=%x1f)`;
   const out = scratchGit(scratch, ['log', '-n', String(MERGES_SEARCHED), '-E',
     `--grep=^${CARD_TRAILER}: ${escapeRegex(ticket)}$`,
     `--format=%x1e%H%x00%T${[CARD_TRAILER, TIP_TRAILER].map(trailer).join('')}`, `refs/remotes/origin/${target}`]);
@@ -60,7 +83,7 @@ function cardMerges(scratch, target, ticket) {
 
 // The card's merge on the target of `tip` (the branch tip in the clone), or null. A merge counts too when the tip
 // has the merge's tree. With no tip, the card's latest merge.
-function mergedOnTarget(scratch, { target, card }, tip) {
+function mergedOnTarget(scratch: string, { target, card }: Pick<Land, 'target' | 'card'>, tip?: string | null) {
   const merges = cardMerges(scratch, target, card.ticket);
   if (!tip) return merges[0]?.[0] ?? null;
   const tipTree = scratchGit(scratch, ['rev-parse', `${tip}^{tree}`]);
@@ -68,7 +91,7 @@ function mergedOnTarget(scratch, { target, card }, tip) {
 }
 
 // The Gates: value from the default branch on the host, never the card branch's own: a card can't weaken its gates.
-function gatesOnMain(scratch, main) {
+function gatesOnMain(scratch: string, main: string | null) {
   let text;
   try {
     text = scratchGit(scratch, ['cat-file', 'blob', `refs/remotes/origin/${main}:.claude/temper.md`]);
@@ -80,27 +103,27 @@ function gatesOnMain(scratch, main) {
   return gates;
 }
 
-function gatesOnCard(scratch) {
+function gatesOnCard(scratch: string) {
   let size;
   try { size = Number(scratchGit(scratch, ['cat-file', '-s', 'HEAD:.claude/temper.md'])); } catch { return null; }
   if (size > TEMPER_MD_MAX) throw new Refusal('the card makes .claude/temper.md bigger than 64 KiB');
   return gatesValue(scratchGit(scratch, ['cat-file', 'blob', 'HEAD:.claude/temper.md']));
 }
 
-function firstErrorLine(output) {
+function firstErrorLine(output: unknown) {
   const lines = String(output).split('\n').map((l) => l.trim()).filter(Boolean);
   const line = lines.find((l) => /error|fail|not found|cannot|denied|missing|no such/i.test(l)) ?? lines[0];
   return line ? line.slice(0, 200) : null;
 }
 
 // More than one branch per ticket is the user's to sort out.
-function findBranch(clone, ticket) {
+function findBranch(clone: string, ticket: string) {
   const found = ticketBranches(clone, ticket);
   if (found.length > 1) throw new Refusal(`several branches for ${ticket}: ${found.join(', ')}`, COLUMN.blocked);
   return found[0] ?? null;
 }
 
-function isAncestor(sg, dir, commit, of) {
+function isAncestor(sg: Sg, dir: string, commit: string, of: string) {
   try { sg(dir, ['merge-base', '--is-ancestor', commit, of]); return true; } catch { return false; }
 }
 
@@ -119,7 +142,7 @@ const CLAUDE_PATHS = [':(glob,icase)**/.claude', ':(glob,icase)**/.claude/**', '
 
 // Diffed against the remote's commit as fetched into the scratch clone, never the clone's refs, which a card
 // can write.
-function refuseClaudeLoaded(scratch, baseSha) {
+function refuseClaudeLoaded(scratch: string, baseSha: string) {
   const diff = ['-c', 'core.quotePath=false', 'diff', '--raw', '-z', '--no-renames', baseSha, 'HEAD', '--',
     ...CLAUDE_PATHS];
   const { out, cut } = gitHead(scratch, diff, isolatedGitEnv());
@@ -141,7 +164,7 @@ function refuseClaudeLoaded(scratch, baseSha) {
 
 // The scratch clone's .git as the gates found it: the same real folder (by inode) and the same config. A gate
 // that changed it could make the land's own git run anything.
-function gitDirOf(scratch) {
+function gitDirOf(scratch: string) {
   try {
     const st = lstatSync(path.join(scratch, '.git'));
     if (!st.isDirectory()) return null;
@@ -150,24 +173,24 @@ function gitDirOf(scratch) {
 }
 
 // The scratch clone sees no global config, so the identity is read once per land and passed in.
-export const scratchGit = (dir, args, identity = []) =>
+export const scratchGit = (dir: string, args: string[], identity: string[] = []) =>
   runGit([...identity, '-C', requireRepoPath(dir), ...args], { env: isolatedGitEnv() }).trim();
 
-export function userIdentity(clone) {
-  const local = (key) => { try { return git(clone, ['config', '--local', '--get', key]); } catch { return ''; } };
-  const get = (key) => globalGitConfig(key) || local(key);
+export function userIdentity(clone: string) {
+  const local = (key: string) => { try { return git(clone, ['config', '--local', '--get', key]); } catch { return ''; } };
+  const get = (key: string) => globalGitConfig(key) || local(key);
   return [['user.name', get('user.name')], ['user.email', get('user.email')]]
     .filter(([, v]) => v).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 }
 
-function sectionText(description, heading) {
+function sectionText(description: string, heading: string) {
   const { lines, start, end } = sectionOf(description, heading);
   return start < 0 ? '' : lines.slice(start + 1, end).join('\n').trim();
 }
 
-const reviewSummary = (description) => sectionText(description, 'Review record') || 'No review record on the card.';
+const reviewSummary = (description: string) => sectionText(description, 'Review record') || 'No review record on the card.';
 
-function appendToReview(description, added) {
+function appendToReview(description: string, added: string[]) {
   const { lines, start, end } = sectionOf(description, 'Review record');
   if (start < 0) {
     return [...(description.trim() ? [description.trimEnd(), ''] : []), '## Review record', '', ...added].join('\n');
@@ -178,13 +201,15 @@ function appendToReview(description, added) {
   return lines.join('\n');
 }
 
-function spawnGates(cmd, args, { env, signal, say, killGraceMs }) {
-  return new Promise((resolve) => {
+function spawnGates(cmd: string, args: string[], { env, signal, say, killGraceMs }: {
+  env: NodeJS.ProcessEnv; signal?: AbortSignal; say: (line: string) => void; killGraceMs: number;
+}) {
+  return new Promise<{ status: number | null; stderr: string; error?: Error }>((resolve) => {
     const child = spawn(cmd, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
     let pending = '';
-    let grace;
-    const kill = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
+    let grace: NodeJS.Timeout | undefined;
+    const kill = (sig: NodeJS.Signals) => { try { process.kill(-(child.pid as number), sig); } catch { /* gone */ } };
     const onAbort = () => { kill('SIGTERM'); grace = setTimeout(() => kill('SIGKILL'), killGraceMs); };
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
@@ -192,12 +217,12 @@ function spawnGates(cmd, args, { env, signal, say, killGraceMs }) {
     child.stdout.on('data', (d) => {
       pending += d;
       const lines = pending.split('\n');
-      pending = lines.pop();
+      pending = lines.pop() as string;
       for (const line of lines) if (line) say(line);
     });
     // Only the start of a failed gate's output is read for its error line.
     child.stderr.on('data', (d) => { if (stderr.length < STDERR_KEPT) stderr += d; });
-    const end = (status, error) => {
+    const end = (status: number | null, error?: Error) => {
       clearTimeout(grace);
       signal?.removeEventListener('abort', onAbort);
       if (pending) say(pending);
@@ -209,7 +234,7 @@ function spawnGates(cmd, args, { env, signal, say, killGraceMs }) {
 }
 
 // The exit code says how the gates went; the result file only names the gate, since a gate can write it too.
-async function runGates(land, scratch, gates, whose) {
+async function runGates(land: Land, scratch: string, gates: string, whose: string) {
   const { card, gatesCommand, say, env: given, signal, gateTimeoutMs, killGraceMs } = land;
   const [cmd, ...args] = gatesCommand;
   const env = withoutSecrets(given);
@@ -217,7 +242,7 @@ async function runGates(land, scratch, gates, whose) {
   const timeout = gateTimeoutMs === undefined ? [] : ['--timeout-ms', String(gateTimeoutMs)];
   const resultFile = `${scratch}.gates.json`;
   let r;
-  let command;
+  let command: unknown;
   try {
     const flags = ['--cwd', scratch, '--gates', gates, '--compose-project', composeProject, '--result-file', resultFile,
       ...timeout];
@@ -238,7 +263,7 @@ async function runGates(land, scratch, gates, whose) {
 }
 // A scratch clone with a git dir of its own, so nothing a card left in the clone's .git reaches the git a land runs
 // there. Its origin/* is what GitHub has, fetched by the host into its mirror and from there into the scratch clone.
-function makeScratch(land) {
+function makeScratch(land: Land) {
   mkdirSync(land.landDir, { recursive: true });
   const scratch = mkdtempSync(path.join(land.landDir, `${land.card.ticket.replace(/[^\w-]/g, '-')}-`));
   land.scratches.push(scratch);
@@ -250,14 +275,14 @@ function makeScratch(land) {
 }
 
 // The card's branch, taken from the clone into the host's mirror, checked out in the scratch clone: its commit.
-function checkoutBranch(land, scratch, branch) {
+function checkoutBranch(land: Land, scratch: string, branch: string) {
   const tip = land.host.take(land.clone, branch);
   land.host.fetchInto(scratch, [`+${tip}:refs/heads/${branch}`]);
   land.sg(scratch, ['checkout', '-q', branch]);
   return tip;
 }
 
-function remoteSha(land, scratch, branch) {
+function remoteSha(land: Land, scratch: string, branch: string) {
   try {
     return scratchGit(scratch, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`]);
   } catch {
@@ -267,7 +292,7 @@ function remoteSha(land, scratch, branch) {
 
 // Main's Gates: line, and the card's own when it changes it, on `branch` checked out in the scratch clone. What is
 // pushed after is what was gated: a gate runs the card's code, which could commit or switch branches.
-async function gate(land, scratch, branch) {
+async function gate(land: Land, scratch: string, branch: string) {
   const { main, sg } = land;
   const gates = gatesOnMain(scratch, main);
   const checkedOut = () => {
@@ -277,7 +302,7 @@ async function gate(land, scratch, branch) {
   const gitDir = gitDirOf(scratch);
   const risky = configRefusal(scratch, land.host);
   if (risky) throw risky;
-  const run = (value, whose) => runGates(land, scratch, value, whose);
+  const run = (value: string, whose: string) => runGates(land, scratch, value, whose);
   // A card that changes the Gates: line lands only if both lines pass on it: the default branch's, which
   // the card can't weaken, and its own, which every later land will run.
   const own = gatesOnCard(scratch);
@@ -299,7 +324,7 @@ async function gate(land, scratch, branch) {
   if (moved) throw new Refusal(`the gates moved ${branch} or HEAD in the scratch clone`, COLUMN.blocked);
 }
 
-function rebaseOnto(target, scratch, sg) {
+function rebaseOnto(target: string, scratch: string, sg: Sg) {
   try {
     sg(scratch, ['rebase', '-q', `origin/${target}`]);
   } catch (err) {
@@ -307,14 +332,15 @@ function rebaseOnto(target, scratch, sg) {
     const { out, cut } = gitHead(scratch, ['ls-files', '--unmerged', '-z'], isolatedGitEnv());
     try { sg(scratch, ['rebase', '--abort']); } catch { /* nothing to abort */ }
     if (out || cut) throw new Refusal(`rebase conflict with ${target}`);
-    const lines = String(err.stderr || err.message).split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = String((err as Failure).stderr || (err as Failure).message).split('\n').map((l) => l.trim()).filter(Boolean);
     const why = lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0];
     throw new Refusal(`rebase onto ${target} failed: ${why}`, COLUMN.blocked);
   }
   return sg(scratch, ['rev-parse', 'HEAD']);
 }
 
-function squash({ card, target }, scratch, sg, { branch, tip, rebased, baseSha }) {
+function squash({ card, target }: Pick<Land, 'card' | 'target'>, scratch: string, sg: Sg,
+  { branch, tip, rebased, baseSha }: { branch: string; tip: string; rebased: string; baseSha: string }) {
   sg(scratch, ['checkout', '-q', '--detach', `origin/${target}`]);
   sg(scratch, ['merge', '--squash', '-q', branch]);
   sg(scratch, ['commit', '-q', '--no-verify', '-m', `${card.title} (${card.ticket})`,
@@ -330,7 +356,7 @@ function squash({ card, target }, scratch, sg, { branch, tip, rebased, baseSha }
 }
 
 // The ticket's branch, gated as it is, pushed, with its PR to main: the open one, or a new one.
-async function pushTicket(land, branch) {
+async function pushTicket(land: Land, branch: string): Promise<Pr> {
   const { card, host, main } = land;
   const scratch = makeScratch(land);
   const tip = checkoutBranch(land, scratch, branch);
@@ -338,12 +364,12 @@ async function pushTicket(land, branch) {
   host.push(tip, branch);
   const found = host.findPr(branch);
   if (found?.state === 'OPEN') return { number: found.number, url: found.url };
-  return host.openPr({ head: branch, base: main, title: `${card.title} (${card.ticket})`,
+  return host.openPr({ head: branch, base: main as string, title: `${card.title} (${card.ticket})`,
     body: reviewSummary(card.description) });
 }
 
 // The card's squash merge on its project branch: one already there, or a new one pushed as a fast-forward.
-async function mergeProjectCard(land, branch) {
+async function mergeProjectCard(land: Land, branch: string) {
   const { host, target, sg } = land;
   const scratch = makeScratch(land);
   const tip = checkoutBranch(land, scratch, branch);
@@ -367,7 +393,7 @@ async function mergeProjectCard(land, branch) {
 }
 
 // The card's merge already on the target, for a land whose board updates were cut short, or null.
-function alreadyMerged(land, branch) {
+function alreadyMerged(land: Land, branch: string | null) {
   const risky = configRefusal(land.clone, land.host);
   if (risky) throw risky;
   const scratch = makeScratch(land);
@@ -379,7 +405,7 @@ function alreadyMerged(land, branch) {
 // What an Initiative's fix is checked against: the project branch with the newest main the fix merged in, merged
 // the way git would, so main's own changes (to .claude/, say) aren't counted as the fix's. A conflict leaves its
 // files marked in that tree, so a fix resolving one under .claude/ is still checked.
-function fixBase(scratch, baseSha, main) {
+function fixBase(scratch: string, baseSha: string, main: string | null) {
   let mainIn;
   try { mainIn = scratchGit(scratch, ['merge-base', 'HEAD', `refs/remotes/origin/${main}`]); } catch { return baseSha; }
   try {
@@ -390,13 +416,13 @@ function fixBase(scratch, baseSha, main) {
     return scratchGit(scratch, ['merge-tree', '--write-tree', baseSha, mainIn]).split('\n')[0];
   } catch (err) {
     // Exit 1 is a conflicted merge, which still prints its tree first.
-    const tree = String(err.stdout ?? '').split('\n')[0].trim();
-    return err.status === 1 && /^[0-9a-f]{40,64}$/.test(tree) ? tree : baseSha;
+    const tree = String((err as Failure).stdout ?? '').split('\n')[0].trim();
+    return (err as Failure).status === 1 && /^[0-9a-f]{40,64}$/.test(tree) ? tree : baseSha;
   }
 }
 
 // An Initiative's fix is made on the project branch itself, in the clone: gated, then pushed as a fast-forward.
-async function pushInitiativeFix(land) {
+async function pushInitiativeFix(land: Land) {
   const { clone, host, target, sg } = land;
   try { git(clone, ['rev-parse', '--verify', '-q', `refs/heads/${target}^{commit}`]); } catch {
     throw new Refusal(`no ${target} branch in the clone`);
@@ -412,23 +438,23 @@ async function pushInitiativeFix(land) {
   host.push(tip, target);
 }
 
-async function rollUp(board, card) {
+async function rollUp(board: Board, card: Card) {
   if (!card.parentId) return;
   const cards = await board.listCards();
   const parent = cards.find((c) => c.id === card.parentId);
   const children = cards.filter((c) => c.parentId === card.parentId);
   const to = epicRollUp(parent, children);
   if (to === COLUMN.testing) {
-    await board.moveCard(parent.id, to, `Every child card is Done; the last was ${card.ticket}`);
+    await board.moveCard((parent as Card).id, to, `Every child card is Done; the last was ${card.ticket}`);
   } else if (to === COLUMN.done) {
-    await board.moveCard(parent.id, to,
+    await board.moveCard((parent as Card).id, to,
       `Every child card is Done; one child, so no whole-flow cycle (the last was ${card.ticket})`);
   }
 }
 
 // The path comes from .git/worktrees, which a card can write: remove only a real folder directly in
 // .claude/worktrees. Force twice (leftovers, Claude Code's lock).
-export function removeWorktree({ clone, host, step }, branch) {
+export function removeWorktree({ clone, host, step }: { clone: string; host: GitHost; step: Step }, branch: string) {
   const risky = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
   if (risky) return step('clone', `card worktree not removed: ${risky}`);
   const entries = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
@@ -451,7 +477,7 @@ export function removeWorktree({ clone, host, step }, branch) {
   }
 }
 
-export function deleteBranch({ clone, host, step }, branch) {
+export function deleteBranch({ clone, host, step }: { clone: string; host: GitHost; step: Step }, branch: string) {
   const risky = distrustedConfig(clone, host.remote);
   if (risky) return step('clone', `card branch not deleted: ${risky}`);
   try { git(clone, ['branch', '-q', '-D', branch]); } catch (err) {
@@ -461,14 +487,14 @@ export function deleteBranch({ clone, host, step }, branch) {
 
 // The clone fetches what the land pushed, from the host's mirror, so the next card starts from it, and
 // fast-forwards its main.
-function refreshClone({ clone, host, main, step }) {
+function refreshClone({ clone, host, main, step }: Pick<Land, 'clone' | 'host' | 'main' | 'step'>) {
   const risky = distrustedConfig(clone, host.remote);
   if (risky) return step('clone', `not fetched: ${risky}`);
   try {
     host.fetch();
     host.fetchInto(clone);
   } catch (err) { return step('clone', `not fetched: ${firstLine(err)}`); }
-  const why = cloneProblem(clone, main);
+  const why = cloneProblem(clone, main as string);
   if (why) return step('clone', `not fast-forwarded: it ${why}`);
   try {
     git(clone, ['merge', '-q', '--ff-only', `origin/${main}`]);
@@ -479,13 +505,13 @@ function refreshClone({ clone, host, main, step }) {
 
 const PR_LINE = /^PR: /;
 
-function withPrLine(description, url) {
+function withPrLine(description: string, url: string) {
   const rest = description.split('\n').filter((l) => !PR_LINE.test(l)).join('\n').replace(/^\n+/, '');
   return rest ? `PR: ${url}\n\n${rest}` : `PR: ${url}`;
 }
 
 // The link goes on the card once: a PR reused by a later land is already there.
-async function recordPr(board, card, url) {
+async function recordPr(board: Board, card: Card, url: string) {
   const description = withPrLine(card.description, url);
   if (description === card.description) return;
   await board.updateCard(card.id, { description });
@@ -494,7 +520,7 @@ async function recordPr(board, card, url) {
 
 // The board side of a land. The label comes off last, so a Kaneo failure anywhere here leaves the card
 // labelled: the next cycle comes back through it and finishes.
-async function finishTicket(land, branch, pr) {
+async function finishTicket(land: Land, branch: string, pr: Pr): Promise<LandResult> {
   const { card, board, host, prs, projectId, step } = land;
   await recordPr(board, card, pr.url);
   prs.track({ cardId: card.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch, kind: 'ticket' });
@@ -504,7 +530,7 @@ async function finishTicket(land, branch, pr) {
 }
 
 // The card branch goes last of all: while it is there, a cut-short land finds its merge and finishes.
-async function finishProject(land, branch, mergeSha) {
+async function finishProject(land: Land, branch: string | null, mergeSha: string): Promise<LandResult> {
   const { card, board, target, step } = land;
   if (branch) removeWorktree(land, branch);
   refreshClone(land);
@@ -522,14 +548,14 @@ async function finishProject(land, branch, mergeSha) {
   return { ok: true, merged: mergeSha };
 }
 
-async function finishInitiativeFix({ card, board, prs, target, step }) {
+async function finishInitiativeFix({ card, board, prs, target, step }: Land): Promise<LandResult> {
   if (prs.get(card.id)) prs.update(card.id, { phase: 'ci', noneSeen: 0 });
   await board.unlabel(card.id, LABEL.readyToLand);
   step('pushed', target);
   return { ok: true };
 }
 
-async function sendBack({ board, card, step }, refusal) {
+async function sendBack({ board, card, step }: Land, refusal: Refusal): Promise<LandResult> {
   if (refusal.column === COLUMN.blocked) await board.moveCard(card.id, COLUMN.blocked, `Needs you: ${refusal.message}`);
   else await board.moveCard(card.id, COLUMN.inProgress, `Land failed: ${refusal.message}`);
   await board.unlabel(card.id, LABEL.readyToLand);
@@ -541,7 +567,8 @@ async function sendBack({ board, card, step }, refusal) {
 // next cycle tries again. A push GitHub
 // refuses as not a fast-forward won't go through on a retry, and any other error would recur every cycle and hold
 // up the whole board, so both go to the user.
-function landFailure(err, kind, branch) {
+function landFailure(err: unknown, kind: string | null, branch: string | null):
+  { waiting: string; refusal?: undefined } | { refusal: Refusal; waiting?: undefined } {
   // The next cycle's fetch says it on the board too, and lands nothing until the mirror is rebuilt.
   if (err instanceof MirrorRefusal) return { waiting: err.message };
   if (!(err instanceof HostError)) return { refusal: new Refusal(`land error: ${firstLine(err)}`, COLUMN.blocked) };
@@ -558,21 +585,25 @@ function landFailure(err, kind, branch) {
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, home = os.homedir(), events = () => {},
   gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
-}) {
+}: {
+  card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
+  home?: string; events?: (line: string) => void; gatesCommand?: string[]; env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal; gateTimeoutMs?: number; killGraceMs?: number;
+}): Promise<LandResult> {
   requireRepoPath(clone, 'clone');
   if (typeof target !== 'string' || !target) throw new Error('target is missing');
   const card = await board.getCard(given.id);
-  let identity;
+  let identity: string[] | undefined;
   // What every step of this land shares. `step(name, what)` posts `#N land: name — what`; `say(line)` posts
   // `#N line`.
-  const land = {
+  const land: Land = {
     card, board, clone, host, main: null, target, projectId, prs, env, signal, gatesCommand, gateTimeoutMs, killGraceMs,
     landDir: path.join(home, '.local', 'state', 'temper-watch', 'land'),
     scratches: [],
     // The identity is read only once the clone's config has been checked.
-    sg: (dir, args) => scratchGit(dir, args, (identity ??= userIdentity(clone))),
-    step: (name, what) => events(`#${card.number} land: ${name} — ${what}`),
-    say: (line) => events(`#${card.number} ${line}`),
+    sg: (dir: string, args: string[]) => scratchGit(dir, args, (identity ??= userIdentity(clone))),
+    step: (name: string, what: string) => events(`#${card.number} land: ${name} — ${what}`),
+    say: (line: string) => events(`#${card.number} ${line}`),
   };
   const { step } = land;
   // The default branch comes from gh, so it is asked for only once the card is to be landed.
@@ -591,8 +622,8 @@ export async function landCard({
         step('stopped', `no default branch: ${firstLine(err)}`);
         return { ok: false, reason: `land error: ${firstLine(err)}`, skip: true };
       }
-      let branch = null;
-      let mergeSha = null;
+      let branch: string | null = null;
+      let mergeSha: string | null = null;
       if (kind === 'project') {
         try {
           branch = findBranch(clone, card.ticket);
@@ -606,12 +637,12 @@ export async function landCard({
     return { ok: false, reason: `card is ${card.column}`, skip: true };
   }
 
-  let branch = null;
-  let outcome = null;
-  let refusal = null;
-  let waiting = null;
+  let branch: string | null = null;
+  let outcome: Pr | string | null = null;
+  let refusal: Refusal | null | undefined = null;
+  let waiting: string | null | undefined = null;
   let aborted = false;
-  let kind = null;
+  let kind: 'initiative' | 'ticket' | 'project' | null = null;
   try {
     kind = kindOf();
     const risky = configRefusal(clone, host);
@@ -647,14 +678,16 @@ export async function landCard({
     return { ok: false, reason: 'stopped', aborted: true };
   }
   if (refusal) return sendBack(land, refusal);
-  if (kind === 'ticket') return finishTicket(land, branch, outcome);
-  if (kind === 'project') return finishProject(land, branch, outcome);
+  if (kind === 'ticket') return finishTicket(land, branch as string, outcome as Pr);
+  if (kind === 'project') return finishProject(land, branch, outcome as string);
   return finishInitiativeFix(land);
 }
 
 // The project's one PR, from its branch to main, with the Initiative's wrap-up as its body: the open one, or a new
 // one. Returns { number, url }.
-export async function openProjectPr({ initiative, board, host, branch, prs, projectId }) {
+export async function openProjectPr({ initiative, board, host, branch, prs, projectId }: {
+  initiative: Card; board: Board; host: GitHost; branch: string; prs: PrStore; projectId: string;
+}): Promise<Pr> {
   const found = host.findPr(branch);
   const pr = found?.state === 'OPEN' ? { number: found.number, url: found.url } : host.openPr({
     head: branch, base: host.defaultBranch(), title: `${initiative.title} (${initiative.ticket})`,
