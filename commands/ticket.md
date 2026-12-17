@@ -87,10 +87,15 @@ picks how it's built:
 
 Keep a grill record as you go: each decision, with its reason.
 
-**Too big for one card.** When the answers show the work runs past about 400
-hand-written lines, or splits into pieces that could ship on their own, or
-`temper:kinds` says the kind needs a project (a new app, a wide refactor, or a
-feature that needs the design step), ask once: *Switch to /temper:project?*
+**Too big for one card.** When `temper:kinds` says the kind needs a project (a
+new app, a wide refactor, or a feature that needs the design step), the switch
+to `/temper:project` is the only way on. Say so and ask once:
+*Switch to /temper:project?* A no means the user narrows the ask to something
+that fits one card; the grill then settles the kind again.
+
+When the answers show the work only runs past about 400 hand-written lines, or
+splits into pieces that could ship on their own, ask once:
+*Switch to /temper:project?*
 
 - **Yes:** create the Initiative in Grilling, with the ask and the grill record so
   far as its description:
@@ -99,6 +104,8 @@ feature that needs the design step), ask once: *Switch to /temper:project?*
   section 2, step 2, with that Initiative and record. This command ends there.
 - **No:** carry on, and write a Decisions line on the card saying it was kept as
   one card against the size rule, with the user's reason.
+
+A yes to either question takes the **Yes** path above.
 
 Done when the user has no more answers and the card's kind and type are settled.
 

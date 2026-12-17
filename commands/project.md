@@ -73,9 +73,10 @@ said so.
    the grill record so far: start at step 2 with that record.
 2. Load `temper:kinds` first. It settles the ask's kind as question 1 of round
    1, says which questions that kind asks, and says whether the design step
-   (step 3) runs. Once the user confirms the kind, label the Initiative with it:
+   (step 4) runs. Once the user confirms the kind, label the Initiative with it:
    `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`, as in
-   `kind:feature`. Only the Initiative gets a `kind:<kind>` label; every other
+   `kind:feature`. If the record already holds a confirmed kind, label it and
+   don't ask again. Only the Initiative gets a `kind:<kind>` label; every other
    card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
    the old one, then `card-label` the new.
 
@@ -101,8 +102,29 @@ said so.
    it as the answer. A further round asks only the questions the new answers
    opened, numbered from 1 again. A fact you can find yourself, in the repo or a
    library's docs, you find instead of asking.
-3. **The design.** When `temper:kinds` says the kind needs it, run this step
-   after the kind's questions and before any card is drafted:
+3. **A wide refactor.** When the kind is a wide refactor: a refactor too wide
+   for one card is planned here as a tree; it is no longer a separate command. Use
+   `mattpocock-skills:codebase-design` as the grill's vocabulary (module,
+   interface, seam, depth), and settle:
+   - the **target shape**: the modules and interfaces as they should be;
+   - the **seams** the change happens at;
+   - which **callers** move, in batches that can each land alone;
+   - what's **out** of scope.
+
+   Behaviour stays exactly as it is. Name every piece of code that moves with no
+   test covering it; a Story pinning its behaviour comes first, and blocks the
+   Chores. The cards are Chores under an epic, never straight under the
+   Initiative, so `Record the design` and every other blocker of that epic holds
+   them back. They come in expand–contract order: add the new shape
+   beside the old, move the callers across in batches, delete the old, each
+   green. Link each Chore as a blocker of the next. It ends in the one project
+   pull request every project gets.
+
+   Done when every caller is in a batch and every uncovered move has its Story,
+   or the kind isn't a wide refactor.
+4. **The design.** When `temper:kinds` says the kind needs it, run this step
+   after the kind's questions (for a wide refactor, after step 3's) and before any
+   card is drafted:
    1. Write the design into a `## Design` section of the Initiative's
       description: the modules and their interfaces, the data model, the seams,
       and each decision with its reason.
@@ -116,27 +138,10 @@ said so.
       no tests. At the "go" it is linked as a blocker of every epic (section 3).
 
    Done when the user has said yes to the design, or the kind doesn't need one.
-4. **A wide refactor.** A refactor too wide for one card is planned here as a
-   tree; it is no longer a separate command. Use
-   `mattpocock-skills:codebase-design` as the grill's vocabulary (module,
-   interface, seam, depth), and settle:
-   - the **target shape**: the modules and interfaces as they should be;
-   - the **seams** the change happens at;
-   - which **callers** move, in batches that can each land alone;
-   - what's **out** of scope.
-
-   Behaviour stays exactly as it is. Name every piece of code that moves with no
-   test covering it; a Story pinning its behaviour comes first, and blocks the
-   Chores. The cards are Chores in expand–contract order: add the new shape
-   beside the old, move the callers across in batches, delete the old, each
-   green. Link each Chore as a blocker of the next. It ends in the one project
-   pull request every project gets.
-
-   Done when every caller is in a batch and every uncovered move has its Story.
 5. After each round, update the Initiative's grill record
    (`card-update --json '{"ref":"#1","description":"<grill record>"}'`), keeping
    its `## Design` section when it has one. Then create or update the draft
-   cards in Backlog, once the design is OK when step 3 runs
+   cards in Backlog, once the design is OK when step 4 runs
    (`card-create … '{"type":"story","title":"…","description":"…","column":"Backlog","parent":"#2"}'`). Fill each card's contents for its type:
    - **Initiative:** ask, grill record, scope, out-of-scope, wrap-up.
    - **Epic:** goal, scope, Constraints, child stories, integration and live-test results.
