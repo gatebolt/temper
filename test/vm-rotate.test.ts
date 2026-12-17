@@ -559,6 +559,21 @@ test('Ctrl-C while it waits for another command saves nothing', async () => {
   await other.end();
 });
 
+test('a stop that makes the restart itself fail is a stop, not a failure', async () => {
+  for (const stops of [true, false]) {
+    const t = await running({ answers: ['', NEW_KEY] });
+    const { run } = t.vm;
+    t.vm.run = (cmd, args, options) => {
+      if (args[1] !== 'restart') return run(cmd, args, options);
+      if (stops) Object.assign(t.state, { enabled: false, active: 'inactive' });
+      return Promise.resolve({ status: 1, stdout: '', stderr: 'Job for temper-watch.service canceled.' });
+    };
+    assert.equal(await main(['rotate', 'kaneo', '--now'], t.vm), stops ? 0 : 1);
+    assert.equal(/The watcher is stopped: temper start/.test(t.output()), stops);
+    assert.equal(/doesn't stay up\.\n {2}systemctl --user restart .*canceled/.test(t.output()), !stops);
+  }
+});
+
 test('a watcher that is stopped as the new key is being tried stays off', async () => {
   const t = await running({ answers: ['', NEW_KEY] });
   onSleep(t, [() => {}, () => void Object.assign(t.state, { enabled: false, active: 'inactive' })]);

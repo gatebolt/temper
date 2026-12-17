@@ -101,23 +101,27 @@ export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<Outc
   const vm = finishing(given);
   const from = Math.floor(vm.now() / 1000);
   const lines: string[] = [];
+  let wasEnabled = false;
+  const isStopped = async () => wasEnabled && !(await isEnabled(vm));
   try {
     const state = await serviceState(vm);
     if (state === 'missing') return { state, lines };
-    const wasEnabled = await isEnabled(vm);
+    wasEnabled = await isEnabled(vm);
     if (!wasEnabled && (how === 'start' || state === 'stopped')) return { state: 'off', lines };
     await switchService(vm, how);
     // One that ends by itself stays `activating` for the unit's 30 s before its restart, so none is missed here.
     for (let n = 0; n < UP_SECONDS && !lines.length; n++) {
       await vm.sleep(1000);
       const active = await activity(vm);
-      if (wasEnabled && !(await isEnabled(vm))) {
+      if (await isStopped()) {
         if (stateOf(active) === 'running') await switchService(vm, 'stop');
         return { state: 'off', lines };
       }
       if (active !== 'active') lines.push(`It ended within ${UP_SECONDS} seconds (${active}).`);
     }
   } catch (err) {
+    // `temper stop` makes systemd drop a start that is still under way.
+    if (await isStopped().catch(() => false)) return { state: 'off', lines: [] };
     lines.push((err as Error).message);
   }
   if (!lines.length) return { state: 'up', lines };
