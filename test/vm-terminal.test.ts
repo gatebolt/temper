@@ -216,6 +216,14 @@ test('an empty secret is asked for again', async () => {
   assert.equal(await answer, 'abc');
 });
 
+test('a secret that may be left out is given back empty', async () => {
+  const t = setup();
+  const answer = t.term.secret('Key, or Enter:', { orNone: true });
+  await t.asked('Key, or Enter:');
+  t.input.write('\r');
+  assert.equal(await answer, '');
+});
+
 test('a line can be corrected as it is typed, and the screen follows', async () => {
   const t = setup();
   const answer = t.term.ask('URL:');

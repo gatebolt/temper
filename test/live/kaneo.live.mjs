@@ -395,7 +395,7 @@ test('temper install, then rotate with a password changed in Kaneo, against the 
     'auth token --hostname github.com': '/bin/cat "$HOME/gh-token" 2>/dev/null || exit 1',
     'auth login --hostname github.com --with-token --insecure-storage': '/bin/cat > "$HOME/gh-token"' }) };
   const next = `bot-${randomBytes(8).toString('hex')}`;
-  const answers = [url, BOT.email, 'not-the-password', '', '', BOT.password, 'github_pat_made_up', next, next];
+  const answers = [url, BOT.email, 'not-the-password', BOT.password, 'github_pat_made_up', next, next];
   const t = vmOf({ programs, answers });
   assert.equal(await main(['install'], t.vm), 0, t.output());
   assert.match(t.output(), /the email or the password is wrong\n[^]*✓ signed in as AI Snr Dev, 1 linked board\n/);

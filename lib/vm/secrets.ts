@@ -21,8 +21,8 @@ import { asService, firstLine } from './service.ts';
 
 // `installing`: as temper install asks for it, and with the programs that the unit it writes will find.
 type Options = { installing?: boolean };
-// `last` is an answer that was no good: the question alone is asked again.
-type AskOptions<T> = Options & { last?: T };
+// `last` is an answer that was no good, and `problem` why: only what can be wrong is asked again.
+type AskOptions<T> = Options & { last?: T; problem?: Check };
 export interface Secret<T> {
   id: 'github' | 'kaneo';
   // Whether a running watcher has to start again to use a new one.
@@ -43,9 +43,9 @@ export interface Secret<T> {
 
 const ok = (name: string, found: string): Check => ({ name, result: 'ok', found });
 
-async function askSecret(vm: Vm, question: string) {
-  const secret = await vm.term.secret(question);
-  vm.secrets.push(secret);
+async function askSecret(vm: Vm, question: string, options?: { orNone: boolean }) {
+  const secret = await vm.term.secret(question, options);
+  if (secret) vm.secrets.push(secret);
   return secret;
 }
 
@@ -157,7 +157,7 @@ const kaneo: Secret<BotLogin> = {
   revoke: 'The old password no longer works: Kaneo keeps only one.',
   same: 'It is the one that was stored already.',
   unsaved: "Nothing was saved. If the password was changed in Kaneo, the watcher can't sign in until this succeeds.",
-  async ask(vm, { installing = false, last } = {}) {
+  async ask(vm, { installing = false, last, problem } = {}) {
     const stored = await storedKaneo(vm);
     if (!installing) {
       if (!stored) throw new Error("there is no sign-in to change AI Snr Dev's password in: run temper install");
@@ -167,6 +167,12 @@ const kaneo: Secret<BotLogin> = {
     if (!last) {
       vm.out("  The watcher signs in to Kaneo as an account of its own, AI Snr Dev. Make it in Kaneo's");
       vm.out('  admin panel, with an email address of its own that is marked verified there.');
+    }
+    // Whoever waits for the hidden question again would type the password at one that shows it.
+    if (last && !problem?.isAddress) {
+      const question = "  AI Snr Dev's password, or press Enter to change the email or URL:";
+      const password = await askSecret(vm, question, { orNone: true });
+      if (password) return { ...last, password };
     }
     const known = last ?? stored;
     const url = await askFor(vm, 'Kaneo URL', kaneoUrl((known ?? ownKey(vm))?.url ?? '') ?? '', (answer) => {

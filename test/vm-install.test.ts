@@ -362,13 +362,13 @@ Done. temper status shows how it's doing.`,
 
   test('a secret that does not work is asked for again, with why', async () => {
     const t = bare({
-      answers: [KANEO, EMAIL, 'bad-password', ...SAME, PASSWORD, 'bad-token', TOKEN],
+      answers: [KANEO, EMAIL, 'bad-password', PASSWORD, 'bad-token', TOKEN],
       refused: ['bad-password', 'bad-token'],
     });
     assert.equal(await install(t), 0, t.output());
     assert.match(
       t.output(),
-      /password:\n {4}✗ Kaneo refused the sign-in as ai-snr-dev@gatebolt\.com: the email or the password is wrong\n {2}Kaneo URL \[https:\/\/kaneo\.test\]:\n {2}AI Snr Dev's email \[ai-snr-dev@gatebolt\.com\]:\n/,
+      /password:\n {4}✗ Kaneo refused the sign-in as ai-snr-dev@gatebolt\.com: the email or the password is wrong\n {2}AI Snr Dev's password, or press Enter to change the email or URL:\n {4}✓/,
     );
     assert.match(t.output(), /GitHub token:\n {4}✗ GitHub refused the token\n {2}GitHub token:\n {4}✓/);
     assert.equal(t.output().match(/Make a token at/g)?.length, 1);
@@ -376,24 +376,63 @@ Done. temper status shows how it's doing.`,
     assert.equal(t.token(), TOKEN);
   });
 
+  test('after a refused password nothing that shows is asked, unless Enter asks for it', async () => {
+    const other = 'other-bot@gatebolt.com';
+    const t = bare({
+      answers: [...LOG_IN.slice(0, 2), 'bad-password', '', '', other, 'bad-password', PASSWORD, TOKEN],
+      refused: ['bad-password'],
+    });
+    const hidden: string[] = [];
+    const { secret } = t.vm.term;
+    t.vm.term.secret = async (question, options) => {
+      const answer = await secret(question, options);
+      hidden.push(answer);
+      return answer;
+    };
+    assert.equal(await install(t), 0, t.output());
+    assert.deepEqual(hidden, ['bad-password', '', 'bad-password', PASSWORD, TOKEN]);
+    assert.match(
+      t.output(),
+      /or press Enter to change the email or URL:\n {2}Kaneo URL \[https:\/\/kaneo\.test\]:\n {2}AI Snr Dev's email \[ai-snr-dev@gatebolt\.com\]:\n {2}AI Snr Dev's password:\n/,
+    );
+    assert.equal(readFileSync(t.bot, 'utf8'), botText({ email: other }));
+  });
+
+  test('an address that is no good is asked for first', async () => {
+    const t = bare({
+      answers: ['https://wrong.test', EMAIL, PASSWORD, KANEO, '', PASSWORD, TOKEN],
+      kaneo: () => (t.asked.at(-1)!.url.startsWith('https://wrong.test') ? new TypeError('fetch failed') : undefined),
+    });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(
+      t.output(),
+      /✗ can't reach Kaneo at https:\/\/wrong\.test\n[^]*\n {2}Kaneo URL \[https:\/\/wrong\.test\]:\n/,
+    );
+    assert.equal(readFileSync(t.bot, 'utf8'), botText());
+  });
+
   test('what Kaneo refuses is told in plain words, and asked for again', async () => {
     const fix = 'Fix: in temper install, give the address Kaneo is set up with';
-    for (const [answer, said] of [
+    for (const [answer, said, again = [PASSWORD]] of [
       [
         refusal(403, 'EMAIL_NOT_VERIFIED'),
         "✗ ai-snr-dev@gatebolt.com isn't marked verified in Kaneo, so Kaneo won't sign it in\n" +
           "      Fix: mark it verified in Kaneo's admin panel\n",
       ],
-      [refusal(403, 'INVALID_ORIGIN'), `✗ Kaneo doesn't trust the address https://kaneo.test\n      ${fix}`],
+      [
+        refusal(403, 'INVALID_ORIGIN'),
+        `✗ Kaneo doesn't trust the address https://kaneo.test\n      ${fix}`,
+        [...SAME, PASSWORD],
+      ],
       [refusal(403, 'BANNED_USER'), '✗ Kaneo refused the sign-in as ai-snr-dev@gatebolt.com: BANNED_USER\n'],
-    ] as [Response, string][]) {
+    ] as [Response, string, string[]?][]) {
       let first: Response | undefined = answer;
       const kaneo: Route = (path) => {
         const now = path === SIGN_IN ? first : undefined;
         if (now) first = undefined;
         return now;
       };
-      const t = bare({ answers: [...LOG_IN, ...SAME, PASSWORD, TOKEN], kaneo });
+      const t = bare({ answers: [...LOG_IN, ...again, TOKEN], kaneo });
       assert.equal(await install(t), 0, t.output());
       assert.ok(t.output().includes(`    ${said}`), t.output());
       assert.deepEqual(t.answers, []);
@@ -499,7 +538,7 @@ Done. temper status shows how it's doing.`,
 
   test('no secret is printed', async () => {
     const t = bare({
-      answers: [KANEO, EMAIL, 'bad-password', ...SAME, PASSWORD, 'bad-token', TOKEN],
+      answers: [KANEO, EMAIL, 'bad-password', PASSWORD, 'bad-token', TOKEN],
       refused: ['bad-password', 'bad-token'],
     });
     assert.equal(await install(t), 0);
@@ -572,7 +611,7 @@ describe('an install that did not finish', { concurrency: true }, () => {
   });
 
   test('with a new password saved that the running watcher does not use yet', async () => {
-    const t = await running({ answers: [...SAME, NEW_PASSWORD], refused: [PASSWORD] });
+    const t = await running({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     const restore = breakAt(t, RELOAD, denied);
     assert.equal(await install(t), 1);
     assert.match(readFileSync(t.bot, 'utf8'), new RegExp(NEW_PASSWORD));
@@ -618,7 +657,7 @@ describe('an install that did not finish', { concurrency: true }, () => {
   });
 
   test('a service that temper stop switched off, before or after it, stays off', async () => {
-    const before = await running({ answers: [...SAME, NEW_PASSWORD], refused: [PASSWORD] });
+    const before = await running({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     Object.assign(before.state, { enabled: false, active: 'inactive' });
     const after = bare(first);
     for (const [t, call] of [
@@ -754,11 +793,11 @@ describe('temper install again', { concurrency: true }, () => {
   });
 
   test('a password or token that no longer works is asked for again, alone', async () => {
-    const bot = await running({ answers: [...SAME, NEW_PASSWORD], refused: [PASSWORD] });
+    const bot = await running({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     assert.equal(await install(bot), 0, bot.output());
     assert.match(
       bot.output(),
-      /✗ Kaneo: Kaneo refused the sign-in as .*: the email or the password is wrong\n[^]*\n {2}Kaneo URL \[https:\/\/kaneo\.test\]:\n {2}AI Snr Dev's email \[ai-snr-dev@gatebolt\.com\]:\n/,
+      /✗ Kaneo: Kaneo refused the sign-in as .*: the email or the password is wrong\n {2}AI Snr Dev's password, or press Enter to change the email or URL:\n/,
     );
     assert.equal(readFileSync(bot.bot, 'utf8'), botText({ password: NEW_PASSWORD }));
     assert.match(bot.output(), /✓ GitHub token: can read all 3 linked repos\n/);
@@ -809,7 +848,7 @@ describe('temper install again', { concurrency: true }, () => {
       same.output(),
       'Checking this VM…\nAlready set up, and nothing was changed. The watcher is stopped: temper start switches it back on.',
     );
-    const changed = await running({ answers: [...SAME, NEW_PASSWORD], refused: [PASSWORD] });
+    const changed = await running({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     Object.assign(changed.state, { enabled: false, active: 'inactive' });
     assert.equal(await install(changed), 0, changed.output());
     assert.deepEqual([changed.state.enabled, changed.state.active], [false, 'inactive']);
@@ -863,7 +902,7 @@ describe('temper install again', { concurrency: true }, () => {
   });
 
   test("the user's own pause stays", async () => {
-    const t = await running({ answers: [...SAME, NEW_PASSWORD], refused: [PASSWORD] });
+    const t = await running({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     const before = writePause(t.home, 'user', () => NOON - 60_000);
     idle(t);
     assert.equal(await install(t), 0);
@@ -959,7 +998,7 @@ Done. temper status shows how it's doing.`,
   });
 
   test('Ctrl-C while it waits leaves the service and the sign-in as they were', async () => {
-    const t = await old({ answers: [...SAME, NEW_PASSWORD], refused: [PASSWORD] });
+    const t = await old({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     const [unit, bot] = [t.unit, t.bot].map((file) => readFileSync(file, 'utf8'));
     onSleep(t, [() => t.cancel()]);
     assert.equal(await install(t), 130);

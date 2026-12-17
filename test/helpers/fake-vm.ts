@@ -253,10 +253,10 @@ export function fakeVm(options: Options = {}) {
       isTTY: options.tty !== false,
       ask: async (question) => answer(question),
       confirm: async (question) => /^y(es)?$/i.test(answer(question)),
-      secret: async (question) => {
+      secret: async (question, { orNone = false } = {}) => {
         for (;;) {
           const given = answer(question);
-          if (given) return given;
+          if (given || orNone) return given;
         }
       },
       close: () => {},

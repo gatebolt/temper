@@ -43,6 +43,8 @@ export type Check = {
   // A sign-in's or token's own check only: it was tested and can't be used. Without this, the test itself failed, or the
   // fix isn't another one.
   refused?: true;
+  // The address is what may be wrong, not the sign-in.
+  isAddress?: true;
   // The account of a token or sign-in that works.
   account?: string;
   // The linked projects that a sign-in to Kaneo that works can see.
@@ -489,13 +491,14 @@ export function savedLogin(vm: Vm): BotLogin | Check {
 function kaneoProblem({ url, email }: BotLogin, err: Error, saved: boolean): Check {
   const upFix = `check that Kaneo is up, and ${saved ? `the url in ~/${BOT_FILE_REL}` : 'its url'}`;
   const problem = (why: string) => broken('kaneo', `Kaneo at ${url} has a problem: ${why}`, upFix);
-  const notKaneo = broken('kaneo', `What answers at ${url} isn't Kaneo`, upFix);
-  if (err instanceof NoAnswer) return broken('kaneo', `can't reach Kaneo at ${url}: ${err.message}`, upFix);
+  const address = (found: string, fix = upFix): Check => ({ ...broken('kaneo', found, fix), isAddress: true });
+  const notKaneo = address(`What answers at ${url} isn't Kaneo`);
+  if (err instanceof NoAnswer) return address(`can't reach Kaneo at ${url}: ${err.message}`);
   if (err instanceof Busy || (err instanceof KaneoError && err.status === 429)) {
     return warning('kaneo', "can't tell whether Kaneo works: it is limiting requests");
   }
   if (err instanceof KaneoError && err.status) return problem(firstLine(err.message));
-  if (err instanceof KaneoError) return broken('kaneo', `can't reach Kaneo at ${url}`, upFix);
+  if (err instanceof KaneoError) return address(`can't reach Kaneo at ${url}`);
   // Another site's page has no list of workspaces in it.
   if (!(err instanceof BotLoginError)) return notKaneo;
 
@@ -504,7 +507,7 @@ function kaneoProblem({ url, email }: BotLogin, err: Error, saved: boolean): Che
     const found = "can't tell whether AI Snr Dev can sign in: Kaneo is limiting sign-ins";
     return warning('kaneo', found, 'try again in 10 seconds');
   }
-  if (code === 'NETWORK' && !status) return broken('kaneo', `can't reach Kaneo at ${url}`, upFix);
+  if (code === 'NETWORK' && !status) return address(`can't reach Kaneo at ${url}`);
   if (code === 'NETWORK') return problem(`Kaneo answered ${status}`);
   // Kaneo always gives a code, and another site's page has no session in it.
   if (!reason) return notKaneo;
@@ -516,7 +519,7 @@ function kaneoProblem({ url, email }: BotLogin, err: Error, saved: boolean): Che
   const refused = (found: string, fix?: string): Check => ({ ...broken('kaneo', found, fix), refused: true });
   if (reason === 'INVALID_ORIGIN') {
     const fix = 'in temper install, give the address Kaneo is set up with (its KANEO_CLIENT_URL or KANEO_API_URL)';
-    return refused(`Kaneo doesn't trust the address ${url}`, fix);
+    return { ...address(`Kaneo doesn't trust the address ${url}`, fix), refused: true };
   }
   const why = reason === 'INVALID_EMAIL_OR_PASSWORD' ? 'the email or the password is wrong' : oneLine(String(reason));
   const fix = saved ? 'temper rotate kaneo, or temper install if it is the email' : undefined;

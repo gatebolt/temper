@@ -105,14 +105,15 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
   return { warnings: checks.filter((c) => c.result === 'warning'), plugins, facts };
 }
 
-// What is stored already: `tested` is what its test gave, and `why` says why it can't be used.
-type Stored<T> = { value: T | null; tested: Check[]; why: string };
+// What is stored already: `tested` is what its test gave, and `why` says why it can't be used. `refused` is one that was
+// tested and no longer works.
+type Stored<T> = { value: T | null; tested: Check[]; why: string; refused?: T };
 
 // A secret that was tested and works, that is to be asked for, or an end to the command when it can't be told.
 function judge<T>(value: T, tested: Check[], moved = ''): Stored<T> {
   const [own] = tested;
   if (own.result === 'ok') return { value, tested, why: '' };
-  if (own.refused) return { value: null, tested, why: own.found };
+  if (own.refused) return { value: null, tested, why: own.found, refused: value };
   throw new NotNow([own], `Nothing was changed. Run temper install again when that works${moved}.`);
 }
 
@@ -145,12 +146,13 @@ function printStored(vm: Vm, label: string, { value, tested: [own, ...lacking], 
 async function askUntilItWorks<T>(
   vm: Vm,
   secret: Secret<T>,
-  linked?: LinkedProject[] | null,
+  { linked, last, problem }: { linked?: LinkedProject[] | null; last?: T; problem?: Check } = {},
 ): Promise<{ value: T; projects?: LinkedProject[] | null }> {
-  for (let last: T | undefined; ;) {
-    const value = await secret.ask(vm, { ...INSTALLING, last });
-    last = value;
+  for (;;) {
+    const value = await secret.ask(vm, { ...INSTALLING, last, problem });
     const [own, ...lacking] = await secret.test(vm, value, linked);
+    last = value;
+    problem = own;
     if (own.result !== 'ok') {
       vm.out(`    ✗ ${own.found}`);
       if (own.fix) vm.out(`      Fix: ${own.fix}`);
@@ -367,12 +369,14 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
   vm.out('  ✓ All checks passed');
   printChecks(vm, warnings);
   printStored(vm, 'Kaneo', login);
-  const newLogin = login.value ? null : await askUntilItWorks(vm, SECRETS.kaneo);
+  const newLogin = login.value
+    ? null
+    : await askUntilItWorks(vm, SECRETS.kaneo, { last: login.refused, problem: login.tested[0] });
   const linked = (newLogin ?? login.tested[0]).projects ?? null;
   const token = known ?? (await tokenOf(linked));
   printStored(vm, 'GitHub token', token);
   const keeps = token.value !== null || (held !== null && !isOurs && (await maySignIn(vm, held, linked)));
-  const newToken = keeps ? null : await askUntilItWorks(vm, SECRETS.github, linked);
+  const newToken = keeps ? null : await askUntilItWorks(vm, SECRETS.github, { linked });
 
   const wasPaused = readPause(vm.home)?.by === 'user';
   const code = await lockedInTurn(vm, 'install', (own) =>

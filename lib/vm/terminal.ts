@@ -11,8 +11,8 @@ export interface Terminal {
   ask(question: string): Promise<string>;
   // Only y or yes is Yes.
   confirm(question: string): Promise<boolean>;
-  // Never empty: it asks again.
-  secret(question: string): Promise<string>;
+  // Never empty, as it asks again, but with `orNone`.
+  secret(question: string, options?: { orNone?: boolean }): Promise<string>;
   // Gives the terminal back as it was. Safe to call twice, and without a question asked.
   close(): void;
 }
@@ -203,10 +203,10 @@ export function createTerminal({
     isTTY,
     ask: (text) => question(text, { hidden: false }),
     confirm: async (text) => /^y(es)?$/i.test(await question(`${text} [y/N]`, { hidden: false })),
-    async secret(text) {
+    async secret(text, { orNone = false } = {}) {
       for (;;) {
         const answer = await question(`${text} (hidden)`, { hidden: true });
-        if (answer) return answer;
+        if (answer || orNone) return answer;
       }
     },
     close,
