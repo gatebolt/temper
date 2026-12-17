@@ -2,9 +2,10 @@
 // which can differ from what this shell finds.
 import { accessSync, constants, existsSync } from 'node:fs';
 import path from 'node:path';
-import { listLinkedProjects } from '../board.ts';
+import { listLinkedProjects, listWorkspaces } from '../board.ts';
+import { BotLoginError, withSession } from '../kaneo-auth.ts';
 import { KaneoError, createClient } from '../kaneo.ts';
-import { KEY_FILE_REL, KeyFileError, readKaneoKey } from '../keyfile.ts';
+import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
 import { boardValue, githubValue } from '../temper-md.ts';
@@ -37,10 +38,13 @@ export type Check = {
   fix?: string;
   // A repo's checks only: whether the token was shown to have access. Any token can read a public repo.
   access?: 'confirmed' | 'public' | 'none' | 'unknown';
-  // A key's or token's own check only: it was tested and can't be used. Without this, the test itself failed.
+  // A sign-in's or token's own check only: it was tested and can't be used. Without this, the test itself failed, or the
+  // fix isn't another one.
   refused?: true;
-  // The account of a token that works.
+  // The account of a token or sign-in that works.
   account?: string;
+  // The linked projects that a sign-in to Kaneo that works can see.
+  projects?: LinkedProject[] | null;
 };
 export type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
 
@@ -423,53 +427,108 @@ const sendable = (secret: string) => /^[!-~]+$/.test(secret);
 
 class Busy extends Error {}
 
-// A key to test before it is saved, with the fix to give when it is refused.
-export type GivenKey = { url: string; key: string; fix?: string };
+// How AI Snr Dev, the account the watcher acts as, signs in to Kaneo.
+export type BotLogin = ReturnType<typeof readBotLogin>;
 
-// The saved key, or the check that says why there is none to test.
-function savedKey(vm: Vm): GivenKey | Check {
+// The saved sign-in, or the check that says why there is none to test.
+export function savedLogin(vm: Vm): BotLogin | Check {
+  const file = `~/${BOT_FILE_REL}`;
   try {
-    return { ...readKaneoKey({ home: vm.home }), fix: 'temper rotate kaneo' };
+    return readBotLogin({ home: vm.home });
   } catch (err) {
-    if (err instanceof KeyFileError) return broken('kaneo', err.message);
+    if (err instanceof KeyFileError) {
+      const found = firstLine(err.message);
+      // A file that only has to be closed to others says how itself.
+      return broken('kaneo', found, found.includes('chmod') ? undefined : 'temper install');
+    }
     const { code, message } = err as NodeJS.ErrnoException;
-    const file = `~/${KEY_FILE_REL}`;
     if (code !== 'EACCES') return broken('kaneo', `can't read ${file}: ${message}`);
     const fix = `sudo chown ${vm.user} ${file} && chmod 600 ${file}`;
     return broken('kaneo', `can't read ${file}: permission denied`, fix);
   }
 }
 
-// `projects` is null when Kaneo couldn't be read.
-export async function kaneoCheck(vm: Vm, given?: GivenKey): Promise<Check & { projects: LinkedProject[] | null }> {
-  const unread = (check: Check) => ({ ...check, projects: null });
-  const tested = given ?? savedKey(vm);
-  if ('result' in tested) return unread(tested);
-  const { url, key } = tested;
-  vm.secrets.push(key);
-  const refused: Check = { ...broken('kaneo', 'Kaneo refused the key', tested.fix), refused: true };
-  if (!sendable(key)) return unread(refused);
-  try {
+// Why Kaneo didn't sign the bot in, or let it read. `saved` is whether this is the sign-in the watcher has.
+function kaneoProblem({ url, email }: BotLogin, err: Error, saved: boolean): Check {
+  const upFix = `check that Kaneo is up, and ${saved ? `the url in ~/${BOT_FILE_REL}` : 'its url'}`;
+  const problem = (why: string) => broken('kaneo', `Kaneo at ${url} has a problem: ${why}`, upFix);
+  const notKaneo = broken('kaneo', `What answers at ${url} isn't Kaneo`, upFix);
+  if (err instanceof NoAnswer) return broken('kaneo', `can't reach Kaneo at ${url}: ${err.message}`, upFix);
+  if (err instanceof Busy || (err instanceof KaneoError && err.status === 429)) {
+    return warning('kaneo', "can't tell whether Kaneo works: it is limiting requests");
+  }
+  if (err instanceof KaneoError && err.status) return problem(firstLine(err.message));
+  if (err instanceof KaneoError) return broken('kaneo', `can't reach Kaneo at ${url}`, upFix);
+  // Another site's page has no list of workspaces in it.
+  if (!(err instanceof BotLoginError)) return notKaneo;
+
+  const { code, status, reason, message } = err;
+  if (status === 429) {
+    const found = "can't tell whether AI Snr Dev can sign in: Kaneo is limiting sign-ins";
+    return warning('kaneo', found, 'try again in 10 seconds');
+  }
+  if (code === 'NETWORK' && !status) return broken('kaneo', `can't reach Kaneo at ${url}`, upFix);
+  if (code === 'NETWORK') return problem(`Kaneo answered ${status}`);
+  // Kaneo always gives a code, and another site's page has no session in it.
+  if (!reason) return notKaneo;
+  if (code !== 'SIGN_IN') return problem(firstLine(message));
+  if (reason === 'EMAIL_NOT_VERIFIED') {
+    const found = `${email} isn't marked verified in Kaneo, so Kaneo won't sign it in`;
+    return broken('kaneo', found, "mark it verified in Kaneo's admin panel");
+  }
+  const refused = (found: string, fix?: string): Check => ({ ...broken('kaneo', found, fix), refused: true });
+  if (reason === 'INVALID_ORIGIN') {
+    const fix = 'in temper install, give the address Kaneo is set up with (its KANEO_CLIENT_URL or KANEO_API_URL)';
+    return refused(`Kaneo doesn't trust the address ${url}`, fix);
+  }
+  const why = reason === 'INVALID_EMAIL_OR_PASSWORD' ? 'the email or the password is wrong' : oneLine(String(reason));
+  const fix = saved ? 'temper rotate kaneo, or temper install if it is the email' : undefined;
+  return refused(`Kaneo refused the sign-in as ${email}: ${why}`, fix);
+}
+
+// `projects` is null when Kaneo couldn't be read, and `bot` is there once it was signed in.
+export type KaneoCheck = Check & { projects: LinkedProject[] | null; bot?: { name: string; isMember: boolean } };
+export const NO_BOARD = '; no board yet. Run /temper:setup in a repo to invite it';
+
+// Signs in as the watcher does, with the saved sign-in unless one is given, and ends that session again. `whenRead` can
+// go on reading Kaneo with it first: what it throws is thrown here.
+export async function kaneoCheck(
+  vm: Vm,
+  given?: BotLogin,
+  whenRead?: (session: { url: string; token: string }, projects: LinkedProject[]) => Promise<void>,
+): Promise<KaneoCheck> {
+  const unread = (check: Check): KaneoCheck => ({ ...check, projects: null });
+  const login = given ?? savedLogin(vm);
+  if ('result' in login) return unread(login);
+  const { url, email, password } = login;
+  vm.secrets.push(password);
+
+  let answer: KaneoCheck | undefined;
+  let answered = () => {};
+  const reading = new Promise<void>((resolve) => (answered = resolve));
+  const session = withSession({ ...login, fetch: vm.fetch }, async ({ user, token }) => {
+    vm.secrets.push(token);
     const sleep = (ms: number) => (ms > KANEO_WAIT_MS ? Promise.reject(new Busy()) : vm.sleep(ms));
-    const client = createClient({ url, token: key, fetch: vm.fetch, sleep });
-    const projects = await within(vm, KANEO_MS, listLinkedProjects(client));
-    return { ...ok('kaneo', 'Kaneo reachable, key works'), projects };
+    const client = createClient({ url, token, fetch: vm.fetch, sleep });
+    const projects = await listLinkedProjects(client);
+    const isMember = projects.length > 0 || (await listWorkspaces(client)).length > 0;
+    const name = oneLine(String(user.name));
+    const found = `Kaneo reachable, acting as ${name} (${email})${isMember ? '' : NO_BOARD}`;
+    answer = { ...ok('kaneo', found), account: email, projects, bot: { name, isMember } };
+    answered();
+    await whenRead?.({ url, token }, projects);
+  });
+  try {
+    await within(vm, KANEO_MS, Promise.race([reading, session]));
   } catch (err) {
     if (err instanceof Cancelled) throw err;
-    const { status, message } = err as KaneoError;
-    if (status === 401) return unread(refused);
-    if (err instanceof Busy || status === 429) {
-      return unread(warning('kaneo', "can't tell whether the Kaneo key works: Kaneo is limiting requests"));
-    }
-    const fix = `check that Kaneo is up, and ${given ? 'its url' : `the url in ~/${KEY_FILE_REL}`}`;
-    if (err instanceof NoAnswer) return unread(broken('kaneo', `can't reach Kaneo at ${url}: ${message}`, fix));
-    if (status === 0) return unread(broken('kaneo', `can't reach Kaneo at ${url}`, fix));
-    if (err instanceof KaneoError) {
-      return unread(broken('kaneo', `Kaneo at ${url} has a problem: ${firstLine(message)}`, fix));
-    }
-    // Another site's page has no list of workspaces in it.
-    return unread(broken('kaneo', `What answers at ${url} isn't Kaneo`, fix));
+    return unread(kaneoProblem(login, err as Error, given === undefined));
   }
+  // Its sign-out is still under way. Nothing hangs on that but the session itself.
+  if (whenRead) await session;
+  else await within(vm, KANEO_WAIT_MS, session).catch(() => {});
+  if (vm.signal.aborted) throw new Cancelled();
+  return answer!;
 }
 
 // A token to test, with what to add to the line when it works and the fix to give when it is refused or runs out.

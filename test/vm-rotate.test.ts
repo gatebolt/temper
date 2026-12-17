@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -10,17 +10,17 @@ import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GH, GONE, IN_KEYRING, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
-import { json, repoBody, web } from './helpers/fake-web.ts';
+import { BOT, SIGN_IN, botText, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
 
-const OLD_KEY = 'old-kaneo-key';
-const NEW_KEY = 'new-kaneo-key';
+const OLD_PASSWORD = BOT.password;
+const NEW_PASSWORD = 'bot-password-2';
 const OLD_TOKEN = 'github_pat_old';
 const NEW_TOKEN = 'github_pat_new';
-const KEY_FILE = `url=https://kaneo.test\nkey=${OLD_KEY}\n`;
+const BOT_FILE = botText();
 const SINCE = '2026-12-17T12:00:00.000Z';
 const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
 const WAITING = 'Waiting for LINK-20 to finish. Ctrl-C to cancel.';
@@ -35,20 +35,18 @@ ${knows({ ...GH, 'auth token --hostname github.com': '/bin/cat "$HOME/gh-token"'
 
 type Options = Parameters<typeof fakeVm>[0] & Parameters<typeof web>[0] & { login?: string };
 
-// A watcher that runs, with an old token and an old key in place.
+// A watcher that runs, with an old token and an old password in place.
 async function running({ repos = LINKED, kaneo, github, login, programs, ...options }: Options = {}) {
   const net = web({ repos, kaneo, github });
   const t = fakeVm({ fetch: net.fetch, programs: { gh: keeps(login), ...programs }, ...options });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
   await enable(t.vm);
-  const key = join(t.home, '.config', 'temper', 'kaneo');
-  mkdirSync(dirname(key), { recursive: true });
-  writeFileSync(key, KEY_FILE, { mode: 0o600 });
+  const bot = saveBot(t.home);
   writeFileSync(join(t.home, 'gh-token'), OLD_TOKEN);
   t.report({ version: '0.17.0', current: null, watcherPaused: null });
   return {
     ...t,
-    key,
+    bot,
     asked: net.asked,
     token: () => readFileSync(join(t.home, 'gh-token'), 'utf8').trim(),
     switched: () => t.order().filter((call) => /^systemctl --user (start|stop|restart|enable|disable) /.test(call)),
@@ -354,12 +352,12 @@ Nothing was saved: the old one stays in use.`,
 describe('temper rotate kaneo', { concurrency: true }, () => {
   const rotate = (t: Running, ...args: string[]) => main(['rotate', 'kaneo', ...args], t.vm);
 
-  test('offers the stored url, saves the key when the watcher is idle, and restarts it', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+  test('keeps the stored url and email, saves the password when the watcher is idle, and restarts it', async () => {
+    const t = await running({ answers: [NEW_PASSWORD] });
     const before = t.switched().length;
     onSleep(t, [
       () => {
-        assert.equal(readFileSync(t.key, 'utf8'), KEY_FILE);
+        assert.equal(readFileSync(t.bot, 'utf8'), BOT_FILE);
         acknowledge(t);
       },
     ]);
@@ -367,82 +365,104 @@ describe('temper rotate kaneo', { concurrency: true }, () => {
     assert.equal(await rotate(t), 0);
     assert.equal(
       t.output(),
-      `Kaneo URL [https://kaneo.test]:
-Paste the new Kaneo key:
-Testing it… works, 3 linked boards.
+      `First change AI Snr Dev's password in Kaneo. The watcher's own keys change daily by themselves.
+AI Snr Dev's new password:
+Testing it… signed in as AI Snr Dev, 3 linked boards.
 ${WAITING}
 ${NOT_WAITING}
 Saved, and the watcher runs with it.
-Now delete the old key in Kaneo's settings.`,
+The old password no longer works: Kaneo keeps only one.`,
     );
-    assert.equal(readFileSync(t.key, 'utf8'), `url=https://kaneo.test\nkey=${NEW_KEY}\n`);
-    assert.equal(statSync(t.key).mode & 0o777, 0o600);
-    assert.equal(statSync(dirname(t.key)).mode & 0o777, 0o700);
-    assert.deepEqual(readdirSync(dirname(t.key)), ['kaneo']);
+    assert.equal(readFileSync(t.bot, 'utf8'), botText({ password: NEW_PASSWORD }));
+    assert.equal(statSync(t.bot).mode & 0o777, 0o600);
+    assert.equal(statSync(dirname(t.bot)).mode & 0o777, 0o700);
+    assert.deepEqual(readdirSync(dirname(t.bot)), ['kaneo-bot']);
     assert.deepEqual(t.switched().slice(before), ['systemctl --user restart temper-watch']);
     assert.equal(readPause(t.home), null);
   });
 
   test('a file that a killed run left with a key in it is cleared by the next', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
-    writeFileSync(`${t.key}.tmp`, 'key=left', { mode: 0o644 });
+    const t = await running({ answers: [NEW_PASSWORD] });
+    writeFileSync(`${t.bot}.tmp`, 'password=left', { mode: 0o644 });
     assert.equal(await rotate(t, '--now'), 0);
-    assert.deepEqual(readdirSync(dirname(t.key)), ['kaneo']);
-    assert.equal(statSync(t.key).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(dirname(t.bot)), ['kaneo-bot']);
+    assert.equal(statSync(t.bot).mode & 0o777, 0o600);
   });
 
   test('--now restarts without waiting for the card', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+    const t = await running({ answers: [NEW_PASSWORD] });
     t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
     assert.equal(await rotate(t, '--now'), 0);
     assert.doesNotMatch(t.output(), /Waiting/);
     assert.equal(t.switched().at(-1), 'systemctl --user restart temper-watch');
   });
 
-  test('a refused key, or one that can not be tested, leaves the old file byte for byte', async () => {
+  test('a refused password, or one that can not be tested, leaves the old file byte for byte', async () => {
+    const signIn =
+      (answer: () => Response): Route =>
+      (path) =>
+        path === SIGN_IN ? answer() : undefined;
     for (const [kaneo, said] of [
-      [() => json({}, 401), /^Testing it… Kaneo refused the key\.$/m],
+      [
+        signIn(() => refusal(401, 'INVALID_EMAIL_OR_PASSWORD')),
+        /^Testing it… Kaneo refused the sign-in as ai-snr-dev@gatebolt\.com: the email or the password is wrong\.$/m,
+      ],
+      [
+        signIn(() => refusal(403, 'EMAIL_NOT_VERIFIED')),
+        /^Testing it… .* isn't marked verified in Kaneo, so Kaneo won't sign it in\.\n {2}Fix: mark it verified/m,
+      ],
+      [
+        signIn(() => refusal(403, 'INVALID_ORIGIN')),
+        /^Testing it… Kaneo doesn't trust the address https:\/\/kaneo\.test\.\n {2}Fix: in temper install, give /m,
+      ],
+      [
+        signIn(() => refusal(429, 'RATE_LIMITED')),
+        /^Testing it… can't tell whether AI Snr Dev can sign in: Kaneo is limiting sign-ins\.\n {2}Fix: try again/m,
+      ],
       [() => new TypeError('fetch failed'), /^Testing it… can't reach Kaneo at https:\/\/kaneo\.test\.$/m],
     ] as [Route, RegExp][]) {
-      const t = await running({ answers: ['', NEW_KEY], kaneo });
+      const t = await running({ answers: [NEW_PASSWORD], kaneo });
       const before = t.switched();
       assert.equal(await rotate(t), 1);
       assert.match(t.output(), said);
-      assert.equal(readFileSync(t.key, 'utf8'), KEY_FILE);
+      assert.equal(readFileSync(t.bot, 'utf8'), BOT_FILE);
       assert.deepEqual(t.switched(), before);
     }
   });
 
-  test('a new url must be http or https, without a password in it, and is asked again', async () => {
-    const t = await running({
-      answers: ['kaneo.test', 'ftp://kaneo.test', 'https://me:pw@kaneo.test', 'https://two.test/', NEW_KEY],
-    });
-    assert.equal(await rotate(t, '--now'), 0, t.output());
-    assert.equal(
-      t.output().match(/Give a URL that starts with https:\/\/ or http:\/\/, without a password in it\./g)?.length,
-      3,
-    );
-    assert.equal(readFileSync(t.key, 'utf8'), `url=https://two.test\nkey=${NEW_KEY}\n`);
-    assert.ok(t.asked.every((a) => a.url.startsWith('https://two.test/api/')));
-  });
-
-  test('without a stored url there is no default, and an empty answer is asked again', async () => {
-    const t = await running({ answers: ['', 'http://kaneo.test', NEW_KEY] });
-    writeFileSync(t.key, 'not a key file');
-    assert.equal(await rotate(t, '--now'), 0);
-    assert.match(t.output(), /^Kaneo URL:\n/);
-    assert.equal(readFileSync(t.key, 'utf8'), `url=http://kaneo.test\nkey=${NEW_KEY}\n`);
+  test('without a sign-in to change it asks nothing, and says what to run', async () => {
+    for (const [change, said] of [
+      [
+        (file) => rmSync(file),
+        '  ✗ temper needs the Kaneo file ~/.config/temper/kaneo-bot, and it is missing.\n      Fix: temper install',
+      ],
+      [
+        (file) => writeFileSync(file, 'url=https://kaneo.test\nemail=a@b.test\n'),
+        '  ✗ ~/.config/temper/kaneo-bot has no password= line.\n      Fix: temper install',
+      ],
+      [
+        (file) => chmodSync(file, 0o644),
+        '  ✗ ~/.config/temper/kaneo-bot is mode 0644, and anyone else on this machine could read it. ' +
+          'Run: chmod 600 ~/.config/temper/kaneo-bot',
+      ],
+    ] as [(file: string) => void, string][]) {
+      const t = await running();
+      change(t.bot);
+      assert.equal(await rotate(t), 1);
+      assert.equal(t.output(), `${said}\nNothing was saved.`);
+      assert.deepEqual(t.asked, []);
+    }
   });
 
   test('a paused watcher stays paused, and a stopped one stopped', async () => {
-    const paused = await running({ answers: ['', NEW_KEY] });
+    const paused = await running({ answers: [NEW_PASSWORD] });
     writePause(paused.home, 'user', () => NOON);
     acknowledge(paused);
     assert.equal(await rotate(paused), 0);
     assert.equal(readPause(paused.home)?.by, 'user');
     assert.match(paused.output(), /\nStill paused since 12:00: no new card starts until temper resume\.\n/);
 
-    const stopped = await running({ answers: ['', NEW_KEY] });
+    const stopped = await running({ answers: [NEW_PASSWORD] });
     Object.assign(stopped.state, { enabled: false, active: 'inactive' });
     const before = stopped.switched();
     assert.equal(await rotate(stopped), 0);
@@ -451,76 +471,76 @@ Now delete the old key in Kaneo's settings.`,
     assert.equal(readPause(stopped.home), null);
   });
 
-  test('a watcher that failed on the old key is started with the new one', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+  test('a watcher that failed on the old password is started with the new one', async () => {
+    const t = await running({ answers: [NEW_PASSWORD] });
     t.state.active = 'failed';
     assert.equal(await rotate(t), 0);
     assert.equal(t.state.active, 'active');
   });
 
-  test('a watcher that does not stay up is an error, with the journal, and the old key is not to be deleted', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+  test('a watcher that does not stay up is an error, with the journal, and nothing is said of the old password', async () => {
+    const t = await running({ answers: [NEW_PASSWORD] });
     t.state.comes = 'activating';
     assert.equal(await rotate(t, '--now'), 1);
     assert.match(t.stderr(), /^The new one is saved, but the watcher doesn't stay up\.\n/);
     assert.match(t.stderr(), /\n {2}temper: Kaneo rejected the key\n/);
     assert.match(t.stderr(), /temper logs shows more\.$/);
-    assert.doesNotMatch(t.output(), /delete the old/);
+    assert.doesNotMatch(t.output(), /old password/);
     assert.equal(readPause(t.home), null);
   });
 
   test('a failure within 10 seconds of the restart counts', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+    const t = await running({ answers: [NEW_PASSWORD] });
     onSleep(t, [...Array(9).fill(() => {}), () => void (t.state.active = 'activating')]);
     assert.equal(await rotate(t, '--now'), 1);
   });
 
   test('Ctrl-C while it waits leaves everything as it was', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+    const t = await running({ answers: [NEW_PASSWORD] });
     t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
     const before = t.switched();
     onSleep(t, [() => t.cancel()]);
     assert.equal(await rotate(t), 130);
-    assert.equal(readFileSync(t.key, 'utf8'), KEY_FILE);
+    assert.equal(readFileSync(t.bot, 'utf8'), BOT_FILE);
     assert.deepEqual(t.switched(), before);
     assert.equal(readPause(t.home), null);
   });
 
-  test('Ctrl-C once the key is being saved finishes first', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
+  test('Ctrl-C once the password is being saved finishes first', async () => {
+    const t = await running({ answers: [NEW_PASSWORD] });
     onSleep(t, [() => t.cancel()]);
     assert.equal(await rotate(t, '--now'), 130);
-    assert.match(readFileSync(t.key, 'utf8'), new RegExp(NEW_KEY));
+    assert.match(readFileSync(t.bot, 'utf8'), new RegExp(NEW_PASSWORD));
     assert.equal(t.state.active, 'active');
     assert.match(t.output(), /Saved, and the watcher runs with it\.\n/);
     assert.equal(readPause(t.home), null);
   });
 
   test('started again after it was killed between saving and restarting, it restarts', async () => {
-    const t = await running({ answers: ['', NEW_KEY] });
-    writeFileSync(t.key, `url=https://kaneo.test\nkey=${NEW_KEY}\n`);
+    const t = await running({ answers: [NEW_PASSWORD] });
+    writeFileSync(t.bot, botText({ password: NEW_PASSWORD }));
     leavePause(t, 'rotate', 0);
     acknowledge(t);
     assert.equal(await rotate(t), 0);
     assert.equal(t.switched().at(-1), 'systemctl --user restart temper-watch');
     assert.equal(readPause(t.home), null);
-    assert.match(t.output(), /don't delete it\.$/);
+    assert.match(t.output(), /\nIt is the one that was stored already\.$/);
   });
 
-  test('with no watcher installed the key is saved all the same', async () => {
+  test('with no watcher installed the password is saved all the same', async () => {
     const net = web();
-    const t = fakeVm({ fetch: net.fetch, answers: ['https://kaneo.test', NEW_KEY] });
+    const t = fakeVm({ fetch: net.fetch, answers: [NEW_PASSWORD] });
+    const bot = saveBot(t.home);
     assert.equal(await main(['rotate', 'kaneo'], t.vm), 0);
     assert.match(t.output(), /Saved\. No watcher is installed on this VM: run temper install\./);
-    const key = join(t.home, '.config', 'temper', 'kaneo');
-    assert.equal(readFileSync(key, 'utf8'), `url=https://kaneo.test\nkey=${NEW_KEY}\n`);
+    assert.equal(readFileSync(bot, 'utf8'), botText({ password: NEW_PASSWORD }));
   });
 });
 
 test('rotate refuses before it asks while another command is at work, and takes over from one that is gone', async () => {
   const other = await temperProcess('update');
   for (const which of ['github', 'kaneo']) {
-    const t = await running({ answers: which === 'kaneo' ? ['', NEW_KEY] : [NEW_TOKEN] });
+    const t = await running({ answers: which === 'kaneo' ? [NEW_PASSWORD] : [NEW_TOKEN] });
     holdLock(t.home, 'update', other.pid);
     assert.equal(await main(['rotate', which, '--now'], t.vm), 1);
     assert.equal(t.output(), `temper update is running (pid ${other.pid}). Try again when it ends.`);
@@ -537,7 +557,7 @@ test('rotate refuses before it asks while another command is at work, and takes 
 test('a rotate at its prompt holds up nothing, and waits for a command that began meanwhile', async () => {
   for (const which of ['github', 'kaneo']) {
     const other = await temperProcess('update');
-    const t = await running({ answers: which === 'kaneo' ? ['', NEW_KEY] : [NEW_TOKEN] });
+    const t = await running({ answers: which === 'kaneo' ? [NEW_PASSWORD] : [NEW_TOKEN] });
     const { secret } = t.vm.term;
     t.vm.term.secret = async (question) => {
       assert.equal(lockHolder(t.home), null);
@@ -546,7 +566,7 @@ test('a rotate at its prompt holds up nothing, and waits for a command that bega
     };
     const unsaved = () => {
       assert.equal(t.token(), OLD_TOKEN);
-      assert.equal(readFileSync(t.key, 'utf8'), KEY_FILE);
+      assert.equal(readFileSync(t.bot, 'utf8'), BOT_FILE);
       assert.equal(readPause(t.home), null);
     };
     onSleep(t, [unsaved, unsaved, () => holdLock(t.home, 'update', 0)]);
@@ -574,19 +594,19 @@ test('Ctrl-C while it waits for another command saves nothing', async () => {
   await other.end();
 });
 
-test('a new key is saved, but starts no watcher whose files may be incomplete', async () => {
-  const t = await running({ answers: ['', NEW_KEY] });
+test('a new password is saved, but starts no watcher whose files may be incomplete', async () => {
+  const t = await running({ answers: [NEW_PASSWORD] });
   t.state.active = 'inactive';
   writeFileSync(incompleteFile(t.home), '');
   assert.equal(await main(['rotate', 'kaneo'], t.vm), 1);
-  assert.match(readFileSync(t.key, 'utf8'), new RegExp(NEW_KEY));
+  assert.match(readFileSync(t.bot, 'utf8'), new RegExp(NEW_PASSWORD));
   assert.match(t.stderr(), /temper's files may be incomplete: temper update repairs them\./);
   assert.equal(t.state.active, 'inactive');
 });
 
 test('a stop that makes the restart itself fail is a stop, not a failure', async () => {
   for (const stops of [true, false]) {
-    const t = await running({ answers: ['', NEW_KEY] });
+    const t = await running({ answers: [NEW_PASSWORD] });
     const { run } = t.vm;
     t.vm.run = (cmd, args, options) => {
       if (args[1] !== 'restart') return run(cmd, args, options);
@@ -599,15 +619,15 @@ test('a stop that makes the restart itself fail is a stop, not a failure', async
   }
 });
 
-test('a watcher that is stopped as the new key is being tried stays off', async () => {
-  const t = await running({ answers: ['', NEW_KEY] });
+test('a watcher that is stopped as the new password is being tried stays off', async () => {
+  const t = await running({ answers: [NEW_PASSWORD] });
   onSleep(t, [() => {}, () => void Object.assign(t.state, { enabled: false, active: 'inactive' })]);
   assert.equal(await main(['rotate', 'kaneo', '--now'], t.vm), 0);
   assert.equal(t.state.active, 'inactive');
   assert.match(t.output(), /Saved\. The watcher is stopped: temper start switches it back on\./);
 
   // The stop came just before the restart, which then switched it on again.
-  const late = await running({ answers: ['', NEW_KEY] });
+  const late = await running({ answers: [NEW_PASSWORD] });
   onSleep(late, [() => void (late.state.enabled = false)]);
   assert.equal(await main(['rotate', 'kaneo', '--now'], late.vm), 0);
   assert.deepEqual([late.state.enabled, late.state.active], [false, 'inactive']);
@@ -628,21 +648,21 @@ test('without a terminal nothing is asked or changed', async () => {
     assert.equal(await main(['rotate', which], t.vm), 1);
     assert.match(t.stderr(), /run it in a terminal$/);
     assert.equal(t.token(), OLD_TOKEN);
-    assert.equal(readFileSync(t.key, 'utf8'), KEY_FILE);
+    assert.equal(readFileSync(t.bot, 'utf8'), BOT_FILE);
   }
 });
 
 test('no secret is in any output, argument, log or file but its own, whether it works or fails', async () => {
   const echoes = `IFS= read -r given; echo "bad token $given" >&2; exit 1`;
-  const journal = { journalctl: `echo 'refused ${NEW_KEY} and ${OLD_KEY}'` };
+  const journal = { journalctl: `echo 'refused ${NEW_PASSWORD} and ${OLD_PASSWORD}'` };
   const cases: [string[], Options, (t: Running) => void, number][] = [
     [['github'], { answers: [NEW_TOKEN] }, () => {}, 0],
     [['github'], { answers: [NEW_TOKEN], github: () => json({ message: NEW_TOKEN }, 401) }, () => {}, 1],
     [['github'], { answers: [NEW_TOKEN], login: echoes }, () => {}, 1],
     [['github'], { answers: [NEW_TOKEN], programs: { gh: GONE } }, () => {}, 1],
-    [['kaneo', '--now'], { answers: ['', NEW_KEY] }, () => {}, 0],
-    [['kaneo'], { answers: ['', NEW_KEY], kaneo: () => json({ message: NEW_KEY }, 500) }, () => {}, 1],
-    [['kaneo', '--now'], { answers: ['', NEW_KEY], programs: journal }, (t) => void (t.state.comes = 'failed'), 1],
+    [['kaneo', '--now'], { answers: [NEW_PASSWORD] }, () => {}, 0],
+    [['kaneo'], { answers: [NEW_PASSWORD], kaneo: () => json({ message: NEW_PASSWORD }, 500) }, () => {}, 1],
+    [['kaneo', '--now'], { answers: [NEW_PASSWORD], programs: journal }, (t) => void (t.state.comes = 'failed'), 1],
   ];
   for (const [args, options, change, code] of cases) {
     const t = await running(options);
@@ -650,6 +670,6 @@ test('no secret is in any output, argument, log or file but its own, whether it 
     assert.equal(await main(['rotate', ...args], t.vm), code, t.output());
     const events = statePaths(t.home).events;
     const seen = [t.output(), ...t.order(), existsSync(events) ? readFileSync(events, 'utf8') : ''].join('\n');
-    for (const secret of [OLD_KEY, NEW_KEY, OLD_TOKEN, NEW_TOKEN]) assert.ok(!seen.includes(secret), seen);
+    for (const secret of [OLD_PASSWORD, NEW_PASSWORD, OLD_TOKEN, NEW_TOKEN]) assert.ok(!seen.includes(secret), seen);
   }
 });

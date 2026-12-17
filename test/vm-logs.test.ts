@@ -9,6 +9,7 @@ import { statePaths } from '../lib/paths.ts';
 import { runner, spawner } from '../lib/vm/context.ts';
 import { main } from '../lib/vm/main.ts';
 import { GONE, ROOT, STORED_TOKEN, fakeVm, installed } from './helpers/fake-vm.ts';
+import { BOT, saveBot } from './helpers/fake-web.ts';
 import { holdLock } from './helpers/temper-process.ts';
 
 const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
@@ -249,14 +250,16 @@ describe('temper logs --no-follow', { concurrency: true }, () => {
 
   test('a stored secret in either source is hidden', async () => {
     const t = setUp({
-      events: event(at('10:00:00.000'), `LINK-2 said KANEO-KEY and ${STORED_TOKEN}`),
-      journal: entry(at('10:01:00.000'), `said KANEO-KEY and ${STORED_TOKEN}`),
+      events: event(at('10:00:00.000'), `LINK-2 said ${BOT.password}, KANEO-KEY and ${STORED_TOKEN}`),
+      journal: entry(at('10:01:00.000'), `said ${BOT.password}, KANEO-KEY and ${STORED_TOKEN}`),
     });
-    const key = join(t.home, '.config', 'temper', 'kaneo');
-    mkdirSync(dirname(key), { recursive: true });
-    writeFileSync(key, 'url=https://kaneo.test\nkey=KANEO-KEY\n', { mode: 0o600 });
+    saveBot(t.home);
+    // The user's own, which the watcher used before it had a sign-in.
+    writeFileSync(join(t.home, '.config', 'temper', 'kaneo'), 'url=https://kaneo.test\nkey=KANEO-KEY\n', {
+      mode: 0o600,
+    });
     assert.equal(await t.print(), 0);
-    assert.equal(t.output(), '19:00  LINK-2 said *** and ***\n19:01  [service] said *** and ***');
+    assert.equal(t.output(), '19:00  LINK-2 said ***, *** and ***\n19:01  [service] said ***, *** and ***');
   });
 });
 

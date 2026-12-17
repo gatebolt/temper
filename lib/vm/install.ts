@@ -2,24 +2,24 @@
 // at a question leaves the VM as it was.
 import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { keyFilePath } from '../keyfile.ts';
+import { BOT_FILE_REL, KEY_FILE_REL, botFilePath, keyFilePath } from '../keyfile.ts';
 import { loopAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
   PLUGIN_MS,
-  kaneoCheck,
   keyringChecks,
   otherVersion,
   pluginCheck,
   printChecks,
   readPlugins,
+  savedLogin,
   serviceFacts,
   storedToken,
   toolChecks,
 } from './checks.ts';
-import type { Check, Plugin, ServiceFacts } from './checks.ts';
+import type { BotLogin, Check, LinkedProject, Plugin, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { STOPPED, UNTIL_RESUME, pausedNote } from './control.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
@@ -29,7 +29,7 @@ import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
 import { findClaude, limited } from './programs.ts';
 import { SECRETS } from './secrets.ts';
-import type { KaneoKey, Secret } from './secrets.ts';
+import type { Secret } from './secrets.ts';
 import { asService, enable, firstLine, isUnitCurrent, reachSystemd, unfit, unitPath, writeUnit } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -113,11 +113,14 @@ function judge<T>(value: T, tested: Check[], moved = ''): Stored<T> {
   throw new NotNow([own], `Nothing was changed. Run temper install again when that works${moved}.`);
 }
 
-async function storedKey(vm: Vm): Promise<Stored<KaneoKey>> {
+async function storedLogin(vm: Vm): Promise<Stored<BotLogin>> {
   const value = await SECRETS.kaneo.stored(vm);
-  if (value) return judge(value, await SECRETS.kaneo.test(vm, value), ', or temper rotate kaneo if Kaneo has moved');
-  const why = existsSync(keyFilePath(vm.home)) ? firstLine((await kaneoCheck(vm)).found) : '';
-  return { value: null, tested: [], why };
+  if (value) {
+    const tested = await SECRETS.kaneo.test(vm, value);
+    return judge(value, tested, `, or after rm ~/${BOT_FILE_REL} if Kaneo has moved`);
+  }
+  const saved = existsSync(botFilePath(vm.home)) ? savedLogin(vm) : null;
+  return { value: null, tested: [], why: saved && 'result' in saved ? saved.found : '' };
 }
 
 // The token gh holds, or null.
@@ -136,10 +139,15 @@ function printStored(vm: Vm, label: string, { value, tested: [own, ...lacking], 
   printChecks(vm, lacking);
 }
 
-async function askUntilItWorks<T>(vm: Vm, secret: Secret<T>, kaneo?: KaneoKey): Promise<T> {
-  for (let again = false; ; again = true) {
-    const value = await secret.ask(vm, { ...INSTALLING, again });
-    const [own, ...lacking] = await secret.test(vm, value, kaneo);
+async function askUntilItWorks<T>(
+  vm: Vm,
+  secret: Secret<T>,
+  linked?: LinkedProject[] | null,
+): Promise<{ value: T; projects?: LinkedProject[] | null }> {
+  for (let last: T | undefined; ;) {
+    const value = await secret.ask(vm, { ...INSTALLING, last });
+    last = value;
+    const [own, ...lacking] = await secret.test(vm, value, linked);
     if (own.result !== 'ok') {
       vm.out(`    ✗ ${own.found}`);
       if (own.fix) vm.out(`      Fix: ${own.fix}`);
@@ -147,13 +155,15 @@ async function askUntilItWorks<T>(vm: Vm, secret: Secret<T>, kaneo?: KaneoKey): 
     }
     vm.out(`    ✓ ${own.found}`);
     printChecks(vm, lacking);
-    if (!lacking.some((c) => c.access) || (await vm.term.confirm('  Use it all the same?'))) return value;
+    if (!lacking.some((c) => c.access) || (await vm.term.confirm('  Use it all the same?'))) {
+      return { value, projects: own.projects };
+    }
   }
 }
 
 // Whether the watcher may use the user's own sign-in in gh.
-async function maySignIn(vm: Vm, token: string, kaneo: KaneoKey): Promise<boolean> {
-  const [own, ...lacking] = await SECRETS.github.test(vm, token, kaneo);
+async function maySignIn(vm: Vm, token: string, linked: LinkedProject[] | null): Promise<boolean> {
+  const [own, ...lacking] = await SECRETS.github.test(vm, token, linked);
   if (own.result !== 'ok') {
     vm.out(`  gh is signed in, but the watcher can't use that: ${own.found}`);
     vm.out("  The token you give takes the place of gh's sign-in.");
@@ -171,7 +181,7 @@ async function maySignIn(vm: Vm, token: string, kaneo: KaneoKey): Promise<boolea
 }
 
 // Each is null when the one that is stored stays.
-type Given = { key: KaneoKey | null; token: string | null };
+type Given = { login: BotLogin | null; token: string | null };
 
 // Whether the service is as temper install would leave it.
 function isServiceDone(vm: Vm, claude: string, facts: ServiceFacts) {
@@ -206,7 +216,7 @@ async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
     if (r.status === 0) return true;
     const why = firstLine(r.stderr) || `it ended with ${r.status}`;
     printChecks(vm, [broken('plugin', `${what}: ${why}`, `claude ${args.join(' ')}`)]);
-    vm.out('No key or token was saved. Once that command works, run temper install again.');
+    vm.out('No password or token was saved. Once that command works, run temper install again.');
     return false;
   };
   if (plugins.some((p) => p.state === 'missing')) {
@@ -264,11 +274,20 @@ async function setUpService(vm: Vm, claude: string): Promise<number> {
   return 0;
 }
 
+// The first time, the user's own key file is named: it is theirs, and other temper commands may use it.
+async function saveLogin(vm: Vm, login: BotLogin) {
+  const isFirst = !existsSync(botFilePath(vm.home));
+  await SECRETS.kaneo.save(vm, login);
+  if (!isFirst || !existsSync(keyFilePath(vm.home))) return;
+  vm.out('  The watcher no longer uses your own Kaneo key. If nothing else on this VM does:');
+  vm.out(`    rm ~/${KEY_FILE_REL}`);
+}
+
 // All that changes anything, under the lock.
 async function change(
   vm: Vm,
   plugins: Plugin[],
-  { key, token }: Given,
+  { login, token }: Given,
   { claude, now, paused }: { claude: string; now: boolean; paused: boolean },
 ): Promise<number> {
   const wasCut = isCut(vm);
@@ -283,7 +302,7 @@ async function change(
   }
   const facts = await serviceFacts(vm);
   if (vm.signal.aborted) throw new Cancelled();
-  if (key === null && !wasCut && isServiceDone(vm, claude, facts)) {
+  if (login === null && !wasCut && isServiceDone(vm, claude, facts)) {
     clearMark(vm.home);
     pauseIfAsked(vm, paused);
     if (facts.state === 'stopped') vm.out(`  ${STOPPED}`);
@@ -293,7 +312,7 @@ async function change(
     finishesFirst(vm, async () => {
       const own = finishing(vm);
       await mark(own, paused, { token: true });
-      if (key !== null) await SECRETS.kaneo.save(own, key);
+      if (login !== null) await saveLogin(own, login);
       return setUpService(own, claude);
     }),
   );
@@ -304,15 +323,15 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
   const { warnings, plugins, facts } = await survey(vm);
   // The checks found one.
   const claude = findClaude(vm.env.PATH)!;
-  const key = await storedKey(vm);
+  const login = await storedLogin(vm);
   const held = await heldToken(vm);
   // Until there is a service, what gh holds is the user's own sign-in, unless an install that was cut off put it there.
   const isOurs = existsSync(unitPath(vm.home)) || (readMark(vm.home)?.token ?? false);
-  const tokenOf = async (kaneo: KaneoKey): Promise<Stored<string>> =>
+  const tokenOf = async (linked: LinkedProject[] | null): Promise<Stored<string>> =>
     held !== null && isOurs
-      ? judge(held, await SECRETS.github.test(vm, held, kaneo))
+      ? judge(held, await SECRETS.github.test(vm, held, linked))
       : { value: null, tested: [], why: '' };
-  const known = key.value && (await tokenOf(key.value));
+  const known = login.value && (await tokenOf(login.tested[0].projects ?? null));
 
   const isPaused = !options.paused || readPause(vm.home)?.by === 'user';
   if (
@@ -334,7 +353,7 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
   if (!vm.term.isTTY) {
     const because = (why: string | undefined) => (why ? `: ${why}` : '');
     const missing = [];
-    if (!key.value) missing.push(`  the Kaneo URL and key${because(key.why)}`);
+    if (!login.value) missing.push(`  the Kaneo URL, and AI Snr Dev's email and password${because(login.why)}`);
     if (held !== null && !isOurs) missing.push('  a GitHub token, or your Yes to the sign-in that gh has');
     else if (held === null || known?.why) missing.push(`  a GitHub token${because(known?.why)}`);
     if (missing.length) {
@@ -344,17 +363,17 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
 
   vm.out('  ✓ All checks passed');
   printChecks(vm, warnings);
-  printStored(vm, 'Kaneo key', key);
-  const newKey = key.value ? null : await askUntilItWorks(vm, SECRETS.kaneo);
-  const kaneo = (key.value ?? newKey)!;
-  const token = known ?? (await tokenOf(kaneo));
+  printStored(vm, 'Kaneo', login);
+  const newLogin = login.value ? null : await askUntilItWorks(vm, SECRETS.kaneo);
+  const linked = (newLogin ?? login.tested[0]).projects ?? null;
+  const token = known ?? (await tokenOf(linked));
   printStored(vm, 'GitHub token', token);
-  const keeps = token.value !== null || (held !== null && !isOurs && (await maySignIn(vm, held, kaneo)));
-  const newToken = keeps ? null : await askUntilItWorks(vm, SECRETS.github, kaneo);
+  const keeps = token.value !== null || (held !== null && !isOurs && (await maySignIn(vm, held, linked)));
+  const newToken = keeps ? null : await askUntilItWorks(vm, SECRETS.github, linked);
 
   const wasPaused = readPause(vm.home)?.by === 'user';
   const code = await lockedInTurn(vm, 'install', (own) =>
-    change(own, plugins, { key: newKey, token: newToken }, { claude, ...options }),
+    change(own, plugins, { login: newLogin?.value ?? null, token: newToken?.value ?? null }, { claude, ...options }),
   );
   if (code === 0) {
     const note = options.paused && !wasPaused ? `Paused: ${UNTIL_RESUME}.` : pausedNote(vm);
@@ -373,8 +392,9 @@ export const install: Command = {
 Set up this VM, or check and repair that setup. Safe to run twice.
 
 It checks the tools first and changes nothing until all are right. It installs
-no tools itself: it says how to. Then it asks for the Kaneo key and the GitHub
-token, unless those that are stored work, and tests them. Last it adds the
+no tools itself: it says how to. Then it asks for the email and password of
+AI Snr Dev, the Kaneo account the watcher acts as, and for the GitHub token,
+unless those that are stored work, and tests them. Last it adds the
 plugins that are missing and starts the watcher.
 
 A watcher that runs already finishes its card first. --now cuts the card off,

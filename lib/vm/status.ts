@@ -38,8 +38,8 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
 async function webChecks(vm: Vm) {
   const token = storedToken(vm);
   const keyring = keyringChecks(vm, LOGOUT_FIX.install);
-  const { projects, ...kaneo } = await kaneoCheck(vm);
-  return [kaneo, ...(await githubChecks(vm, projects, await token)), ...(await keyring)];
+  const kaneo = await kaneoCheck(vm);
+  return [kaneo, ...(await githubChecks(vm, kaneo.projects, await token)), ...(await keyring)];
 }
 
 function stateText(vm: Vm, { state, active, exit, since }: ServiceFacts) {
@@ -104,8 +104,9 @@ export const status: Command = {
 
 Show whether everything is OK, and how to fix what isn't.
 
-It checks the tools, the service, Kaneo, the GitHub token and each linked
-repo, then shows what the watcher is doing. It changes nothing. The exit code
+It checks the tools, the service, who the watcher acts as in Kaneo, the
+GitHub token and each linked repo. Then it
+shows what the watcher is doing. It changes nothing. The exit code
 is 1 when something is broken; warnings alone leave it 0.`,
   async run(args, vm) {
     parseArgs({ args, options: {} });

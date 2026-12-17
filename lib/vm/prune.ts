@@ -3,12 +3,11 @@
 import { existsSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { createBoard, githubRepoOf, listWorkspaces } from '../board.ts';
+import { createBoard, githubRepoOf } from '../board.ts';
 import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { createClient } from '../kaneo.ts';
 import type { Client } from '../kaneo.ts';
-import { readKaneoKey } from '../keyfile.ts';
 import { isRepo, shareDir, statePaths } from '../paths.ts';
 import { prStore } from '../prs.ts';
 import { safeGit } from '../safe-git.ts';
@@ -163,24 +162,24 @@ async function readBoard(client: Client, project: LinkedProject): Promise<Board>
 
 // Every linked project with its cards, or null, which is said here, when not all projects could be listed.
 async function readBoards(vm: Vm): Promise<Board[] | null> {
-  const { projects, ...check } = await kaneoCheck(vm);
+  const boards: Board[] = [];
+  const fetch: typeof vm.fetch = (input, init) =>
+    vm.fetch(input, { ...init, signal: AbortSignal.any([vm.signal, ...(init?.signal ? [init.signal] : [])]) });
+  const check = await kaneoCheck(vm, undefined, async (session, projects) => {
+    const client = createClient({ ...session, fetch, sleep: vm.sleep });
+    for (const project of projects) {
+      if (vm.signal.aborted) throw new Cancelled();
+      boards.push(await readBoard(client, project));
+    }
+  });
   if (vm.signal.aborted) throw new Cancelled();
-  if (!projects) {
+  if (!check.projects) {
     printChecks(vm, [check]);
     return null;
   }
-  const { url, key } = readKaneoKey({ home: vm.home });
-  const fetch: typeof vm.fetch = (input, init) =>
-    vm.fetch(input, { ...init, signal: AbortSignal.any([vm.signal, ...(init?.signal ? [init.signal] : [])]) });
-  const client = createClient({ url, token: key, fetch, sleep: vm.sleep });
-  if (!projects.length && !(await listWorkspaces(client)).length) {
-    vm.err("Kaneo shows this key no workspace, so it can't say which repos are linked.");
+  if (!check.bot?.isMember) {
+    vm.err(`${check.bot?.name} is in no workspace, so Kaneo can't say which repos are linked.`);
     return null;
-  }
-  const boards: Board[] = [];
-  for (const project of projects) {
-    boards.push(await readBoard(client, project));
-    if (vm.signal.aborted) throw new Cancelled();
   }
   return boards;
 }

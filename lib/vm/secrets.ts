@@ -1,36 +1,39 @@
 // The one place that knows each secret: what to ask, how to test it, where it is kept and how the old one is revoked.
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { keyFilePath, readKaneoKey } from '../keyfile.ts';
+import { botEmailProblem, botFilePath, readKaneoKey } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import {
   LOGOUT_FIX,
+  NO_BOARD,
   TOKENS_URL,
   TOKEN_PERMISSIONS,
   githubChecks,
   kaneoCheck,
   publicNote,
   repoAccess,
+  savedLogin,
   storedToken,
 } from './checks.ts';
-import type { Check } from './checks.ts';
+import type { BotLogin, Check, LinkedProject } from './checks.ts';
 import type { Vm } from './context.ts';
 import { asService, firstLine } from './service.ts';
 
 // `installing`: as temper install asks for it, and with the programs that the unit it writes will find.
 type Options = { installing?: boolean };
-// `again`: the question alone, after an answer that was no good.
-type AskOptions = Options & { again?: boolean };
+// `last` is an answer that was no good: the question alone is asked again.
+type AskOptions<T> = Options & { last?: T };
 export interface Secret<T> {
   id: 'github' | 'kaneo';
   // Whether a running watcher has to start again to use a new one.
   restart: boolean;
-  // How to end the old one.
+  // How to end the old one, and what to say when the new one is no other.
   revoke: string;
-  ask(vm: Vm, options?: AskOptions): Promise<T>;
+  same: string;
+  ask(vm: Vm, options?: AskOptions<T>): Promise<T>;
   // The first check is the secret's own: unless it is ok, the secret must not be saved. The others are what it lacks.
-  // `kaneo` is the key that gives the linked repos, when that isn't the saved one.
-  test(vm: Vm, value: T, kaneo?: KaneoKey): Promise<Check[]>;
+  // `projects` are the linked ones, when Kaneo was asked for them already: null when it couldn't say.
+  test(vm: Vm, value: T, projects?: LinkedProject[] | null): Promise<Check[]>;
   save(vm: Vm, value: T, options?: Options): Promise<void>;
   // Null when there is none, or it can't be read.
   stored(vm: Vm): Promise<T | null>;
@@ -54,8 +57,9 @@ const github: Secret<string> = {
   id: 'github',
   restart: false,
   revoke: `Now delete the old token: ${TOKENS_URL}`,
-  ask(vm, { installing = false, again = false } = {}) {
-    if (installing && again) return askSecret(vm, '  GitHub token:');
+  same: "It is the one that was stored already, so don't delete it.",
+  ask(vm, { installing = false, last } = {}) {
+    if (installing && last !== undefined) return askSecret(vm, '  GitHub token:');
     if (installing) {
       vm.out(`  Make a token at ${TOKENS_URL}`);
       vm.out(`  with ${TOKEN_PERMISSIONS} on each linked repo.`);
@@ -66,8 +70,8 @@ const github: Secret<string> = {
     vm.out('Only reading can be tested, so check that it may write.');
     return askSecret(vm, 'Paste the new GitHub token:');
   },
-  async test(vm, token, kaneo) {
-    const { projects } = await kaneoCheck(vm, kaneo);
+  async test(vm, token, known) {
+    const projects = known === undefined ? (await kaneoCheck(vm)).projects : known;
     // A project's wrong GitHub: line says nothing about the token.
     const linked = projects && projects.filter((p) => isRepo(p.github));
     const [own, ...others] = await githubChecks(vm, linked, { token });
@@ -109,7 +113,7 @@ const github: Secret<string> = {
   isSame: (a, b) => a === b,
 };
 
-// As it is saved, or null when it isn't one to send a key to.
+// As it is saved, or null when it isn't one to send a password to.
 function kaneoUrl(text: string): string | null {
   if (!URL.canParse(text)) return null;
   const { protocol, username, password, origin, pathname } = new URL(text);
@@ -117,39 +121,72 @@ function kaneoUrl(text: string): string | null {
   return `${origin}${pathname}`.replace(/\/+$/, '');
 }
 
-export type KaneoKey = { url: string; key: string };
-
-async function storedKaneo(vm: Vm): Promise<KaneoKey | null> {
+// The user's own key, which the watcher used before it had a sign-in. It can still be in the logs.
+function ownKey(vm: Vm) {
   try {
-    const saved = readKaneoKey({ home: vm.home });
-    vm.secrets.push(saved.key);
-    return saved;
+    const own = readKaneoKey({ home: vm.home });
+    vm.secrets.push(own.key);
+    return own;
   } catch {
     return null;
   }
 }
 
-const kaneo: Secret<KaneoKey> = {
+async function storedKaneo(vm: Vm): Promise<BotLogin | null> {
+  ownKey(vm);
+  const saved = savedLogin(vm);
+  if ('result' in saved) return null;
+  vm.secrets.push(saved.password);
+  return saved;
+}
+
+// Asks until `read` takes the answer, which is `known` for an empty one.
+async function askFor(vm: Vm, what: string, known: string, read: (answer: string) => { value: string } | string) {
+  for (;;) {
+    const given = read((await vm.term.ask(`  ${what}${known ? ` [${known}]` : ''}:`)) || known);
+    if (typeof given !== 'string') return given.value;
+    vm.err(`  ${given}`);
+  }
+}
+
+const kaneo: Secret<BotLogin> = {
   id: 'kaneo',
   restart: true,
-  revoke: "Now delete the old key in Kaneo's settings.",
-  async ask(vm, { installing = false } = {}) {
-    const indent = installing ? '  ' : '';
-    const known = kaneoUrl((await storedKaneo(vm))?.url ?? '');
-    for (;;) {
-      const url = kaneoUrl((await vm.term.ask(`${indent}Kaneo URL${known ? ` [${known}]` : ''}:`)) || (known ?? ''));
-      if (url) return { url, key: await askSecret(vm, installing ? '  Kaneo key:' : 'Paste the new Kaneo key:') };
-      vm.err(`${indent}Give a URL that starts with https:// or http://, without a password in it.`);
+  revoke: 'The old password no longer works: Kaneo keeps only one.',
+  same: 'It is the one that was stored already.',
+  async ask(vm, { installing = false, last } = {}) {
+    const stored = await storedKaneo(vm);
+    if (!installing) {
+      if (!stored) throw new Error("there is no sign-in to change AI Snr Dev's password in: run temper install");
+      vm.out("First change AI Snr Dev's password in Kaneo. The watcher's own keys change daily by themselves.");
+      return { ...stored, password: await askSecret(vm, "AI Snr Dev's new password:") };
     }
+    if (!last) {
+      vm.out("  The watcher signs in to Kaneo as an account of its own, AI Snr Dev. Make it in Kaneo's");
+      vm.out('  admin panel, with an email address of its own that is marked verified there.');
+    }
+    const known = last ?? stored;
+    const url = await askFor(vm, 'Kaneo URL', kaneoUrl((known ?? ownKey(vm))?.url ?? '') ?? '', (answer) => {
+      const value = kaneoUrl(answer);
+      return value ? { value } : 'Give a URL that starts with https:// or http://, without a password in it.';
+    });
+    const email = await askFor(
+      vm,
+      "AI Snr Dev's email",
+      known?.email ?? '',
+      (value) => botEmailProblem(value) ?? { value },
+    );
+    return { url, email, password: await askSecret(vm, "  AI Snr Dev's password:") };
   },
   async test(vm, value) {
-    const { projects, ...check } = await kaneoCheck(vm, value);
-    if (!projects) return [check];
-    const count = projects.length || 'no';
-    return [ok('kaneo', `works, ${count} linked board${count === 1 ? '' : 's'}`)];
+    const check = await kaneoCheck(vm, value);
+    const { projects, bot } = check;
+    if (!projects || !bot) return [check];
+    const boards = `, ${projects.length || 'no'} linked board${projects.length === 1 ? '' : 's'}`;
+    return [{ ...ok('kaneo', `signed in as ${bot.name}${bot.isMember ? boards : NO_BOARD}`), projects }];
   },
-  async save(vm, { url, key }) {
-    const file = keyFilePath(vm.home);
+  async save(vm, { url, email, password }) {
+    const file = botFilePath(vm.home);
     const folder = dirname(file);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     chmodSync(folder, 0o700);
@@ -157,14 +194,18 @@ const kaneo: Secret<KaneoKey> = {
     try {
       // A killed run can have left its own, with a secret in it. One name for all, so that this clears it.
       rmSync(temp, { force: true });
-      writeFileSync(temp, `url=${url}\nkey=${key}\n`, { mode: 0o600, flag: 'wx', flush: true });
+      writeFileSync(temp, `url=${url}\nemail=${email}\npassword=${password}\n`, {
+        mode: 0o600,
+        flag: 'wx',
+        flush: true,
+      });
       renameSync(temp, file);
     } finally {
       rmSync(temp, { force: true });
     }
   },
   stored: storedKaneo,
-  isSame: (a, b) => a.key === b.key,
+  isSame: (a, b) => a.password === b.password,
 };
 
 export const SECRETS = { github, kaneo };

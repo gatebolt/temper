@@ -24,7 +24,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GH, GONE, NOON, fakeVm, installed, knows } from './helpers/fake-vm.ts';
-import { json, repoBody, web } from './helpers/fake-web.ts';
+import { SIGN_IN, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 // @ts-expect-error plain JavaScript
 import { makeRepo } from './helpers/git-fixture.mjs';
@@ -110,9 +110,7 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
     },
   });
   const t = fakeVm({ fetch: net.fetch, programs: { docker: DOCKER, ...programs }, ...options });
-  const key = join(t.home, '.config', 'temper', 'kaneo');
-  mkdirSync(dirname(key), { recursive: true });
-  writeFileSync(key, 'url=https://kaneo.test\nkey=the-key\n', { mode: 0o600 });
+  saveBot(t.home);
 
   // A clone and its mirror, as the watcher makes them.
   const clone = (repo: string) => {
@@ -160,6 +158,7 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
     ...t,
     boards,
     asked: net.asked,
+    open: net.open,
     onGithub,
     clone,
     build,
@@ -1053,10 +1052,12 @@ describe('Kaneo', { concurrency: true }, () => {
       return path.endsWith('=ws2') ? json({ message: 'it broke' }, 500) : undefined;
     };
     const none: Route = (path) => (path === '/api/workspace' ? json([]) : undefined);
+    const refused: Route = (path) => (path === SIGN_IN ? refusal(401, 'INVALID_EMAIL_OR_PASSWORD') : undefined);
     for (const [kaneo, says] of [
       [down, /can't reach Kaneo/],
+      [refused, /the email or the password is wrong\n {6}Fix: temper rotate kaneo/],
       [half, /it broke/],
-      [none, /Kaneo shows this key no workspace/],
+      [none, /AI Snr Dev is in no workspace, so Kaneo can't say which repos are linked\./],
     ] as [Route, RegExp][]) {
       const t = vm([links(card(12, 'Done'))], { kaneo });
       t.clone(LINKS);
@@ -1068,6 +1069,16 @@ describe('Kaneo', { concurrency: true }, () => {
       assert.ok(existsSync(tree) && existsSync(old));
       assert.equal(readPause(t.home), null);
     }
+  });
+
+  test('each reading of Kaneo is one sign-in, which ends with it', async () => {
+    const t = vm([links(card(12, 'Done')), { key: 'site', repo: 'gatebolt/site', broken: true }]);
+    t.clone(LINKS);
+    t.build(LINKS, 'feat/link-12-a');
+    const signIns = () => t.asked.filter((a) => a.url.endsWith(SIGN_IN)).length;
+    whileAsked(t, () => assert.deepEqual([signIns(), t.open()], [1, 0]));
+    await t.prune();
+    assert.deepEqual([signIns(), t.open()], [2, 0]);
   });
 
   test('a board that can not be read is no clean bill: exit 1', async () => {

@@ -27,7 +27,7 @@ import {
   knows,
   putPrograms,
 } from './helpers/fake-vm.ts';
-import { json, repoBody, setUp, web } from './helpers/fake-web.ts';
+import { BOT, SESSION, SIGN_IN, json, refusal, repoBody, saveBot, setUp, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
@@ -35,7 +35,8 @@ process.env.TZ = 'UTC';
 
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const NODE = process.versions.node.split('.').slice(0, 2).join('.');
-const KEY = 'kaneo-key-abc';
+const { password: PASSWORD, email: EMAIL } = BOT;
+const KANEO_OK = `Kaneo reachable, acting as AI Snr Dev (${EMAIL})`;
 const TOKENS = 'https://github.com/settings/personal-access-tokens';
 const PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
 const GITHUB_OK = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
@@ -51,6 +52,8 @@ const REPORT = {
   paused: [],
   watcherPaused: null,
   kaneoRequestsLastMinute: 3,
+  actingAs: { name: 'AI Snr Dev', email: BOT.email },
+  skipped: [] as { name: string; reason: string }[],
 };
 const EVENTS = [
   '2026-12-17T10:38:00.000Z LINK-20 build: task 1/4 — passed review',
@@ -60,21 +63,19 @@ const EVENTS = [
 type Options = Parameters<typeof fakeVm>[0] & Parameters<typeof web>[0];
 
 // A VM with everything in order and a card being built.
-async function healthy({ repos, kaneo, github, ...options }: Options = {}) {
-  const net = web({ repos, kaneo, github });
+async function healthy({ repos, kaneo, github, wrong, ...options }: Options = {}) {
+  const net = web({ repos, kaneo, github, wrong });
   const t = fakeVm({ fetch: net.fetch, ...options });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
   await enable(t.vm);
   installed(t.home);
-  const key = join(t.home, '.config', 'temper', 'kaneo');
-  mkdirSync(dirname(key), { recursive: true });
-  writeFileSync(key, `url=https://kaneo.test\nkey=${KEY}\n`, { mode: 0o600 });
+  const bot = saveBot(t.home);
   t.report(REPORT);
   writeFileSync(statePaths(t.home).events, `${EVENTS.join('\n')}\n`);
   // On a busy machine even a fake program can take longer than its limit.
   const { run } = t.vm;
   t.vm.run = (cmd, args, options) => run(cmd, args, { ...options, timeoutMs: undefined });
-  return { ...t, key, asked: net.asked, events: statePaths(t.home).events, run };
+  return { ...t, bot, asked: net.asked, open: net.open, events: statePaths(t.home).events, run };
 }
 
 const without = <T extends object>(calls: T, changes: Partial<Record<keyof T, string>>) =>
@@ -101,7 +102,7 @@ Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
   ✓ Superpowers and Matt's skills installed
   ✓ Service on, and stays on after you log out
-  ✓ Kaneo reachable, key works
+  ✓ ${KANEO_OK}
   ✓ ${GITHUB_OK}
 
 Now
@@ -131,7 +132,7 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
   ✓ Superpowers and Matt's skills installed
   ✓ Service on, and stays on after you log out
-  ✓ Kaneo reachable, key works
+  ✓ ${KANEO_OK}
   ✓ ${GITHUB_OK}
   ✗ gatebolt/new-app: the GitHub token can't read this repo
       Fix: add it to the token at ${TOKENS}, with ${PERMISSIONS}
@@ -334,31 +335,63 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     '  ✗ Paused by a temper install that no longer runs, so no card starts\n      Fix: temper install',
   ],
   [
-    'a key file others can read',
+    'a sign-in file others can read',
     {},
-    (t) => chmodSync(t.key, 0o644),
-    '  ✗ ~/.config/temper/kaneo is mode 0644, and anyone else on this machine could read it. ' +
-      'Run: chmod 600 ~/.config/temper/kaneo',
+    (t) => chmodSync(t.bot, 0o644),
+    '  ✗ ~/.config/temper/kaneo-bot is mode 0644, and anyone else on this machine could read it. ' +
+      'Run: chmod 600 ~/.config/temper/kaneo-bot\n',
   ],
   [
-    'a malformed key file',
+    'a malformed sign-in file',
     {},
-    (t) => writeFileSync(t.key, 'url=https://kaneo.test\n'),
-    '  ✗ ~/.config/temper/kaneo has no key= line.\n      Create it in a shell',
+    (t) => writeFileSync(t.bot, 'url=https://kaneo.test\nemail=a@b.test\n'),
+    '  ✗ ~/.config/temper/kaneo-bot has no password= line.\n      Fix: temper install\n',
   ],
-  ['a refused key', { kaneo: () => json({}, 401) }, null, '  ✗ Kaneo refused the key\n      Fix: temper rotate kaneo'],
+  [
+    'a refused password',
+    { wrong: [PASSWORD] },
+    null,
+    `  ✗ Kaneo refused the sign-in as ${EMAIL}: the email or the password is wrong\n` +
+      '      Fix: temper rotate kaneo, or temper install if it is the email',
+  ],
+  [
+    'an email that is not verified',
+    { kaneo: (path) => (path === SIGN_IN ? refusal(403, 'EMAIL_NOT_VERIFIED') : undefined) },
+    null,
+    `  ✗ ${EMAIL} isn't marked verified in Kaneo, so Kaneo won't sign it in\n` +
+      "      Fix: mark it verified in Kaneo's admin panel",
+  ],
+  [
+    'an address that Kaneo does not trust',
+    { kaneo: (path) => (path === SIGN_IN ? refusal(403, 'INVALID_ORIGIN') : undefined) },
+    null,
+    "  ✗ Kaneo doesn't trust the address https://kaneo.test\n" +
+      '      Fix: in temper install, give the address Kaneo is set up with (its KANEO_CLIENT_URL or KANEO_API_URL)',
+  ],
   [
     'no Kaneo',
     { kaneo: () => new TypeError('fetch failed') },
     null,
     "  ✗ can't reach Kaneo at https://kaneo.test\n" +
-      '      Fix: check that Kaneo is up, and the url in ~/.config/temper/kaneo',
+      '      Fix: check that Kaneo is up, and the url in ~/.config/temper/kaneo-bot',
   ],
   [
     'Kaneo failing',
     { kaneo: () => new Response('bad gateway', { status: 502 }) },
     null,
+    '  ✗ Kaneo at https://kaneo.test has a problem: Kaneo answered 502',
+  ],
+  [
+    'Kaneo failing once signed in',
+    { kaneo: (path) => (path === '/api/workspace' ? new Response('bad gateway', { status: 502 }) : undefined) },
+    null,
     '  ✗ Kaneo at https://kaneo.test has a problem: Kaneo answered 502 for GET /workspace',
+  ],
+  [
+    "another site's 404",
+    { kaneo: () => new Response('<html>', { status: 404 }) },
+    null,
+    "  ✗ What answers at https://kaneo.test isn't Kaneo",
   ],
   [
     "a url that isn't Kaneo's",
@@ -432,7 +465,13 @@ describe('broken', { concurrency: true }, () => {
       for (const part of expected.split('\n…\n')) assert.ok(text.includes(part), `${part}\n--- not in ---\n${text}`);
       assert.equal(code, 1);
       assert.ok(text.includes('\nLast events\n'), text);
-      assert.ok(!text.includes(KEY) && !text.includes(STORED_TOKEN) && !text.includes('shell-token'), text);
+      assert.ok(
+        !text.includes(PASSWORD) &&
+          !text.includes(SESSION) &&
+          !text.includes(STORED_TOKEN) &&
+          !text.includes('shell-token'),
+        text,
+      );
     });
   }
 });
@@ -473,7 +512,10 @@ test('a VM with nothing on it: everything broken is listed, and nothing crashes'
   const text = t.output();
   assert.match(text, new RegExp(`^temper ${VERSION.replaceAll('.', '\\.')} {3}not installed\n`));
   assert.match(text, /✗ No watcher is installed on this VM\n {6}Fix: temper install/);
-  assert.match(text, /✗ temper needs the Kaneo file ~\/\.config\/temper\/kaneo, and it is missing\.\n {6}Create it/);
+  assert.match(
+    text,
+    /✗ temper needs the Kaneo file ~\/\.config\/temper\/kaneo-bot, and it is missing\.\n {6}Fix: temper install\n/,
+  );
   assert.match(text, /\nNow\n {2}no report from the watcher yet\n\nLast events\n {2}none yet$/);
 });
 
@@ -513,8 +555,13 @@ const WARNINGS: [string, Options, RegExp][] = [
   ],
   [
     'Kaneo limiting requests',
-    { kaneo: () => json({}, 429, { 'retry-after': '60' }) },
-    /! can't tell whether the Kaneo key works: Kaneo is limiting requests\n/,
+    { kaneo: (path) => (path === '/api/workspace' ? json({}, 429, { 'retry-after': '60' }) : undefined) },
+    /! can't tell whether Kaneo works: it is limiting requests\n/,
+  ],
+  [
+    'Kaneo limiting sign-ins',
+    { kaneo: (path) => (path === SIGN_IN ? refusal(429, 'RATE_LIMITED') : undefined) },
+    /! can't tell whether AI Snr Dev can sign in: Kaneo is limiting sign-ins\n {6}Fix: try again in 10 seconds\n/,
   ],
   [
     'a token about to expire',
@@ -577,10 +624,10 @@ test('a repo linked to two boards is checked once, whatever its case', async () 
   assert.equal(t.asked.filter((a) => a.url.endsWith('/contents/.claude/temper.md')).length, 1);
 });
 
-test('a key and a token given by the caller are the ones tested', async () => {
+test('a sign-in and a token given by the caller are the ones tested', async () => {
   const net = web();
   const t = fakeVm({ fetch: net.fetch, programs: { gh: GONE } });
-  const kaneo = await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'new-key' });
+  const kaneo = await kaneoCheck(t.vm, BOT);
   assert.deepEqual([kaneo.result, kaneo.projects?.map((p) => p.github)], ['ok', ['gatebolt/links']]);
   const checks = await githubChecks(t.vm, kaneo.projects, { token: 'new-token' });
   assert.deepEqual(
@@ -590,8 +637,9 @@ test('a key and a token given by the caller are the ones tested', async () => {
       ['repo gatebolt/links', 'ok'],
     ],
   );
-  assert.deepEqual([...new Set(net.asked.map((a) => a.token))], ['Bearer new-key', 'Bearer new-token']);
-  assert.deepEqual(t.vm.secrets, ['new-key', 'new-token']);
+  assert.deepEqual([...new Set(net.asked.map((a) => a.token))], [null, `Bearer ${SESSION}`, 'Bearer new-token']);
+  assert.deepEqual(t.vm.secrets, [PASSWORD, SESSION, 'new-token']);
+  assert.equal(net.open(), 0);
 });
 
 test('a version in the report that is not text is shown all the same', async () => {
@@ -600,22 +648,19 @@ test('a version in the report that is not text is shown all the same', async () 
   assert.match((await status(t)).text, new RegExp(`! The watcher still runs 17, and ${VERSION} is installed`));
 });
 
-test('a token or key that can not be sent is refused, not a network failure', async () => {
+test('a token that can not be sent is refused, not a network failure', async () => {
   const t = fakeVm({ fetch: web().fetch });
-  assert.match((await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'a\nb' })).found, /refused the key/);
   assert.match((await githubChecks(t.vm, [], { token: 'tøken' }))[0].found, /refused the token/);
 });
 
 test("a secret under test has the caller's fix, or none, and no word of the saved one", async () => {
   const no = () => json({}, 401);
-  const t = fakeVm({ fetch: web({ kaneo: no, github: no }).fetch });
-  const given = { url: 'https://kaneo.test', key: 'new-key' };
-  assert.equal((await kaneoCheck(t.vm, given)).fix, undefined);
-  assert.equal((await kaneoCheck(t.vm, { ...given, fix: 'paste it again' })).fix, 'paste it again');
+  const t = fakeVm({ fetch: web({ wrong: [PASSWORD], github: no }).fetch });
+  assert.equal((await kaneoCheck(t.vm, BOT)).fix, undefined);
   assert.equal((await githubChecks(t.vm, [], { token: 'new' }))[0].fix, undefined);
   assert.equal((await githubChecks(t.vm, [], { token: 'new', fix: 'paste it again' }))[0].fix, 'paste it again');
   const down = fakeVm();
-  assert.doesNotMatch((await kaneoCheck(down.vm, given)).fix ?? '', /\.config/);
+  assert.doesNotMatch((await kaneoCheck(down.vm, BOT)).fix ?? '', /\.config/);
   const expires = { 'github-authentication-token-expiration': '2026-12-18 12:00:00 UTC' };
   const soon = fakeVm({
     fetch: web({ github: (path) => (path === '/user' ? json({}, 200, expires) : undefined) }).fetch,
@@ -737,10 +782,16 @@ test("text from outside can't drive the terminal", async () => {
   assert.doesNotMatch(text, /^ {2}✓ made up/m);
   assert.match(text, /can't be loaded: a\[2Jbc\n/);
 
-  const down = await healthy({ kaneo: () => json({ message: `oops${nasty}` }, 500) });
-  const { text: said } = await status(down);
-  assert.match(said, /has a problem: oops/);
-  assert.doesNotMatch(said.replaceAll('\n', ''), /\p{Cc}/u);
+  for (const [path, answer, says] of [
+    ['/api/workspace', json({ message: `oops${nasty}` }, 500), /has a problem: oops/],
+    [SIGN_IN, json({ code: `ODD${nasty}\n  ✓ made up` }, 403), /refused the sign-in as .*: ODD/],
+  ] as [string, Response, RegExp][]) {
+    const bad = await healthy({ kaneo: (asked) => (asked === path ? answer.clone() : undefined) });
+    const { text: said } = await status(bad);
+    assert.match(said, says);
+    assert.doesNotMatch(said.replaceAll('\n', ''), /\p{Cc}/u);
+    assert.doesNotMatch(said, /^ *✓ made up/m);
+  }
 });
 
 test('a public repo is fine, but its access is not taken as shown', async () => {
@@ -751,7 +802,7 @@ test('a public repo is fine, but its access is not taken as shown', async () => 
   };
   const net = web({ repos, github });
   const t = fakeVm({ fetch: net.fetch });
-  const { projects } = await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'k' });
+  const { projects } = await kaneoCheck(t.vm, BOT);
   const checks = await githubChecks(t.vm, projects, { token: 'new' });
   assert.deepEqual(repoAccess(checks), { linked: 3, confirmed: 1, public: 1 });
   const open = await healthy({ repos: repos.slice(0, 2), github });
@@ -767,7 +818,7 @@ test('a public repo is fine, but its access is not taken as shown', async () => 
 test('a missing temper.md is not counted as a repo the token can not read', async () => {
   const net = web({ github: (path) => (path.includes('/contents/') ? json({}, 404) : undefined) });
   const t = fakeVm({ fetch: net.fetch });
-  const { projects } = await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'k' });
+  const { projects } = await kaneoCheck(t.vm, BOT);
   const checks = await githubChecks(t.vm, projects, { token: 'new' });
   assert.deepEqual(repoAccess(checks), { linked: 1, confirmed: 1, public: 0 });
 });
@@ -805,12 +856,12 @@ test('a renamed repo is followed, and named', async () => {
   }
 });
 
-test("a key file that can't be opened is named, with the reason", { skip: process.getuid?.() === 0 }, async () => {
+test("a sign-in file that can't be opened is named, with the reason", { skip: process.getuid?.() === 0 }, async () => {
   const t = await healthy();
-  chmodSync(t.key, 0o000);
+  chmodSync(t.bot, 0o000);
   const { code, text } = await status(t);
   assert.ok(
-    text.includes("  ✗ can't read ~/.config/temper/kaneo: permission denied\n      Fix: sudo chown watcher "),
+    text.includes("  ✗ can't read ~/.config/temper/kaneo-bot: permission denied\n      Fix: sudo chown watcher "),
     text,
   );
   assert.equal(code, 1);
@@ -908,6 +959,20 @@ test('both versions when the watcher runs another one', async () => {
     text,
   );
   assert.equal(code, 0);
+});
+
+test('a bot that is in no workspace yet is fine, and what is next is said', async () => {
+  const t = await healthy({ kaneo: (path) => (path === '/api/workspace' ? json([]) : undefined) });
+  const { code, text } = await status(t);
+  assert.ok(text.includes(`  ✓ ${KANEO_OK}; no board yet. Run /temper:setup in a repo to invite it\n`), text);
+  assert.equal(code, 0);
+});
+
+test('it signs in once, and out again', async () => {
+  const t = await healthy();
+  await status(t);
+  assert.equal(t.asked.filter((a) => a.url.endsWith(SIGN_IN)).length, 1);
+  assert.equal(t.open(), 0);
 });
 
 test('a report from before 0.17.0 has no version, start time or paused list', async () => {
@@ -1023,7 +1088,7 @@ test('Ctrl-C ends it without a report', async () => {
 
 test('it writes nothing, asks nothing, and prints no secret', async () => {
   const t = await healthy({ env: { GH_TOKEN: 'shell-token' } });
-  writeFileSync(t.events, `2026-12-17T10:38:00.000Z watch: note — ${KEY} ${STORED_TOKEN}\n`);
+  writeFileSync(t.events, `2026-12-17T10:38:00.000Z watch: note — ${PASSWORD} ${STORED_TOKEN}\n`);
   const tree = () =>
     (readdirSync(t.home, { recursive: true }) as string[]).sort().map((name) => {
       const { mtimeMs, size, mode } = statSync(join(t.home, name));
@@ -1033,7 +1098,7 @@ test('it writes nothing, asks nothing, and prints no secret', async () => {
   const { text } = await status(t);
   assert.deepEqual(tree(), before);
   assert.match(text, /watch: note — \*\*\* \*\*\*/);
-  for (const secret of [KEY, STORED_TOKEN, 'shell-token']) assert.ok(!text.includes(secret));
+  for (const secret of [PASSWORD, SESSION, STORED_TOKEN, 'shell-token']) assert.ok(!text.includes(secret));
   for (const name of ['gh', 'claude', 'git', 'npm', 'systemctl']) {
     assert.ok(t.calls(name).every((c) => !c.args.join(' ').includes('token=') && c.input === ''));
   }

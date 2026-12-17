@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';
-import { LOGOUT_FIX, keyringChecks, printChecks } from './checks.ts';
+import { LOGOUT_FIX, keyringChecks, printChecks, savedLogin } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
@@ -35,9 +35,18 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
       return 1;
     }
   }
+  if (secret.id === 'kaneo') {
+    const saved = savedLogin(vm);
+    if ('result' in saved) {
+      printChecks(vm, [saved]);
+      vm.err('Nothing was saved.');
+      return 1;
+    }
+  }
   const value = await secret.ask(vm);
   const [own, ...lacking] = await secret.test(vm, value);
   vm.out(`Testing it… ${own.found}.`);
+  if (own.fix) vm.out(`  Fix: ${own.fix}`);
   printChecks(vm, lacking);
   if (own.result !== 'ok') {
     vm.err(KEPT);
@@ -72,21 +81,24 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
   if (secret.id === 'github' && shown) {
     vm.out(`${shown} is set in this shell, where gh uses it in place of the stored one.`);
   }
-  vm.out(isSame ? "It is the one that was stored already, so don't delete it." : secret.revoke);
+  vm.out(isSame ? secret.same : secret.revoke);
   return vm.signal.aborted ? 130 : 0;
 }
 
 export const rotate: Command = {
   name: 'rotate',
-  summary: 'Replace the GitHub token or the Kaneo key.',
+  summary: "Replace the GitHub token or AI Snr Dev's Kaneo password.",
   help: `Usage: temper rotate <github|kaneo> [--now]
 
-Replace the GitHub token or the Kaneo key.
+Replace the GitHub token or AI Snr Dev's Kaneo password.
 
 It asks for the new one, tests it, and saves it only when it works. The
-watcher uses a new GitHub token at once. For a new Kaneo key it has to
-restart, after the card being built. --now restarts it at once: the card is
-cut off and built again later.`,
+watcher uses a new GitHub token at once.
+
+Change AI Snr Dev's password in Kaneo first: kaneo saves the new one here,
+and keeps the URL and the email. temper install changes those. The watcher
+has to restart for it, after the card being built. --now restarts it at once:
+the card is cut off and built again later.`,
   async run(args, vm) {
     const { values, positionals } = parseArgs({
       args,
