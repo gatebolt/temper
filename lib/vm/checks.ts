@@ -11,7 +11,7 @@ import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
 import { boardValue, githubValue } from '../temper-md.ts';
-import { readVersion, versionText } from '../version.ts';
+import { isNewer, readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
 import { eventText, lastEvents } from './events.ts';
 import { isInstallCut } from './install-mark.ts';
@@ -427,9 +427,14 @@ function versionCheck(vm: Vm, facts: ServiceFacts): Check {
   const elsewhere = otherCopyCheck(vm, 'warning');
   if (elsewhere) return elsewhere;
   const other = otherVersion(vm, facts);
-  const installed = versionText(readVersion(vm.pluginDir));
+  const onDisk = readVersion(vm.pluginDir);
+  const installed = versionText(onDisk);
   if (other === null) return ok('service version', installed);
-  return warning('service version', `The watcher still runs ${other}, and ${installed} is installed`, 'temper update');
+  const found = `The watcher still runs ${other}, and ${installed} is installed`;
+  // After going back, an update would bring the version that was left.
+  if (onDisk !== null && isNewer(other, onDisk))
+    return warning('service version', `${found}. It restarts on that by itself between two cards`);
+  return warning('service version', found, 'temper update');
 }
 
 function pauseCheck(vm: Vm): Check {

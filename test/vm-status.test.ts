@@ -978,6 +978,26 @@ test('both versions when the watcher runs another one', async () => {
   assert.equal(code, 0);
 });
 
+test('after going back to an older version it is said that the watcher restarts on it, not to update', async () => {
+  for (const [running, goesBack] of [
+    ['99.0.0', true],
+    ['0.16.9', false],
+    [`${VERSION}-rc.1`, false],
+    ['something', false],
+  ] as const) {
+    const t = await healthy();
+    t.report({ ...REPORT, version: running });
+    const { code, text } = await status(t);
+    const found = `  ! The watcher still runs ${running}, and ${VERSION} is installed`;
+    assert.ok(
+      text.includes(goesBack ? `${found}. It restarts on that by itself between two cards\n` : `${found}\n`),
+      text,
+    );
+    assert.equal(/Fix: temper update/.test(text), !goesBack, running);
+    assert.equal(code, 0);
+  }
+});
+
 test('files that may be incomplete come first, whatever the watcher does, unless the update is still at it', async (ctx) => {
   const FIRST = "  ✗ temper's files may be incomplete, as an update didn't finish\n      Fix: temper update\n";
   const states = [

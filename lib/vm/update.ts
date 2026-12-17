@@ -6,7 +6,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { appendEvent } from '../events.ts';
-import { readVersion, versionText } from '../version.ts';
+import { isNewer, readVersion, versionText } from '../version.ts';
 import {
   PLUGINS,
   PLUGIN_MS,
@@ -59,14 +59,6 @@ const exitCode = (vm: Vm, code: number) => (vm.signal.aborted ? 130 : code);
 
 // Numbers only: it goes into a command line, and nothing else is ever published as the newest.
 const PLAIN = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
-
-function isNewer(version: string, than: string | null) {
-  const [a, b] = [version, than ?? ''].map((v) => /^(\d+)\.(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number));
-  if (!b) return true;
-  const n = a!.findIndex((part, i) => part !== b[i]);
-  // 0.18.0 comes after 0.18.0-rc.1.
-  return n < 0 ? than!.includes('-') : a![n] > b[n];
-}
 
 // The newest version, or an Error saying why there is none to give.
 async function newest(vm: Vm): Promise<string | Error> {
@@ -312,7 +304,7 @@ async function run(vm: Vm, now: boolean): Promise<number> {
 
   const version = versionText(installed);
   const isCut = !isWhole(vm, prefix);
-  const isNew = typeof latest === 'string' && isNewer(latest, installed);
+  const isNew = typeof latest === 'string' && isNewer(latest, version);
   // After an update that was cut off, npm is the one to say that the package is whole.
   const isAgain = !isNew && PLAIN.test(version) && (isCut || isLeftBy(vm.home, 'update'));
   if (typeof latest === 'string' && (isNew || isAgain)) {
