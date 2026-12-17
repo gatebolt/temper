@@ -237,7 +237,7 @@ test('a built ticket is landed as a PR to main in the next cycle', async () => {
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'idle');
   const [pr] = t.ghState().prs;
-  assert.deepEqual([pr.head, pr.base, pr.title], ['feat/kan-1-add-thing', 'main', 'Add thing (KAN-1)']);
+  assert.deepEqual([pr.head, pr.base, pr.title], ['feat/kan-1-add-thing', 'main', 'feat(KAN-1): add thing']);
   assert.ok(t.onRemote('refs/heads/feat/kan-1-add-thing'));
   const card = await t.card('s');
   assert.ok(!card.labels.includes('ready-to-land'));
@@ -808,7 +808,9 @@ test('a project card is landed onto its project branch', async () => {
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('a'), 'Done');
   assert.equal(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%s', 'project/kan-1-ship-it']),
-    'a (KAN-3)');
+    'feat(KAN-3): a');
+  assert.match(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%(trailers:only,unfold)',
+    'project/kan-1-ship-it']), /^Temper-Card: KAN-3\nTemper-Sessions: \S+\nTemper-Branch-Tip: [0-9a-f]+$/);
   assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it',
     '/temper:card KAN-4 base=project/kan-1-ship-it']);
@@ -889,7 +891,7 @@ test('the wrap-up runs once the tree is done, and a wrapped initiative gets one 
   const { prs } = t.ghState();
   assert.equal(prs.length, 1);
   assert.deepEqual([prs[0].head, prs[0].base, prs[0].title, prs[0].body],
-    ['project/kan-1-ship-it', 'main', 'Ship it (KAN-1)', 'Shipped it all.']);
+    ['project/kan-1-ship-it', 'main', 'feat(KAN-1): ship it', 'Shipped it all.\n\nTemper-Card: KAN-1\n']);
   assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
   assert.equal(t.calls().length, 1, 'one wrap-up');
 });
