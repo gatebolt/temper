@@ -48,11 +48,12 @@ export interface Vm {
 // The reader of stdout is gone, as `head` is once it has its lines. The signal's reason, so that nobody is told.
 export class OutputClosed extends Error {}
 
-// Longest first: a secret that starts another would leave the other's end in sight.
+// Longest first: a secret that starts another would leave the other's end in sight. Also as it reads once its control
+// characters are stripped.
 export const hide = (secrets: string[], text: string) =>
   redact(
     text,
-    secrets.toSorted((a, b) => b.length - a.length),
+    secrets.flatMap((secret) => [secret, plain(secret)]).toSorted((a, b) => b.length - a.length),
   );
 
 // Every line a command prints goes through this: much of their text comes from Kaneo, GitHub and other programs.

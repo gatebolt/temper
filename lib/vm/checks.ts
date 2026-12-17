@@ -93,9 +93,9 @@ const CLAUDE_VARS = [
 const TOKEN_VARS = ['GH_TOKEN', 'GITHUB_TOKEN'];
 const GITHUB_VARS = [...TOKEN_VARS, 'GH_CONFIG_DIR'];
 const inShell = (vm: Vm, names: string[]) => names.find((name) => vm.env[name]);
-const onlyInShell = (vm: Vm, names: string[]) => {
+const onlyInShell = (vm: Vm, names: string[], stored: string) => {
   const name = inShell(vm, names);
-  return name ? `. ${name} is set in this shell, where the watcher doesn't see it` : '';
+  return name ? `. ${name} is set in this shell, but temper reads ${stored}, not that variable` : '';
 };
 
 // A program as the service finds it. `reinstall` is whether temper install would have the service find the shell's copy.
@@ -138,7 +138,11 @@ function ghCheck(tool: Tool, shell: RunResult): Check {
 function signInCheck(vm: Vm, r: RunResult): Check {
   if (r.status === 0) return ok('sign-in', 'signed in');
   if (r.status !== 1) return warning('sign-in', `can't tell whether Claude Code is signed in: ${why(r)}`);
-  return broken('sign-in', `Claude Code isn't signed in${onlyInShell(vm, CLAUDE_VARS)}`, 'claude auth login');
+  return broken(
+    'sign-in',
+    `Claude Code isn't signed in${onlyInShell(vm, CLAUDE_VARS, 'the sign-in Claude Code has stored')}`,
+    'claude auth login',
+  );
 }
 
 function identityCheck(answers: RunResult[]): Check {
@@ -289,7 +293,7 @@ export function otherVersion(vm: Vm, { state, active, exit }: ServiceFacts): str
   // Between the two versions the report is still the old one's.
   const changing = active === 'activating' && exit === VERSION_CHANGED;
   if (state !== 'running' || changing || !report || report.version === readVersion(vm.pluginDir)) return null;
-  return oneLine(report.version ?? 'an older version');
+  return oneLine(String(report.version ?? 'an older version'));
 }
 
 function restartingCheck(vm: Vm, exit: string): Check {
@@ -403,11 +407,15 @@ export async function storedToken(vm: Vm, options: { installing?: boolean } = {}
   if (token) vm.secrets.push(token);
   if (r.status === 0 && token) {
     const name = inShell(vm, TOKEN_VARS);
-    const note = `. ${name} is set in this shell, where gh uses it in place of the stored one; the watcher doesn't see it`;
+    const note = `. ${name} is set in this shell, where gh uses it in place of the stored one; temper reads the stored one`;
     return { token, note: name && note, fix: 'temper rotate github' };
   }
   if ([124, 126, 127].includes(r.status)) return warning('github', `can't read the GitHub token: ${why(r)}`);
-  return broken('github', `gh holds no GitHub token${onlyInShell(vm, GITHUB_VARS)}`, 'temper install');
+  return broken(
+    'github',
+    `gh holds no GitHub token${onlyInShell(vm, GITHUB_VARS, 'the token gh has stored')}`,
+    'temper install',
+  );
 }
 
 // `denied` is the token's own lack, `missing` may be too: GitHub hides what a token can't see.

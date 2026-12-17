@@ -216,7 +216,8 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
       programs: { claude: without(CLAUDE, { 'auth status': '[ -n "$ANTHROPIC_API_KEY" ] || exit 1' }) },
     },
     null,
-    "  ✗ Claude Code isn't signed in. ANTHROPIC_API_KEY is set in this shell, where the watcher doesn't see it\n" +
+    "  ✗ Claude Code isn't signed in. ANTHROPIC_API_KEY is set in this shell, but temper reads the sign-in " +
+      'Claude Code has stored, not that variable\n' +
       '      Fix: claude auth login',
   ],
   [
@@ -398,7 +399,8 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
       },
     },
     null,
-    "  ✗ gh holds no GitHub token. GH_TOKEN is set in this shell, where the watcher doesn't see it\n" +
+    '  ✗ gh holds no GitHub token. GH_TOKEN is set in this shell, but temper reads the token gh has stored, ' +
+      'not that variable\n' +
       '      Fix: temper install',
   ],
   [
@@ -578,7 +580,7 @@ test('the stored GitHub token is the one tested, and one in the shell is named',
   const { code, text } = await status(t);
   assert.match(
     text,
-    /✓ GitHub token works \(read .*\)\. GITHUB_TOKEN is set in this shell, where gh uses it in place of the stored one; the watcher doesn't see it\n/,
+    /✓ GitHub token works \(read .*\)\. GITHUB_TOKEN is set in this shell, where gh uses it in place of the stored one; temper reads the stored one\n/,
   );
   assert.equal(code, 0);
   const github = t.asked.filter((a) => a.url.startsWith('https://api.github.com'));
@@ -611,6 +613,12 @@ test('a key and a token given by the caller are the ones tested', async () => {
   );
   assert.deepEqual([...new Set(net.asked.map((a) => a.token))], ['Bearer new-key', 'Bearer new-token']);
   assert.deepEqual(t.vm.secrets, ['new-key', 'new-token']);
+});
+
+test('a version in the report that is not text is shown all the same', async () => {
+  const t = await healthy();
+  t.report({ ...REPORT, version: 17 });
+  assert.match((await status(t)).text, new RegExp(`! The watcher still runs 17, and ${VERSION} is installed`));
 });
 
 test('a token or key that can not be sent is refused, not a network failure', async () => {

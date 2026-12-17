@@ -380,6 +380,11 @@ test('no control character but tabs and newlines is printed, and none hides a se
   for (const print of [t.vm.out, t.vm.err]) print('a\x1b[2J\x07b\rc\x9b1m\x85\x7f\x00\td\ne SEC\x1bRET');
   assert.equal(t.stdout(), 'a[2Jbc1m\td\ne ***');
   assert.equal(t.stderr(), t.stdout());
+
+  const odd = fakeVm();
+  odd.vm.secrets.push('PASTED\x1bKEY', '\x07');
+  odd.vm.out('sent PASTED\x1bKEY, or PASTEDKEY');
+  assert.equal(odd.output(), 'sent ***, or ***');
 });
 
 test('a secret a command has in hand is in nothing it prints, an unexpected error included', async () => {
