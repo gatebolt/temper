@@ -232,7 +232,7 @@ test('one build at a time', async () => {
 test('a built ticket is landed as a PR to main in the next cycle', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story', title: 'Add thing' }],
-    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] },
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'feat: add thing' }, ...ready] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'idle');
@@ -803,7 +803,7 @@ test('several project branches for one Initiative are noted once, and the first 
 
 test('a project card is landed onto its project branch', async () => {
   const t = await setup({
-    cards: project(), script: { '*': [{ worktree: 'kan-3-a' }, { commit: 'add a' }, ...ready] } });
+    cards: project(), script: { '*': [{ worktree: 'kan-3-a' }, { commit: 'feat: add a' }, ...ready] } });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('a'), 'Done');
@@ -821,7 +821,7 @@ test('a gap card under a Done Initiative is built and landed as a ticket, with i
       { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
       { key: 'gap', type: 'story', parent: 'epic', title: 'gap' },
     ],
-    script: { '*': [{ worktree: 'kan-3-gap' }, { commit: 'add gap' }, ...ready] },
+    script: { '*': [{ worktree: 'kan-3-gap' }, { commit: 'feat: add gap' }, ...ready] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=main']);
@@ -1127,11 +1127,20 @@ test('each session leaves one session comment with its commits, files, check, fi
   const [text] = mine;
   const id = t.cardState('KAN-1').sessions[0];
   assert.match(text, new RegExp(`^🔧 temper: Session ${id} — ready to land\\nTime \\d+ min · cost \\$\\d+\\.\\d\\d · fix round 0 of 3\\n`));
-  assert.match(text, /\nCommits:\n[0-9a-f]+ feat: one\n/);
+  assert.match(text, /\nCommits:\n[0-9a-f]+ feat\(KAN-1\): one\n/);
   assert.match(text, /\nFiles changed: 1: feat-one\.txt\n/);
   assert.match(text, /\nCheck: clean\n/);
   assert.match(text, new RegExp(`\\nKeys: temper KAN-1 ${id} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
   assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\)$`));
+});
+
+test("a card session's commits carry the conventional title and trailers", async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { label: 'ready-to-land' }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const msg = git(['-C', t.clone(), 'log', '-1', '--format=%B', 'refs/heads/feat/kan-1-add-thing']);
+  assert.equal(msg, `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${id}`);
 });
 
 // --- Transcripts -----------------------------------------------------------------------------------------------
@@ -1173,7 +1182,7 @@ test('a large transcript is uploaded in parts', async () => {
 
 test('a failed upload is noted and the card still lands', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] } });
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'feat: add thing' }, ...ready] } });
   fake.state.uploadFails = true;
   assert.equal(await runCycle(t.opts), 'ran');
   const id = t.cardState('KAN-1').sessions[0];
@@ -1832,7 +1841,7 @@ test('a card session that Blocks its own card is handed back after the session',
 
 test('a card moving to In Review is handed back the same way', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog', title: 'Add thing' }],
-    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] } });
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'feat: add thing' }, ...ready] } });
   await t.moveAsAlice('s', 'Ready');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.assignee('s'), 'u_bot');
@@ -1864,7 +1873,7 @@ test('a project card landed to Done is handed back to whoever said go', async ()
       { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it' },
       { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot', title: 'a' },
     ],
-    script: { '*': [{ worktree: 'kan-2-a' }, { commit: 'add a' }, ...ready] } });
+    script: { '*': [{ worktree: 'kan-2-a' }, { commit: 'feat: add a' }, ...ready] } });
   await t.moveAsAlice('init', 'Ready');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.assignee('a'), 'u_bot');

@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hermeticGit } from './helpers/hermetic.mjs';
+import { cardType, prTitle, scopeTitle, withTrailers } from '../lib/conventional.mjs';
+import { nodeCommand } from '../lib/shell-words.mjs';
+
+const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
+
+function repo() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'temper-conv-')));
+  const dir = join(root, 'repo');
+  const hooks = join(root, 'hooks');
+  mkdirSync(hooks);
+  const hook = join(hooks, 'commit-msg');
+  writeFileSync(hook, `#!/bin/sh\nexec ${nodeCommand(join(ROOT, 'bin', 'temper-commit-msg'))} "$@"\n`);
+  chmodSync(hook, 0o755);
+  hermeticGit(['init', '-q', dir]);
+  const commit = (message, env = { TEMPER_CARD: 'KAN-1', TEMPER_SESSION_ID: 's1' }) => {
+    try {
+      hermeticGit([...ID, '-c', `core.hooksPath=${hooks}`, '-C', dir, 'commit', '-q', '--allow-empty', '-m', message],
+        { stdio: 'pipe', env: { ...process.env, ...env } });
+      return { ok: true, log: hermeticGit(['-C', dir, 'log', '-1', '--format=%B']).trim() };
+    } catch (e) { return { ok: false, stderr: String(e.stderr) }; }
+  };
+  return { commit };
+}
+
+test('feat: add x becomes feat(KAN-1): add x with both trailers', () => {
+  assert.equal(repo().commit('feat: add x').log, 'feat(KAN-1): add x\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
+});
+
+test('a title with no valid type is refused and says the form', () => {
+  const r = repo().commit('add x');
+  assert.equal(r.ok, false);
+  assert.match(r.stderr, /temper: commit title must be "<type>: <what>" with type one of feat, fix, /);
+});
+
+test('a title already scoped with the ticket is left as it is', () => {
+  assert.match(repo().commit('fix(KAN-1): y').log, /^fix\(KAN-1\): y\n/);
+});
+
+test('a title with another scope gets the ticket as its scope', () => {
+  assert.match(repo().commit('feat(ui): y').log, /^feat\(KAN-1\): y\n/);
+});
+
+test('fix!: drop y keeps the bang', () => {
+  assert.match(repo().commit('fix!: drop y').log, /^fix\(KAN-1\)!: drop y\n/);
+});
+
+test("a second session's commit on the same card merges Temper-Sessions without duplicates", () => {
+  const r = repo();
+  r.commit('feat: a');
+  assert.match(r.commit('feat: b', { TEMPER_CARD: 'KAN-1', TEMPER_SESSION_ID: 's2' }).log, /\nTemper-Sessions: s2\n?$/);
+  const merged = withTrailers('feat(KAN-1): b\n\nTemper-Card: KAN-1\nTemper-Sessions: s1', { card: 'KAN-1', sessions: ['s2', 's1'] });
+  assert.match(merged, /Temper-Sessions: s1, s2\n$/);
+  assert.equal(merged.match(/Temper-Card/g).length, 1);
+});
+
+test('a Merge title is left alone, and no TEMPER_CARD leaves any message alone', () => {
+  assert.equal(repo().commit('Merge branch x').log, 'Merge branch x');
+  assert.equal(repo().commit('whatever', {}).log, 'whatever');
+});
+
+test('prTitle maps each card type', () => {
+  const t = (type, title) => prTitle({ type, ticket: 'KAN-2', title });
+  assert.equal(t('story', 'Add Thing'), 'feat(KAN-2): add Thing');
+  assert.equal(t('bug', 'Fix it'), 'fix(KAN-2): fix it');
+  assert.equal(t('chore', 'Tidy'), 'chore(KAN-2): tidy');
+  assert.equal(t('improvement', 'Faster'), 'refactor(KAN-2): faster');
+  assert.equal(t('spike', 'Look'), 'chore(KAN-2): look');
+  assert.equal(t('epic', 'Big'), 'feat(KAN-2): big');
+  assert.equal(t('initiative', 'API v2'), 'feat(KAN-2): API v2');
+  assert.equal(cardType({ type: 'bug' }), 'fix');
+  assert.deepEqual(scopeTitle('nope', 'K-1').ok, false);
+});

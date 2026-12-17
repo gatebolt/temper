@@ -60,6 +60,12 @@ const record = (event) => {
 const out = (event) => { record(event); process.stdout.write(JSON.stringify(event) + '\\n'); };
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const board = (verb, args) => execFileSync(process.execPath, ['${BOARD}', verb, '--project', process.env.TEMPER_KANEO_PROJECT, '--json', JSON.stringify(args)], { stdio: 'ignore' });
+// The hermetic git drops GIT_CONFIG_GLOBAL, so the card's hooks folder is read from that file and passed as -c.
+const hooksPath = () => {
+  const file = process.env.GIT_CONFIG_GLOBAL;
+  const m = file && existsSync(file) ? /hooksPath = "?([^"\\n]*)"?/.exec(readFileSync(file, 'utf8')) : null;
+  return m ? ['-c', 'core.hooksPath=' + m[1]] : [];
+};
 let worktree = process.cwd();
 
 for (const a of actions) {
@@ -75,7 +81,7 @@ for (const a of actions) {
   } else if ('commit' in a) {
     writeFileSync(join(worktree, a.commit.replace(/\\W+/g, '-') + '.txt'), a.commit + '\\n');
     hermeticGit([...ID, '-C', worktree, 'add', '-A'], { stdio: 'ignore' });
-    hermeticGit([...ID, '-C', worktree, 'commit', '-q', '-m', a.commit], { stdio: 'ignore' });
+    hermeticGit([...ID, ...hooksPath(), '-C', worktree, 'commit', '-q', '-m', a.commit], { stdio: 'ignore' });
   } else if ('move' in a) board('card-move', { ref: ticket, column: a.move });
   else if ('label' in a) board('card-label', { ref: ticket, name: a.label });
   else if ('board' in a) board(a.board[0], a.board[1]);
