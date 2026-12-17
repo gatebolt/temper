@@ -36,6 +36,17 @@ test('an unreachable server is a BotLoginError NETWORK', async () => {
   assert.ok(!err.message.includes('pw-SECRET'));
 });
 
+test('a sign-in answered 5xx or 429 is a BotLoginError NETWORK, not SIGN_IN', async () => {
+  for (const status of [503, 429]) {
+    const fetch = async () => new Response(JSON.stringify({ code: 'BUSY' }), { status });
+    const err = await withSession({ url: 'http://k.example', email: 'a@b.c', password: 'pw-SECRET', fetch },
+      async () => {}).catch((e) => e);
+    assert.equal(err.code, 'NETWORK', String(status));
+    assert.match(err.message, new RegExp(String(status)));
+    assert.ok(!err.message.includes('pw-SECRET'));
+  }
+});
+
 test('createKey makes a 1-day key named as given, and the key authenticates REST calls as the bot', () => withFake(async (fake, login) => {
   const created = await withSession(login, (s) => s.createKey('temper TEMPER-1 s1'));
   assert.equal(created.start, created.key.slice(0, 6));
