@@ -1220,8 +1220,6 @@ test('idling says how many cards are Blocked, once', async () => {
   assert.equal(count(t.events(), 'watch: idle — 2 Blocked, nothing Ready\n'), 1);
 });
 
-// --- Card time -------------------------------------------------------------------------------------------------
-
 const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
   .filter((e) => e.taskId === t.tasks[key].id && e.description.startsWith(prefix));
 const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
