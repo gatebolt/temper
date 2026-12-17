@@ -2,6 +2,7 @@ import { UsageError } from '../cli.ts';
 import { readVersion, versionText } from '../version.ts';
 import { refusal } from './context.ts';
 import type { Vm } from './context.ts';
+import { pause, resume, start, stop } from './control.ts';
 import { Cancelled } from './terminal.ts';
 
 export interface Command {
@@ -12,7 +13,7 @@ export interface Command {
 }
 
 // In the order the help lists them.
-const COMMANDS: Command[] = [];
+const COMMANDS: Command[] = [pause, resume, stop, start];
 
 const help = () =>
   [

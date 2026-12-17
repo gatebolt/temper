@@ -5,37 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statePaths } from './paths.ts';
 import { requireGh } from './vm/run.ts';
+import { UNIT, unitPath, unitText as unitTextOf } from './vm/service.ts';
 import { MacosRefused, resolveClaude } from './watch.ts';
 import type { CurrentCard, StatusFile } from './watch.ts';
 
-const UNIT = 'temper-watch';
-const unitPath = (home: string) => path.join(home, '.config', 'systemd', 'user', `${UNIT}.service`);
-
-// systemd unit quoting: double quotes, a backslash before \ and ", % doubled (specifiers), and in
-// ExecStart $ doubled too (variable expansion). Environment= does no $ expansion.
-const quoteValue = (s: string) => String(s).replace(/[\\"]/g, '\\$&').replace(/%/g, '%%');
-const quoteEnv = (s: string) => `"${quoteValue(s)}"`;
-const quoteArg = (s: string) => `"${quoteValue(s).replace(/\$/g, '$$$$')}"`;
-
-// node's own folder goes first: with nvm, fnm or volta it is the only place npm, and so every gate, lives.
-export function unitText({ node, plugin, claude }: { node: string; plugin: string; claude: string; home?: string }) {
-  const exec = [node, `${plugin}/bin/temper-watch`, 'run', '--claude', claude].map(quoteArg).join(' ');
-  const PATH = [path.dirname(node), path.dirname(claude), '/usr/local/bin', '/usr/bin', '/bin'].join(':');
-  return [
-    '[Unit]',
-    'Description=temper watcher',
-    '',
-    '[Service]',
-    `ExecStart=${exec}`,
-    'Restart=on-failure',
-    'RestartSec=30',
-    `Environment=${quoteEnv(`PATH=${PATH}`)}`,
-    '',
-    '[Install]',
-    'WantedBy=default.target',
-    '',
-  ].join('\n');
-}
+export const unitText = ({ node, plugin, claude }: { node: string; plugin: string; claude: string; home?: string }) =>
+  unitTextOf({ node, script: `${plugin}/bin/temper-watch`, claude });
 
 type Run = (cmd: string, args: string[]) => string;
 const defaultRun = (env: NodeJS.ProcessEnv) => (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });

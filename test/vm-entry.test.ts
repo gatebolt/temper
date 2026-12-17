@@ -194,3 +194,57 @@ test('temper run refuses macOS, and flags it does not know', async () => {
   assert.equal(flag.code, 2);
   assert.match(flag.stderr, /--clod/);
 });
+
+test('the help lists the commands in order, each with what it does', async () => {
+  const t = fakeVm();
+  await main([], t.vm);
+  const listed = `
+  pause      Finish the current card, then start no new ones. Open PRs are still followed.
+  resume     Undo pause: start taking cards again.
+  stop       Switch the watcher off now. A card being built is cut off and picked up again after start.
+  start      Undo stop: switch the watcher back on.
+`;
+  assert.ok(t.output().includes(listed), t.output());
+});
+
+test("a command's own help works on any platform and does nothing", async () => {
+  for (const name of ['pause', 'resume', 'stop', 'start']) {
+    const t = fakeVm({ platform: 'darwin', uid: 0 });
+    assert.equal(await main([name, '--help'], t.vm), 0);
+    assert.match(t.output(), new RegExp(`^Usage: temper ${name}\n`));
+    assert.deepEqual(t.calls('systemctl'), []);
+    assert.equal(existsSync(join(t.home, '.local')), false);
+  }
+});
+
+test('a command is refused on macOS, on any other platform but Linux, and as root, and does nothing', async () => {
+  for (const [options, said] of [
+    [{ platform: 'darwin' }, /^temper-watch runs cards .* macOS is refused\.$/],
+    [{ platform: 'freebsd' }, /freebsd has none$/],
+    [{ uid: 0 }, /root.*run it as the watcher's user$/],
+  ] as [object, RegExp][]) {
+    const t = fakeVm(options);
+    assert.equal(await main(['pause'], t.vm), 1);
+    assert.match(t.output(), said);
+    assert.equal(existsSync(join(t.home, '.local')), false);
+  }
+});
+
+test('an argument a command does not take is wrong usage', async () => {
+  for (const extra of ['--now', 'LINK-20']) {
+    const t = fakeVm();
+    assert.equal(await main(['pause', extra], t.vm), 2);
+    assert.ok(t.output().includes(extra), t.output());
+    assert.match(t.output(), /temper pause --help says how to use it\.$/);
+    assert.equal(existsSync(join(t.home, '.local')), false);
+  }
+});
+
+test('an unexpected error prints one line and no stack', async () => {
+  const t = fakeVm();
+  const now = () => {
+    throw new TypeError('it broke\nand here is more');
+  };
+  assert.equal(await main(['pause'], { ...t.vm, now }), 1);
+  assert.equal(t.output(), 'temper: it broke');
+});

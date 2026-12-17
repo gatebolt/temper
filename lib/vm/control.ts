@@ -1,0 +1,147 @@
+// The switches: pause and resume decide whether new cards start, stop and start whether the watcher runs at all.
+import { parseArgs } from 'node:util';
+import type { Vm } from './context.ts';
+import type { Command } from './main.ts';
+import { clearPause, readPause, writePause } from './pause.ts';
+import { disable, enable, readStatus, serviceState } from './service.ts';
+import type { ServiceState } from './service.ts';
+
+const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
+const STOPPED = 'The watcher is stopped: temper start switches it back on.';
+const UNTIL_RESUME = 'no new card starts until temper resume';
+
+const takesNothing = (args: string[]) => void parseArgs({ args, options: {} });
+
+// The local time, with its date when that isn't today.
+export function localTime(vm: Vm, iso: string) {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const day = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const time = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  return day(at) === day(new Date(vm.now())) ? time : `${day(at)} ${time}`;
+}
+
+// A report outlives its watcher, so it names a card at work only while the service runs.
+const currentCard = (vm: Vm, state: ServiceState) =>
+  state === 'running' ? (readStatus(vm)?.current?.ticket ?? null) : null;
+
+export const pause: Command = {
+  name: 'pause',
+  summary: 'Finish the current card, then start no new ones. Open PRs are still followed.',
+  help: `Usage: temper pause
+
+Finish the current card, then start no new ones. Open PRs are still followed.
+
+The pause lasts until temper resume, also after a reboot. To switch the
+watcher off at once, use temper stop.`,
+  async run(args, vm) {
+    takesNothing(args);
+    const before = readPause(vm.home);
+    if (before?.by === 'user') {
+      vm.out(`Already paused since ${localTime(vm, before.since)}: ${UNTIL_RESUME}.`);
+    } else {
+      // A command's pause becomes the user's and keeps its time, by which the watcher has acknowledged it.
+      const since = Date.parse(before?.since ?? '');
+      writePause(vm.home, 'user', Number.isNaN(since) ? vm.now : () => since);
+      vm.out(`Paused: ${UNTIL_RESUME}, not even after a reboot.`);
+    }
+    const state = serviceState(vm);
+    if (state === 'missing') vm.out(NOT_INSTALLED);
+    else if (state === 'stopped') vm.out(STOPPED);
+    else {
+      const card = currentCard(vm, state);
+      vm.out(`${card ? `${card} is still finishing. ` : ''}Open PRs are still followed.`);
+    }
+    return 0;
+  },
+};
+
+export const resume: Command = {
+  name: 'resume',
+  summary: 'Undo pause: start taking cards again.',
+  help: `Usage: temper resume
+
+Undo pause: start taking cards again.
+
+It doesn't switch on a watcher that is stopped: temper start does.`,
+  async run(args, vm) {
+    takesNothing(args);
+    if (!readPause(vm.home)) {
+      vm.out('Not paused, so there is nothing to resume.');
+      return 0;
+    }
+    clearPause(vm.home);
+    const state = serviceState(vm);
+    if (state === 'running') vm.out('Resumed: the watcher takes cards again.');
+    else vm.out(`Resumed. ${state === 'missing' ? NOT_INSTALLED : STOPPED}`);
+    return 0;
+  },
+};
+
+export const stop: Command = {
+  name: 'stop',
+  summary: 'Switch the watcher off now. A card being built is cut off and picked up again after start.',
+  help: `Usage: temper stop
+
+Switch the watcher off now. A card being built is cut off and picked up again
+after start.
+
+It asks first when a card is being built. The watcher stays off until temper
+start, also after a reboot, and open PRs aren't followed meanwhile. To let the
+card finish, use temper pause.`,
+  async run(args, vm) {
+    takesNothing(args);
+    const state = serviceState(vm);
+    if (state === 'missing') {
+      vm.out('No watcher is installed on this VM, so there is nothing to stop.');
+      return 0;
+    }
+    const card = currentCard(vm, state);
+    if (card && !vm.term.isTTY) {
+      vm.err(
+        `${card} is being built and would be cut off. Use temper pause to let it finish, or run temper stop in a terminal.`,
+      );
+      return 1;
+    }
+    if (
+      card &&
+      !(await vm.term.confirm(
+        `${card} is being built and will be cut off. Use temper pause to let it finish. Stop now?`,
+      ))
+    ) {
+      vm.out('Nothing was stopped: the watcher is still running.');
+      return 1;
+    }
+    // Also when it is stopped: one that failed is still switched on, and would be back after a reboot.
+    disable(vm);
+    const was = state === 'running' ? 'Stopped' : 'Already stopped';
+    vm.out(`${was}: the watcher stays off until temper start, even after a reboot.`);
+    if (card) vm.out(`${card} is picked up again then.`);
+    return 0;
+  },
+};
+
+export const start: Command = {
+  name: 'start',
+  summary: 'Undo stop: switch the watcher back on.',
+  help: `Usage: temper start
+
+Undo stop: switch the watcher back on.
+
+It comes back after a reboot too. A paused watcher stays paused: temper resume
+ends that.`,
+  async run(args, vm) {
+    takesNothing(args);
+    const state = serviceState(vm);
+    if (state === 'missing') {
+      vm.err(NOT_INSTALLED);
+      return 1;
+    }
+    enable(vm);
+    vm.out(state === 'running' ? 'Already running.' : 'Started: the watcher is on, and comes back after a reboot.');
+    const paused = readPause(vm.home);
+    if (paused) vm.out(`Still paused since ${localTime(vm, paused.since)}: ${UNTIL_RESUME}.`);
+    return 0;
+  },
+};
