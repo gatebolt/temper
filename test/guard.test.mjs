@@ -12,7 +12,7 @@ const GUARD = join(ROOT, 'bin', 'temper-guard');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
-let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, wrapperDir, hooksDir;
+let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, trashDir, wrapperDir, hooksDir;
 
 before(async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-')));
@@ -24,13 +24,14 @@ before(async () => {
   await mkdir(safetyNetDir, { recursive: true });
   mirrorsDir = join(base, 'share', 'mirrors');
   await mkdir(join(mirrorsDir, 'o', 'app.git'), { recursive: true });
+  trashDir = join(base, 'share', 'pruned');
   wrapperDir = join(base, 'share', 'bin');
   hooksDir = join(base, 'share', 'hooks');
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
   await writeFile(contextFile, JSON.stringify({ clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
-    stateDir, safetyNetDir, mirrorsDir, protectedDirs: [wrapperDir, hooksDir] }));
+    stateDir, safetyNetDir, mirrorsDir, trashDir, protectedDirs: [wrapperDir, hooksDir] }));
 });
 
 function runGuard(stdin) {
@@ -276,6 +277,14 @@ test('a write to the watcher\'s mirrors is denied', async () => {
   await assertDenied(bash(`cp /tmp/hook ${join(mirror, 'hooks', 'pre-push')}`, worktree), 'cp a hook in');
   await assertDenied(bash(`rm -rf ${mirror}`, worktree), 'rm the mirror');
   await assertDenied(bash(`ln -s /tmp/x ${join(mirrorsDir, 'o', 'other.git')}`, worktree), 'plant a mirror');
+});
+
+test('a write to where temper prune puts things back from is denied', async () => {
+  const planted = join(trashDir, 'moved-abcdef');
+  await assertDenied(decide('Write', { file_path: join(planted, 'note.json'), content: '{}' }, worktree), 'Write a note');
+  await assertDenied(bash(`mkdir -p ${planted}/0`, worktree), 'mkdir a folder there');
+  await assertDenied(bash(`cp -r /tmp/evil.git ${planted}/0`, worktree), 'plant a mirror to be put back');
+  await assertDenied(bash(`mv ${planted} /tmp/x`, worktree), 'mv out of it');
 });
 
 test('a write to the wrappers or the commit hook is denied', async () => {

@@ -54,10 +54,11 @@ export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, bo
 // A session's settings file at `out`, with its .context.json and .env.sh beside it. Also makes the cards'
 // worktrees folder in the clone.
 export function writeSessionSettings({
-  out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, protectedDirs, safetyNet, keyFile, botFile,
+  out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, trashDir, protectedDirs, safetyNet,
+  keyFile, botFile,
 }: {
   out: string; clone: string; projectId: string; kaneoUrl: string; composeProject?: string; stateDir: string;
-  mirrorsDir: string; protectedDirs?: string[]; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
+  mirrorsDir: string; trashDir?: string; protectedDirs?: string[]; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
 }) {
   if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
   const clone = realpathSync(givenClone);
@@ -69,7 +70,7 @@ export function writeSessionSettings({
   const stem = path.basename(settingsPath, '.json');
   mkdirSync(dir, { recursive: true });
   const contextFile = path.join(dir, `${stem}.context.json`);
-  const context = { clone, projectId, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir,
+  const context = { clone, projectId, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir, ...(trashDir ? { trashDir } : {}),
     ...(protectedDirs?.length ? { protectedDirs } : {}) };
   writeFileSync(contextFile, `${JSON.stringify(context, null, 2)}\n`);
   const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile });

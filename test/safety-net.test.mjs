@@ -24,11 +24,12 @@ test('writes policy, rule.json and the temper rulebook', async () => {
   const keyFile = join(base, 'home', '.config', 'temper', 'kaneo');
   const home = join(base, 'home');
   const mirrorsDir = join(home, '.local', 'share', 'temper-watch', 'mirrors');
-  writeSafetyNetConfig({ dir, keyFile, stateDir: join(base, 'state'), mirrorsDir, home });
+  const trashDir = join(home, '.local', 'share', 'temper-watch', 'pruned');
+  writeSafetyNetConfig({ dir, keyFile, stateDir: join(base, 'state'), mirrorsDir, trashDir, home });
 
   const policy = readJson(join(dir, 'policy.json'));
   assert.equal(policy.version, 1);
-  assert.deepEqual(policy.secret_protection.deny_paths, [keyFile, dir, join(base, 'state'), mirrorsDir,
+  assert.deepEqual(policy.secret_protection.deny_paths, [keyFile, dir, join(base, 'state'), mirrorsDir, trashDir,
     ...['.gnupg', '.azure', '.kube', '.config/gh'].map((d) => join(home, d))]);
   assert.equal(policy.workflow.worktree_mode, true);
 

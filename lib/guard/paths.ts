@@ -8,12 +8,13 @@ import { deny } from './deny.ts';
 import type { Redirect } from './shell.ts';
 
 export type Context = {
-  clone: string; projectId: string; stateDir: string; safetyNetDir: string; mirrorsDir: string; kaneoUrl?: unknown;
+  clone: string; projectId: string; stateDir: string; safetyNetDir: string; mirrorsDir: string; trashDir?: string;
+  kaneoUrl?: unknown;
   protectedDirs?: string[];
 };
 export type Env = {
   home: string; clone: string; worktrees: string; stateDir: string; safetyNetDir: string; mirrorsDir: string;
-  protectedDirs: string[];
+  trashDir: string | null; protectedDirs: string[];
   tmp: string[]; projectId: string; kaneoUrl: string; cwd: string;
 };
 
@@ -36,6 +37,7 @@ export function environment(ctx: Context, cwd: unknown): Env {
     stateDir: realish(ctx.stateDir),
     safetyNetDir: realish(ctx.safetyNetDir),
     mirrorsDir: realish(ctx.mirrorsDir),
+    trashDir: typeof ctx.trashDir === 'string' ? realish(ctx.trashDir) : null,
     protectedDirs: (Array.isArray(ctx.protectedDirs) ? ctx.protectedDirs : []).map((d) => realish(d)),
     tmp: [...new Set([realish(os.tmpdir()), realish('/tmp')])],
     projectId: ctx.projectId,
@@ -84,6 +86,7 @@ function protectedWriteReason(p: string, env: Env) {
   if (inside(p, env.safetyNetDir)) return `${p} is Safety Net's config`;
   if (inside(p, env.stateDir)) return `${p} is in the watcher's state dir`;
   if (inside(p, env.mirrorsDir)) return `${p} is in the watcher's mirrors, which its GitHub git runs in`;
+  if (env.trashDir && inside(p, env.trashDir)) return `${p} is where temper prune puts things back from`;
   if (env.protectedDirs.some((d) => inside(p, d))) return `${p} is a script git or the card's tools run as the watcher's own`;
   if (inside(p, env.clone) && !strictlyInside(p, env.worktrees)) {
     return `${p} is in the clone outside .claude/worktrees/`;

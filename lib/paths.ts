@@ -43,6 +43,10 @@ export const cloneDir = (home: string, repo: string) => path.join(reposDir(home)
 // write-protected from card sessions by the guard and Safety Net.
 export const mirrorsDir = (home = os.homedir()) => path.join(shareDir(home), 'mirrors');
 
+// Where temper prune moves what it is about to delete, and puts it back from. Protected like the mirrors: a card session
+// could plant one here.
+export const trashDir = (home: string) => path.join(shareDir(home), 'pruned');
+
 export function mirrorDir(home: string, repo: string) {
   const [owner, name] = repoParts(repo);
   return path.join(mirrorsDir(home), owner, `${name}.git`);

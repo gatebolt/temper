@@ -26,7 +26,7 @@ import type { KeyManager, KeyRecord } from './keys.ts';
 import { KeyFileError, botFilePath, keyFilePath, readBotLogin, readKaneoKey } from './keyfile.ts';
 import { landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
-import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, wrapperDir } from './paths.ts';
+import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
 import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
 import type { PrRecord, PrStore } from './prs.ts';
@@ -1068,7 +1068,7 @@ function safetyNetReady(o: Options, m: Memo) {
   try {
     const pkgDir = ensureSafetyNet({ stateDir: o.paths.state, ...(o.npm ? { npm: o.npm } : {}) });
     writeSafetyNetConfig({ dir: o.paths.safetyNet, keyFile: keyFilePath(o.home), botFile: botFilePath(o.home), stateDir: o.paths.state,
-      mirrorsDir: mirrorsDir(o.home), home: o.home });
+      mirrorsDir: mirrorsDir(o.home), trashDir: trashDir(o.home), home: o.home });
     m.safetyNet = pkgDir;
     m.safetyNetProblem = null;
     return true;
@@ -1088,7 +1088,7 @@ function writeCardSettings(o: Options, m: Memo, ctx: Ctx, card: Card) {
   return writeSessionSettings({
     out: cardSettingsPath(o, card.ticket), clone: ctx.clone, projectId: ctx.projectId, kaneoUrl: o.kaneo.url,
     composeProject: composeProjectFor(card.ticket, 'card'), stateDir: o.paths.state, mirrorsDir: mirrorsDir(o.home),
-    protectedDirs: [wrapperDir(o.home), hooksDir(o.home)],
+    trashDir: trashDir(o.home), protectedDirs: [wrapperDir(o.home), hooksDir(o.home)],
     safetyNet: { dir: o.paths.safetyNet, pkgDir: m.safetyNet as string }, keyFile: keyFilePath(o.home),
     botFile: botFilePath(o.home),
   });

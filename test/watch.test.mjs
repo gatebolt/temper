@@ -1046,6 +1046,7 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
     stateDir: t.state, safetyNetDir: join(t.state, 'safety-net'),
     mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors'),
+    trashDir: join(t.home, '.local', 'share', 'temper-watch', 'pruned'),
     protectedDirs: [join(t.home, '.local', 'share', 'temper-watch', 'bin'),
       join(t.home, '.local', 'share', 'temper-watch', 'hooks')] });
   const hook = join(t.home, '.local', 'share', 'temper-watch', 'hooks', 'commit-msg');

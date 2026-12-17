@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { mirrorsDir, reposDir, shareDir } from '../paths.ts';
+import { mirrorsDir, reposDir, shareDir, trashDir } from '../paths.ts';
 import type { Vm } from './context.ts';
 import { deleteAt, entries, isThere, pathProblem, reasonOf } from './files.ts';
 import type { Tally } from './files.ts';
@@ -21,8 +21,6 @@ import type { Tally } from './files.ts';
 const MOVED = 'moved-';
 const JUDGED = 'judged-';
 const NOTE = 'note.json';
-
-export const trashDir = (home: string) => path.join(shareDir(home), 'pruned');
 
 // What lies in one folder of the trash: whose it is, and the old path of each thing in it, which is named by its number.
 type Note = { name: string; what: string; from: string[] };

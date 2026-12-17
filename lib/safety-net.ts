@@ -44,11 +44,13 @@ export const HOME_SECRET_DIRS = ['.gnupg', '.azure', '.kube', '.config/gh'];
 
 // <dir>/policy.json, <dir>/rules/rule.json and the temper rulebook. dir is CC_SAFETY_NET_HOME. The key file, the bot login file,
 // the watcher's state dir (card settings, prs.json, Safety Net's own config), its mirrors (which its GitHub git
-// runs in) and the home secret folders are neither read nor written by a card.
-export function writeSafetyNetConfig({ dir, keyFile, botFile, stateDir, mirrorsDir, home = os.homedir() }: {
-  dir: string; keyFile: string; botFile?: string; stateDir: string; mirrorsDir: string; home?: string;
+// runs in), prune's trash folder (which mirrors are put back from) and the home secret folders are neither read nor
+// written by a card.
+export function writeSafetyNetConfig({ dir, keyFile, botFile, stateDir, mirrorsDir, trashDir, home = os.homedir() }: {
+  dir: string; keyFile: string; botFile?: string; stateDir: string; mirrorsDir: string; trashDir?: string; home?: string;
 }) {
-  const denied = [keyFile, ...(botFile ? [botFile] : []), dir, stateDir, mirrorsDir, ...HOME_SECRET_DIRS.map((d) => path.join(home, d))];
+  const denied = [keyFile, ...(botFile ? [botFile] : []), dir, stateDir, mirrorsDir, ...(trashDir ? [trashDir] : []),
+    ...HOME_SECRET_DIRS.map((d) => path.join(home, d))];
   writeJson(path.join(dir, 'policy.json'), {
     version: 1,
     workflow: { worktree_mode: true },
