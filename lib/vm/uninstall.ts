@@ -107,9 +107,11 @@ const CONFIG_FILES = [
 
 const configDir = (home: string) => path.dirname(botFilePath(home));
 
-// Where the bot's sign-in stays when its folder is a link, or null.
+// Where the bot's sign-in is now, past a link in place of its folder, or null without one.
 function keptSignIn(vm: Vm): string | null {
-  const signIn = isLink(configDir(vm.home)) ? realOf(botFilePath(vm.home)) : null;
+  const file = botFilePath(vm.home);
+  const there = existsSync(file) ? file : null;
+  const signIn = isLink(configDir(vm.home)) ? realOf(file) : there;
   return signIn && `AI Snr Dev's sign-in stays in ${shown(vm, signIn)}. To delete it: rm ${shown(vm, signIn)}`;
 }
 
@@ -348,6 +350,8 @@ async function printClosing(vm: Vm, hadLogin: boolean) {
         : '  gh is still signed in to GitHub: gh auth logout',
     );
   } else if (held?.result === 'warning') vm.out('  gh may still be signed in to GitHub: gh auth logout');
+  const signIn = keptSignIn(vm);
+  if (signIn) vm.out(`  ${signIn}`);
   if (hadLogin) {
     const how = 'change it in Kaneo, or delete the account there if no other VM uses it.';
     vm.out(`  AI Snr Dev's password still works: ${how}`);

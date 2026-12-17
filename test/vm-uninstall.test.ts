@@ -147,6 +147,8 @@ const BUILDING = {
   watcherPaused: null,
 };
 const DELETE = '  Delete?';
+const SIGN_IN_STAYS =
+  "\n  AI Snr Dev's sign-in stays in ~/.config/temper/kaneo-bot. To delete it: rm ~/.config/temper/kaneo-bot\n";
 
 describe('temper uninstall', { concurrency: 4 }, () => {
   test('y removes the service, the keys and every file of temper, and nothing else in the home folder', async () => {
@@ -208,6 +210,7 @@ describe('temper uninstall', { concurrency: 4 }, () => {
       t.output(),
       /\n {2}Delete\?\nThe files stay: temper install carries on where it was\. To delete them later, run temper uninstall again\.\n/,
     );
+    assert.ok(t.output().split('Left in place')[1].includes(SIGN_IN_STAYS), t.output());
     assert.match(t.output(), /npm uninstall -g @gatebolt\/temper$/);
     assert.equal(existsSync(unitPath(t.home)), false);
     assert.equal(pathsUnder(t.share).length, before);
@@ -242,6 +245,7 @@ describe('temper uninstall', { concurrency: 4 }, () => {
       t.output(),
       /\nThe files stay: temper install carries on where it was\. To delete them, run temper uninstall in a terminal\.\n/,
     );
+    assert.ok(t.output().split('Left in place')[1].includes(SIGN_IN_STAYS), t.output());
     assert.deepEqual(gone(t), [false, false, false]);
     assert.equal(existsSync(unitPath(t.home)), false);
   });
