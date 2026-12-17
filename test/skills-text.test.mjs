@@ -293,16 +293,53 @@ test('no command, skill or the README names temper-watch but as the service and 
   }
 });
 
-test('every temper command that the docs name exists, and the README names them all', () => {
-  const help = spawnSync(process.execPath, [join(ROOT, 'bin', 'temper'), '--help'], { encoding: 'utf8' }).stdout;
-  const known = [...help.matchAll(/^  (\w+) {2,}/gm)].map(([, name]) => name);
-  assert.ok(known.length > 5);
-  const r = readme();
-  for (const name of known) assert.match(r, new RegExp(`\\btemper ${name}\\b`), name);
-  for (const file of DOCS) {
-    const text = readFileSync(join(ROOT, file), 'utf8');
-    for (const [, name] of text.matchAll(/(?:`|^(?=temper \w+$))temper ([a-z][a-z-]*)/gm)) assert.ok(known.includes(name), `${file}: temper ${name}`);
+const temperHelp = (...args) => spawnSync(process.execPath, [join(ROOT, 'bin', 'temper'), ...args, '--help'], { encoding: 'utf8' }).stdout;
+const temperCommands = () => new Map([...temperHelp().matchAll(/^  (\w+) {2,}/gm)].map(([, name]) => [name, temperHelp(name)]));
+
+// A fence can be indented, in a list or in a quote.
+const FENCE = /^([> \t]*)```[^\n]*\n([\s\S]*?)^\1```/gm;
+
+// What a text tells the reader to run and temper doesn't have: in a block, in backticks, or in plain words after a verb.
+function unknownTemper(text, commands) {
+  const blocks = [...text.matchAll(FENCE)].flatMap(([, , body]) => body.split('\n').map((line) => line.replace(/^[> \t]+|\s#.*$/g, '')));
+  const rest = text.replace(FENCE, '').replace(/\n[> \t]*/g, ' ');
+  const spans = [...rest.matchAll(/`([^`]+)`/g)].map(([, code]) => code);
+  const prose = [...rest.replace(/`[^`]*`/g, '').matchAll(/\b(?:run|runs|re-run|type|try) (temper [a-z][^.,;:]*)/gi)].map(([, said]) => said);
+  const found = [];
+  for (const code of [...blocks, ...spans, ...prose]) {
+    for (const part of code.split(/&&|\|\||[;|]/)) {
+      const [, name, args] = /^\s*(?:sudo )?temper ([a-z][\w-]*)(?![\w:])(.*)$/.exec(part) ?? [];
+      if (!name) continue;
+      const help = commands.get(name);
+      if (!help) found.push(`temper ${name}`);
+      else for (const [flag] of args.matchAll(/--[a-z-]+/g)) if (flag !== '--help' && !help.includes(flag)) found.push(`temper ${name} ${flag}`);
+    }
   }
+  return found;
+}
+
+test('the command check catches a command or a flag that temper lacks, wherever it is written', () => {
+  const commands = temperCommands();
+  for (const [text, found] of [
+    ['Use `temper restart`.', 'temper restart'],
+    ['```sh\ntemper restart\n```', 'temper restart'],
+    ['1. Do this:\n\n   ```\n   npm install -g x && temper restart --now\n   ```\n', 'temper restart'],
+    ['Then run temper restart.', 'temper restart'],
+    ['Then run\ntemper restart.', 'temper restart'],
+    ['`temper stop --now`', 'temper stop --now'],
+    ['```\ntemper logs --follow   # all\n```', 'temper logs --follow'],
+  ]) assert.deepEqual(unknownTemper(text, commands), [found], text);
+  for (const text of ['`temper update --now`', '```\ntemper install --paused\n```', 'temper writes a file.', '`temper: landing — landed`', '`temper <command> --help`']) {
+    assert.deepEqual(unknownTemper(text, commands), [], text);
+  }
+});
+
+test('every temper command and flag that the docs name exists, and the README names every command', () => {
+  const commands = temperCommands();
+  assert.ok(commands.size > 5);
+  const r = readme();
+  for (const name of commands.keys()) assert.match(r, new RegExp(`\\btemper ${name}\\b`), name);
+  for (const file of DOCS) assert.deepEqual(unknownTemper(readFileSync(join(ROOT, file), 'utf8'), commands), [], file);
 });
 
 test('setup ends its board pass by naming how the watcher is installed', () => {
@@ -315,11 +352,20 @@ test('setup ends its board pass by naming how the watcher is installed', () => {
 });
 
 test("the README's links to its own sections lead somewhere", () => {
-  const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const raw = readFileSync(join(ROOT, 'README.md'), 'utf8').replace(FENCE, '');
   const slugs = [...raw.matchAll(/^#{1,6} (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'));
   const links = [...raw.matchAll(/\]\(#([^)]+)\)/g)].map(([, to]) => to);
   assert.ok(links.length > 0);
   for (const to of links) assert.equal(slugs.filter((slug) => slug === to).length, 1, to);
+});
+
+test('the README says how to go back from a bad version, and how to withdraw one', () => {
+  const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const part = (from, to) => raw.slice(raw.indexOf(from), raw.indexOf(to, raw.indexOf(from) + from.length));
+  const update = part('#### Update it', '\n#### ');
+  for (const t of ['npm install -g @gatebolt/temper@<', 'temper start', 'temper stop']) assert.ok(update.includes(t), t);
+  const releasing = raw.slice(raw.indexOf('## Releasing'));
+  for (const t of ['npm deprecate', 'git tag v', 'git push origin v']) assert.ok(releasing.includes(t), t);
 });
 
 test('the README makes the dependency install step hard to miss, and says how to see the cause', () => {
