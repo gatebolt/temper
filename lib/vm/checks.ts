@@ -25,6 +25,7 @@ import {
   incompleteFile,
   isEnabled,
   lastExit,
+  otherCopy,
   readStatus,
   runningSince,
   stateOf,
@@ -380,6 +381,18 @@ export function otherVersion(vm: Vm, { state, active }: ServiceFacts): string | 
   return oneLine(String(report.version ?? 'an older version'));
 }
 
+// Says that the service runs another copy of temper than this one, or null. This one's update can't reach that copy.
+export function otherCopyCheck(vm: Vm, result: 'broken' | 'warning'): Check | null {
+  const other = otherCopy(vm);
+  if (other === null) return null;
+  const found = `The watcher's service runs another copy of temper: ${other}`;
+  return { name: 'service version', result, found, fix: 'temper install' };
+}
+
+// What puts right what a killed update left. temper install does nothing while files may be incomplete.
+const updateFix = (vm: Vm) =>
+  otherCopy(vm) && !existsSync(incompleteFile(vm.home)) ? 'temper install' : 'temper update';
+
 function restartingCheck(vm: Vm, exit: string): Check {
   if (exit === VERSION_CHANGED) {
     return warning('service', 'The watcher is restarting, on the version that was just installed');
@@ -399,12 +412,14 @@ function activeCheck(vm: Vm, { state, active, enabled, exit }: ServiceFacts): Ch
   const found = `The watcher is switched on but doesn't run (${active})`;
   const fix =
     isLeftBy(vm.home, 'update') || existsSync(incompleteFile(vm.home))
-      ? 'temper update'
+      ? updateFix(vm)
       : 'temper logs shows why; then temper start';
   return broken('service', found, fix);
 }
 
 function versionCheck(vm: Vm, facts: ServiceFacts): Check {
+  const elsewhere = otherCopyCheck(vm, 'warning');
+  if (elsewhere) return elsewhere;
   const other = otherVersion(vm, facts);
   const installed = versionText(readVersion(vm.pluginDir));
   if (other === null) return ok('service version', installed);
@@ -416,7 +431,8 @@ function pauseCheck(vm: Vm): Check {
   if (!pause) return ok('pause', 'Not paused');
   if (!isLeftBy(vm.home, pause.by)) return ok('pause', 'Paused');
   // One of these that was cut off has more to put right than its pause.
-  const fix = pause.by === 'update' || pause.by === 'install' ? `temper ${pause.by}` : 'temper resume';
+  const fixes: Partial<Record<typeof pause.by, string>> = { update: updateFix(vm), install: 'temper install' };
+  const fix = fixes[pause.by] ?? 'temper resume';
   return broken('pause', `Paused by a temper ${pause.by} that no longer runs, so no card starts`, fix);
 }
 

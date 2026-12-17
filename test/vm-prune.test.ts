@@ -22,6 +22,7 @@ import { mountIn } from '../lib/vm/files.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
+import { unitPath } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { isElsewhere } from '../lib/vm/trash.ts';
 import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
@@ -1495,6 +1496,20 @@ describe('beside a watcher', { concurrency: true }, () => {
     };
     assert.equal(await t.prune(), 0, t.output());
     assert.equal(naps, 2);
+    assert.equal(existsSync(t.tree), false);
+  });
+
+  test('a watcher that runs from another copy of temper is waited for all the same', async () => {
+    const t = busy();
+    t.runs(null);
+    writeFileSync(unitPath(t.home), '[Service]\nExecStart="/old/node" "/old/copy/bin/temper" "run"\n');
+    const { sleep } = t.vm;
+    t.vm.sleep = async (ms, options) => {
+      t.report({ version: '0.18.0', current: null, watcherPaused: { since: readPause(t.home)!.since } });
+      return sleep(ms, options);
+    };
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /^Waiting for the watcher to finish its round/);
     assert.equal(existsSync(t.tree), false);
   });
 

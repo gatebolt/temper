@@ -7,9 +7,9 @@ import { whileIdle } from '../lib/vm/drain.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, incompleteFile, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { GH, GONE, IN_KEYRING, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
+import { GH, GONE, IN_KEYRING, NOON, ROOT, fakeVm, knows } from './helpers/fake-vm.ts';
 import { BOT, SIGN_IN, botText, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
@@ -387,6 +387,17 @@ The old password no longer works: Kaneo keeps only one.`,
     assert.equal(await rotate(t, '--now'), 0);
     assert.deepEqual(readdirSync(dirname(t.bot)), ['kaneo-bot']);
     assert.equal(statSync(t.bot).mode & 0o777, 0o600);
+  });
+
+  test('a watcher that runs from another copy of temper gets it too, and stays on that copy', async () => {
+    const t = await running({ answers: [NEW_PASSWORD] });
+    const unit = readFileSync(unitPath(t.home), 'utf8').replace(ROOT, '/old/copy');
+    writeFileSync(unitPath(t.home), unit);
+    onSleep(t, [() => acknowledge(t)]);
+    assert.equal(await rotate(t), 0, t.output());
+    assert.match(t.output(), /\nSaved, and the watcher runs with it\.\n/);
+    assert.equal(t.switched().at(-1), 'systemctl --user restart temper-watch');
+    assert.equal(readFileSync(unitPath(t.home), 'utf8'), unit);
   });
 
   test('--now restarts without waiting for the card', async () => {

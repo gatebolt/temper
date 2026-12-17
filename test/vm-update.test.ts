@@ -19,8 +19,9 @@ import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, unitPath, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { CLAUDE, NOON, NPM, ROOT, fakeVm, installed, knows } from './helpers/fake-vm.ts';
+import { saveBot, web } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
@@ -218,14 +219,6 @@ describe('temper update', { concurrency: true }, () => {
       assert.match(t.output(), /The watcher is stopped: temper start switches it back on\./, what);
       assert.doesNotMatch(t.output(), /Restarted/);
     }
-  });
-
-  test("a watcher from before this command gets this version's service file too", async () => {
-    const t = await running({ latest: 'echo 0.17.0' });
-    t.report({ current: null });
-    writeFileSync(unitPath(t.home), '[Service]\nExecStart="/usr/bin/node" "/old/bin/temper-watch" "run"\n');
-    assert.equal(await update(t), 0, t.output());
-    assert.ok(readFileSync(unitPath(t.home), 'utf8').includes(`"${t.dist}/bin/temper" "run"`));
   });
 
   test('a newer version is installed when the card is done, and finishes its own update', async () => {
@@ -597,6 +590,75 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
     } finally {
       await other.end();
     }
+  });
+});
+
+describe("a service that runs another copy of temper than npm's", { concurrency: true }, () => {
+  const OLD = '/old/node/lib/node_modules/@gatebolt/temper/dist/bin/temper';
+  const FOUND = `The watcher's service runs another copy of temper: ${OLD}\n      Fix: temper install`;
+  async function two(options?: Options, report: object = { version: '0.16.9' }) {
+    const t = await running(options);
+    writeFileSync(unitPath(t.home), readFileSync(unitPath(t.home), 'utf8').replace(join(t.dist, 'bin', 'temper'), OLD));
+    t.report({ ...report, current: null, watcherPaused: { since: SINCE, idle: true } });
+    return t;
+  }
+
+  test('update stops before it changes anything, with a newer version or without', async () => {
+    for (const [latest, report] of [
+      ['echo 0.18.0', { version: '0.16.9' }],
+      ['echo 0.17.0', { version: '0.16.9' }],
+      ['echo 0.17.0', { version: '0.17.0' }],
+      ['echo 0.17.0', {}],
+    ] as [string, object][]) {
+      const t = await two({ latest }, report);
+      assert.equal(await update(t), 1);
+      assert.equal(t.output(), `  ✗ ${FOUND}`);
+      assert.deepEqual(t.did(), []);
+      assert.equal(readPause(t.home), null);
+      assert.ok(readFileSync(unitPath(t.home), 'utf8').includes(OLD));
+    }
+  });
+
+  test('status says so with the same fix, install moves the service, and then all is well', async () => {
+    const t = await two({ latest: 'echo 0.17.0', fetch: web().fetch });
+    saveBot(t.home);
+    const said = async (...argv: string[]) => {
+      const before = t.output().length;
+      const code = await main(argv, t.vm);
+      return [code, t.output().slice(before)] as const;
+    };
+    const [, text] = await said('status');
+    assert.ok(text.includes(`  ! ${FOUND}\n`), text);
+    assert.doesNotMatch(text, /temper update/);
+    // Both at the same version, as after installing it once more under another Node.
+    t.seen();
+    const [, same] = await said('status');
+    assert.ok(same.includes(`  ! ${FOUND}\n`), same);
+
+    const [code, moved] = await said('install');
+    assert.equal(code, 0, moved);
+    assert.ok(readFileSync(unitPath(t.home), 'utf8').includes(`"${t.dist}/bin/temper" "run"`));
+    assert.equal(t.did().at(-1), SWITCH('restart'));
+    assert.doesNotMatch((await said('status'))[1], /another copy|still runs/);
+    assert.match((await said('update'))[1], /temper 0\.17\.0 is the newest, and the watcher runs it/);
+  });
+
+  test("an update that was cut off is finished all the same: temper install can't repair its files", async () => {
+    const t = await two();
+    writeFileSync(incompleteFile(t.home), '');
+    t.state.active = 'inactive';
+    assert.equal(await update(t), 0, t.output());
+    assert.ok(readFileSync(unitPath(t.home), 'utf8').includes(`"${t.dist}/bin/temper" "run"`));
+    assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
+  });
+
+  test('what a killed update left is put right by install then, as status says', async () => {
+    const t = await two();
+    leavePause(t);
+    t.state.active = 'inactive';
+    await main(['status'], t.vm);
+    assert.match(t.output(), /doesn't run \(inactive\)\n {6}Fix: temper install\n/);
+    assert.match(t.output(), /Paused by a temper update that no longer runs, .*\n {6}Fix: temper install\n/);
   });
 });
 

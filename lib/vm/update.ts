@@ -7,8 +7,15 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { appendEvent } from '../events.ts';
 import { readVersion, versionText } from '../version.ts';
-import type { StatusFile } from '../watch.ts';
-import { PLUGINS, PLUGIN_MS, npmFolderCheck, otherVersion, printChecks, serviceFacts } from './checks.ts';
+import {
+  PLUGINS,
+  PLUGIN_MS,
+  npmFolderCheck,
+  otherCopyCheck,
+  otherVersion,
+  printChecks,
+  serviceFacts,
+} from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
 import type { RunResult, Vm } from './context.ts';
 import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
@@ -251,13 +258,8 @@ async function restart(vm: Vm, version: string): Promise<number> {
 }
 
 // Why the last part has to run though the newest version is installed, or null.
-function unfinished(vm: Vm, version: string, { state, active, enabled }: ServiceFacts): string | null {
+function unfinished(vm: Vm, { active, enabled }: ServiceFacts): string | null {
   if (isLeftBy(vm.home, 'update')) return 'The last update was cut off, so it is finished now.';
-  // Its service file may name other files than this temper's, so a restart alone could bring the same one back.
-  const report: Partial<StatusFile> | null = readStatus(vm);
-  if (state === 'running' && report && report.version === undefined) {
-    return `The watcher still runs a version from before temper update, so it is moved to ${version}.`;
-  }
   return enabled && active !== 'active' ? "The watcher is switched on but doesn't run, so it is started again." : null;
 }
 
@@ -286,6 +288,12 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   const elsewhere = notGlobal(vm, prefix);
   if (elsewhere) {
     vm.err(elsewhere);
+    return 1;
+  }
+  // A copy that may be incomplete is repaired first, which moves the service to it too.
+  const other = isWhole(vm, prefix) ? otherCopyCheck(vm, 'broken') : null;
+  if (other) {
+    printChecks(vm, [other]);
     return 1;
   }
 
@@ -318,7 +326,7 @@ async function run(vm: Vm, now: boolean): Promise<number> {
     return idle(() => install(vm, prefix, isCut ? null : installed, isNew ? latest : version));
   }
 
-  const left = isCut ? null : unfinished(vm, version, facts);
+  const left = isCut ? null : unfinished(vm, facts);
   if (latest instanceof Error) {
     if (!left) throw latest;
     vm.err(`${latest.message}.`);
@@ -330,13 +338,13 @@ async function run(vm: Vm, now: boolean): Promise<number> {
       return finish(vm, version, `temper ${version} is in place.`, null);
     });
   }
-  const other = otherVersion(vm, facts);
-  if (other === null) {
+  const running = otherVersion(vm, facts);
+  if (running === null) {
     const runs = facts.state === 'running' ? ', and the watcher runs it' : '';
     vm.out(`temper ${version} is the newest${runs}: nothing to update.`);
     return 0;
   }
-  vm.out(`temper ${version} is installed, but the watcher still runs ${other}.`);
+  vm.out(`temper ${version} is installed, but the watcher still runs ${running}.`);
   return idle(() => restart(vm, version));
 }
 
