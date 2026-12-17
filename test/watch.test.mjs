@@ -1739,3 +1739,30 @@ test('a project card goes back to whoever said go on the project', async () => {
   assert.equal(await t.column('a'), 'Blocked');
   assert.equal(t.assignee('a'), 'u_alice');
 });
+
+test('a project card landed to Done is handed back to whoever said go', async () => {
+  const t = await setup({
+    cards: [
+      { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it' },
+      { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot', title: 'a' },
+    ],
+    script: { '*': [{ worktree: 'kan-2-a' }, { commit: 'add a' }, ...ready] } });
+  await t.moveAsAlice('init', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.assignee('a'), 'u_bot');
+  await runCycle(t.opts);
+  assert.equal(await t.column('a'), 'Done');
+  assert.equal(t.assignee('a'), 'u_alice');
+});
+
+test('a session that moves its card to Done leaves it with whoever said go', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'spike', column: 'Backlog' }], script: { '*': done } });
+  await t.moveAsAlice('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Done');
+  assert.equal(t.assignee('s'), 'u_alice');
+  const assigns = () => fake.requests.filter((r) => r.path.startsWith('/api/task/assignee/')).length;
+  const before = assigns();
+  await runCycle(t.opts);
+  assert.equal(assigns(), before, 'a card already handed back is not assigned again');
+});
