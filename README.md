@@ -158,9 +158,11 @@ proposes `.claude/temper.md`'s fields.
 Next, it links the repo to a Kaneo project, for the board commands and the
 watcher. It needs the repo's `origin` on GitHub and the
 [Kaneo key file](#the-key-file); without either it stops and says what to fix.
-You pick an existing project or create a new one. Linking an existing one renames To Do to Backlog when there is no Backlog, adds
-the temper columns it lacks, orders every column by flow with the project's own after
-them, offers to delete an empty To Do left beside a Backlog, and never moves a card. Then it
+You pick an existing project or create a new one. Linking an existing one
+renames To Do to Backlog when there is no Backlog, adds the temper columns it
+lacks, orders every column by flow with the project's own after them, offers to
+delete an empty To Do left beside a Backlog, and never moves a card. A column of
+the project's own marked final is left as it is, and setup names it. Then it
 writes the file. Its last pass, `temper:standards`, is described below the
 example.
 
@@ -187,9 +189,10 @@ those change; it shows what it would change rather than overwriting.
 categories the repo has none for, and offers them. The repo's own tool config
 always wins; it's never overridden or extended. New tools, and existing ones that
 fail on old code, are scoped to changed files and arrive in their own
-`chore/standard-tools` pull request (on a first setup, the new `.claude/temper.md`
-travels in it; `/temper:cleanup` removes that branch like the others). Decline and temper carries on with what exists. It also lists stack skills that would apply to the
-repo but aren't installed.
+`chore/standard-tools` pull request (on a first setup, the new
+`.claude/temper.md` travels in it; `/temper:cleanup` removes that branch like the
+others). Decline and temper carries on with what exists. It also lists stack
+skills that would apply to the repo but aren't installed.
 
 Stack skills are picked automatically. `temper:stack-skills` reads the repo's
 manifests and framework config and picks up to four installed skills, for
