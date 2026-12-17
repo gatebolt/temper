@@ -115,7 +115,9 @@ Otherwise show what would be added, all at once:
 - the tools, as dev dependencies;
 - each one's config, with its recommended settings;
 - the scripts from step 5;
-- the new Gates line;
+- the new Gates line, whose first command is still the stack's install step, as
+  `/temper:setup`'s Gates field says, since the new tools are dev dependencies a
+  fresh clone doesn't have yet;
 - where they go: a new branch `chore/standard-tools`, pushed and opened as a pull
   request.
 

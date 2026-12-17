@@ -316,7 +316,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.15.0');
+  assert.equal(plugin.version, '0.15.1');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
@@ -524,4 +524,13 @@ test('project plans a wide refactor as expand and contract', () => {
 test('no file mentions the retired overhaul command', () => {
   const out = spawnSync('git', ['grep', '-n', '-i', '-E', 'temper:overhaul|commands/overhaul\\.md|/overhaul', '--', ':!.scratch', ':!test/skills-text.test.mjs'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(out.stdout, '');
+});
+
+test('setup and standards put the install step first in the Gates line', () => {
+  const setup = command('setup').replace(/\n\s*/g, ' ');
+  assert.match(setup, /the first command is always the stack's install step/);
+  assert.match(setup, /`package-lock\.json` → `npm ci`/);
+  assert.match(setup, /An existing Gates line without the install step first is one of those differences/);
+  const standards = skill('standards').replace(/\n\s*/g, ' ');
+  assert.match(standards, /the new Gates line, whose first command is still the stack's install step/);
 });

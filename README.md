@@ -166,7 +166,7 @@ example.
 ```markdown
 # temper
 
-- Gates: pnpm typecheck; pnpm lint; pnpm test
+- Gates: pnpm install --frozen-lockfile; pnpm typecheck; pnpm lint; pnpm test
 - Risky paths: packages/auth/** (the ledger skill); packages/db/drizzle/** (none)
 - Verify: pnpm test:live
 - Commits: lowercase subject only, at most 80 characters
@@ -179,8 +179,10 @@ the repo's `CLAUDE.md` never has to mention a workflow. There's no need to run
 `/setup-matt-pocock-skills`: each run tells Matt's skills to write to `.scratch/`.
 
 Gates, Verify and Commits each take `none` rather than being left empty, so a
-repo with no gates says so instead of silently passing. Run it again whenever
-those change; it shows what it would change rather than overwriting.
+repo with no gates says so instead of silently passing. The gates run in a fresh
+clone, so Gates starts with the install step the lockfile calls for. Run it again
+whenever those change; it shows what it would change rather than overwriting, and
+adds the install step to a Gates line that lacks it.
 
 `temper:standards` looks for recognised lint, format and type tools in the
 categories the repo has none for, and offers them. The repo's own tool config
