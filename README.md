@@ -353,7 +353,11 @@ pull requests. Merging them is always yours.
    project, and adds `Board:` and `GitHub:` lines to `.claude/temper.md`. Commit
    that file and get it onto the default branch on GitHub: the watcher builds from
    what is there.
-3. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
+3. **Make the AI Snr Dev account** in Kaneo's admin panel, by hand, with its
+   email marked verified, and put its login in `kaneo-bot` on the VM (see
+   [The AI Snr Dev account](#the-ai-snr-dev-account)). `/temper:setup` provides
+   the role and the invite.
+4. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
    linked board itself, so a new repo needs nothing more on the VM.
 
 ### The key file
@@ -383,14 +387,14 @@ sessions can't read the file.
 The watcher never uses your key. It signs in as a Kaneo account of its own,
 **AI Snr Dev**, so the board shows what the bot did and what you did. You make
 the account once, by hand, in Kaneo's admin panel (for example
-`ai-snr-dev@gatebolt.com`). Make sure its email is marked verified there: Kaneo
+`ai-snr-dev@example.com`). Make sure its email is marked verified there: Kaneo
 refuses a password sign-in until it is.
 
 The watcher reads the account from `~/.config/temper/kaneo-bot`, three lines:
 
 ```
 url=https://kaneo.example.com
-email=ai-snr-dev@gatebolt.com
+email=ai-snr-dev@example.com
 password=<the account's password>
 ```
 
@@ -398,12 +402,13 @@ Create it with the same kind of hidden prompt:
 
 ```sh
 umask 077; mkdir -p ~/.config/temper
-read -rs PW && printf 'url=https://kaneo.example.com\nemail=ai-snr-dev@gatebolt.com\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
+read -rs PW && printf 'url=https://kaneo.example.com\nemail=ai-snr-dev@example.com\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
 ```
 
 It has the same rules as the key file: mode 600 or 400, refused when looser,
-and only the watcher reads it. Card sessions are denied it. The VM doesn't need
-your own key file for the watcher.
+and only the watcher reads it. Card sessions are denied it. The `kaneo-bot` file
+goes on the VM. Your own key file stays on your own machine, where
+`/temper:setup` runs as you; the watcher doesn't need it.
 
 `/temper:setup`, run as you, creates the `ai-snr-dev` role and invites the
 account. The role can read the workspace and projects, create, read, update and
@@ -463,6 +468,9 @@ sessions run on the same machine. Limit what that login can reach:
   can't be given the Checks permission. Log `gh` in with it:
   `gh auth login --with-token --insecure-storage < token-file`, then delete the
   file.
+- **Put `kaneo-bot` on the VM**, the AI Snr Dev login, mode 600. The watcher
+  won't start without it. See
+  [The AI Snr Dev account](#the-ai-snr-dev-account).
 - **Turn on branch protection for main** (or a ruleset) in each watched repo
   where your plan has it, requiring a pull request. It's recommended: the token
   can push branches, so this is what keeps anything but a reviewed pull request
@@ -689,8 +697,9 @@ temper-watch uninstall
 
 Then delete what it kept: `~/.local/state/temper-watch/` (state, events log,
 Safety Net), `~/.local/share/temper-watch/` (its mirrors and clones: an
-unfinished card's branch exists only there) and `~/.config/temper/` (the key file and
-`watch.json`). Delete the key file on every other machine that has one too.
+unfinished card's branch exists only there) and `~/.config/temper/` (the key file, `kaneo-bot`
+and `watch.json`). Delete the key file, and `kaneo-bot` with the bot's password,
+on every other machine that has them too.
 
 ### Remove the plugin
 
@@ -1083,6 +1092,7 @@ It never merges.
 | Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo` | permanent; mode 600 or 400 |
+| AI Snr Dev login | `~/.config/temper/kaneo-bot` | permanent; mode 600 or 400 |
 | Watcher settings | `~/.config/temper/watch.json` | permanent; optional |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper-watch uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | permanent: card budgets, open PRs, `status.json`, Safety Net |

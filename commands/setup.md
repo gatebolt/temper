@@ -117,7 +117,7 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
 3. Run `temper-board workspaces`. With exactly one, use it. With more than one,
    ask which to use, listing them by name.
    Then see whether `~/.config/temper/kaneo` has a `bot=` line. If it has none,
-   ask once for AI Snr Dev's email, recommending `ai-snr-dev@gatebolt.com`, and
+   ask once for AI Snr Dev's email, recommending `ai-snr-dev@example.com`, and
    append `bot=<email>` to that file. An email is not a secret, so the user can
    say it in chat. Never ask for a key or a password.
 4. Run `temper-board projects --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`
