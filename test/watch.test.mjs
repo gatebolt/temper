@@ -458,6 +458,7 @@ test('each repo gets its own clone under ~/.local/share/temper-watch/repos and t
   assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
   // ~/.claude is the (fake) claude's own, where it keeps its transcripts.
   assert.deepEqual(readdirSync(t.home).sort(), ['.claude', '.config', '.local']);
+  assert.deepEqual(readdirSync(join(t.home, '.claude')), ['projects']);
   assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')).sort(), ['kaneo', 'kaneo-bot']);
   assert.deepEqual(readdirSync(join(t.home, '.local')).sort(), ['share', 'state']);
 });

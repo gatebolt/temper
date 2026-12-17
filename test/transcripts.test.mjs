@@ -21,6 +21,15 @@ test('uploadParts redacts every known secret as [redacted] and gzips', async () 
     '{"text":"key [redacted] and pass [redacted] and [redacted]"}\n');
 });
 
+test('uploadParts redacts a secret stored JSON-escaped in the transcript', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  const password = 'pa"ss\\w\tord';
+  writeFileSync(file, `${JSON.stringify({ text: `said ${password}` })}\n`);
+  const [part] = uploadParts({ file, secrets: [password] });
+  assert.equal(gunzipSync(part.bytes).toString('utf8'), '{"text":"said [redacted]"}\n');
+});
+
 test('a file over the limit is split into numbered parts that join back to the gzip', async () => {
   const dir = await temp();
   const file = join(dir, `${ID}.jsonl`);
