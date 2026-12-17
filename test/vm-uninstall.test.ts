@@ -532,6 +532,17 @@ describe('what fails', { concurrency: true }, () => {
     assert.deepEqual(gone(t), [true, true, true]);
   });
 
+  test("a folder that can't be read is no reason to stop: it is offered, and named when it stays", async () => {
+    const t = vm({ answers: ['y'] });
+    const shut = join(t.state, 'transcripts', 'LINK-12');
+    chmodSync(shut, 0);
+    assert.equal(await t.uninstall(), 1, t.output());
+    chmodSync(shut, 0o755);
+    assert.match(t.stderr(), /^~\/\.local\/state\/temper-watch was only partly deleted: EACCES/m);
+    assert.deepEqual(gone(t), [false, true, true]);
+    assert.equal(lockHolder(t.home), null);
+  });
+
   test('Docker that keeps a container is named, and the files go', async () => {
     const t = vm({ answers: ['y'] });
     t.docker('temper-link-9-card');

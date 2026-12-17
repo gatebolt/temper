@@ -10,7 +10,7 @@ import { PLUGINS, TOKENS_URL, deleteWatcherKeys, oneLine, storedToken } from './
 import type { Vm } from './context.ts';
 import { atWork, currentCard } from './control.ts';
 import { finishing } from './drain.ts';
-import { deleteMost, isThere, measure, mountIn, pathProblem, realOf, shown, sizeText } from './files.ts';
+import { deleteMost, entries, isThere, measure, mountIn, pathProblem, realOf, shown, sizeText } from './files.ts';
 import type { Tally } from './files.ts';
 import { composeProjects, foundText, removeProjects, seeText, workOnlyHere } from './leftovers.ts';
 import type { Work } from './leftovers.ts';
@@ -57,11 +57,6 @@ function addPart(vm: Vm, found: Survey, file: string, rows: () => Row[], remove:
   else found.parts.push({ name, rows: rows(), remove });
 }
 
-function transcriptsIn(dir: string): number {
-  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return 0;
-  return readdirSync(dir, { withFileTypes: true, recursive: true }).filter((f) => f.name.endsWith('.jsonl')).length;
-}
-
 function stateRows(vm: Vm, state: string): Row[] {
   const transcripts = path.join(state, 'transcripts');
   const kept = measure(transcripts);
@@ -73,7 +68,9 @@ function stateRows(vm: Vm, state: string): Row[] {
       where: shown(vm, state),
     },
   ];
-  const count = transcriptsIn(transcripts);
+  // Each lies in a folder for its card.
+  const files = entries(transcripts).flatMap((ticket) => entries(path.join(transcripts, ticket)));
+  const count = files.filter((name) => name.endsWith('.jsonl')).length;
   if (count) {
     const what = `${count} transcript${count === 1 ? '' : 's'} of card sessions`;
     rows.push({ what, size: kept, where: shown(vm, transcripts) });
@@ -253,12 +250,13 @@ async function deleteFiles(vm: Vm, { parts, stays }: Survey): Promise<number> {
   let isWhole = !stays.length;
   for (const { name, remove } of parts.toReversed()) {
     const before = tally.things;
+    const how = () => (tally.things > before ? 'was only partly deleted' : "couldn't be deleted");
     let problems: string[];
     try {
       problems = await remove(tally);
     } catch (err) {
       if (!vm.signal.aborted) throw err;
-      vm.err(`${name} was only partly deleted: it was stopped.`);
+      vm.err(`${name} ${how()}: it was stopped.`);
       vm.err(AGAIN);
       return 130;
     }
@@ -267,8 +265,7 @@ async function deleteFiles(vm: Vm, { parts, stays }: Survey): Promise<number> {
     isWhole = false;
     const why = oneLine(first);
     const others = more.length ? ` (and ${more.length} more)` : '';
-    const how = tally.things > before ? 'was only partly deleted' : "couldn't be deleted";
-    vm.err(why.startsWith('Docker still') ? `${why}.` : `${name} ${how}: ${why}${others}.`);
+    vm.err(why.startsWith('Docker still') ? `${why}.` : `${name} ${how()}: ${why}${others}.`);
   }
   for (const line of stays) vm.err(`${line}.`);
   const isSure = parts.every((part) => part.rows.every(({ size }) => size.isSure));
