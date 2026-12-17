@@ -38,7 +38,8 @@ never edit.
   included.
 - **For the watcher:** a dedicated Linux VM with systemd, and on it:
   - Node 22.21+ or 24+, with `npm`. On Ubuntu 26.04: `sudo apt install nodejs npm`.
-    Ubuntu 24.04's own is too old, so take it from
+    Ubuntu 24.04's own is too old, and with it `temper` only says which Node it
+    needs, so take it from
     [NodeSource](https://github.com/nodesource/distributions):
 
     ```sh
@@ -536,6 +537,10 @@ skills, and starts the watcher again. `--now` cuts the card off instead, and it 
 built again later. Plain `npm install -g` updates neither plugin, and a card being
 built then may use files from both versions.
 
+If you install temper again under another Node (as with nvm or fnm) or in another
+global npm folder, run `temper install` after it. The service runs the old copy until
+then, and `temper update` changes nothing and says so.
+
 To go back from a bad version (`npm view @gatebolt/temper versions` lists them all):
 
 ```sh
@@ -597,7 +602,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   file storage (S3). A copy over `uploadLimitBytes` in `watch.json` (default
   10 MiB) is split into parts, `<session id>.jsonl.part1of3.gz` and so on. The
   parts are one gzip stream cut in pieces: download them all, join them in order,
-  then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`.
+  then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`. Claude Code
+  keeps a copy of its own in `~/.claude/projects`, which temper never deletes.
 - **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
   project is built until you remove it. `temper pause` pauses every project.
 - **Time entries.** After every card session and every land, the watcher logs a
@@ -755,13 +761,13 @@ npm uninstall -g @gatebolt/temper
 
 `temper uninstall` stops the watcher and deletes the keys it made in Kaneo (if Kaneo
 can't be reached, they end by themselves within a day). Then it asks whether to delete temper's files
-too: logs and transcripts, its copies of your repos, AI Snr Dev's sign-in and its
-cards' Docker containers. It first names any work that exists only on the VM. If you
-say no, a later `temper install` carries on where it was.
+too: logs and transcripts, its copies of your repos, AI Snr Dev's sign-in, and its
+cards' Docker containers, networks, volumes and images. It first names any work that
+exists only on the VM. If you say no, a later `temper install` carries on where it was.
 
-The tools, the plugins, the GitHub token in `gh` and your own Kaneo key file stay. It
-ends by saying how to remove them. If no other VM uses AI Snr Dev, delete the account
-in Kaneo.
+The tools, the plugins, the GitHub token in `gh`, your own Kaneo key file and Claude's
+copies of the transcripts stay. It ends by saying where they are or how to remove
+them. If no other VM uses AI Snr Dev, delete the account in Kaneo.
 
 ### Remove the plugin
 
@@ -1244,7 +1250,8 @@ The plugin runs the `.ts` files in `lib/` directly, so use only what Node can st
 enums, namespaces or decorators. The npm package holds JavaScript, which `pnpm build`
 writes to `dist/`.
 
-`pnpm test` uses a fake Kaneo. To check the bot's path against a real one, with
+`pnpm test` uses a fake Kaneo, and deletes its temp folders when it ends unless
+`TEMPER_KEEP_TEMP=1` is set. To check the bot's path against a real one, with
 Docker running, run `node --test test/live/kaneo.live.mjs`. It uses throwaway
 containers and made-up accounts, and takes a minute or two once the images are
 pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
