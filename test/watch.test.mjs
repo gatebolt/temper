@@ -891,7 +891,8 @@ test('the wrap-up runs once the tree is done, and a wrapped initiative gets one 
   const { prs } = t.ghState();
   assert.equal(prs.length, 1);
   assert.deepEqual([prs[0].head, prs[0].base, prs[0].title, prs[0].body],
-    ['project/kan-1-ship-it', 'main', 'feat(KAN-1): ship it', 'Shipped it all.\n\nTemper-Card: KAN-1\n']);
+    ['project/kan-1-ship-it', 'main', 'feat(KAN-1): ship it', prs[0].body]);
+  assert.match(prs[0].body, /^Shipped it all\.\n\nTemper-Card: KAN-1\nTemper-Sessions: [\w-]+\n$/);
   assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
   assert.equal(t.calls().length, 1, 'one wrap-up');
 });

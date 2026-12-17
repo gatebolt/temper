@@ -251,6 +251,13 @@ test("a project card's squash commit is conventional and lists every session", a
     `Temper-Card: KAN-3\nTemper-Sessions: s1, s2\nTemper-Branch-Tip: ${tip}`);
 });
 
+test('a card with no recorded sessions gets no Temper-Sessions line', async () => {
+  const t = await setup();
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.match(t.ghState().prs[0].body, /\n\nTemper-Card: KAN-1\n$/);
+});
+
 test('a bug card\'s PR is a fix', async () => {
   const t = await setup();
   await t.board.unlabel(t.card.id, 'type:story');
@@ -360,11 +367,11 @@ test('openProjectPr opens one PR from the project branch to main', async () => {
   const t = await setup({ kind: 'project' });
   const initiative = await t.board.getCard(t.initiative.id);
   const opened = await openProjectPr({ initiative, board: t.board, host: t.host, branch: PROJECT, prs: t.prs,
-    projectId: t.project.id });
+    projectId: t.project.id, sessions: ['i1'] });
   assert.deepEqual(opened, { number: 1, url: 'https://github.com/o/app/pull/1' });
   const [pr] = t.ghState().prs;
   assert.deepEqual([pr.head, pr.base, pr.title], [PROJECT, 'main', 'feat(KAN-1): ship it']);
-  assert.equal(pr.body, 'Shipped it all.\n\nTemper-Card: KAN-1\n');
+  assert.equal(pr.body, 'Shipped it all.\n\nTemper-Card: KAN-1\nTemper-Sessions: i1\n');
   assert.match((await t.board.getCard(t.initiative.id)).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1$/m);
   assert.deepEqual(t.prs.get(t.initiative.id), { cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app',
     number: 1, url: 'https://github.com/o/app/pull/1', branch: PROJECT, kind: 'project', ciTries: 0, phase: 'ci' });
