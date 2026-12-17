@@ -133,6 +133,7 @@ test('bot login: a missing file gives the hidden-prompt hint', () => {
   assert.ok(err instanceof KeyFileError);
   assert.match(err.message, /read -rs/);
   assert.match(err.message, /kaneo-bot/);
+  assert.match(err.message, /email=<bot email>/);
 });
 
 test('bot login: a missing email= or password= line is named', () => {
