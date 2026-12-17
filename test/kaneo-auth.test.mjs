@@ -69,7 +69,7 @@ test('createKey below a day is refused by the server', () => withFake(async (fak
   assert.equal((await res.json()).code, 'EXPIRES_IN_IS_TOO_SMALL');
 }));
 
-test("listKeys and deleteKey see and remove only the bot's keys", () => withFake(async (fake, login) => {
+test("listKeys and deleteKey see and remove only the bot's keys; a refused delete is REQUEST", () => withFake(async (fake, login) => {
   fake.state.keys.push({ id: 'k_owner', userId: 'u_owner', name: 'owner key', key: 'kan_owner', start: 'kan_ow', expiresAt: new Date(Date.now() + 1e8).toISOString() });
   await withSession(login, async (s) => {
     const a = await s.createKey('temper A');
@@ -79,7 +79,7 @@ test("listKeys and deleteKey see and remove only the bot's keys", () => withFake
     assert.ok(listed.every((k) => !('key' in k)));
     await s.deleteKey(a.id);
     assert.deepEqual((await s.listKeys()).map((k) => k.name), ['temper B']);
-    await assert.rejects(s.deleteKey('k_owner'), (e) => e.code === 'SIGN_IN');
+    await assert.rejects(s.deleteKey('k_owner'), (e) => e.code === 'REQUEST');
   });
   assert.equal(fake.state.keysOf('u_owner').length, 1);
 }));
