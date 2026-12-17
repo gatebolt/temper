@@ -560,3 +560,19 @@ test('a publish whose tag was never made is finished', () => {
   assert.equal(readFileSync(join(g.state, 'tag'), 'utf8'), sha);
   assert.ok(g.has('release'));
 });
+
+for (const [what, gitHead] of [
+  ['from another commit', 'f'.repeat(40)],
+  ['from no known commit', undefined],
+]) {
+  test(`a version npm has ${what} is not taken for this release`, () => {
+    const g = github();
+    const sha = g.version().outputs.sha;
+    g.set('npm', JSON.stringify({ version: '0.17.1', gitHead }));
+    const r = g.publish(sha);
+    assert.ok(r.failed);
+    assert.match(r.log, /::error::.*npm already has 0\.17\.1.*Run workflow/);
+    assert.equal(g.has('tag'), false);
+    assert.equal(g.has('release'), false);
+  });
+}

@@ -186,6 +186,12 @@ jobs:
       - name: Publish to npm
         run: |
           if [ "$(npm view "@gatebolt/temper@$VERSION" version 2> /dev/null)" = "$VERSION" ]; then
+            # npm records the commit a version was published from.
+            published=$(npm view "@gatebolt/temper@$VERSION" gitHead)
+            if [ "$published" != "$SHA" ]; then
+              echo "::error::npm already has $VERSION, from ${published:-an unknown commit} and not from $SHA, so it is not tagged. Press Run workflow again to release the next number."
+              exit 1
+            fi
             echo "npm already has $VERSION from this commit."
           else
             npm publish --ignore-scripts
