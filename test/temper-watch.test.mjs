@@ -110,6 +110,18 @@ test('status prints service state, the status file and the last 20 events', () =
   assert.doesNotMatch(out, /line 4\n/);
 });
 
+test('status reads a file an older watcher wrote, with only some of the fields', () => {
+  const t = setup();
+  const state = join(t.home, '.local', 'state', 'temper-watch');
+  mkdirSync(state, { recursive: true });
+  for (const [saved, current] of [[{}, 'idle'], [{ current: { ticket: 'KAN-3' } }, 'KAN-3 (building)']]) {
+    writeFileSync(join(state, 'status.json'), JSON.stringify(saved));
+    const out = status({ home: t.home, env: t.env });
+    assert.ok(out.includes(`current: ${current}\nqueue: none\nopen PRs: none\nBlocked: none\nPaused: none\n`), out);
+    assert.doesNotMatch(out, /undefined|Invalid Date|NaN/);
+  }
+});
+
 test('run exits 75 on a new version, so systemd starts it again, and does not log that as a stop', async () => {
   const t = setup();
   const fake = await startFakeKaneo({ token: 'tok' });

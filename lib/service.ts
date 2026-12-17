@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { checkGh } from './preflight.cjs';
 import { statePaths } from './paths.ts';
 import { MacosRefused, resolveClaude } from './watch.ts';
-import type { StatusFile } from './watch.ts';
+import type { CurrentCard, StatusFile } from './watch.ts';
 
 const UNIT = 'temper-watch';
 const unitPath = (home: string) => path.join(home, '.config', 'systemd', 'user', `${UNIT}.service`);
@@ -83,7 +83,9 @@ export function uninstall({ home = os.homedir(), env = process.env, run = defaul
   run('systemctl', ['--user', 'daemon-reload']);
 }
 
-const readJson = (file: string): StatusFile | null => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
+// A watcher from before an update may have written the file, without the newer fields.
+type SavedStatus = Partial<Omit<StatusFile, 'current'>> & { current?: Partial<CurrentCard> | null };
+const readJson = (file: string): SavedStatus | null => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 
 export function status({ home = os.homedir(), env = process.env, run = defaultRun(env) }: {
   home?: string; env?: NodeJS.ProcessEnv; run?: Run;
