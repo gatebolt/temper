@@ -253,7 +253,8 @@ const isInRepo = (now: AtWork, repo: string) =>
   now !== null && (!now.repos || now.repos.some((r) => isSameRepo(r, repo)));
 
 // What the watcher writes for a card in its state folder, named by its ticket.
-const CARD_FILE = /^(.+-\d+)\.(json(\.corrupt|\.\d+\.tmp)?|settings\.json|context\.json|env\.sh|stderr\.log|pid)$/;
+const CARD_FILE =
+  /^(.+-\d+)\.(json(\.corrupt|\.\d+\.tmp)?|settings\.json|settings\.context\.json|settings\.env\.sh|stderr\.log|pid)$/;
 
 function cardFiles(vm: Vm): { ticket: string; file: string }[] {
   const { state, cards } = statePaths(vm.home);

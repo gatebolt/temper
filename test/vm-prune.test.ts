@@ -17,6 +17,7 @@ import {
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, mirrorDir, shareDir, statePaths } from '../lib/paths.ts';
+import { writeSessionSettings } from '../lib/settings.ts';
 import { composeProjects, workOnlyHere } from '../lib/vm/leftovers.ts';
 import { measure, mountIn } from '../lib/vm/files.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
@@ -105,7 +106,8 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
   const cardFiles = (ticket: string) => {
     const { cards } = statePaths(t.home);
     mkdirSync(cards, { recursive: true });
-    for (const end of ['json', 'settings.json', 'context.json', 'env.sh', 'stderr.log']) {
+    // The names the watcher writes. The test of every file the watcher writes makes them with writeSessionSettings.
+    for (const end of ['json', 'settings.json', 'settings.context.json', 'settings.env.sh', 'stderr.log']) {
       writeFileSync(join(cards, `${ticket}.${end}`), '{}');
     }
   };
@@ -189,7 +191,13 @@ describe('what is offered', { concurrency: 4 }, () => {
     assert.deepEqual(t.branches(LINKS), ['feat/link-15-export', 'main']);
     assert.deepEqual(t.dockerLeft(), ['kaneo']);
     assert.ok(t.cardsLeft().every((file) => file.startsWith('LINK-15.')));
-    assert.equal(t.cardsLeft().length, 5);
+    assert.deepEqual(t.cardsLeft().sort(), [
+      'LINK-15.json',
+      'LINK-15.settings.context.json',
+      'LINK-15.settings.env.sh',
+      'LINK-15.settings.json',
+      'LINK-15.stderr.log',
+    ]);
     assert.equal(git(dir, 'worktree', 'list', '--porcelain').match(/^worktree /gm)!.length, 2);
   });
 
@@ -247,6 +255,23 @@ describe('what is offered', { concurrency: 4 }, () => {
     assert.equal(await t.prune(), 0, t.output());
     assert.match(t.output(), /\n {2}2 cards {3}finished {3}logs and settings {3}20 B\n/);
     assert.deepEqual(new Set(t.cardsLeft().map((f) => f.split('.')[0])), new Set(['LINK-3', 'notes']));
+  });
+
+  test('every file the watcher writes for a finished card is deleted', async () => {
+    const t = vm([links(card(1, 'Done'))], { answers: ['y'] });
+    const { cards } = statePaths(t.home);
+    const clone = join(t.home, 'settings-clone');
+    mkdirSync(clone, { recursive: true });
+    const made = writeSessionSettings({
+      out: join(cards, 'LINK-1.settings.json'),
+      ...{ clone, projectId: 'p1', kaneoUrl: 'https://kaneo.test', stateDir: statePaths(t.home).state },
+      ...{ mirrorsDir: join(t.home, 'mirrors'), keyFile: join(t.home, 'key') },
+      safetyNet: { dir: join(t.home, 'safety-net'), pkgDir: join(t.home, 'safety-net', 'pkg') },
+    });
+    assert.equal(t.cardsLeft().length, 3);
+    assert.equal(await t.prune(), 0, t.output());
+    for (const file of Object.values(made)) assert.equal(existsSync(file), false, file);
+    assert.deepEqual(t.cardsLeft(), []);
   });
 
   test('a finished card with a branch and no worktree is offered', async () => {
