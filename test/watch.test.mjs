@@ -2560,6 +2560,21 @@ test('a stop ends within its limit though Kaneo answers nothing any more', async
   assert.equal(alive(t.calls()[0].pid), false);
 });
 
+test('a stop ends within its limit though Kaneo has told the watcher to wait for longer', async () => {
+  const t = await setup({ limits: { stopMs: 500 } });
+  const controller = new AbortController();
+  let told = 0;
+  const fetch = failingFetch(() => { told += 1; return new Response('', { status: 429, headers: { 'retry-after': '20' } }); });
+  const running = runWatcher({ ...t.opts, signal: controller.signal, fetch });
+  await waitFor(() => told, 'Kaneo\'s first 429');
+  const began = Date.now();
+  controller.abort();
+  await running;
+  const took = Date.now() - began;
+  assert.ok(took < 10_000, `${took} ms`);
+  assert.equal(told, 1, 'it was still waiting when the stop came');
+});
+
 test('a stop deletes the session\'s key and posts its comment before anything else it tells Kaneo', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1500 },
     script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });

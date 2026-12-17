@@ -24,7 +24,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { unitPath } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { isElsewhere } from '../lib/vm/trash.ts';
+import { isElsewhere, moveAside } from '../lib/vm/trash.ts';
 import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
 import { GH, GONE, NOON, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { SIGN_IN, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
@@ -947,6 +947,15 @@ describe('clones on another disk than the trash', { concurrency: 4 }, () => {
   });
 });
 
+test('when one of the folders to move to the trash is missing, those moved before it go back', () => {
+  const t = vm([]);
+  const clone = t.clone(LINKS);
+  const from = [clone, mirrorDir(t.home, 'gatebolt/gone')];
+  assert.throws(() => moveAside(t.home, { name: LINKS, what: 'repo', from }), { code: 'ENOENT' });
+  assert.ok(existsSync(join(clone, 'README.md')));
+  assert.equal(existsSync(trashOf(t)), false);
+});
+
 describe('which card a worktree belongs to', { concurrency: 4 }, () => {
   test("a Blocked card's folder with a Done card's branch in it stays", async () => {
     const t = vm([links(card(12, 'Done'), card(5, 'Blocked'))]);
@@ -1407,6 +1416,19 @@ describe('Docker', { concurrency: 4 }, () => {
       'temper-link-9-x',
     );
     assert.deepEqual(await composeProjects(t.vm), ['temper-link-9-card', 'temper-link-9-land']);
+  });
+
+  test('finds a project of which only images are left, and no other image', async () => {
+    const docker = `
+case "$*" in
+  'image ls -q --filter label=com.docker.compose.project') printf 'id-1\\nid-2\\nid-1\\n' ;;
+  'image inspect --format {{index .Config.Labels "com.docker.compose.project"}} id-1 id-2')
+    printf 'temper-link-9-card\\nkaneo\\n' ;;
+  'ps '*|'network ls '*|'volume ls '*) ;;
+  *) echo "fake docker: $*" >&2; exit 64 ;;
+esac`;
+    const t = vm([], { programs: { docker } });
+    assert.deepEqual(await composeProjects(t.vm), ['temper-link-9-card']);
   });
 
   test('a project is matched by the name its card gives it, and one of no known card stays', async () => {
