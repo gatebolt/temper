@@ -39,8 +39,8 @@ export interface Vm {
   run: (cmd: string, args: string[], opts?: RunOptions) => Promise<RunResult>;
   fetch: typeof fetch;
   now: () => number;
-  // Throws Cancelled as soon as `signal` aborts.
-  sleep: (ms: number) => Promise<void>;
+  // Throws Cancelled as soon as `signal` aborts, or with `evenCancelled` sleeps on.
+  sleep: (ms: number, opts?: { evenCancelled?: boolean }) => Promise<void>;
   // Aborts on the first Ctrl-C or request to end; a second one ends the process at once.
   signal: AbortSignal;
 }
@@ -220,9 +220,9 @@ export function realVm(): Vm {
     run: runner(env, signal),
     fetch,
     now: Date.now,
-    sleep: async (ms) => {
+    sleep: async (ms, { evenCancelled = false } = {}) => {
       try {
-        await wait(ms, undefined, { signal });
+        await wait(ms, undefined, evenCancelled ? {} : { signal });
       } catch {
         throw new Cancelled();
       }

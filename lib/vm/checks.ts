@@ -44,7 +44,7 @@ const DAY_MS = 86_400_000;
 const NODE_FIX = 'https://nodejs.org/en/download';
 const GH_FIX = 'https://github.com/cli/cli/blob/trunk/docs/install_linux.md';
 const NPM_FOLDER_FIX = 'https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally';
-const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
+export const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
 const LINE_FIX = "correct the GitHub: line in the project's description in Kaneo";
 const IDENTITY_FIX = 'git config --global user.name "Your Name"\ngit config --global user.email "you@example.com"';
 // What the watcher needs of a GitHub token.
@@ -529,7 +529,7 @@ export function repoAccess(checks: Check[]): { linked: number; confirmed: number
   return { linked: byRepo.size, confirmed: count('confirmed'), public: count('public') };
 }
 
-function publicNote(checks: Check[]): string {
+export function publicNote(checks: Check[]): string {
   const repos = [...new Set(checks.filter((c) => c.access === 'public').map((c) => c.name.replace('repo ', '')))];
   if (!repos.length) return '';
   const one = repos.length === 1;

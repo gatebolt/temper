@@ -160,6 +160,9 @@ export const enable = (vm: Vm): Promise<void> => systemctl(vm, 'enable', '--now'
 
 export const disable = (vm: Vm): Promise<void> => systemctl(vm, 'disable', '--now', UNIT);
 
+// For a while only: unlike `disable`, the service still comes back after a reboot.
+export const switchService = (vm: Vm, how: 'start' | 'stop' | 'restart'): Promise<void> => systemctl(vm, how, UNIT);
+
 export async function removeUnit(vm: Vm): Promise<void> {
   if (!existsSync(unitPath(vm.home))) return;
   await disable(vm);

@@ -1,0 +1,87 @@
+import { parseArgs } from 'node:util';
+import { UsageError } from '../cli.ts';
+import { printChecks } from './checks.ts';
+import type { Vm } from './context.ts';
+import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
+import { bringUp, finishing, printDown, whileIdle } from './drain.ts';
+import type { Command } from './main.ts';
+import { SECRETS } from './secrets.ts';
+import type { Secret } from './secrets.ts';
+import { isEnabled, serviceState } from './service.ts';
+import { Cancelled } from './terminal.ts';
+
+const KEPT = 'Nothing was saved: the old one stays in use.';
+
+// What to say once the new secret is saved, or null when the watcher doesn't stay up with it, which is said here.
+async function restart(given: Vm): Promise<string | null> {
+  const vm = finishing(given);
+  const state = await serviceState(vm);
+  if (state === 'missing') return `Saved. ${NOT_INSTALLED}`;
+  // One that is switched on but down may have ended because of the old secret.
+  if (state === 'stopped' && !(await isEnabled(vm))) return `Saved. ${STOPPED}`;
+  const down = await bringUp(vm, 'restart');
+  if (!down.length) return 'Saved, and the watcher runs with it.';
+  printDown(vm, 'The new one is saved', down);
+  return null;
+}
+
+async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise<number> {
+  const old = await secret.stored(vm);
+  const value = await secret.ask(vm);
+  const [own, ...lacking] = await secret.test(vm, value);
+  vm.out(`Testing it… ${own.found}.`);
+  printChecks(vm, lacking);
+  if (own.result !== 'ok') {
+    vm.err(KEPT);
+    return 1;
+  }
+  if (lacking.some((c) => c.access) && !(await vm.term.confirm('Keep this one all the same?'))) {
+    vm.err(KEPT);
+    return 1;
+  }
+  if (vm.signal.aborted) throw new Cancelled();
+
+  const save = () => secret.save(finishing(vm), value);
+  let saved: string | null = 'Saved. The watcher uses it from now on.';
+  if (secret.restart) {
+    saved = await whileIdle(vm, 'rotate', { now }, async () => {
+      await save();
+      return restart(vm);
+    });
+    if (saved === null) return vm.signal.aborted ? 130 : 1;
+  } else await save();
+  vm.out(saved);
+  const paused = secret.restart && pausedNote(vm);
+  if (paused) vm.out(paused);
+  const shown = ['GH_TOKEN', 'GITHUB_TOKEN'].find((name) => vm.env[name]);
+  if (secret.id === 'github' && shown) {
+    vm.out(`${shown} is set in this shell, where gh uses it in place of the stored one.`);
+  }
+  const isSame = old !== null && secret.isSame(old, value);
+  vm.out(isSame ? "It is the one that was stored already, so don't delete it." : secret.revoke);
+  return vm.signal.aborted ? 130 : 0;
+}
+
+export const rotate: Command = {
+  name: 'rotate',
+  summary: 'Replace the GitHub token or the Kaneo key.',
+  help: `Usage: temper rotate <github|kaneo> [--now]
+
+Replace the GitHub token or the Kaneo key.
+
+It asks for the new one, tests it, and saves it only when it works. The
+watcher uses a new GitHub token at once. For a new Kaneo key it has to
+restart, after the card being built. --now restarts it at once: the card is
+cut off and built again later.`,
+  async run(args, vm) {
+    const { values, positionals } = parseArgs({
+      args,
+      options: { now: { type: 'boolean', default: false } },
+      allowPositionals: true,
+    });
+    const [which, ...more] = positionals;
+    if (!more.length && which === 'github') return rotateSecret(vm, SECRETS.github, values.now);
+    if (!more.length && which === 'kaneo') return rotateSecret(vm, SECRETS.kaneo, values.now);
+    throw new UsageError('say which one: temper rotate github or temper rotate kaneo');
+  },
+};

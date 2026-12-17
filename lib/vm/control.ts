@@ -1,13 +1,14 @@
 // The switches: pause and resume decide whether new cards start, stop and start whether the watcher runs at all.
 import { parseArgs } from 'node:util';
+import type { CurrentCard } from '../watch.ts';
 import type { Vm } from './context.ts';
 import type { Command } from './main.ts';
 import { clearPause, heldBy, readPause, writePause } from './pause.ts';
 import { activity, disable, enable, readStatus, serviceState, stateOf } from './service.ts';
 import type { ServiceState } from './service.ts';
 
-const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
-const STOPPED = 'The watcher is stopped: temper start switches it back on.';
+export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
+export const STOPPED = 'The watcher is stopped: temper start switches it back on.';
 const UNTIL_RESUME = 'no new card starts until temper resume';
 
 const takesNothing = (args: string[]) => void parseArgs({ args, options: {} });
@@ -24,6 +25,15 @@ export function localTime(vm: Vm, iso: string) {
 
 // A report outlives its watcher, so it names a card at work only while the service runs.
 const currentCard = (vm: Vm, state: ServiceState) => (state === 'running' ? (readStatus(vm)?.current ?? null) : null);
+
+// What the watcher is doing with the card, as a sentence without its full stop.
+export const atWork = ({ ticket, phase }: CurrentCard) =>
+  phase === 'land' ? `${ticket}'s pull request is being opened` : `${ticket} is being built`;
+
+export function pausedNote(vm: Vm): string | null {
+  const paused = readPause(vm.home);
+  return paused && `Still paused since ${localTime(vm, paused.since)}: ${UNTIL_RESUME}.`;
+}
 
 export const pause: Command = {
   name: 'pause',
@@ -103,8 +113,7 @@ aren't followed meanwhile. To let the card finish, use temper pause.`,
     }
     const card = currentCard(vm, state);
     if (card) {
-      const cutOff =
-        card.phase === 'land' ? `${card.ticket}'s pull request is being opened` : `${card.ticket} is being built`;
+      const cutOff = atWork(card);
       if (!vm.term.isTTY) {
         vm.err(`${cutOff} and would be cut off. Use temper pause to let it finish, or run temper stop in a terminal.`);
         return 1;
@@ -147,8 +156,8 @@ ends that.`,
       vm.out('The watcher ended by itself and systemd is starting it again: temper logs shows why it ended.');
     } else if (stateOf(active) === 'running') vm.out('Already running.');
     else vm.out('Started: the watcher is on, and comes back after a reboot.');
-    const paused = readPause(vm.home);
-    if (paused) vm.out(`Still paused since ${localTime(vm, paused.since)}: ${UNTIL_RESUME}.`);
+    const paused = pausedNote(vm);
+    if (paused) vm.out(paused);
     return 0;
   },
 };
