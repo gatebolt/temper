@@ -1154,6 +1154,27 @@ test('each session leaves one session comment with its commits, files, check, fi
   assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\)$`));
 });
 
+test("the session comment's check comes from the verdict the session commented, with no progress line", async () => {
+  const verdict = (result) => ({ board: ['card-comment', { ref: 'KAN-1',
+    markdown: `## Check verdict\n\n- Result: ${result}\n- Commit: abc1234, tree clean` }] });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, verdict('not clean'), verdict('clean'),
+    { label: 'ready-to-land' }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [text] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.match(text, /\nCheck: clean\n/);
+});
+
+test('a verdict commented before the session started is not its check; the progress line is the fallback', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { emit: 'check: verdict — not clean' },
+    { label: 'ready-to-land' }] } });
+  await t.kan.board.comment('KAN-1', '## Check verdict\n\n- Result: clean');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [text] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.match(text, /\nCheck: not clean\n/);
+});
+
 test("a card session's commits carry the conventional title and trailers", async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
     { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { label: 'ready-to-land' }] } });

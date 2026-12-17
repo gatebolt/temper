@@ -221,7 +221,10 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
       case 'GET comment': return [200, state.comments.filter((c) => c.taskId === a)];
       case 'POST comment': {
         if (!body.content || body.content.length > 10_000) return [400, { message: 'content must be 1 to 10000 characters', code: 'VALIDATION_ERROR' }];
-        const comment = { id: nextId('m'), taskId: a, content: body.content, userId: currentUserId };
+        const at = new Date().toISOString();
+        const author = state.users.find((u) => u.id === currentUserId);
+        const comment = { id: nextId('m'), taskId: a, userId: currentUserId, content: body.content, createdAt: at,
+          updatedAt: at, user: { name: author?.name ?? '', image: null } };
         state.comments.push(comment);
         return [200, comment];
       }
