@@ -326,6 +326,39 @@ test("a session's own token reads the projects as a key does, until its sign-out
   assert.equal(sessionsOfBot(), before);
 });
 
+test('a project the bot is not let into answers as one that is not there, so prune can not tell them apart', async () => {
+  const hidden = await createProject(live.owner, { workspaceId: live.otherWorkspaceId, name: 'Hidden', slug: 'HID',
+    github: 'example/hidden' });
+  const answers = await withSession(login(), async ({ token }) => {
+    const bot = createClient({ url, token });
+    const answer = (id) => bot.request('GET', `/project/${id}`).then(() => 'read', (err) => [err.status, err.code, err.message]);
+    return [await answer(hidden.id), await answer('aaaaaaaaaaaaaaaaaaaaaaaa'), await answer(live.projectId)];
+  });
+  assert.deepEqual(answers, [[404, 'NOT_FOUND', 'Project not found'], [404, 'NOT_FOUND', 'Project not found'], 'read']);
+});
+
+test('an email typed with capitals signs in, and comes back in lower case', async () => {
+  const check = await kaneoCheck(vmOf().vm, { ...login(), email: BOT.email.toUpperCase() });
+  assert.deepEqual([check.result, check.account], ['ok', BOT.email]);
+});
+
+test('Ctrl-C and a Kaneo that gets too slow leave no session behind', async () => {
+  const before = sessionsOfBot();
+  for (const late of [false, true]) {
+    const t = vmOf();
+    const { fetch: real } = t.vm;
+    t.vm.fetch = (address, init) => {
+      if (!String(address).endsWith('/api/workspace')) return real(address, init);
+      if (!late) setTimeout(() => t.cancel(), 20);
+      return new Promise((_, reject) => { init.signal.addEventListener('abort', () => reject(init.signal.reason)); });
+    };
+    const checking = kaneoCheck(t.vm, login());
+    if (late) assert.match((await checking).found, /no answer in 8 s$/);
+    else await assert.rejects(checking, { name: 'Cancelled' });
+    assert.equal(sessionsOfBot(), before);
+  }
+});
+
 test('what stops a sign-in is told apart: the password, an unverified email, an address Kaneo does not trust', async () => {
   const found = async (changes = {}) => {
     const { vm } = vmOf();
