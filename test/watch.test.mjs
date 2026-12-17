@@ -1463,11 +1463,40 @@ test('a board where the bot is missing a right is skipped and named', async () =
   assert.ok(t.events().includes(skipLine('AI Snr Dev is missing right label:update')), t.events());
 });
 
-test('a board whose workspace the bot isn\'t in is skipped with "run /temper:setup"', async () => {
+const inviteBot = (workspaceId) => fake.state.invitations.push({ id: `inv_${workspaceId}`, organizationId: workspaceId,
+  email: BOT_EMAIL, userId: 'u_bot', role: BOT_ROLE, status: 'pending' });
+
+test('an invite that arrives mid-run is accepted at the next sign-in, and its board builds without a restart',
+  async () => {
+    const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }],
+      other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+    t.giveBot('ws2', { ...BOT_RIGHTS, label: ['create', 'read'] });
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.ok(t.events().includes(skipLine('AI Snr Dev is missing right label:update')), t.events());
+    // The owner fixes the role, takes the bot out and invites it back.
+    fake.state.members = fake.state.members.filter((x) => !(x.workspaceId === 'ws2' && x.userId === 'u_bot'));
+    fake.state.setRole('ws2', BOT_ROLE, 'label:update');
+    inviteBot('ws2');
+    // KAN-2's session key is the next sign-in; it joins ws2, and ws2's failed check is forgotten.
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-2 base=main',
+      '/temper:card APP-1 base=main']);
+  });
+
+test('an idle watcher signs in every few minutes to accept invites', async () => {
   const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws2', BOT_ROLE, `${resource}:${action}`);
+  }
+  assert.equal(await runCycle(t.opts), 'idle', 'a workspace the bot isn\'t in is not seen');
+  inviteBot('ws2');
   assert.equal(await runCycle(t.opts), 'idle');
-  assert.equal(t.calls().length, 0);
-  assert.ok(t.events().includes(skipLine("AI Snr Dev isn't a member: run /temper:setup")), t.events());
+  writeFileSync(t.clockFile, String(6 * MIN));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
 });
 
 test('a skipped board builds once its role is fixed, without a restart', async () => {

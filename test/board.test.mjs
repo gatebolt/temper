@@ -649,9 +649,11 @@ test('githubRepoOf reads owner/repo from GitHub remotes only', () => {
   assert.equal(githubRepoOf('https://gitlab.com/o/r'), null);
 });
 
-test('listLinkedProjects returns only projects with a GitHub line, across workspaces', async () => {
+test('listLinkedProjects returns only projects with a GitHub line, across the workspaces it is a member of', async () => {
   await boot();
-  fake.state.workspaces.push({ id: 'ws2', name: 'Work' });
+  fake.state.workspaces.push({ id: 'ws2', name: 'Work' }, { id: 'ws3', name: 'Not mine' });
+  fake.state.addMember('ws2', 'u_owner', 'owner');
+  fake.state.addProject({ name: 'D', slug: 'dd', workspaceId: 'ws3', description: 'GitHub: o/d' });
   const a = fake.state.addProject({ name: 'A', slug: 'aa', description: 'notes\nGitHub: o/a' });
   const b = fake.state.addProject({ name: 'B', slug: 'bb', workspaceId: 'ws2', description: 'GitHub: o/b' });
   fake.state.addProject({ name: 'C', slug: 'cc', workspaceId: 'ws2', description: 'Repo: git@github.com:o/c.git' });

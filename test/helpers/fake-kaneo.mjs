@@ -103,7 +103,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     const [head, a, b] = segments;
     const key = `${method} ${head}`;
     switch (key) {
-      case 'GET workspace': return [200, state.workspaces];
+      // Like Kaneo, only the workspaces the caller is a member of.
+      case 'GET workspace':
+        return [200, state.workspaces.filter((w) => state.members.some((m) => m.workspaceId === w.id && m.userId === currentUserId))];
       case 'GET project':
         if (a) {
           const p = state.projects.find((x) => x.id === a);
