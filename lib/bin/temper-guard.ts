@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { decide } from '../guard/index.ts';
 import type { Context, Decision } from '../guard/index.ts';

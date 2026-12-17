@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Prints a card's review plan: the fixed point its diff is taken from, the panel tier (full | light) and whether
 // it gets a quality seat and whether the diff is docs only. Exits 2 on a usage error or when the plan can't be made.
 import { parseFlags } from '../cli.ts';

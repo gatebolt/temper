@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // --fresh runs the gates in a fresh clone of the cwd's committed HEAD, as a lander does, so a gate passes only on
 // what is committed.
 // --result-file writes {"result":"pass"|"fail"|"timeout","command":<the gate that failed, or null>} as JSON once

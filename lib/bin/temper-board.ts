@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { createClient } from '../kaneo.ts';
 import { appendEvent, redact } from '../events.ts';
 import * as board from '../board.ts';
