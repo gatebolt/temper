@@ -322,6 +322,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   const t = fakeVm();
   await main([], t.vm);
   const listed = `
+  install    Set up this VM, or check and repair that setup. Safe to run twice.
   status     Show whether everything is OK, and how to fix what isn't.
   pause      Finish the current card, then start no new ones. Open PRs are still followed.
   resume     Undo pause: start taking cards again.
@@ -334,7 +335,7 @@ test('the help lists the commands in order, each with what it does', async () =>
 });
 
 test("a command's own help works on any platform and does nothing", async () => {
-  for (const name of ['status', 'pause', 'resume', 'stop', 'start', 'update', 'rotate']) {
+  for (const name of ['install', 'status', 'pause', 'resume', 'stop', 'start', 'update', 'rotate']) {
     const t = fakeVm({ platform: 'darwin', uid: 0 });
     assert.equal(await main([name, '--help'], t.vm), 0);
     assert.match(t.output(), new RegExp(`^Usage: temper ${name}[ \n]`));

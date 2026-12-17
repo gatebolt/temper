@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { appendEvent } from '../events.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { StatusFile } from '../watch.ts';
-import { PLUGINS, npmFolderCheck, otherVersion, printChecks, serviceFacts } from './checks.ts';
+import { PLUGINS, PLUGIN_MS, npmFolderCheck, otherVersion, printChecks, serviceFacts } from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
 import type { RunResult, Vm } from './context.ts';
 import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
@@ -42,7 +42,6 @@ const NPM_LIMITS = {
   npm_config_fetch_retry_mintimeout: '2000',
   npm_config_fetch_retry_maxtimeout: '5000',
 };
-const PLUGIN_MS = 2 * 60_000;
 // More than all that finish-update does can take.
 const FINISH_UPDATE_MS = 20 * 60_000;
 // finish-update's own exit code: all is done, but the watcher doesn't stay up, and it has said why.

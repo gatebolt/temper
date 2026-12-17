@@ -314,6 +314,18 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     '  ✗ Paused by a temper update that no longer runs, so no card starts\n      Fix: temper update',
   ],
   [
+    'the pause of an install that is gone',
+    {},
+    (t) => {
+      mkdirSync(dirname(statePaths(t.home).pause), { recursive: true });
+      writeFileSync(
+        statePaths(t.home).pause,
+        JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by: 'install', pid: 0 }),
+      );
+    },
+    '  ✗ Paused by a temper install that no longer runs, so no card starts\n      Fix: temper install',
+  ],
+  [
     'a key file others can read',
     {},
     (t) => chmodSync(t.key, 0o644),

@@ -1,0 +1,698 @@
+import assert from 'node:assert/strict';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, test } from 'node:test';
+import { cloneDir, statePaths } from '../lib/paths.ts';
+import { main } from '../lib/vm/main.ts';
+import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
+import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
+import { Cancelled } from '../lib/vm/terminal.ts';
+import { CLAUDE, GH, GONE, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
+import { json, web } from './helpers/fake-web.ts';
+import type { Route } from './helpers/fake-web.ts';
+import { holdLock, temperProcess } from './helpers/temper-process.ts';
+
+process.env.TZ = 'UTC';
+
+const KANEO = 'https://kaneo.test';
+const KEY = 'kaneo-key-1';
+const NEW_KEY = 'kaneo-key-2';
+const TOKEN = 'github_pat_one';
+const NEW_TOKEN = 'github_pat_two';
+const LINKED = ['gatebolt/links', 'gatebolt/site', 'gatebolt/new-app'];
+const SINCE = '2026-12-17T12:00:00.000Z';
+const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
+const LOGIN = 'auth login --hostname github.com --with-token --insecure-storage';
+const ADD = 'claude plugin marketplace add anthropics/claude-plugins-official';
+const PUT = (name: string) => `claude plugin install ${name}@claude-plugins-official --scope user`;
+const READY = /^Already set up: temper \d+\.\d+\.\d+ runs, and all it needs works\. Nothing was changed\.$/;
+
+// Keeps its token in a file, as gh does, and fails when a shell's own token reaches it.
+const gh = `[ -z "$GH_TOKEN$GITHUB_TOKEN" ] || { echo 'GH_TOKEN is set' >&2; exit 65; }
+${knows({
+  ...GH,
+  'auth token --hostname github.com':
+    '/bin/cat "$HOME/gh-token" 2>/dev/null || { echo "no oauth token found" >&2; exit 1; }',
+  [LOGIN]: '/bin/cat > "$HOME/gh-token"',
+})}`;
+const claude = (changes = {}) =>
+  knows({
+    ...CLAUDE,
+    'plugin list --json': '/bin/cat "$HOME/plugins.json"',
+    'plugin marketplace list --json': '/bin/cat "$HOME/marketplaces.json"',
+    'plugin marketplace add anthropics/claude-plugins-official': 'true',
+    'plugin install superpowers@claude-plugins-official --scope user': 'true',
+    'plugin install mattpocock-skills@claude-plugins-official --scope user': 'true',
+    'plugin enable superpowers@claude-plugins-official --scope user': 'true',
+    ...changes,
+  });
+
+type Options = Parameters<typeof fakeVm>[0] &
+  Parameters<typeof web>[0] & {
+    // Keys and tokens that are refused.
+    refused?: string[];
+    plugins?: object[];
+    claudeDoes?: Record<string, string>;
+    token?: string | null;
+  };
+
+// A VM with every tool, both plugins and no watcher. What is asked for has to be answered.
+function bare(options: Options = {}) {
+  const {
+    repos = LINKED,
+    refused = [],
+    plugins = PLUGINS,
+    claudeDoes,
+    token = null,
+    programs,
+    kaneo,
+    github,
+  } = options;
+  const isRefused = () => refused.some((secret) => net.asked.at(-1)!.token === `Bearer ${secret}`);
+  const net = web({
+    repos,
+    kaneo: (path) => (isRefused() ? json({}, 401) : kaneo?.(path)),
+    github: (path) => (isRefused() ? json({}, 401) : github?.(path)),
+  });
+  const t = fakeVm({ fetch: net.fetch, ...options, programs: { gh, claude: claude(claudeDoes), ...programs } });
+  writeFileSync(join(t.home, 'plugins.json'), JSON.stringify(plugins));
+  writeFileSync(join(t.home, 'marketplaces.json'), '[{"name":"claude-plugins-official"}]');
+  if (token !== null) writeFileSync(join(t.home, 'gh-token'), token);
+  const key = join(t.home, '.config', 'temper', 'kaneo');
+  // Read-only calls, and what reads a file that isn't there.
+  const reads =
+    /^(journalctl|loginctl|docker|git|npm|systemctl --user (is-|show)|claude (--version|auth status|plugin (list|marketplace list))|gh (--version|auth token))/;
+  return {
+    ...t,
+    key,
+    asked: net.asked,
+    unit: unitPath(t.home),
+    token: () => readFileSync(join(t.home, 'gh-token'), 'utf8').trim(),
+    // What it ran that changes something, in order.
+    did: () => t.order().filter((call) => !reads.test(call)),
+    files: () => readdirSync(t.home, { recursive: true }).map(String).toSorted(),
+  };
+}
+type Bare = ReturnType<typeof bare>;
+
+function saveKey(t: Bare, key = KEY) {
+  mkdirSync(dirname(t.key), { recursive: true });
+  writeFileSync(t.key, `url=${KANEO}\nkey=${key}\n`, { mode: 0o600 });
+}
+
+// The same with a watcher that temper install set up, idle.
+async function running(options: Options = {}) {
+  const t = bare({ token: TOKEN, ...options });
+  saveKey(t);
+  await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
+  await enable(t.vm);
+  idle(t);
+  const before = t.did().length;
+  return { ...t, did: () => t.did().slice(before) };
+}
+
+const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+const idle = (t: Bare) =>
+  t.report({
+    version: VERSION,
+    current: null,
+    watcherPaused: { since: readPause(t.home)?.since ?? SINCE, idle: true },
+  });
+
+// A watcher that the old command set up from a plugin folder, with a card at work.
+async function old(options: Options = {}) {
+  const t = await running(options);
+  writeFileSync(
+    t.unit,
+    `[Service]\nExecStart="${process.execPath}" "/plugins/temper/bin/temper-watch" "run" "--claude" "/c/claude"\nEnvironment="PATH=/c:/usr/bin"\n`,
+  );
+  t.report({ current: CARD });
+  return t;
+}
+
+const install = (t: Bare, ...args: string[]) => main(['install', ...args], t.vm);
+
+// Runs `then` before the nth sleep from now.
+function onSleep(t: Bare, steps: (() => void)[]) {
+  const { sleep } = t.vm;
+  let n = 0;
+  t.vm.sleep = (ms, options) => {
+    steps[n++]?.();
+    if (n > 200) throw new Error('waited for ever');
+    return sleep(ms, options);
+  };
+}
+
+describe('temper install checks first', { concurrency: true }, () => {
+  test('two problems are listed with their fixes, and nothing is changed or asked', async () => {
+    const t = bare({
+      programs: {
+        gh: knows({ ...GH, '--version': "echo 'gh version 2.45.0 (2024-01-01)'" }),
+        loginctl: "echo 'Linger=no'",
+      },
+    });
+    const before = t.files();
+    assert.equal(await install(t), 1);
+    assert.match(
+      t.output(),
+      /^Checking this VM…\n {2}✓ Node \d+\.\d+, npm, git 2\.43, Claude Code 2\.1\.351 \(signed in\)\n/,
+    );
+    assert.ok(
+      t.output().endsWith(`
+  ✗ gh is 2.45, and temper needs 2.50 or newer
+      Fix: https://github.com/cli/cli/blob/trunk/docs/install_linux.md
+  ✗ The watcher would stop when you log out
+      Fix: sudo loginctl enable-linger watcher
+Nothing was changed. Fix these 2 and run temper install again.`),
+      t.output(),
+    );
+    assert.deepEqual(t.did(), []);
+    assert.deepEqual(t.files(), before);
+    assert.deepEqual(t.asked, []);
+  });
+
+  test('one problem is not called these 1', async () => {
+    const t = bare({ programs: { loginctl: "echo 'Linger=no'" } });
+    assert.equal(await install(t), 1);
+    assert.match(t.output(), /\nNothing was changed\. Fix this and run temper install again\.$/);
+  });
+
+  test('it checks what the new unit will find, not what the old one does', async () => {
+    const t = await old();
+    t.report({ current: null });
+    assert.equal(await install(t), 0, t.output());
+  });
+
+  test('a user session that systemd does not answer in is a problem, with nothing changed', async () => {
+    const t = bare();
+    t.state.fail = 'Failed to connect to bus: No medium found';
+    assert.equal(await install(t), 1);
+    assert.match(t.output(), /✗ .*Failed to connect to bus.*\n/);
+    assert.match(t.output(), /\nNothing was changed\. Fix this and/);
+    assert.equal(existsSync(join(t.home, '.config')), false);
+  });
+
+  test('plugins that can not be listed, or do not load, are problems', async () => {
+    const unread = bare({ claudeDoes: { 'plugin list --json': 'echo nonsense' } });
+    assert.equal(await install(unread), 1);
+    assert.match(unread.output(), /✗ can't tell which plugins Claude Code has/);
+    const slow = bare({ claudeDoes: { '--version': 'exit 124', 'plugin list --json': 'exit 124' } });
+    assert.equal(await install(slow), 1);
+    assert.match(slow.output(), /\nNothing was changed\. Fix this and/);
+    const broken = bare({ plugins: [{ ...PLUGINS[0], errors: ['bad manifest'] }, PLUGINS[1]] });
+    assert.equal(await install(broken), 1);
+    assert.match(broken.output(), /✗ Superpowers can't be loaded: bad manifest\n {6}Fix: claude plugin update/);
+    assert.deepEqual([...unread.did(), ...broken.did()], []);
+  });
+
+  test("npx's cache is refused before anything is checked", async () => {
+    const t = bare({ pluginDir: '/home/watcher/.npm/_npx/0123abcd/node_modules/@gatebolt/temper/dist' });
+    assert.equal(await install(t), 1);
+    assert.match(t.output(), /npm install -g @gatebolt\/temper\n.*temper install$/);
+    assert.deepEqual(t.order(), []);
+  });
+
+  test('a watcher that runs outside the service is a problem', async () => {
+    const t = bare();
+    const other = await temperProcess('run');
+    mkdirSync(statePaths(t.home).state, { recursive: true });
+    writeFileSync(statePaths(t.home).pid, `${other.pid}\n`);
+    try {
+      assert.equal(await install(t), 1);
+      assert.ok(t.output().includes(`(pid ${other.pid})\n      Fix: kill ${other.pid}\n`), t.output());
+      assert.deepEqual(t.did(), []);
+    } finally {
+      await other.end();
+    }
+  });
+
+  test('it refuses while another command is at work, and while files may be incomplete', async () => {
+    const t = bare();
+    const other = await temperProcess('update');
+    holdLock(t.home, 'update', other.pid);
+    try {
+      assert.equal(await install(t), 1);
+      assert.equal(t.output(), `temper update is running (pid ${other.pid}). Try again when it ends.`);
+    } finally {
+      await other.end();
+    }
+    const cut = bare();
+    mkdirSync(statePaths(cut.home).state, { recursive: true });
+    writeFileSync(incompleteFile(cut.home), '');
+    assert.equal(await install(cut), 1);
+    assert.equal(cut.output(), "temper's files may be incomplete: temper update repairs them.");
+    assert.deepEqual([...t.did(), ...cut.did()], []);
+  });
+});
+
+describe('a first temper install', { concurrency: true }, () => {
+  test('asks for both secrets, tests them, then sets all up and starts the watcher', async () => {
+    const t = bare({ answers: [KANEO, KEY, TOKEN] });
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(
+      t.output(),
+      `  ✓ All checks passed
+  Kaneo URL:
+  Kaneo key:
+    ✓ works, 3 linked boards
+  Make a token at https://github.com/settings/personal-access-tokens
+  with Contents and Pull requests (read and write), Actions and Commit statuses (read) on each linked repo.
+  Only reading can be tested, so check that it may write.
+  GitHub token:
+    ✓ can read all 3 linked repos
+  ✓ Superpowers and Matt's skills installed
+  ✓ Watcher started
+
+Done. temper status shows how it's doing.`,
+    );
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+    assert.deepEqual(t.did(), [
+      `gh ${LOGIN}`,
+      'systemctl --user daemon-reload',
+      'systemctl --user enable --now temper-watch',
+      'systemctl --user start temper-watch',
+    ]);
+    assert.equal(readFileSync(t.key, 'utf8'), `url=${KANEO}\nkey=${KEY}\n`);
+    assert.equal(statSync(t.key).mode & 0o777, 0o600);
+    assert.equal(t.token(), TOKEN);
+    assert.equal(readPause(t.home), null);
+    const unit = readFileSync(t.unit, 'utf8');
+    assert.ok(unit.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "run" "--claude" "`), unit);
+  });
+
+  test('a warning does not stop it, and is shown', async () => {
+    const t = bare({ answers: [KANEO, KEY, TOKEN], programs: { docker: GONE } });
+    assert.equal(await install(t), 0);
+    assert.match(t.output(), /^ {2}✓ All checks passed\n {2}! Docker isn't installed\. Only needed/);
+  });
+
+  test('missing plugins are installed, the marketplace only when it is not there, and one switched off is enabled', async () => {
+    const answers = [KANEO, KEY, TOKEN];
+    const none = bare({ answers: [...answers], plugins: [] });
+    writeFileSync(join(none.home, 'marketplaces.json'), '[]');
+    assert.equal(await install(none), 0, none.output());
+    assert.deepEqual(none.did().slice(0, 4), [ADD, PUT('superpowers'), PUT('mattpocock-skills'), `gh ${LOGIN}`]);
+
+    const one = bare({ answers: [...answers], plugins: [{ ...PLUGINS[0], enabled: false }] });
+    assert.equal(await install(one), 0, one.output());
+    assert.deepEqual(one.did().slice(0, 3), [
+      'claude plugin enable superpowers@claude-plugins-official --scope user',
+      PUT('mattpocock-skills'),
+      `gh ${LOGIN}`,
+    ]);
+
+    // Installed for one project is not installed for the watcher.
+    const project = bare({ answers: [...answers], plugins: [{ ...PLUGINS[0], scope: 'project' }, PLUGINS[1]] });
+    assert.equal(await install(project), 0);
+    assert.equal(project.did()[0], PUT('superpowers'));
+  });
+
+  test('a plugin that can not be installed stops it before a secret is saved', async () => {
+    const t = bare({
+      answers: [KANEO, KEY, TOKEN],
+      plugins: [],
+      claudeDoes: {
+        'plugin install superpowers@claude-plugins-official --scope user': "echo 'no such plugin' >&2; exit 1",
+      },
+    });
+    assert.equal(await install(t), 1);
+    assert.match(
+      t.output(),
+      /✗ Superpowers couldn't be installed: no such plugin\n {6}Fix: claude plugin install superpowers@claude-plugins-official --scope user\n/,
+    );
+    assert.match(t.output(), /No key or token was saved.*temper install/);
+    assert.deepEqual(t.did(), [PUT('superpowers')]);
+    assert.equal(existsSync(t.key), false);
+    assert.equal(existsSync(t.unit), false);
+    assert.equal(existsSync(join(t.home, 'gh-token')), false);
+  });
+
+  test('a secret that does not work is asked for again, with why', async () => {
+    const t = bare({ answers: [KANEO, 'bad-key', KANEO, KEY, 'bad-token', TOKEN], refused: ['bad-key', 'bad-token'] });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(t.output(), /Kaneo key:\n {4}✗ Kaneo refused the key\n {2}Kaneo URL/);
+    assert.match(t.output(), /GitHub token:\n {4}✗ GitHub refused the token\n/);
+    assert.equal(readFileSync(t.key, 'utf8'), `url=${KANEO}\nkey=${KEY}\n`);
+    assert.equal(t.token(), TOKEN);
+  });
+
+  test('a token that can not read every repo is used only with a Yes', async () => {
+    const github: Route = (path) => (path.startsWith('/repos/gatebolt/new-app') ? json({}, 404) : undefined);
+    const t = bare({ answers: [KANEO, KEY, TOKEN, '', NEW_TOKEN, 'y'], github });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(
+      t.output(),
+      /can read 2 of 3 linked repos\n {2}✗ gatebolt\/new-app: .*\n {6}Fix: .*\n {2}Use it all the same\?/,
+    );
+    assert.equal(t.token(), NEW_TOKEN);
+  });
+
+  test('Ctrl-C at any question leaves the VM as it was', async () => {
+    const sequences = [[new Cancelled()], [KANEO, new Cancelled()], [KANEO, KEY, new Cancelled()]];
+    for (const answers of sequences) {
+      const t = bare({ answers, plugins: [] });
+      const before = t.files();
+      assert.equal(await install(t), 130);
+      assert.deepEqual(t.did(), []);
+      assert.deepEqual(t.files(), before);
+    }
+  });
+
+  test('--paused writes the pause of the user before the first start', async () => {
+    const t = bare({ answers: [KANEO, KEY, TOKEN] });
+    const { run } = t.vm;
+    let atStart: unknown;
+    t.vm.run = (cmd, args, options) => {
+      if (args[1] === 'enable') atStart = readPause(t.home);
+      return run(cmd, args, options);
+    };
+    assert.equal(await install(t, '--paused'), 0);
+    assert.deepEqual(atStart, { since: SINCE, by: 'user' });
+    assert.equal(readPause(t.home)?.by, 'user');
+    assert.match(t.output(), /✓ Watcher started\n {2}Paused: no new card starts until temper resume\.\n\nDone\./);
+  });
+
+  test('a watcher that does not stay up is an error, with the journal', async () => {
+    const t = bare({ answers: [KANEO, KEY, TOKEN] });
+    onSleep(t, [() => {}, () => void (t.state.active = 'activating')]);
+    assert.equal(await install(t), 1);
+    assert.match(t.stderr(), /^temper is installed, but the watcher doesn't stay up\.\n[^]*Kaneo rejected the key/);
+    assert.doesNotMatch(t.output(), /Done\./);
+  });
+
+  test('a service that can not be switched on is an error that says what to do', async () => {
+    const t = bare({ answers: [KANEO, KEY, TOKEN] });
+    const { run } = t.vm;
+    t.vm.run = (cmd, args, options) =>
+      args[1] === 'enable'
+        ? Promise.resolve({ status: 1, stdout: '', stderr: 'Access denied' })
+        : run(cmd, args, options);
+    assert.equal(await install(t), 1);
+    assert.match(t.stderr(), /couldn't be switched on: .*Access denied\nOnce that is put right: temper start$/);
+  });
+
+  test('Ctrl-C while it is being set up finishes first', async () => {
+    const t = bare({ answers: [KANEO, KEY, TOKEN] });
+    onSleep(t, [() => t.cancel()]);
+    assert.equal(await install(t), 130);
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+    assert.match(t.output(), /✓ Watcher started/);
+  });
+
+  test('no secret is printed', async () => {
+    const t = bare({ answers: [KANEO, 'bad-key', KANEO, KEY, 'bad-token', TOKEN], refused: ['bad-key', 'bad-token'] });
+    assert.equal(await install(t), 0);
+    for (const secret of ['bad-key', KEY, 'bad-token', TOKEN]) assert.ok(!t.output().includes(secret));
+    assert.ok(t.order().every((call) => !/kaneo-key|github_pat|bad-/.test(call)));
+  });
+});
+
+describe('a gh that is signed in already', { concurrency: true }, () => {
+  const QUESTION = 'gh is signed in as watcher. Use this sign-in for the watcher?';
+
+  test('is offered by its account, once tested, and kept with a Yes', async () => {
+    const t = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'] });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(t.output(), /\n {2}A token of its own, with only the linked repos, is safer\.\n/);
+    assert.ok(t.output().includes(`${QUESTION}\n    ✓ can read all 3 linked repos\n`), t.output());
+    assert.deepEqual(
+      t.calls('gh').filter((c) => c.args[1] === 'login'),
+      [],
+    );
+    assert.equal(t.token(), TOKEN);
+  });
+
+  test('No leads to the token prompt, and only its answer replaces it', async () => {
+    const t = bare({ token: TOKEN, answers: [KANEO, KEY, '', NEW_TOKEN] });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(t.output(), /The token you give takes the place of gh's sign-in\.\n/);
+    assert.equal(t.token(), NEW_TOKEN);
+    const cancelled = bare({ token: TOKEN, answers: [KANEO, KEY, '', new Cancelled()] });
+    assert.equal(await install(cancelled), 130);
+    assert.equal(cancelled.token(), TOKEN);
+  });
+
+  test('one that fails the test is not offered, and why is said', async () => {
+    const t = bare({ token: TOKEN, answers: [KANEO, KEY, NEW_TOKEN], refused: [TOKEN] });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(t.output(), /\n {2}gh is signed in, but the watcher can't use that: GitHub refused the token\n/);
+    assert.ok(!t.output().includes('Use this sign-in'));
+  });
+
+  test('a gh that gives no answer is not taken for one without a token', async () => {
+    const t = bare({ token: TOKEN });
+    const { run } = t.vm;
+    t.vm.run = (cmd, args, options) =>
+      args.includes('token')
+        ? Promise.resolve({ status: 124, stdout: '', stderr: 'gh gave no answer' })
+        : run(cmd, args, options);
+    assert.equal(await install(t), 1);
+    assert.match(t.output(), /can't read the GitHub token: gh gave no answer\nNothing was changed\./);
+  });
+});
+
+describe('temper install again', { concurrency: true }, () => {
+  test('with nothing to do it says so in one line, and touches nothing', async () => {
+    const t = await running();
+    const before = t.files();
+    assert.equal(await install(t), 0);
+    assert.match(t.output(), READY);
+    assert.deepEqual(t.did(), []);
+    assert.deepEqual(t.files(), before);
+  });
+
+  test('a key or token that no longer works is asked for again, alone', async () => {
+    const key = await running({ answers: ['', NEW_KEY], refused: [KEY] });
+    assert.equal(await install(key), 0, key.output());
+    assert.match(key.output(), /✗ Kaneo key: Kaneo refused the key\n {2}Kaneo URL \[https:\/\/kaneo\.test\]:\n/);
+    assert.equal(readFileSync(key.key, 'utf8'), `url=${KANEO}\nkey=${NEW_KEY}\n`);
+    assert.match(key.output(), /✓ GitHub token: can read all 3 linked repos\n/);
+    assert.equal(key.did().at(-1), 'systemctl --user restart temper-watch');
+
+    const token = await running({ answers: [NEW_TOKEN], refused: [TOKEN] });
+    assert.equal(await install(token), 0, token.output());
+    assert.match(token.output(), /✗ GitHub token: GitHub refused the token\n/);
+    assert.doesNotMatch(token.output(), /Use this sign-in/);
+    assert.equal(token.token(), NEW_TOKEN);
+    // The watcher uses a new token at once.
+    assert.deepEqual(token.did(), [`gh ${LOGIN}`]);
+  });
+
+  test('a key file that others can read is named, and replaced by one they can not', async () => {
+    const t = await running({ answers: [KANEO, NEW_KEY] });
+    rmSync(t.key);
+    writeFileSync(t.key, `url=${KANEO}\nkey=${KEY}\n`, { mode: 0o644 });
+    assert.equal(await install(t), 0, t.output());
+    assert.match(t.output(), /✗ Kaneo key: .*mode 0644/);
+    assert.equal(statSync(t.key).mode & 0o777, 0o600);
+  });
+
+  test('a stored secret that can not be tested now is neither asked for nor replaced', async () => {
+    const down = () => new TypeError('fetch failed');
+    for (const [options, said] of [
+      [{ kaneo: down }, /can't reach Kaneo at https:\/\/kaneo\.test/],
+      [{ github: down }, /can't tell whether the GitHub token works: can't reach GitHub/],
+    ] as [Options, RegExp][]) {
+      const t = await running(options);
+      assert.equal(await install(t), 1);
+      assert.match(t.output(), said);
+      assert.match(t.output(), /Nothing was changed\./);
+      assert.deepEqual(t.did(), []);
+    }
+  });
+
+  test('a service that temper stop switched off stays off', async () => {
+    const same = await running();
+    Object.assign(same.state, { enabled: false, active: 'inactive' });
+    assert.equal(await install(same), 0);
+    assert.equal(
+      same.output(),
+      'Already set up, and nothing was changed. The watcher is stopped: temper start switches it back on.',
+    );
+    const changed = await running({ answers: ['', NEW_KEY], refused: [KEY] });
+    Object.assign(changed.state, { enabled: false, active: 'inactive' });
+    assert.equal(await install(changed), 0, changed.output());
+    assert.deepEqual([changed.state.enabled, changed.state.active], [false, 'inactive']);
+    assert.match(changed.output(), /\n {2}The watcher is stopped: temper start switches it back on\.\n/);
+  });
+
+  test('a service that failed, is not enabled, or runs another version is put right', async () => {
+    for (const [what, change] of [
+      ['failed', (t: Bare) => void (t.state.active = 'failed')],
+      ['not enabled', (t: Bare) => void (t.state.enabled = false)],
+      [
+        'another version',
+        (t: Bare) => t.report({ version: '0.1.0', current: null, watcherPaused: { since: SINCE, idle: true } }),
+      ],
+    ] as [string, (t: Bare) => void][]) {
+      const t = await running();
+      change(t);
+      assert.equal(await install(t), 0, t.output());
+      assert.deepEqual([t.state.enabled, t.state.active], [true, 'active'], what);
+      assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch', what);
+    }
+  });
+
+  test('what a killed install left is finished, and its pause lifted', async () => {
+    const t = await running();
+    writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by: 'install', pid: 0 }));
+    assert.equal(isLeftBy(t.home, 'install'), true);
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(readPause(t.home), null);
+    assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch');
+  });
+
+  test('a first install killed before the service was switched on is finished, and starts', async () => {
+    const t = await running();
+    rmSync(statePaths(t.home).status);
+    Object.assign(t.state, { enabled: false, active: 'inactive' });
+    writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by: 'install', pid: 0 }));
+    assert.equal(await install(t), 0, t.output());
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+  });
+
+  test('--paused pauses a watcher that needs nothing else, without a restart', async () => {
+    const t = await running();
+    assert.equal(await install(t, '--paused'), 0);
+    assert.equal(readPause(t.home)?.by, 'user');
+    assert.deepEqual(t.did(), []);
+    assert.match(t.output(), /Paused: no new card starts until temper resume\./);
+    assert.equal(await install(t, '--paused'), 0);
+    assert.match(t.output(), /Nothing was changed\. Still paused since 12:00: [^\n]*$/);
+  });
+
+  test("the user's own pause stays", async () => {
+    const t = await running({ answers: ['', NEW_KEY], refused: [KEY] });
+    const before = writePause(t.home, 'user', () => NOON - 60_000);
+    idle(t);
+    assert.equal(await install(t), 0);
+    assert.deepEqual(readPause(t.home), before);
+    assert.match(t.output(), /Still paused since 11:59/);
+  });
+});
+
+describe('a watcher that the old command set up', { concurrency: true }, () => {
+  test('is waited for, then rewritten and restarted, with its state, clones and key untouched', async () => {
+    const t = await old();
+    const clone = join(cloneDir(t.home, 'gatebolt/links'), 'README.md');
+    const card = join(statePaths(t.home).cards, 'LINK-20.json');
+    for (const file of [clone, card]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'kept');
+    }
+    const key = readFileSync(t.key, 'utf8');
+    onSleep(t, [
+      () => {
+        assert.match(readFileSync(t.unit, 'utf8'), /temper-watch" "run"/);
+        assert.equal(readPause(t.home)?.by, 'install');
+      },
+      () => t.report({ current: null }),
+    ]);
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(
+      t.output(),
+      `  ✓ All checks passed
+  ✓ Kaneo key: works, 3 linked boards
+  ✓ GitHub token: can read all 3 linked repos
+  ✓ Superpowers and Matt's skills installed
+Waiting for LINK-20 to finish. Ctrl-C to cancel.
+To not wait, run it again with --now: the card is cut off and built again later.
+  ✓ Watcher restarted, on temper ${VERSION}
+
+Done. temper status shows how it's doing.`,
+    );
+    assert.ok(readFileSync(t.unit, 'utf8').includes(`"${ROOT}/bin/temper" "run"`));
+    assert.deepEqual(t.did(), ['systemctl --user daemon-reload', 'systemctl --user restart temper-watch']);
+    assert.deepEqual([readFileSync(clone, 'utf8'), readFileSync(card, 'utf8')], ['kept', 'kept']);
+    assert.equal(readFileSync(t.key, 'utf8'), key);
+    assert.equal(readPause(t.home), null);
+  });
+
+  test('--now does not wait', async () => {
+    const t = await old();
+    assert.equal(await install(t, '--now'), 0);
+    assert.doesNotMatch(t.output(), /Waiting/);
+    assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch');
+  });
+
+  test('one that never wrote a report has no card to wait for', async () => {
+    const t = await old();
+    rmSync(statePaths(t.home).status);
+    assert.equal(await install(t), 0, t.output());
+    assert.doesNotMatch(t.output(), /Waiting/);
+  });
+
+  test('one that is switched off is rewritten and stays off', async () => {
+    const t = await old();
+    Object.assign(t.state, { enabled: false, active: 'inactive' });
+    assert.equal(await install(t), 0);
+    assert.ok(readFileSync(t.unit, 'utf8').includes(`"${ROOT}/bin/temper" "run"`));
+    assert.equal(t.state.active, 'inactive');
+  });
+
+  test('Ctrl-C while it waits leaves the service and the key as they were', async () => {
+    const t = await old({ answers: ['', NEW_KEY], refused: [KEY] });
+    const [unit, key] = [t.unit, t.key].map((file) => readFileSync(file, 'utf8'));
+    onSleep(t, [() => t.cancel()]);
+    assert.equal(await install(t), 130);
+    assert.deepEqual(
+      [t.unit, t.key].map((file) => readFileSync(file, 'utf8')),
+      [unit, key],
+    );
+    assert.deepEqual(t.did(), []);
+    assert.equal(readPause(t.home), null);
+  });
+});
+
+describe('without a terminal', { concurrency: true }, () => {
+  test('a missing secret stops it before anything is changed, and is named', async () => {
+    const none = bare({ tty: false, plugins: [] });
+    const before = none.files();
+    assert.equal(await install(none), 1);
+    assert.match(none.output(), /Nothing was changed\..*terminal.*\n {2}the Kaneo URL and key\n {2}a GitHub token$/);
+    assert.deepEqual(none.did(), []);
+    assert.deepEqual(none.files(), before);
+
+    const signedIn = bare({ tty: false, token: TOKEN });
+    saveKey(signedIn);
+    assert.equal(await install(signedIn), 1);
+    assert.match(signedIn.output(), /\n {2}a GitHub token, or your Yes to the sign-in that gh has$/);
+
+    const refused = await running({ tty: false, refused: [TOKEN] });
+    assert.equal(await install(refused), 1);
+    assert.match(refused.output(), /\n {2}a GitHub token: GitHub refused the token$/);
+  });
+
+  test('with both secrets there it needs none', async () => {
+    const t = await old({ tty: false });
+    t.report({ current: null });
+    assert.equal(await install(t), 0, t.output());
+    assert.ok(readFileSync(t.unit, 'utf8').includes(`"${ROOT}/bin/temper" "run"`));
+  });
+});
+
+test("the unit names claude by its own folder, not fnm's for one shell, and keeps claude's own link", async () => {
+  const t = bare({ answers: [KANEO, KEY, TOKEN], programs: { claude: GONE } });
+  const base = dirname(t.home);
+  const own = join(base, 'node-v24', 'bin');
+  putPrograms(join(base, 'versions'), { claude: claude(), systemctl: GONE });
+  mkdirSync(own, { recursive: true });
+  symlinkSync(join(base, 'versions', 'claude'), join(own, 'claude'));
+  mkdirSync(join(base, 'fnm_multishells'));
+  const shell = join(base, 'fnm_multishells', '123_456');
+  symlinkSync(dirname(own), shell);
+  t.vm.env.PATH = `${shell}/bin:${t.vm.env.PATH}`;
+  assert.equal(await install(t), 0, t.output());
+  const unit = readFileSync(t.unit, 'utf8');
+  assert.ok(unit.includes(`"--claude" "${own}/claude"\n`), unit);
+  assert.doesNotMatch(unit, /fnm_multishells/);
+});

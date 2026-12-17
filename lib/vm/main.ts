@@ -3,6 +3,7 @@ import { readVersion, versionText } from '../version.ts';
 import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
+import { install } from './install.ts';
 import { CommandRunning } from './lock.ts';
 import { rotate } from './rotate.ts';
 import { status } from './status.ts';
@@ -17,7 +18,7 @@ export interface Command {
 }
 
 // In the order the help lists them.
-const COMMANDS: Command[] = [status, pause, resume, stop, start, update, rotate];
+const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate];
 
 const help = () =>
   [

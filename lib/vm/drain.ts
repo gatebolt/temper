@@ -1,13 +1,26 @@
-// Waiting until no card is being built, and switching the watcher off and back on: what update and rotate share.
+// Waiting until no card is being built, and switching the watcher off and back on: what install, update and rotate share.
+import path from 'node:path';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
 import { atWork } from './control.ts';
-import { clearPause, readPause, writePause } from './pause.ts';
+import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
+import {
+  UNIT,
+  activity,
+  isEnabled,
+  readStatus,
+  readUnit,
+  serviceState,
+  stateOf,
+  switchService,
+  unfit,
+} from './service.ts';
 import { Cancelled } from './terminal.ts';
 
+// What the service ran before 0.17.0.
+const OLD_SCRIPT = 'temper-watch';
 const POLL_MS = 2000;
 // A stop alone can take the 90 s systemd gives a service to end.
 const FINISH_MS = 120_000;
@@ -28,8 +41,7 @@ const isOurs = (pause: Pause | null, by: Pause['by']) => pause?.by === by && pau
 function hold(vm: Vm, by: Pause['by']): Pause {
   const pause = readPause(vm.home);
   if (pause && (pause.by === 'user' || isOurs(pause, by))) return pause;
-  const since = Date.parse(pause?.since ?? '');
-  return writePause(vm.home, by, Number.isNaN(since) ? vm.now : () => since);
+  return takePause(vm.home, by, vm.now);
 }
 
 // What the watcher is still at, or null when it is idle and, because of this pause, stays so.
@@ -44,7 +56,8 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCar
     return { text, isCard: true };
   }
   // A watcher from before 0.17.0 writes no version and knows no pause.
-  if (report && (report.version === undefined || report.watcherPaused?.since === since)) return null;
+  const isOld = report ? report.version === undefined : path.basename(readUnit(vm.home).script ?? '') === OLD_SCRIPT;
+  if (isOld || report?.watcherPaused?.since === since) return null;
   return { text: 'Waiting for the watcher to finish its round (up to a minute).', isCard: false };
 }
 

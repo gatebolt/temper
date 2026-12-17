@@ -16,16 +16,19 @@ import type { Check } from './checks.ts';
 import type { Vm } from './context.ts';
 import { asService, firstLine } from './service.ts';
 
+// `installing`: as temper install asks for it, and with the programs that the unit it writes will find.
+type Options = { installing?: boolean };
 export interface Secret<T> {
   id: 'github' | 'kaneo';
   // Whether a running watcher has to start again to use a new one.
   restart: boolean;
   // How to end the old one.
   revoke: string;
-  ask(vm: Vm): Promise<T>;
+  ask(vm: Vm, options?: Options): Promise<T>;
   // The first check is the secret's own: unless it is ok, the secret must not be saved. The others are what it lacks.
-  test(vm: Vm, value: T): Promise<Check[]>;
-  save(vm: Vm, value: T): Promise<void>;
+  // `kaneo` is the key that gives the linked repos, when that isn't the saved one.
+  test(vm: Vm, value: T, kaneo?: KaneoKey): Promise<Check[]>;
+  save(vm: Vm, value: T, options?: Options): Promise<void>;
   // Null when there is none, or it can't be read.
   stored(vm: Vm): Promise<T | null>;
   isSame(a: T, b: T): boolean;
@@ -39,8 +42,8 @@ async function askSecret(vm: Vm, question: string) {
   return secret;
 }
 
-async function storedGithub(vm: Vm) {
-  const found = await storedToken(vm);
+async function storedGithub(vm: Vm, options?: Options) {
+  const found = await storedToken(vm, options);
   return 'token' in found ? found.token : null;
 }
 
@@ -48,49 +51,56 @@ const github: Secret<string> = {
   id: 'github',
   restart: false,
   revoke: `Now delete the old token: ${TOKENS_URL}`,
-  ask(vm) {
+  ask(vm, { installing = false } = {}) {
+    if (installing) {
+      vm.out(`  Make a token at ${TOKENS_URL}`);
+      vm.out(`  with ${TOKEN_PERMISSIONS} on each linked repo.`);
+      vm.out('  Only reading can be tested, so check that it may write.');
+      return askSecret(vm, '  GitHub token:');
+    }
     vm.out(`The token needs ${TOKEN_PERMISSIONS} on each linked repo.`);
     vm.out('Only reading can be tested, so check that it may write.');
     return askSecret(vm, 'Paste the new GitHub token:');
   },
-  async test(vm, token) {
-    const { projects } = await kaneoCheck(vm);
+  async test(vm, token, kaneo) {
+    const { projects } = await kaneoCheck(vm, kaneo);
     // A project's wrong GitHub: line says nothing about the token.
     const linked = projects && projects.filter((p) => isRepo(p.github));
     const [own, ...others] = await githubChecks(vm, linked, { token });
     if (own.result !== 'ok') return [own];
+    const works = (found: string): Check => ({ ...ok('github', found), account: own.account });
     const lacking = others.filter((c) => c.result !== 'ok' && (c.access === 'none' || c.access === 'unknown'));
     const rest = [...others.filter((c) => c.name === 'github expiry'), ...lacking];
     if (!linked) {
-      return [ok('github', "works, but the linked repos weren't checked: Kaneo couldn't be read"), ...rest];
+      return [works("works, but the linked repos weren't checked: Kaneo couldn't be read"), ...rest];
     }
     const access = repoAccess(others);
-    if (!access.linked) return [ok('github', 'works. No repo is linked yet, so none was checked'), ...rest];
+    if (!access.linked) return [works('works. No repo is linked yet, so none was checked'), ...rest];
     if (!access.confirmed && others.some((c) => c.access === 'unknown')) {
       const none = "it works, but GitHub didn't say whether it can read the linked repos";
       return [{ name: 'github', result: 'warning', found: none }, ...rest];
     }
     if (!access.confirmed && access.linked > access.public) {
       const none = `it can read none of the linked repos${access.public ? ' but the public ones' : ''}`;
-      return [{ name: 'github', result: 'broken', found: none }, ...rest];
+      return [{ name: 'github', result: 'broken', found: none, refused: true }, ...rest];
     }
     const one = access.linked === 1 ? 'can read the linked repo' : `can read all ${access.linked} linked repos`;
     const all = access.confirmed === access.linked;
     const some = access.confirmed ? `can read ${access.confirmed} of ${access.linked} linked repos` : 'works';
-    return [ok('github', `${all ? one : some}${publicNote(others)}`), ...rest];
+    return [works(`${all ? one : some}${publicNote(others)}`), ...rest];
   },
-  async save(vm, token) {
+  async save(vm, token, options) {
     // Not gh's own keyring, which the watcher's service can't open.
     const args = ['auth', 'login', '--hostname', 'github.com', '--with-token', '--insecure-storage'];
-    const r = await asService(vm).run('gh', args, { input: `${token}\n`, timeoutMs: 30_000 });
+    const r = await asService(vm, options).run('gh', args, { input: `${token}\n`, timeoutMs: 30_000 });
     if (r.status !== 0) {
       throw new Error(`gh couldn't store the token: ${firstLine(r.stderr) || `it ended with ${r.status}`}`);
     }
-    if ((await storedGithub(vm)) !== token) {
+    if ((await storedGithub(vm, options)) !== token) {
       throw new Error('gh took the token but still gives another one: temper status shows whether that works');
     }
   },
-  stored: storedGithub,
+  stored: (vm) => storedGithub(vm),
   isSame: (a, b) => a === b,
 };
 
@@ -102,7 +112,7 @@ function kaneoUrl(text: string): string | null {
   return `${origin}${pathname}`.replace(/\/+$/, '');
 }
 
-type KaneoKey = { url: string; key: string };
+export type KaneoKey = { url: string; key: string };
 
 async function storedKaneo(vm: Vm): Promise<KaneoKey | null> {
   try {
@@ -118,12 +128,13 @@ const kaneo: Secret<KaneoKey> = {
   id: 'kaneo',
   restart: true,
   revoke: "Now delete the old key in Kaneo's settings.",
-  async ask(vm) {
+  async ask(vm, { installing = false } = {}) {
+    const indent = installing ? '  ' : '';
     const known = kaneoUrl((await storedKaneo(vm))?.url ?? '');
     for (;;) {
-      const url = kaneoUrl((await vm.term.ask(`Kaneo URL${known ? ` [${known}]` : ''}:`)) || (known ?? ''));
-      if (url) return { url, key: await askSecret(vm, 'Paste the new Kaneo key:') };
-      vm.err('Give a URL that starts with https:// or http://, without a password in it.');
+      const url = kaneoUrl((await vm.term.ask(`${indent}Kaneo URL${known ? ` [${known}]` : ''}:`)) || (known ?? ''));
+      if (url) return { url, key: await askSecret(vm, installing ? '  Kaneo key:' : 'Paste the new Kaneo key:') };
+      vm.err(`${indent}Give a URL that starts with https:// or http://, without a password in it.`);
     }
   },
   async test(vm, value) {

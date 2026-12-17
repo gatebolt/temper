@@ -3,7 +3,7 @@ import path from 'node:path';
 import { statePaths } from '../paths.ts';
 import type { StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
-import { limited, locate, toolFolders } from './programs.ts';
+import { findClaude, limited, locate, toolFolders } from './programs.ts';
 import { Cancelled } from './terminal.ts';
 
 export const UNIT = 'temper-watch';
@@ -48,7 +48,8 @@ export function unitText({
 const unquote = (s: string) => s.replace(/\\(.)/g, '$1').replace(/%%/g, '%');
 
 // What the unit file names, as `unitText` writes it. All null without one, and each that it doesn't name.
-export function readUnit(home: string): { node: string | null; claude: string | null; folders: string | null } {
+type Unit = { node: string | null; script: string | null; claude: string | null; folders: string | null };
+export function readUnit(home: string): Unit {
   let text = '';
   try {
     text = readFileSync(unitPath(home), 'utf8');
@@ -61,6 +62,7 @@ export function readUnit(home: string): { node: string | null; claude: string | 
   const claude = exec.indexOf('--claude');
   return {
     node: exec[0] ?? null,
+    script: exec[1] ?? null,
     claude: claude < 0 ? null : (exec[claude + 1] ?? null),
     folders: folders === undefined ? null : unquote(folders),
   };
@@ -75,7 +77,7 @@ const SERVICE_VARS = /^(HOME|USER|LOGNAME|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRE
 // `installing`, it is as the unit that temper install writes will have it.
 export function asService(vm: Vm, { installing = false } = {}): Vm & { node: string; claude: string } {
   const unit = installing ? null : readUnit(vm.home);
-  const claude = locate('claude', vm.env.PATH);
+  const claude = findClaude(vm.env.PATH);
   const PATH = installing ? toolFolders(vm, claude).join(':') : (unit?.folders ?? vm.env.PATH);
   const kept = Object.entries(vm.env).filter(([name]) => SERVICE_VARS.test(name));
   const env: NodeJS.ProcessEnv = { ...Object.fromEntries(kept), PATH };
@@ -108,8 +110,7 @@ async function systemctl(vm: Vm, ...args: string[]) {
   throw new Error(`systemctl --user ${args.join(' ')} failed: ${why}`);
 }
 
-async function word(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string | null> {
-  if (!existsSync(unitPath(vm.home))) return null;
+async function ask(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string> {
   const r = await vm.run('systemctl', ['--user', question, UNIT]);
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
   const said = r.stdout.trim();
@@ -120,6 +121,12 @@ async function word(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<strin
       'or under su first run export XDG_RUNTIME_DIR=/run/user/$(id -u)',
   );
 }
+
+const word = async (vm: Vm, question: 'is-active' | 'is-enabled') =>
+  existsSync(unitPath(vm.home)) ? ask(vm, question) : null;
+
+// Throws when systemd can't be asked, also without a unit file.
+export const reachSystemd = async (vm: Vm): Promise<void> => void (await ask(vm, 'is-active'));
 
 // systemd's own word for the service, null without a unit file. Throws when systemd can't be asked: taking that for
 // stopped would have files replaced under a live watcher.
@@ -150,15 +157,22 @@ export function stateOf(active: string | null): ServiceState {
 
 export const serviceState = async (vm: Vm): Promise<ServiceState> => stateOf(await activity(vm));
 
+const scriptOf = (vm: Vm) => path.join(vm.pluginDir, 'bin', 'temper');
+
+const newUnit = (vm: Vm, claude: string) =>
+  unitText({ node: process.execPath, script: scriptOf(vm), claude, folders: toolFolders(vm, claude) });
+
+// Whether the unit file there is the one that `writeUnit` would write.
+export const isUnitCurrent = (vm: Vm, claude: string): boolean =>
+  existsSync(unitPath(vm.home)) && readFileSync(unitPath(vm.home), 'utf8') === newUnit(vm, claude);
+
 // True when the file changed. systemd reads it again either way: an earlier run may have ended before it did.
 export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
   const file = unitPath(vm.home);
-  const script = path.join(vm.pluginDir, 'bin', 'temper');
-  const text = unitText({ node: process.execPath, script, claude, folders: toolFolders(vm, claude) });
-  const changed = !existsSync(file) || readFileSync(file, 'utf8') !== text;
+  const changed = !isUnitCurrent(vm, claude);
   if (changed) {
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
+    writeFileSync(file, newUnit(vm, claude));
   }
   await systemctl(vm, 'daemon-reload');
   return changed;
@@ -169,7 +183,7 @@ export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
 export async function renewUnit(vm: Vm): Promise<boolean> {
   const { claude, folders } = readUnit(vm.home);
   const PATH = [folders, vm.env.PATH].filter(Boolean).join(':');
-  const file = (claude && locate(path.basename(claude), path.dirname(claude))) ?? locate('claude', PATH);
+  const file = (claude && locate(path.basename(claude), path.dirname(claude))) ?? findClaude(PATH);
   if (!file) throw new Error("Claude Code isn't installed");
   return writeUnit({ ...vm, env: { ...vm.env, PATH } }, file);
 }

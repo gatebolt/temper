@@ -36,6 +36,10 @@ export type Check = {
   fix?: string;
   // A repo's checks only: whether the token was shown to have access. Any token can read a public repo.
   access?: 'confirmed' | 'public' | 'none' | 'unknown';
+  // A key's or token's own check only: it was tested and can't be used. Without this, the test itself failed.
+  refused?: true;
+  // The account of a token that works.
+  account?: string;
 };
 export type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
 
@@ -63,6 +67,8 @@ export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), A
 // The watcher's exit status when it ends to start again on the installed version.
 export const VERSION_CHANGED = '75';
 
+// For one `claude plugin` command that changes something.
+export const PLUGIN_MS = 2 * 60_000;
 export const PLUGINS = [
   { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't" },
   { id: 'mattpocock-skills@claude-plugins-official', label: "Matt's skills", is: 'are', isnt: "aren't" },
@@ -249,8 +255,10 @@ export async function toolChecks(given: Vm, { installing = false } = {}): Promis
 }
 
 type InstalledPlugin = { id?: string; scope?: string; enabled?: boolean; errors?: string[] };
+export type Plugin = (typeof PLUGINS)[number] & { state: 'ok' | 'missing' | 'off' | 'failing'; error: string };
 
-export async function pluginChecks(given: Vm, options: { installing?: boolean } = {}): Promise<Check[]> {
+// The plugins the watcher needs, as its service finds them, or why they can't be listed.
+export async function readPlugins(given: Vm, options: { installing?: boolean } = {}): Promise<Plugin[] | Check> {
   const service = asService(given, options);
   const r = await service.run(service.claude, ['plugin', 'list', '--json']);
   let all: InstalledPlugin[] | null = null;
@@ -262,18 +270,29 @@ export async function pluginChecks(given: Vm, options: { installing?: boolean } 
   }
   if (!all) {
     const reason = r.status === 0 ? "its list can't be read" : why(r);
-    return [warning('plugins', `can't tell which plugins Claude Code has: ${reason}`)];
+    return warning('plugins', `can't tell which plugins Claude Code has: ${reason}`);
   }
-  return PLUGINS.map(({ id, label, is, isnt }) => {
+  return PLUGINS.map((known) => {
     // One installed for a single project isn't there for the watcher's repos.
-    const copies = all.filter((p) => p.id === id && p.scope !== 'project' && p.scope !== 'local');
-    if (!copies.length) return broken(id, `${label} ${isnt} installed`, 'temper install');
+    const copies = all.filter((p) => p.id === known.id && p.scope !== 'project' && p.scope !== 'local');
     const enabled = copies.filter((p) => p.enabled);
-    if (!enabled.length) return broken(id, `${label} ${is} switched off`, `claude plugin enable ${id}`);
     const error = enabled.find((p) => p.errors?.length)?.errors?.[0];
-    if (error === undefined) return ok(id, label);
-    return broken(id, `${label} can't be loaded: ${firstLine(error)}`, `claude plugin update ${id}`);
+    let state: Plugin['state'] = error === undefined ? 'ok' : 'failing';
+    if (!enabled.length) state = copies.length ? 'off' : 'missing';
+    return { ...known, state, error: firstLine(error ?? '') };
   });
+}
+
+export function pluginCheck({ id, label, is, isnt, state, error }: Plugin): Check {
+  if (state === 'missing') return broken(id, `${label} ${isnt} installed`, 'temper install');
+  if (state === 'off') return broken(id, `${label} ${is} switched off`, `claude plugin enable ${id}`);
+  if (state === 'ok') return ok(id, label);
+  return broken(id, `${label} can't be loaded: ${error}`, `claude plugin update ${id}`);
+}
+
+export async function pluginChecks(given: Vm): Promise<Check[]> {
+  const plugins = await readPlugins(given);
+  return Array.isArray(plugins) ? plugins.map(pluginCheck) : [plugins];
 }
 
 // What systemd says of the service, asked once. `state` is null when it can't be asked, and `problem` says why.
@@ -342,8 +361,8 @@ function pauseCheck(vm: Vm): Check {
   const pause = readPause(vm.home);
   if (!pause) return ok('pause', 'Not paused');
   if (!isLeftBy(vm.home, pause.by)) return ok('pause', 'Paused');
-  // An update that was cut off has more to put right than its pause.
-  const fix = pause.by === 'update' ? 'temper update' : 'temper resume';
+  // One of these that was cut off has more to put right than its pause.
+  const fix = pause.by === 'update' || pause.by === 'install' ? `temper ${pause.by}` : 'temper resume';
   return broken('pause', `Paused by a temper ${pause.by} that no longer runs, so no card starts`, fix);
 }
 
@@ -390,7 +409,7 @@ export async function kaneoCheck(vm: Vm, given?: GivenKey): Promise<Check & { pr
   if ('result' in tested) return unread(tested);
   const { url, key } = tested;
   vm.secrets.push(key);
-  const refused = broken('kaneo', 'Kaneo refused the key', tested.fix);
+  const refused: Check = { ...broken('kaneo', 'Kaneo refused the key', tested.fix), refused: true };
   if (!sendable(key)) return unread(refused);
   try {
     const sleep = (ms: number) => (ms > KANEO_WAIT_MS ? Promise.reject(new Busy()) : vm.sleep(ms));
@@ -484,6 +503,14 @@ function temperMdProblem(names: string[], file: Answer): string | null {
   return "the GitHub: line of .claude/temper.md doesn't name this repo";
 }
 
+function accountOf({ text }: Answer): string | undefined {
+  try {
+    return JSON.parse(text).login;
+  } catch {
+    return undefined;
+  }
+}
+
 type Repo = { full_name?: string; private?: boolean; archived?: boolean };
 
 function repoOf({ verdict, text }: Answer): Repo {
@@ -566,7 +593,7 @@ function expiryChecks(vm: Vm, expires: string | null, fix: string | undefined): 
 }
 
 async function tokenChecks(vm: Vm, repos: string[] | null, { token, note = '', fix }: GithubToken): Promise<Check[]> {
-  const refused = [broken('github', 'GitHub refused the token', fix)];
+  const refused: Check[] = [{ ...broken('github', 'GitHub refused the token', fix), refused: true }];
   if (!sendable(token)) return refused;
   const [user, ...perRepo] = await Promise.all([
     askGithub(vm, token, '/user'),
@@ -581,7 +608,7 @@ async function tokenChecks(vm: Vm, repos: string[] | null, { token, note = '', f
   const works = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
   const unchecked = repos ? '' : ". The linked repos weren't checked: Kaneo couldn't be read";
   const found = `${works}${note}${publicNote(checks)}${unchecked}`;
-  return [ok('github', found), ...expiryChecks(vm, user.expires, fix), ...checks];
+  return [{ ...ok('github', found), account: accountOf(user) }, ...expiryChecks(vm, user.expires, fix), ...checks];
 }
 
 // A GitHub: line is the user's text, and a wrong one would ask GitHub for something else.

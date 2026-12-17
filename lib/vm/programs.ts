@@ -43,6 +43,13 @@ const real = (file: string) => {
 
 export const sameFile = (a: string | null, b: string | null) => a !== null && b !== null && real(a) === real(b);
 
+// The claude that a new unit names. Its folder by its real path, since fnm's for this shell is gone when the shell is, but
+// not the file: the native installer's is a link that moves with each update.
+export function findClaude(folders: string | undefined): string | null {
+  const file = locate('claude', folders);
+  return file && path.join(real(path.dirname(file)), path.basename(file));
+}
+
 // The folders a new unit looks in: where this shell finds each tool, then the system's.
 export function toolFolders(vm: Vm, claude: string | null): string[] {
   const files = [process.execPath, claude, ...['gh', 'git', 'npm'].map((name) => locate(name, vm.env.PATH))];

@@ -4,7 +4,7 @@ import type { CurrentCard } from '../watch.ts';
 import type { Vm } from './context.ts';
 import { lockHolder, runningText } from './lock.ts';
 import type { Command } from './main.ts';
-import { clearPause, readPause, writePause } from './pause.ts';
+import { clearPause, readPause, takePause } from './pause.ts';
 import { Cancelled } from './terminal.ts';
 import { activity, disable, enable, readStatus, renewUnit, serviceState, stateOf, unfit } from './service.ts';
 import type { ServiceState } from './service.ts';
@@ -12,7 +12,7 @@ import type { ServiceState } from './service.ts';
 export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
 export const NOT_RENEWED = "The service file couldn't be renewed";
 export const STOPPED = 'The watcher is stopped: temper start switches it back on.';
-const UNTIL_RESUME = 'no new card starts until temper resume';
+export const UNTIL_RESUME = 'no new card starts until temper resume';
 
 const takesNothing = (args: string[]) => void parseArgs({ args, options: {} });
 
@@ -61,9 +61,7 @@ watcher off at once, use temper stop.`,
     if (before?.by === 'user') {
       vm.out(`Already paused since ${localTime(vm, before.since)}: ${UNTIL_RESUME}.`);
     } else {
-      // A command's pause becomes the user's and keeps its time, by which the watcher has acknowledged it.
-      const since = Date.parse(before?.since ?? '');
-      writePause(vm.home, 'user', Number.isNaN(since) ? vm.now : () => since);
+      takePause(vm.home, 'user', vm.now);
       vm.out(`Paused: ${UNTIL_RESUME}, not even after a reboot.`);
     }
     if (state === 'missing') vm.out(NOT_INSTALLED);

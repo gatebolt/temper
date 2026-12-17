@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { statePaths } from '../paths.ts';
 import { lockHolder } from './lock.ts';
 
-const BY = ['user', 'update', 'rotate', 'prune'] as const;
+const BY = ['user', 'update', 'rotate', 'prune', 'install'] as const;
 
 // `pid` is the waiting command's process, for every `by` but the user's.
 export type Pause = { since: string; by: (typeof BY)[number]; pid?: number };
@@ -40,6 +40,12 @@ export function writePause(home: string, by: Pause['by'], now: () => number = Da
   writeFileSync(temp, `${JSON.stringify(pause)}\n`);
   renameSync(temp, file);
   return pause;
+}
+
+// The same over a pause that may be there already. Its time is kept, by which the watcher has acknowledged it.
+export function takePause(home: string, by: Pause['by'], now: () => number): Pause {
+  const since = Date.parse(readPause(home)?.since ?? '');
+  return writePause(home, by, Number.isNaN(since) ? now : () => since);
 }
 
 export function clearPause(home: string) {
