@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1020,7 +1020,12 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   const context = JSON.parse(readFileSync(join(cards, 'KAN-1.settings.context.json'), 'utf8'));
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
     stateDir: t.state, safetyNetDir: join(t.state, 'safety-net'),
-    mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors') });
+    mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors'),
+    protectedDirs: [join(t.home, '.local', 'share', 'temper-watch', 'bin'),
+      join(t.home, '.local', 'share', 'temper-watch', 'hooks')] });
+  const hook = join(t.home, '.local', 'share', 'temper-watch', 'hooks', 'commit-msg');
+  assert.ok(statSync(hook).mode & 0o100, 'the commit-msg hook is executable');
+  assert.match(readFileSync(join(t.state, 'card.gitconfig'), 'utf8'), /\[core\]\n\thooksPath = "[^"]+\/hooks"\n/);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
 });
 

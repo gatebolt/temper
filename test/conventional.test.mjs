@@ -78,3 +78,7 @@ test('prTitle maps each card type', () => {
   assert.equal(cardType({ type: 'bug' }), 'fix');
   assert.deepEqual(scopeTitle('nope', 'K-1').ok, false);
 });
+
+test('fixup!, squash! and amend! titles are left alone', () => {
+  assert.equal(repo().commit('fixup! feat: a').log, 'fixup! feat: a');
+});

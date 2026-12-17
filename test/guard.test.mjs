@@ -12,7 +12,7 @@ const GUARD = join(ROOT, 'bin', 'temper-guard');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
-let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir;
+let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, wrapperDir, hooksDir;
 
 before(async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-')));
@@ -24,11 +24,13 @@ before(async () => {
   await mkdir(safetyNetDir, { recursive: true });
   mirrorsDir = join(base, 'share', 'mirrors');
   await mkdir(join(mirrorsDir, 'o', 'app.git'), { recursive: true });
+  wrapperDir = join(base, 'share', 'bin');
+  hooksDir = join(base, 'share', 'hooks');
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
   await writeFile(contextFile, JSON.stringify({ clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
-    stateDir, safetyNetDir, mirrorsDir }));
+    stateDir, safetyNetDir, mirrorsDir, protectedDirs: [wrapperDir, hooksDir] }));
 });
 
 function runGuard(stdin) {
@@ -246,6 +248,26 @@ test('a write to the watcher\'s mirrors is denied', async () => {
   await assertDenied(bash(`cp /tmp/hook ${join(mirror, 'hooks', 'pre-push')}`, worktree), 'cp a hook in');
   await assertDenied(bash(`rm -rf ${mirror}`, worktree), 'rm the mirror');
   await assertDenied(bash(`ln -s /tmp/x ${join(mirrorsDir, 'o', 'other.git')}`, worktree), 'plant a mirror');
+});
+
+test('a write to the wrappers or the commit hook is denied', async () => {
+  const hook = join(hooksDir, 'commit-msg');
+  await assertDenied(bash(`echo x > ${hook}`, worktree), 'redirect over the hook');
+  await assertDenied(bash(`cp /tmp/x ${hook}`, worktree), 'cp over the hook');
+  await assertDenied(bash(`echo x | tee ${hook}`, worktree), 'tee the hook');
+  await assertDenied(bash(`sed -i s/a/b/ ${hook}`, worktree), 'sed -i the hook');
+  await assertDenied(bash(`cp /tmp/x ${join(wrapperDir, 'temper-board')}`, worktree), 'cp over a wrapper');
+  await assertDenied(decide('Write', { file_path: hook, content: 'x' }, worktree), 'Write the hook');
+});
+
+test('git commit may not skip the commit-msg hook', async () => {
+  for (const c of ['git commit --no-verify -m x', 'git commit -n -m x', 'git commit -nm x', 'git commit -anm x',
+    `git -C ${worktree} commit -m x --no-verify`, 'git commit --no-ver -m x']) {
+    await assertDenied(bash(c, worktree), c);
+  }
+  for (const c of ['git commit -m x', 'git commit -m "-n"', 'git commit -am "no verify"', 'git commit -mnote']) {
+    await assertAllowed(bash(c, worktree), c);
+  }
 });
 
 test('denies file-tool writes outside the worktrees and the temp dir', async () => {

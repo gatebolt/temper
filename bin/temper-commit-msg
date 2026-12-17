@@ -12,7 +12,8 @@ const file = process.argv[2];
 if (!card || !file) process.exit(0);
 
 const message = readFileSync(file, 'utf8');
-if (message.startsWith('Merge ')) process.exit(0);
+// Merges, and the titles rebase --autosquash needs, stay as they are.
+if (/^(Merge |(fixup|squash|amend)! )/.test(message)) process.exit(0);
 const [title, ...body] = message.split('\n');
 const scoped = scopeTitle(title, card);
 if (!scoped.ok) {
