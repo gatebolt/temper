@@ -15,6 +15,8 @@ export type RunResult = { status: number; stdout: string; stderr: string };
 export interface RunOptions {
   input?: string;
   timeoutMs?: number;
+  // Changes to the environment, for this call: undefined takes a variable out.
+  env?: NodeJS.ProcessEnv;
   // For what must be put right after Ctrl-C: the program starts all the same, and no Ctrl-C but a second one stops it.
   evenCancelled?: boolean;
 }
@@ -75,7 +77,7 @@ process.on('exit', () => running.forEach((child) => signalGroup(child, 'SIGKILL'
 
 export const runner =
   (env: NodeJS.ProcessEnv, signal: AbortSignal): Vm['run'] =>
-  (cmd, args, { input, timeoutMs, evenCancelled = false } = {}) =>
+  (cmd, args, { input, timeoutMs, env: changes, evenCancelled = false } = {}) =>
     new Promise((resolve) => {
       const refuse = (status: number, stderr: string) => resolve({ status, stdout: '', stderr });
       if (signal.aborted && !evenCancelled) return refuse(130, `${cmd} was cancelled`);
@@ -88,7 +90,7 @@ export const runner =
       };
       let child: ChildProcessWithoutNullStreams;
       try {
-        child = spawn(cmd, args, { env, detached: true });
+        child = spawn(cmd, args, { env: { ...env, ...changes }, detached: true });
       } catch (err) {
         return couldNotStart(err);
       }

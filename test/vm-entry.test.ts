@@ -322,6 +322,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   const t = fakeVm();
   await main([], t.vm);
   const listed = `
+  status     Show whether everything is OK, and how to fix what isn't.
   pause      Finish the current card, then start no new ones. Open PRs are still followed.
   resume     Undo pause: start taking cards again.
   stop       Switch the watcher off now. A card being built is cut off and picked up again after start.
@@ -331,7 +332,7 @@ test('the help lists the commands in order, each with what it does', async () =>
 });
 
 test("a command's own help works on any platform and does nothing", async () => {
-  for (const name of ['pause', 'resume', 'stop', 'start']) {
+  for (const name of ['status', 'pause', 'resume', 'stop', 'start']) {
     const t = fakeVm({ platform: 'darwin', uid: 0 });
     assert.equal(await main([name, '--help'], t.vm), 0);
     assert.match(t.output(), new RegExp(`^Usage: temper ${name}\n`));

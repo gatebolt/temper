@@ -28,6 +28,7 @@ type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fet
   env?: NodeJS.ProcessEnv;
   now?: number;
   // Shell for a program's own behaviour, in place of the one below. Each call is recorded either way.
+  // GONE is a program that isn't installed.
   programs?: Record<string, string>;
 };
 
@@ -44,6 +45,9 @@ case "$*" in
   '--user enable --now temper-watch') unit; enabled=true; active=active; save ;;
   '--user disable --now temper-watch') unit; enabled=false; active=inactive; save ;;
   '--user daemon-reload') ;;
+  '--user show temper-watch -p ActiveEnterTimestamp --value')
+    [ "$TZ" = UTC ] || { echo "fake systemctl: show needs TZ=UTC" >&2; exit 64; }
+    [ "$active" != active ] || echo 'Thu 2026-12-17 09:12:00 UTC' ;;
   *) echo "fake systemctl: $*" >&2; exit 64 ;;
 esac`;
 
@@ -51,13 +55,50 @@ const only = (args: string, prints: string) => `
 [ "$*" = '${args}' ] || { echo "fake \${0##*/}: $*" >&2; exit 64; }
 echo '${prints}'`;
 
+// Each call this program knows, as a shell pattern, and what it runs.
+export const knows = (calls: Record<string, string>) => `
+case "$*" in
+${Object.entries(calls)
+  .map(([args, runs]) => `  '${args}') ${runs} ;;`)
+  .join('\n')}
+  *) echo "fake \${0##*/}: $*" >&2; exit 64 ;;
+esac`;
+
+export const GIT = {
+  '--version': "echo 'git version 2.43.0'",
+  'config --global user.name': "echo 'Test Watcher'",
+  'config --global user.email': "echo 'watcher@example.com'",
+};
+// As the real one: a token in the environment comes before the stored one.
+export const STORED_TOKEN = 'github_pat_stored';
+export const GH = {
+  '--version': "echo 'gh version 2.107.0 (2026-11-30)'",
+  'auth token --hostname github.com': `echo "\${GH_TOKEN:-\${GITHUB_TOKEN:-${STORED_TOKEN}}}"`,
+};
+const plugin = (name: string) => ({
+  id: `${name}@claude-plugins-official`,
+  version: '1.0.0',
+  scope: 'user',
+  enabled: true,
+  installPath: `/plugins/${name}`,
+});
+export const PLUGINS = [plugin('superpowers'), plugin('mattpocock-skills')];
+export const CLAUDE = {
+  '--version': "echo '2.1.351 (Claude Code)'",
+  'auth status': "echo '{}'",
+  'plugin list --json': `echo '${JSON.stringify(PLUGINS)}'`,
+};
+export const NPM = { '--version': "echo '11.6.1'", 'prefix -g': 'echo "$HOME/.npm-global"' };
+
+export const GONE = 'gone';
 const PROGRAMS: Record<string, string> = {
   systemctl: SYSTEMCTL,
   loginctl: only('show-user watcher -p Linger', 'Linger=yes'),
   journalctl: only('--version', 'systemd 255 (255.4-1ubuntu8.11)'),
-  npm: only('--version', '11.6.1'),
-  gh: only('--version', 'gh version 2.107.0 (2026-11-30)'),
-  claude: only('--version', '2.1.351 (Claude Code)'),
+  npm: knows(NPM),
+  git: knows(GIT),
+  gh: knows(GH),
+  claude: knows(CLAUDE),
   docker: only('--version', 'Docker version 29.1.0, build 0000000'),
 };
 
@@ -80,6 +121,7 @@ export function fakeVm(options: Options = {}) {
   mkdirSync(home);
   mkdirSync(bin);
   for (const [name, body] of Object.entries({ ...PROGRAMS, ...options.programs })) {
+    if (body === GONE) continue;
     const file = join(bin, name);
     writeFileSync(file, `#!/bin/sh${RECORD}\n${body}\n`);
     chmodSync(file, 0o755);

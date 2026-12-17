@@ -34,9 +34,19 @@ export function unitText({ node, script, claude }: { node: string; script: strin
   ].join('\n');
 }
 
+// The folders the service looks for programs in, null without a unit file that sets them.
+export function servicePath(home: string): string | null {
+  try {
+    const set = /^Environment="PATH=((?:[^"\\]|\\.)*)"$/m.exec(readFileSync(unitPath(home), 'utf8'));
+    return set && set[1].replace(/\\(.)/g, '$1').replace(/%%/g, '%');
+  } catch {
+    return null;
+  }
+}
+
 export type ServiceState = 'running' | 'stopped' | 'missing';
 
-const firstLine = (text: string) => text.trim().split('\n')[0];
+export const firstLine = (text: string) => text.trim().split('\n')[0];
 
 async function systemctl(vm: Vm, ...args: string[]) {
   const r = await vm.run('systemctl', ['--user', ...args]);
@@ -46,19 +56,33 @@ async function systemctl(vm: Vm, ...args: string[]) {
   throw new Error(`systemctl --user ${args.join(' ')} failed: ${why}`);
 }
 
-// systemd's own word for the service, null without a unit file. Throws when systemd can't be asked: taking that for
-// stopped would have files replaced under a live watcher.
-export async function activity(vm: Vm): Promise<string | null> {
+async function word(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string | null> {
   if (!existsSync(unitPath(vm.home))) return null;
-  const r = await vm.run('systemctl', ['--user', 'is-active', UNIT]);
+  const r = await vm.run('systemctl', ['--user', question, UNIT]);
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
-  const word = r.stdout.trim();
-  if (/^[a-z-]+$/.test(word)) return word;
+  const said = r.stdout.trim();
+  if (/^[a-z-]+$/.test(said)) return said;
   throw new Error(
     `systemd can't say whether the watcher runs: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
       `Log in as ${vm.user} over ssh or with machinectl shell ${vm.user}@, ` +
       'or under su first run export XDG_RUNTIME_DIR=/run/user/$(id -u)',
   );
+}
+
+// systemd's own word for the service, null without a unit file. Throws when systemd can't be asked: taking that for
+// stopped would have files replaced under a live watcher.
+export const activity = (vm: Vm): Promise<string | null> => word(vm, 'is-active');
+
+// Whether the service comes back after a reboot. Throws as `activity` does.
+export const isEnabled = async (vm: Vm): Promise<boolean> => (await word(vm, 'is-enabled')) === 'enabled';
+
+// When the service last started, null when systemd doesn't say.
+export async function runningSince(vm: Vm): Promise<string | null> {
+  const asked = ['--user', 'show', UNIT, '-p', 'ActiveEnterTimestamp', '--value'];
+  // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
+  const { stdout } = await vm.run('systemctl', asked, { env: { TZ: 'UTC' } });
+  const at = new Date(stdout.trim().replace(/^\w+ /, ''));
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
 
 // Between its automatic restarts the service is `activating`: still switched on.

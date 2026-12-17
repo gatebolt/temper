@@ -9,6 +9,9 @@ export const gateCommands = (value: string) => (value === '' || value === 'none'
 export const GATE_FAILED = 1;
 export const GATE_TIMED_OUT = 124;
 
+export const boardValue = (text: string) => field(text, 'Board');
+export const githubValue = (text: string) => field(text, 'GitHub');
+
 export const riskyPathsValue = (text: string) => field(text, 'Risky paths');
 
 // The globs of a Risky paths: value: split on "; ", each " (note)" dropped; `none` and empty entries are no globs.
