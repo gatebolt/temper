@@ -116,10 +116,12 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    themselves, at a hidden prompt.
 3. Run `temper-board workspaces`. With exactly one, use it. With more than one,
    ask which to use, listing them by name.
-   Then see whether `~/.config/temper/kaneo` has a `bot=` line. If it has none,
-   ask once for AI Snr Dev's email, recommending `ai-snr-dev@example.com`, and
-   append `bot=<email>` to that file. An email is not a secret, so the user can
-   say it in chat. Never ask for a key or a password.
+   Then check for a bot line with
+   `grep -q '^bot=' ~/.config/temper/kaneo && echo has-bot || echo no-bot`, which
+   prints no part of the key. On `no-bot`, ask once for AI Snr Dev's email,
+   recommending `ai-snr-dev@example.com`, and append `bot=<email>` to that file.
+   An email is not a secret, so the user can say it in chat. Ask only for the
+   email; the key and password stay in the user's own file.
 4. Run `temper-board projects --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`
    and show the projects by name and key. A project whose `attached` is not null
    is linked to another repo: list it as attached, with its line, and say it can't
