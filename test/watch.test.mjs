@@ -1471,6 +1471,19 @@ test('a skipped board builds once its role is fixed, without a restart', async (
   assert.deepEqual(t.status().skipped, []);
 });
 
+test('a passed rights check is made again when the watcher key is swapped', async () => {
+  const t = await setup({ appIn: 'ws2',
+    other: [{ key: 'o', type: 'story' }, { key: 'p', type: 'story' }, { key: 'q', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  assert.equal(await runCycle(t.opts), 'ran');
+  fake.state.setRole('ws2', BOT_ROLE, 'task:delete');
+  assert.equal(await runCycle(t.opts), 'ran', 'before the swap the passed check stands');
+  writeFileSync(t.clockFile, String(23 * 60 * MIN));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.ok(t.events().includes(skipLine('AI Snr Dev has extra right task:delete')), t.events());
+});
+
 test('a 403 from Kaneo on one board skips it for the cycle; the other board builds', async () => {
   const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
     script: { '*': done } });
