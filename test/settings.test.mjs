@@ -66,6 +66,14 @@ test('the key file and safety net folder are denied', () => {
   assert.ok(deny.includes(`Write(/${safetyNet.dir}/**)`), 'safety net folder writes');
 });
 
+test('card settings deny reading the bot login file', async () => {
+  const botFile = join(HOME, '.config', 'temper', 'kaneo-bot');
+  const file = join(base, 'bot-settings.json');
+  writeSessionSettings({ out: file, clone: loop, projectId: 'p', kaneoUrl: 'http://localhost:1337',
+    composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile });
+  assert.ok(JSON.parse(await readFile(file, 'utf8')).permissions.deny.includes(`Read(/${botFile})`));
+});
+
 test('settings hold the safety net hook before the temper guard', () => {
   const [net, guard] = settings.hooks.PreToolUse;
   assert.equal(settings.hooks.PreToolUse.length, 2);
