@@ -1148,6 +1148,33 @@ test('a version on disk that can not be read at the end of a session is not call
   assert.doesNotMatch(noteOf(t, 's'), /⚠/);
 });
 
+// How the session ends makes no difference: there is no card left to Block or comment on.
+for (const [how, card, end, limits] of [
+  ['ends well', { type: 'story' }, [result()], {}],
+  ['crashes', { type: 'story' }, [{ exit: 3 }], {}],
+  ['stalls', { type: 'story' }, [{ sleep: 20_000 }], { stallMs: 1000 }],
+  ['wraps up an Initiative', { type: 'initiative', column: 'In Progress' }, [result()], {}],
+]) {
+  test(`a card deleted from the board during a session that ${how} is noted, and the cycle goes on`, async () => {
+    const t = await setup({ cards: [{ key: 's', ...card }, ...(card.type === 'initiative'
+      ? [{ key: 'e', type: 'epic', column: 'Done', parent: 's' }] : [])], other: [{ key: 'o', type: 'story' }],
+    script: { 'KAN-1': [{ sleep: 400 }, ...end], '*': done }, limits });
+    const { id } = t.tasks.s;
+    const running = runCycle(t.opts);
+    await waitFor(() => t.calls().length, 'the card session');
+    fake.state.tasks = fake.state.tasks.filter((x) => x.id !== id);
+    const before = fake.state.comments.length;
+    assert.equal(await running, 'ran');
+    assert.equal(fake.state.comments.length, before);
+    assert.equal(count(t.events(), 'KAN-1 watch: note — deleted from the board during its session; nothing to Block or '
+      + 'comment on\n'), 1, t.events());
+    assert.doesNotMatch(t.events(), /failed/);
+    assert.equal(t.status().current, null);
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.deepEqual(t.prompts().slice(1), ['/temper:card APP-1 base=main']);
+  });
+}
+
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
   async () => {
   const pidFile = join(tmpdir(), `temper-daemon-${process.pid}-${Date.now()}`);

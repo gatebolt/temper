@@ -821,10 +821,11 @@ async function headOf(ctx: Ctx, ticket: string): Promise<string | null> {
   } catch { return null; }
 }
 
+// Undefined for a card deleted from the board.
 async function endState(ctx: Ctx, card: Card) {
   const cards = await ctx.board.listCards();
-  const after = cards.find((c) => c.id === card.id) as Card;
-  return { ended: hasEnded(after, cards), column: after.column };
+  const after = cards.find((c) => c.id === card.id);
+  return after && { ended: hasEnded(after, cards), column: after.column };
 }
 
 // Every move posts a `Moved to` comment: reading those, not polling the column, catches a bounce between ticks. A
@@ -927,7 +928,7 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
     if (over) { await session.stop(); return over; }
     if (card.type === 'initiative') continue;
     // A session kept open after its card's end state (a background agent it never stopped) is stopped.
-    const ended = await endState(ctx, card).then((e) => e.ended, () => run.endedAt !== null);
+    const ended = await endState(ctx, card).then((e) => e?.ended, () => undefined) ?? run.endedAt !== null;
     run.endedAt = ended ? (run.endedAt ?? t) : null;
     if (run.endedAt !== null && o.now() - run.endedAt >= o.limits.endGraceMs) {
       run.endStopped = true;
@@ -952,7 +953,7 @@ function account(o: Options, card: Card, state: CardState, ms: number, usage: Us
 async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: string | null) {
   if (over) return `budget exceeded — ${over}`;
   // The watcher stopped it, so its exit says nothing about the card.
-  if (run.endStopped && (await endState(ctx, card)).ended) return null;
+  if (run.endStopped && (await endState(ctx, card))?.ended) return null;
   const { exit } = session as { exit: NonNullable<Session['exit']> };
   if (!run.result && exit.code !== 0) {
     const stderr = session.lastStderrLine();
@@ -963,7 +964,7 @@ async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: 
   if (card.type === 'initiative') return null;
   // A session that ends normally must leave its card in an end state, or nothing would ever pick it up again.
   const after = await endState(ctx, card);
-  return after.ended ? null : `card session ended at ${after.column}`;
+  return !after || after.ended ? null : `card session ended at ${after.column}`;
 }
 
 // Claims the card (Ready to In Progress) and runs its session in the clone. `resume` is decided here for a card
@@ -1008,15 +1009,22 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
     const warning = updatedWarning(o, m);
 
-    let last = null;
+    let last: Card | null = null;
+    let deleted = false;
     if (!o.signal?.aborted) {
       // A move is often a session's last act, seconds before it exits and before any tick.
       await moves.read().catch(() => false);
-      last = await ctx.board.getCard(card.id).catch(() => null);
+      const cards = await ctx.board.listCards().catch(() => null);
+      last = cards?.find((c) => c.id === card.id) ?? null;
+      deleted = !!cards && !last;
     }
     over ??= run.over ?? moves.over;
     const ms = o.now() - (run.started as number);
     account(o, card, state, ms, run.usage);
+    if (deleted) {
+      o.post(`${card.ticket} watch: note — deleted from the board during its session; nothing to Block or comment on`);
+      return null;
+    }
     // Logged before anything below can fail or return: a session that was stopped or Blocked took its time too.
     await logTime(o, m, ctx, card, run.started as number, (run.started as number) + ms, sessionEntry(run.usage));
     // A session may Block its own card: the user's move out of Blocked must still reset the budget.
