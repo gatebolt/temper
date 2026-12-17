@@ -1096,19 +1096,48 @@ test('a session that ends without reaching an end state sends its card to Blocke
   assert.equal(t.calls().length, 1);
 });
 
-test('records duration, tokens and cost on the card and in its state', async () => {
+test('records tokens and cost in the card state and the cost in its session comment', async () => {
   const resultEvent = {
     total_cost_usd: 1.25,
     modelUsage: { a: { inputTokens: 10, outputTokens: 5, costUSD: 1 }, b: { inputTokens: 1000, outputTokens: 200 } },
   };
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.ok(t.comments('s').some((c) => /^🔧 temper: Duration \d+ min, tokens in 1010 \/ out 205, cost \$1\.25$/.test(c)),
+  assert.ok(t.comments('s').some((c) => /^🔧 temper: Session [0-9a-f-]{36} — Done\nTime \d+ min · cost \$1\.25 · fix round 0 of 3\n/.test(c)),
     t.comments('s').join('\n'));
   const state = t.cardState('KAN-1');
   assert.deepEqual(state.tokens, { input: 1010, output: 205 });
   assert.equal(state.costUsd, 1.25);
   assert.equal(state.fixRounds, 0);
+});
+
+test('each session leaves one session comment with its commits, files, check, fix round and keys', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { worktree: 'kan-1-add-thing' }, { commit: 'feat: one' }, { emit: 'check: verdict — clean' },
+    { label: 'ready-to-land' }, { result: { input_tokens: 1, output_tokens: 1 } }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const mine = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.equal(mine.length, 1, t.comments('s').join('\n'));
+  const [text] = mine;
+  const id = t.cardState('KAN-1').sessions[0];
+  assert.match(text, new RegExp(`^🔧 temper: Session ${id} — ready to land\\nTime \\d+ min · cost \\$\\d+\\.\\d\\d · fix round 0 of 3\\n`));
+  assert.match(text, /\nCommits:\n[0-9a-f]+ feat: one\n/);
+  assert.match(text, /\nFiles changed: 1: feat-one\.txt\n/);
+  assert.match(text, /\nCheck: clean\n/);
+  assert.match(text, new RegExp(`\\nKeys: temper KAN-1 ${id} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(text, /\nTranscript: none found$/);
+});
+
+test('a crashed session still gets its session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ exit: 3 }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(t.comments('s').some((c) => /^🔧 temper: Session \S+ — crashed — 3\n/.test(c)), t.comments('s').join('\n'));
+});
+
+test('the old Duration/tokens comment is gone', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, result()] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(!t.comments('s').some((c) => /Duration \d+ min|tokens in/.test(c)), t.comments('s').join('\n'));
 });
 
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
@@ -1356,7 +1385,7 @@ test('a 403 during a card run skips that board for the cycle, re-checks its righ
   let refuse = true;
   const fetch = refusing((url, init) => {
     const hit = refuse && init?.method === 'POST' && url.includes(`/api/comment/${t.tasks.k.id}`)
-      && String(init.body).includes('Duration');
+      && String(init.body).includes('Session ');
     if (hit) refuse = false;
     return hit;
   });
