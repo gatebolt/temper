@@ -15,6 +15,7 @@ type Child = { pid: number; started: string | null };
 // Beside the lock, which holds the command's pid alone.
 type LockRecord = { by: LockedBy; pid: number; children: Child[] };
 
+const POLL_MS = 2000;
 const VERBS = ['update', 'finish-update', 'rotate', 'prune', 'install'];
 const lockFile = (home: string) => path.join(statePaths(home).state, 'command.pid');
 const recordFile = (home: string) => path.join(statePaths(home).state, 'command.json');
@@ -133,5 +134,25 @@ export async function locked<T>(vm: Vm, by: LockedBy, fn: (vm: Vm) => Promise<T>
     mine.delete(home);
     rmSync(recordFile(home), { force: true });
     releaseLock(lockFile(home));
+  }
+}
+
+// `locked`, but for a command that has asked the user for something: it waits for the other to end.
+export async function lockedInTurn<T>(vm: Vm, by: LockedBy, fn: (vm: Vm) => Promise<T>): Promise<T> {
+  let said = '';
+  for (;;) {
+    let began = false;
+    try {
+      return await locked(vm, by, (own) => {
+        began = true;
+        return fn(own);
+      });
+    } catch (err) {
+      if (began || !(err instanceof CommandRunning)) throw err;
+      const text = err.message.replace('Try again when it ends.', 'Waiting for it to end. Ctrl-C to cancel.');
+      if (text !== said) vm.out(text);
+      said = text;
+    }
+    await vm.sleep(POLL_MS);
   }
 }

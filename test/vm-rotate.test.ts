@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { whileIdle } from '../lib/vm/drain.ts';
+import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
@@ -504,7 +505,7 @@ Now delete the old key in Kaneo's settings.`,
 test('rotate refuses before it asks while another command is at work, and takes over from one that is gone', async () => {
   const other = await temperProcess('update');
   for (const which of ['github', 'kaneo']) {
-    const t = await running({ answers: [...(which === 'kaneo' ? [''] : []), which === 'kaneo' ? NEW_KEY : NEW_TOKEN] });
+    const t = await running({ answers: which === 'kaneo' ? ['', NEW_KEY] : [NEW_TOKEN] });
     holdLock(t.home, 'update', other.pid);
     assert.equal(await main(['rotate', which, '--now'], t.vm), 1);
     assert.equal(t.output(), `temper update is running (pid ${other.pid}). Try again when it ends.`);
@@ -515,6 +516,46 @@ test('rotate refuses before it asks while another command is at work, and takes 
       [],
     );
   }
+  await other.end();
+});
+
+test('a rotate at its prompt holds up nothing, and waits for a command that began meanwhile', async () => {
+  for (const which of ['github', 'kaneo']) {
+    const other = await temperProcess('update');
+    const t = await running({ answers: which === 'kaneo' ? ['', NEW_KEY] : [NEW_TOKEN] });
+    const { secret } = t.vm.term;
+    t.vm.term.secret = async (question) => {
+      assert.equal(lockHolder(t.home), null);
+      holdLock(t.home, 'update', other.pid);
+      return secret(question);
+    };
+    const unsaved = () => {
+      assert.equal(t.token(), OLD_TOKEN);
+      assert.equal(readFileSync(t.key, 'utf8'), KEY_FILE);
+      assert.equal(readPause(t.home), null);
+    };
+    onSleep(t, [unsaved, unsaved, () => holdLock(t.home, 'update', 0)]);
+    assert.equal(await main(['rotate', which, '--now'], t.vm), 0, t.output());
+    const said = `temper update is running (pid ${other.pid}). Waiting for it to end. Ctrl-C to cancel.\n`;
+    assert.equal(t.output().split(said).length, 2, t.output());
+    assert.match(t.output(), /\nSaved/);
+    assert.equal(lockHolder(t.home), null);
+    await other.end();
+  }
+});
+
+test('Ctrl-C while it waits for another command saves nothing', async () => {
+  const other = await temperProcess('update');
+  const t = await running({ answers: [NEW_TOKEN] });
+  const { secret } = t.vm.term;
+  t.vm.term.secret = async (question) => {
+    holdLock(t.home, 'update', other.pid);
+    return secret(question);
+  };
+  onSleep(t, [() => t.cancel()]);
+  assert.equal(await main(['rotate', 'github'], t.vm), 130);
+  assert.equal(t.token(), OLD_TOKEN);
+  assert.equal(lockHolder(t.home)?.pid, other.pid);
   await other.end();
 });
 

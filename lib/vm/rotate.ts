@@ -4,7 +4,7 @@ import { printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
-import { locked } from './lock.ts';
+import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
@@ -23,7 +23,9 @@ async function restart(vm: Vm): Promise<string | null> {
 }
 
 async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise<number> {
-  const old = await secret.stored(vm);
+  // Before anything is typed. It is not held at the prompt, which can be left open for ever.
+  const holder = lockHolder(vm.home);
+  if (holder) throw new CommandRunning(runningText(holder));
   const value = await secret.ask(vm);
   const [own, ...lacking] = await secret.test(vm, value);
   vm.out(`Testing it… ${own.found}.`);
@@ -36,18 +38,24 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
     vm.err(KEPT);
     return 1;
   }
-  if (vm.signal.aborted) throw new Cancelled();
 
-  const save = () => secret.save(finishing(vm), value);
-  let saved: string | null = 'Saved. The watcher uses it from now on.';
-  if (secret.restart) {
+  const { saved, isSame } = await lockedInTurn(vm, 'rotate', async (own) => {
+    const old = await secret.stored(own);
+    const save = () => secret.save(finishing(own), value);
     const saveAndRestart = async () => {
       await save();
-      return restart(vm);
+      return restart(own);
     };
-    saved = await whileIdle(vm, 'rotate', { now }, () => finishesFirst(vm, saveAndRestart));
-    if (saved === null) return vm.signal.aborted ? 130 : 1;
-  } else await save();
+    const result = { isSame: old !== null && secret.isSame(old, value) };
+    if (secret.restart) {
+      const text = await whileIdle(own, 'rotate', { now }, () => finishesFirst(own, saveAndRestart));
+      return { ...result, saved: text };
+    }
+    if (own.signal.aborted) throw new Cancelled();
+    await save();
+    return { ...result, saved: 'Saved. The watcher uses it from now on.' };
+  });
+  if (saved === null) return vm.signal.aborted ? 130 : 1;
   vm.out(saved);
   const paused = secret.restart && pausedNote(vm);
   if (paused) vm.out(paused);
@@ -55,7 +63,6 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
   if (secret.id === 'github' && shown) {
     vm.out(`${shown} is set in this shell, where gh uses it in place of the stored one.`);
   }
-  const isSame = old !== null && secret.isSame(old, value);
   vm.out(isSame ? "It is the one that was stored already, so don't delete it." : secret.revoke);
   return vm.signal.aborted ? 130 : 0;
 }
@@ -78,12 +85,8 @@ cut off and built again later.`,
       allowPositionals: true,
     });
     const [which, ...more] = positionals;
-    if (!more.length && which === 'github') {
-      return locked(vm, 'rotate', (own) => rotateSecret(own, SECRETS.github, values.now));
-    }
-    if (!more.length && which === 'kaneo') {
-      return locked(vm, 'rotate', (own) => rotateSecret(own, SECRETS.kaneo, values.now));
-    }
+    if (!more.length && which === 'github') return rotateSecret(vm, SECRETS.github, values.now);
+    if (!more.length && which === 'kaneo') return rotateSecret(vm, SECRETS.kaneo, values.now);
     throw new UsageError('say which one: temper rotate github or temper rotate kaneo');
   },
 };
