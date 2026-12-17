@@ -183,6 +183,21 @@ function inMirror({ mirror }: Copy, sha: string): boolean {
   }
 }
 
+// The repo's .claude/temper.md on this branch, as the mirror has it, or null without one. Throws when it can't be told.
+export function temperMdIn({ mirror }: Copy, branch: string): string | null {
+  if (!isThere(mirror)) return null;
+  const problem = mirrorProblem(mirror);
+  if (problem) throw new Error(`its mirror ${problem}`);
+  const git = (...args: string[]) => runGit(['--git-dir', mirror, ...args]);
+  const ref = `refs/remotes/origin/${branch}`;
+  if (!git('for-each-ref', '--format=%(refname)', ref).split('\n').includes(ref)) {
+    throw new Error(`its mirror has no ${branch}`);
+  }
+  const [entry] = git('ls-tree', ref, '--', '.claude/temper.md').split('\n');
+  const sha = /^100\d{3} blob ([0-9a-f]+)\t/.exec(entry)?.[1];
+  return sha ? git('cat-file', 'blob', sha) : null;
+}
+
 // Whether GitHub has this very commit, in a branch or in a pull request whose branch is gone.
 async function onGithub(vm: Vm, copy: Copy, sha: string): Promise<Answer> {
   if (inMirror(copy, sha)) return { has: true, why: '' };

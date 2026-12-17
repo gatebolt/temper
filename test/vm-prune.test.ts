@@ -84,7 +84,10 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
         /^\/api\/(project|task\/tasks|task-relation\/project)\/p(\d+)(?:\?page=1&relatedPage=1)?$/.exec(path) ?? [];
       const board = boards[Number(id)];
       if (!board) return undefined;
-      if (what === 'project') return json({ id: `p${id}`, slug: board.key });
+      if (what === 'project') {
+        const description = board.line ?? (board.repo && `GitHub: ${board.repo}`);
+        return json({ id: `p${id}`, slug: board.key, description });
+      }
       if (what === 'task-relation/project') return json([]);
       if (board.broken) return json({ message: 'it broke' }, 500);
       const columns = [...new Set((board.cards ?? []).map((c) => c.column))].map((name) => ({
@@ -113,8 +116,9 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
   saveBot(t.home);
 
   // A clone and its mirror, as the watcher makes them.
-  const clone = (repo: string) => {
-    const source = makeRepo(join(t.home, '..', 'github', repo));
+  const clone = (repo: string, temperMd?: string) => {
+    const files = { 'README.md': '# a repo\n', ...(temperMd && { '.claude/temper.md': temperMd }) };
+    const source = makeRepo(join(t.home, '..', 'github', repo), { files });
     const mirror = mirrorDir(t.home, repo);
     const dir = cloneDir(t.home, repo);
     mkdirSync(mirror, { recursive: true });
@@ -1119,6 +1123,83 @@ describe('Kaneo', { concurrency: true }, () => {
   });
 });
 
+describe('whether a repo is unlinked', { concurrency: true }, () => {
+  const OLD = 'gatebolt/old-app';
+  const NOT_SEEN = /\n {2}old-app {3}AI Snr Dev can't see its board; run \/temper:setup in that repo to invite it\n/;
+  const md = (board: string) => `# temper\n\n- Gates: none\n- Board: ${board}\n- GitHub: ${OLD}\n`;
+  const withCard = (t: ReturnType<typeof vm>) => {
+    t.cardFiles('OLD-3');
+    t.docker('temper-old-3-card');
+  };
+
+  test('not when its board is one that the bot can not see: it stays, as does what may be its cards', async () => {
+    for (const status of [404, 403]) {
+      const kaneo: Route = (path) => (path === '/api/project/p-hidden' ? json({}, status) : undefined);
+      const t = vm([links(card(12, 'Done'))], { answers: ['y'], kaneo });
+      t.clone(LINKS);
+      const tree = t.build(LINKS, 'feat/link-12-a');
+      const old = t.clone(OLD, md('kaneo project p-hidden'));
+      withCard(t);
+      assert.equal(await t.prune(), 0, t.output());
+      assert.match(t.output(), NOT_SEEN);
+      assert.doesNotMatch(t.output(), /unlinked|not in a linked Kaneo project/);
+      assert.equal(existsSync(tree), false, 'what is known to be finished still goes');
+      assert.ok(existsSync(old));
+      assert.equal(t.cardsLeft().length, 5);
+      assert.deepEqual(t.dockerLeft(), ['temper-old-3-card']);
+    }
+  });
+
+  test('not when Kaneo fails to say, or the Board: line is not one temper writes', async () => {
+    for (const [board, says] of [
+      ['kaneo project p-broken', /old-app {3}its board can't be read: it broke\n/],
+      ['trello 12', /old-app {3}its board can't be read: \.claude\/temper\.md names none that temper knows\n/],
+    ] as [string, RegExp][]) {
+      const kaneo: Route = (path) =>
+        path === '/api/project/p-broken' ? json({ message: 'it broke' }, 500) : undefined;
+      const t = vm([links()], { kaneo });
+      const old = t.clone(OLD, md(board));
+      withCard(t);
+      assert.equal(await t.prune(), 0, t.output());
+      assert.match(t.output(), says);
+      assert.match(t.output(), /Nothing to delete\.$/);
+      assert.ok(existsSync(old));
+    }
+  });
+
+  test('when its board names another repo, or none, or it has no board at all', async () => {
+    for (const [board, description] of [
+      [md('kaneo project p-old'), 'GitHub: gatebolt/elsewhere'],
+      [md('kaneo project p-old'), null],
+      ['# temper\n\n- Gates: none\n', null],
+      [undefined, null],
+    ] as [string | undefined, string | null][]) {
+      const kaneo: Route = (path) => (path === '/api/project/p-old' ? json({ id: 'p-old', description }) : undefined);
+      const t = vm([links()], { answers: ['y'], kaneo });
+      const old = t.clone(OLD, board);
+      t.cardFiles('OLD-3');
+      assert.equal(await t.prune(), 0, t.output());
+      assert.match(t.output(), /old-app +repo unlinked +its whole clone/);
+      assert.match(t.output(), /OLD-3 +not in a linked Kaneo project +logs and settings/);
+      assert.equal(existsSync(old), false);
+    }
+  });
+
+  test('not any more when the bot loses sight of its board while the question is open', async () => {
+    let isGone = false;
+    const kaneo: Route = (path) => {
+      if (path !== '/api/project/p-old') return undefined;
+      return isGone ? json({}, 404) : json({ id: 'p-old', description: 'GitHub: gatebolt/elsewhere' });
+    };
+    const t = vm([links()], { kaneo });
+    const old = t.clone(OLD, md('kaneo project p-old'));
+    whileAsked(t, () => (isGone = true));
+    assert.equal(await t.prune(), 1);
+    assert.match(t.stderr(), /old-app was kept: AI Snr Dev can't see its board/);
+    assert.ok(existsSync(old));
+  });
+});
+
 describe('a change while the question is open', { concurrency: true }, () => {
   const both = () => {
     const t = vm([links(card(1, 'Done'), card(2, 'Done'))]);
@@ -1323,13 +1404,13 @@ describe('beside a watcher', { concurrency: true }, () => {
     assert.deepEqual(readPause(t.home), pause);
   });
 
-  test('a watcher from before 0.17.0 knows no pause, so nothing is done', async () => {
+  test('a watcher from before 0.18.0 knows no pause, so nothing is done', async () => {
     for (const current of [null, LINK_20]) {
       const t = busy();
       t.runs(null);
       t.report({ current });
       assert.equal(await t.prune(), 1);
-      assert.match(t.stderr(), /temper install/);
+      assert.match(t.stderr(), /from before 0\.18\.0 [^]*temper install/);
       assert.ok(existsSync(t.tree));
       assert.equal(readPause(t.home), null);
     }

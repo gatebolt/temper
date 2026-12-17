@@ -3,14 +3,15 @@
 import { existsSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { createBoard, githubRepoOf } from '../board.ts';
+import { createBoard, githubOf, githubRepoOf } from '../board.ts';
 import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { createClient } from '../kaneo.ts';
-import type { Client } from '../kaneo.ts';
+import type { Client, KaneoError } from '../kaneo.ts';
 import { isRepo, shareDir, statePaths } from '../paths.ts';
 import { prStore } from '../prs.ts';
 import { safeGit } from '../safe-git.ts';
+import { boardValue } from '../temper-md.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { kaneoCheck, oneLine, printChecks, repoOf, sameName } from './checks.ts';
 import type { LinkedProject } from './checks.ts';
@@ -29,6 +30,7 @@ import {
   github,
   mirrorWork,
   strayFolders,
+  temperMdIn,
   tipOf,
   workIn,
   worktreesOf,
@@ -98,6 +100,10 @@ function ticketsOf({ branch, path: at }: Worktree, boards: Board[]) {
 const isSameRepo = (a: string, b: string) => sameName(a.replace(/\.git$/i, ''), b.replace(/\.git$/i, ''));
 const boardsOf = (boards: Board[], repo: string) => boards.filter((b) => b.repo && isSameRepo(b.repo, repo));
 
+// Of each reading of the boards: the repos here that none of them names, though that doesn't show them to be unlinked, and
+// why not.
+const notShown = new WeakMap<Board[], Map<string, string>>();
+
 // Why the card counts as finished. `among` are the boards it can be on: its repo's, or all of them when only its ticket is
 // known, since two boards can share a key.
 function finished(ticket: string, among: Board[], boards: Board[]): Verdict {
@@ -116,7 +122,9 @@ function finished(ticket: string, among: Board[], boards: Board[]): Verdict {
   if (isDone) return { reason: 'Done' };
   const unread = boards.find((b) => !b.cards);
   if (unread) return { unread: unread.problem };
-  return { reason: its.length ? 'deleted in Kaneo' : 'not in a linked Kaneo project' };
+  if (its.length) return { reason: 'deleted in Kaneo' };
+  // It can be on a board that the bot can't see.
+  return notShown.get(boards)?.size ? null : { reason: 'not in a linked Kaneo project' };
 }
 
 // The same of several cards, which count as finished only together.
@@ -160,6 +168,29 @@ async function readBoard(client: Client, project: LinkedProject): Promise<Board>
   }
 }
 
+// Why a repo that no linked project names may be linked all the same, or null. Kaneo answers alike for a project that is
+// gone and for one that the bot isn't let into.
+async function maybeLinked(vm: Vm, boards: Board[], client: Client, copy: Copy): Promise<string | null> {
+  if (!isThere(copy.mirror)) return null;
+  const { branch, why } = await nameNow(vm, boards, copy.repo);
+  if (!branch) return `its board can't be told: ${why}`;
+  try {
+    const board = boardValue(temperMdIn(copy, branch) ?? '');
+    if (!board) return null;
+    const id = /^kaneo project (\S+)/.exec(board)?.[1];
+    if (!id) throw new Error('.claude/temper.md names none that temper knows');
+    const { description } = await client.request('GET', `/project/${encodeURIComponent(id)}`);
+    const line = githubOf(description);
+    return line && isSameRepo(githubRepoOf(line) ?? line, copy.repo) ? 'its board still names it' : null;
+  } catch (err) {
+    if (vm.signal.aborted) throw new Cancelled();
+    if ([403, 404].includes((err as KaneoError).status)) {
+      return "AI Snr Dev can't see its board; run /temper:setup in that repo to invite it";
+    }
+    return `its board can't be read: ${reasonOf(err)}`;
+  }
+}
+
 // Every linked project with its cards, or null, which is said here, when not all projects could be listed.
 async function readBoards(vm: Vm): Promise<Board[] | null> {
   const boards: Board[] = [];
@@ -171,6 +202,12 @@ async function readBoards(vm: Vm): Promise<Board[] | null> {
       if (vm.signal.aborted) throw new Cancelled();
       boards.push(await readBoard(client, project));
     }
+    const unsure = new Map<string, string>();
+    for (const copy of copies(vm.home).filter(({ repo }) => !boardsOf(boards, repo).length)) {
+      const reason = await maybeLinked(vm, boards, client, copy);
+      if (reason) unsure.set(copy.repo, reason);
+    }
+    notShown.set(boards, unsure);
   });
   if (vm.signal.aborted) throw new Cancelled();
   if (!check.projects) {
@@ -356,8 +393,8 @@ async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): 
 
 const trashLeft = (vm: Vm, trash: Trash | null) => (trash && isThere(trash.dir) ? [shown(vm, trash.dir)] : []);
 
-// What GitHub calls a repo now, or null and why. Asked once for each reading of the boards.
-type Name = { name: string | null; why: string };
+// What GitHub calls a repo and its default branch now, or null and why. Asked once for each reading of the boards.
+type Name = { name: string | null; branch: string | null; why: string };
 const names = new WeakMap<Board[], Map<string, Name>>();
 async function nameNow(vm: Vm, boards: Board[], repo: string): Promise<Name> {
   const known = names.get(boards) ?? new Map<string, Name>();
@@ -365,8 +402,9 @@ async function nameNow(vm: Vm, boards: Board[], repo: string): Promise<Name> {
   const before = known.get(repo.toLowerCase());
   if (before) return before;
   const { answer, why } = await github(vm, repo);
-  const name = (answer && repoOf(answer).full_name) ?? null;
-  const now = { name, why: why || 'GitHub gave no name for it' };
+  const found = answer ? repoOf(answer) : {};
+  const name = found.full_name ?? null;
+  const now = { name, branch: found.default_branch ?? null, why: why || 'GitHub gave no name for it' };
   known.set(repo.toLowerCase(), now);
   return now;
 }
@@ -409,6 +447,8 @@ async function lookAtRepo(vm: Vm, boards: Board[], copy: Copy, name: string, wha
   if (misplaced) return keep({ what: misplaced });
   const problem = await repoProblem(vm, boards, repo);
   if (problem) return keep({ what: problem });
+  const unsure = notShown.get(boards)?.get(repo);
+  if (unsure) return { reason: '', found: { keep: [{ what: unsure }] } };
   const work = await repoWork(vm, copy);
   if (work.length) return keep(...work);
   let trash: Trash | null = null;
@@ -740,7 +780,7 @@ function whyKept(found: Exclude<Finding, { offer: Offer }>): string {
 
 async function offerAll(vm: Vm): Promise<number> {
   if (isOld(vm)) {
-    vm.err("The watcher is from before 0.17.0 and can't be paused while files are deleted.");
+    vm.err("The watcher is from before 0.18.0 and can't be paused while files are deleted.");
     vm.err('Fix: temper install');
     return 1;
   }
