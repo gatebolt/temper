@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withSession, BotLoginError } from '../lib/kaneo-auth.mjs';
-import { keyManager } from '../lib/keys.mjs';
+import { keyManager, keyNames, KEY_NAME_MAX } from '../lib/keys.mjs';
 
 const BOT = { id: 'u_bot', name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
@@ -62,19 +62,21 @@ test('createKey makes a 1-day key named as given, and the key authenticates REST
   assert.equal(fake.requests.at(-1).userId, 'u_bot');
 }));
 
-test("a key can't manage keys", () => withFake(async (fake, login) => {
+test("a key can't manage keys: Kaneo wants a session", () => withFake(async (fake, login) => {
   const { key } = await withSession(login, (s) => s.createKey('temper k'));
   const res = await fetch(`${fake.url}/api/auth/api-key/create`, {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({ name: 'x', expiresIn: 86400 }),
   });
-  assert.equal(res.status, 401);
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'SESSION_REQUIRED');
 }));
 
 test('createKey below a day is refused by the server', () => withFake(async (fake, login) => {
   const { token } = await (await fetch(`${fake.url}/api/auth/sign-in/email`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: login.email, password: login.password }),
+    method: 'POST', headers: { 'content-type': 'application/json', origin: fake.url },
+    body: JSON.stringify({ email: login.email, password: login.password }),
   })).json();
   const res = await fetch(`${fake.url}/api/auth/api-key/create`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -165,4 +167,47 @@ test('a watcher start whose key list fails creates no key, so retries leak none'
   for (let i = 0; i < 3; i += 1) await assert.rejects(manager.start(), /GET api-key\/list with an unexpected shape/);
   assert.deepEqual(fake.state.keysOf('u_bot'), []);
   assert.ok(!fake.requests.some((r) => r.path === '/api/auth/api-key/create'));
+}));
+
+test('a key name over 32 characters is refused, as better-auth does by default', () => withFake(async (fake, login) => {
+  await withSession(login, async (s) => {
+    assert.ok((await s.createKey('x'.repeat(32))).key);
+    await assert.rejects(s.createKey('x'.repeat(33)), /400 INVALID_NAME_LENGTH/);
+  });
+}));
+
+test("key names fit in 32 characters whatever the host or ticket, and `ours` knows only this host's", () => {
+  const sid = '0b1c2d3e-1234-4abc-8def-0123456789ab';
+  for (const host of ['rig', 'a'.repeat(253), 'dev-box.example.internal']) {
+    const names = keyNames(host);
+    const made = [names.watcher(Date.UTC(2026, 11, 17, 10, 23)), names.session('TEMPER-6', sid),
+      names.session('AVERYLONGPROJECTKEY-123456', sid), names.session('X-1234567890123456', sid)];
+    for (const name of made) {
+      assert.ok(name.length <= KEY_NAME_MAX, `${name} is ${name.length}`);
+      assert.ok(names.ours.test(name), name);
+      assert.ok(!keyNames(`${host}-other`).ours.test(name), name);
+    }
+  }
+  const names = keyNames('rig');
+  assert.match(names.watcher(Date.UTC(2026, 11, 17, 10, 23)), /^temper-[0-9a-f]{4} watcher 2612171023$/);
+  assert.match(names.session('TEMPER-6', sid), /^temper-[0-9a-f]{4} TEMPER-6 0b1c2d3e$/);
+  assert.match(names.session('AVERYLONGPROJECTKEY-123456', sid), / AVER-123456 0b1c2d3e$/);
+});
+
+test("a sign-in sends Kaneo's own origin, which better-auth wants once Node's fetch sends Fetch Metadata", () => withFake(async (fake, login) => {
+  await withSession(login, async () => {});
+  assert.equal(fake.requests.find((r) => r.path === '/api/auth/sign-in/email').headers.origin, fake.url);
+  const signIn = (headers) => fetch(`${fake.url}/api/auth/sign-in/email`, { method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ email: login.email, password: login.password }) });
+  assert.equal((await (await signIn({})).json()).code, 'MISSING_OR_NULL_ORIGIN');
+  assert.equal((await (await signIn({ origin: 'https://elsewhere.example' })).json()).code, 'INVALID_ORIGIN');
+}));
+
+test('the fake holds a key to 100 requests a minute, as Kaneo does', () => withFake(async (fake, login) => {
+  const { key } = await withSession(login, (s) => s.createKey('temper rate'));
+  for (let i = 0; i < 100; i += 1) assert.equal((await rest(fake, key)).status, 200);
+  const res = await rest(fake, key);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('retry-after'), '60');
+  assert.equal((await res.json()).code, 'RATE_LIMITED');
 }));

@@ -8,7 +8,7 @@ const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace
 const DAY_SECONDS = 86400;
 const DEFAULT_BOT = { id: 'u_bot', name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
-export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100, deferAbove = 64 * 1024, relatedPageSize = 100, descriptionPageSize = 64 * 1024 }) {
+export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerMinute = 100, pageSize = 100, deferAbove = 64 * 1024, relatedPageSize = 100, descriptionPageSize = 64 * 1024 }) {
   let seq = 0;
   const nextId = (prefix) => `${prefix}_${(++seq).toString(16).padStart(4, '0')}`;
   const state = {
@@ -170,7 +170,10 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         return [200, column];
       }
       case 'POST task': {
-        if (a === 'image-upload') return imageUpload(segments.slice(2), body);
+        // As Kaneo: the upload URL is a PUT, its finalize a POST.
+        if (a === 'image-upload') {
+          return segments[3] === 'finalize' ? imageUpload(segments.slice(2), body) : [404, { message: 'Not found', code: 'NOT_FOUND' }];
+        }
         const task = state.addTask({ projectId: a, title: body.title, status: body.status, description: body.description });
         task.priority = body.priority;
         return [200, task];
@@ -190,6 +193,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         return [200, task];
       }
       case 'PUT task': {
+        if (a === 'image-upload' && !segments[3]) return imageUpload(segments.slice(2), body);
         const task = state.tasks.find((t) => t.id === b);
         if (!task) return [404, { message: 'not found', code: 'NOT_FOUND' }];
         if (a === 'assignee') {
@@ -330,6 +334,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     };
   }
 
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  const randomLetters = (n) => [...randomBytes(n)].map((b) => LETTERS[b % LETTERS.length]).join('');
+
   const sessionUser = (req) => {
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
     const userId = bearer && state.sessions.get(bearer);
@@ -383,6 +390,11 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
   function authRoute(req, segments, body, url) {
     const path = segments.slice(1).join('/');
     const call = `${req.method} ${path}`;
+    // better-auth checks a sign-in's Origin when Fetch Metadata is sent, as Node's fetch does: Kaneo trusts its own.
+    if (call === 'POST sign-in/email' && req.headers['sec-fetch-mode']) {
+      if (!req.headers.origin) return [403, { message: 'Missing or null Origin', code: 'MISSING_OR_NULL_ORIGIN' }];
+      if (req.headers.origin !== baseUrl) return [403, { message: 'Invalid origin', code: 'INVALID_ORIGIN' }];
+    }
     if (call === 'POST sign-in/email') {
       const user = state.users.find((u) => u.email === body?.email && u.password && u.password === body?.password);
       if (!user) return [401, { message: 'Invalid email or password', code: 'INVALID_EMAIL_OR_PASSWORD' }];
@@ -394,6 +406,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     if (call === 'POST organization/has-permission') {
       const userId = identify(req);
       if (!userId) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
+      if (!state.members.some((m) => m.workspaceId === body.organizationId && m.userId === userId)) {
+        return [401, { message: 'User is not a member of the organization', code: 'USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION' }];
+      }
       const asked = Object.entries(body.permissions ?? {}).flatMap(([resource, actions]) => actions.map((action) => `${resource}:${action}`));
       return [200, { error: null, success: asked.every((permission) => holds(userId, body.organizationId, permission)) }];
     }
@@ -404,13 +419,19 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       if (session) state.sessions.delete(session.bearer);
       return [200, { success: true }];
     }
+    // A live API key is a user but no session: Kaneo answers 403 SESSION_REQUIRED, as for nobody it answers 401.
+    if (!session && identify(req)) return [403, { message: 'A user session is required', code: 'SESSION_REQUIRED' }];
     if (!session) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
     const me = state.users.find((u) => u.id === session.userId);
     const sameEmail = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
     switch (call) {
       case 'POST api-key/create': {
+        // better-auth's defaults, which Kaneo keeps: a name of 1-32 characters, a key of 64 letters with no prefix.
+        if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 32) {
+          return [400, { message: 'The name length is either too large or too small.', code: 'INVALID_NAME_LENGTH' }];
+        }
         if (!(body.expiresIn >= DAY_SECONDS)) return [400, { message: 'expiresIn is too small', code: 'EXPIRES_IN_IS_TOO_SMALL' }];
-        const key = `kan_${randomBytes(16).toString('hex')}`;
+        const key = randomLetters(64);
         const record = {
           id: nextId('k'), userId: session.userId, name: body.name, key, start: key.slice(0, 6),
           expiresAt: new Date(Date.now() + body.expiresIn * 1000).toISOString(), createdAt: new Date().toISOString(),
@@ -456,6 +477,19 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     }
   }
 
+  // As Kaneo's apiKey plugin: each key gets 100 requests in any 60 seconds, then 429 with Retry-After 60. A suite whose
+  // client doesn't throttle itself lifts the limit with `keyRequestsPerMinute`.
+  const keyUses = new Map();
+  function overLimit(req) {
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (!bearer || !state.keys.some((k) => k.key === bearer)) return false;
+    const recent = (keyUses.get(bearer) ?? []).filter((at) => at > Date.now() - 60_000);
+    keyUses.set(bearer, recent);
+    if (recent.length >= keyRequestsPerMinute) return true;
+    recent.push(Date.now());
+    return false;
+  }
+
   // The owner's token, a live session token or an unexpired key each stand for one user.
   function identify(req) {
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
@@ -492,6 +526,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         res.end(JSON.stringify(payload));
       };
       const segments = url.pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
+      if (overLimit(req)) return send(429, { message: 'Rate limit exceeded', code: 'RATE_LIMITED' }, { 'retry-after': '60' });
       if (segments[0] === 'auth') {
         entry.userId = identify(req);
         return send(...authRoute(req, segments, body, url));
