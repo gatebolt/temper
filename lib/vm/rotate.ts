@@ -93,10 +93,12 @@ Replace the GitHub token or AI Snr Dev's Kaneo password.
 It asks for the new one, tests it, and saves it only when it works. The
 watcher uses a new GitHub token at once.
 
-Change AI Snr Dev's password in Kaneo first: kaneo saves the new one here,
-and keeps the URL and the email. temper install changes those. The watcher
-has to restart for it, after the card being built. --now restarts it at once:
-the card is cut off and built again later.`,
+Change AI Snr Dev's password in Kaneo first: kaneo saves the new one here.
+The watcher has to restart for it, after the card being built. --now restarts
+it at once: the card is cut off and built again later.
+
+To change the Kaneo URL or the email instead: rm ~/.config/temper/kaneo-bot,
+then temper install.`,
   async run(args, vm) {
     const { values, positionals } = parseArgs({
       args,
