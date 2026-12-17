@@ -859,6 +859,44 @@ describe('what else lies in the trash', { concurrency: true }, () => {
     assert.equal(inTrash(t).length, 4);
     assert.ok(existsSync(join(outside, 'mine')));
   });
+
+  // As a run that was cut off leaves it.
+  const moved = (t: World, name: string, from: string) => {
+    const dir = join(trashOf(t), name);
+    mkdirSync(join(dir, '0'), { recursive: true });
+    writeFileSync(join(dir, '0', 'new.txt'), 'only here');
+    writeFileSync(join(dir, 'note.json'), JSON.stringify({ name: from, what: 'code files', from: [from] }));
+    return dir;
+  };
+
+  test("a folder that can't be read or put back is kept and named, and the rest goes", async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: ['y'] });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    const closed = moved(t, 'moved-closed', join(dir, '.claude', 'worktrees', 'link-1-a'));
+    const owner = dirname(cloneDir(t.home, 'shut/app'));
+    mkdirSync(owner);
+    const stuck = moved(t, 'moved-stuck', join(owner, 'app'));
+    chmodSync(closed, 0);
+    chmodSync(owner, 0o555);
+    const code = await t.prune();
+    chmodSync(closed, 0o755);
+    chmodSync(owner, 0o755);
+    assert.equal(code, 0, t.output());
+    const at = '~/.local/share/temper-watch/pruned';
+    assert.match(
+      t.output(),
+      new RegExp(
+        `moved-closed +was moved to ${at}/moved-closed by a prune that was cut off, and it can't be read: EACCES`,
+      ),
+    );
+    assert.match(
+      t.output(),
+      new RegExp(`was moved to ${at}/moved-stuck by a prune that was cut off, and it can't be put back: EACCES`),
+    );
+    assert.equal(existsSync(tree), false);
+    for (const kept of [closed, stuck]) assert.ok(existsSync(join(kept, '0', 'new.txt')));
+  });
 });
 
 describe('which card a worktree belongs to', { concurrency: true }, () => {

@@ -1,11 +1,21 @@
 // Where prune moves a folder before it deletes it. Nothing that looks its old path up can write into it any more, so it is
 // judged for the last time in here, and only then deleted. The name says how far that came: a folder that was only moved
 // goes back to its place, and one that was judged is deleted without another look.
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { mirrorsDir, reposDir, shareDir } from '../paths.ts';
 import type { Vm } from './context.ts';
-import { deleteAt, entries, isThere, pathProblem } from './files.ts';
+import { deleteAt, entries, isThere, pathProblem, reasonOf } from './files.ts';
 import type { Tally } from './files.ts';
 
 const MOVED = 'moved-';
@@ -54,22 +64,42 @@ export const placeOf = ({ dir, from }: Trash, file: string) => {
   return n < 0 ? file : placeIn(dir, n);
 };
 
-// Moves everything back to its old path. False when something stays in the trash, since its path is taken or gone.
-export function putBack(home: string, { dir, from }: Trash): boolean {
-  let isBack = true;
-  from.forEach((file, n) => {
+// Moves one thing back to its old path, unless that is taken or gone. Whether it did.
+function moveBack(home: string, at: string, file: string): boolean {
+  const parent = path.dirname(file);
+  const isOurs = [reposDir(home), mirrorsDir(home)].some((root) => isThere(parent) && !pathProblem(root, parent));
+  // A rename would replace an empty folder there.
+  if (!isOurs || isThere(file)) return false;
+  renameSync(at, file);
+  return true;
+}
+
+// Moves everything back to its old path. Why something stays in the trash, or null. It doesn't throw: one folder that
+// can't go back must not keep the rest from being looked at.
+export function putBack(home: string, { dir, from }: Trash): string | null {
+  let why: string | null = null;
+  try {
+    readdirSync(dir);
+  } catch (err) {
+    return `it can't be read: ${reasonOf(err)}`;
+  }
+  for (const [n, file] of from.entries()) {
     const at = placeIn(dir, n);
-    if (!isThere(at)) return;
-    const parent = path.dirname(file);
-    const isOurs = [reposDir(home), mirrorsDir(home)].some((root) => isThere(parent) && !pathProblem(root, parent));
-    // A rename would replace an empty folder there.
-    if (isOurs && !isThere(file)) renameSync(at, file);
-    else isBack = false;
-  });
-  if (isBack && entries(dir).every((name) => name === NOTE)) rmSync(dir, { recursive: true });
-  else isBack = false;
+    try {
+      if (isThere(at) && !moveBack(home, at, file)) why ??= 'its old place is taken';
+    } catch (err) {
+      why ??= `it can't be put back: ${reasonOf(err)}`;
+    }
+  }
+  if (why) return why;
+  if (!entries(dir).every((name) => name === NOTE)) return 'its old place is taken';
+  try {
+    rmSync(dir, { recursive: true });
+  } catch (err) {
+    return `it can't be deleted, though it is empty: ${reasonOf(err)}`;
+  }
   tidy(home);
-  return isBack;
+  return null;
 }
 
 // From here on nobody looks at it again.

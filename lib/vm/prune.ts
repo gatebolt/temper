@@ -321,9 +321,9 @@ async function approved(vm: Vm, trash: Trash, judge: () => Promise<Keep[]>): Pro
   }
   // Nothing may come between the judge and this.
   if (why === undefined && !vm.signal.aborted) return approve(trash);
-  const isBack = putBack(vm.home, trash);
-  if (vm.signal.aborted && isBack) throw new Cancelled();
-  const place = isBack ? '' : `. Its old place is taken, so it is in ${shown(vm, trash.dir)}`;
+  const stays = putBack(vm.home, trash);
+  if (vm.signal.aborted && !stays) throw new Cancelled();
+  const place = stays ? `. ${stays.replace(/^i/, 'I')}, so it is in ${shown(vm, trash.dir)}` : '';
   throw new Kept(`${said(why ?? 'was stopped')} now${place}`);
 }
 
@@ -564,8 +564,9 @@ function inClone(copy: Copy, linked: Board[], kept: Survey['kept']): string[] {
 
 const byNumber = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
-// Everything that may be left over. What isn't looked into is named in the notes.
-async function survey(vm: Vm, boards: Board[]): Promise<Survey> {
+// Everything that may be left over. What isn't looked into is named in the notes. `stuck` says of each folder that an
+// earlier prune moved and didn't judge why it can't go back.
+async function survey(vm: Vm, boards: Board[], stuck: Map<string, string>): Promise<Survey> {
   const result: Survey = { leftovers: [], kept: [], notes: [] };
   const now = await atWorkNow(vm, boards);
   const all = copies(vm.home);
@@ -659,7 +660,8 @@ async function survey(vm: Vm, boards: Board[]): Promise<Survey> {
     if (trash.isJudged) result.leftovers.push({ name, what, look: async () => lookAtTrash(vm, trash) });
     else {
       const where = shown(vm, trash.dir);
-      result.kept.push({ name, what: `was moved to ${where} by a prune that was cut off, and its old place is taken` });
+      const why = stuck.get(trash.dir);
+      result.kept.push({ name, what: `was moved to ${where} by a prune that was cut off, and ${why}` });
     }
   }
   for (const file of strangersIn(vm.home)) {
@@ -794,8 +796,12 @@ async function offerAll(vm: Vm): Promise<number> {
     return 1;
   }
   // One that was cut off before it had judged what it moved: that is judged with the rest now.
-  for (const trash of trashOf(vm.home)) if (!trash.isJudged) putBack(vm.home, trash);
-  const { leftovers, kept, notes } = await survey(vm, boards);
+  const stuck = new Map<string, string>();
+  for (const trash of trashOf(vm.home).filter(({ isJudged }) => !isJudged)) {
+    const why = putBack(vm.home, trash);
+    if (why) stuck.set(trash.dir, why);
+  }
+  const { leftovers, kept, notes } = await survey(vm, boards, stuck);
   const offered: Offered[] = [];
   for (const leftover of leftovers) {
     const { reason, found } = await look(vm, leftover, boards);
