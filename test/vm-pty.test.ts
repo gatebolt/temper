@@ -3,12 +3,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers/fake-vm.ts';
 
 const HELPERS = join(ROOT, 'test', 'helpers');
 const { alive } = await import(pathToFileURL(join(HELPERS, 'alive.mjs')).href);
+const { waitFor } = await import(pathToFileURL(join(HELPERS, 'wait-for.mjs')).href);
 const skip = spawnSync('python3', ['-c', 'import pty, termios']).status !== 0 && 'no python3 with pty';
 const PASTE_ON = '\x1b[?2004h';
 const PASTE_OFF = '\x1b[?2004l';
@@ -115,4 +117,14 @@ test('a second Ctrl-C ends it at once, and the program it was running', { skip }
   assert.ok(Date.now() - started < 8000);
   assert.ok(r.pid, 'the program ran');
   assert.equal(alive(r.pid), false);
+});
+
+test('a terminal that closes ends nothing that must be finished, nor does writing to it', { skip }, async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'temper-pty-')), 'answers.json');
+  const child = spawn('python3', [join(HELPERS, 'in-terminal.py')], { stdio: ['pipe', 'ignore', 'inherit'] });
+  const argv = [process.execPath, join(HELPERS, 'ask.ts'), 'hangup', file];
+  child.stdin.end(JSON.stringify({ argv, steps: [{ wait: 'working', after: 0.3, send: '' }], hangup: true }));
+  await once(child, 'exit');
+  await waitFor(() => existsSync(file), 'the command to finish');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), ['told', 'whole\n', 'finished']);
 });

@@ -41,7 +41,7 @@ export interface Vm {
   now: () => number;
   // Throws Cancelled as soon as `signal` aborts, or with `evenCancelled` sleeps on.
   sleep: (ms: number, opts?: { evenCancelled?: boolean }) => Promise<void>;
-  // Aborts on the first Ctrl-C or request to end; a second one ends the process at once.
+  // Aborts on the first Ctrl-C, hang-up or request to end; a second one that isn't a hang-up ends the process at once.
   signal: AbortSignal;
 }
 
@@ -198,7 +198,9 @@ export function realVm(): Vm {
     if (signal.aborted) process.exit(130);
     controller.abort();
   };
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const) process.on(sig, interrupt);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) process.on(sig, interrupt);
+  // A terminal that closes sends more than one of these at once, which nobody means as a second request.
+  process.on('SIGHUP', () => controller.abort());
   // Without these, a reader that has gone away is an uncaught error with its stack.
   stdout.on('error', () => controller.abort(new OutputClosed()));
   stderr.on('error', () => {});

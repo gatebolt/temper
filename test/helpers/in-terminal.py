@@ -1,7 +1,8 @@
 # Runs a command in a real pseudo-terminal. Standard input: {"argv": [...], "steps": [{"wait", "send", "after"}]}: once
 # `wait` was printed since the last step, and `after` seconds passed, `send` is typed. Prints what the terminal showed,
-# the exit code, and whether its settings are what they were.
-import fcntl, json, os, pty, select, subprocess, sys, termios, time
+# the exit code, and whether its settings are what they were. With "hangup" the terminal goes away after the steps,
+# and nothing is printed.
+import fcntl, json, os, pty, select, signal, subprocess, sys, termios, time
 
 job = json.load(sys.stdin)
 master, slave = pty.openpty()
@@ -38,6 +39,13 @@ for step in job['steps']:
     seen = out.index(wait, seen) + len(wait)
     pump(lambda: False, step.get('after', 0))
     os.write(master, step['send'].encode())
+if job.get('hangup'):
+    # An interactive bash passes the system's hang-up on to what it runs, so that is told twice.
+    os.close(master)
+    for _ in range(2):
+        time.sleep(0.05)
+        os.killpg(child.pid, signal.SIGHUP)
+    sys.exit()
 if not pump(lambda: child.poll() is not None, 15):
     child.kill()
 child.wait()

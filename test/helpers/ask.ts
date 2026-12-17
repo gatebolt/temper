@@ -42,6 +42,19 @@ const scenes: Record<string, () => Promise<unknown>> = {
     process.kill(process.pid, 'SIGQUIT');
     await vm.sleep(5000);
   },
+  async hangup() {
+    vm.signal.addEventListener('abort', () => keep(Promise.resolve('told')));
+    const opts = { timeoutMs: 8000, evenCancelled: true };
+    const running = vm.run('sh', ['-c', 'sleep 1; echo whole'], opts);
+    vm.out('working');
+    await keep(running.then((r) => r.stdout));
+    for (let n = 0; n < 5; n++) {
+      vm.out('to nobody');
+      vm.err('to nobody');
+      await vm.sleep(50, { evenCancelled: true });
+    }
+    await keep(Promise.resolve('finished'));
+  },
   async stubborn() {
     await keep(vm.term.secret('First:'));
     vm.out('working');
