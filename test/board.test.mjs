@@ -569,6 +569,18 @@ test('a project\'s own final column is left final and reported', async () => {
   assert.deepEqual((await ok('project-link', { github: 'o/p' }, { flags: linkFlags(plain) })).otherFinalColumns, []);
 });
 
+test('a duplicate-named user column marked final is left final and reported under its own name', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns.push(
+    { id: 'c_blocked', projectId: mine.id, name: 'Blocked', slug: 'blocked', isFinal: false, position: 3 },
+    { id: 'c_blocked2', projectId: mine.id, name: 'blocked ', slug: 'blocked-2', isFinal: true, position: 4 });
+  const out = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(mine) });
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_blocked2').isFinal, true);
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_blocked').isFinal, false);
+  assert.deepEqual(out.otherFinalColumns, ['blocked ']);
+});
+
 test('project-link with To Do and Backlog keeps To Do after temper\'s columns and reports it', async () => {
   await boot();
   const mine = existingProject();
