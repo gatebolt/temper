@@ -1,4 +1,3 @@
-// The switches: pause and resume decide whether new cards start, stop and start whether the watcher runs at all.
 import { parseArgs } from 'node:util';
 import type { CurrentCard } from '../watch.ts';
 import type { Vm } from './context.ts';

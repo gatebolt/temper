@@ -67,7 +67,7 @@ async function setup({
   appIn = 'ws1',
 } = {}) {
   // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
-  // limit is lifted with it: kaneo-auth.test holds the fake to the limit, and test/live holds Kaneo to it.
+  // limit is lifted with it.
   fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
   const base = tempDir('temper-watch-');
   const home = join(base, 'home');
@@ -438,7 +438,6 @@ test('a card whose PR was left to the user, answered to Ready and cut short by a
   controller.abort();
   await first;
   assert.equal(await t.column('s'), 'In Progress');
-  // A new watcher.
   assert.equal(await runCycle({ ...t.opts }), 'ran');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-1 resume base=main']);
 });
@@ -1574,8 +1573,6 @@ test('no session starts until Safety Net is installed and configured', async () 
   assert.equal(count(t.events(), 'watch: waiting — no card session can start: installing cc-safety-net@2.9.6 failed'),
     1, t.events());
 });
-
-// --- Pausing ---------------------------------------------------------------------------------------------------
 
 test('a paused watcher starts no session, and still lands and follows PRs', async () => {
   const followed = [];

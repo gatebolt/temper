@@ -11,7 +11,6 @@ export const refusal = (status: number, code: string) => json({ message: code, c
 
 export const BOT = { url: 'https://kaneo.test', email: 'ai-snr-dev@gatebolt.com', password: 'bot-password-1' };
 export const SIGN_IN = '/api/auth/sign-in/email';
-// The session that signing in to Kaneo gives.
 export const SESSION = 'kaneo-session-1';
 export const botText = (changes: Partial<typeof BOT> = {}) =>
   Object.entries({ ...BOT, ...changes })

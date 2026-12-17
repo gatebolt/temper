@@ -1,4 +1,3 @@
-// The watcher's events log and its service's journal, as one stream.
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';

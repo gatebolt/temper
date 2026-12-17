@@ -22,7 +22,7 @@ const lockFile = (home: string) => path.join(statePaths(home).state, 'command.pi
 const recordFile = (home: string) => path.join(statePaths(home).state, 'command.json');
 const recordTemp = (home: string) => `${recordFile(home)}.tmp`;
 
-// All that the lock is, for temper uninstall, which deletes the folder they are in.
+// All that the lock is.
 export const lockFiles = (home: string) => [recordFile(home), recordTemp(home), lockFile(home)];
 
 export class CommandRunning extends Error {}

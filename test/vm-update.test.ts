@@ -313,7 +313,6 @@ Updated to temper 0.18.0.`,
     assert.match(t.stderr(), /^npm couldn't install temper 0\.18\.0:\n {2}npm error code ENOSPC\n/);
     assert.match(t.output(), /temper 0\.17\.0 is still installed\.\nThe watcher runs again\./);
     assert.equal(readPause(t.home), null);
-    // The next one tries again.
     await update(t);
     assert.equal(t.did().filter((c) => c === INSTALL).length, 2);
   });
@@ -726,7 +725,6 @@ describe('an update in a process of its own', { concurrency: 4 }, () => {
     a.child.kill('SIGHUP');
     await wait(200);
     a.child.kill('SIGHUP');
-    // The terminal is gone.
     a.child.stdout.destroy();
     a.child.stderr.destroy();
     await wait(200);
@@ -915,7 +913,6 @@ describe('an update that was killed is completed by the next', { concurrency: 4 
       assert.equal(await update(t), 0, t.output());
       assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
       assert.equal(readPause(t.home)?.by, by === 'user' ? 'user' : undefined);
-      // All is well, so the next has nothing to do.
       const did = t.did().length;
       assert.equal(await update(t), 0);
       assert.equal(t.did().length, did);

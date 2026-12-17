@@ -1,4 +1,3 @@
-// How the commands run other programs: which folder one is in, and how long it may take.
 import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import type { RunResult, Vm } from './context.ts';

@@ -1,4 +1,3 @@
-// The watcher's events log, as the commands show it.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { statePaths } from '../paths.ts';
 import type { Vm } from './context.ts';

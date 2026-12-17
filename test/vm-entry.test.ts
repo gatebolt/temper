@@ -74,7 +74,6 @@ test('bin/temper passes on the exit code and prints to the right stream', () => 
 
 const ENV = { PATH: '/usr/bin:/bin', GREETING: 'hello' };
 const never = new AbortController().signal;
-// Ends only when it is killed.
 const STUBBORN = 'trap "" TERM INT; echo so far; echo $$ >&2; while :; do sleep 0.1; done';
 
 test('a program gets its arguments, environment and input, and its failure comes back as a result', async () => {

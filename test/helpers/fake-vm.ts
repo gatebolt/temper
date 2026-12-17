@@ -196,7 +196,6 @@ export function fakeVm(options: Options = {}) {
     set fail(fail) {
       saveService({ ...readService(), fail });
     },
-    // The status its last run ended with.
     get exit() {
       return readService().exit;
     },
@@ -275,7 +274,6 @@ export function fakeVm(options: Options = {}) {
     state,
     // Those not asked for yet.
     answers,
-    // Every call of a program so far, in order.
     calls: (name: string): Call[] => {
       const dir = join(bin, `${name}.calls`);
       const read = (n: number, what: string) => {
@@ -293,13 +291,10 @@ export function fakeVm(options: Options = {}) {
       const file = join(bin, 'order');
       return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
     },
-    // Everything printed and asked, in order.
     output: () => lines.join('\n'),
     stdout: () => printed.out.join('\n'),
     stderr: () => printed.err.join('\n'),
-    // Ctrl-C away from a prompt.
     cancel: (reason?: Error) => controller.abort(reason),
-    // What the watcher last reported.
     report: (status: object) => {
       const file = statePaths(home).status;
       mkdirSync(dirname(file), { recursive: true });

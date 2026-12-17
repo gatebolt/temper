@@ -1,4 +1,3 @@
-// Waiting until no card is being built, and switching the watcher off and back on: what install, update and rotate share.
 import path from 'node:path';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';

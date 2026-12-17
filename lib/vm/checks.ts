@@ -1,5 +1,4 @@
-// The health checks that status, install and rotate share. Each is asked about what the watcher's service will find,
-// which can differ from what this shell finds.
+// Each check asks about what the watcher's service will find, which can differ from what this shell finds.
 import { accessSync, constants, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
