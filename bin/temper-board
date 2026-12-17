@@ -41,7 +41,6 @@ async function main() {
     client, projectId: need(project, 'project'), workspaceId: workspace, events: log,
   });
 
-  // The bot's email: --json's bot, else the key file's bot= line; a placeholder address is refused.
   const botEmail = () => {
     const email = args.bot ?? readBotEmail();
     const problem = email && botEmailProblem(email);

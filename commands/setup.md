@@ -127,7 +127,11 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    ask which to use, listing them by name.
    Then check for a bot line with
    `grep -q '^bot=' ~/.config/temper/kaneo && echo has-bot || echo no-bot`, which
-   prints no part of the key. On `no-bot`, ask for AI Snr Dev's email with no
+   prints no part of the key. On `has-bot`, check it isn't a placeholder with
+   `grep -iqE '^bot=[^@]*@([^.@]+\.)*example\.(com|net|org)$' ~/.config/temper/kaneo && echo placeholder-bot`:
+   on `placeholder-bot`, say the saved address is a placeholder, ask for the
+   real one as below, and replace the `bot=` line with it, keeping the file's
+   mode. On `no-bot`, ask for AI Snr Dev's email with no
    recommended or default address: the account's real one, made in Kaneo's admin
    panel. Refuse an address at `example.com`, `example.net` or `example.org` (or
    under one), say it is a placeholder, and ask again. Then append

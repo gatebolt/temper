@@ -222,6 +222,7 @@ test('setup recommends no placeholder bot address and refuses example domains', 
   assert.doesNotMatch(readFileSync(join(ROOT, 'README.md'), 'utf8'), /ai-snr-dev@example\.com/);
   assert.match(s, /with no recommended or default address/);
   assert.match(s, /Refuse an address at `example\.com`, `example\.net` or `example\.org`/);
+  assert.match(s, /on `placeholder-bot`, say the saved address is a placeholder/);
 });
 
 test("setup says a member bot's wrong role and asks before bot-role changes it, never an owner's", () => {

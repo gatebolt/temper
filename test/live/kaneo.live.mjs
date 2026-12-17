@@ -122,7 +122,6 @@ test('setup makes the project, the ai-snr-dev role with exactly the bot rights, 
   const role = roles.find((r) => r.role === BOT_ROLE);
   const permission = typeof role.permission === 'string' ? JSON.parse(role.permission) : role.permission;
   assert.deepEqual(permission, BOT_RIGHTS);
-  // Linking again changes nothing: the role is there and the invite is open.
   const again = await linkProject(live.owner, live.projectId, { workspaceId: live.workspaceId, github: 'example/live',
     bot: BOT.email });
   assert.deepEqual(again.bot, { roleCreated: false, invited: false });
@@ -219,7 +218,6 @@ test('as the bot: adding, renaming, reordering and deleting columns are refused'
   await assert.rejects(board.deleteTodo(), (err) => status(err) === 403);
   await assert.rejects(live.manager.client().request('PUT', `/column/reorder/${live.projectId}`,
     { columns: cols.map((c, position) => ({ id: c.id, position: cols.length - position })) }), (err) => status(err) === 403);
-  // As the user, setup's column changes go through.
   const owner = createBoard({ client: live.owner, projectId: live.projectId });
   await owner.ensureColumns();
   assert.deepEqual(await owner.deleteTodo(), { deleted: 'To Do' });

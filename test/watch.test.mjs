@@ -37,7 +37,7 @@ const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
 const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
 const BOT_PASSWORD = 'bot-pass-SECRET';
-// Key names carry a hash of the host: NAMES builds them, TAG is their first word, esc readies one for a RegExp.
+// Key names carry a hash of the host.
 const HOST = hostname();
 const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const NAMES = keyNames(HOST);
@@ -1430,6 +1430,15 @@ for (const [problem, spoil, said] of [
     assert.equal(existsSync(join(t.state, 'watch.pid')), false);
   });
 }
+
+test('a bot url Kaneo does not trust as an origin refuses to start, naming the url, not the password', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const other = fake.url.replace('127.0.0.1', 'localhost');
+  writeFileSync(t.botFile, `url=${other}\nemail=${BOT_EMAIL}\npassword=bot-pass\n`);
+  await assert.rejects(runWatcher({ ...t.opts, sleep: () => sleep(1) }),
+    /INVALID_ORIGIN.*must be the address Kaneo is set up with/);
+  assert.doesNotMatch(t.events(), /Check the email and password/);
+});
 
 test('a wrong bot password refuses to start', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });

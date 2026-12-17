@@ -131,7 +131,6 @@ test('listKeys reads every page of { apiKeys, total }', () => withFake(async (fa
   assert.equal(pages.length, 3);
 }));
 
-// A fetch that answers one auth call with `body` and passes the rest to the fake.
 const answering = (fake, path, body) => async (url, init) => (new URL(url).pathname === `/api/auth/${path}`
   ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   : fetch(url, init));
