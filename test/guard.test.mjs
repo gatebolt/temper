@@ -1,7 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, realpath, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, realpath, symlink, cp } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -462,4 +462,21 @@ test('known pass-throughs the guard does not see', async () => {
     'services:\n  x:\n    image: alpine\n    volumes: ["/:/h"]\n');
   await assertAllowed(bash('docker compose -f compose.hostmount.yml run --rm x ls /h', worktree),
     'compose file with a host mount');
+});
+
+test('the guard launcher denies when its body cannot load', async () => {
+  // a copy of bin/ with no lib/ beside it
+  const broken = await mkdtemp(join(tmpdir(), 'temper-guard-broken-'));
+  await mkdir(join(broken, 'bin'));
+  await cp(GUARD, join(broken, 'bin', 'temper-guard'));
+  await cp(join(ROOT, 'bin', 'package.json'), join(broken, 'bin', 'package.json'));
+  const r = await new Promise((resolve) => {
+    const child = execFile(process.execPath, [join(broken, 'bin', 'temper-guard'), '--context', contextFile],
+      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+    child.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: worktree }));
+  });
+  assert.equal(r.code, 0);
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, /^temper guard: /);
 });

@@ -1,7 +1,8 @@
 // docker runs that hand a container the host, and compose aimed at another project than the card's own
 // (COMPOSE_PROJECT_NAME is set per card). A compose file's own host mounts aren't seen here (known pass-through).
-import { deny } from './deny.mjs';
-import { inside, resolveWord, worktreeOf } from './paths.mjs';
+import { deny } from './deny.ts';
+import { inside, resolveWord, worktreeOf } from './paths.ts';
+import type { Env } from './paths.ts';
 
 // docker global flags, and docker/compose run flags, that take a separate value. Anything else that
 // starts with '-' is a boolean, so the first other word is the image or service.
@@ -14,17 +15,17 @@ const RUN_BOOLEAN_FLAGS = new Set(['-d', '--detach', '-i', '--interactive', '-t'
   '--disable-content-trust', '-q', '--quiet', '--no-deps', '-T', '--no-TTY',
   '--service-ports', '--use-aliases', '--remove-orphans', '--build', '--quiet-pull']);
 
-const isProjectFlag = (flag) => /^(-p|--project-name)(=|$)/.test(flag) || /^-p./.test(flag);
+const isProjectFlag = (flag: string) => /^(-p|--project-name)(=|$)/.test(flag) || /^-p./.test(flag);
 
-export function checkComposeAssignments(assignments) {
+export function checkComposeAssignments(assignments: string[][]) {
   if (assignments.some(([name]) => name === 'COMPOSE_PROJECT_NAME')) deny('compose is limited to the card\'s project');
 }
 
-export function checkDocker(program, args, env, cwd) {
+export function checkDocker(program: string, args: string[], env: Env, cwd: string) {
   const rest = [...args];
-  const skip = (valueFlags, compose = false) => {
+  const skip = (valueFlags: Set<string>, compose = false) => {
     while (rest.length && rest[0].startsWith('-')) {
-      const flag = rest.shift();
+      const flag = rest.shift() as string;
       if (compose && isProjectFlag(flag)) deny('compose is limited to the card\'s project');
       if (!flag.includes('=') && valueFlags.has(flag)) rest.shift();
     }
@@ -40,7 +41,7 @@ export function checkDocker(program, args, env, cwd) {
     if (rest.shift() !== 'run') return;
   }
   const own = worktreeOf(cwd, env);
-  const checkHostPath = (source, flag) => {
+  const checkHostPath = (source: string, flag: string) => {
     if (!/^[/.~$]/.test(source)) return;
     const p = resolveWord(source, env, cwd);
     if (!p) deny(`docker run ${flag} ${source} can't be resolved before it runs`);
@@ -49,7 +50,7 @@ export function checkDocker(program, args, env, cwd) {
     }
   };
   while (rest.length && rest[0].startsWith('-') && rest[0] !== '-') {
-    const word = rest.shift();
+    const word = rest.shift() as string;
     if (word === '--') break;
     const eq = word.indexOf('=');
     const flag = eq >= 0 ? word.slice(0, eq) : word;

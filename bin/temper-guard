@@ -1,31 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
-const { decide } = await import(pathToFileURL(join(lib, 'guard', 'index.mjs')).href);
-
-function respond(result) {
-  if (result.decision === 'deny') {
-    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: `temper guard: ${result.reason}`,
-    } })}\n`);
-  }
+try {
+  await import('../lib/bin/temper-guard.ts');
+} catch (err) {
+  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'deny',
+    permissionDecisionReason: `temper guard: cannot load the guard (${err instanceof Error ? err.message : err})`,
+  } })}\n`);
   process.exit(0);
 }
-
-let stdin = '';
-try { stdin = readFileSync(0, 'utf8'); } catch {}
-let input, ctx;
-try {
-  const i = process.argv.indexOf('--context');
-  if (i < 0 || !process.argv[i + 1]) throw new Error('missing --context');
-  ctx = JSON.parse(readFileSync(process.argv[i + 1], 'utf8'));
-} catch (err) {
-  respond({ decision: 'deny', reason: `unreadable guard context (${err.message})` });
-}
-try { input = JSON.parse(stdin); } catch { respond({ decision: 'deny', reason: 'malformed hook input' }); }
-respond(decide(input, ctx));

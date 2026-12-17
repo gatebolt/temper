@@ -4,21 +4,30 @@
 import os from 'node:os';
 import path from 'node:path';
 import { realish } from '../safe-git.ts';
-import { deny } from './deny.mjs';
+import { deny } from './deny.ts';
+import type { Redirect } from './shell.ts';
+
+export type Context = {
+  clone: string; projectId: string; stateDir: string; safetyNetDir: string; mirrorsDir: string; kaneoUrl?: unknown;
+};
+export type Env = {
+  home: string; clone: string; worktrees: string; stateDir: string; safetyNetDir: string; mirrorsDir: string;
+  tmp: string[]; projectId: string; kaneoUrl: string; cwd: string;
+};
 
 const WRITE_ALL_OPERANDS = new Set(['touch', 'mkdir', 'rmdir', 'tee', 'truncate', 'chmod', 'chown', 'ln',
   'unlink']);
 const PROC_ENVIRON = /^\/proc\/[^/]+\/environ$/;
 const WRITE_LAST_OPERAND = new Set(['cp', 'mv', 'install', 'rsync', 'scp']);
 
-export const inside = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
-const strictlyInside = (p, dir) => p !== dir && inside(p, dir);
-const operands = (args) => args.filter((a) => !a.startsWith('-'));
+export const inside = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+const strictlyInside = (p: string, dir: string) => p !== dir && inside(p, dir);
+const operands = (args: string[]) => args.filter((a) => !a.startsWith('-'));
 
-export function environment(ctx, cwd) {
+export function environment(ctx: Context, cwd: unknown): Env {
   const home = realish(process.env.HOME || os.homedir());
   const clone = realish(ctx.clone);
-  const env = {
+  const env: Omit<Env, 'cwd'> & { cwd?: string } = {
     home,
     clone,
     worktrees: path.join(clone, '.claude', 'worktrees'),
@@ -30,37 +39,37 @@ export function environment(ctx, cwd) {
     kaneoUrl: typeof ctx.kaneoUrl === 'string' ? ctx.kaneoUrl.replace(/\/+$/, '') : '',
   };
   env.cwd = realish(typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : clone);
-  return env;
+  return env as Env;
 }
 
-export function worktreeOf(p, env) {
+export function worktreeOf(p: string, env: Env) {
   if (!strictlyInside(p, env.worktrees)) return null;
   return path.join(env.worktrees, path.relative(env.worktrees, p).split(path.sep)[0]);
 }
 
-function expand(word, env) {
+function expand(word: string, env: Env) {
   let w = word;
   if (w === '~' || w.startsWith('~/')) w = env.home + w.slice(1);
   w = w.replace(/\$\{?HOME\}?/g, env.home).replace(/\$\{?TMPDIR\}?/g, env.tmp[0]).replace(/\$\{?PWD\}?/g, env.cwd);
   return w.includes('$') || w.includes('`') ? null : w;
 }
 
-export function resolveWord(word, env, cwd) {
+export function resolveWord(word: string, env: Env, cwd: string) {
   const w = expand(word, env);
   return w === null ? null : realish(path.resolve(cwd, w));
 }
 
 // The /proc/<pid>/environ read check: a path built at run time, in a script say, gets past it.
-function checkReadPath(p, what) {
+function checkReadPath(p: string | null, what: string) {
   if (p && PROC_ENVIRON.test(p)) deny(`${what}: ${p} is a process's environment`);
 }
 
-export function checkFileRead(file, env) {
+export function checkFileRead(file: string, env: Env) {
   checkReadPath(realish(path.resolve(env.cwd, file)), 'read');
 }
 
 // Every word that looks like a path, and a flag's value (`--data=@/proc/1/environ`).
-export function checkReadWords(words, env, cwd) {
+export function checkReadWords(words: string[], env: Env, cwd: string) {
   for (const w of words) {
     for (const part of w.startsWith('-') && w.includes('=') ? [w.slice(w.indexOf('=') + 1)] : [w]) {
       if (part.includes('/')) checkReadPath(resolveWord(part.replace(/^@/, ''), env, cwd), 'read');
@@ -68,7 +77,7 @@ export function checkReadWords(words, env, cwd) {
   }
 }
 
-function protectedWriteReason(p, env) {
+function protectedWriteReason(p: string, env: Env) {
   if (inside(p, env.safetyNetDir)) return `${p} is Safety Net's config`;
   if (inside(p, env.stateDir)) return `${p} is in the watcher's state dir`;
   if (inside(p, env.mirrorsDir)) return `${p} is in the watcher's mirrors, which its GitHub git runs in`;
@@ -79,7 +88,7 @@ function protectedWriteReason(p, env) {
 }
 
 // A file tool's write: protected paths first, then only the worktrees and the temp dir.
-export function checkFileWrite(file, env, verb) {
+export function checkFileWrite(file: string, env: Env, verb: string) {
   const p = realish(path.resolve(env.cwd, file));
   const reason = protectedWriteReason(p, env);
   if (reason) deny(`${verb}: ${reason}`);
@@ -88,13 +97,13 @@ export function checkFileWrite(file, env, verb) {
   }
 }
 
-function checkWriteWord(word, env, cwd, program) {
+function checkWriteWord(word: string, env: Env, cwd: string, program: string) {
   const p = resolveWord(word, env, cwd);
   const reason = p && protectedWriteReason(p, env);
   if (reason) deny(`${program}: ${reason}`);
 }
 
-export function checkRedirects(redirects, env, cwd) {
+export function checkRedirects(redirects: Redirect[], env: Env, cwd: string) {
   for (const r of redirects) {
     if (r.op.startsWith('<')) checkReadPath(resolveWord(r.target, env, cwd), 'read');
     else if (r.target !== '/dev/null' && !r.target.startsWith('/dev/std')) {
@@ -104,7 +113,7 @@ export function checkRedirects(redirects, env, cwd) {
 }
 
 // rm only inside the card's own worktree (never the worktree itself) or the temp dir.
-function checkRm(args, env, cwd) {
+function checkRm(args: string[], env: Env, cwd: string) {
   const own = worktreeOf(cwd, env);
   let endOfOptions = false;
   for (const a of args) {
@@ -121,7 +130,7 @@ function checkRm(args, env, cwd) {
   }
 }
 
-export function checkWriteCommand(program, args, env, cwd) {
+export function checkWriteCommand(program: string, args: string[], env: Env, cwd: string) {
   if (program === 'rm') checkRm(args, env, cwd);
   else if (WRITE_ALL_OPERANDS.has(program)) operands(args).forEach((a) => checkWriteWord(a, env, cwd, program));
   else if (WRITE_LAST_OPERAND.has(program)) {

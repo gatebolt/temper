@@ -1,5 +1,6 @@
 // Kaneo is reached only through temper-board, and only for the card's own project.
-import { deny } from './deny.mjs';
+import { deny } from './deny.ts';
+import type { Env } from './paths.ts';
 
 // Verbs about the workspace or about projects other than the card's own, and `go`, which starts an Initiative:
 // a card session needs none.
@@ -9,11 +10,11 @@ const KANEO_API = /\/api\/(task|project|column|comment|label|workspace|task-rela
 export const HTTP_CLIENTS = new Set(['curl', 'wget', 'http', 'https', 'xh']);
 
 // The env file keeps the token in __temper_kaneo_token.
-export function checkTokenWords(words) {
+export function checkTokenWords(words: string[]) {
   if (words.some((w) => /temper_kaneo_token/i.test(w))) deny('the Kaneo token is only for temper-board');
 }
 
-export function checkBoard(args, env) {
+export function checkBoard(args: string[], env: Env) {
   if (BOARD_NOT_FOR_CARDS.has(args[0])) deny(`temper-board ${args[0]} is not for a card session`);
   if (args.some((a) => a === '--workspace' || a.startsWith('--workspace='))) {
     deny('temper-board --workspace is not for a card session');
@@ -25,7 +26,7 @@ export function checkBoard(args, env) {
 }
 
 // Safety Net's rulebook can't see this: its any_args match whole words, never part of a URL.
-export function checkHttp(args, env) {
+export function checkHttp(args: string[], env: Env) {
   for (const a of args) {
     const urlish = /^[a-z]+:\/\/|^[\w.-]+(:\d+)?\//i.test(a);
     if ((env.kaneoUrl && a.includes(env.kaneoUrl)) || (urlish && KANEO_API.test(a))) {

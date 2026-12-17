@@ -3,39 +3,47 @@
 // a deny rule's pattern misses. Commands built at run time (eval "$x", sh -c "$x", interpreter one-liners,
 // scripts) aren't seen.
 import path from 'node:path';
-import { HTTP_CLIENTS, checkBoard, checkHttp, checkTokenWords } from './board.mjs';
-import { checkCloud } from './cloud.mjs';
-import { Deny, deny } from './deny.mjs';
-import { checkComposeAssignments, checkDocker } from './docker.mjs';
-import { checkGh } from './gh.mjs';
-import { checkGit, checkGitAssignments } from './git.mjs';
+import { HTTP_CLIENTS, checkBoard, checkHttp, checkTokenWords } from './board.ts';
+import { checkCloud } from './cloud.ts';
+import { Deny, deny } from './deny.ts';
+import { checkComposeAssignments, checkDocker } from './docker.ts';
+import { checkGh } from './gh.ts';
+import { checkGit, checkGitAssignments } from './git.ts';
 import {
   checkFileRead, checkFileWrite, checkReadWords, checkRedirects, checkWriteCommand, environment, resolveWord,
-} from './paths.mjs';
-import { SHELLS, parseShell, unwrap } from './shell.mjs';
+} from './paths.ts';
+import type { Context, Env } from './paths.ts';
+import { SHELLS, parseShell, unwrap } from './shell.ts';
+import type { Command } from './shell.ts';
 
-export { parseShell } from './shell.mjs';
+export { parseShell } from './shell.ts';
+export type { Context } from './paths.ts';
+
+export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: string };
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 // The watcher's own tool: a card never stops or starts it.
 const WATCHER_TOOLS = new Set(['temper-watch']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
 
-export function decide(input, ctx) {
+export function decide(rawInput: unknown, rawCtx: unknown): Decision {
+  // Narrowed by the checks below, which deny anything that is not this shape.
+  const input = rawInput as { tool_name: string; tool_input: Record<string, unknown>; cwd?: unknown };
+  const ctx = rawCtx as Context;
   try {
     if (!input || typeof input !== 'object' || typeof input.tool_name !== 'string'
       || !input.tool_input || typeof input.tool_input !== 'object') {
       deny('malformed hook input');
     }
     if (!ctx || ['clone', 'projectId', 'stateDir', 'safetyNetDir', 'mirrorsDir']
-      .some((k) => typeof ctx[k] !== 'string')) {
+      .some((k) => typeof ctx[k as keyof Context] !== 'string')) {
       deny('malformed guard context');
     }
     const env = environment(ctx, input.cwd);
     const { tool_name: tool, tool_input: ti } = input;
     if (SHELL_TOOLS.has(tool)) {
       if (typeof ti.command !== 'string') deny(`malformed ${tool} input`);
-      checkBash(ti.command, env);
+      checkBash(ti.command as string, env);
     } else if (tool === 'Read') {
       checkFileRead(requirePath(ti.file_path), env);
     } else if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
@@ -44,27 +52,27 @@ export function decide(input, ctx) {
     return { decision: 'allow' };
   } catch (err) {
     if (err instanceof Deny) return { decision: 'deny', reason: err.message };
-    return { decision: 'deny', reason: `could not check the call (${err.message})` };
+    return { decision: 'deny', reason: `could not check the call (${(err as Error).message})` };
   }
 }
 
-function requirePath(p) {
+function requirePath(p: unknown) {
   if (typeof p !== 'string' || !p) deny('malformed file path');
-  return p;
+  return p as string;
 }
 
-function checkBash(command, env) {
-  let commands;
+function checkBash(command: string, env: Env) {
+  let commands: Command[];
   try {
     commands = parseShell(command);
   } catch (err) {
-    deny(`could not parse the command (${err.message})`);
+    deny(`could not parse the command (${(err as Error).message})`);
   }
   let cwd = env.cwd;
   for (const cmd of commands) cwd = checkSimple(cmd, env, cwd);
 }
 
-function checkSimple({ words: raw, redirects, piped = false, stdinScript = false }, env, cwd) {
+function checkSimple({ words: raw, redirects, piped = false, stdinScript = false }: Command, env: Env, cwd: string): string {
   checkRedirects(redirects, env, cwd);
   const { assignments, words } = unwrap(raw);
   checkGitAssignments(assignments, env, cwd);
@@ -108,7 +116,7 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
   else if (WATCHER_TOOLS.has(program)) deny(`${program} is the watcher's, never a card session's`);
   // Every operand: a flag's value (`node -r ./x.cjs`) is one too.
   else if (program === 'node' && args.some((a) => WATCHER_TOOLS.has(path.basename(a)))) {
-    deny(`${path.basename(args.find((a) => WATCHER_TOOLS.has(path.basename(a))))} is the watcher's, never a card session's`);
+    deny(`${path.basename(args.find((a) => WATCHER_TOOLS.has(path.basename(a))) as string)} is the watcher's, never a card session's`);
   }
   else if (program === 'docker' || program === 'docker-compose') checkDocker(program, args, env, cwd);
   else if (HTTP_CLIENTS.has(program)) checkHttp(args, env);
@@ -121,7 +129,9 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
 
 // Scans every leading option: a cluster holding c (-c, -lc, -ec) takes the script from the first operand;
 // -o/-O/+o/+O (alone or ending a cluster), --rcfile and --init-file take a value.
-function checkShell(program, args, { piped, stdinScript }, env, cwd) {
+function checkShell(
+  program: string, args: string[], { piped, stdinScript }: { piped: boolean; stdinScript: boolean }, env: Env, cwd: string,
+) {
   let i = 0;
   let hasC = false;
   let hasS = false;

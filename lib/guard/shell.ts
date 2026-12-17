@@ -5,14 +5,17 @@ const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'sudo',
   'then', 'else', 'do', '!', '{', 'if', 'elif', 'while', 'until']);
 export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 // Wrapper flags that take a separate value, so the value isn't mistaken for the program.
-const WRAPPER_VALUE_FLAGS = {
+const WRAPPER_VALUE_FLAGS: Record<string, RegExp> = {
   env: /^-[uCS]$/, sudo: /^-[ugCpUDhrt]$/, nice: /^-n$/, xargs: /^-[nPILsdEa]$/, stdbuf: /^-[ioe]$/, exec: /^-a$/,
   timeout: /^-[sk]$/,
 };
 
 // Throws on unbalanced quotes or parentheses.
-export function parseShell(src) {
-  const commands = [];
+export type Redirect = { op: string; target: string };
+export type Command = { words: string[]; redirects: Redirect[]; piped?: boolean; stdinScript?: boolean };
+
+export function parseShell(src: string) {
+  const commands: Command[] = [];
   const p = new Parser(src, commands);
   p.list(null);
   if (p.i < src.length) throw new Error('unbalanced parenthesis');
@@ -20,15 +23,20 @@ export function parseShell(src) {
 }
 
 class Parser {
-  constructor(src, out) {
+  src: string;
+  i: number;
+  out: Command[];
+  heredocs: { delim: string; strip: boolean }[];
+
+  constructor(src: string, out: Command[]) {
     this.src = src;
     this.i = 0;
     this.out = out;
     this.heredocs = [];
   }
 
-  list(stop) {
-    let cmd = { words: [], redirects: [] };
+  list(stop: string | null): void {
+    let cmd: Command = { words: [], redirects: [] };
     const flush = () => {
       if (cmd.words.length || cmd.redirects.length) this.out.push(cmd);
       cmd = { words: [], redirects: [], piped: false, stdinScript: false };
@@ -72,14 +80,14 @@ class Parser {
     flush();
   }
 
-  expect(ch) {
+  expect(ch: string) {
     if (this.src[this.i] !== ch) throw new Error(`missing ${ch}`);
     this.i++;
   }
 
   skipHeredocs() {
     while (this.heredocs.length) {
-      const { delim, strip } = this.heredocs.shift();
+      const { delim, strip } = this.heredocs.shift() as { delim: string; strip: boolean };
       for (;;) {
         if (this.i >= this.src.length) return;
         let end = this.src.indexOf('\n', this.i);
@@ -91,7 +99,7 @@ class Parser {
     }
   }
 
-  sub(stop) {
+  sub(stop: string) {
     const inner = new Parser(this.src, this.out);
     inner.i = this.i;
     inner.list(stop);
@@ -188,9 +196,9 @@ class Parser {
   }
 }
 
-function stripFlags(words, head) {
+function stripFlags(words: string[], head: string) {
   while (words.length && words[0].startsWith('-') && words[0] !== '-') {
-    const flag = words.shift();
+    const flag = words.shift() as string;
     if (flag === '--') return;
     if (WRAPPER_VALUE_FLAGS[head]?.test(flag)) words.shift();
   }
@@ -198,12 +206,12 @@ function stripFlags(words, head) {
 
 // The words of a simple command with its leading NAME=value assignments and wrappers (env, sudo, timeout, ...)
 // removed: { assignments: [[name, value]], words }.
-export function unwrap(raw) {
+export function unwrap(raw: string[]) {
   const words = [...raw];
-  const assignments = [];
+  const assignments: string[][] = [];
   for (;;) {
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
-      const w = words.shift();
+      const w = words.shift() as string;
       assignments.push([w.split('=')[0], w.slice(w.indexOf('=') + 1)]);
     }
     if (!words.length) return { assignments, words };
