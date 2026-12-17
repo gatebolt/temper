@@ -7,8 +7,10 @@ import { loopAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
+  LOGOUT_FIX,
   PLUGIN_MS,
   kaneoCheck,
+  keyringChecks,
   otherVersion,
   pluginCheck,
   printChecks,
@@ -26,7 +28,7 @@ import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
 import { findClaude, limited } from './programs.ts';
-import { SECRETS, isInKeyring } from './secrets.ts';
+import { SECRETS } from './secrets.ts';
 import type { KaneoKey, Secret } from './secrets.ts';
 import { asService, enable, firstLine, isUnitCurrent, reachSystemd, unfit, unitPath, writeUnit } from './service.ts';
 import { Cancelled } from './terminal.ts';
@@ -79,12 +81,13 @@ async function serviceProblems(vm: Vm, { state, problem }: ServiceFacts): Promis
 
 // The plugins and what systemd has, once nothing is in the way.
 async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; facts: ServiceFacts }> {
-  const [tools, plugins, facts] = await Promise.all([
+  const [tools, plugins, facts, keyring] = await Promise.all([
     toolChecks(vm, INSTALLING),
     readPlugins(vm, INSTALLING),
     serviceFacts(vm),
+    keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
   ]);
-  const checks = [...tools, ...(await serviceProblems(vm, facts))];
+  const checks = [...tools, ...keyring, ...(await serviceProblems(vm, facts))];
   if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))
@@ -148,26 +151,23 @@ async function askUntilItWorks<T>(vm: Vm, secret: Secret<T>, kaneo?: KaneoKey): 
   }
 }
 
-// Whether the watcher uses the user's own sign-in in gh, and whether gh has to store that in its file first.
-async function useSignIn(vm: Vm, token: string, kaneo: KaneoKey): Promise<'as it is' | 'stored' | 'no'> {
+// Whether the watcher may use the user's own sign-in in gh.
+async function maySignIn(vm: Vm, token: string, kaneo: KaneoKey): Promise<boolean> {
   const [own, ...lacking] = await SECRETS.github.test(vm, token, kaneo);
   if (own.result !== 'ok') {
     vm.out(`  gh is signed in, but the watcher can't use that: ${own.found}`);
     vm.out("  The token you give takes the place of gh's sign-in.");
-    return 'no';
+    return false;
   }
   printChecks(vm, lacking);
   vm.out('  A token just for the watcher, with only the linked repos, is safer than your own sign-in.');
   const account = own.account ?? 'an account without a name';
   if (await vm.term.confirm(`  gh is signed in as ${account}. Use this sign-in for the watcher?`)) {
     vm.out(`    ✓ ${own.found}`);
-    if (!(await isInKeyring(vm))) return 'as it is';
-    vm.out("    gh keeps it in a keyring, which can be closed to the watcher's service after a reboot,");
-    vm.out("    so it is stored in gh's own file too.");
-    return 'stored';
+    return true;
   }
   vm.out("  The token you give takes the place of gh's sign-in.");
-  return 'no';
+  return false;
 }
 
 // Each is null when the one that is stored stays.
@@ -355,12 +355,8 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
   const kaneo = (key.value ?? newKey)!;
   const token = known ?? (await tokenOf(kaneo));
   printStored(vm, 'GitHub token', token);
-  let newToken: string | null = null;
-  if (token.value === null) {
-    const use = held !== null && !isOurs ? await useSignIn(vm, held, kaneo) : 'no';
-    if (use === 'stored') newToken = held;
-    if (use === 'no') newToken = await askUntilItWorks(vm, SECRETS.github, kaneo);
-  }
+  const keeps = token.value !== null || (held !== null && !isOurs && (await maySignIn(vm, held, kaneo)));
+  const newToken = keeps ? null : await askUntilItWorks(vm, SECRETS.github, kaneo);
 
   const code = await lockedInTurn(vm, 'install', (own) =>
     change(own, plugins, { key: newKey, token: newToken }, { claude, ...options }),

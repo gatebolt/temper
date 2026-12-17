@@ -17,7 +17,7 @@ import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { CLAUDE, GH, GONE, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
+import { CLAUDE, GH, GONE, IN_KEYRING, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
 import { json, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
@@ -607,27 +607,31 @@ describe('a gh that is signed in already', { concurrency: true }, () => {
     assert.ok(!t.output().includes('Use this sign-in'));
   });
 
-  test('one in a keyring is stored in the file of gh after a Yes, and that is said', async () => {
-    const status = (source: string) =>
-      knows({
-        ...GH,
-        'auth status --hostname github.com': `echo 'github.com
-  ✓ Logged in to github.com account other (keyring)
-  - Active account: false
+  test('one in a keyring is a problem that only the user puts right, whether there is a service or not', async () => {
+    const programs = { gh: gh.replace(GH['auth status --hostname github.com'], IN_KEYRING) };
+    for (const t of [bare({ token: TOKEN, programs }), await running({ programs })]) {
+      const before = t.files();
+      assert.equal(await install(t), 1);
+      assert.ok(
+        t.output().endsWith(`
+  ✗ gh keeps its sign-in as watcher in a keyring, which the watcher's service can't rely on
+      Fix: gh auth logout, then run temper install again and give the watcher a token of its own
+Nothing was changed. Fix this and run temper install again.`),
+        t.output(),
+      );
+      assert.deepEqual(t.did(), []);
+      assert.deepEqual(t.files(), before);
+      assert.doesNotMatch(t.output(), /Kaneo URL|GitHub token:/);
+    }
+  });
 
-  ✓ Logged in to github.com account watcher (${source})
-  - Active account: true' >&2; exit 1`,
-        'auth token --hostname github.com': '/bin/cat "$HOME/gh-token"',
-        [LOGIN]: '/bin/cat > "$HOME/gh-token"',
-      });
-    const ring = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'], programs: { gh: status('keyring') } });
-    assert.equal(await install(ring), 0, ring.output());
-    assert.match(ring.output(), / {4}gh keeps it in a keyring, .*\n {4}so it is stored in gh's own file too\.\n/);
-    assert.deepEqual(ring.calls('gh').find((c) => c.args[1] === 'login')?.input, `${TOKEN}\n`);
-    const file = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'], programs: { gh: status('/x/hosts.yml') } });
-    assert.equal(await install(file), 0);
-    assert.doesNotMatch(file.output(), /keyring/);
-    assert.ok(!file.did().some((call) => call.includes('login')));
+  test('a gh that does not say where its token is kept is taken as it is', async () => {
+    for (const says of ["echo 'something else'", 'exit 1']) {
+      const programs = { gh: gh.replace(GH['auth status --hostname github.com'], says) };
+      const t = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'], programs });
+      assert.equal(await install(t), 0, t.output());
+      assert.ok(!t.did().some((call) => call.includes('login')));
+    }
   });
 
   test('a gh that gives no answer is not taken for one without a token', async () => {

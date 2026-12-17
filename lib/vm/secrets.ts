@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { keyFilePath, readKaneoKey } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import {
+  LOGOUT_FIX,
   TOKENS_URL,
   TOKEN_PERMISSIONS,
   githubChecks,
@@ -100,7 +101,8 @@ const github: Secret<string> = {
       throw new Error(`gh couldn't store the token: ${firstLine(r.stderr) || `it ended with ${r.status}`}`);
     }
     if ((await storedGithub(vm, options)) !== token) {
-      throw new Error('gh took the token but still gives another one: temper status shows whether that works');
+      const fix = options?.installing ? LOGOUT_FIX.install : LOGOUT_FIX.rotate;
+      throw new Error(`gh took the token but still gives another one: ${fix}`);
     }
   },
   stored: (vm) => storedGithub(vm),
@@ -164,12 +166,5 @@ const kaneo: Secret<KaneoKey> = {
   stored: storedKaneo,
   isSame: (a, b) => a.key === b.key,
 };
-
-// Whether gh keeps its sign-in in the system's keyring, which opens for a login and not for a service. By its text: the
-// oldest gh that temper takes can't give it as JSON.
-export async function isInKeyring(vm: Vm): Promise<boolean> {
-  const r = await asService(vm, { installing: true }).run('gh', ['auth', 'status', '--hostname', 'github.com']);
-  return /Logged in to \S+ account \S+ \(keyring\)\s+- Active account: true/.test(`${r.stdout}\n${r.stderr}`);
-}
 
 export const SECRETS = { github, kaneo };

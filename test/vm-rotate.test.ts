@@ -9,7 +9,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { GH, GONE, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
+import { GH, GONE, IN_KEYRING, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
 import { json, repoBody, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
@@ -235,6 +235,21 @@ Now delete the old token: https://github.com/settings/personal-access-tokens`,
     assert.deepEqual([...new Set(github.map((a) => a.token))], [`Bearer ${NEW_TOKEN}`]);
   });
 
+  test('a sign-in in a keyring is refused before anything is asked or changed', async () => {
+    const t = await running({
+      programs: { gh: keeps().replace(GH['auth status --hostname github.com'], IN_KEYRING) },
+    });
+    assert.equal(await main(['rotate', 'github'], t.vm), 1);
+    assert.equal(
+      t.output(),
+      `  ✗ gh keeps its sign-in as watcher in a keyring, which the watcher's service can't rely on
+      Fix: gh auth logout, then temper rotate github
+Nothing was saved: the old one stays in use.`,
+    );
+    assert.equal(t.token(), OLD_TOKEN);
+    assert.deepEqual(t.asked, []);
+  });
+
   test("a shell's own token doesn't reach gh, and is named afterwards", async () => {
     for (const name of ['GH_TOKEN', 'GITHUB_TOKEN']) {
       const t = await running({ answers: [NEW_TOKEN], env: { [name]: 'shell-token' } });
@@ -319,7 +334,7 @@ Now delete the old token: https://github.com/settings/personal-access-tokens`,
   test('a gh that fails, or gives back another token, is not called saved', async () => {
     for (const [login, said] of [
       ["echo 'error validating token' >&2; exit 1", /^temper: gh couldn't store the token: error validating token$/m],
-      ['true', /^temper: gh took the token but still gives another one: temper status shows whether that works$/m],
+      ['true', /^temper: gh took the token but still gives another one: gh auth logout, then temper rotate github$/m],
     ] as [string, RegExp][]) {
       const t = await running({ answers: [NEW_TOKEN], login });
       assert.equal(await main(['rotate', 'github'], t.vm), 1);

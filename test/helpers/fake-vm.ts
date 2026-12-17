@@ -84,6 +84,14 @@ export const GH = {
   - Active account: true'`,
   'auth token --hostname github.com': `echo "\${GH_TOKEN:-\${GITHUB_TOKEN:-${STORED_TOKEN}}}"`,
 };
+// A gh whose active account is in the system's keyring, beside another one in its file. It says so on stderr and fails, as
+// an older one does when the token of either doesn't work.
+export const IN_KEYRING = `echo 'github.com
+  ✓ Logged in to github.com account other (/home/watcher/.config/gh/hosts.yml)
+  - Active account: false
+
+  ✓ Logged in to github.com account watcher (keyring)
+  - Active account: true' >&2; exit 1`;
 const plugin = (name: string) => ({
   id: `${name}@claude-plugins-official`,
   version: '1.0.0',

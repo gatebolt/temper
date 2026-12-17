@@ -494,6 +494,23 @@ export async function storedToken(vm: Vm, options: { installing?: boolean } = {}
   );
 }
 
+export const LOGOUT_FIX = {
+  install: 'gh auth logout, then run temper install again and give the watcher a token of its own',
+  rotate: 'gh auth logout, then temper rotate github',
+};
+
+// Broken when gh keeps its active sign-in in the system's keyring, else none. temper leaves such a sign-in to the user: it
+// comes before a token stored in gh's file, and storing one can delete what gh renews it with. Read from gh's text, as the
+// oldest gh that temper takes has no JSON for it.
+export async function keyringChecks(vm: Vm, fix: string, options: { installing?: boolean } = {}): Promise<Check[]> {
+  const r = await asService(vm, options).run('gh', ['auth', 'status', '--hostname', 'github.com']);
+  const inKeyring = /Logged in to \S+ account (\S+) \(keyring\)\s+- Active account: true/;
+  const account = inKeyring.exec(`${r.stdout}\n${r.stderr}`)?.[1];
+  if (!account) return [];
+  const found = `gh keeps its sign-in as ${account} in a keyring, which the watcher's service can't rely on`;
+  return [broken('keyring', found, fix)];
+}
+
 // `denied` is the token's own lack, `missing` may be too: GitHub hides what a token can't see.
 type Verdict = 'ok' | 'refused' | 'denied' | 'missing' | 'unknown';
 type Answer = { verdict: Verdict; why: string; text: string; expires: string | null };

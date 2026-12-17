@@ -16,6 +16,7 @@ import {
   GH,
   GIT,
   GONE,
+  IN_KEYRING,
   NOON,
   NPM,
   PLUGINS,
@@ -312,6 +313,13 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
       writeFileSync(file, readFileSync(file, 'utf8').replace(/"pid":\d+/, '"pid":0'));
     },
     '  ✗ Paused by a temper update that no longer runs, so no card starts\n      Fix: temper update',
+  ],
+  [
+    'a gh sign-in in a keyring',
+    { programs: { gh: without(GH, { 'auth status --hostname github.com': IN_KEYRING }) } },
+    null,
+    "  ✗ gh keeps its sign-in as watcher in a keyring, which the watcher's service can't rely on\n" +
+      '      Fix: gh auth logout, then run temper install again and give the watcher a token of its own',
   ],
   [
     'the pause of an install that is gone',

@@ -2,9 +2,11 @@ import { parseArgs } from 'node:util';
 import { readVersion, versionText } from '../version.ts';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import {
+  LOGOUT_FIX,
   VERSION_CHANGED,
   githubChecks,
   kaneoCheck,
+  keyringChecks,
   otherVersion,
   pluginChecks,
   printChecks,
@@ -35,8 +37,9 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
 
 async function webChecks(vm: Vm) {
   const token = storedToken(vm);
+  const keyring = keyringChecks(vm, LOGOUT_FIX.install);
   const { projects, ...kaneo } = await kaneoCheck(vm);
-  return [kaneo, ...(await githubChecks(vm, projects, await token))];
+  return [kaneo, ...(await githubChecks(vm, projects, await token)), ...(await keyring)];
 }
 
 function stateText(vm: Vm, { state, active, exit, since }: ServiceFacts) {

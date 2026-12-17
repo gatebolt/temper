@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';
-import { printChecks } from './checks.ts';
+import { LOGOUT_FIX, keyringChecks, printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
@@ -26,6 +26,15 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
   // Before anything is typed. It is not held at the prompt, which can be left open for ever.
   const holder = lockHolder(vm.home);
   if (holder) throw new CommandRunning(runningText(holder));
+  if (secret.id === 'github') {
+    const keyring = await keyringChecks(vm, LOGOUT_FIX.rotate);
+    if (vm.signal.aborted) throw new Cancelled();
+    if (keyring.length) {
+      printChecks(vm, keyring);
+      vm.err(KEPT);
+      return 1;
+    }
+  }
   const value = await secret.ask(vm);
   const [own, ...lacking] = await secret.test(vm, value);
   vm.out(`Testing it… ${own.found}.`);
