@@ -1745,7 +1745,7 @@ test('a board where the bot has an extra right is skipped and named; the other b
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
   assert.equal(await t.column('o'), 'Ready');
   assert.equal(count(t.events(), skipLine('AI Snr Dev has extra right task:delete')), 1, t.events());
-  assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete' }]);
+  assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete', passes: false }]);
 });
 
 test('a board where the bot is missing a right is skipped and named', async () => {
@@ -1882,7 +1882,7 @@ test('a 403 in a per-board step skips each refused board under its own name', as
   const reason = 'Kaneo refused a request (403); checking AI Snr Dev\'s rights again next cycle';
   assert.equal(count(t.events(), `watch: skipped — KAN (o/app): ${reason}\n`), 1, t.events());
   assert.equal(count(t.events(), `watch: skipped — APP (o/other): ${reason}\n`), 1, t.events());
-  assert.deepEqual(t.status().skipped.map((x) => x.name).sort(), ['APP (o/other)', 'KAN (o/app)']);
+  assert.deepEqual(t.status().skipped.map((x) => [x.name, x.passes]).sort(), [['APP (o/other)', true], ['KAN (o/app)', true]]);
 });
 
 test('the watcher key is deleted when runWatcher stops', async () => {

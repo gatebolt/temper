@@ -1014,6 +1014,17 @@ test('a board that is skipped for a cycle only is a warning, and a stopped watch
   assert.doesNotMatch(t.output().split('--\n')[1], /skips/);
 });
 
+test("whether a skipped board's reason passes by itself is the watcher's to say, whatever its words", async () => {
+  const t = await healthy();
+  t.report({ ...REPORT, skipped: [{ name: 'LINK', reason: 'Kaneo is busy', passes: true }] });
+  const { code, text } = await status(t);
+  assert.match(text, /! The watcher skips LINK: Kaneo is busy\n(?! {6}Fix)/);
+  assert.equal(code, 0);
+  const lasting = await healthy();
+  lasting.report({ ...REPORT, skipped: [{ name: 'LINK', reason: 'no rights until next cycle', passes: false }] });
+  assert.match((await status(lasting)).text, /✗ The watcher skips LINK: no rights until next cycle\n {6}Fix: run/);
+});
+
 test('a bot that is in no workspace yet is fine, and what is next is said', async () => {
   const t = await healthy({ kaneo: (path) => (path === '/api/workspace' ? json([]) : undefined) });
   const { code, text } = await status(t);

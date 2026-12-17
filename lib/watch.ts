@@ -115,6 +115,7 @@ type Ctx = {
   projectId: string; workspaceId: string; name: string; board: Board; host: GitHost; clone: string; main: string;
   cards: Card[]; dirty?: boolean; refused?: boolean;
 };
+type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string } | (Cloned & { problem?: undefined });
 type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
@@ -158,7 +159,8 @@ export type StatusFile = {
   kaneoRequestsLastMinute: number;
   // Who the watcher is signed in to Kaneo as, null when it isn't.
   actingAs: { name: string; email: string } | null;
-  skipped: { name: string; reason: string }[];
+  // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything. Not there in one from before 0.18.0.
+  skipped: { name: string; reason: string; passes?: boolean }[];
 };
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
@@ -699,22 +701,24 @@ function rightsReason(o: CycleOptions, result: RightsResult) {
 
 // Why the bot may not build in this workspace, or null. Checked once per workspace (and again at each watcher key
 // swap), and a failed one again a few minutes on, so a fixed role is picked up without a restart. A check that can't be made skips the board this cycle.
-async function rightsProblem(o: CycleOptions, m: Memo, workspaceId: string) {
+async function rightsProblem(o: CycleOptions, m: Memo, workspaceId: string): Promise<Skipped | null> {
   let known = m.rights.get(workspaceId);
   if (!known || (!known.result.ok && o.now() - known.at >= RIGHTS_RECHECK_MS)) {
     try {
       known = { result: await checkRights(o.client, workspaceId), at: o.now() };
     } catch (err) {
-      return `could not check ${o.keys.botUser()!.name}'s rights (${firstLine(err)}); trying again next cycle`;
+      const reason = `could not check ${o.keys.botUser()!.name}'s rights (${firstLine(err)}); trying again next cycle`;
+      return { reason, passes: true };
     }
     m.rights.set(workspaceId, known);
   }
-  return rightsReason(o, known.result);
+  const reason = rightsReason(o, known.result);
+  return reason === null ? null : { reason, passes: false };
 }
 
-function skip(o: Options, m: Memo, projectId: string, name: string, reason: string) {
+function skip(o: Options, m: Memo, projectId: string, name: string, { reason, passes }: Skipped) {
   if (m.skipped.get(projectId)?.reason !== reason) o.post(`watch: skipped — ${name}: ${reason}`);
-  m.skipped.set(projectId, { name, reason });
+  m.skipped.set(projectId, { name, reason, passes });
 }
 
 const isForbidden = (err: unknown) => err instanceof KaneoError && err.status === 403;
@@ -722,7 +726,8 @@ const isForbidden = (err: unknown) => err instanceof KaneoError && err.status ==
 // A 403 means the bot's rights changed under it: the board waits a cycle, and its workspace is checked again.
 function forbidden(o: CycleOptions, m: Memo, { projectId, workspaceId, name }: Pick<Ctx, 'projectId' | 'workspaceId' | 'name'>) {
   m.rights.delete(workspaceId);
-  skip(o, m, projectId, name, `Kaneo refused a request (403); checking ${o.keys.botUser()!.name}'s rights again next cycle`);
+  const reason = `Kaneo refused a request (403); checking ${o.keys.botUser()!.name}'s rights again next cycle`;
+  skip(o, m, projectId, name, { reason, passes: true });
 }
 
 // Runs one board's part of the cycle; false when Kaneo refused it, and the board is marked refused and left out of
