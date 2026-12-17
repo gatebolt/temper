@@ -544,9 +544,12 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **Keys.** The watcher's own key lives in memory only: one day, swapped after
   about 22 hours. Each card session gets one key of its own, also one day, in a
   mode-600 file under the watcher's state, swapped in place past about 22 hours
-  and deleted when the session ends. Leftovers are cleared at startup. Each key
-  is recorded by name, id and first 6 characters, never the key itself: on the
-  card for a session key, in the events log for a watcher key.
+  and deleted when the session ends. Keys are named after the VM's host name,
+  `temper <host> watcher <start time>` and `temper <host> <TICKET> <session id>`.
+  At startup the watcher deletes its own host's leftovers of exactly those two
+  forms, so a second watcher on another VM, or a key you made, is never touched.
+  Each key is recorded by name, id and first 6 characters, never the key itself:
+  on the card for a session key, in the events log for a watcher key.
 - **Assignee.** AI Snr Dev while it builds. At In Review, Blocked or Done the card
   is handed to whoever said go, else the card's creator, else the workspace owner.
 - **The session comment.** Each session leaves one comment: its id, outcome, time,
