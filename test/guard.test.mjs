@@ -262,7 +262,8 @@ test('a write to the wrappers or the commit hook is denied', async () => {
 
 test('git commit may not skip the commit-msg hook', async () => {
   for (const c of ['git commit --no-verify -m x', 'git commit -n -m x', 'git commit -nm x', 'git commit -anm x',
-    `git -C ${worktree} commit -m x --no-verify`, 'git commit --no-ver -m x']) {
+    `git -C ${worktree} commit -m x --no-verify`, 'git commit --no-ver -m x',
+    'git commit -S -n -m x', 'git commit -S --no-verify -m x', 'git commit -u -n -m x', 'git commit --trailer a=b -n -m x']) {
     await assertDenied(bash(c, worktree), c);
   }
   for (const c of ['git commit -m x', 'git commit -m "-n"', 'git commit -am "no verify"', 'git commit -mnote']) {
