@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs, { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
-import { loopAlive, releaseLock, takeLock } from '../lib/loop-lock.ts';
+import { commandVerb, loopAlive, releaseLock, takeLock } from '../lib/loop-lock.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const lockFile = () => join(tempDir('temper-lock-'), 'p', 'loop.pid');
@@ -112,6 +112,16 @@ test('only a live process started as a watcher holds the lock', () => {
     [node, '/home/u/.claude/plugins/temper/bin/temper-watch', 'status'],
     [],
   ]) assert.equal(holds(...args), false, args.join(' '));
+});
+
+test('only node that runs temper counts as one of its commands', () => {
+  const verb = (...args) => commandVerb(1234, { commandLine: () => args.map((a) => `${a}\0`).join('') });
+  for (const node of ['node', '/usr/bin/nodejs', '/usr/bin/node-24', '/home/u/.nvm/versions/node/v24.1.0/bin/node']) {
+    assert.equal(verb(node, '/usr/local/bin/temper', 'install'), 'install', node);
+  }
+  for (const args of [['tail', '-f', 'temper', 'install'], ['/usr/bin/vim', 'temper', 'install'], ['nodemon', 'temper', 'install'], []]) {
+    assert.equal(verb(...args), null, args.join(' '));
+  }
 });
 
 test('a live process whose command line can not be read holds the lock', () => {

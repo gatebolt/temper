@@ -53,12 +53,19 @@ function writeRecord(home: string, record: LockRecord) {
   renameSync(temp, recordFile(home));
 }
 
-// The state and start time of a process, from the part of its stat line after its name, which can hold anything.
+// The state, parent and start time of a process, from the part of its stat line after its name, which can hold anything.
 function statOf(pid: number) {
   const fields = read(`/proc/${pid}/stat`)
     ?.replace(/^.*\) /s, '')
     .split(' ');
-  return fields ? { state: fields[0], started: fields[19] } : null;
+  return fields ? { state: fields[0], parent: Number(fields[1]), started: fields[19] } : null;
+}
+
+// This process and those that it was started by.
+function ownLine(): Set<number> {
+  const line = new Set<number>();
+  for (let pid = process.pid; pid && !line.has(pid); pid = statOf(pid)?.parent ?? 0) line.add(pid);
+  return line;
 }
 
 const hasProc = () => read('/proc/self/stat') !== null;
@@ -103,9 +110,10 @@ export const isUnderLock = (home: string) => readRecord(home)?.children.some((c)
 // without /proc.
 export function commandByProcess(home: string): Holder | null {
   const uid = process.getuid?.();
+  const own = ownLine();
   const isOther = (pid: number) => {
     try {
-      if (pid === process.pid || statSync(`/proc/${pid}`).uid !== uid) return false;
+      if (own.has(pid) || statSync(`/proc/${pid}`).uid !== uid) return false;
     } catch {
       return false;
     }
@@ -170,7 +178,7 @@ export async function locked<T>(vm: Vm, by: LockedBy, fn: (vm: Vm) => Promise<T>
     return await fn({ ...vm, run });
   } finally {
     mine.delete(home);
-    rmSync(recordFile(home), { force: true });
+    if (read(lockFile(home))?.trim() === String(process.pid)) rmSync(recordFile(home), { force: true });
     releaseLock(lockFile(home));
   }
 }

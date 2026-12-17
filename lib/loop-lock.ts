@@ -60,11 +60,16 @@ export function commandAlive(pid: number, verbs: string[], seam: Seam = {}) {
   return alive(pid, isCommand, seam);
 }
 
-// The verb of the `temper <verb>` that this pid is, or null.
-export function commandVerb(pid: number): string | null {
+// Debian's node can be called nodejs, and Fedora's node-24.
+const NODE = /^node(js)?(-\d+)?$/;
+
+// The verb of the `temper <verb>` that this pid is, or null. Asked of any process, so the program counts too: the words can
+// be the arguments of `tail` or an editor.
+export function commandVerb(pid: number, { commandLine = commandLineOf }: Seam = {}): string | null {
   try {
-    const { script, verb } = scriptAndVerb(commandLineOf(pid));
-    return script === 'temper' ? (verb ?? null) : null;
+    const line = commandLine(pid);
+    const { script, verb } = scriptAndVerb(line);
+    return script === 'temper' && NODE.test(path.basename(line.split('\0')[0])) ? (verb ?? null) : null;
   } catch {
     return null;
   }

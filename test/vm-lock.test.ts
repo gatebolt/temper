@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -97,6 +97,31 @@ test('a program is told from another that got its pid', { skip }, async (ctx) =>
   holdLock(t.home, 'update', gone.pid, [{ pid: npm.pid, started: '1' }]);
   assert.equal(lockHolder(t.home), null);
   await npm.end();
+});
+
+test('a command that started this one is not another one', { skip }, async (ctx) => {
+  const t = fakeVm();
+  const lock = new URL('../lib/vm/lock.ts', import.meta.url).href;
+  const asks = `import(${JSON.stringify(lock)}).then((m) => console.log(JSON.stringify(m.commandByProcess(${JSON.stringify(t.home)}))))`;
+  // As `temper install`, with a shell between it and the one that looks.
+  const script = join(t.home, 'temper');
+  writeFileSync(
+    script,
+    `console.log(require('node:child_process').spawnSync('sh', ['-c', '"$0" -e "$1"; true', process.execPath, ${JSON.stringify(asks)}], { encoding: 'utf8' }).stdout);`,
+  );
+  const env = { ...process.env, HOME: t.home };
+  const found = () => JSON.parse(spawnSync(process.execPath, [script, 'install'], { encoding: 'utf8', env }).stdout);
+  assert.equal(found(), null);
+  const other = await temperProcess(ctx, 'prune', { HOME: t.home });
+  assert.deepEqual(found(), { by: 'prune', pid: other.pid });
+});
+
+test('a command that lost its lock leaves what the next holder wrote', async () => {
+  const t = fakeVm();
+  await locked(t.vm, 'update', async () => holdLock(t.home, 'prune', process.ppid));
+  const { state } = statePaths(t.home);
+  assert.equal(readFileSync(join(state, 'command.pid'), 'utf8'), `${process.ppid}\n`);
+  assert.equal(JSON.parse(readFileSync(join(state, 'command.json'), 'utf8')).by, 'prune');
 });
 
 test("a lock under this process's own pid that it didn't take is from before, and a program of the lock's knows it", async () => {
