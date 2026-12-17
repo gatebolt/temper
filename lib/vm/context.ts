@@ -31,8 +31,8 @@ export interface Vm {
   term: Terminal;
   // What no output may hold: a command adds each secret as soon as it has it. `out` and `err` print *** for it.
   secrets: string[];
-  // Never throws. Status 127 is a missing program, 126 one that can't be started, 124 one that took longer than
-  // timeoutMs, and 130 one that Ctrl-C stopped or kept from starting.
+  // Ends with the program, not with what it leaves running. Never throws. Status 127 is a missing program, 126 one that
+  // can't be started, 124 one that took longer than timeoutMs, and 130 one that Ctrl-C stopped or kept from starting.
   run: (cmd: string, args: string[], opts?: RunOptions) => Promise<RunResult>;
   fetch: typeof fetch;
   now: () => number;
@@ -50,8 +50,10 @@ export const hiding = (secrets: string[], write: (line: string) => void) => (lin
 
 // What a program told to end gets before it is killed.
 const GRACE_MS = 2000;
-// What a killed program's output gets to arrive in: a process it left behind can hold the pipe open for ever.
+// A process that a program leaves behind can hold its output open for ever, so once the program itself has ended, its
+// output is over when nothing has arrived for DRAIN_MS, or after DRAIN_MAX_MS if what it left keeps printing.
 const DRAIN_MS = 200;
+const DRAIN_MAX_MS = 2000;
 
 // Each has its own process group, so the terminal's Ctrl-C doesn't reach it and its own children end with it.
 const running = new Set<ChildProcessWithoutNullStreams>();
@@ -87,16 +89,29 @@ export const runner =
 
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];
-      child.stdout.on('data', (chunk) => stdout.push(chunk));
-      child.stderr.on('data', (chunk) => stderr.push(chunk));
+      let chunks = 0;
+      const keep = (to: Buffer[]) => (chunk: Buffer) => {
+        chunks += 1;
+        to.push(chunk);
+      };
+      child.stdout.on('data', keep(stdout));
+      child.stderr.on('data', keep(stderr));
       // A program that doesn't read all its input is fine: its own status counts.
       child.stdin.on('error', () => {});
       child.stdin.end(input ?? '');
 
       let stopped: { status: number; why: string } | null = null;
+      // Set once the program itself has ended: when its output is over at the latest.
+      let outputEndsBy: number | null = null;
+      let isFinished = false;
       const timers: NodeJS.Timeout[] = [];
       const stop = (status: number, why: string) => {
         if (stopped) return;
+        // The program has ended, with a status of its own: only the wait for its output is cut short.
+        if (outputEndsBy !== null) {
+          outputEndsBy = Date.now();
+          return;
+        }
         stopped = { status, why };
         signalGroup(child, 'SIGTERM');
         timers.push(setTimeout(() => signalGroup(child, 'SIGKILL'), GRACE_MS));
@@ -112,6 +127,8 @@ export const runner =
         running.delete(child);
       };
       const finish = () => {
+        if (isFinished) return;
+        isFinished = true;
         settle();
         child.stdout.destroy();
         child.stderr.destroy();
@@ -123,14 +140,20 @@ export const runner =
           stderr: stopped ? `${stopped.why}\n${printed}` : printed,
         });
       };
+      const drain = () => {
+        const seen = chunks;
+        // The check comes after a round of reading, or output that waited while this process was busy would be lost.
+        const check = () => (chunks === seen || Date.now() >= outputEndsBy! ? finish() : drain());
+        if (!isFinished) timers.push(setTimeout(() => setImmediate(check), DRAIN_MS));
+      };
       child.on('error', (err) => {
         settle();
         couldNotStart(err);
       });
       child.on('exit', () => {
-        if (!stopped) return;
-        signalGroup(child, 'SIGKILL');
-        timers.push(setTimeout(finish, DRAIN_MS));
+        if (stopped) signalGroup(child, 'SIGKILL');
+        outputEndsBy = Date.now() + DRAIN_MAX_MS;
+        drain();
       });
       child.on('close', finish);
     });

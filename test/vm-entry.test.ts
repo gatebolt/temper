@@ -107,6 +107,56 @@ test('a program whose own child keeps its output open does not hold up the answe
   assert.ok(Date.now() - started < 5000);
 });
 
+// A program that prints, leaves a process in a session of its own holding its output, and ends.
+const leaves = (daemon: string) => [
+  '-e',
+  `const { spawn } = require('node:child_process');
+spawn('sh', ['-c', ${JSON.stringify(daemon)}], { detached: true, stdio: 'inherit' }).unref();
+console.log('printed');`,
+];
+const SILENT = 'sleep 12';
+const CHATTY = 'i=0; while [ $i -lt 240 ]; do echo more; i=$((i+1)); sleep 0.05; done';
+
+test('a program that has ended is not waited for longer because something it left holds its output', async () => {
+  for (const [daemon, limitMs] of [
+    [SILENT, 1500],
+    [CHATTY, 4000],
+  ] as [string, number][]) {
+    const started = Date.now();
+    const r = await runner(ENV, never)(process.execPath, leaves(daemon));
+    assert.ok(Date.now() - started < limitMs, `${daemon}: ${Date.now() - started} ms`);
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, /^printed$/m);
+  }
+});
+
+test('the timeout and Ctrl-C end the wait for what a program left behind', async () => {
+  for (const daemon of [SILENT, CHATTY]) {
+    const started = Date.now();
+    const controller = new AbortController();
+    const abort = setTimeout(() => controller.abort(), 500);
+    const [timed, cancelled] = await Promise.all([
+      runner(ENV, never)(process.execPath, leaves(daemon), { timeoutMs: 500 }),
+      runner(ENV, controller.signal)(process.execPath, leaves(daemon)),
+    ]);
+    clearTimeout(abort);
+    assert.ok(Date.now() - started < 1500, `${daemon}: ${Date.now() - started} ms`);
+    for (const r of [timed, cancelled]) assert.match(r.stdout, /^printed$/m);
+  }
+});
+
+test('what a program printed last is all there, however slowly it is read', async () => {
+  // Longer than the wait for the last output, each time round.
+  const busy = setInterval(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300), 0);
+  try {
+    const script = `head -c 100000 /dev/zero | tr '\\0' x; (trap '' HUP; exec sleep 12) &`;
+    const r = await runner(ENV, never)('sh', ['-c', script]);
+    assert.deepEqual([r.status, r.stdout.length], [0, 100_000]);
+  } finally {
+    clearInterval(busy);
+  }
+});
+
 test('an argument with a null byte is refused without being repeated', async () => {
   const r = await runner(ENV, never)('echo', ['SECRET\0x']);
   assert.deepEqual(r, { status: 126, stdout: '', stderr: 'an argument holds a null byte' });
