@@ -47,8 +47,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
   };
   const denied = [403, { message: 'You do not have permission', code: 'MISSING_PERMISSION' }];
   const publicUser = ({ id, name, email }) => ({ id, name, email });
-  const recordActivity = (taskId, type, eventData) =>
-    state.activity.push({ id: nextId('a'), taskId, type, userId: currentUserId, eventData, createdAt: new Date().toISOString() });
+  const recordActivity = (taskId, type, eventData, userId = currentUserId) =>
+    state.activity.push({ id: nextId('a'), taskId, type, userId, eventData, createdAt: new Date().toISOString() });
 
   state.addProject = ({ name = 'Board', slug = 'kan', workspaceId = 'ws1', description = '' } = {}) => {
     const project = { id: nextId('p'), name, slug, workspaceId, icon: 'Layout', description, isPublic: false };
@@ -61,14 +61,17 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     return project;
   };
 
-  state.addTask = ({ projectId, title = 'task', status, column, labels = [], description = '', position }) => {
+  // `userId` says who created it; by default whoever made the last request.
+  state.addTask = ({ projectId, title = 'task', status, column, labels = [], description = '', position, userId }) => {
     const cols = state.columns.filter((c) => c.projectId === projectId);
     const slug = status ?? cols.find((c) => c.name === column).slug;
     const number = state.tasks.filter((t) => t.projectId === projectId).length + 1;
-    const task = { id: nextId('t'), projectId, number, title, description, status: slug, priority: 'no-priority' };
+    const task = {
+      id: nextId('t'), projectId, number, title, description, status: slug, priority: 'no-priority', assigneeId: null,
+    };
     if (position !== undefined) task.position = position;
     state.tasks.push(task);
-    recordActivity(task.id, 'created', {});
+    recordActivity(task.id, 'created', {}, userId);
     for (const name of labels) attachLabel(task, name, 'ws1', '#888888');
     return task;
   };
@@ -160,6 +163,12 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       case 'PUT task': {
         const task = state.tasks.find((t) => t.id === b);
         if (!task) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+        if (a === 'assignee') {
+          if (!holds(currentUserId, state.projects.find((x) => x.id === task.projectId)?.workspaceId, 'task:assign')) return denied;
+          if (body?.userId !== null && typeof body?.userId !== 'string') return [400, { message: 'missing userId', code: 'VALIDATION_ERROR' }];
+          task.assigneeId = body.userId || null;
+          return [200, task];
+        }
         const field = { status: 'status', title: 'title', description: 'description' }[a];
         if (!field || typeof body?.[field] !== 'string') return [400, { message: `no route or missing ${field}`, code: 'VALIDATION_ERROR' }];
         if (field === 'status' && task.status !== body.status) recordActivity(task.id, 'status_changed', { oldStatus: task.status, newStatus: body.status });
@@ -174,6 +183,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         state.tasks = state.tasks.filter((t) => t !== task);
         return [200, { success: true }];
       }
+      case 'GET activity': return [200, state.activity.filter((x) => x.taskId === a)];
       case 'GET comment': return [200, state.comments.filter((c) => c.taskId === a)];
       case 'POST comment': {
         if (!body.content || body.content.length > 10_000) return [400, { message: 'content must be 1 to 10000 characters', code: 'VALIDATION_ERROR' }];
@@ -259,19 +269,21 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     return userId ? { userId, bearer } : null;
   };
 
-  // Roles and members are managed by whoever holds the owner role, with a key or a session.
+  // Any member may list the members; roles and invites are managed by whoever holds the owner role, with a key or
+  // a session.
   function organizationRoute(call, userId, body, url) {
     const known = ['POST organization/create-role', 'GET organization/list-members', 'POST organization/invite-member'];
     if (!known.includes(call)) return null;
     if (!userId) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
     const organizationId = body?.organizationId ?? url.searchParams.get('organizationId');
-    const isOwner = state.members.some((m) => m.workspaceId === organizationId && m.userId === userId && m.role === 'owner');
-    if (!isOwner) return denied;
+    const member = state.members.find((m) => m.workspaceId === organizationId && m.userId === userId);
     if (call === 'GET organization/list-members') {
+      if (!member) return denied;
       return [200, { members: state.members.filter((m) => m.workspaceId === organizationId).map((m) => ({
         userId: m.userId, role: m.role, user: { email: state.users.find((u) => u.id === m.userId)?.email },
       })) }];
     }
+    if (member?.role !== 'owner') return denied;
     if (call === 'POST organization/create-role') {
       if (state.roles.some((r) => r.workspaceId === organizationId && r.role === body.role)) {
         return [400, { message: 'Role name is already taken', code: 'ROLE_NAME_IS_ALREADY_TAKEN' }];

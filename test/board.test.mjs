@@ -9,7 +9,7 @@ import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { createClient } from '../lib/kaneo.mjs';
-import { githubRepoOf, isTemperComment, movedTo } from '../lib/board.mjs';
+import { githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
@@ -833,4 +833,21 @@ test('project-link with no bot email changes no role or member', async () => {
   assert.deepEqual(fake.state.roles, []);
   assert.deepEqual(fake.state.invitations, []);
   assert.equal(fake.state.members.length, 1);
+});
+
+test('whoSaidGo picks the last non-bot move to Ready, else the creator, else null', () => {
+  const opts = { readySlug: 'ready', botId: 'u_bot' };
+  let at = 0;
+  const when = () => new Date(Date.UTC(2026, 0, 1, 0, ++at)).toISOString();
+  const created = (userId, type = 'created') => ({ type, userId, eventData: {}, createdAt: when() });
+  const moved = (userId, newStatus) => ({ type: 'status_changed', userId, eventData: { oldStatus: 'x', newStatus },
+    createdAt: when() });
+  assert.equal(whoSaidGo([created('u_alice'), moved('u_owner', 'ready'), moved('u_carol', 'ready'),
+    moved('u_bot', 'ready'), moved('u_dan', 'in-progress')], opts), 'u_carol');
+  assert.equal(whoSaidGo([created('u_alice'), moved('u_bot', 'ready')], opts), 'u_alice');
+  assert.equal(whoSaidGo([created('u_alice', 'create')], opts), 'u_alice', 'an import says create');
+  assert.equal(whoSaidGo([created('u_bot'), moved('u_bot', 'ready')], opts), null);
+  assert.equal(whoSaidGo([], opts), null);
+  const newestFirst = [moved('u_carol', 'ready'), moved('u_owner', 'ready')];
+  assert.equal(whoSaidGo(newestFirst, opts), 'u_owner', 'the latest by time, whatever the order given');
 });

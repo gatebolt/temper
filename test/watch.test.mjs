@@ -106,7 +106,8 @@ async function setup({
   for (const { project, list } of boards) {
     for (const c of list) {
       tasks[c.key] = fake.state.addTask({ projectId: project.id, title: c.title ?? c.key, column: c.column ?? 'Ready',
-        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position });
+        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position,
+        userId: c.createdBy });
       tasks[c.key].projectId = project.id;
     }
     for (const c of list) {
@@ -156,6 +157,18 @@ async function setup({
     column: async (key) => (await boardOf(key).getCard(tasks[key].id)).column,
     comments: (key) => fake.state.comments.filter((c) => c.taskId === cardOf(key).id).map((c) => c.content),
     move: (key, column) => boardOf(key).moveCard(tasks[key].id, column),
+    // Alice, a second person in ws1, moves a card with a key of her own.
+    moveAsAlice: (key, column) => {
+      const aliceKey = 'kan_alice-key';
+      if (!fake.state.keys.some((k) => k.key === aliceKey)) {
+        fake.state.keys.push({ id: 'k_alice', userId: 'u_alice', name: 'alice', key: aliceKey,
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+      }
+      const alice = createClient({ url: fake.url, token: aliceKey, perMinute: Infinity });
+      return createBoard({ client: alice, projectId: tasks[key].projectId, workspaceId: 'ws1' })
+        .moveCard(tasks[key].id, column);
+    },
+    assignee: (key) => cardOf(key).assigneeId ?? null,
     cardState: (ticket) => JSON.parse(readFileSync(join(state, 'cards', `${ticket}.json`), 'utf8')),
     status: () => JSON.parse(readFileSync(join(state, 'status.json'), 'utf8')),
     ghState: (repo = 'o/app') => JSON.parse(readFileSync(repos[repo].stateFile, 'utf8')),
@@ -1656,4 +1669,73 @@ test('idling says how many cards are Blocked, once', async () => {
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(count(t.events(), 'watch: idle — 2 Blocked, nothing Ready\n'), 1);
+});
+
+// --- Assignment ---------------------------------------------------------------------------------------------------
+
+const crash = { '*': [{ exit: 3 }] };
+
+test('a claimed card is assigned to AI Snr Dev', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.equal(t.assignee('s'), 'u_bot');
+});
+
+test('a card sent to Blocked is handed to whoever moved it to Ready', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog', createdBy: 'u_alice' }],
+    script: crash });
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.equal(t.assignee('s'), 'u_owner');
+});
+
+test('a card nobody moved to Ready goes to its creator, else the workspace owner', async () => {
+  const t = await setup({
+    cards: [{ key: 'a', type: 'story', createdBy: 'u_alice', position: 1 },
+      { key: 'b', type: 'story', createdBy: 'u_bot', position: 2 }],
+    script: crash });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual([await t.column('a'), await t.column('b')], ['Blocked', 'Blocked']);
+  assert.equal(t.assignee('a'), 'u_alice');
+  assert.equal(t.assignee('b'), 'u_owner');
+});
+
+test('a card session that Blocks its own card is handed back after the session', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }],
+    script: { '*': [{ move: 'Blocked' }, result()] } });
+  await t.moveAsAlice('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.equal(t.assignee('s'), 'u_alice');
+});
+
+test('a card moving to In Review is handed back the same way', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog', title: 'Add thing' }],
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] } });
+  await t.moveAsAlice('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.assignee('s'), 'u_bot');
+  assert.equal(await runCycle(t.opts), 'idle');
+  const gh = t.ghState();
+  gh.prs[0].checks = ['pass'];
+  writeFileSync(t.repos['o/app'].stateFile, JSON.stringify(gh));
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('s'), 'In Review');
+  assert.equal(t.assignee('s'), 'u_alice');
+});
+
+test('a project card goes back to whoever said go on the project', async () => {
+  const t = await setup({
+    cards: [
+      { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it', createdBy: 'u_owner' },
+      { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot' },
+    ],
+    script: crash });
+  await t.moveAsAlice('init', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('a'), 'Blocked');
+  assert.equal(t.assignee('a'), 'u_alice');
 });
