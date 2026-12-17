@@ -651,6 +651,8 @@ describe("a service that runs another copy of temper than npm's", { concurrency:
   test("an update that was cut off is finished all the same: temper install can't repair its files", async () => {
     const t = await two();
     writeFileSync(incompleteFile(t.home), '');
+    await main(['status'], t.vm);
+    assert.match(t.output(), /another copy of temper: .*\n {6}Fix: temper update\n/);
     t.state.active = 'inactive';
     assert.equal(await update(t), 0, t.output());
     assert.ok(readFileSync(unitPath(t.home), 'utf8').includes(`"${t.dist}/bin/temper" "run"`));

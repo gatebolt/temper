@@ -387,7 +387,7 @@ export function otherCopyCheck(vm: Vm, result: 'broken' | 'warning'): Check | nu
   const other = otherCopy(vm);
   if (other === null) return null;
   const found = `The watcher's service runs another copy of temper: ${other}`;
-  return { name: 'service version', result, found, fix: 'temper install' };
+  return { name: 'service version', result, found, fix: updateFix(vm) };
 }
 
 // What puts right what a killed update left. temper install does nothing while files may be incomplete.

@@ -2589,7 +2589,7 @@ function scratchIn(t) {
   };
   const left = [
     put(t.state, 'land', 'KAN-1-aB3_x9'), put(t.state, 'upkeep', 'pr-7-Zz09ab'),
-    put(share, 'repos', 'o', 'app.new-Ab12_z'),
+    put(share, 'repos', 'o', 'lib.new-Ab12_z'),
   ];
   return { share, put, left };
 }
@@ -2607,6 +2607,8 @@ test('the scratch clones of a killed watcher are deleted at the next start, and 
   const kept = [
     put(share, 'repos', 'o', 'app'), put(share, 'repos', 'o', 'tool.new-abcdef'), put(share, 'repos', 'o', 'app.new-abc'),
     put(share, 'repos', 'o', 'app', 'x.new-abcdef'), put(t.state, 'cards'),
+    // Copied by hand: the watcher makes a clone only while there is none.
+    put(share, 'repos', 'o', 'app.new-backup'),
   ];
   await start(t);
   assert.deepEqual(left.map(existsSync), [false, false, false]);

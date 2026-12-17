@@ -116,7 +116,7 @@ test('only a live process started as a watcher holds the lock', () => {
 
 test('only node that runs temper counts as one of its commands', () => {
   const verb = (...args) => commandVerb(1234, { commandLine: () => args.map((a) => `${a}\0`).join('') });
-  for (const node of ['node', '/usr/bin/nodejs', '/usr/bin/node-24', '/home/u/.nvm/versions/node/v24.1.0/bin/node']) {
+  for (const node of ['node', '/usr/bin/nodejs', '/usr/bin/node-24', '/usr/bin/node24', '/home/u/.nvm/versions/node/v24.1.0/bin/node']) {
     assert.equal(verb(node, '/usr/local/bin/temper', 'install'), 'install', node);
   }
   for (const args of [['tail', '-f', 'temper', 'install'], ['/usr/bin/vim', 'temper', 'install'], ['nodemon', 'temper', 'install'], []]) {

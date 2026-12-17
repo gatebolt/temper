@@ -19,6 +19,8 @@ function leftIn(home: string): string[] {
   const share = shareDir(home);
   const halfMade = foldersIn(share, reposDir(home)).flatMap((owner) => foldersIn(share, owner)
     .filter((dir) => HALF_MADE.test(dir))
+    // One is only made while the repo has no clone. Beside a clone it is someone's own copy, such as app.new-backup.
+    .filter((dir) => !existsSync(dir.replace(HALF_MADE, '')))
     // A repo can have such a name itself. Then it has a mirror, which is made before its clone.
     .filter((dir) => !existsSync(path.join(mirrorsDir(home), path.basename(owner), `${path.basename(dir)}.git`))));
   return [...foldersIn(state, land), ...foldersIn(state, upkeep), ...halfMade];

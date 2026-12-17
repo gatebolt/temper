@@ -60,8 +60,8 @@ export function commandAlive(pid: number, verbs: string[], seam: Seam = {}) {
   return alive(pid, isCommand, seam);
 }
 
-// Debian's node can be called nodejs, and Fedora's node-24.
-const NODE = /^node(js)?(-\d+)?$/;
+// Debian's node can be called nodejs, and others' node-24 or node24.
+const NODE = /^node(js)?-?\d*$/;
 
 // The verb of the `temper <verb>` that this pid is, or null. Asked of any process, so the program counts too: the words can
 // be the arguments of `tail` or an editor.
