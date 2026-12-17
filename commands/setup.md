@@ -156,7 +156,9 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
        files a task created without a status under `to-do`, so with To Do gone
        such a task belongs to no column. On yes, run
        `temper-board column-delete-todo --project <id>` and report that it was
-       deleted. On no, change nothing.
+       deleted. If it refuses (exit 1, for example Kaneo's 409 when a task reached
+       To Do meanwhile), show its message, say To Do is kept, and carry on with
+       setup. On no, change nothing.
 5. Add these two lines to the fields pass 3 settled, dropping any `- Origin:`
    line an old setup left, and write `.claude/temper.md`:
 

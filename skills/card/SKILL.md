@@ -337,8 +337,8 @@ fix round.
    (`card-link`, `type` `blocks`, from the bug to the epic) and end. The watcher
    builds the bug, then picks the epic up again as a resume.
 
-The end-state move goes last because the watcher stops a session 60 s after its card
-reaches an end state.
+The step that puts the card in its end state (Done, or the blocking link) goes last because the
+watcher stops a session 60 s after its card reaches an end state.
 
 Done when the epic is labelled `ready-to-land`, is in Done, or waits on its Bug
 cards.

@@ -195,6 +195,7 @@ test('setup orders the columns and asks before deleting an empty To Do', () => {
   const s = command('setup').replace(/\n\s*/g, ' ');
   assert.doesNotMatch(s, /never renames, reorders/);
   assert.match(s, /column-delete-todo/);
+  assert.match(s, /column-delete-todo[^]*If it refuses[^]*To Do is kept[^]*carry on/);
   assert.match(s, /otherFinalColumns/);
   assert.match(s, /without a status/);
   assert.match(s, /Delete the empty To Do column\?/);
@@ -508,6 +509,7 @@ test("an Epic's end-state move comes last and it stops its background work", () 
   assert.ok(order.every((i) => i !== -1), String(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok((section.match(/TaskStop/g) || []).length >= 2);
+  assert.match(section, /The step that puts the card in its end state \(Done, or the blocking link\) goes last/);
 });
 
 test("stack-skills routes tests to superpowers' test-driven-development, judged on the diff", () => {

@@ -158,8 +158,9 @@ proposes `.claude/temper.md`'s fields.
 Next, it links the repo to a Kaneo project, for the board commands and the
 watcher. It needs the repo's `origin` on GitHub and the
 [Kaneo key file](#the-key-file); without either it stops and says what to fix.
-You pick an existing project or create a new one. Linking an existing one adds
-only the columns and labels it lacks, and never moves or changes a card. Then it
+You pick an existing project or create a new one. Linking an existing one renames To Do to Backlog when there is no Backlog, adds
+the temper columns it lacks, orders every column by flow with the project's own after
+them, offers to delete an empty To Do left beside a Backlog, and never moves a card. Then it
 writes the file. Its last pass, `temper:standards`, is described below the
 example.
 
@@ -1019,7 +1020,7 @@ It never merges.
 | What | Where | Lifetime |
 |---|---|---|
 | Worktree | `.claude/worktrees/<slug>` | until `/temper:cleanup` removes it |
-| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours |
+| Branch | `feat/`, `fix/` or `refactor/` + slug (and setup's `chore/standard-tools`) | until `/temper:cleanup` removes it; the remote copy is yours |
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
