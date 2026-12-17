@@ -207,12 +207,15 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    only from a clean tree, and every worktree reads the committed copy. The watcher builds from what is on GitHub, so the
    file must reach the default branch there.
 6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
-   installed there once, with its own key file: `temper-watch install`. It finds
-   every linked board from Kaneo, so a new repo needs nothing more on the VM.
+   installed there once: `npm install -g @gatebolt/temper`, then `temper install`,
+   which checks the VM and asks for what it needs. It finds every linked board from
+   Kaneo, so a new repo needs nothing more on the VM, unless the VM's GitHub token is
+   limited to chosen repos: then the user adds this one to it. `temper status` on
+   the VM shows whether the watcher can reach this repo.
 
 Done when the project is linked, `.claude/temper.md` is written with every field,
 the `Board:` line and the `GitHub:` line, and the user knows about
-`temper-watch install`.
+`npm install -g @gatebolt/temper` and `temper install`.
 
 ## 5. Standard tools
 

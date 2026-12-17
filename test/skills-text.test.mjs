@@ -278,6 +278,50 @@ test('no command or skill mentions /temper:auto', () => {
 
 const readme = () => readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');
 
+const DOCS = [
+  'README.md',
+  ...readdirSync(join(ROOT, 'commands')).map((f) => `commands/${f}`),
+  ...readdirSync(join(ROOT, 'skills')).map((d) => `skills/${d}/SKILL.md`),
+  ...readdirSync(join(ROOT, 'agents')).map((f) => `agents/${f}`),
+];
+
+test('no command, skill or the README names temper-watch but as the service and its folders', () => {
+  const allowed = /\.local\/(state|share)\/temper-watch\b|\btemper-watch\.service\b|`temper-watch` service\b/g;
+  for (const file of DOCS) {
+    const text = readFileSync(join(ROOT, file), 'utf8').replace(/\s+/g, ' ').replace(allowed, '');
+    assert.doesNotMatch(text, /.{0,60}temper-watch.{0,40}/, file);
+  }
+});
+
+test('every temper command that the docs name exists, and the README names them all', () => {
+  const help = spawnSync(process.execPath, [join(ROOT, 'bin', 'temper'), '--help'], { encoding: 'utf8' }).stdout;
+  const known = [...help.matchAll(/^  (\w+) {2,}/gm)].map(([, name]) => name);
+  assert.ok(known.length > 5);
+  const r = readme();
+  for (const name of known) assert.match(r, new RegExp(`\\btemper ${name}\\b`), name);
+  for (const file of DOCS) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    for (const [, name] of text.matchAll(/(?:`|^(?=temper \w+$))temper ([a-z][a-z-]*)/gm)) assert.ok(known.includes(name), `${file}: temper ${name}`);
+  }
+});
+
+test('setup ends its board pass by naming how the watcher is installed', () => {
+  const s = command('setup');
+  const pass = s.slice(s.indexOf('## 4. Link the board'), s.indexOf('## 5.'));
+  const last = pass.slice(pass.indexOf('\n6. '));
+  assert.match(last, /`npm install -g @gatebolt\/temper`/);
+  assert.match(last, /`temper install`/);
+  assert.match(last.slice(last.indexOf('Done when')), /`temper install`/);
+});
+
+test("the README's links to its own sections lead somewhere", () => {
+  const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const slugs = [...raw.matchAll(/^#{1,6} (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'));
+  const links = [...raw.matchAll(/\]\(#([^)]+)\)/g)].map(([, to]) => to);
+  assert.ok(links.length > 0);
+  for (const to of links) assert.equal(slugs.filter((slug) => slug === to).length, 1, to);
+});
+
 test('the README makes the dependency install step hard to miss, and says how to see the cause', () => {
   const r = readme();
   const clone = r.slice(r.indexOf('### From a clone'), r.indexOf('### Keep it to the repos'));
@@ -292,13 +336,13 @@ test('the README says tests skip compose under a No Docker constraint', () => {
   assert.match(r, /`No Docker` Constraint/);
 });
 
-test('the README documents ticket, project and the watcher, and how to make the key file', () => {
+test('the README documents ticket, project and the temper command, and how to make the key file', () => {
   const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
-  for (const section of ['`/temper:ticket`', '`/temper:project`', '`temper-watch`']) {
+  for (const section of ['`/temper:ticket`', '`/temper:project`', 'The `temper` command']) {
     assert.match(raw, new RegExp(`^#{2,3} ${section.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'), section);
   }
   const r = readme();
-  for (const text of ['~/.config/temper/kaneo', 'chmod 600', 'temper-watch install', 'temper-watch status']) {
+  for (const text of ['~/.config/temper/kaneo', 'chmod 600', 'npm install -g @gatebolt/temper', 'temper install', 'temper status']) {
     assert.ok(r.includes(text), text);
   }
 });

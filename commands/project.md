@@ -9,9 +9,9 @@ The ask: $ARGUMENTS
 
 This command grills the ask into an Initiative tree (an Initiative, its Epics and
 their cards) on the Kaneo board this repo is linked to. Its "go" moves the tree to
-Ready, and the command ends there. The temper watcher (`temper-watch`, an
-always-on service on the dev VM) builds every card and opens the pull requests on
-GitHub. This command never builds anything, and it runs anywhere, macOS included.
+Ready, and the command ends there. The temper watcher (an always-on service on the
+dev VM) builds every card and opens the pull requests on GitHub. This command never
+builds anything, and it runs anywhere, macOS included.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -252,12 +252,12 @@ The command ends here. Tell the user:
   project branch to the default branch, waits on its CI, and moves the Initiative
   to In Review with the PR link. Merging it is the user's: a merged PR moves the
   Initiative to Done, one closed unmerged moves it to Backlog.
-- **Following along:** `temper-watch status` on the VM shows the current card and
-  phase, the queue, open PRs, Blocked and Paused cards; the events log is
-  `~/.local/state/temper-watch/events.log` on the VM.
+- **Following along:** `temper status` on the VM shows the current card and
+  phase, the queue, open PRs, Blocked and Paused cards; `temper logs` follows the
+  events as they come.
 - **Pausing:** adding the `Paused` label to the Initiative makes the watcher
-  build nothing more of this project until the label is removed. Stopping the
-  service pauses everything.
+  build nothing more of this project until the label is removed.
+  `temper pause` on the VM pauses every project.
 - **Blocked cards:** a Blocked card pauses the whole project, with the Initiative
   in Blocked and a note naming the card. Fix or answer on the card, then move it
   to Ready: the project carries on.

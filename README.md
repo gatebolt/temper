@@ -36,14 +36,22 @@ never edit.
 - **For `/temper:ticket` and `/temper:project`:** Node 22.21+ or 24+, a Kaneo
   board and its key file (see [Board work](#board-work)). They run anywhere, macOS
   included.
-- **For the watcher, `temper-watch`:** a dedicated Linux VM with systemd, Node
-  22.21+ or 24+, `npm`, `gh` signed in, and `claude` as an executable on your
-  PATH (a shell alias isn't enough).
+- **For the watcher:** a dedicated Linux VM with systemd, and on it:
+  - Node 22.21+ or 24+, with `npm`. Ubuntu 26.04's own `nodejs` and `npm` packages
+    are new enough. On Ubuntu 24.04 they are too old: take Node 24 from
+    [NodeSource](https://github.com/nodesource/distributions).
+  - `git`, and `gh` 2.50 or newer, from
+    [GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
+  - [Claude Code](https://code.claude.com/docs/en/setup), signed in.
+  - Docker, only if your repos' tests use it.
 
-If either is missing anyway — turned off by hand, or temper came from a marketplace
-that doesn't allow dependencies from other marketplaces — `/temper:setup` stops and
-says what to install, because a command that loads a skill which isn't there
-improvises the method instead of failing.
+  temper installs none of these. `temper install` checks them and says how to fix
+  what is missing.
+
+If either plugin is missing anyway — turned off by hand, or temper came from a
+marketplace that doesn't allow dependencies from other marketplaces — `/temper:setup`
+stops and says what to install, because a command that loads a skill which isn't
+there improvises the method instead of failing.
 
 **pstack is deliberately not used.** Its session-start hook tells every session,
 in every repo, to treat `poteto-mode` as the entry point for all engineering
@@ -95,8 +103,8 @@ claude plugin update temper@temper
 ```
 
 That only takes effect when the pull changed the version in
-`.claude-plugin/plugin.json` — the same version counts as up to date. Restart the
-session afterwards.
+`.claude-plugin/plugin.json` — the same version counts as up to date, and only a
+[release](#releasing) raises it. Restart the session afterwards.
 
 **Load it for one session.** Nothing is installed, and changes in the clone apply as
 you make them: run `/reload-plugins` to pick them up. Use this while changing
@@ -322,40 +330,30 @@ run `/temper:cleanup` from inside it to remove it and its branch.
 
 For work you hand off and walk away from. Two commands grill the work and write it
 as cards on a Kaneo board (an open-source kanban you host). They never build
-anything, and they run anywhere, macOS included. A service on a Linux VM,
-`temper-watch`, is the only builder: it turns the board's Ready cards into GitHub
-pull requests. Merging them is always yours.
+anything, and they run anywhere, macOS included. The watcher, a service on a Linux
+VM, is the only builder: it turns the board's Ready cards into GitHub pull
+requests. Merging them is always yours.
 
 ### Before you start
 
-1. **Create the key file**, on each machine that runs the commands or the
-   watcher (see below).
-2. **Run `/temper:setup`** in the repo. Its last pass links the repo to a Kaneo
-   project, and adds `Board:` and `GitHub:` lines to `.claude/temper.md`. Commit
-   that file and get it onto the default branch on GitHub: the watcher builds from
-   what is there.
-3. **Make the AI Snr Dev account** in Kaneo's admin panel, by hand, with its
-   email marked verified, and put its login in `kaneo-bot` on the VM (see
-   [The AI Snr Dev account](#the-ai-snr-dev-account)). `/temper:setup` provides
-   the role and the invite.
-4. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
-   linked board itself, so a new repo needs nothing more on the VM.
-
-**Upgrading from before 0.17.0.** From 0.17.0 the watcher acts as AI Snr Dev and
-won't start without it. After updating the plugin:
-
-1. Make the AI Snr Dev account and the `kaneo-bot` file on the VM (see
+1. **Create the key file** on each machine where you run the commands (see
+   [The key file](#the-key-file)).
+2. **Make the AI Snr Dev account** in Kaneo, once (see
    [The AI Snr Dev account](#the-ai-snr-dev-account)).
-2. Re-run `temper-watch install`, which restarts the watcher on the new version.
-3. Re-run `/temper:setup` once in one repo of each workspace: it asks for the
-   bot's email, creates the `ai-snr-dev` role and invites the account.
-
-The running watcher accepts each invite within a few minutes and starts building
-on that workspace's boards, with no restart.
+3. **Run `/temper:setup`** in the repo. It links the repo to a Kaneo project,
+   invites AI Snr Dev, and adds `Board:` and `GitHub:` lines to
+   `.claude/temper.md`. Commit that file and get it onto the default branch on
+   GitHub: the watcher builds from what is there.
+4. **Install the watcher** on the VM, once (see
+   [The `temper` command](#the-temper-command)). It finds every linked board
+   itself, so a new repo needs nothing more on the VM, unless your GitHub token is
+   limited to chosen repos: then add the repo to the token.
 
 ### The key file
 
-temper reads the Kaneo URL and API key from `~/.config/temper/kaneo`, two lines:
+On your own machine, `/temper:setup`, `/temper:ticket` and `/temper:project` act as
+you. They read the Kaneo URL and your API key from `~/.config/temper/kaneo`, two
+lines:
 
 ```
 url=https://kaneo.example.com
@@ -372,36 +370,19 @@ read -rs KEY && printf 'url=https://kaneo.example.com\nkey=%s\n' "$KEY" > ~/.con
 
 Only you may read it: mode 600 or 400. temper refuses a looser file and says
 what to run, `chmod 600 ~/.config/temper/kaneo`. Never paste the key into the
-chat. temper keeps it out of commands, cards, comments and the logs, and card
-sessions can't read the file.
+chat. temper keeps it out of commands, cards, comments and the logs. The watcher
+doesn't use this file, so the VM needs none.
 
-#### The AI Snr Dev account
+### The AI Snr Dev account
 
 The watcher never uses your key. It signs in as a Kaneo account of its own,
 **AI Snr Dev**, so the board shows what the bot did and what you did. You make
 the account once, by hand, in Kaneo's admin panel, with an email address of its own
-that is not yours. Make sure its email is marked verified there: Kaneo
-refuses a password sign-in until it is.
+that is not yours. Make sure its email is marked verified there: a Kaneo that
+requires verified emails refuses the sign-in until it is.
 
-The watcher reads the account from `~/.config/temper/kaneo-bot`, three lines:
-
-```
-url=https://kaneo.example.com
-email=<the bot email>
-password=<the account's password>
-```
-
-Create it with the same kind of hidden prompt:
-
-```sh
-umask 077; mkdir -p ~/.config/temper
-read -rs PW && printf 'url=https://kaneo.example.com\nemail=<the bot email>\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
-```
-
-It has the same rules as the key file: mode 600 or 400, refused when looser,
-and only the watcher reads it. Card sessions are denied it. The `kaneo-bot` file
-goes on the VM. Your own key file stays on your own machine, where
-`/temper:setup` runs as you; the watcher doesn't need it.
+`temper install` asks for the account's email and password on the VM, and keeps
+them in `~/.config/temper/kaneo-bot`, which only the VM's user can read.
 
 `/temper:setup`, run as you, creates the `ai-snr-dev` role and invites the
 account. The role can read the workspace and projects, create, read, update and
@@ -471,19 +452,15 @@ repo gets that Chore too when its `Gates:` line falls short.
 
 ### Before you run the watcher
 
-The watcher pushes to GitHub with whatever `gh` is logged in as, and card
-sessions run on the same machine. Limit what that login can reach:
+The watcher pushes to GitHub with the token that `gh` holds on the VM, and card
+sessions run on the same machine. Limit what that token can reach:
 
-- **Use a fine-grained GitHub token, limited to the watched repos.** Give it
-  Contents and Pull requests, read and write, and nothing else with write. Add
-  Actions and Commit statuses, read-only: the watcher reads CI from the Actions
-  runs and commit statuses on the PR's head commit, since a fine-grained token
-  can't be given the Checks permission. Log `gh` in with it:
-  `gh auth login --with-token --insecure-storage < token-file`, then delete the
-  file.
-- **Put `kaneo-bot` on the VM**, the AI Snr Dev login, mode 600. The watcher
-  won't start without it. See
-  [The AI Snr Dev account](#the-ai-snr-dev-account).
+- **Make a fine-grained GitHub token, limited to the watched repos**, at
+  [github.com/settings/personal-access-tokens](https://github.com/settings/personal-access-tokens).
+  Give it Contents and Pull requests, read and write, and nothing else with write.
+  Add Actions and Commit statuses, read-only: the watcher reads CI from them, since
+  a fine-grained token can't be given the Checks permission. `temper install` asks
+  for the token.
 - **Turn on branch protection for main** (or a ruleset) in each watched repo
   where your plan has it, requiring a pull request. It's recommended: the token
   can push branches, so this is what keeps anything but a reviewed pull request
@@ -494,51 +471,116 @@ sessions run on the same machine. Limit what that login can reach:
   files by matching commands, which a script can get past: give the VM nothing
   that user shouldn't have.
 
-### `temper-watch`
+### The `temper` command
 
-The watcher runs always on, as a systemd user service on the VM. Run these there:
+`temper` sets up the watcher on the VM and looks after it. Run it there, as the
+watcher's user, never with `sudo`.
 
 ```sh
-temper-watch install     # check gh and lingering, write the unit, start or restart it
-temper-watch status      # the service, current card and phase, queue, open PRs, Blocked, Paused, last events
-temper-watch uninstall   # stop it and remove the unit
+npm install -g @gatebolt/temper
+temper install
 ```
 
-`install` writes `~/.config/systemd/user/temper-watch.service` with the `claude`
-it finds on your PATH, and starts it. It first checks that `gh` is 2.50.0 or
-newer and that lingering is on, so the service keeps running after you log out;
-when either isn't, it says what to run and writes nothing. The service's PATH is the folder of the `node` that ran
-`install` (so nvm, fnm and volta work), that `claude`'s folder, then
-`/usr/local/bin`, `/usr/bin` and `/bin`: `git`, `gh`, `npm` and `docker` must be
-found there. On first run it installs CC Safety Net with `npm`.
+npm must be able to write its global folder without `sudo`, or `temper update`
+can't work. If `npm install -g` ends with `EACCES`, follow
+[npm's own steps](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
-Before the first `install`, on the VM:
+`temper install` checks the VM first. When something is missing it says how to fix
+it and changes nothing: fix it and run it again. Then it asks for the Kaneo URL, AI
+Snr Dev's email and password, and the GitHub token. It tests each one before it
+saves anything. Last, it adds Superpowers and Matt's skills to Claude Code if they
+are missing, and starts the watcher. `temper install --paused` sets everything up
+but builds no card until `temper resume`.
 
-- **Find `temper-watch`.** It lives in the plugin's `bin/`, which is on PATH only
-  inside Claude Code. From a plain shell, run it by its full path:
-  `ls ~/.claude/plugins/cache/*/temper/*/bin/temper-watch` shows it. Or run it from
-  a Claude Code session's Bash tool.
-- **Re-run `temper-watch install` after every plugin update.** The unit names the
-  plugin's versioned folder, so it keeps running the old version until you do.
-- **`systemctl --user` needs a login session.** Log in as the watcher's user over
-  ssh, or use `machinectl shell <user>@`. Under `su`, first run
-  `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.
-- **Turn on lingering:** `sudo loginctl enable-linger $USER`. It needs root, so
-  `install` only checks it.
-- **Install a current `gh`.** The watcher needs 2.50.0 or newer, and Ubuntu's own
-  package is older: install it from
-  [GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
-  `temper-preflight gh` checks it.
-- **Give git an identity:** `git config --global user.name "…"` and
-  `git config --global user.email "…"`. The watcher's squash and merge commits
-  need one.
-- **Store `gh`'s token in a file, not a keyring.** A systemd user service has no
-  keyring, so log in with `--insecure-storage` (the token goes in
-  `~/.config/gh/hosts.yml`), or set `GH_TOKEN` for the service. The watcher hands
-  git `gh`'s credential itself, so `gh auth setup-git` isn't needed.
+Run it again at any time to repair the setup. It asks only for what is missing or no
+longer works.
 
-Every 30 to 60 seconds it reads every linked board and fetches each repo from
-GitHub into its own bare mirror, under `~/.local/share/temper-watch/mirrors/`.
+The watcher runs as the `temper-watch` service, and its folders have the same name.
+
+`temper <command> --help` says more about each command here.
+
+#### See what it is doing
+
+- **`temper status`** checks everything the watcher needs and says how to fix what
+  is broken. Then it shows the card being built, the next ones, open PRs, Blocked
+  cards and the last events. It exits with 1 when something is broken, so a script
+  can use it.
+- **`temper logs`** shows the last 50 lines of the log, then new ones as they come,
+  until Ctrl-C. `temper logs LINK-20` shows only that card. `--no-follow` prints and
+  ends.
+
+#### Pause it or stop it
+
+| | `temper pause` | `temper stop` |
+|---|---|---|
+| The card being built | is finished | is cut off, after asking you, and built again later |
+| New cards | wait | wait |
+| Open PRs | are still followed | are not followed |
+| After a reboot | still paused | still stopped |
+| To undo it | `temper resume` | `temper start` |
+
+To hold back one project only, use the `Paused` label (see
+[How the watcher works](#how-the-watcher-works)).
+
+#### Update it
+
+```sh
+temper update
+```
+
+It waits for the card being built, then updates temper, Superpowers and Matt's
+skills, and starts the watcher again. `--now` doesn't wait: the card is cut off and
+built again later. If the new version doesn't start, it says how to go back.
+
+Use it rather than `npm install -g @gatebolt/temper`. After plain npm the watcher
+does restart on the new version between two cards, but a card being built at that
+moment may use files from both versions, and the two plugins stay as they are.
+
+#### Change the password or the token
+
+- **`temper rotate github`** asks for a new GitHub token. The watcher uses it at
+  once.
+- **`temper rotate kaneo`** asks for AI Snr Dev's new password. Change it in Kaneo
+  first, then run this soon: the old one stops working at once. The watcher
+  restarts after the card being built, or at once with `--now`.
+
+Both test the new one and save it only if it works. To change the Kaneo URL or the
+bot's email, run `rm ~/.config/temper/kaneo-bot`, then `temper install`.
+
+#### Free disk space
+
+`temper prune` lists what is left on the VM of unlinked repos, and of cards that are
+Done or deleted in Kaneo, with sizes. It asks before it deletes anything. It keeps,
+and names, anything with work that GitHub doesn't have. Other cards are left alone.
+
+To take the watcher off the VM, see [Uninstall](#uninstall).
+
+### Upgrade a VM from before 0.18.0
+
+Until 0.18.0 the watcher came with the plugin. Now it is an npm package. On the VM:
+
+1. If the VM ran a version before 0.17.0, first make
+   [the AI Snr Dev account](#the-ai-snr-dev-account): those versions used your own
+   Kaneo key.
+2. Run `npm install -g @gatebolt/temper`, then `temper install`. It waits for the
+   card being built, then moves the service to the new version. It keeps your clones,
+   unfinished cards, the GitHub token and AI Snr Dev's sign-in, and asks only for
+   what is missing or doesn't work.
+3. Delete your own Kaneo key, unless you run `/temper:ticket` or `/temper:project`
+   on the VM: `rm ~/.config/temper/kaneo`.
+4. If nobody uses Claude Code by hand there, remove the plugin too:
+   `claude plugin uninstall temper@temper`. Leave out `--prune`: the watcher needs
+   Superpowers and Matt's skills.
+
+Coming from before 0.17.0, also update the plugin on your own machine and run
+`/temper:setup` once in one repo of each workspace. It asks for the bot's email,
+creates the `ai-snr-dev` role and invites the account. The watcher accepts the
+invite within a few minutes and starts on that workspace's boards.
+
+### How the watcher works
+
+Every 30 to 60 seconds the watcher reads every linked board and fetches each repo
+from GitHub into its own bare mirror, under `~/.local/share/temper-watch/mirrors/`.
 From the mirror it keeps a clone of each repo, under
 `~/.local/share/temper-watch/repos/`, where cards are built. It builds one card at
 a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
@@ -547,13 +589,9 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   the column first: drag a card up to have it built sooner. Across boards, it
   takes the first board's top card, then goes round-robin. A card waits until its
   blockers are Done.
-- **Following along.** `temper-watch status` shows what it is doing. Every event
-  is in `~/.local/state/temper-watch/events.log`. Both show
-  `acting as AI Snr Dev (…)`.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
-  and never falls back to your key. It waits about 5 minutes, then exits. It
-  skips, and names, any board where the bot doesn't have exactly the agreed
-  rights.
+  and never falls back to your key. It skips any board where the bot doesn't have
+  exactly the agreed rights: `temper status` names the board and the fix.
 - **Keys.** The watcher's own key lives in memory only: one day, swapped after
   about 22 hours. Each card session gets one key of its own, also one day, in a
   mode-600 file under the watcher's state, swapped in place past about 22 hours
@@ -571,9 +609,9 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **Assignee.** AI Snr Dev while it builds. At In Review, Blocked or Done the card
   is handed to whoever said go, else the card's creator, else the workspace owner.
 - **The session comment.** Each session leaves one comment: its id, outcome, time,
-  tokens, cost, fix round, commits, files, check, keys and transcript. Tokens or a
-  cost the session never reported say `unknown`.
-- **Transcripts.** Kept for ever on the VM under
+  tokens, cost, fix round, the versions it used, commits, files, check, keys and
+  transcript. Tokens or a cost the session never reported say `unknown`.
+- **Transcripts.** Kept on the VM until `temper uninstall` deletes them, under
   `~/.local/state/temper-watch/transcripts/<TICKET>/`. A gzipped copy, with known
   secrets replaced by `[redacted]`, is uploaded to the card. That needs Kaneo's
   file storage (S3). A copy over `uploadLimitBytes` in `watch.json` (default
@@ -581,7 +619,7 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   parts are one gzip stream cut in pieces: download them all, join them in order,
   then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`.
 - **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
-  project is built until you remove it. Stopping the service pauses everything.
+  project is built until you remove it. `temper pause` pauses every project.
 - **Time entries.** After every card session and every land, the watcher logs a
   time entry on the card: `temper: card session — tokens in … / out …, $…`, or
   `temper: landing — landed` or `failed: <reason>`. A session that ended without
@@ -644,7 +682,7 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   local worktree and branch. The remote branch is left to GitHub's auto-delete
   setting.
 
-The VM's `gh` login needs push and pull request rights only (see
+The VM's GitHub token needs push and pull request rights only (see
 [Before you run the watcher](#before-you-run-the-watcher)), so the watcher can
 never merge to a protected main or change the repo's settings.
 
@@ -671,7 +709,8 @@ with your rights, so a card can do anything your user can. The watcher refuses
 macOS. Sandboxing is out of scope for now. What temper does about it:
 
 - **CC Safety Net** ([kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net),
-  pinned at 2.9.6, in strict mode) guards every card session's commands. It
+  pinned at 2.9.6, in strict mode) guards every card session's commands. The
+  watcher installs it with `npm` when it first starts. It
   refuses destructive commands and reading secrets, including the key file, the
   watcher's state folder and its mirrors. temper adds rules to it: no `git push`
   in any form, and no `docker compose -p` aimed at another stack. If the hook
@@ -679,7 +718,7 @@ macOS. Sandboxing is out of scope for now. What temper does about it:
 - **temper's own guard** keeps what Safety Net can't express: `gh` only for the
   default-branch query, `temper-board` only for the card's own project and never
   its admin verbs, no Kaneo API calls but through `temper-board`, no cloud or
-  deploy CLIs, no privileged Docker runs, no `temper-watch`, and writes only
+  deploy CLIs, no privileged Docker runs, no `temper` command, and writes only
   inside the card's worktree and the temp folder.
 - **Only the watcher pushes**, never forced, and only from its own mirror. All
   its GitHub git (fetch, ls-remote, push) runs there, naming GitHub by its URL,
@@ -725,21 +764,28 @@ not a sandbox.
 
 ## Uninstall
 
-### Stop the watcher first
+### Remove the watcher
 
-On the VM, before the plugin goes: the service runs the plugin's own copy.
+On the VM:
 
+```sh
+temper uninstall
+npm uninstall -g @gatebolt/temper
 ```
-temper-watch uninstall
-```
 
-Then delete what it kept: `~/.local/state/temper-watch/` (state, events log,
-Safety Net), `~/.local/share/temper-watch/` (its mirrors and clones: an
-unfinished card's branch exists only there) and `~/.config/temper/` (the key file, `kaneo-bot`
-and `watch.json`). Delete the key file, and `kaneo-bot` with the bot's password,
-on every other machine that has them too.
+`temper uninstall` stops the watcher, removes its service and deletes the keys it
+made in Kaneo. Then it asks whether to delete temper's files too: logs and
+transcripts, its copies of your repos, AI Snr Dev's sign-in and its cards' Docker
+containers. It first names any work that exists only on the VM. If you say no, a
+later `temper install` carries on where it was.
+
+It leaves Node, `git`, `gh` with its GitHub token, Claude Code with its plugins, and
+your own Kaneo key file, and ends by saying how to remove each. The AI Snr Dev account
+stays in Kaneo.
 
 ### Remove the plugin
+
+On each machine that has it:
 
 ```
 claude plugin uninstall temper@temper --prune
@@ -757,6 +803,8 @@ Then remove the marketplace, and start a new session:
 ```
 claude plugin marketplace remove temper
 ```
+
+Your key file stays. To delete it: `rm ~/.config/temper/kaneo`.
 
 ### Clean up each repo that used it
 
@@ -969,7 +1017,7 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `temper-watch`
+### The watcher
 
 ```mermaid
 flowchart TD
@@ -1086,14 +1134,14 @@ It never merges.
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Repo config | `.claude/temper.md` | permanent |
-| Kaneo key file | `~/.config/temper/kaneo` | permanent; mode 600 or 400 |
-| AI Snr Dev login | `~/.config/temper/kaneo-bot` | permanent; mode 600 or 400 |
-| Watcher settings | `~/.config/temper/watch.json` | permanent; optional |
-| Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper-watch uninstall` |
-| Watcher state | `~/.local/state/temper-watch/` | permanent: card budgets, open PRs, `status.json`, Safety Net |
-| Watcher event log | `~/.local/state/temper-watch/events.log` | permanent; appended to by the watcher |
-| Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | permanent; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
-| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | permanent; fetched from the mirror; a card's worktree and branch go once its work lands or its PR closes |
+| Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
+| AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional |
+| Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
+| Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
+| Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
+| Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | until `temper prune` (an unlinked repo) or `temper uninstall`; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
+| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its work lands or its PR closes |
 
 ## Design decisions
 
@@ -1197,15 +1245,78 @@ temper/
 ├── agents/
 │   ├── architecture-reviewer.md
 │   └── comments-reviewer.md
-├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
-├── bin/                     its commands: temper-watch, temper-board, temper-gates and the rest
-└── test/                    node --test suites for lib/ and bin/
+├── lib/                     the watcher, in TypeScript: board, cycle, land, PR upkeep, Safety Net
+│   ├── bin/                 what each command in bin/ runs
+│   ├── githost/             GitHub, through gh
+│   ├── guard/               temper's own guard for card sessions
+│   └── vm/                  the temper command: install, status, update and the rest
+├── bin/                     temper, and the helpers temper-board, temper-gates and others
+├── scripts/                 the npm build, and the version bump for a release
+├── .github/workflows/       CI, and the Release button
+└── test/                    node --test suites for lib/, bin/, scripts/ and these docs
     └── live/                the bot's path against a real Kaneo in Docker, opt-in
 ```
 
-`node --test 'test/*.test.mjs'` runs the suites against a fake Kaneo. To check the
-bot's path against the real one, with Docker running, run
-`node --test test/live/kaneo.live.mjs`. It starts Kaneo, Postgres and a local S3
-in throwaway containers, uses made-up accounts only, and removes the containers
-when it ends. It takes a little over a minute once the images are pulled. `KANEO_IMAGE` picks another
-Kaneo release than the pinned one.
+## Contributing
+
+You need Node 22.21+ or 24+, and pnpm. After `pnpm install`:
+
+```
+pnpm typecheck
+pnpm lint
+pnpm test
+```
+
+The plugin runs the `.ts` files in `lib/` directly, so there is nothing to build while
+you work. Node only strips the types: no enums, namespaces or decorators. The npm
+package holds JavaScript instead, which `pnpm build` writes to `dist/`.
+
+Pull requests don't raise the version: a [release](#releasing) does.
+
+`pnpm test` uses a fake Kaneo. To check the bot's path against a real one, with
+Docker running:
+
+```
+node --test test/live/kaneo.live.mjs
+```
+
+It starts Kaneo, Postgres and a local S3 in throwaway containers, uses made-up
+accounts only, and removes the containers when it ends. It takes a minute or two once
+the images are pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
+
+## Releasing
+
+On GitHub: **Actions > Release > Run workflow**, on `main`, with patch, minor or major.
+
+It runs CI, raises the version in `package.json` and `.claude-plugin/plugin.json`
+through a pull request that it merges itself, publishes `@gatebolt/temper` to npm,
+then tags the commit and creates the GitHub release.
+
+If a run fails, read its error, then choose **Re-run failed jobs**: it carries on
+where it stopped. Pressing the button again makes the next version instead. Do that
+when the error says so, as when `main` has changed meanwhile.
+
+### Set it up once
+
+1. On GitHub, in Settings > Actions > General > Workflow permissions, turn on "Allow
+   GitHub Actions to create and approve pull requests". If it is greyed out, turn it
+   on for the organisation first.
+2. Publish the first version by hand, since npm can only trust a workflow for a
+   package that exists. From a clean, up-to-date `main`, signed in to npm as
+   `gatebolt` (`npm whoami` shows it):
+
+   ```
+   pnpm install --frozen-lockfile
+   npm publish
+   ```
+
+   Tag that commit too, as `v` and the version, and push the tag: the notes of the
+   next release then start there.
+3. On npmjs.com, in the settings of `@gatebolt/temper`, add a
+   [trusted publisher](https://docs.npmjs.com/trusted-publishers) for GitHub Actions:
+   organisation `gatebolt`, repository `temper`, workflow filename `release.yml`, no
+   environment, and `npm publish` as an allowed action.
+4. Make a release within 2 days. npm drops a trusted publisher that hasn't
+   published by then.
+
+npm knows the workflow by its file name, so don't rename `release.yml`.
