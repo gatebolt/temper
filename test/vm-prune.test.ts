@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -480,6 +481,198 @@ describe('work that exists only here', { concurrency: true }, () => {
   });
 });
 
+describe("work that git status can't see", { concurrency: true }, () => {
+  const one = (options?: Options) => {
+    const t = vm([links(card(12, 'Done'))], options);
+    const dir = t.clone(LINKS);
+    return { ...t, dir, tree: t.build(LINKS, 'feat/link-12-health') };
+  };
+  const exclude = (dir: string, what: string) => writeFileSync(join(dir, '.git', 'info', 'exclude'), `${what}\n`);
+
+  test('another worktree inside it, though the repo ignores that folder', async () => {
+    const t = one();
+    exclude(t.dir, '.claude/worktrees/');
+    const inner = join(t.tree, '.claude', 'worktrees', 'agent-abc');
+    git(t.dir, 'worktree', 'add', '-q', '--detach', inner, 'origin/main');
+    writeFileSync(join(inner, 'new.txt'), 'only here');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /LINK-12 +Done, but holds another git repo: \S+agent-abc\/\.git\n/);
+    assert.doesNotMatch(t.output(), new RegExp(LIST));
+
+    // Its folder is gone, but its entry can still be all that leads to a commit.
+    rmSync(inner, { recursive: true });
+    assert.equal(await t.prune(), 0);
+    assert.match(t.output(), /Done, but holds another worktree: \S+agent-abc\n/);
+  });
+
+  test('an ignored repo at any depth, in a worktree or an unlinked clone, but not in node_modules', async () => {
+    const t = one();
+    exclude(t.dir, 'vendor/');
+    makeRepo(join(t.tree, 'vendor', 'deep', 'lib'));
+    const old = t.clone('gatebolt/old-app');
+    exclude(old, 'vendor/');
+    makeRepo(join(old, 'vendor', 'lib'));
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /LINK-12 +Done, but holds another git repo: \S+vendor\/deep\/lib\/\.git\n/);
+    assert.match(t.output(), /old-app +repo unlinked, but main holds another git repo: \S+vendor\/lib\/\.git\n/);
+
+    const modules = one({ answers: [''] });
+    exclude(modules.dir, 'node_modules/');
+    makeRepo(join(modules.tree, 'node_modules', 'lib'));
+    await modules.prune();
+    assert.match(modules.output(), new RegExp(LIST));
+  });
+
+  test('a file in the folder of a submodule that was never fetched', async () => {
+    const t = one();
+    git(t.tree, 'update-index', '--add', '--cacheinfo', `160000,${git(t.tree, 'rev-parse', 'HEAD')},sub`);
+    git(t.tree, 'commit', '-q', '-m', 'sub');
+    t.onGithub.add(git(t.tree, 'rev-parse', 'HEAD'));
+    mkdirSync(join(t.tree, 'sub'));
+    writeFileSync(join(t.tree, 'sub', 'notes.txt'), 'only here');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /LINK-12 +Done, but has files in the folder of a submodule: \S+\/sub\n/);
+  });
+
+  test('a change to a file that git was told not to look at', async () => {
+    for (const flag of ['--skip-worktree', '--assume-unchanged']) {
+      const t = one({ answers: [''] });
+      git(t.tree, 'update-index', flag, 'work.txt');
+      writeFileSync(join(t.tree, 'work.txt'), 'only here');
+      assert.equal(await t.prune(), 0, t.output());
+      assert.match(t.output(), /LINK-12 +Done, but has a change that git status hides: \S+\/work\.txt\n/);
+
+      const same = one({ answers: [''] });
+      git(same.tree, 'update-index', flag, 'work.txt');
+      await same.prune();
+      assert.match(same.output(), new RegExp(LIST));
+    }
+  });
+
+  test("a clone's own origin branches don't count as GitHub's", async () => {
+    const t = vm([links(card(12, 'Done'))]);
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health', 'nowhere');
+    git(dir, 'update-ref', 'refs/remotes/origin/feat/link-12-health', git(tree, 'rev-parse', 'HEAD'));
+    await t.prune();
+    assert.match(t.output(), /Done, but has 1 commit that was never pushed\n/);
+  });
+
+  test('a pick of several commits in progress', async () => {
+    const t = one();
+    mkdirSync(join(t.dir, '.git', 'worktrees', 'link-12-health', 'sequencer'));
+    await t.prune();
+    assert.match(t.output(), /Done, but is in the middle of a merge or rebase\n/);
+  });
+});
+
+describe('a deletion that fails partway', { concurrency: true }, () => {
+  // A file that can be deleted, then one that can't.
+  const stuck = (dir: string) => {
+    const locked = join(dir, 'locked');
+    mkdirSync(locked, { recursive: true });
+    for (const file of [join(dir, 'a'), join(locked, 'x')]) writeFileSync(file, 'x');
+    chmodSync(locked, 0o555);
+    return () => chmodSync(locked, 0o755);
+  };
+
+  test('a worktree: it says so, and the next run finishes it', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: ['y', 'y'] });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    writeFileSync(join(tree, '.gitignore'), 'data/\n');
+    t.onGithub.add(t.commit(tree, 'ignore'));
+    t.cardFiles('LINK-12');
+    const free = stuck(join(tree, 'data'));
+    assert.equal(await t.prune(), 1);
+    assert.match(
+      t.stderr(),
+      /LINK-12's code files were only partly deleted: EACCES.*\. Left: ~\S+link-12-health, feat\/link-12-health, /,
+    );
+    assert.doesNotMatch(t.output(), /Nothing was deleted|Deleted/);
+    assert.match(t.stdout(), /\n1 item was partly deleted, which freed \d+ B\. Run temper prune again to finish it\.$/);
+    assert.equal(t.cardsLeft().length, 5);
+    free();
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.stdout(), /Deleted 1 item and freed [^\n]+$/);
+    assert.equal(existsSync(tree), false);
+    assert.deepEqual(t.branches(LINKS), ['main']);
+    assert.deepEqual(t.cardsLeft(), []);
+    assert.ok(existsSync(join(dir, 'README.md')));
+  });
+
+  test('a clone, in its files, in one of its worktrees, in its .git or in its mirror: the next run finishes it', async () => {
+    const OLD = 'gatebolt/old-app';
+    for (const at of ['data', '.claude/worktrees/old-1-x/data', '.git/data', 'mirror']) {
+      const t = vm([links()], { answers: ['y', 'y'] });
+      const dir = t.clone(OLD);
+      t.build(OLD, 'feat/old-1-x');
+      writeFileSync(join(dir, '.git', 'info', 'exclude'), 'data\n');
+      const free = stuck(at === 'mirror' ? join(mirrorDir(t.home, OLD), 'data') : join(dir, at));
+      assert.equal(await t.prune(), 1, at);
+      assert.match(t.stderr(), /old-app's whole clone was only partly deleted: EACCES/, at);
+      assert.doesNotMatch(t.output(), /Nothing was deleted/);
+      if (at === '.git/data') chmodSync(join(dir, '.git.pruned', 'data', 'locked'), 0o755);
+      else free();
+      assert.equal(await t.prune(), 0, `${at}\n${t.output()}`);
+      assert.equal(existsSync(dir), false, at);
+      assert.equal(existsSync(mirrorDir(t.home, OLD)), false, at);
+    }
+  });
+});
+
+describe('which card a worktree belongs to', { concurrency: true }, () => {
+  test("a Blocked card's folder with a Done card's branch in it stays", async () => {
+    const t = vm([links(card(12, 'Done'), card(5, 'Blocked'))]);
+    t.clone(LINKS);
+    t.build(LINKS, 'feat/link-5-live');
+    const done = t.build(LINKS, 'feat/link-12-health');
+    const folder = join(dirname(done), 'link-5-live');
+    git(cloneDir(t.home, LINKS), 'worktree', 'remove', done);
+    git(folder, 'checkout', '-q', 'feat/link-12-health');
+    await t.prune();
+    assert.match(t.output(), /LINK-12 +Done, but its branch is checked out in LINK-5's folder\n/);
+    assert.doesNotMatch(t.output(), new RegExp(LIST));
+    assert.ok(existsSync(folder));
+  });
+
+  test("an entry rewritten to name another card's folder doesn't give that folder away", async () => {
+    for (const folderName of ['link-5-live', 'plain']) {
+      const t = vm([links(card(12, 'Done'), card(5, 'Blocked'))], { answers: ['y'] });
+      const dir = t.clone(LINKS);
+      t.build(LINKS, 'feat/link-12-health');
+      const live = t.build(LINKS, `feat/${folderName}`);
+      writeFileSync(join(dir, '.git', 'worktrees', 'link-12-health', 'gitdir'), `${join(live, '.git')}\n`);
+      await t.prune();
+      assert.doesNotMatch(t.output(), new RegExp(LIST), folderName);
+      assert.ok(existsSync(join(live, 'work.txt')));
+    }
+  });
+
+  test('a card whose worktrees folder is gone has only its branch left', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: ['y'] });
+    const dir = t.clone(LINKS);
+    t.build(LINKS, 'feat/link-12-health');
+    rmSync(join(dir, '.claude'), { recursive: true });
+    assert.equal(await t.prune(), 0, t.output());
+    assert.deepEqual(t.branches(LINKS), ['main']);
+  });
+
+  test("a folder's name can't add a row to the list", async () => {
+    const t = vm([links(card(12, 'Done'))]);
+    const dir = t.clone(LINKS);
+    const fake = 'x\n  LINK-99   Done   code files   1 GB';
+    const trees = join(dir, '.claude', 'worktrees');
+    mkdirSync(join(trees, fake), { recursive: true });
+    writeFileSync(join(trees, fake, 'x'), '');
+    git(dir, 'worktree', 'move', t.build(LINKS, 'feat/link-12-health'), join(trees, `link-12-${fake}`));
+    writeFileSync(join(trees, `link-12-${fake}`, 'new.txt'), '');
+    await t.prune();
+    assert.match(t.output(), /see them: .*LINK-99/);
+    assert.doesNotMatch(t.output(), /\n {2}LINK-99/);
+  });
+});
+
 describe('an unlinked repo', { concurrency: true }, () => {
   const OLD = 'gatebolt/old-app';
   const keeps = async (t: World, says: RegExp) => {
@@ -542,6 +735,36 @@ describe('an unlinked repo', { concurrency: true }, () => {
     await keeps(t, /repo unlinked, but it is now gatebolt\/links on GitHub, which is linked\n/);
   });
 
+  test('one that a linked repo is called now is kept too', async () => {
+    const moved: Route = (path) => (path === `/repos/${LINKS}` ? json(repoBody(OLD)) : undefined);
+    const t = vm([links()], { github: moved });
+    t.clone(OLD);
+    await keeps(t, /repo unlinked, but gatebolt\/links, which is linked, is now gatebolt\/old-app on GitHub\n/);
+
+    const unshown: Route = (path) => (path === `/repos/${LINKS}` ? json({ message: 'Not Found' }, 404) : undefined);
+    const unsure = vm([links()], { github: unshown });
+    unsure.clone(OLD);
+    await keeps(
+      unsure,
+      /repo unlinked, but temper can't tell whether it is gatebolt\/links under another name: GitHub/,
+    );
+  });
+
+  test('a commit that only its mirror has is work', async () => {
+    const t = vm([links()]);
+    const dir = t.clone(OLD);
+    const tree = t.build(OLD, 'feat/old-1-x', 'nowhere');
+    const mirror = mirrorDir(t.home, OLD);
+    git(mirror, 'fetch', '-q', dir, '+refs/heads/feat/old-1-x:refs/temper/incoming/feat/old-1-x');
+    git(dir, 'worktree', 'remove', tree);
+    git(dir, 'branch', '-q', '-D', 'feat/old-1-x');
+    await keeps(
+      t,
+      /repo unlinked, but its mirror's feat\/old-1-x has 1 commit that was never pushed\n +see it: git --git-dir \S+old-app\.git log refs\/temper\/incoming\/feat\/old-1-x\n/,
+    );
+    assert.ok(existsSync(mirror));
+  });
+
   test("one that GitHub doesn't show may be the last copy", async () => {
     const t = vm([links()], { github: () => json({ message: 'Not Found' }, 404) });
     t.clone(OLD);
@@ -595,7 +818,7 @@ describe('two boards', { concurrency: true }, () => {
     const maybe = t.build(LINKS, 'feat/link-7-a');
     const unread = t.build('gatebolt/site', 'feat/site-1-a');
     t.docker('temper-site-1-card', 'temper-link-7-card');
-    assert.equal(await t.prune(), 0, t.output());
+    assert.equal(await t.prune(), 1, t.output());
     assert.match(
       t.output(),
       /gatebolt\/site: its board in Kaneo couldn't be read \(it broke\), so it was left alone\./,
@@ -628,6 +851,32 @@ describe('Kaneo', { concurrency: true }, () => {
       assert.ok(existsSync(tree) && existsSync(old));
       assert.equal(readPause(t.home), null);
     }
+  });
+
+  test('a board that can not be read is no clean bill: exit 1', async () => {
+    const t = vm([{ ...links(card(12, 'Done')), broken: true }]);
+    t.clone(LINKS);
+    t.build(LINKS, 'feat/link-12-a');
+    assert.equal(await t.prune(), 1);
+    assert.match(t.output(), /links: its board in Kaneo couldn't be read \(it broke\), so it was left alone\./);
+    assert.doesNotMatch(t.output(), /Nothing to delete\./);
+    for (const options of [{ tty: false }, { answers: [''] }] as Options[]) {
+      const both = vm([links(card(12, 'Done')), { key: 'site', repo: 'gatebolt/site', broken: true }], options);
+      both.clone(LINKS);
+      both.build(LINKS, 'feat/link-12-a');
+      assert.equal(await both.prune(), 1);
+      assert.match(both.output(), new RegExp(LIST));
+    }
+  });
+
+  test('a board that breaks while the question is open is said to', async () => {
+    const t = vm([links(card(12, 'Done'))]);
+    t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-a');
+    whileAsked(t, () => (t.boards[0].broken = true));
+    assert.equal(await t.prune(), 1);
+    assert.match(t.stderr(), /LINK-12 was kept: Kaneo couldn't be read \(it broke\)\./);
+    assert.ok(existsSync(tree));
   });
 
   test('out of reach once the question is answered: nothing is deleted, exit 1', async () => {
@@ -725,7 +974,7 @@ describe('a change while the question is open', { concurrency: true }, () => {
 });
 
 describe('Docker', { concurrency: true }, () => {
-  test("reads only the names temper gives a card's projects", async () => {
+  test("lists only the names temper gives a card's projects", async () => {
     const t = vm([]);
     t.docker(
       'temper-link-9-card',
@@ -735,10 +984,20 @@ describe('Docker', { concurrency: true }, () => {
       'links',
       'temper-link-9-x',
     );
-    assert.deepEqual(await composeProjects(t.vm), [
-      { project: 'temper-link-9-card', ticket: 'LINK-9' },
-      { project: 'temper-link-9-land', ticket: 'LINK-9' },
-    ]);
+    assert.deepEqual(await composeProjects(t.vm), ['temper-link-9-card', 'temper-link-9-land']);
+  });
+
+  test('a project is matched by the name its card gives it, and one of no known card stays', async () => {
+    const boards: Board[] = [
+      { key: 'my.app', repo: LINKS, cards: [card(3, 'Done'), card(4, 'Blocked')] },
+      { key: 'my-app', repo: 'gatebolt/site', cards: [card(5, 'Done')] },
+    ];
+    const t = vm(boards, { answers: ['y'] });
+    const live = ['temper-my-app-4-card', 'temper-my-app-6-card', 'temper-other-1-card'];
+    t.docker('temper-my-app-3-card', 'temper-my-app-5-land', ...live, 'temper-gone-2-card');
+    t.cardFiles('GONE-2');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.deepEqual(t.dockerLeft(), live);
   });
 
   test('missing, or without its daemon, is nothing to list', async () => {
@@ -869,6 +1128,9 @@ describe('the helpers', { concurrency: true }, () => {
     symlinkSync(join(t.home, 'big'), join(dir, 'link'));
     symlinkSync(t.home, join(dir, 'in', 'home'));
     assert.equal(sizeOf(dir), 1500);
+    writeFileSync(join(dir, 'shared'), 'x'.repeat(700));
+    linkSync(join(dir, 'shared'), join(t.home, 'store'));
+    assert.equal(sizeOf(dir), 1500, 'deleting one name of a file frees nothing');
     assert.equal(sizeOf(join(dir, 'link')), 0);
     assert.equal(sizeOf(join(dir, 'missing')), 0);
   });

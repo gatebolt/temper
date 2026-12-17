@@ -1,11 +1,11 @@
 // Deletes what finished cards and unlinked repos left here. What is kept may exist nowhere else, so whatever can't be told
 // for certain is kept, and each thing is looked at again right before it goes.
-import { existsSync, lstatSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBoard, githubRepoOf, listWorkspaces } from '../board.ts';
 import type { Card } from '../board.ts';
-import { removeComposeProject } from '../docker-cleanup.ts';
+import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { createClient } from '../kaneo.ts';
 import type { Client } from '../kaneo.ts';
 import { readKaneoKey } from '../keyfile.ts';
@@ -19,21 +19,25 @@ import type { Vm } from './context.ts';
 import { currentCard } from './control.ts';
 import { isOld, whileIdle } from './drain.ts';
 import {
+  allFilesIn,
   allWorkIn,
   composeProjects,
   copies,
+  deleteAt,
   distrust,
+  filesIn,
   github,
+  inOrder,
+  measure,
+  mirrorWork,
   pathProblem,
   reasonOf,
-  sizeOf,
+  shown,
   strayFolders,
-  submodulesOf,
   workIn,
-  worktreeProblem,
   worktreesOf,
 } from './leftovers.ts';
-import type { Copy, Work, Worktree } from './leftovers.ts';
+import type { Copy, Tally, Work, Worktree } from './leftovers.ts';
 import { locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { serviceState } from './service.ts';
@@ -52,12 +56,20 @@ type Board = {
   problem: string;
 };
 
-type Offer = { reason: string; size: number | null; remove: () => void | Promise<void> };
+// `size` is null when nothing is known of it, and not sure when it is the least. `left` names what is still there.
+type Offer = {
+  reason: string;
+  size: number | null;
+  isSure: boolean;
+  remove: (tally: Tally) => void | Promise<void>;
+  left: () => string[];
+};
 type Keep = { what: string; see?: string };
-// Null for what isn't finished.
-type Finding = { offer: Offer } | { keep: Keep[] } | null;
-type Look = { reason: string; found: Finding };
+// `unread` is why Kaneo doesn't say, and null is for what isn't finished.
+type Finding = { offer: Offer } | { keep: Keep[] } | { unread: string } | null;
+type Verdict = { reason: string } | { unread: string } | null;
 // `reason` starts a line on what is kept, as in `Done, but …`.
+type Look = { reason: string; found: Finding };
 type Leftover = { name: string; what: string; look: (boards: Board[]) => Promise<Look> };
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -78,30 +90,45 @@ function ticketIn(name: string, boards: Board[]): string | null {
 const ticketOfBranch = (branch: string, boards: Board[]) =>
   /^[^/]+\//.test(branch) ? ticketIn(branch.slice(branch.indexOf('/') + 1), boards) : null;
 
-const ticketOf = ({ branch, path: at }: Worktree, boards: Board[]) =>
-  branch ? ticketOfBranch(branch, boards) : ticketIn(path.basename(at), boards);
+// What its branch and its folder say, which can differ: a card session can check out any branch.
+function ticketsOf({ branch, path: at }: Worktree, boards: Board[]) {
+  const ofBranch = branch ? ticketOfBranch(branch, boards) : null;
+  const ofFolder = ticketIn(path.basename(at), boards);
+  return { ofBranch, ofFolder, all: [ofBranch, ofFolder].filter((ticket) => ticket !== null) };
+}
 
 const isSameRepo = (a: string, b: string) => sameName(a.replace(/\.git$/i, ''), b.replace(/\.git$/i, ''));
 const boardsOf = (boards: Board[], repo: string) => boards.filter((b) => b.repo && isSameRepo(b.repo, repo));
 
-// Why the card counts as finished, or null when it isn't or that can't be told. `among` are the boards it can be on: its
-// repo's, or all of them when only its ticket is known, since two boards can share a key.
-function finished(ticket: string, among: Board[], boards: Board[]): string | null {
+// Why the card counts as finished. `among` are the boards it can be on: its repo's, or all of them when only its ticket is
+// known, since two boards can share a key.
+function finished(ticket: string, among: Board[], boards: Board[]): Verdict {
   let isDone = false;
   const its = among.filter((b) => numberOn(b, ticket) !== null);
   for (const board of its) {
     const number = numberOn(board, ticket)!;
-    if (!board.cards || board.elsewhere.has(number)) return null;
+    if (!board.cards) return { unread: board.problem };
+    if (board.elsewhere.has(number)) return null;
     const card = board.cards.get(number);
     if (!card) continue;
     // One that is still labelled has a landing that the watcher has to finish.
     if (card.column !== COLUMN.done || card.labels.includes(LABEL.readyToLand)) return null;
     isDone = true;
   }
-  if (isDone) return 'Done';
-  if (boards.some((b) => !b.cards)) return null;
-  return its.length ? 'deleted in Kaneo' : 'not in a linked Kaneo project';
+  if (isDone) return { reason: 'Done' };
+  const unread = boards.find((b) => !b.cards);
+  if (unread) return { unread: unread.problem };
+  return { reason: its.length ? 'deleted in Kaneo' : 'not in a linked Kaneo project' };
 }
+
+// The same of several cards, which count as finished only together.
+function allFinished(tickets: string[], boards: Board[]): Verdict {
+  const verdicts = tickets.map((ticket) => finished(ticket, boards, boards));
+  const open = verdicts.find((verdict) => !verdict || 'unread' in verdict);
+  return open === undefined ? verdicts[0] : open;
+}
+
+const isFinished = (verdict: Verdict) => verdict !== null && 'reason' in verdict;
 
 async function readBoard(client: Client, project: LinkedProject): Promise<Board> {
   const { id, name, slug, workspaceId, github: line } = project;
@@ -195,14 +222,24 @@ const filesOf = (vm: Vm, ticket: string) => cardFiles(vm).filter((f) => f.ticket
 // A pid file outlives its session only when the watcher was killed: the next one ends what is left and deletes it.
 const mayStillRun = (files: { file: string }[]) => files.some(({ file }) => file.endsWith('.pid'));
 
-function deleteCardFiles(vm: Vm, files: { file: string }[]) {
+function deleteCardFiles(vm: Vm, files: { file: string }[], tally: Tally) {
   const { state, cards } = statePaths(vm.home);
   const problem = pathProblem(state, cards);
   if (problem) throw new Error(problem);
-  for (const { file } of files) {
-    // Never what a link leads to: unlink deletes the link itself.
-    if (lstatSync(file, { throwIfNoEntry: false })) unlinkSync(file);
-  }
+  for (const { file } of files) deleteAt(file, tally);
+}
+
+const isThere = (file: string) => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+
+// What is left of these, for a deletion that failed partway.
+function filesLeft(vm: Vm, files: { file: string }[]): string[] {
+  const left = files.filter(({ file }) => isThere(file)).length;
+  return left ? [`${left} files in ${shown(vm, statePaths(vm.home).cards)}`] : [];
+}
+
+function total(files: string[]): Pick<Offer, 'size' | 'isSure'> {
+  const sizes = files.map(measure);
+  return { size: sizes.reduce((sum, { bytes }) => sum + bytes, 0), isSure: sizes.every(({ isSure }) => isSure) };
 }
 
 function followedPr(vm: Vm, ticket: string, among: Board[]): string | null {
@@ -222,33 +259,81 @@ function cardWork(copy: Copy, ticket: string, linked: Board[]): CardWork {
   const [, ...worktrees] = worktreesOf(copy);
   return {
     branches: branchesOf(copy).filter((b) => ticketOfBranch(b, linked) === ticket),
-    worktrees: worktrees.filter((w) => ticketOf(w, linked) === ticket),
+    worktrees: worktrees.filter((w) => ticketsOf(w, linked).all.includes(ticket)),
   };
+}
+
+// Why a worktree may be another card's too, or null.
+function mixedUp(tree: Worktree, linked: Board[], ticket: string): string | null {
+  const { ofBranch, ofFolder } = ticketsOf(tree, linked);
+  if (!ofBranch || !ofFolder || ofBranch === ofFolder) return null;
+  return ofBranch === ticket
+    ? `its branch is checked out in ${ofFolder}'s folder`
+    : `its folder has ${ofBranch}'s branch checked out`;
 }
 
 const branchesOf = ({ clone }: Copy) =>
   safeGit(clone, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/']).split('\n').filter(Boolean);
 
-function deleteCardWork(vm: Vm, copy: Copy, { branches, worktrees }: CardWork, tips: Map<string, string>) {
+// A sentence on what was found, as `it has uncommitted changes`.
+const said = (what: string) => what.replace(/^(has|holds|is) /, 'it $1 ');
+
+// Its files first and what git judges it by last, so that the next run can finish what fails partway.
+function deleteTree(vm: Vm, copy: Copy, tree: Worktree, tally: Tally) {
+  const problem = distrust(vm.home, copy);
+  if (problem) throw new Error(problem);
+  const [work] = filesIn(vm, copy, [tree]);
+  if (work) throw new Error(said(work.what));
+  const names = isThere(tree.path) ? readdirSync(tree.path) : [];
+  for (const name of inOrder(names)) if (name !== '.git') deleteAt(path.join(tree.path, name), tally);
+  try {
+    // Claude Code locks the worktrees it works in.
+    safeGit(copy.clone, ['worktree', 'unlock', tree.path]);
+  } catch {
+    /* it isn't locked */
+  }
+  // Its files are gone, which git calls changes.
+  safeGit(copy.clone, ['worktree', 'remove', '--force', tree.path]);
+  tally.things += 1;
+}
+
+function deleteCardWork(vm: Vm, copy: Copy, its: CardWork, tips: Map<string, string>, tally: Tally) {
+  for (const tree of its.worktrees) deleteTree(vm, copy, tree, tally);
+  for (const branch of its.branches) {
+    if (tipOf(copy.clone, branch) !== tips.get(branch)) throw new Error(`${branch} has moved`);
+    safeGit(copy.clone, ['branch', '-q', '-D', '--', branch]);
+    tally.things += 1;
+  }
+}
+
+// What git needs to judge a clone or a mirror gets this name once the rest was judged and may go: a folder where it is
+// left was only partly deleted.
+const PRUNED = '.git.pruned';
+
+function isHalfDeleted(dir: string, needed: '.git' | 'objects') {
+  if (!isThere(dir) || isThere(path.join(dir, needed))) return false;
+  const names = readdirSync(dir);
+  return needed === '.git' ? names.every((name) => name === PRUNED) : names.includes(PRUNED) || !names.length;
+}
+
+function deleteClone(vm: Vm, copy: Copy, tally: Tally) {
   const { clone } = copy;
-  for (const tree of worktrees) {
-    const at = tree.path;
-    const problem = distrust(vm.home, copy) ?? worktreeProblem(vm, copy, tree);
+  if (!isHalfDeleted(clone, '.git')) {
+    const problem = distrust(vm.home, copy);
     if (problem) throw new Error(problem);
-    try {
-      // Claude Code locks the worktrees it works in.
-      safeGit(clone, ['worktree', 'unlock', at]);
-    } catch {
-      /* it isn't locked */
-    }
-    // Without --force, git itself refuses one with changes. It refuses any with a submodule too.
-    const force = existsSync(at) && submodulesOf(at).length ? ['--force'] : [];
-    safeGit(clone, ['worktree', 'remove', ...force, at]);
+    const [work] = allFilesIn(vm, copy);
+    if (work) throw new Error(said(work.what));
+    const [, ...worktrees] = worktreesOf(copy);
+    for (const tree of worktrees) if (isThere(tree.path)) deleteTree(vm, copy, tree, tally);
+    for (const name of inOrder(readdirSync(clone))) if (name !== '.git') deleteAt(path.join(clone, name), tally);
+    renameSync(path.join(clone, '.git'), path.join(clone, PRUNED));
   }
-  for (const branch of branches) {
-    if (tipOf(clone, branch) !== tips.get(branch)) throw new Error(`${branch} has moved`);
-    safeGit(clone, ['branch', '-q', '-D', '--', branch]);
-  }
+  deleteAt(clone, tally);
+}
+
+function deleteMirror({ mirror }: Copy, tally: Tally) {
+  if (!isHalfDeleted(mirror, 'objects')) renameSync(path.join(mirror, 'objects'), path.join(mirror, PRUNED));
+  deleteAt(mirror, tally);
 }
 
 const tipOf = (clone: string, branch: string) => safeGit(clone, ['rev-parse', '--verify', `refs/heads/${branch}`]);
@@ -256,8 +341,9 @@ const toKeep = (work: Work[]): Keep[] => work.map(({ what, see }) => ({ what, se
 
 async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): Promise<Look> {
   const linked = boardsOf(boards, copy.repo);
-  const reason = linked.some((b) => numberOn(b, ticket) !== null) && finished(ticket, linked, boards);
-  if (!reason) return { reason: '', found: null };
+  const verdict = linked.some((b) => numberOn(b, ticket) !== null) ? finished(ticket, linked, boards) : null;
+  if (!verdict || 'unread' in verdict) return { reason: '', found: verdict };
+  const { reason } = verdict;
   const keep = (...kept: Keep[]) => ({ reason, found: { keep: kept } });
   const files = filesOf(vm, ticket);
   if (mayStillRun(files)) return keep({ what: 'its card session may still run' });
@@ -268,26 +354,56 @@ async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): 
   const its = cardWork(copy, ticket, linked);
   const [main] = worktreesOf(copy);
   if (main.branch && its.branches.includes(main.branch)) return keep({ what: 'the clone itself is on its branch' });
+  const mixed = its.worktrees.map((tree) => mixedUp(tree, linked, ticket)).find(Boolean);
+  if (mixed) return keep({ what: mixed });
   const tips = new Map(its.branches.map((branch) => [branch, tipOf(copy.clone, branch)]));
   const work = await workIn(vm, copy, its.branches, its.worktrees);
   if (work.length) return keep(...toKeep(work));
   // The files are named by the ticket alone, which another board's card can have too.
-  const own = finished(ticket, boards, boards) ? files : [];
-  const size = [...its.worktrees.map((w) => w.path), ...own.map((f) => f.file)].reduce((sum, f) => sum + sizeOf(f), 0);
-  const remove = () => {
-    deleteCardWork(vm, copy, its, tips);
-    deleteCardFiles(vm, own);
+  const own = isFinished(finished(ticket, boards, boards)) ? files : [];
+  const trees = its.worktrees.map((w) => w.path);
+  const offer: Offer = {
+    reason,
+    ...total([...trees, ...own.map((f) => f.file)]),
+    remove: (tally) => {
+      deleteCardWork(vm, copy, its, tips, tally);
+      deleteCardFiles(vm, own, tally);
+    },
+    left: () => [
+      ...trees.filter(isThere).map((tree) => shown(vm, tree)),
+      ...branchesOf(copy).filter((branch) => its.branches.includes(branch)),
+      ...filesLeft(vm, own),
+    ],
   };
-  return { reason, found: { offer: { reason, size, remove } } };
+  return { reason, found: { offer } };
 }
 
-// Whether GitHub shows the repo, so that what it has of it is still there. Null when it does, or why it must stay.
-async function repoProblem(vm: Vm, boards: Board[], repo: string): Promise<string | null> {
+// What GitHub calls a repo now, or null and why. Asked once for each reading of the boards.
+type Name = { name: string | null; why: string };
+const names = new WeakMap<Board[], Map<string, Name>>();
+async function nameNow(vm: Vm, boards: Board[], repo: string): Promise<Name> {
+  const known = names.get(boards) ?? new Map<string, Name>();
+  names.set(boards, known);
+  const before = known.get(repo.toLowerCase());
+  if (before) return before;
   const { answer, why } = await github(vm, repo);
-  if (answer?.verdict !== 'ok') return answer?.verdict === 'missing' ? why : `temper can't ask GitHub about it: ${why}`;
-  const now = repoOf(answer).full_name;
-  if (!now) return 'GitHub gave no name for it';
-  return !isSameRepo(now, repo) && boardsOf(boards, now).length ? `it is now ${now} on GitHub, which is linked` : null;
+  const name = (answer && repoOf(answer).full_name) ?? null;
+  const now = { name, why: why || 'GitHub gave no name for it' };
+  known.set(repo.toLowerCase(), now);
+  return now;
+}
+
+// Why the repo must stay: GitHub may not have it any more, or it is a linked one under another name. Null when neither.
+async function repoProblem(vm: Vm, boards: Board[], repo: string): Promise<string | null> {
+  const { name, why } = await nameNow(vm, boards, repo);
+  if (!name) return why.includes(repo) ? why : `temper can't ask GitHub about it: ${why}`;
+  if (boardsOf(boards, name).length) return `it is now ${name} on GitHub, which is linked`;
+  for (const linked of new Set(boards.flatMap((b) => b.repo ?? []))) {
+    const its = await nameNow(vm, boards, linked);
+    if (!its.name) return `temper can't tell whether it is ${linked} under another name: ${its.why}`;
+    if (isSameRepo(its.name, name)) return `${linked}, which is linked, is now ${its.name} on GitHub`;
+  }
+  return null;
 }
 
 async function lookAtRepo(vm: Vm, boards: Board[], copy: Copy): Promise<Look> {
@@ -297,57 +413,100 @@ async function lookAtRepo(vm: Vm, boards: Board[], copy: Copy): Promise<Look> {
   const keep = (...kept: Keep[]) => ({ reason, found: { keep: kept } });
   const unclear = boards.find((b) => !b.repo);
   if (unclear) return keep({ what: `the GitHub: line of the Kaneo project ${unclear.name} can't be read` });
-  const there = [clone, mirror].filter((dir) => lstatSync(dir, { throwIfNoEntry: false }));
+  const there = [clone, mirror].filter(isThere);
   const misplaced = () => there.map((dir) => pathProblem(shareDir(vm.home), dir)).find(Boolean);
   const wrong = misplaced();
   if (wrong) return keep({ what: wrong });
   const problem = await repoProblem(vm, boards, repo);
   if (problem) return keep({ what: problem });
-  if (there.includes(clone)) {
+  const work: Work[] = [];
+  if (isThere(mirror) && !isHalfDeleted(mirror, 'objects')) work.push(...(await mirrorWork(vm, copy)));
+  if (isThere(clone) && !isHalfDeleted(clone, '.git')) {
     const distrusted = distrust(vm.home, copy);
     if (distrusted) return keep({ what: `its clone can't be looked at: ${distrusted}` });
-    const work = await allWorkIn(vm, copy);
-    if (work.length) {
-      return keep(...work.map(({ branch, what, see }) => ({ what: `${branch ?? 'it'} ${what}`, see })));
-    }
+    work.push(...(await allWorkIn(vm, copy)));
   }
-  const remove = () => {
-    for (const dir of there) {
-      const moved = misplaced();
-      if (moved) throw new Error(moved);
-      rmSync(dir, { recursive: true });
-    }
+  if (work.length) {
+    const named = ({ branch, what }: Work) =>
+      branch || !/^(has|holds|is) /.test(what) ? `${branch ?? ''} ${what}` : said(what);
+    return keep(...work.map((w) => ({ what: named(w).trim(), see: w.see })));
+  }
+  const offer: Offer = {
+    reason,
+    ...total(there),
+    remove: (tally) => {
+      for (const dir of there) {
+        const moved = misplaced();
+        if (moved) throw new Error(moved);
+        if (dir === clone) deleteClone(vm, copy, tally);
+        else deleteMirror(copy, tally);
+      }
+    },
+    left: () => there.filter(isThere).map((dir) => shown(vm, dir)),
   };
-  return { reason, found: { offer: { reason, size: there.reduce((sum, dir) => sum + sizeOf(dir), 0), remove } } };
+  return { reason, found: { offer } };
 }
 
-async function lookAtDocker(vm: Vm, boards: Board[], ticket: string): Promise<Look> {
-  const reason = finished(ticket, boards, boards);
-  if (!reason || (await atWorkNow(vm, boards))?.ticket === ticket || mayStillRun(filesOf(vm, ticket))) {
-    return { reason: '', found: null };
-  }
-  const left = async () => (await composeProjects(vm)).filter((p) => p.ticket === ticket);
-  const remove = async () => {
-    for (const { project } of await left()) removeComposeProject(project, { env: vm.env });
-    if ((await left()).length) throw new Error('Docker still has some of them');
+// A Docker project's name doesn't say its ticket for certain, since compose takes fewer characters than a key. So it is
+// matched by the name that each known card gives: those on the boards, and those with files here. For a card that is gone
+// from Kaneo only one board's key may fit. None when it can't be told.
+function ticketsOfProject(project: string, boards: Board[], withFiles: string[]): string[] {
+  const onBoards = boards.flatMap((b) =>
+    [...(b.cards?.keys() ?? [])].map((number) => `${b.key}-${number}`.toUpperCase()),
+  );
+  const isIts = (ticket: string) => ['card', 'land'].some((what) => composeProjectFor(ticket, what) === project);
+  const known = [...new Set([...onBoards, ...withFiles])].filter(isIts);
+  if (known.length) return known;
+  const number = /-(\d+)-(card|land)$/.exec(project)?.[1];
+  const fitting = [...new Set(boards.map((b) => `${b.key}-${number}`.toUpperCase()))].filter(isIts);
+  return fitting.length === 1 ? fitting : [];
+}
+
+async function lookAtDocker(vm: Vm, boards: Board[], tickets: string[], projects: string[]): Promise<Look> {
+  const now = await atWorkNow(vm, boards);
+  const isBusy = (ticket: string) => ticket === now?.ticket || mayStillRun(filesOf(vm, ticket));
+  const verdict = tickets.some(isBusy) ? null : allFinished(tickets, boards);
+  if (!verdict || 'unread' in verdict) return { reason: '', found: verdict };
+  const left = async () => (await composeProjects(vm)).filter((p) => projects.includes(p));
+  const removeAll = () => {
+    const found = projects.flatMap((p) => Object.values(removeComposeProject(p, { env: vm.env }) ?? {}));
+    return found.reduce((sum, n) => sum + n, 0);
   };
-  return { reason, found: { offer: { reason, size: null, remove } } };
+  let still = projects;
+  const remove = async (tally: Tally) => {
+    const before = removeAll();
+    still = await left();
+    if (!still.length) return;
+    // It counts what it finds, not what goes, so a second try tells how much the first one left.
+    tally.things += Math.max(0, before - removeAll());
+    still = await left();
+    if (still.length) throw new Error('Docker still has some of them');
+  };
+  const { reason } = verdict;
+  return { reason, found: { offer: { reason, size: null, isSure: false, remove, left: () => still } } };
 }
 
 async function lookAtFiles(vm: Vm, boards: Board[], tickets: string[]): Promise<Look> {
   const now = await atWorkNow(vm, boards);
   const all = cardFiles(vm).filter(({ ticket }) => tickets.includes(ticket));
   const reasons = new Map<string, string>();
+  let unread: Finding = null;
   for (const ticket of new Set(all.map((f) => f.ticket))) {
-    const reason = finished(ticket, boards, boards);
-    const isLeft = reason && now?.ticket !== ticket && !mayStillRun(all.filter((f) => f.ticket === ticket));
-    if (isLeft) reasons.set(ticket, reason);
+    if (ticket === now?.ticket || mayStillRun(all.filter((f) => f.ticket === ticket))) continue;
+    const verdict = finished(ticket, boards, boards);
+    if (verdict && 'unread' in verdict) unread = verdict;
+    else if (verdict) reasons.set(ticket, verdict.reason);
   }
-  if (!reasons.size) return { reason: '', found: null };
+  if (!reasons.size) return { reason: '', found: unread };
   const files = all.filter(({ ticket }) => reasons.has(ticket));
   const reason = reasons.size === 1 ? [...reasons.values()][0] : 'finished';
-  const size = files.reduce((sum, { file }) => sum + sizeOf(file), 0);
-  return { reason, found: { offer: { reason, size, remove: () => deleteCardFiles(vm, files) } } };
+  const offer: Offer = {
+    reason,
+    ...total(files.map((f) => f.file)),
+    remove: (tally) => deleteCardFiles(vm, files, tally),
+    left: () => filesLeft(vm, files),
+  };
+  return { reason, found: { offer } };
 }
 
 // A thing that can't be looked at is kept, whatever the cause.
@@ -365,11 +524,11 @@ type Survey = { leftovers: Leftover[]; kept: (Keep & { name: string })[]; notes:
 // The cards that left something in a linked repo's clone, and what there belongs to none.
 function inClone(copy: Copy, linked: Board[], kept: Survey['kept']): string[] {
   const [, ...worktrees] = worktreesOf(copy);
-  for (const tree of worktrees.filter((w) => !ticketOf(w, linked))) {
+  for (const tree of worktrees.filter((w) => !ticketsOf(w, linked).all.length)) {
     kept.push({ name: path.basename(tree.path), what: `belongs to no card of a board linked to ${copy.repo}` });
   }
   const tickets = [
-    ...worktrees.map((w) => ticketOf(w, linked)),
+    ...worktrees.flatMap((w) => ticketsOf(w, linked).all),
     ...branchesOf(copy).map((b) => ticketOfBranch(b, linked)),
   ];
   return [...new Set(tickets)].filter((ticket) => ticket !== null);
@@ -433,7 +592,7 @@ async function survey(vm: Vm, boards: Board[]): Promise<Survey> {
       }
       for (const name of strayFolders(copy, worktreesOf(copy))) {
         const ticket = ticketIn(name, linked);
-        if (ticket && !finished(ticket, linked, boards)) continue;
+        if (ticket && !isFinished(finished(ticket, linked, boards))) continue;
         result.kept.push({ name, what: `is a folder in ${copy.repo} that git doesn't know` });
       }
     } catch (err) {
@@ -450,14 +609,16 @@ async function survey(vm: Vm, boards: Board[]): Promise<Survey> {
       !isClosed(ticket) &&
       ticket !== now?.ticket &&
       !mayStillRun(filesOf(vm, ticket)) &&
-      finished(ticket, boards, boards),
+      isFinished(finished(ticket, boards, boards)),
   );
-  for (const ticket of [...new Set((await composeProjects(vm)).map((p) => p.ticket))].toSorted(byNumber)) {
-    result.leftovers.push({
-      name: ticket,
-      what: 'Docker containers',
-      look: (fresh) => lookAtDocker(vm, fresh, ticket),
-    });
+  const projects = new Map<string, { its: string[]; names: string[] }>();
+  for (const project of await composeProjects(vm)) {
+    const its = ticketsOfProject(project, boards, [...alone]);
+    const name = its.join(', ');
+    if (name) projects.set(name, { its, names: [...(projects.get(name)?.names ?? []), project] });
+  }
+  for (const [name, { its, names }] of [...projects].toSorted(([a], [b]) => byNumber(a, b))) {
+    result.leftovers.push({ name, what: 'Docker containers', look: (fresh) => lookAtDocker(vm, fresh, its, names) });
   }
   if (tickets.length) {
     const name = tickets.length === 1 ? tickets[0] : `${tickets.length} cards`;
@@ -486,7 +647,7 @@ function printOffered(vm: Vm, offered: Offered[]) {
     name,
     offer.reason,
     what,
-    offer.size === null ? 'size unknown' : sizeText(offer.size),
+    offer.size || offer.isSure ? sizeText(offer.size ?? 0) : 'size unknown',
   ]);
   const widths = rows[0].map((_, n) => Math.max(...rows.map((row) => row[n].length)));
   vm.out('');
@@ -505,7 +666,7 @@ function printKept(vm: Vm, kept: Survey['kept']) {
   for (const { name, what, see } of kept) {
     vm.out(`  ${oneLine(name).padEnd(width)}   ${oneLine(what)}`);
     const it = /\b(commits|changes)\b/.test(what) ? 'them' : 'it';
-    if (see) vm.out(`  ${' '.repeat(width)}   see ${it}: ${see}`);
+    if (see) vm.out(`  ${' '.repeat(width)}   see ${it}: ${oneLine(see)}`);
   }
 }
 
@@ -514,7 +675,7 @@ const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
 function amount(offered: Offered[], freed: string) {
   const size = offered.reduce((sum, { offer }) => sum + (offer.size ?? 0), 0);
   if (!size) return items(offered.length);
-  const least = offered.some(({ offer }) => offer.size === null) ? 'at least ' : '';
+  const least = offered.every(({ offer }) => offer.isSure) ? '' : 'at least ';
   return `${items(offered.length)} and ${freed} ${least}${sizeText(size)}`;
 }
 
@@ -526,30 +687,52 @@ async function deleteAll(vm: Vm, offered: Offered[]): Promise<number> {
     return 1;
   }
   const deleted: Offered[] = [];
+  let partly = 0;
+  let bytes = 0;
   try {
     for (const leftover of offered) {
       const { name, what } = leftover;
       const { found } = await look(vm, leftover, boards);
       if (vm.signal.aborted) throw new Cancelled();
-      if (!found || 'keep' in found) {
-        const why = found
-          ? `${found.keep[0].what.replace(/^(has|holds|is) /, 'it $1 ')} now`
-          : "it isn't finished any more";
-        vm.err(`${name} was kept: ${oneLine(why)}.`);
+      if (!found || !('offer' in found)) {
+        vm.err(`${name} was kept: ${oneLine(whyKept(found))}.`);
         continue;
       }
+      const { offer } = found;
+      const tally: Tally = { things: 0, bytes: 0 };
       try {
-        await found.offer.remove();
-        deleted.push({ ...leftover, offer: found.offer });
+        await offer.remove(tally);
+        deleted.push({ ...leftover, offer });
       } catch (err) {
-        vm.err(`${name}'s ${what.replace(/^its /, '')} couldn't be deleted: ${reasonOf(err)}.`);
+        const its = `${name}'s ${what.replace(/^its /, '')}`;
+        const why = oneLine(reasonOf(err));
+        if (!tally.things) {
+          vm.err(`${its} couldn't be deleted: ${why}.`);
+          continue;
+        }
+        partly += 1;
+        bytes += tally.bytes;
+        const left = oneLine(offer.left().join(', '));
+        vm.err(`${its} ${/(clone|mirror)$/.test(its) ? 'was' : 'were'} only partly deleted: ${why}. Left: ${left}.`);
       }
     }
   } finally {
     // After Ctrl-C too.
-    vm.out(deleted.length ? `Deleted ${amount(deleted, 'freed')}.` : NOTHING);
+    if (deleted.length) vm.out(`Deleted ${amount(deleted, 'freed')}.`);
+    if (partly) {
+      const which = `${items(partly)} ${partly === 1 ? 'was' : 'were'} partly deleted`;
+      const it = partly === 1 ? 'it' : 'them';
+      vm.out(`${which}, which freed ${sizeText(bytes)}. Run temper prune again to finish ${it}.`);
+    }
+    if (!deleted.length && !partly) vm.out(NOTHING);
   }
   return deleted.length === offered.length ? 0 : 1;
+}
+
+function whyKept(found: Exclude<Finding, { offer: Offer }>): string {
+  if (!found) return "it isn't finished any more";
+  if ('unread' in found) return `Kaneo couldn't be read (${found.unread})`;
+  return `${said(found.keep[0].what)} now`;
 }
 
 async function offerAll(vm: Vm): Promise<number> {
@@ -569,7 +752,8 @@ async function offerAll(vm: Vm): Promise<number> {
   for (const leftover of leftovers) {
     const { reason, found } = await look(vm, leftover, boards);
     if (vm.signal.aborted) throw new Cancelled();
-    if (!found) continue;
+    // The notes say which board couldn't be read.
+    if (!found || 'unread' in found) continue;
     if ('offer' in found) offered.push({ ...leftover, offer: found.offer });
     else {
       const but = reason && `${reason}, but `;
@@ -581,19 +765,21 @@ async function offerAll(vm: Vm): Promise<number> {
   vm.out('');
   for (const note of notes) vm.out(note);
   if (notes.length) vm.out('');
+  // A board that can't be read can hold finished cards that nothing is said of.
+  const unread = boards.some((b) => !b.cards) ? 1 : 0;
   if (!offered.length) {
-    vm.out('Nothing to delete.');
-    return 0;
+    vm.out(unread ? 'Nothing to delete in what could be read.' : 'Nothing to delete.');
+    return unread;
   }
   if (!vm.term.isTTY) {
     vm.out('Run temper prune in a terminal to delete these.');
-    return 0;
+    return unread;
   }
   if (!(await vm.term.confirm(`Delete ${amount(offered, 'free')}?`))) {
     vm.out(NOTHING);
-    return 0;
+    return unread;
   }
-  return deleteAll(vm, offered);
+  return (await deleteAll(vm, offered)) || unread;
 }
 
 export const prune: Command = {
