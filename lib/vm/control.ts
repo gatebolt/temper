@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import type { CurrentCard } from '../watch.ts';
 import type { Vm } from './context.ts';
+import { readMark, writeMark } from './install-mark.ts';
 import { lockHolder, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
@@ -140,6 +141,9 @@ aren't followed meanwhile. To let the card finish, use temper pause.`,
         return 1;
       }
     }
+    // An install that is cut off has the service off from now on too.
+    const mark = readMark(vm.home);
+    if (mark) writeMark(vm.home, { ...mark, on: false });
     // Also when it is stopped: one that failed is still switched on, and would be back after a reboot.
     await disable(vm);
     const was = state === 'running' ? 'Stopped' : 'Already stopped';

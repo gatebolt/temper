@@ -11,6 +11,7 @@ import { boardValue, githubValue } from '../temper-md.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
 import { eventText, lastEvents } from './events.ts';
+import { isInstallCut } from './install-mark.ts';
 import { holderName, lockHolder } from './lock.ts';
 import { isLeftBy, readPause } from './pause.ts';
 import { limited, locate, readNpm, sameFile, toolFolders } from './programs.ts';
@@ -370,6 +371,10 @@ export async function serviceChecks(vm: Vm, known?: ServiceFacts): Promise<Check
   const facts = known ?? (await serviceFacts(vm));
   const { state, enabled, problem } = facts;
   if (state === null) return [broken('service', problem), pauseCheck(vm)];
+  const cut = isInstallCut(vm.home)
+    ? [broken('install', "The last temper install wasn't finished", 'temper install')]
+    : [];
+  if (cut.length && state !== 'running') return [...cut, pauseCheck(vm)];
   if (state === 'missing') {
     return [broken('service', 'No watcher is installed on this VM', 'temper install'), pauseCheck(vm)];
   }
@@ -377,7 +382,7 @@ export async function serviceChecks(vm: Vm, known?: ServiceFacts): Promise<Check
     state === 'running' && !enabled
       ? [broken('service enabled', "The watcher won't come back after a reboot", 'temper start')]
       : [];
-  return [activeCheck(vm, facts), ...lost, versionCheck(vm, facts), pauseCheck(vm)];
+  return [activeCheck(vm, facts), ...cut, ...lost, versionCheck(vm, facts), pauseCheck(vm)];
 }
 
 // A header takes no other characters. Sending them anyway fails as the network does.

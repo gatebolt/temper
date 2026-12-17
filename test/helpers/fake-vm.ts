@@ -49,6 +49,7 @@ case "$*" in
   '--user restart temper-watch') unit; active=$comes; save ;;
   '--user stop temper-watch') unit; active=inactive; save ;;
   '--user daemon-reload') ;;
+  '--user show-environment') /bin/cat "$HOME/manager-env" 2>/dev/null || true ;;
   '--user show temper-watch -p ActiveEnterTimestamp --value')
     [ "$TZ" = UTC ] || { echo "fake systemctl: show needs TZ=UTC" >&2; exit 64; }
     [ "$active" != active ] || echo 'Thu 2026-12-17 09:12:00 UTC' ;;
@@ -78,6 +79,9 @@ export const GIT = {
 export const STORED_TOKEN = 'github_pat_stored';
 export const GH = {
   '--version': "echo 'gh version 2.107.0 (2026-11-30)'",
+  'auth status --hostname github.com': `echo 'github.com
+  ✓ Logged in to github.com account watcher (/home/watcher/.config/gh/hosts.yml)
+  - Active account: true'`,
   'auth token --hostname github.com': `echo "\${GH_TOKEN:-\${GITHUB_TOKEN:-${STORED_TOKEN}}}"`,
 };
 const plugin = (name: string) => ({

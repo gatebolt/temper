@@ -15,6 +15,7 @@ import { cloneDir, statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
+import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { CLAUDE, GH, GONE, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
 import { json, web } from './helpers/fake-web.ts';
@@ -34,7 +35,8 @@ const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:0
 const LOGIN = 'auth login --hostname github.com --with-token --insecure-storage';
 const ADD = 'claude plugin marketplace add anthropics/claude-plugins-official';
 const PUT = (name: string) => `claude plugin install ${name}@claude-plugins-official --scope user`;
-const READY = /^Already set up: temper \d+\.\d+\.\d+ runs, and all it needs works\. Nothing was changed\.$/;
+const READY =
+  /^Checking this VM…\nAlready set up: temper \d+\.\d+\.\d+ runs, and all it needs works\. Nothing was changed\.$/;
 
 // Keeps its token in a file, as gh does, and fails when a shell's own token reaches it.
 const gh = `[ -z "$GH_TOKEN$GITHUB_TOKEN" ] || { echo 'GH_TOKEN is set' >&2; exit 65; }
@@ -90,7 +92,7 @@ function bare(options: Options = {}) {
   const key = join(t.home, '.config', 'temper', 'kaneo');
   // Read-only calls, and what reads a file that isn't there.
   const reads =
-    /^(journalctl|loginctl|docker|git|npm|systemctl --user (is-|show)|claude (--version|auth status|plugin (list|marketplace list))|gh (--version|auth token))/;
+    /^(journalctl|loginctl|docker|git|npm|systemctl --user (is-|show)|claude (--version|auth status|plugin (list|marketplace list))|gh (--version|auth (token|status)))/;
   return {
     ...t,
     key,
@@ -221,11 +223,24 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.deepEqual(t.did(), []);
   });
 
-  test("npx's cache is refused before anything is checked", async () => {
-    const t = bare({ pluginDir: '/home/watcher/.npm/_npx/0123abcd/node_modules/@gatebolt/temper/dist' });
-    assert.equal(await install(t), 1);
-    assert.match(t.output(), /npm install -g @gatebolt\/temper\n.*temper install$/);
-    assert.deepEqual(t.order(), []);
+  test('a copy of temper that will not stay is refused before anything is checked', async () => {
+    for (const [pluginDir, said] of [
+      ['/home/w/.npm/_npx/0123abcd/node_modules/@gatebolt/temper/dist', /npx's cache/],
+      ['/home/w/.cache/pnpm/dlx/0a1b/18f-2c/node_modules/@gatebolt/temper/dist', /pnpm's cache/],
+      ['/home/w/.local/share/pnpm/store/v10/tmp/dlx-1234/node_modules/@gatebolt/temper/dist', /pnpm's cache/],
+      ['/home/w/.claude/plugins/cache/gatebolt/temper/0.17.0', /Claude's plugin folder/],
+    ] as [string, RegExp][]) {
+      const t = bare({ pluginDir });
+      assert.equal(await install(t), 1);
+      assert.match(t.output(), said);
+      assert.match(t.output(), /\n {2}npm install -g @gatebolt\/temper\n {2}temper install$/);
+      assert.deepEqual(t.order(), []);
+    }
+    const t = bare({
+      answers: [KANEO, KEY, TOKEN],
+      pluginDir: '/home/w/.local/share/pnpm/global/5/node_modules/@gatebolt/temper/dist',
+    });
+    assert.equal(await install(t), 0, t.output());
   });
 
   test('a watcher that runs outside the service is a problem', async () => {
@@ -267,7 +282,8 @@ describe('a first temper install', { concurrency: true }, () => {
     assert.equal(await install(t), 0, t.output());
     assert.equal(
       t.output(),
-      `  ✓ All checks passed
+      `Checking this VM…
+  ✓ All checks passed
   Kaneo URL:
   Kaneo key:
     ✓ works, 3 linked boards
@@ -299,7 +315,7 @@ Done. temper status shows how it's doing.`,
   test('a warning does not stop it, and is shown', async () => {
     const t = bare({ answers: [KANEO, KEY, TOKEN], programs: { docker: GONE } });
     assert.equal(await install(t), 0);
-    assert.match(t.output(), /^ {2}✓ All checks passed\n {2}! Docker isn't installed\. Only needed/);
+    assert.match(t.output(), /^Checking this VM…\n {2}✓ All checks passed\n {2}! Docker isn't installed\. Only needed/);
   });
 
   test('missing plugins are installed, the marketplace only when it is not there, and one switched off is enabled', async () => {
@@ -347,7 +363,8 @@ Done. temper status shows how it's doing.`,
     const t = bare({ answers: [KANEO, 'bad-key', KANEO, KEY, 'bad-token', TOKEN], refused: ['bad-key', 'bad-token'] });
     assert.equal(await install(t), 0, t.output());
     assert.match(t.output(), /Kaneo key:\n {4}✗ Kaneo refused the key\n {2}Kaneo URL/);
-    assert.match(t.output(), /GitHub token:\n {4}✗ GitHub refused the token\n/);
+    assert.match(t.output(), /GitHub token:\n {4}✗ GitHub refused the token\n {2}GitHub token:\n {4}✓/);
+    assert.equal(t.output().match(/Make a token at/g)?.length, 1);
     assert.equal(readFileSync(t.key, 'utf8'), `url=${KANEO}\nkey=${KEY}\n`);
     assert.equal(t.token(), TOKEN);
   });
@@ -404,7 +421,7 @@ Done. temper status shows how it's doing.`,
         ? Promise.resolve({ status: 1, stdout: '', stderr: 'Access denied' })
         : run(cmd, args, options);
     assert.equal(await install(t), 1);
-    assert.match(t.stderr(), /couldn't be switched on: .*Access denied\nOnce that is put right: temper start$/);
+    assert.match(t.stderr(), /couldn't be switched on: .*Access denied\nOnce that is put right: temper install$/);
   });
 
   test('Ctrl-C while it is being set up finishes first', async () => {
@@ -420,6 +437,138 @@ Done. temper status shows how it's doing.`,
     assert.equal(await install(t), 0);
     for (const secret of ['bad-key', KEY, 'bad-token', TOKEN]) assert.ok(!t.output().includes(secret));
     assert.ok(t.order().every((call) => !/kaneo-key|github_pat|bad-/.test(call)));
+  });
+});
+
+// Has the nth call that starts like this end as `then` says from now on, until the test puts it back.
+function breakAt(
+  t: Bare,
+  call: string,
+  then: () => Promise<never> | { status: number; stdout: string; stderr: string },
+) {
+  const { run } = t.vm;
+  t.vm.run = async (cmd, args, options) =>
+    [cmd, ...args].join(' ').startsWith(call) ? then() : run(cmd, args, options);
+  return () => void (t.vm.run = run);
+}
+const denied = () => ({ status: 1, stdout: '', stderr: 'Access denied' });
+// As if the process ended there: nothing after the call happens.
+const killed = () => Promise.reject(new Error('killed'));
+const RELOAD = 'systemctl --user daemon-reload';
+const ENABLE = 'systemctl --user enable';
+
+describe('an install that did not finish', { concurrency: true }, () => {
+  const first = { answers: [KANEO, KEY, TOKEN] };
+  // After the failure, whatever it was: status names it, and the next install asks nothing and ends with a live watcher.
+  async function isFinishedByTheNext(t: Bare, restore: () => void) {
+    restore();
+    assert.deepEqual(t.answers, []);
+    await main(['status'], t.vm);
+    assert.match(t.output(), /✗ The last temper install wasn't finished\n {6}Fix: temper install/);
+    assert.equal(await install(t), 0, t.output());
+    assert.doesNotMatch(t.output(), /Already set up|The watcher is stopped/);
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+    const before = t.output().length;
+    await main(['status'], t.vm);
+    assert.doesNotMatch(t.output().slice(before), /wasn't finished/);
+  }
+
+  test('since systemd could not read the new unit', async () => {
+    const t = bare(first);
+    const restore = breakAt(t, RELOAD, denied);
+    assert.equal(await install(t), 1);
+    await isFinishedByTheNext(t, restore);
+  });
+
+  test('since the service could not be switched on', async () => {
+    const t = bare(first);
+    const restore = breakAt(t, ENABLE, denied);
+    assert.equal(await install(t), 1);
+    await isFinishedByTheNext(t, restore);
+  });
+
+  test('since it was killed with --paused before the service was switched on', async () => {
+    const t = bare(first);
+    const restore = breakAt(t, ENABLE, killed);
+    await install(t, '--paused');
+    await isFinishedByTheNext(t, restore);
+    assert.equal(readPause(t.home)?.by, 'user');
+  });
+
+  test('since it was killed before the service was switched on, with the report of an earlier watcher about', async () => {
+    const t = bare(first);
+    t.report({ version: VERSION, current: null, watcherPaused: null });
+    const restore = breakAt(t, ENABLE, killed);
+    await install(t);
+    await isFinishedByTheNext(t, restore);
+  });
+
+  test('with a new key saved that the running watcher does not use yet', async () => {
+    const t = await running({ answers: ['', NEW_KEY], refused: [KEY] });
+    const restore = breakAt(t, RELOAD, denied);
+    assert.equal(await install(t), 1);
+    assert.match(readFileSync(t.key, 'utf8'), new RegExp(NEW_KEY));
+    assert.deepEqual(t.did(), []);
+    await isFinishedByTheNext(t, restore);
+    assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch');
+  });
+
+  test('a watcher that does not stay up leaves it unfinished', async () => {
+    const t = bare(first);
+    onSleep(t, [() => {}, () => void (t.state.active = 'activating')]);
+    assert.equal(await install(t), 1);
+    assert.equal(existsSync(markFile(t.home)), true);
+  });
+
+  test('a service that temper stop switched off, before or after it, stays off', async () => {
+    const before = await running({ answers: ['', NEW_KEY], refused: [KEY] });
+    Object.assign(before.state, { enabled: false, active: 'inactive' });
+    const after = bare(first);
+    for (const [t, call] of [
+      [before, RELOAD],
+      [after, ENABLE],
+    ] as [Bare, string][]) {
+      const restore = breakAt(t, call, denied);
+      assert.equal(await install(t), 1);
+      restore();
+      assert.equal(await main(['stop'], t.vm), 0);
+      assert.equal(await install(t), 0, t.output());
+      assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive']);
+      assert.match(t.output(), /\n {2}The watcher is stopped: temper start switches it back on\.\n\nDone\./);
+      assert.equal(existsSync(markFile(t.home)), false);
+    }
+  });
+
+  test('a token that it was given is not offered as the sign-in of the user', async () => {
+    const t = bare(first);
+    const restore = breakAt(t, RELOAD, denied);
+    await install(t);
+    rmSync(t.unit, { force: true });
+    restore();
+    assert.equal(await install(t), 0, t.output());
+    assert.doesNotMatch(t.output(), /Use this sign-in/);
+  });
+
+  test("one that ended before the token was saved still offers the user's own sign-in", async () => {
+    const t = bare({
+      token: TOKEN,
+      answers: [KANEO, KEY, 'y', KANEO, KEY, 'y'],
+      plugins: [],
+      claudeDoes: {
+        'plugin install superpowers@claude-plugins-official --scope user': '[ -e "$HOME/go" ] || exit 1',
+      },
+    });
+    assert.equal(await install(t), 1);
+    writeFileSync(join(t.home, 'go'), '');
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(t.output().match(/Use this sign-in/g)?.length, 2);
+  });
+
+  test('nothing changed leaves no mark', async () => {
+    const t = await old();
+    onSleep(t, [() => t.cancel()]);
+    assert.equal(await install(t), 130);
+    assert.equal(existsSync(markFile(t.home)), false);
   });
 });
 
@@ -456,6 +605,29 @@ describe('a gh that is signed in already', { concurrency: true }, () => {
     assert.equal(await install(t), 0, t.output());
     assert.match(t.output(), /\n {2}gh is signed in, but the watcher can't use that: GitHub refused the token\n/);
     assert.ok(!t.output().includes('Use this sign-in'));
+  });
+
+  test('one in a keyring is stored in the file of gh after a Yes, and that is said', async () => {
+    const status = (source: string) =>
+      knows({
+        ...GH,
+        'auth status --hostname github.com': `echo 'github.com
+  ✓ Logged in to github.com account other (keyring)
+  - Active account: false
+
+  ✓ Logged in to github.com account watcher (${source})
+  - Active account: true' >&2; exit 1`,
+        'auth token --hostname github.com': '/bin/cat "$HOME/gh-token"',
+        [LOGIN]: '/bin/cat > "$HOME/gh-token"',
+      });
+    const ring = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'], programs: { gh: status('keyring') } });
+    assert.equal(await install(ring), 0, ring.output());
+    assert.match(ring.output(), / {4}gh keeps it in a keyring, .*\n {4}so it is stored in gh's own file too\.\n/);
+    assert.deepEqual(ring.calls('gh').find((c) => c.args[1] === 'login')?.input, `${TOKEN}\n`);
+    const file = bare({ token: TOKEN, answers: [KANEO, KEY, 'y'], programs: { gh: status('/x/hosts.yml') } });
+    assert.equal(await install(file), 0);
+    assert.doesNotMatch(file.output(), /keyring/);
+    assert.ok(!file.did().some((call) => call.includes('login')));
   });
 
   test('a gh that gives no answer is not taken for one without a token', async () => {
@@ -526,7 +698,7 @@ describe('temper install again', { concurrency: true }, () => {
     assert.equal(await install(same), 0);
     assert.equal(
       same.output(),
-      'Already set up, and nothing was changed. The watcher is stopped: temper start switches it back on.',
+      'Checking this VM…\nAlready set up, and nothing was changed. The watcher is stopped: temper start switches it back on.',
     );
     const changed = await running({ answers: ['', NEW_KEY], refused: [KEY] });
     Object.assign(changed.state, { enabled: false, active: 'inactive' });
@@ -561,13 +733,14 @@ describe('temper install again', { concurrency: true }, () => {
     assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch');
   });
 
-  test('a first install killed before the service was switched on is finished, and starts', async () => {
-    const t = await running();
-    rmSync(statePaths(t.home).status);
-    Object.assign(t.state, { enabled: false, active: 'inactive' });
-    writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by: 'install', pid: 0 }));
-    assert.equal(await install(t), 0, t.output());
-    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+  test('a pause that another command left is lifted, and what it left undone done', async () => {
+    for (const by of ['rotate', 'update', 'prune']) {
+      const t = await running();
+      writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by, pid: 0 }));
+      assert.equal(await install(t), 0, t.output());
+      assert.equal(readPause(t.home), null, by);
+      assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch', by);
+    }
   });
 
   test('--paused pauses a watcher that needs nothing else, without a restart', async () => {
@@ -610,7 +783,8 @@ describe('a watcher that the old command set up', { concurrency: true }, () => {
     assert.equal(await install(t), 0, t.output());
     assert.equal(
       t.output(),
-      `  ✓ All checks passed
+      `Checking this VM…
+  ✓ All checks passed
   ✓ Kaneo key: works, 3 linked boards
   ✓ GitHub token: can read all 3 linked repos
   ✓ Superpowers and Matt's skills installed

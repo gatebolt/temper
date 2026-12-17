@@ -18,13 +18,15 @@ import { asService, firstLine } from './service.ts';
 
 // `installing`: as temper install asks for it, and with the programs that the unit it writes will find.
 type Options = { installing?: boolean };
+// `again`: the question alone, after an answer that was no good.
+type AskOptions = Options & { again?: boolean };
 export interface Secret<T> {
   id: 'github' | 'kaneo';
   // Whether a running watcher has to start again to use a new one.
   restart: boolean;
   // How to end the old one.
   revoke: string;
-  ask(vm: Vm, options?: Options): Promise<T>;
+  ask(vm: Vm, options?: AskOptions): Promise<T>;
   // The first check is the secret's own: unless it is ok, the secret must not be saved. The others are what it lacks.
   // `kaneo` is the key that gives the linked repos, when that isn't the saved one.
   test(vm: Vm, value: T, kaneo?: KaneoKey): Promise<Check[]>;
@@ -51,7 +53,8 @@ const github: Secret<string> = {
   id: 'github',
   restart: false,
   revoke: `Now delete the old token: ${TOKENS_URL}`,
-  ask(vm, { installing = false } = {}) {
+  ask(vm, { installing = false, again = false } = {}) {
+    if (installing && again) return askSecret(vm, '  GitHub token:');
     if (installing) {
       vm.out(`  Make a token at ${TOKENS_URL}`);
       vm.out(`  with ${TOKEN_PERMISSIONS} on each linked repo.`);
@@ -161,5 +164,12 @@ const kaneo: Secret<KaneoKey> = {
   stored: storedKaneo,
   isSame: (a, b) => a.key === b.key,
 };
+
+// Whether gh keeps its sign-in in the system's keyring, which opens for a login and not for a service. By its text: the
+// oldest gh that temper takes can't give it as JSON.
+export async function isInKeyring(vm: Vm): Promise<boolean> {
+  const r = await asService(vm, { installing: true }).run('gh', ['auth', 'status', '--hostname', 'github.com']);
+  return /Logged in to \S+ account \S+ \(keyring\)\s+- Active account: true/.test(`${r.stdout}\n${r.stderr}`);
+}
 
 export const SECRETS = { github, kaneo };
