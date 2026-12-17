@@ -30,11 +30,22 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     ],
     keys: [],
     sessions: new Map(),
+    members: [{ workspaceId: 'ws1', userId: 'u_owner', role: 'owner' }],
+    roles: [],
   };
   let currentUserId = 'u_owner';
 
   state.keysOf = (userId) => state.keys.filter((k) => k.userId === userId);
   state.expireKeys = () => { for (const k of state.keys) k.expiresAt = new Date(Date.now() - 1000).toISOString(); };
+  state.setRole = (workspaceId, role, permission) => state.roles.push({ workspaceId, role, permission });
+  state.addMember = (workspaceId, userId, role) => state.members.push({ workspaceId, userId, role });
+  // The owner role holds every right; any other role holds what setRole gave it. A non-member holds none.
+  const holds = (userId, workspaceId, permission) => {
+    const member = state.members.find((m) => m.workspaceId === workspaceId && m.userId === userId);
+    if (!member) return false;
+    return member.role === 'owner' || state.roles.some((r) => r.workspaceId === workspaceId && r.role === member.role && r.permission === permission);
+  };
+  const denied = [403, { message: 'You do not have permission', code: 'MISSING_PERMISSION' }];
   const publicUser = ({ id, name, email }) => ({ id, name, email });
   const recordActivity = (taskId, type, eventData) =>
     state.activity.push({ id: nextId('a'), taskId, type, userId: currentUserId, eventData, createdAt: new Date().toISOString() });
@@ -99,6 +110,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         return [200, project];
       }
       case 'PUT project': {
+        if (!holds(currentUserId, state.projects.find((x) => x.id === a)?.workspaceId, 'project:update')) return denied;
         const index = state.projects.findIndex((x) => x.id === a);
         const missing = ['name', 'icon', 'slug', 'description', 'isPublic'].filter((f) => body[f] === undefined);
         if (missing.length) return [400, { message: `missing ${missing.join(', ')}`, code: 'BAD_REQUEST' }];
@@ -154,6 +166,13 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         task[field] = body[field];
         task.version = (task.version ?? 0) + 1;
         return [200, task];
+      }
+      case 'DELETE task': {
+        const task = state.tasks.find((t) => t.id === a);
+        if (!task) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+        if (!holds(currentUserId, state.projects.find((x) => x.id === task.projectId)?.workspaceId, 'task:delete')) return denied;
+        state.tasks = state.tasks.filter((t) => t !== task);
+        return [200, { success: true }];
       }
       case 'GET comment': return [200, state.comments.filter((c) => c.taskId === a)];
       case 'POST comment': {
@@ -250,6 +269,13 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       const sessionToken = `sess_${randomBytes(12).toString('hex')}`;
       state.sessions.set(sessionToken, user.id);
       return [200, { token: sessionToken, user: publicUser(user) }];
+    }
+    // Unlike key management, an API key may ask what its owner may do.
+    if (call === 'POST organization/has-permission') {
+      const userId = identify(req);
+      if (!userId) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
+      const asked = Object.entries(body.permissions ?? {}).flatMap(([resource, actions]) => actions.map((action) => `${resource}:${action}`));
+      return [200, { success: asked.every((permission) => holds(userId, body.organizationId, permission)) }];
     }
     const session = sessionUser(req);
     if (call === 'POST sign-out') {
