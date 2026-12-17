@@ -8,7 +8,7 @@ argument-hint: "<ask>"
 The ask: $ARGUMENTS
 
 This command grills the ask into one card on the Kaneo board this repo is linked
-to: a Story, Bug, Chore or Improvement, with no parent. The temper watcher
+to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
 (`temper-watch`, an always-on service on the dev VM) builds it once it is in
 Ready and opens a pull request to the default branch on GitHub. This command
 never builds anything, and it runs anywhere, macOS included.
@@ -45,6 +45,9 @@ Done when both lines were found and every preflight check passed.
 
 ## 2. The grill
 
+Load `temper:kinds` first. It settles the ask's kind as question 1 of round 1,
+and says which questions that kind asks.
+
 Grill the ask in rounds. Ask the questions yourself, in this shape, rather than
 loading `mattpocock-skills:grilling`. Each round lists every open question at
 once: every decision the card needs whose own prerequisites are settled. Number
@@ -67,8 +70,10 @@ as the answer. A further round asks only the questions the new answers opened,
 numbered from 1 again. A fact you can find yourself, in the repo or a library's
 docs, you find instead of asking.
 
-The first round settles the card's type, `story`, `bug`, `chore` or
-`improvement`, by what the card does, since the type picks how it's built:
+The card's type follows the kind, by the kinds table: a bug is a `bug`, an
+improvement an `improvement`, a feature a `story`, a refactor a `chore`, and
+research a `spike`. Check the type against what the card does, since the type
+picks how it's built:
 
 - **story:** something new: new code, a new file, command, endpoint or screen.
 - **improvement:** existing behaviour made better: faster, clearer, more options.
@@ -77,12 +82,15 @@ The first round settles the card's type, `story`, `bug`, `chore` or
   moving files. A chore is built with the refactor process, which needs the tests
   to pass unchanged, so a card that adds code or behaviour is never a chore, however
   small (adding `lib/sum.js` is a story).
+- **spike:** a question to answer before anything is built. Its answer is a
+  decision, recorded on the card, and the cards it affects.
 
 Keep a grill record as you go: each decision, with its reason.
 
 **Too big for one card.** When the answers show the work runs past about 400
-hand-written lines, or splits into pieces that could ship on their own, ask once:
-*Switch to /temper:project?*
+hand-written lines, or splits into pieces that could ship on their own, or
+`temper:kinds` says the kind needs a project (a new app, a wide refactor, or a
+feature that needs the design step), ask once: *Switch to /temper:project?*
 
 - **Yes:** create the Initiative in Grilling, with the ask and the grill record so
   far as its description:
@@ -92,14 +100,14 @@ hand-written lines, or splits into pieces that could ship on their own, ask once
 - **No:** carry on, and write a Decisions line on the card saying it was kept as
   one card against the size rule, with the user's reason.
 
-Done when the user has no more answers and the card's type is settled.
+Done when the user has no more answers and the card's kind and type are settled.
 
 ## 3. The card
 
 Create the card in Backlog, with no parent:
 `card-create --json '{"type":"<type>","title":"…","description":"…","column":"Backlog"}'`.
-`card-create` attaches its type label (`type:story`, `type:bug`, `type:chore` or
-`type:improvement`). Fill its contents for its type:
+`card-create` attaches its type label (`type:story`, `type:bug`, `type:chore`,
+`type:improvement` or `type:spike`). Fill its contents for its type:
 
 - **Story** and **Improvement:** user-story line, acceptance criteria, Out of
   scope, Constraints, task checklist, Decisions, and an empty review record.
@@ -107,6 +115,7 @@ Create the card in Backlog, with no parent:
   Constraints, and empty Root cause and regression-test link sections.
 - **Chore:** scope, acceptance criteria, Out of scope, Constraints, task
   checklist, Decisions, and an empty review record.
+- **Spike:** question, investigation, decision, affected cards.
 
 Constraints go under `## Constraints`: the grill decisions that bind the card,
 each with its reason, copied word for word from the grill record. `## Out of
@@ -120,7 +129,9 @@ Show the card's ticket and title, then ask once: *Move it to Ready now?* On yes,
 
 Tell the user: in Ready, the watcher builds it on its next poll, opens a pull
 request, waits on its CI and moves the card to In Review with the PR link.
-Merging is theirs. `temper-watch status` on the VM shows what it is doing; in
-Backlog, the card waits until they move it to Ready.
+Merging is theirs. A Spike opens no pull request: the watcher writes its
+decision on the card, updates the cards it affects and moves it to Done.
+`temper-watch status` on the VM shows what it is doing; in Backlog, the card
+waits until they move it to Ready.
 
 Done when the card is on the board, in Ready or Backlog as the user chose.

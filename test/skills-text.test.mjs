@@ -497,3 +497,26 @@ test('the card skill runs a docs-only Chore without tests or a live run', () => 
 test('card sessions read docs/architecture.md before planning', () => {
   assert.match(skill('card').replace(/\n\s*/g, ' '), /`docs\/architecture\.md` exists[^.]*read it before planning/);
 });
+
+test('every grill section the kinds skill points to exists', () => {
+  const refs = [...skill('kinds').matchAll(/`\$\{CLAUDE_PLUGIN_ROOT\}\/commands\/(\w+)\.md`, section `(#+ [^`]+)`/g)];
+  assert.deepEqual(refs.map((r) => r[1]).sort(), ['bug', 'feature', 'refactor']);
+  for (const [, name, heading] of refs) assert.ok(command(name).split('\n').includes(heading), `${name}: ${heading}`);
+});
+
+test('ticket and project load the kinds skill first', () => {
+  for (const name of ['ticket', 'project']) assert.match(command(name), /Load `temper:kinds`/);
+});
+
+test('project asks Design OK? before drafting cards, and records the design first', () => {
+  const p = command('project').replace(/\n\s*/g, ' ');
+  assert.match(p, /\*Design OK\?\*/);
+  assert.match(p, /no cards are drafted until yes/i);
+  assert.match(p, /`Record the design`/);
+  assert.match(p, /`docs\/architecture\.md`/);
+  assert.match(p, /`kind:<kind>`/);
+});
+
+test('project plans a wide refactor as expand and contract', () => {
+  assert.match(command('project').replace(/\n\s*/g, ' '), /add the new shape beside the old, move the callers across in batches, delete the old/);
+});
