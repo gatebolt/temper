@@ -1203,6 +1203,23 @@ test('a failed upload is noted and the card still lands', async () => {
   assert.notEqual(await t.column('s'), 'Blocked');
 });
 
+test('a session stopped by a watcher shutdown still leaves its comment, with the VM copy of its transcript', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  controller.abort();
+  await running;
+  const id = t.cardState('KAN-1').sessions[0];
+  const mine = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.equal(mine.length, 1, t.comments('s').join('\n'));
+  assert.match(mine[0], new RegExp(`^🔧 temper: Session ${id} — stopped\n`));
+  assert.match(mine[0], new RegExp(`\\nKeys: temper KAN-1 ${id} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.equal(sessionLine(t), `Transcript: on the VM at ${keptTranscript(t, id)}`);
+  assert.deepEqual(fake.state.uploads, []);
+});
+
 test('a missing transcript is noted in the session comment', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
   // Claude keeps its transcripts under CLAUDE_CONFIG_DIR when it is set; the fake writes under ~/.claude regardless.
