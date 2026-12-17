@@ -369,6 +369,23 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
       '      Fix: in temper install, give the address Kaneo is set up with (its KANEO_CLIENT_URL or KANEO_API_URL)',
   ],
   [
+    'boards that the watcher skips',
+    {},
+    (t) =>
+      t.report({
+        ...REPORT,
+        skipped: [
+          { name: 'LINK (gatebolt/links)', reason: 'AI Snr Dev has extra right task:delete' },
+          { name: 'OPS (gatebolt/ops)', reason: "AI Snr Dev isn't a member: run /temper:setup" },
+        ],
+      }),
+    `  ✗ The watcher skips LINK (gatebolt/links): AI Snr Dev has extra right task:delete
+      Fix: run /temper:setup in one repo of that workspace
+  ✗ The watcher skips OPS (gatebolt/ops): AI Snr Dev isn't a member: run /temper:setup
+      Fix: run /temper:setup in one repo of that workspace
+`,
+  ],
+  [
     'no Kaneo',
     { kaneo: () => new TypeError('fetch failed') },
     null,
@@ -775,6 +792,7 @@ test("text from outside can't drive the terminal", async () => {
     current: { ...REPORT.current, ticket: `LINK-20${nasty}\n  ✓ made up` },
     queue: [`LINK-21${nasty}`],
     prs: [{ ticket: null, url: `https://x${nasty}`, phase: 'ci' }],
+    skipped: [{ name: `OPS${nasty}\n  ✓ made up`, reason: 'no rights' }],
   });
   writeFileSync(t.events, `2026-12-17T10:38:00.000Z LINK-1 build: ${nasty}text\n`);
   const { text } = await status(t);
@@ -959,6 +977,42 @@ test('both versions when the watcher runs another one', async () => {
     text,
   );
   assert.equal(code, 0);
+});
+
+test('who the running watcher acts as, when that is not who would sign in now', async () => {
+  for (const [actingAs, said] of [
+    [null, /! The watcher isn't signed in to Kaneo\n {6}Fix: temper logs shows why\n/],
+    [
+      { name: 'AI Snr Dev', email: 'old@gatebolt.com' },
+      /! The watcher still acts as AI Snr Dev \(old@gatebolt\.com\)\n {6}Fix: temper stop, then temper start\n/,
+    ],
+  ] as const) {
+    const t = await healthy();
+    t.report({ ...REPORT, actingAs });
+    const { code, text } = await status(t);
+    assert.match(text, said);
+    assert.equal(code, 0);
+    Object.assign(t.state, { active: 'inactive', enabled: false });
+    t.vm.out('--');
+    await main(['status'], t.vm);
+    assert.doesNotMatch(t.output().split('--\n')[1], /The watcher (isn't signed in|still acts)/);
+  }
+});
+
+test('a board that is skipped for a cycle only is a warning, and a stopped watcher skips none', async () => {
+  const skipped = [
+    { name: 'LINK', reason: "Kaneo refused a request (403); checking AI Snr Dev's rights again next cycle" },
+    { name: 'OPS', reason: "could not check AI Snr Dev's rights (timeout); trying again next cycle" },
+  ];
+  const t = await healthy();
+  t.report({ ...REPORT, skipped });
+  const { code, text } = await status(t);
+  assert.match(text, /! The watcher skips LINK: Kaneo refused a request .* next cycle\n {2}! The watcher skips OPS: /);
+  assert.equal(code, 0);
+  Object.assign(t.state, { active: 'inactive', enabled: false });
+  t.vm.out('--');
+  await main(['status'], t.vm);
+  assert.doesNotMatch(t.output().split('--\n')[1], /skips/);
 });
 
 test('a bot that is in no workspace yet is fine, and what is next is said', async () => {

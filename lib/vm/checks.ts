@@ -422,6 +422,29 @@ export async function serviceChecks(vm: Vm, known?: ServiceFacts): Promise<Check
   return [activeCheck(vm, facts), ...cut, ...lost, versionCheck(vm, facts), pauseCheck(vm)];
 }
 
+// What the running watcher says of itself in Kaneo: that it acts as nobody yet, or still as someone else than `kaneo`
+// was signed in as, and the boards it leaves out.
+export function watcherChecks(vm: Vm, { state, active }: ServiceFacts, kaneo: Check): Check[] {
+  const report = readStatus(vm);
+  if (state !== 'running' || active === 'activating' || !report) return [];
+  const checks: Check[] = [];
+  const { actingAs, skipped = [] } = report;
+  if (kaneo.result === 'ok' && actingAs === null) {
+    checks.push(warning('acting as', "The watcher isn't signed in to Kaneo", 'temper logs shows why'));
+  } else if (kaneo.result === 'ok' && actingAs && actingAs.email !== kaneo.account) {
+    const who = oneLine(`${actingAs.name} (${actingAs.email})`);
+    checks.push(warning('acting as', `The watcher still acts as ${who}`, 'temper stop, then temper start'));
+  }
+  for (const { name, reason } of skipped) {
+    const found = oneLine(`The watcher skips ${name}: ${reason}`);
+    // The watcher's words for what it asks Kaneo again by itself.
+    const passes = /next cycle$/.test(found);
+    const fix = 'run /temper:setup in one repo of that workspace';
+    checks.push(passes ? warning('board', found) : broken('board', found, fix));
+  }
+  return checks;
+}
+
 // A header takes no other characters. Sending them anyway fails as the network does.
 const sendable = (secret: string) => /^[!-~]+$/.test(secret);
 

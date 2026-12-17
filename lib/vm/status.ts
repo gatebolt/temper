@@ -14,6 +14,7 @@ import {
   serviceFacts,
   storedToken,
   toolChecks,
+  watcherChecks,
 } from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
@@ -35,11 +36,16 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
   blocked: 'needs you: its card is Blocked',
 };
 
-async function webChecks(vm: Vm) {
+async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
   const token = storedToken(vm);
   const keyring = keyringChecks(vm, LOGOUT_FIX.install);
   const kaneo = await kaneoCheck(vm);
-  return [kaneo, ...(await githubChecks(vm, kaneo.projects, await token)), ...(await keyring)];
+  return [
+    kaneo,
+    ...watcherChecks(vm, await facts, kaneo),
+    ...(await githubChecks(vm, kaneo.projects, await token)),
+    ...(await keyring),
+  ];
 }
 
 function stateText(vm: Vm, { state, active, exit, since }: ServiceFacts) {
@@ -105,7 +111,7 @@ export const status: Command = {
 Show whether everything is OK, and how to fix what isn't.
 
 It checks the tools, the service, who the watcher acts as in Kaneo, the
-GitHub token and each linked repo. Then it
+GitHub token, each linked repo and any board the watcher skips. Then it
 shows what the watcher is doing. It changes nothing. The exit code
 is 1 when something is broken; warnings alone leave it 0.`,
   async run(args, vm) {
@@ -116,7 +122,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
       toolChecks(vm),
       pluginChecks(vm),
       asking.then((known) => serviceChecks(vm, known)),
-      webChecks(vm),
+      webChecks(vm, asking),
     ]);
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
