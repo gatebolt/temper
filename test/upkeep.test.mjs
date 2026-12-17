@@ -281,6 +281,20 @@ test('a conflict comments the files and moves to In Progress', async () => {
   assert.equal(t.scratchLeft(), false);
 });
 
+test('a conflict on a card already In Progress leaves it there, with no move logged', async () => {
+  const t = await setup({ column: 'In Progress', phase: 'ci', checks: ['pass'] });
+  moveMain(t, 'thing.txt', 'other\n');
+  const moves = () => t.comments().filter((c) => c.includes('Moved to'));
+  const before = moves().length;
+  assert.equal(await t.upkeep(), 'conflict');
+  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal(moves().length, before);
+  assert.ok(t.comments().some((c) => c.includes(`Conflict: merging main into ${t.branch} conflicts in thing.txt`)));
+  assert.doesNotMatch(t.lines.join('\n'), /board: column/);
+  assert.ok(t.lines.includes(`KAN-${t.card.number} upkeep: conflict with main`), t.lines.join('\n'));
+  assert.equal(t.prs.get(t.card.id).phase, 'fixing');
+});
+
 test('upkeep leaves a card being fixed alone (phase fixing)', async () => {
   const t = await setup({ phase: 'fixing', checks: ['fail'] });
   moveMain(t);

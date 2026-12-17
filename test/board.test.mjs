@@ -137,6 +137,21 @@ test('card-move emits a column event and a milestone comment', async () => {
   assert.equal((await ok('card-get', { ref: 'KAN-3' })).column, 'In Progress');
 });
 
+test('a card already in the column is neither moved nor logged, and a note is still said', async () => {
+  await boot();
+  await ok('columns-ensure');
+  await ok('card-create', { type: 'story', title: 'c', column: 'In Progress' });
+  const logged = await eventLog();
+  const sent = fake.requests.length;
+  await ok('card-move', { ref: '#1', column: 'In Progress' });
+  await ok('card-move', { ref: '#1', column: 'in progress', note: 'Merging main conflicts' });
+  const made = fake.requests.slice(sent).filter((r) => r.method !== 'GET');
+  assert.deepEqual(made.map((r) => [r.method, r.path.split('/').slice(0, 3).join('/')]), [['POST', '/api/comment']]);
+  assert.equal(made[0].body.content, '🔧 temper: Merging main conflicts');
+  assert.equal(await eventLog(), logged);
+  assert.equal((await ok('card-get', { ref: '#1' })).column, 'In Progress');
+});
+
 test("log lines name the card by its ticket, so one board's #1 isn't another's", async () => {
   await boot();
   const other = fake.state.addProject({ slug: 'oth' });

@@ -363,6 +363,11 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     if (!to) throw new Error(`no column named ${column}`);
     // A task carries its column as a slug in status.
     const { status } = await client.request('GET', `/task/${card.id}`);
+    // Already there: nothing moves, so nothing is logged and no move comment is made. A note is still said.
+    if (status === to.slug) {
+      if (note) await postComment(card, note);
+      return;
+    }
     const from = columnName(cols.find((c) => c.slug === status)?.name ?? status);
     await client.request('PUT', `/task/status/${card.id}`, { status: to.slug });
     await log(card.number, `column — ${from} → ${column}`);
