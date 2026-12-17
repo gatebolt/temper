@@ -817,6 +817,27 @@ describe('what changes after it was judged', { concurrency: true }, () => {
     assert.match(t.output(), /old-app {3}was moved to ~\S+ by a prune that was cut off, and its old place is taken\n/);
   });
 
+  test('a worktree made at its old path by then keeps its branch and what git has on it', async () => {
+    let sha = '';
+    let add = () => {};
+    const t = vm([links(card(12, 'Done'))], {
+      answers: ['y'],
+      github: onAsk(
+        3,
+        () => sha,
+        () => add(),
+      ),
+    });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    sha = git(tree, 'rev-parse', 'HEAD');
+    add = () => void git(dir, 'worktree', 'add', '-q', '-f', tree, 'feat/link-12-health');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.equal(git(tree, 'symbolic-ref', '--short', 'HEAD'), 'feat/link-12-health');
+    assert.equal(git(tree, 'rev-parse', 'HEAD'), sha);
+    assert.deepEqual(inTrash(t), []);
+  });
+
   test('what is found inside is named by the place it went back to', async () => {
     for (const repo of [LINKS, OLD]) {
       let sha = '';

@@ -341,9 +341,12 @@ async function approved(vm: Vm, trash: Trash, judge: () => Promise<Keep[]>): Pro
   throw new Kept(`${said(foundText(vm, now))} now${place}`);
 }
 
-// Takes git's entries and the branches of a card whose folders were judged in the trash.
+// Takes git's entries and the branches of a card whose folders were judged in the trash. Somebody can have made a new
+// worktree at an old path by then: git's entry is that one's, and so is the branch it is on.
 function forgetCard(copy: Copy, worktrees: Worktree[], tips: Map<string, string>, trash: Trash) {
+  const isNew = (tree: Worktree) => isThere(path.join(tree.path, '.git'));
   worktrees.forEach((tree, n) => {
+    if (isNew(tree)) return;
     const entry = entryOf(copy, tree);
     renameSync(entry, path.join(trash.dir, `entry-${n}`));
     try {
@@ -352,7 +355,9 @@ function forgetCard(copy: Copy, worktrees: Worktree[], tips: Map<string, string>
       /* it has others */
     }
   });
+  const inUse = worktreesOf(copy).filter(isNew);
   for (const [branch, tip] of tips) {
+    if (inUse.some((tree) => tree.branch === branch)) continue;
     if (tipOf(copy.clone, branch) !== tip) throw new Error(`${branch} has moved`);
     safeGit(copy.clone, ['branch', '-q', '-D', '--', branch]);
   }
