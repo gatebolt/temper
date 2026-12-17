@@ -5,6 +5,7 @@ import {
   LOGOUT_FIX,
   VERSION_CHANGED,
   githubChecks,
+  incompleteChecks,
   kaneoCheck,
   keyringChecks,
   otherVersion,
@@ -127,7 +128,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     ]).finally(() => web.catch(() => {})); // it may have a session in Kaneo to end
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
-    const checks = groups.flat();
+    const checks = [...incompleteChecks(vm), ...groups.flat()];
     const { state } = facts;
 
     const installed = versionText(readVersion(vm.pluginDir));

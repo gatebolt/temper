@@ -393,6 +393,12 @@ export function otherCopyCheck(vm: Vm, result: 'broken' | 'warning'): Check | nu
 const updateFix = (vm: Vm) =>
   otherCopy(vm) && !existsSync(incompleteFile(vm.home)) ? 'temper install' : 'temper update';
 
+// What a killed update can leave. While it is at work that is as it should be.
+export function incompleteChecks(vm: Vm): Check[] {
+  if (!existsSync(incompleteFile(vm.home)) || lockHolder(vm.home)?.by === 'update') return [];
+  return [broken('files', "temper's files may be incomplete, as an update didn't finish", 'temper update')];
+}
+
 function restartingCheck(vm: Vm, exit: string): Check {
   if (exit === VERSION_CHANGED) {
     return warning('service', 'The watcher is restarting, on the version that was just installed');

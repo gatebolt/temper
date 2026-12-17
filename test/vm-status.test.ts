@@ -9,7 +9,7 @@ import { statePaths } from '../lib/paths.ts';
 import { githubChecks, kaneoCheck, repoAccess, toolChecks } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { writePause } from '../lib/vm/pause.ts';
-import { enable, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import {
   CLAUDE,
@@ -976,6 +976,29 @@ test('both versions when the watcher runs another one', async () => {
     text,
   );
   assert.equal(code, 0);
+});
+
+test('files that may be incomplete come first, whatever the watcher does, unless the update is still at it', async (ctx) => {
+  const FIRST = "  ✗ temper's files may be incomplete, as an update didn't finish\n      Fix: temper update\n";
+  const states = [
+    {},
+    { active: 'activating', exit: '1' },
+    { active: 'inactive' },
+    { active: 'inactive', enabled: false },
+  ];
+  for (const state of states) {
+    const t = await healthy({ programs: { git: GONE } });
+    writeFileSync(incompleteFile(t.home), '');
+    Object.assign(t.state, state);
+    const { code, text } = await status(t);
+    assert.equal(text.indexOf('  ✗'), text.indexOf(FIRST), text);
+    assert.ok(text.includes(FIRST), text);
+    assert.equal(code, 1);
+  }
+  const t = await healthy();
+  writeFileSync(incompleteFile(t.home), '');
+  holdLock(t.home, 'update', (await temperProcess(ctx, 'update')).pid);
+  assert.doesNotMatch((await status(t)).text, /may be incomplete/);
 });
 
 test('who the running watcher acts as, when that is not who would sign in now', async () => {
