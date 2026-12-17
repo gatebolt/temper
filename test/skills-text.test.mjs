@@ -326,7 +326,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.15.0');
+  assert.equal(plugin.version, '0.16.0');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
@@ -531,4 +531,52 @@ test("cleanup treats chore/ branches as temper's", () => {
   const r = readme();
   assert.match(r, /`feat\/`, `fix\/`, `refactor\/`, `chore\/`/);
   assert.match(r, /feat\/ fix\/ refactor\/ chore\/ worktree-/);
+});
+
+test('the card skill runs a docs-only Chore without tests or a live run', () => {
+  const chore = skill('card').split('## Chore')[1].split('\n## ')[0].replace(/\n\s*/g, ' ');
+  assert.match(chore, /`docs only: yes`/);
+  assert.match(chore, /no tests are added/);
+  assert.match(chore, /`Live test: skipped — docs only`/);
+  assert.match(chore, /baseline, `temper:check` and the finish-equivalent's fresh-clone gates still run/);
+});
+test('card sessions read docs/architecture.md before planning', () => {
+  assert.match(skill('card').replace(/\n\s*/g, ' '), /`docs\/architecture\.md` exists[^.]*read it before planning/);
+});
+
+test('every grill section the kinds skill points to exists', () => {
+  const refs = [...skill('kinds').matchAll(/`\$\{CLAUDE_PLUGIN_ROOT\}\/commands\/(\w+)\.md`, section `(#+ [^`]+)`/g)];
+  assert.deepEqual(refs.map((r) => r[1]).sort(), ['bug', 'feature', 'refactor']);
+  for (const [, name, heading] of refs) assert.ok(command(name).split('\n').includes(heading), `${name}: ${heading}`);
+});
+
+test('ticket and project load the kinds skill first', () => {
+  for (const name of ['ticket', 'project']) assert.match(command(name), /Load `temper:kinds`/);
+});
+
+test('project asks Design OK? before drafting cards, and records the design first', () => {
+  const p = command('project').replace(/\n\s*/g, ' ');
+  assert.match(p, /\*Design OK\?\*/);
+  assert.match(p, /no cards are drafted until yes/i);
+  assert.match(p, /`Record the design`/);
+  assert.match(p, /`docs\/architecture\.md`/);
+  assert.match(p, /`kind:<kind>`/);
+});
+
+test('project plans a wide refactor as expand and contract', () => {
+  assert.match(command('project').replace(/\n\s*/g, ' '), /add the new shape beside the old, move the callers across in batches, delete the old/);
+});
+
+test('no file mentions the retired overhaul command', () => {
+  const out = spawnSync('git', ['grep', '-n', '-i', '-E', 'temper:overhaul|commands/overhaul\\.md|/overhaul', '--', ':!.scratch', ':!test/skills-text.test.mjs'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(out.stdout, '');
+});
+
+test('setup and standards put the install step first in the Gates line', () => {
+  const setup = command('setup').replace(/\n\s*/g, ' ');
+  assert.match(setup, /the first command is always the stack's install step/);
+  assert.match(setup, /`package-lock\.json` → `npm ci`/);
+  assert.match(setup, /An existing Gates line without the install step first is one of those differences/);
+  const standards = skill('standards').replace(/\n\s*/g, ' ');
+  assert.match(standards, /the new Gates line, whose first command is still the stack's install step/);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prints a card's review plan: the fixed point its diff is taken from, the panel tier (full | light) and whether
-// it gets a quality seat. Exits 2 on a usage error or when the plan can't be made.
+// it gets a quality seat and whether the diff is docs only. Exits 2 on a usage error or when the plan can't be made.
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,5 +32,6 @@ try {
 if (flags.json) process.stdout.write(`${JSON.stringify(plan)}\n`);
 else {
   process.stdout.write(`fixed point: ${plan.fixedPoint} (${plan.fixedReason})\npanel: ${plan.panel} (${plan.panelReason})\n`
-    + `quality: ${plan.quality ? 'yes' : 'no'} (${plan.qualityReason})\n`);
+    + `quality: ${plan.quality ? 'yes' : 'no'} (${plan.qualityReason})\n`
+    + `docs only: ${plan.docsOnly ? 'yes' : 'no'} (${plan.docsOnlyReason})\n`);
 }
