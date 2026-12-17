@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueue, epicRollUp, goMoves, hasEnded, nextCard, pickAcross, projectBlockMove, wrapUpDue } from '../lib/workflow.mjs';
+import { buildQueue, epicRollUp, goMoves, hasEnded, nextCard, pickAcross, projectBlockMove, wrapUpDue } from '../lib/workflow.ts';
 
 let n = 0;
 const card = (over) => ({

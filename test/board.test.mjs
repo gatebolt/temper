@@ -9,7 +9,7 @@ import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { createClient } from '../lib/kaneo.ts';
-import { createBoard, githubRepoOf, isTemperComment, movedTo } from '../lib/board.mjs';
+import { createBoard, githubRepoOf, isTemperComment, movedTo } from '../lib/board.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];

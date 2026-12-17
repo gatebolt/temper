@@ -19,7 +19,7 @@ import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.ts';
-import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
+import { createBoard, MOVE_MARKER } from '../lib/board.ts';
 import { githubHost } from '../lib/githost/github.mjs';
 import { mirrorDir } from '../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';

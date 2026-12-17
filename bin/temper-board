@@ -7,7 +7,7 @@ const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'l
 const load = (name) => import(pathToFileURL(join(lib, name)).href);
 const { createClient } = await load('kaneo.ts');
 const { appendEvent, redact } = await load('events.ts');
-const board = await load('board.mjs');
+const board = await load('board.ts');
 const { UsageError, exitWith, parseFlags } = await load('cli.ts');
 const { kaneoCredentials } = await load('keyfile.ts');
 

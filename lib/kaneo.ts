@@ -17,6 +17,13 @@ export class KaneoError extends Error {
   }
 }
 
+// `request` answers whatever JSON Kaneo sent: its shapes are read where they are used.
+export type Client = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  request(method: string, path: string, body?: unknown): Promise<any>;
+  recentRequests(): number;
+};
+
 const defaultSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createClient({ url, token, fetch = globalThis.fetch, sleep = defaultSleep, timeoutMs = TIMEOUT_MS, now = Date.now, perMinute = PER_MINUTE }: {
@@ -27,7 +34,7 @@ export function createClient({ url, token, fetch = globalThis.fetch, sleep = def
   timeoutMs?: number;
   now?: () => number;
   perMinute?: number;
-}) {
+}): Client {
   const secrets = [token];
   const fail = (status: number, code: string | undefined, message: string) =>
     new KaneoError({ status, code, message: redact(message, secrets) });

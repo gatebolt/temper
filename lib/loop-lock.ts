@@ -5,27 +5,31 @@ import path from 'node:path';
 // A starter that died mid-takeover leaves its takeover file; past this it no longer counts.
 const TAKEOVER_STALE_MS = 10_000;
 
-const syncSleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
-function create(file, pid) {
+const syncSleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const read = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+function create(file: string, pid: number) {
   try {
     writeFileSync(file, `${pid}\n`, { flag: 'wx' });
     return true;
   } catch (err) {
-    if (err.code !== 'EEXIST') throw err;
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     return false;
   }
 }
 
-export function loopAlive(pid) {
+export function loopAlive(pid: number) {
   if (!Number.isInteger(pid) || pid < 2 || pid === process.pid) return false;
-  try { process.kill(pid, 0); } catch (err) { if (err.code !== 'EPERM') return false; }
+  try { process.kill(pid, 0); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EPERM') return false; }
   // After a reboot the pid can be another program's.
   try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('temper-watch'); } catch { return true; }
 }
 
 // Null once `pidFile` holds `pid`, else the pid of the live loop that holds it. `onStale` is a test seam.
-export function takeLock(pidFile, { pid = process.pid, isAlive = loopAlive, onStale = () => {} } = {}) {
+export function takeLock(pidFile: string, { pid = process.pid, isAlive = loopAlive, onStale = () => {} }: {
+  pid?: number;
+  isAlive?: (pid: number) => boolean;
+  onStale?: (seen: string | null) => void;
+} = {}) {
   mkdirSync(path.dirname(pidFile), { recursive: true });
   const takeover = `${pidFile}.takeover`;
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -51,6 +55,6 @@ export function takeLock(pidFile, { pid = process.pid, isAlive = loopAlive, onSt
   return 'unknown';
 }
 
-export function releaseLock(pidFile, pid = process.pid) {
+export function releaseLock(pidFile: string, pid = process.pid) {
   if (read(pidFile)?.trim() === String(pid)) rmSync(pidFile, { force: true });
 }

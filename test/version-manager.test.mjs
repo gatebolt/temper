@@ -14,7 +14,7 @@ import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { createClient } from '../lib/kaneo.ts';
-import { createBoard } from '../lib/board.mjs';
+import { createBoard } from '../lib/board.ts';
 import { githubHost } from '../lib/githost/github.mjs';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
 import { runCycle } from '../lib/watch.mjs';

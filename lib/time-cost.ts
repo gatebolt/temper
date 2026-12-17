@@ -1,32 +1,38 @@
 // The time entries the watcher writes, and the `## Time and cost` table it adds up from them.
+import type { Card } from './board.ts';
 import { sectionOf } from './description.ts';
-import { treeOf } from './workflow.mjs';
+import type { Usage } from './relay.ts';
+import { treeOf } from './workflow.ts';
+
+type Entry = { description?: string | null; duration?: number | null };
 
 const SESSION = 'temper: card session — ';
 const LANDING = 'temper: landing — ';
 const HEADING = 'Time and cost';
 
 // A figure the session never reported (it was killed, say) is unknown, not zero.
-export function sessionFigures(usage) {
+export function sessionFigures(usage?: Partial<Usage> | null) {
   const { input_tokens: input, output_tokens: output, cost_usd: cost } = usage ?? {};
   return {
     tokens: Number.isFinite(input) && Number.isFinite(output) ? `tokens in ${input} / out ${output}` : 'tokens unknown',
-    cost: Number.isFinite(cost) ? `$${cost.toFixed(2)}` : 'unknown',
+    cost: Number.isFinite(cost) ? `$${(cost as number).toFixed(2)}` : 'unknown',
   };
 }
 
-export function sessionEntry(usage) {
+export function sessionEntry(usage?: Partial<Usage> | null) {
   const { tokens, cost } = sessionFigures(usage);
   return `${SESSION}${tokens}, ${cost === 'unknown' ? 'cost unknown' : cost}`;
 }
-export const landingEntry = (how) => `${LANDING}${how}`;
+export const landingEntry = (how: string) => `${LANDING}${how}`;
 
-const NOTHING = { sessions: 0, landings: 0, seconds: 0, input: 0, output: 0, noTokens: 0, cents: 0, noCost: 0 };
-const add = (a, b) => Object.fromEntries(Object.keys(NOTHING).map((k) => [k, a[k] + b[k]]));
-const sum = (list) => list.reduce(add, NOTHING);
+type Totals = { sessions: number; landings: number; seconds: number; input: number; output: number; noTokens: number; cents: number; noCost: number };
+const NOTHING: Totals = { sessions: 0, landings: 0, seconds: 0, input: 0, output: 0, noTokens: 0, cents: 0, noCost: 0 };
+const add = (a: Totals, b: Totals) =>
+  Object.fromEntries(Object.keys(NOTHING).map((k) => [k, a[k as keyof Totals] + b[k as keyof Totals]])) as Totals;
+const sum = (list: Totals[]) => list.reduce(add, NOTHING);
 
 // An entry that isn't temper's, such as time a person logged, counts as nothing.
-function read({ description, duration }) {
+function read({ description, duration }: Entry): Totals {
   const text = String(description ?? '');
   const seconds = duration ?? 0;
   if (text.startsWith(LANDING)) return { ...NOTHING, landings: 1, seconds };
@@ -40,29 +46,29 @@ function read({ description, duration }) {
   };
 }
 
-function formatTime(seconds) {
+function formatTime(seconds: number) {
   const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
   return [h && `${h}h`, (h || m) && `${m}m`, `${s}s`].filter(Boolean).join(' ');
 }
 
-function figure(text, sessions, unknown) {
+function figure(text: string, sessions: number, unknown: number) {
   if (!sessions) return '—';
   if (unknown === sessions) return 'unknown';
   return unknown ? `${text} + ${unknown} unknown` : text;
 }
 
-const count = (n) => n.toLocaleString('en-US');
-const cells = (t) => [
+const count = (n: number) => n.toLocaleString('en-US');
+const cells = (t: Totals) => [
   t.landings ? `${t.sessions} + ${t.landings} landing${t.landings === 1 ? '' : 's'}` : String(t.sessions),
   formatTime(t.seconds),
   figure(`${count(t.input)} / ${count(t.output)}`, t.sessions, t.noTokens),
   figure(`$${(t.cents / 100).toFixed(2)}`, t.sessions, t.noCost),
 ];
-const row = (list) => `| ${list.join(' | ')} |`;
-const inCell = (text) => text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+const row = (list: string[]) => `| ${list.join(' | ')} |`;
+const inCell = (text: string) => text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 
 // The cards under `top`, each followed by its own.
-function under(top, cards, seen = new Set([top.id])) {
+function under(top: Card, cards: Card[], seen = new Set([top.id])): Card[] {
   return cards.filter((c) => c.parentId === top.id && !seen.has(c.id)).flatMap((c) => {
     seen.add(c.id);
     return [c, ...under(c, cards, seen)];
@@ -70,9 +76,9 @@ function under(top, cards, seen = new Set([top.id])) {
 }
 
 // `entries` maps a card's id to its time entries. The total adds each card's own entries, never an epic's subtotal.
-export function timeAndCostTable(initiative, cards, entries) {
-  const own = (card) => sum((entries.get(card.id) ?? []).map(read));
-  const cardRow = (card, mark, total) =>
+export function timeAndCostTable(initiative: Card, cards: Card[], entries: Map<string, Entry[]>) {
+  const own = (card: Card) => sum((entries.get(card.id) ?? []).map(read));
+  const cardRow = (card: Card, mark: string, total: Totals) =>
     row([card.ticket, `${inCell(card.title)}${mark}`, card.type ?? '—', card.column, ...cells(total)]);
   const tree = under(initiative, cards);
   const rows = tree.map((card) => {
@@ -91,7 +97,7 @@ export function timeAndCostTable(initiative, cards, entries) {
 }
 
 // Only the table is replaced, so text a person adds beside it stays.
-export function withTimeAndCost(description, table) {
+export function withTimeAndCost(description: string, table: string[]) {
   const { lines, start, end } = sectionOf(description, HEADING);
   if (start < 0) {
     return [...(description.trim() ? [description.trimEnd(), ''] : []), `## ${HEADING}`, '', ...table].join('\n');

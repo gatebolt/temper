@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStreamLine } from '../lib/relay.mjs';
+import { parseStreamLine } from '../lib/relay.ts';
 
 const assistant = (text) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
 

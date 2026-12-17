@@ -9,7 +9,7 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
-import { prStore } from '../lib/prs.mjs';
+import { prStore } from '../lib/prs.ts';
 import { upkeepPr } from '../lib/upkeep.mjs';
 
 const TOKEN = 'tok-UPKEEP-SECRET-123';

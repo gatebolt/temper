@@ -1,11 +1,40 @@
-import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.mjs';
+import type { Client, KaneoError } from './kaneo.ts';
+import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
+
+export type Card = {
+  id: string;
+  number: number;
+  ticket: string;
+  title: string;
+  description: string;
+  column: string;
+  position: number;
+  labels: string[];
+  type: string | null;
+  blockedBy: string[];
+  parentId: string | null;
+};
+type Column = { id: string; name: string; slug: string; isFinal?: boolean };
+type LabelRow = { id: string; name: string };
+type Relation = { relationType: string; sourceTaskId: string; targetTaskId: string };
+export type Comment = { id: string; taskId?: string; content: string; createdAt?: string };
+export type Project = {
+  id: string;
+  name: string;
+  slug: string;
+  workspaceId: string;
+  icon: string | null;
+  description: string | null;
+  isPublic: boolean;
+  includeSubtasks?: boolean;
+};
 
 export const MARKER = '🔧 temper:';
 // A move's comment has its own marker, which a card-comment can't start with: only temper's moves count as moves.
 export const MOVE_MARKER = '🔀 temper:';
 const MOVED = `${MOVE_MARKER} Moved to `;
 
-const TYPES = LABELS.filter((l) => l.startsWith('type:')).map((l) => l.slice(5));
+const TYPES = LABELS.filter((l: string) => l.startsWith('type:')).map((l: string) => l.slice(5));
 const COMMENT_MAX = 10_000;
 const LABEL_COLOR = '#6366f1';
 const PROJECT_ICON = 'Layout';
@@ -13,7 +42,7 @@ const PROJECT_ICON = 'Layout';
 // Kaneo takes any slug, but the key starts every ticket, card branch and merge trailer: ASCII letters and
 // digits, in runs joined by single dashes.
 const KEY = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
-function checkKey(slug) {
+function checkKey(slug: unknown) {
   if (typeof slug !== 'string' || !KEY.test(slug)) {
     throw new Error(`project key ${JSON.stringify(slug ?? '')} can't be used: a key is letters and digits, `
       + 'in runs joined by single dashes, such as LINK, APP2 or LINK-SHORTENER');
@@ -22,44 +51,50 @@ function checkKey(slug) {
 
 // Columns are matched by name, ignoring case and surrounding spaces: a user's "In progress" is temper's
 // In Progress. A name temper doesn't know is kept as it is.
-const fold = (name) => String(name ?? '').trim().toLowerCase();
-export const sameColumn = (a, b) => fold(a) === fold(b);
-export const columnName = (name) => COLUMNS.find((c) => sameColumn(c, name)) ?? name;
+const fold = (name: unknown) => String(name ?? '').trim().toLowerCase();
+export const sameColumn = (a: unknown, b: unknown) => fold(a) === fold(b);
+export const columnName = (name: string) => COLUMNS.find((c) => sameColumn(c, name)) ?? name;
 
 // The column a move's comment names, or null for any other comment.
-export function movedTo(content) {
+export function movedTo(content: unknown) {
   const text = String(content ?? '');
   return text.startsWith(MOVED) ? columnName(text.slice(MOVED.length).split('\n')[0].trim()) : null;
 }
-export const isTemperComment = (content) =>
+export const isTemperComment = (content: unknown) =>
   [MARKER, MOVE_MARKER].some((m) => String(content ?? '').trim().startsWith(m));
 
 export const GITHUB_LINE = 'GitHub:';
 
 const GITHUB_URL = /^(?:[\w.-]+@github\.com:|(?:https?|ssh|git):\/\/(?:[^@/]+@)?github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i;
 
-export function githubRepoOf(remoteUrl) {
+export function githubRepoOf(remoteUrl: unknown) {
   const m = String(remoteUrl ?? '').trim().match(GITHUB_URL);
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-export function githubOf(description) {
+export function githubOf(description: unknown) {
   const line = String(description ?? '').split('\n').find((l) => l.startsWith(GITHUB_LINE));
   return line?.slice(GITHUB_LINE.length).trim() || null;
 }
 
-const sameRepo = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+const sameRepo = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
-export function createBoard({ client, projectId, workspaceId, events = () => {} }) {
-  let project;
+export function createBoard({ client, projectId, workspaceId, events = () => {} }: {
+  client: Client;
+  projectId: string;
+  workspaceId?: string;
+  events?: (line: string) => void;
+}) {
+  let project: Project | undefined;
   const getProject = async () => (project ??= await client.request('GET', `/project/${projectId}`));
   const getWorkspaceId = async () => workspaceId ?? (await getProject()).workspaceId;
 
-  async function columns() {
+  async function columns(): Promise<Column[]> {
     return client.request('GET', `/column/${projectId}`);
   }
 
   async function ensureColumns() {
+    // eslint-disable-next-line prefer-const
     let existing = await columns();
     const todo = existing.find((c) => c.slug === 'to-do' && c.name !== COLUMN.backlog);
     if (todo && !existing.some((c) => c.name === COLUMN.backlog)) {
@@ -74,12 +109,12 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     }
     for (const col of existing) {
       const name = columnName(col.name);
-      if (COLUMNS.includes(name) && Boolean(col.isFinal) !== (name === COLUMN.done)) {
+      if ((COLUMNS as string[]).includes(name) && Boolean(col.isFinal) !== (name === COLUMN.done)) {
         await client.request('PUT', `/column/${col.id}`, { isFinal: name === COLUMN.done });
         col.isFinal = name === COLUMN.done;
       }
     }
-    const ordered = COLUMNS.map((name) => existing.find((c) => sameColumn(c.name, name)));
+    const ordered = COLUMNS.map((name) => existing.find((c) => sameColumn(c.name, name))) as Column[];
     await client.request('PUT', `/column/reorder/${projectId}`, {
       columns: ordered.map((c, position) => ({ id: c.id, position })),
     });
@@ -88,7 +123,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
 
   // Kaneo serves a description in pages, each tagged with the version it was read at: a change between
   // pages answers 409, and the read starts over.
-  async function fullDescription(taskId) {
+  async function fullDescription(taskId: string): Promise<string> {
     for (let attempt = 0; ; attempt++) {
       try {
         let text = '';
@@ -106,7 +141,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
         }
         return text;
       } catch (err) {
-        if (err.status !== 409 || attempt >= 2) throw err;
+        if ((err as KaneoError).status !== 409 || attempt >= 2) throw err;
       }
     }
   }
@@ -115,8 +150,9 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   // and read separately.
   async function listCards() {
     const key = (await getProject()).slug.toUpperCase();
-    const byId = new Map();
-    const placed = new Map();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const byId = new Map<string, { task: any; column: string; labels: Map<string, string>; place: number }>();
+    const placed = new Map<string, number>();
     for (let page = 1, totalPages = 1; page <= totalPages; page++) {
       for (let relatedPage = 1, relatedTotal = 1; relatedPage <= relatedTotal; relatedPage++) {
         const res = await client.request('GET', `/task/tasks/${projectId}?page=${page}&relatedPage=${relatedPage}`);
@@ -125,7 +161,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
         for (const col of res.data.columns) {
           for (const task of col.tasks) {
             const seen = byId.get(task.id);
-            const labels = new Map((task.labels ?? []).map((l) => [l.id, l.name]));
+            const labels = new Map<string, string>((task.labels ?? []).map((l: { id: string; name: string }) => [l.id, l.name]));
             if (!seen) {
               const place = placed.get(col.name) ?? 0;
               placed.set(col.name, place + 1);
@@ -154,9 +190,9 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
           position: typeof task.position === 'number' ? task.position : place,
           labels,
           type: labels.find((l) => l.startsWith('type:'))?.slice(5) ?? null,
-          blockedBy: relations.filter((r) => r.relationType === 'blocks' && r.targetTaskId === task.id)
-            .map((r) => r.sourceTaskId),
-          parentId: relations.find((r) => r.relationType === 'subtask' && r.targetTaskId === task.id)?.sourceTaskId
+          blockedBy: relations.filter((r: Relation) => r.relationType === 'blocks' && r.targetTaskId === task.id)
+            .map((r: Relation) => r.sourceTaskId),
+          parentId: relations.find((r: Relation) => r.relationType === 'subtask' && r.targetTaskId === task.id)?.sourceTaskId
             ?? null,
         };
       })
@@ -164,13 +200,13 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   // A ticket is this project's key, then a dash and the number: KAN-12, APP2-5, LINK-SHORTENER-12.
-  async function numberOf(text) {
+  async function numberOf(text: string) {
     const prefix = `${(await getProject()).slug.toUpperCase()}-`;
     const ticket = text.toUpperCase().startsWith(prefix) ? text.slice(prefix.length).match(/^\d+$/)?.[0] : undefined;
     return text.match(/^#(\d+)$/)?.[1] ?? ticket;
   }
 
-  async function getCard(ref) {
+  async function getCard(ref: string) {
     const text = String(ref);
     const number = await numberOf(text);
     const cards = await listCards();
@@ -180,7 +216,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   // A write needs only the card's id and number, so a task id is one read, not a board listing.
-  async function target(ref) {
+  async function target(ref: string) {
     const text = String(ref);
     if (await numberOf(text)) {
       const { id, number } = await getCard(text);
@@ -195,7 +231,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   // Kaneo wants ISO 8601 with a zone; start and end are Dates or epoch ms.
-  async function timeEntry(ref, { start, end, description }) {
+  async function timeEntry(ref: string, { start, end, description }: { start: Date | number; end: Date | number; description: string }) {
     const card = await target(ref);
     const entry = await client.request('POST', '/time-entry', {
       taskId: card.id, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(), description,
@@ -204,23 +240,25 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     return entry;
   }
 
-  async function timeEntries(cardId) {
+  async function timeEntries(cardId: string) {
     return client.request('GET', `/time-entry/task/${cardId}`);
   }
 
   // Read again just before the write, so an edit made since the board was listed is kept.
-  async function rewriteDescription(card, rewrite) {
+  async function rewriteDescription(card: { id: string }, rewrite: (text: string) => string) {
     const before = await fullDescription(card.id);
     const description = rewrite(before);
     if (description !== before) await updateCard(card.id, { description });
   }
 
-  async function attachLabel(card, name) {
+  async function attachLabel(card: { id: string }, name: string) {
     const workspaceId = await getWorkspaceId();
     await client.request('POST', '/label', { name, color: LABEL_COLOR, workspaceId, taskId: card.id });
   }
 
-  async function createCard({ type, title, description = '', column = COLUMN.backlog, parent }) {
+  async function createCard({ type, title, description = '', column = COLUMN.backlog, parent }: {
+    type: string; title: string; description?: string; column?: string; parent?: string;
+  }) {
     if (!TYPES.includes(type)) {
       throw new Error(`unknown card type ${JSON.stringify(type ?? '')}: use one of ${TYPES.join(', ')}`);
     }
@@ -240,7 +278,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   // Kaneo's PATCH /task/{id} takes only a start date: the title and the description each have a PUT.
-  async function updateCard(ref, { title, description }) {
+  async function updateCard(ref: string, { title, description }: { title?: string; description?: string }) {
     const card = await target(ref);
     if (title !== undefined) await client.request('PUT', `/task/title/${card.id}`, { title });
     if (description !== undefined) await client.request('PUT', `/task/description/${card.id}`, { description });
@@ -249,20 +287,20 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   // The event line names the card, never the comment's text: it can be long, and the log is tailed.
-  async function comment(ref, markdown) {
+  async function comment(ref: string, markdown: string) {
     const card = await target(ref);
     await postComment(card, markdown);
     events(`#${card.number} board: commented`);
   }
 
   // Kaneo refuses a comment over 10,000 characters: a longer one keeps its start and says it was cut.
-  async function postComment(card, markdown, marker = MARKER) {
+  async function postComment(card: { id: string }, markdown: string, marker = MARKER) {
     let content = `${marker} ${markdown}`;
     if (content.length > COMMENT_MAX) content = `${content.slice(0, COMMENT_MAX - 20)}\n\n[… cut to fit]`;
     await client.request('POST', `/comment/${card.id}`, { content });
   }
 
-  async function moveCard(ref, column, note) {
+  async function moveCard(ref: string, column: string, note?: string) {
     const card = await target(ref);
     const cols = await columns();
     const to = cols.find((c) => sameColumn(c.name, column));
@@ -275,31 +313,31 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     await postComment(card, `Moved to ${column}${note ? `\n\n${note}` : ''}`, MOVE_MARKER);
   }
 
-  async function label(ref, name) {
+  async function label(ref: string, name: string) {
     const card = await target(ref);
-    const labels = (await client.request('GET', `/label/task/${card.id}`)).map((l) => l.name);
+    const labels = (await client.request('GET', `/label/task/${card.id}`)).map((l: LabelRow) => l.name);
     if (labels.includes(name)) return;
     await attachLabel(card, name);
     events(`#${card.number} board: labelled — ${name}`);
   }
 
-  async function unlabel(ref, name) {
+  async function unlabel(ref: string, name: string) {
     const card = await target(ref);
     const copies = await client.request('GET', `/label/task/${card.id}`);
-    for (const copy of copies.filter((l) => l.name === name)) {
+    for (const copy of copies.filter((l: LabelRow) => l.name === name)) {
       await client.request('DELETE', `/label/${copy.id}/task`);
     }
-    if (copies.some((l) => l.name === name)) events(`#${card.number} board: unlabelled — ${name}`);
+    if (copies.some((l: LabelRow) => l.name === name)) events(`#${card.number} board: unlabelled — ${name}`);
   }
 
-  async function link(sourceRef, targetRef, relationType) {
+  async function link(sourceRef: string, targetRef: string, relationType: string) {
     const [source, dest] = [await target(sourceRef), await target(targetRef)];
     await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType });
     events(`#${source.number} board: link — ${relationType} #${dest.number}`);
   }
 
-  async function comments(ref) {
-    const card = ref?.id ? ref : await target(ref);
+  async function comments(ref: string | { id: string }) {
+    const card = (ref as { id?: string })?.id ? (ref as { id: string }) : await target(ref as string);
     return client.request('GET', `/comment/${card.id}`);
   }
 
@@ -308,7 +346,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   // The Initiative moves last: a go cut short leaves it where it was, and running it again moves only what is left.
-  async function go(ref) {
+  async function go(ref: string) {
     const initiative = await getCard(ref);
     if (initiative.type !== 'initiative') throw new Error(`${initiative.ticket} is not an Initiative`);
     const { ready, start } = goMoves(await listCards(), initiative);
@@ -327,7 +365,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
       addedColumns.push(name);
     }
     const ws = await getWorkspaceId();
-    const have = new Set((await client.request('GET', `/label/workspace/${ws}`)).map((l) => l.name));
+    const have = new Set((await client.request('GET', `/label/workspace/${ws}`)).map((l: LabelRow) => l.name));
     const addedLabels = [];
     for (const name of LABELS) {
       if (have.has(name)) continue;
@@ -345,7 +383,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
 
 // PUT /project/{id} replaces the whole project, and wants icon and description as strings, though a
 // project the user made may hold null in either.
-async function updateProject(client, projectId, changes) {
+async function updateProject(client: Client, projectId: string, changes: Partial<Project>) {
   const { name, icon, slug, description, isPublic, includeSubtasks } =
     await client.request('GET', `/project/${projectId}`);
   return client.request('PUT', `/project/${projectId}`, {
@@ -358,7 +396,9 @@ const LINK_LINE = /^(Origin|Repo|Loop|GitHub):/;
 const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
 
 // A new project gets temper's columns and the workspace's labels at once, as a linked one does.
-export async function createProject(client, { workspaceId, name, slug, github }) {
+export async function createProject(client: Client, { workspaceId, name, slug, github }: {
+  workspaceId: string; name: string; slug: string; github?: string;
+}) {
   checkKey(slug);
   const created = await client.request('POST', '/project', { name, workspaceId, icon: PROJECT_ICON, slug });
   const project = github ? await updateProject(client, created.id, { description: `${GITHUB_LINE} ${github}` }) : created;
@@ -366,9 +406,9 @@ export async function createProject(client, { workspaceId, name, slug, github })
   return { ...project, ...added };
 }
 
-export const renameProject = (client, projectId, name) => updateProject(client, projectId, { name });
+export const renameProject = (client: Client, projectId: string, name: string) => updateProject(client, projectId, { name });
 
-export async function linkProject(client, projectId, { workspaceId, github } = {}) {
+export async function linkProject(client: Client, projectId: string, { workspaceId, github }: { workspaceId?: string; github?: string } = {}) {
   if (!GITHUB_REPO.test(github ?? '')) throw new Error(`github ${JSON.stringify(github ?? '')} is not owner/repo`);
   const { name, slug, description } = await client.request('GET', `/project/${projectId}`);
   checkKey(slug);
@@ -377,23 +417,23 @@ export async function linkProject(client, projectId, { workspaceId, github } = {
     throw new Error(`project ${name} is already linked to ${linked}; pick another or create a new one`);
   }
   const added = await createBoard({ client, projectId, workspaceId }).linkColumnsAndLabels();
-  const kept = (description ?? '').split('\n').filter((l) => !LINK_LINE.test(l));
+  const kept = (description ?? '').split('\n').filter((l: string) => !LINK_LINE.test(l));
   const project = await updateProject(client, projectId,
     { description: [`${GITHUB_LINE} ${github}`, ...kept].join('\n') });
   return { project, ...added };
 }
 
-export const listWorkspaces = (client) => client.request('GET', '/workspace');
+export const listWorkspaces = (client: Client) => client.request('GET', '/workspace');
 
-export async function listProjects(client, workspaceId, { github } = {}) {
+export async function listProjects(client: Client, workspaceId: string, { github }: { github?: string } = {}) {
   const projects = await client.request('GET', `/project?workspaceId=${encodeURIComponent(workspaceId)}`);
-  return projects.map((p) => {
+  return projects.map((p: Project) => {
     const linked = githubOf(p.description);
     return { ...p, attached: linked && !(github && sameRepo(linked, github)) ? `${GITHUB_LINE} ${linked}` : null };
   });
 }
 
-export async function listLinkedProjects(client) {
+export async function listLinkedProjects(client: Client) {
   const linked = [];
   for (const ws of await listWorkspaces(client)) {
     for (const p of await client.request('GET', `/project?workspaceId=${encodeURIComponent(ws.id)}`)) {
@@ -404,7 +444,7 @@ export async function listLinkedProjects(client) {
   return linked;
 }
 
-export async function findGrilling(client, workspaceId) {
+export async function findGrilling(client: Client, workspaceId: string) {
   const projects = await client.request('GET', `/project?workspaceId=${encodeURIComponent(workspaceId)}`);
   const found = [];
   for (const project of projects) {

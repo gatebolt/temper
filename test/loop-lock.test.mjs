@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { releaseLock, takeLock } from '../lib/loop-lock.mjs';
+import { releaseLock, takeLock } from '../lib/loop-lock.ts';
 
 const lockFile = () => join(realpathSync(mkdtempSync(join(tmpdir(), 'temper-lock-'))), 'p', 'loop.pid');
 const live = (...pids) => (pid) => pids.includes(pid);
