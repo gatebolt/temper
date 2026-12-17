@@ -160,7 +160,7 @@ export type StatusFile = {
   kaneoRequestsLastMinute: number;
   // Who the watcher is signed in to Kaneo as, null when it isn't.
   actingAs: { name: string; email: string } | null;
-  // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything. Not there in one from before 0.18.0.
+  // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything. Not there in one from before 0.19.0.
   // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
   skipped: { name: string; reason: string; passes?: boolean; fix?: string | null }[];
 };

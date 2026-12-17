@@ -1105,7 +1105,7 @@ test('it signs in once, and out again', async () => {
   assert.equal(t.open(), 0);
 });
 
-test('a report from before 0.18.0 has no version, start time or paused list', async () => {
+test('a report from before 0.19.0 has no version, start time or paused list', async () => {
   const t = await healthy();
   t.report({ current: { ticket: 'LINK-20' }, queue: [] });
   const { text } = await status(t);

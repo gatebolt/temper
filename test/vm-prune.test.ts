@@ -1547,13 +1547,13 @@ describe('beside a watcher', { concurrency: 4 }, () => {
     assert.deepEqual(readPause(t.home), pause);
   });
 
-  test('a watcher from before 0.18.0 knows no pause, so nothing is done', async () => {
+  test('a watcher from before 0.19.0 knows no pause, so nothing is done', async () => {
     for (const current of [null, LINK_20]) {
       const t = busy();
       t.runs(null);
       t.report({ current });
       assert.equal(await t.prune(), 1);
-      assert.match(t.stderr(), /from before 0\.18\.0 [^]*temper install/);
+      assert.match(t.stderr(), /from before 0\.19\.0 [^]*temper install/);
       assert.ok(existsSync(t.tree));
       assert.equal(readPause(t.home), null);
     }

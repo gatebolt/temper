@@ -799,7 +799,7 @@ function whyKept(vm: Vm, found: Exclude<Finding, { offer: Offer }>): string {
 
 async function offerAll(vm: Vm): Promise<number> {
   if (isOld(vm)) {
-    vm.err("The watcher is from before 0.18.0 and can't be paused while files are deleted.");
+    vm.err("The watcher is from before 0.19.0 and can't be paused while files are deleted.");
     vm.err('Fix: temper install');
     return 1;
   }

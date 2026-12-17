@@ -295,7 +295,7 @@ async function change(
   { claude, now, paused }: { claude: string; now: boolean; paused: boolean },
 ): Promise<number> {
   const wasCut = isCut(vm);
-  // Before the wait for the card: a watcher from before 0.18.0 can't be kept from taking another one meanwhile.
+  // Before the wait for the card: a watcher from before 0.19.0 can't be kept from taking another one meanwhile.
   if (plugins.some((p) => p.state !== 'ok')) await mark(vm, paused);
   if (!(await addPlugins(vm, plugins))) return 1;
   if (token !== null) {

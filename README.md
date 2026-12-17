@@ -580,7 +580,7 @@ temper start
 If `temper status` then doesn't show the watcher running on the old version, run
 `temper stop`, then `temper start`. The two plugins aren't rolled back.
 
-### Upgrade a VM from before 0.18.0
+### Upgrade a VM from before 0.19.0
 
 The watcher used to come with the plugin. Now it is an npm package. On the VM:
 
@@ -1323,11 +1323,11 @@ Don't unpublish it: npm never takes the same number again.
    ```
 
    npm asks for a one-time password if the account uses two-factor sign-in. Then tag
-   the commit with the version in `package.json`. For 0.18.0:
+   the commit with the version in `package.json`. For 0.19.0:
 
    ```
-   git tag v0.18.0
-   git push origin v0.18.0
+   git tag v0.19.0
+   git push origin v0.19.0
    ```
 
 4. On npmjs.com, in the settings of `@gatebolt/temper`, add a
@@ -1335,4 +1335,4 @@ Don't unpublish it: npm never takes the same number again.
    organisation `gatebolt`, repository `temper`, workflow filename `release.yml`
    (don't rename it), environment `npm`, and `npm publish` as an allowed action.
 5. Make a release with the button within 2 days, or npm drops the trusted publisher.
-   It gets the next number: 0.18.1 after 0.18.0, with patch.
+   It gets the next number: 0.19.1 after 0.19.0, with patch.
