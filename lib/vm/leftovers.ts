@@ -125,7 +125,7 @@ const realOf = (file: string) => {
 };
 
 // Why git may not run in this worktree of a clone that is trusted, or null. Follows "its".
-function worktreeProblem(vm: Vm, { repo, clone }: Copy, tree: Worktree): string | null {
+export function worktreeProblem(vm: Vm, { repo, clone }: Copy, tree: Worktree): string | null {
   const home = path.join(realpathSync(clone), WORKTREES);
   if (realOf(path.dirname(tree.path)) !== home) return `worktree is outside the clone: ${shown(vm, tree.path)}`;
   const st = lstatSync(tree.path, { throwIfNoEntry: false });

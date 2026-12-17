@@ -664,6 +664,35 @@ describe('a change while the question is open', { concurrency: true }, () => {
     }
   });
 
+  test('a symlink put in place of a worktree is not followed', async () => {
+    const t = both();
+    const elsewhere = join(t.home, 'elsewhere');
+    whileAsked(t, () => {
+      renameSync(t.first, elsewhere);
+      symlinkSync(elsewhere, t.first);
+    });
+    assert.equal(await t.prune(), 1);
+    assert.match(t.stderr(), /LINK-1 was kept: its worktree is a symlink now\./);
+    assert.ok(existsSync(join(elsewhere, 'work.txt')));
+    assert.equal(existsSync(t.second), false);
+  });
+
+  test('Ctrl-C while deleting ends after the item at work and says what went', async () => {
+    const t = both();
+    t.answers.push('y');
+    const { push } = t.asked;
+    let commits = 0;
+    // GitHub is asked about each card's commit once for the list and once more before it is deleted.
+    t.asked.push = (...calls) => {
+      if (calls[0].url.includes('/commits/') && ++commits === 4) t.cancel();
+      return push.apply(t.asked, calls);
+    };
+    assert.equal(await t.prune(), 130);
+    assert.match(t.stdout(), /\nDeleted 1 item and freed /);
+    assert.deepEqual([t.first, t.second].map(existsSync), [false, true]);
+    assert.equal(readPause(t.home), null);
+  });
+
   test('a land that began in the repo keeps it', async () => {
     const t = both();
     t.runs({ ticket: 'OTHER-1', phase: 'land' });

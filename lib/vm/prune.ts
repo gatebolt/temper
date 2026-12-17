@@ -30,6 +30,7 @@ import {
   strayFolders,
   submodulesOf,
   workIn,
+  worktreeProblem,
   worktreesOf,
 } from './leftovers.ts';
 import type { Copy, Work, Worktree } from './leftovers.ts';
@@ -228,8 +229,12 @@ function cardWork(copy: Copy, ticket: string, linked: Board[]): CardWork {
 const branchesOf = ({ clone }: Copy) =>
   safeGit(clone, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/']).split('\n').filter(Boolean);
 
-function deleteCardWork({ clone }: Copy, { branches, worktrees }: CardWork, tips: Map<string, string>) {
-  for (const { path: at } of worktrees) {
+function deleteCardWork(vm: Vm, copy: Copy, { branches, worktrees }: CardWork, tips: Map<string, string>) {
+  const { clone } = copy;
+  for (const tree of worktrees) {
+    const at = tree.path;
+    const problem = distrust(vm.home, copy) ?? worktreeProblem(vm, copy, tree);
+    if (problem) throw new Error(problem);
     try {
       // Claude Code locks the worktrees it works in.
       safeGit(clone, ['worktree', 'unlock', at]);
@@ -270,7 +275,7 @@ async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): 
   const own = finished(ticket, boards, boards) ? files : [];
   const size = [...its.worktrees.map((w) => w.path), ...own.map((f) => f.file)].reduce((sum, f) => sum + sizeOf(f), 0);
   const remove = () => {
-    deleteCardWork(copy, its, tips);
+    deleteCardWork(vm, copy, its, tips);
     deleteCardFiles(vm, own);
   };
   return { reason, found: { offer: { reason, size, remove } } };
@@ -521,26 +526,29 @@ async function deleteAll(vm: Vm, offered: Offered[]): Promise<number> {
     return 1;
   }
   const deleted: Offered[] = [];
-  for (const leftover of offered) {
-    if (vm.signal.aborted) break;
-    const { name, what } = leftover;
-    const { found } = await look(vm, leftover, boards);
-    if (!found || 'keep' in found) {
-      const why = found
-        ? `${found.keep[0].what.replace(/^(has|holds|is) /, 'it $1 ')} now`
-        : "it isn't finished any more";
-      vm.err(`${name} was kept: ${oneLine(why)}.`);
-      continue;
+  try {
+    for (const leftover of offered) {
+      const { name, what } = leftover;
+      const { found } = await look(vm, leftover, boards);
+      if (vm.signal.aborted) throw new Cancelled();
+      if (!found || 'keep' in found) {
+        const why = found
+          ? `${found.keep[0].what.replace(/^(has|holds|is) /, 'it $1 ')} now`
+          : "it isn't finished any more";
+        vm.err(`${name} was kept: ${oneLine(why)}.`);
+        continue;
+      }
+      try {
+        await found.offer.remove();
+        deleted.push({ ...leftover, offer: found.offer });
+      } catch (err) {
+        vm.err(`${name}'s ${what.replace(/^its /, '')} couldn't be deleted: ${reasonOf(err)}.`);
+      }
     }
-    try {
-      await found.offer.remove();
-      deleted.push({ ...leftover, offer: found.offer });
-    } catch (err) {
-      vm.err(`${name}'s ${what.replace(/^its /, '')} couldn't be deleted: ${reasonOf(err)}.`);
-    }
+  } finally {
+    // After Ctrl-C too.
+    vm.out(deleted.length ? `Deleted ${amount(deleted, 'freed')}.` : NOTHING);
   }
-  vm.out(deleted.length ? `Deleted ${amount(deleted, 'freed')}.` : NOTHING);
-  if (vm.signal.aborted) throw new Cancelled();
   return deleted.length === offered.length ? 0 : 1;
 }
 
