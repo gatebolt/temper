@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Board, Card } from './board.ts';
+import { statePaths } from './paths.ts';
 import type { PrStore } from './prs.ts';
 import {
   cloneProblem, distrustedConfig, gitHead, globalGitConfig, isolatedGitEnv, requireRepoPath, runGit, safeGit as git,
@@ -609,7 +610,7 @@ export async function landCard({
   const land: Land = {
     card, board, clone, host, main: null, target, sessions, projectId, prs, version, env, signal, gatesCommand,
     gateTimeoutMs, killGraceMs,
-    landDir: path.join(home, '.local', 'state', 'temper-watch', 'land'),
+    landDir: statePaths(home).land,
     scratches: [],
     // The identity is read only once the clone's config has been checked.
     sg: (dir: string, args: string[]) => scratchGit(dir, args, (identity ??= userIdentity(clone))),

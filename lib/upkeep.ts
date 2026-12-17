@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Board, Card } from './board.ts';
 import type { GitHost } from './githost/github.ts';
 import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.ts';
+import { statePaths } from './paths.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { runGit, safeGit } from './safe-git.ts';
 import { COLUMN, LABEL } from './workflow.ts';
@@ -43,7 +44,7 @@ function mainIsIn(mirror: string, main: string, branch: string) {
 function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
   rec: PrRecord; ticket: string; sessions: string[]; host: GitHost; clone: string; home: string; main: string;
 }): 'current' | 'updated' | string[] {
-  const dir = path.join(home, '.local', 'state', 'temper-watch', 'upkeep');
+  const dir = statePaths(home).upkeep;
   mkdirSync(dir, { recursive: true });
   const scratch = mkdtempSync(path.join(dir, `pr-${rec.number}-`));
   try {

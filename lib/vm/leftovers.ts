@@ -18,6 +18,7 @@ import {
   wrapperDir,
 } from '../paths.ts';
 import { distrustedConfig, realish, runGit, safeGit, worktreesDirProblem } from '../safe-git.ts';
+import { HALF_MADE } from '../scratch.ts';
 import { askGithub, oneLine, storedToken } from './checks.ts';
 import type { Vm } from './context.ts';
 import { entries, isThere, mountIn, pathProblem, reasonOf, shown, word } from './files.ts';
@@ -43,8 +44,6 @@ export const seeText = ({ what, see }: { what: string; see: string }) =>
 export const foundText = (vm: Vm, { what, at }: Found) => (at === undefined ? what : `${what}: ${shown(vm, at)}`);
 
 const WORKTREES = path.join('.claude', 'worktrees');
-// A clone that the watcher is still making, or was killed over: it holds only what GitHub has.
-const HALF_MADE = /\.new-\w{6}$/;
 const MERGING = [
   'MERGE_HEAD',
   'CHERRY_PICK_HEAD',

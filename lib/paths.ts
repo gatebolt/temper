@@ -12,6 +12,8 @@ export function statePaths(home = os.homedir()) {
     pid: path.join(state, 'watch.pid'),
     cards: path.join(state, 'cards'),
     safetyNet: path.join(state, 'safety-net'),
+    land: path.join(state, 'land'),
+    upkeep: path.join(state, 'upkeep'),
   };
 }
 

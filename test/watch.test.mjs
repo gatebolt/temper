@@ -2,7 +2,8 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
+  symlinkSync, writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,6 +35,7 @@ import {
   FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
+import { temperProcess } from './helpers/temper-process.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
@@ -2573,6 +2575,79 @@ test('a leftover card session is stopped when the watcher starts; one not carryi
   } finally {
     for (const pid of [leftover.pid, stranger.pid]) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
   }
+});
+
+// What a watcher that was killed while it worked leaves, and what only looks like it.
+function scratchIn(t) {
+  const share = join(t.home, '.local', 'share', 'temper-watch');
+  const put = (...parts) => {
+    const dir = join(...parts);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'file'), 'x');
+    return dir;
+  };
+  const left = [
+    put(t.state, 'land', 'KAN-1-aB3_x9'), put(t.state, 'upkeep', 'pr-7-Zz09ab'),
+    put(share, 'repos', 'o', 'app.new-Ab12_z'),
+  ];
+  return { share, put, left };
+}
+const start = (t) => {
+  const stopped = new AbortController();
+  stopped.abort();
+  return runWatcher({ ...t.opts, signal: stopped.signal });
+};
+
+test('the scratch clones of a killed watcher are deleted at the next start, and no clone in use', async () => {
+  const t = await setup();
+  const { share, put, left } = scratchIn(t);
+  // Every repo with a clone has a mirror, this oddly named one too.
+  put(share, 'mirrors', 'o', 'tool.new-abcdef.git');
+  const kept = [
+    put(share, 'repos', 'o', 'app'), put(share, 'repos', 'o', 'tool.new-abcdef'), put(share, 'repos', 'o', 'app.new-abc'),
+    put(share, 'repos', 'o', 'app', 'x.new-abcdef'), put(t.state, 'cards'),
+  ];
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [false, false, false]);
+  assert.deepEqual(kept.map((dir) => existsSync(join(dir, 'file'))), kept.map(() => true));
+  assert.match(t.events(), /^watch: deleted 3 scratch clones that a killed watcher left$/m);
+  await start(t);
+  assert.equal(count(t.events(), 'scratch clone'), 1);
+});
+
+test('no link is followed to a scratch clone', async () => {
+  const t = await setup();
+  const { share, put, left } = scratchIn(t);
+  const outside = put(t.base, 'outside');
+  const others = [
+    put(outside, 'land', 'KAN-2-abcdef'), put(outside, 'owner', 'app.new-abcdef'), put(outside, 'clone'),
+  ];
+  symlinkSync(join(outside, 'clone'), join(left[0], 'inside'));
+  symlinkSync(join(outside, 'clone'), join(t.state, 'land', 'KAN-3-abcdef'));
+  symlinkSync(join(outside, 'owner'), join(share, 'repos', 'linked'));
+  renameSync(join(t.state, 'upkeep'), join(outside, 'upkeep'));
+  symlinkSync(join(outside, 'upkeep'), join(t.state, 'upkeep'));
+  await start(t);
+  assert.equal(existsSync(left[0]), false);
+  for (const dir of [...others, join(outside, 'upkeep', 'pr-7-Zz09ab')]) assert.ok(existsSync(join(dir, 'file')), dir);
+});
+
+test('a second watcher touches nothing of the one that runs', async (ctx) => {
+  const t = await setup();
+  const { left } = scratchIn(t);
+  const other = await temperProcess(ctx, 'run');
+  writeFileSync(join(t.state, 'watch.pid'), `${other.pid}\n`);
+  await assert.rejects(start(t), /a watcher is already running/);
+  assert.deepEqual(left.map(existsSync), [true, true, true]);
+});
+
+test("a scratch clone that can't be deleted is said, and the watcher starts", { skip: process.getuid() === 0 }, async () => {
+  const t = await setup();
+  const { left } = scratchIn(t);
+  chmodSync(left[0], 0o500);
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [true, false, false]);
+  assert.match(t.events(), /^watch: note — could not delete ~\/\.local\/state\/temper-watch\/land\/KAN-1-aB3_x9: EACCES/m);
 });
 
 test('a card in Ready without a type label is noted once and never run', async () => {

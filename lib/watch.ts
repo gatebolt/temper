@@ -41,6 +41,7 @@ import {
 import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
 import { nodeCommand } from './shell-words.ts';
+import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
@@ -1132,6 +1133,23 @@ async function reapLeftovers(o: Options) {
   }
 }
 
+// What can't be deleted must not keep the watcher from starting.
+async function deleteLeftovers(o: Options) {
+  let problems: Awaited<ReturnType<typeof clearScratch>>['problems'] = [];
+  try {
+    const found = await clearScratch(o.home);
+    problems = found.problems;
+    if (found.deleted) {
+      o.post(`watch: deleted ${found.deleted} scratch clone${found.deleted === 1 ? '' : 's'} that a killed watcher left`);
+    }
+  } catch (err) {
+    o.post(`watch: note — could not look for scratch clones that a killed watcher left: ${firstLine(err)}`);
+  }
+  for (const { dir, err } of problems) {
+    o.post(`watch: note — could not delete ~/${path.relative(o.home, dir)}: ${firstLine(err)}`);
+  }
+}
+
 // The card's branch head, read in the clone: never git inside the card's worktree.
 async function headOf(ctx: Ctx, ticket: string): Promise<string | null> {
   try {
@@ -1731,6 +1749,7 @@ export async function runWatcher(given: WatchOptions) {
     o.post(`watch: started — temper ${versionText(m.version)}`);
     o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
+    await deleteLeftovers(o);
     // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
     pausedNow(o, m);
     // Any other failure here is tried again by the first cycle.
