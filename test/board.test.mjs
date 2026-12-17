@@ -506,6 +506,9 @@ test('project-link renames To Do to Backlog, adds temper\'s columns and orders t
   assert.deepEqual(writes, []);
   assert.ok(!fake.requests.slice(sent).some((r) => r.method === 'POST'
     && (r.path.startsWith('/api/task') || r.path.startsWith('/api/comment'))));
+  const sentWrites = fake.requests.slice(sent).filter((r) => r.method !== 'GET');
+  assert.ok(sentWrites.length > 0);
+  for (const r of sentWrites) assert.match(r.path, /^\/api\/(column|project|label)/, `${r.method} ${r.path}`);
 
   const stored = fake.state.projects.find((p) => p.id === mine.id);
   assert.match(stored.description, /^GitHub: o\/mine$/m);
@@ -580,6 +583,57 @@ test('project-link with To Do and Backlog keeps To Do after temper\'s columns an
   fake.state.tasks.find((t) => t.projectId === moved.id && t.title === 'Fix login').status = 'doing';
   const empty = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(moved) });
   assert.deepEqual(empty.todo, { id: 'c_mine_0', tasks: 0 });
+});
+
+function todoBeside(withCard) {
+  const mine = existingProject();
+  fake.state.columns.push({ id: 'c_backlog', projectId: mine.id, name: 'Backlog', slug: 'backlog', isFinal: false, position: 3 });
+  if (!withCard) fake.state.tasks = fake.state.tasks.filter((t) => !(t.projectId === mine.id && t.status === 'to-do'));
+  return mine;
+}
+const deletes = () => fake.requests.filter((r) => r.method === 'DELETE');
+
+test('column-delete-todo deletes an empty To Do next to a Backlog', async () => {
+  await boot();
+  const mine = todoBeside(false);
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const before = namesByPosition(mine.id);
+  const out = await ok('column-delete-todo', undefined, { flags });
+  assert.deepEqual(out, { deleted: 'To Do' });
+  assert.deepEqual(namesByPosition(mine.id), before.filter((n) => n !== 'To Do'));
+});
+
+test('column-delete-todo refuses a To Do that holds cards', async () => {
+  await boot();
+  const mine = todoBeside(true);
+  const r = await run('column-delete-todo', undefined, { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /To Do holds 1 card/);
+  assert.deepEqual(deletes(), []);
+});
+
+test('column-delete-todo refuses when there is no separate Backlog', async () => {
+  await boot();
+  await ok('columns-ensure');
+  let r = await run('column-delete-todo');
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no To Do column/);
+
+  const mine = existingProject();
+  r = await run('column-delete-todo', undefined, { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no Backlog/);
+  assert.deepEqual(deletes(), []);
+});
+
+test('column-delete-todo reports Kaneo\'s 409', async () => {
+  await boot();
+  const mine = todoBeside(false);
+  fake.state.deleteConflict = true;
+  const r = await run('column-delete-todo', undefined, { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Cannot delete column/);
+  assert.ok(namesByPosition(mine.id).includes('To Do'));
 });
 
 test('user columns keep their order after temper\'s', async () => {

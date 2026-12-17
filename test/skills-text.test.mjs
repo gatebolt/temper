@@ -191,6 +191,15 @@ test('setup links the board and writes both link lines', () => {
   assert.match(s, /- GitHub:/);
 });
 
+test('setup orders the columns and asks before deleting an empty To Do', () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.doesNotMatch(s, /never renames, reorders/);
+  assert.match(s, /column-delete-todo/);
+  assert.match(s, /otherFinalColumns/);
+  assert.match(s, /without a status/);
+  assert.match(s, /Delete the empty To Do column\?/);
+});
+
 test('ticket offers Ready at once, and the switch to a project when the ask is too big', () => {
   const t = command('ticket').replace(/\n\s*/g, ' ');
   assert.match(t, /Move it to Ready now\?/);
