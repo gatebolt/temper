@@ -7,7 +7,7 @@ import { whileIdle } from '../lib/vm/drain.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GH, GONE, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
 import { json, repoBody, web } from './helpers/fake-web.ts';
@@ -557,6 +557,16 @@ test('Ctrl-C while it waits for another command saves nothing', async () => {
   assert.equal(t.token(), OLD_TOKEN);
   assert.equal(lockHolder(t.home)?.pid, other.pid);
   await other.end();
+});
+
+test('a new key is saved, but starts no watcher whose files may be incomplete', async () => {
+  const t = await running({ answers: ['', NEW_KEY] });
+  t.state.active = 'inactive';
+  writeFileSync(incompleteFile(t.home), '');
+  assert.equal(await main(['rotate', 'kaneo'], t.vm), 1);
+  assert.match(readFileSync(t.key, 'utf8'), new RegExp(NEW_KEY));
+  assert.match(t.stderr(), /temper's files may be incomplete: temper update repairs them\./);
+  assert.equal(t.state.active, 'inactive');
 });
 
 test('a stop that makes the restart itself fail is a stop, not a failure', async () => {

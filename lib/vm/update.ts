@@ -2,7 +2,7 @@
 //
 // It can be killed anywhere, and nothing here depends on its own cleanup: the service stays enabled, its pause names it,
 // and npm keeps the old package beside the new one until that is whole. From these the next update knows what is left.
-import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { appendEvent } from '../events.ts';
@@ -21,6 +21,7 @@ import {
   activity,
   asService,
   firstLine,
+  incompleteFile,
   isEnabled,
   readStatus,
   renewUnit,
@@ -153,10 +154,10 @@ async function finish(given: Vm, version: string, done: string, before: Before |
   return exitCode(vm, 1);
 }
 
-// Whether all of a package is there, as far as npm's own traces tell.
+// Whether all of the package is there, as far as the last update and npm's own traces tell.
 function isWhole(vm: Vm, prefix: string) {
   try {
-    return readVersion(vm.pluginDir) !== null && !leftByNpm(prefix).length;
+    return readVersion(vm.pluginDir) !== null && !leftByNpm(prefix).length && !existsSync(incompleteFile(vm.home));
   } catch {
     return false;
   }
@@ -194,6 +195,8 @@ async function replace(vm: Vm, prefix: string, from: string | null, to: string):
   // Also where it can be found once the screen is gone.
   const line = `update: installing temper ${to}; if temper is gone afterwards: ${repair}`;
   appendEvent(line, { home: vm.home, now: () => new Date(vm.now()) });
+  // Before npm's own sign is cleared, so that there is always one.
+  writeFileSync(incompleteFile(vm.home), '');
   for (const folder of leftByNpm(prefix)) rmSync(folder, { recursive: true, force: true });
   const r = await vm.run('npm', ['install', '-g', `${PACKAGE}@${to}`], {
     cwd: vm.home,
@@ -201,16 +204,19 @@ async function replace(vm: Vm, prefix: string, from: string | null, to: string):
     timeoutMs: INSTALL_MS,
   });
   const onDisk = readVersion(vm.pluginDir);
+  const known = () => rmSync(incompleteFile(vm.home), { force: true });
   if (r.status === 0 && onDisk === to) {
+    known();
     vm.out('Installed. The new version finishes the update…');
     return finish(vm, to, `Updated to temper ${to}.`, before);
   }
   vm.err(`npm couldn't install temper ${to}:`);
   for (const line of (r.stderr.trim() || `it ended with ${r.status}`).split('\n').slice(0, 5)) vm.err(`  ${line}`);
-  if (from === null || onDisk !== from || !isWhole(vm, prefix)) {
+  if (from === null || onDisk !== from || leftByNpm(prefix).length) {
     vm.err(incomplete(prefix, to));
     return exitCode(vm, 1);
   }
+  known();
   vm.err(`temper ${from} is still installed.`);
   const outcome = await bringUp(vm, 'start');
   if (outcome.state === 'up') vm.err('The watcher runs again.');
@@ -289,14 +295,16 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   const facts = await serviceFacts(vm);
   if (facts.state === null) throw new Error(facts.problem);
   const idle = async (fn: () => Promise<number>) => {
-    const code = await whileIdle(vm, 'update', { now }, () => finishesFirst(vm, fn));
+    const code = await whileIdle(vm, 'update', { now, keepPause: () => !isWhole(vm, prefix) }, () =>
+      finishesFirst(vm, fn),
+    );
     const paused = code !== 1 && pausedNote(vm);
     if (paused) vm.out(paused);
     return code;
   };
 
   const version = versionText(installed);
-  const isCut = leftByNpm(prefix).length > 0;
+  const isCut = !isWhole(vm, prefix);
   const isNew = typeof latest === 'string' && isNewer(latest, installed);
   // After an update that was cut off, npm is the one to say that the package is whole.
   const isAgain = !isNew && PLAIN.test(version) && (isCut || isLeftBy(vm.home, 'update'));

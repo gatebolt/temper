@@ -332,7 +332,7 @@ Updated to temper 0.18.0.`,
       t.stderr().endsWith(`temper's files may be incomplete, so the watcher stays off. To repair it: ${repair(t)}`),
       t.stderr(),
     );
-    assert.equal(readPause(t.home), null);
+    assert.equal(readPause(t.home)?.by, 'update');
   });
 
   // systemd's next start, 30 s after the watcher ended, which a watcher that sees another version on disk brings on.
@@ -814,6 +814,81 @@ describe('an update that was killed is completed by the next', { concurrency: tr
     assert.equal(await update(fails), 1);
     assert.deepEqual(fails.did(), [SWITCH('stop'), again]);
     assert.match(fails.stderr(), /temper's files may be incomplete, so the watcher stays off\. To repair it: /);
+  });
+
+  for (const by of ['update', 'user'] as const) {
+    const pause = by === 'user' ? "under the user's own pause" : 'under its own pause';
+    const failing = (t: Running) => {
+      off(t);
+      setVersion(t.dist, '0.18.0');
+      if (by === 'user') writePause(t.home, 'user', () => NOON);
+      else leavePause(t);
+      t.seen();
+    };
+
+    test(`a repair that fails leaves the next one to install again, ${pause}`, async () => {
+      const t = await running({
+        install: `[ -e "$HOME/go" ] || { echo 'npm error network' >&2; exit 1; }\n${INSTALLS}`,
+      });
+      failing(t);
+      retire(t);
+      for (const again of [1, 2]) {
+        assert.equal(await update(t), 1);
+        assert.match(t.stderr(), /may be incomplete, so the watcher stays off\. To repair it: .*$/);
+        assert.equal(t.did().filter((c) => c === INSTALL).length, again);
+        assert.deepEqual(readdirSync(scope(t)), ['temper'], "npm's own sign is gone");
+        assert.equal(t.did().includes(SWITCH('start')), false);
+        assert.equal(readPause(t.home)?.by, by);
+      }
+      const before = t.output().length;
+      await main(['status'], t.vm);
+      assert.match(t.output().slice(before), /doesn't run \(inactive\)\n {6}Fix: temper update\n/);
+      go(t);
+      assert.equal(await update(t), 0, t.output());
+      assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
+      assert.equal(readPause(t.home)?.by, by === 'user' ? 'user' : undefined);
+      // All is well, so the next has nothing to do.
+      const did = t.did().length;
+      assert.equal(await update(t), 0);
+      assert.equal(t.did().length, did);
+    });
+
+    test(`killed as npm's own sign was cleared and nothing was installed yet, ${pause}`, async () => {
+      const t = await running({ install: [WAITS, INSTALLS].join('\n') });
+      failing(t);
+      retire(t);
+      const a = await launch(t, 'update');
+      await npmRuns(t);
+      a.child.kill('SIGINT');
+      await waitFor(() => /Finishing first/.test(a.printed()), 'the first Ctrl-C to be seen');
+      a.child.kill('SIGINT');
+      assert.equal(await a.ended, 130);
+      assert.deepEqual(readdirSync(scope(t)), ['temper']);
+      go(t);
+      assert.equal(await update(t), 0, t.output());
+      assert.equal(t.did().filter((c) => c === INSTALL).length, 2);
+      assert.equal(t.state.active, 'active');
+    });
+  }
+
+  test('temper start does not start files that may be incomplete, and says what does', async () => {
+    const t = await running({ install: `${AWAY}; exit 1` });
+    assert.equal(await update(t), 1);
+    const before = t.output().length;
+    assert.equal(await main(['start'], t.vm), 1);
+    assert.match(t.output().slice(before), /^\ntemper's files may be incomplete: temper update repairs them\.$/);
+    assert.equal(t.state.active, 'inactive');
+  });
+
+  test('Ctrl-C during a repair that has yet to begin leaves the sign of it', async () => {
+    const t = await running();
+    off(t);
+    retire(t);
+    setVersion(t.dist, '0.18.0');
+    after(t, SWITCH('stop'), t.cancel);
+    assert.equal(await update(t), 130);
+    assert.equal(t.did().includes(SWITCH('start')), false);
+    assert.equal(readPause(t.home)?.by, 'update');
   });
 
   test('also when the user has ended its pause, or npm does not answer', async () => {

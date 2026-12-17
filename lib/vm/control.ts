@@ -6,7 +6,7 @@ import { lockHolder, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { clearPause, readPause, writePause } from './pause.ts';
 import { Cancelled } from './terminal.ts';
-import { activity, disable, enable, readStatus, renewUnit, serviceState, stateOf } from './service.ts';
+import { activity, disable, enable, readStatus, renewUnit, serviceState, stateOf, unfit } from './service.ts';
 import type { ServiceState } from './service.ts';
 
 export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
@@ -156,6 +156,11 @@ ends that. It also puts this version's service file in place.`,
     const active = await activity(vm);
     if (active === null) {
       vm.err(NOT_INSTALLED);
+      return 1;
+    }
+    const problem = unfit(vm.home);
+    if (problem) {
+      vm.err(problem);
       return 1;
     }
     let renewed = false;

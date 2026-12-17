@@ -5,7 +5,7 @@ import { atWork } from './control.ts';
 import { clearPause, readPause, writePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService } from './service.ts';
+import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;
@@ -48,11 +48,12 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCar
   return { text: 'Waiting for the watcher to finish its round (up to a minute).', isCard: false };
 }
 
-// Runs `fn` while no card is being built and none can start. The caller holds the lock. With `now` it doesn't wait for the card at work.
+// Runs `fn` while no card is being built and none can start. The caller holds the lock. This command's
+// pause ends with it, unless `keepPause` says that what it leaves must not run. With `now` it doesn't wait for the card at work.
 export async function whileIdle<T>(
   vm: Vm,
   by: Exclude<Pause['by'], 'user'>,
-  { now }: { now: boolean },
+  { now, keepPause = () => false }: { now: boolean; keepPause?: () => boolean },
   fn: () => Promise<T>,
 ): Promise<T> {
   try {
@@ -77,7 +78,7 @@ export async function whileIdle<T>(
     if (vm.signal.aborted) throw new Cancelled();
     return await fn();
   } finally {
-    if (isOurs(readPause(vm.home), by)) clearPause(vm.home);
+    if (isOurs(readPause(vm.home), by) && !keepPause()) clearPause(vm.home);
   }
 }
 
@@ -108,6 +109,8 @@ export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<Outc
     if (state === 'missing') return { state, lines };
     wasEnabled = await isEnabled(vm);
     if (!wasEnabled && (how === 'start' || state === 'stopped')) return { state: 'off', lines };
+    const problem = unfit(vm.home);
+    if (problem) return { state: 'down', lines: [problem] };
     await switchService(vm, how);
     // One that ends by itself stays `activating` for the unit's 30 s before its restart, so none is missed here.
     for (let n = 0; n < UP_SECONDS && !lines.length; n++) {

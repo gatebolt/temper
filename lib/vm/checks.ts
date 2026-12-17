@@ -14,7 +14,17 @@ import { eventText, lastEvents } from './events.ts';
 import { holderName, lockHolder } from './lock.ts';
 import { isLeftBy, readPause } from './pause.ts';
 import { limited, locate, readNpm, sameFile, toolFolders } from './programs.ts';
-import { activity, asService, firstLine, isEnabled, lastExit, readStatus, runningSince, stateOf } from './service.ts';
+import {
+  activity,
+  asService,
+  firstLine,
+  incompleteFile,
+  isEnabled,
+  lastExit,
+  readStatus,
+  runningSince,
+  stateOf,
+} from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -314,7 +324,10 @@ function activeCheck(vm: Vm, { state, active, enabled, exit }: ServiceFacts): Ch
   const holder = lockHolder(vm.home);
   if (holder) return warning('service', `The watcher is off while ${holderName(holder)} is at work`);
   const found = `The watcher is switched on but doesn't run (${active})`;
-  const fix = isLeftBy(vm.home, 'update') ? 'temper update' : 'temper logs shows why; then temper start';
+  const fix =
+    isLeftBy(vm.home, 'update') || existsSync(incompleteFile(vm.home))
+      ? 'temper update'
+      : 'temper logs shows why; then temper start';
   return broken('service', found, fix);
 }
 

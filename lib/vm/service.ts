@@ -88,6 +88,14 @@ export function asService(vm: Vm, { installing = false } = {}): Vm & { node: str
   };
 }
 
+// There while temper's own files may be incomplete: from before npm is run to replace them until they are known to be
+// whole. It outlasts npm's own traces, and any pause.
+export const incompleteFile = (home: string) => path.join(statePaths(home).state, 'temper-incomplete');
+
+// Why the watcher must not be started now, or null.
+export const unfit = (home: string) =>
+  existsSync(incompleteFile(home)) ? "temper's files may be incomplete: temper update repairs them." : null;
+
 export type ServiceState = 'running' | 'stopped' | 'missing';
 
 export const firstLine = (text: string) => text.trim().split('\n')[0];
