@@ -1,74 +1,120 @@
-// The watcher's own command: a card never stops, starts or sets it up, nor asks npm or node to.
+// The watcher's own command: a card never stops, starts or sets it up, nor has npm, node or the like do it.
 import path from 'node:path';
 import { deny } from './deny.ts';
+import { SHELLS } from './shell.ts';
 
 // The second is from before the rename. A VM can still have it, in an old plugin folder.
 const COMMANDS = new Set(['temper', 'temper-watch']);
+// The repo or the package as npm takes it: owner/repo, a git or tarball URL.
+const SOURCE = /^(?![.~/])(.*[/:@])?gatebolt\/temper(\.git)?([/#@]|$)/i;
+const NODES = new Set(['node', 'nodejs', 'tsx', 'ts-node']);
+
+// How each package manager starts another program: after one of `starts`, or with null as its own first word. After
+// `scripts`, and for `bins` as a verb of its own, it can be a script or a setting too.
+type Runner = { starts: Set<string> | null; scripts?: Set<string>; bins?: boolean };
+const FIRST: Runner = { starts: null };
+const RUNNERS: Record<string, Runner> = {
+  npx: FIRST,
+  pnpx: FIRST,
+  pnx: FIRST,
+  bunx: FIRST,
+  npm: { starts: new Set(['exec', 'x']) },
+  pnpm: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run', 'run-script']), bins: true },
+  yarn: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run']), bins: true },
+  bun: { starts: new Set(['x']), scripts: new Set(['run']), bins: true },
+  corepack: { starts: new Set(), bins: true },
+};
+// What starts yet another program, so that its own words count.
+const LAUNCHERS = new Set([...NODES, ...SHELLS, ...Object.keys(RUNNERS), 'env', 'cross-env', 'cross-env-shell']);
+
 // Flags that take no value, so what follows is the command.
 const SWITCHES = /^(--|-y|--yes|--no|--no-install|-q|--quiet|-s|--silent|--offline|--prefer-offline|--parallel|-r|--no-.+)$/;
-// Flags whose value is a folder or a workspace, which can have any name. Not -w, which for pnpm takes none.
+// Flags whose value is a folder or a workspace, which can have any name.
 const PLACES = /^(--prefix|-C|--dir|--cwd|-F|--filter|--workspace|--cache|--userconfig|--registry)$/;
 const CALLS = /^(-c|--call)$/;
-// The verbs after which a package manager starts another command. npx and its like have none.
-const VERBS: Record<string, Set<string> | null> = {
-  npx: null,
-  pnpx: null,
-  bunx: null,
-  npm: new Set(['exec', 'x']),
-  pnpm: new Set(['dlx', 'exec']),
-  yarn: new Set(['dlx', 'exec', 'run']),
-  bun: new Set(['x', 'run']),
-};
+// For pnpm it takes no value.
+const isPlace = (program: string, flag: string) =>
+  PLACES.test(flag) || (flag === '-w' && (program === 'npm' || program === 'npx'));
 
-// `@gatebolt/temper@0.17.0` and any path to the command are both `temper`.
-const commandName = (word: string) => path.basename(word).replace(/(?!^)@.*$/, '');
+// Node's flags whose value is neither run nor loaded.
+const NODE_VALUES =
+  /^(-C|--conditions|--title|--env-file|--env-file-if-exists|--test-(name-pattern|skip-pattern|reporter|reporter-destination|concurrency|timeout|shard))$/;
+
+const withoutVersion = (word: string) => word.replace(/(?<=[^/])@[^/]*$/, '');
+// Any path to the command is the command, and so is the file behind it.
+const nameOf = (word: string) =>
+  path.basename(withoutVersion(/(^|\/)bin\/temper\.[jt]s$/.test(word) ? word.slice(0, -3) : word));
+
+const refuseName = (name: string) => deny(`${name} is the watcher's, never a card session's`);
 
 function refuse(word: string) {
-  const name = commandName(word);
-  if (COMMANDS.has(name)) deny(`${name} is the watcher's, never a card session's`);
+  if (COMMANDS.has(nameOf(word))) refuseName(nameOf(word));
 }
 
-// Refuses the watcher in each word up to the one that is certainly the command, and gives the words after that one. A
+function refusePackage(word: string) {
+  refuse(word);
+  if (SOURCE.test(word)) refuseName('temper');
+}
+
+// Checks, as the session's own, a shell command line and the words of a simple command.
+export type Recheck = { script: (text: string) => void; words: (words: string[]) => void };
+
+// Refuses the watcher in each word up to the one that is certainly the command, and gives the words from that one on. A
 // word after a flag this doesn't know can be the flag's value or the command.
-function upToCommand(args: string[], runScript: (script: string) => void): { command?: string; rest: string[] } {
+function fromCommand(program: string, args: string[], recheck: Recheck): string[] {
   for (let i = 0; i < args.length; i++) {
     const joined = /^(--?[a-z-]+)=(.*)$/s.exec(args[i]);
     const flag = joined?.[1] ?? args[i];
     const value = joined?.[2];
-    if (PLACES.test(flag)) {
+    if (isPlace(program, flag)) {
       if (value === undefined) i++;
     } else if (CALLS.test(flag)) {
       const script = value ?? args[++i];
-      if (script !== undefined) runScript(script);
+      if (script !== undefined) recheck.script(script);
     } else if (flag.startsWith('-')) {
-      if (value !== undefined) refuse(value);
+      if (value !== undefined) refusePackage(value);
     } else {
-      refuse(args[i]);
+      refusePackage(args[i]);
       const before = args[i - 1];
       const isValue = before?.startsWith('-') && !before.includes('=') && !SWITCHES.test(before);
-      if (!isValue) return { command: args[i], rest: args.slice(i + 1) };
+      if (!isValue) return [withoutVersion(args[i]), ...args.slice(i + 1)];
     }
   }
-  return { rest: [] };
+  return [];
 }
 
-// `runScript` checks a shell command line as the session's own.
-export function checkWatcher(program: string, args: string[], runScript: (script: string) => void) {
+export function checkWatcher(program: string, args: string[], recheck: Recheck) {
   refuse(program);
-  if (program === 'node') return checkNode(args);
-  const verbs = VERBS[program];
-  if (verbs === undefined) return;
-  const { command, rest } = upToCommand(args, runScript);
-  if (command !== undefined && verbs?.has(command)) upToCommand(rest, runScript);
+  if (NODES.has(program)) return checkNode(program, args);
+  if (program === 'cross-env-shell') return recheck.script(args.join(' '));
+  const runner = RUNNERS[program];
+  if (!runner) return;
+  const words = fromCommand(program, args, recheck);
+  if (!words.length) return;
+  if (!runner.starts) return recheck.words(words);
+  const [verb, ...rest] = words;
+  if (runner.starts.has(verb)) {
+    const started = fromCommand(program, rest, recheck);
+    if (started.length) recheck.words(started);
+    return;
+  }
+  // `pnpm install` is pnpm's own, not the system's install.
+  const named = runner.scripts?.has(verb) ? fromCommand(program, rest, recheck) : runner.bins ? words : [];
+  if (named.length && LAUNCHERS.has(path.basename(named[0]))) recheck.words(named);
 }
 
-function checkNode(args: string[]) {
-  for (const [i, arg] of args.entries()) {
-    if (/^(-e|--eval|-p|--print)$/.test(arg)) return;
-    if (arg.startsWith('-')) continue;
-    refuse(/(^|\/)bin\/temper\.[jt]s$/.test(arg) ? arg.replace(/\.[jt]s$/, '') : arg);
-    // After a flag it can be the flag's value.
-    const before = args[i - 1];
-    if (!before?.startsWith('-') || before.includes('=') || before.startsWith('--no-')) return;
+function checkNode(program: string, given: string[]) {
+  const args = program === 'tsx' && given[0] === 'watch' ? given.slice(1) : given;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    // No script of its own follows: code, or files with tests.
+    if (/^(-e|--eval|-p|--print|--test)$/.test(arg)) return;
+    if (NODE_VALUES.test(arg)) i++;
+    else if (!arg.startsWith('-')) {
+      refuse(arg);
+      // After a flag it can be the flag's value.
+      const before = args[i - 1];
+      if (!before?.startsWith('-') || before.includes('=') || before.startsWith('--no-')) return;
+    }
   }
 }

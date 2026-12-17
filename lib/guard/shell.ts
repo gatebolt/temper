@@ -1,8 +1,8 @@
 // Shell parsing for the guard: a command line into simple commands, and a simple command's wrappers stripped.
 import path from 'node:path';
 
-const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'sudo', 'nice', 'env', 'xargs', 'stdbuf',
-  'then', 'else', 'do', '!', '{', 'if', 'elif', 'while', 'until']);
+const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'sudo', 'nice', 'env', 'cross-env', 'xargs',
+  'stdbuf', 'then', 'else', 'do', '!', '{', 'if', 'elif', 'while', 'until']);
 export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 // Wrapper flags that take a separate value, so the value isn't mistaken for the program.
 const WRAPPER_VALUE_FLAGS: Record<string, RegExp> = {
@@ -216,6 +216,8 @@ export function unwrap(raw: string[]) {
     }
     if (!words.length) return { assignments, words };
     const head = path.basename(words[0]);
+    // `command -v` only says where a program is.
+    if (head === 'command' && /^-p?[vV]/.test(words[1] ?? '')) return { assignments, words };
     if (WRAPPERS.has(head)) {
       words.shift();
       stripFlags(words, head);

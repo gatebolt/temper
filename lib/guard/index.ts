@@ -109,7 +109,10 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
       i = end;
     }
   }
-  checkWatcher(program, args, (script) => checkBash(script, { ...env, cwd }));
+  checkWatcher(program, args, {
+    script: (text) => checkBash(text, { ...env, cwd }),
+    words: (words) => void checkSimple({ words, redirects: [] }, env, cwd),
+  });
   if (program === 'git') checkGit(args, env, cwd);
   else if (program === 'gh') checkGh(args);
   else if (program === 'temper-board') checkBoard(args, env);
