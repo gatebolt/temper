@@ -152,6 +152,30 @@ test('denies setting the variables git reads config, credentials or ssh from, be
   await assertAllowed(bash('export FOO=1', worktree), 'export FOO');
 });
 
+test("denies changing or dropping the commit hook's environment", async () => {
+  for (const cmd of [
+    'TEMPER_CARD= git commit -m "feat: x"',
+    'TEMPER_SESSION_ID=other git commit -m "feat: x"',
+    'export TEMPER_CARD=KAN-9',
+    'export -n TEMPER_CARD',
+    'declare TEMPER_SESSION_ID=x',
+    'unset TEMPER_CARD',
+    'unset -v TEMPER_SESSION_ID',
+    'unset GIT_CONFIG_COUNT',
+    'unset GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0',
+    'env -u TEMPER_CARD git commit -m "feat: x"',
+    'env -uGIT_CONFIG_COUNT git commit -m "feat: x"',
+    'env --unset=GIT_CONFIG_COUNT git commit -m "feat: x"',
+    'env --unset TEMPER_SESSION_ID git commit -m "feat: x"',
+    'env -i git commit -m "feat: x"',
+    'env --ignore-environment PATH=/usr/bin git commit -m "feat: x"',
+    'env - git commit -m "feat: x"',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+  await assertAllowed(bash('unset FOO', worktree), 'unset FOO');
+  await assertAllowed(bash('env -u FOO npm test', worktree), 'env -u FOO');
+  await assertAllowed(bash('echo "$TEMPER_CARD"', worktree), 'reading TEMPER_CARD');
+});
+
 test('denies git config writes of aliases and remote URLs in every syntax', async () => {
   for (const cmd of [
     'git config set alias.p push',
