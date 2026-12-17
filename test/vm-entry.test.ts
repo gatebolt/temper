@@ -364,7 +364,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   resume     Undo pause: start taking cards again.
   stop       Switch the watcher off now. A card being built is cut off and picked up again after start.
   start      Undo stop: switch the watcher back on.
-  update     Install the newest temper and plugins, after the current card.
+  update     Install the newest temper, and its plugins with it, after the current card.
   rotate     Replace the GitHub token or AI Snr Dev's Kaneo password.
   logs       Follow what the watcher is doing.
   prune      Delete what finished cards and unlinked repos left on this VM.

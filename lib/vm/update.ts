@@ -255,13 +255,16 @@ function unfinished(vm: Vm, { active, enabled }: ServiceFacts): string | null {
 
 export const update: Command = {
   name: 'update',
-  summary: 'Install the newest temper and plugins, after the current card.',
+  summary: 'Install the newest temper, and its plugins with it, after the current card.',
   help: `Usage: temper update [--now]
 
-Install the newest temper and plugins, after the current card.
+Install the newest temper, and its plugins with it, after the current card.
 
 It waits for the card being built, switches the watcher off, installs the new
-version and switches the watcher back on. A paused or stopped watcher stays so.
+version and the newest Superpowers and Matt's skills, and switches the watcher
+back on. A paused or stopped watcher stays so. When temper is the newest already,
+the plugins are left as they are.
+
 --now doesn't wait: the card is cut off and built again later. An update that
 was cut off is finished by the next one.`,
   async run(args, vm) {

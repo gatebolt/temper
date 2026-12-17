@@ -533,7 +533,8 @@ temper update
 ```
 
 It waits for the card being built, then updates temper, Superpowers and Matt's
-skills, and starts the watcher again. `--now` cuts the card off instead, and it is
+skills, and starts the watcher again. When temper is the newest already, it leaves the
+two plugins as they are. `--now` cuts the card off instead, and it is
 built again later. Plain `npm install -g` updates neither plugin, and a card being
 built then may use files from both versions.
 
