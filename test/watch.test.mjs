@@ -1467,20 +1467,150 @@ test('runWatcher sleeps the poll interval only after a cycle with nothing to do'
   assert.deepEqual(slept.filter((s) => s.ms === 7777), [{ ms: 7777, sessions: 2 }]);
 });
 
+const DOWN = { status: 0, code: 'NETWORK', message: 'Kaneo request failed: ECONNREFUSED' };
+const REFUSED = { status: 401, code: 'UNAUTHORIZED', message: 'Kaneo rejected the token (401)' };
+// A client whose every request fails with `error` while `failing()` holds.
+const failingClient = (t, error, failing = () => true) => ({ ...t.opts.client, request: async (...args) => {
+  if (failing()) throw new KaneoError(error);
+  return t.opts.client.request(...args);
+} });
+
 test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', async () => {
   const t = await setup();
   const controller = new AbortController();
-  let failures = 6;
-  const client = { ...t.opts.client, request: async (...args) => {
-    if (failures-- > 0) throw new KaneoError({ status: 0, code: 'NETWORK', message: 'Kaneo request failed: ECONNREFUSED' });
-    return t.opts.client.request(...args);
-  } };
-  const slept = [];
-  await runWatcher({ ...t.opts, client, signal: controller.signal, pollMs: () => 1,
-    sleep: async (ms) => { slept.push(ms); if (ms === 1) controller.abort(); } });
-  assert.deepEqual(slept, [65_000, 130_000, 260_000, 520_000, 600_000, 600_000, 1]);
+  let slept = 0;
+  const waits = [];
+  const client = failingClient(t, DOWN, () => {
+    if (waits.length === 7) return false;
+    waits.push(slept);
+    slept = 0;
+    return waits.length < 7;
+  });
+  await runWatcher({ ...t.opts, client, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
+    assert.ok(ms <= 45_000, `slept ${ms} in one go`);
+    slept += ms;
+    if (waits.length === 7) controller.abort();
+  } });
+  assert.deepEqual(waits, [0, 65_000, 130_000, 260_000, 520_000, 600_000, 600_000]);
   assert.equal(count(t.events(), 'watch: waiting — Kaneo unreachable (Kaneo request failed: ECONNREFUSED)\n'), 1);
   assert.equal(count(t.events(), 'watch: resumed\n'), 1);
+});
+
+const LISTS = { queue: ['KAN-4'], prs: [{ ticket: 'KAN-2', url: 'https://github.com/o/app/pull/9', phase: 'ci' }],
+  blocked: ['KAN-1'], paused: ['KAN-5'] };
+const listsOf = ({ queue, prs, blocked, paused }) => ({ queue, prs, blocked, paused });
+// What a watcher killed while it built KAN-3 leaves behind.
+function leaveStatus(t) {
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'status.json'), JSON.stringify({ ...LISTS, current: { ticket: 'KAN-3', phase: 'build' } }));
+}
+
+test('a pause is acknowledged at the start and kept, with the last known lists, while Kaneo is unreachable', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const pause = writePause(t.home, 'update');
+  const controller = new AbortController();
+  let atFirstRequest;
+  const client = failingClient(t, DOWN, () => { atFirstRequest ??= t.status(); return true; });
+  await runWatcher({ ...t.opts, client, signal: controller.signal, sleep: async () => controller.abort() });
+  for (const status of [atFirstRequest, t.status()]) {
+    assert.deepEqual(status.watcherPaused, { since: pause.since, idle: true });
+    assert.equal(status.current, null);
+    assert.equal(status.version, readVersion(ROOT));
+    assert.deepEqual(listsOf(status), LISTS);
+  }
+});
+
+test('a pause is acknowledged before the watcher exits on a rejected key', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const pause = writePause(t.home, 'rotate');
+  await assert.rejects(runWatcher({ ...t.opts, client: failingClient(t, REFUSED), sleep: async () => {} }),
+    /Kaneo rejected the token/);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+  assert.deepEqual(listsOf(t.status()), LISTS);
+});
+
+test('a pause written during a back-off is acknowledged within a poll, with the lists of the last good cycle', async () => {
+  const t = await setup({ cards: [{ key: 'b', type: 'story', column: 'Blocked' },
+    { key: 'p', type: 'story', column: 'Backlog', labels: ['Paused'] }] });
+  const controller = new AbortController();
+  const ends = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+  let down = false;
+  let tries = 0;
+  let pause;
+  await runWatcher({ ...t.opts, client: failingClient(t, DOWN, () => { if (down) tries += 1; return down; }),
+    signal: ends, pollMs: () => 45_000, sleep: async () => {
+      if (!down) down = true;
+      else if (!pause) pause = writePause(t.home, 'update');
+      else controller.abort();
+    } });
+  assert.equal(tries, 1, 'before Kaneo is asked again');
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.deepEqual(listsOf(t.status()), { queue: [], prs: [], blocked: ['KAN-1'], paused: ['KAN-2'] });
+});
+
+test('a new version on disk restarts the watcher while Kaneo is unreachable, during a back-off too', async () => {
+  for (const sleepsBefore of [0, 1]) {
+    const t = await setup();
+    const plugin = pluginOf(t, '0.17.0');
+    let slept = 0;
+    let tries = 0;
+    const client = failingClient(t, DOWN, () => {
+      tries += 1;
+      if (!sleepsBefore) plugin.set('0.18.0');
+      return true;
+    });
+    await assert.rejects(runWatcher({ ...t.opts, client, pluginDir: plugin.pluginDir, pollMs: () => 45_000,
+      signal: AbortSignal.timeout(20_000), sleep: async () => { slept += 1; plugin.set('0.18.0'); await sleep(1); } }),
+    { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
+    assert.equal(slept, sleepsBefore);
+    assert.equal(tries, 1);
+    await fake.close();
+  }
+});
+
+test('a cycle that fails during a card session stops the session before a pause is acknowledged', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
+  const cleaned = join(t.base, 'cleaned');
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    '*': [{ onTerm: { file: cleaned, ms: 400 } }, { emit: 'build: task 1/1 — go' }, { sleep: 30_000 }] }));
+  const controller = new AbortController();
+  let pause;
+  let early = false;
+  const sampler = setInterval(() => {
+    if (pause && t.status().watcherPaused && !existsSync(cleaned)) early = true;
+  }, 10);
+  try {
+    await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
+      if (ms === 45_000) { controller.abort(); return; }
+      await sleep(ms);
+      if (pause || t.status().current?.phase !== 'build') return;
+      pause = writePause(t.home, 'update');
+      throw new Error('boom');
+    } });
+  } finally {
+    clearInterval(sampler);
+    for (const { pid } of t.calls()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
+  }
+  assert.equal(early, false, 'acknowledged while the session was being stopped');
+  assert.equal(existsSync(cleaned), true, 'the session was stopped, with its grace');
+  assert.match(t.events(), /watch: waiting — cycle failed \(boom\)/);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+});
+
+test('a progress line read after the session was reaped does not bring its card back to the status', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const go = join(t.base, 'go');
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    '*': [{ lateLine: 'check: gates — late', after: go }, ...done] }));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.status().current, null);
+  writeFileSync(go, '');
+  await waitFor(() => t.events().includes('KAN-1 check: gates — late'), 'the late line');
+  assert.equal(t.status().current, null);
 });
 
 test('a rejected token or a missing claude stops runWatcher', async () => {

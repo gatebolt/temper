@@ -99,7 +99,7 @@ type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
 type Memo = {
   waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
   lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
-  current: CurrentCard | null; ctxs: Ctx[]; timeEntries: Parameters<typeof timeAndCostTable>[2];
+  current: CurrentCard | null; session: Session | null; ctxs: Ctx[] | null; timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null; watcherPaused: StatusFile['watcherPaused'];
 };
 
@@ -235,7 +235,7 @@ function memoOf(opts: WatchOptions): Memo {
   if (!memos.has(opts)) {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
-      safetyNet: null, safetyNetProblem: null, current: null, ctxs: [], timeEntries: new Map(),
+      safetyNet: null, safetyNetProblem: null, current: null, session: null, ctxs: null, timeEntries: new Map(),
       version: readVersion(opts.pluginDir ?? ROOT), watcherPaused: null,
     });
   }
@@ -325,18 +325,30 @@ function asPicked(o: Options, cards: Card[]) {
 const queueOf = (o: Options, ctx: Ctx, current: string | undefined) =>
   buildQueue(asPicked(o, ctx.cards)).map((c) => c.ticket).filter((t) => t !== current);
 
-function writeStatus(o: Options, m: Memo) {
+// What status.json says of the boards. Until this watcher has read them, what the last one wrote stands.
+function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'blocked' | 'paused'> {
   const ctxs = m.ctxs;
+  if (!ctxs) {
+    const saved = readJson<Partial<StatusFile> | null>(o, o.paths.status, null);
+    return { queue: saved?.queue ?? [], prs: saved?.prs ?? [], blocked: saved?.blocked ?? [],
+      paused: saved?.paused ?? [] };
+  }
   const tickets = new Map(ctxs.flatMap((c) => c.cards.map((card) => [card.id, card.ticket])));
   const all = ctxs.flatMap((c) => c.cards);
-  writeJson(o.paths.status, {
-    updatedAt: new Date(o.now()).toISOString(),
-    version: m.version,
-    current: m.current,
+  return {
     queue: ctxs.flatMap((c) => queueOf(o, c, m.current?.ticket)),
     prs: prStore(o.paths.prs).all().map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),
     blocked: all.filter((c) => c.column === COLUMN.blocked).map((c) => c.ticket),
     paused: all.filter((c) => c.labels.includes(LABEL.paused)).map((c) => c.ticket),
+  };
+}
+
+function writeStatus(o: Options, m: Memo) {
+  writeJson(o.paths.status, {
+    updatedAt: new Date(o.now()).toISOString(),
+    version: m.version,
+    current: m.current,
+    ...boardLists(o, m),
     watcherPaused: m.watcherPaused,
     kaneoRequestsLastMinute: o.client.recentRequests?.() ?? 0,
   } satisfies StatusFile);
@@ -1000,12 +1012,15 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
   try {
     const session = startCard(o, m, ctx, card, prompt, run, state);
+    m.session = session;
     const job = { card, session, run, moves };
     const head = await headOf(ctx, card.ticket);
     const failed = await session.spawned;
+    if (failed) m.session = null;
     if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${o.claude}: ${failed.code}`);
     let over = await supervise(o, ctx, job, head);
     await session.reap();
+    m.session = null;
     removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
     const warning = updatedWarning(o, m);
 
@@ -1047,6 +1062,12 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       versionsLine(m, run.versions), ...(warning ? [warning] : [])].join('\n'));
     return { warning };
   } finally {
+    // Still there only when something above threw: no cycle may leave a session running behind it.
+    if (m.session) {
+      await m.session.stop();
+      await m.session.reap();
+      m.session = null;
+    }
     setCurrent(o, m, null);
   }
 }
@@ -1145,7 +1166,7 @@ function stopIfUpdated(o: Options, m: Memo) {
 }
 
 // Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
-// card session runs or will start, so it is written only here, where the cycle is about to start one or not.
+// card session runs or will start, so it is written only here, and this is called only between card sessions.
 function pausedNow(o: Options, m: Memo) {
   const pause = readPause(o.home);
   if (pause && pause.since !== m.watcherPaused?.since) {
@@ -1203,6 +1224,19 @@ export async function runCycle(opts: WatchOptions) {
   return status;
 }
 
+// Sleeps a back-off a poll at a time, so a pause or a new version is seen about as soon as when Kaneo answers.
+async function backOff(o: Options, m: Memo, ms: number) {
+  for (let left = ms; left > 0 && !o.signal?.aborted;) {
+    if (!m.session) {
+      stopIfUpdated(o, m);
+      pausedNow(o, m);
+    }
+    const nap = Math.min(left, o.pollMs());
+    await o.sleep(nap);
+    left -= nap;
+  }
+}
+
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
@@ -1221,6 +1255,8 @@ export async function runWatcher(given: WatchOptions) {
     o.post(`watch: started — temper ${versionText(m.version)}`);
     o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
+    // Before Kaneo is asked anything: it may be refusing the key, and a command may be waiting on the pause.
+    pausedNow(o, m);
     safetyNetReady(o, m);
     let backoff = 0;
     while (!o.signal?.aborted) {
@@ -1237,7 +1273,7 @@ export async function runWatcher(given: WatchOptions) {
         const what = err instanceof KaneoError ? `Kaneo unreachable (${reason})` : `cycle failed (${reason})`;
         if (!backoff) o.post(`watch: waiting — ${what}`);
         backoff = backoff ? Math.min(backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
-        await o.sleep(backoff);
+        await backOff(o, m, backoff);
         continue;
       }
       // A cycle that ran a card goes straight on to the next.
