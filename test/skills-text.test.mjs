@@ -486,3 +486,14 @@ test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linu
   const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('the card skill runs a docs-only Chore without tests or a live run', () => {
+  const chore = skill('card').split('## Chore')[1].split('\n## ')[0].replace(/\n\s*/g, ' ');
+  assert.match(chore, /`docs only: yes`/);
+  assert.match(chore, /no tests are added/);
+  assert.match(chore, /`Live test: skipped — docs only`/);
+  assert.match(chore, /baseline, `temper:check` and the finish-equivalent's fresh-clone gates still run/);
+});
+test('card sessions read docs/architecture.md before planning', () => {
+  assert.match(skill('card').replace(/\n\s*/g, ' '), /`docs\/architecture\.md` exists[^.]*read it before planning/);
+});

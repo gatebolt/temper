@@ -130,6 +130,10 @@ yet labelled `wrapped` is a wrap-up run again, so go to **Initiative (the
 wrap-up)**. The watcher passes `resume` whenever the ticket already has a branch
 or the card was already In Progress, and for a wrap-up when an earlier one ran.
 
+Once the worktree exists, a Story, Improvement, Bug or Chore checks for the design:
+when `docs/architecture.md` exists in the worktree, read it before planning, and
+follow it. A card that must depart from it says why in a Decisions line.
+
 Done when you know the card's type, its slug, its base, and whether this is a
 resume.
 
@@ -277,6 +281,13 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    and add that behaviour stays exactly as it is. Where the body doesn't name the
    target shape, the seam, which callers move or what's out of scope, decide it,
    write it into the spec, and add a Decisions line for each.
+
+   Once the docs are written, run `temper-review-plan --cwd .`. When its fourth
+   line says `docs only: yes`, the pin has nothing to cover and passes, the
+   reshape is one step that adds the docs, no tests are added and no coverage
+   figure is stated. The Testing step is replaced by a card comment, `Live test:
+   skipped — docs only`. The baseline, `temper:check` and the finish-equivalent's
+   fresh-clone gates still run.
 3. Load `temper:baseline`. A red gate there moves the card to Blocked with a
    `Needs you:` note naming the failing command.
 4. Load `temper:reshape` with the scope `whole`. It commits the spec and baseline
@@ -416,8 +427,9 @@ the diff.
      `Land failed:`, `CI failed:` or `Conflict:`, in this session or a later
      one. The sha is the latest `Reviewed:` line, from the latest clean-verdict
      comment on the card or from the review record.
-2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
-   `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
+2. It prints the **review plan**, four lines: `fixed point: <sha> (<reason>)`,
+   `panel: full|light (<reason>)`, `quality: yes|no (<reason>)` and
+   `docs only: yes|no (<reason>)`. Load
    `temper:check` with that fixed point, that **Panel** and that quality seat, plus
    the mode, intent and baseline the pipeline's step names. Tell `check` that the
    spec's Constraints and Out of scope are binding, so a breach is blocking under
