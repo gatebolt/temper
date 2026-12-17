@@ -1173,8 +1173,6 @@ test("a clone with its own core.hooksPath still gets the card's title and traile
     assert.equal(readFileSync(log, 'utf8'), 'pre-commit\nfeat(KAN-1): one\n');
   });
 
-// --- Transcripts -----------------------------------------------------------------------------------------------
-
 const keptTranscript = (t, id) => join(t.state, 'transcripts', 'KAN-1', `${id}.jsonl`);
 const sessionLine = (t) => t.comments('s').find((c) => /^🔧 temper: Session /.test(c))?.split('\n').at(-1);
 const gunzipped = (uploads) => gunzipSync(Buffer.concat(uploads.map((u) => u.bytes))).toString('utf8');
@@ -1340,8 +1338,6 @@ test('no session starts until Safety Net is installed and configured', async () 
   assert.equal(count(t.events(), 'watch: waiting — no card session can start: installing cc-safety-net@2.9.6 failed'),
     1, t.events());
 });
-
-// --- Acting as AI Snr Dev --------------------------------------------------------------------------------------
 
 const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
 const watcherKeys = () => fake.state.keysOf('u_bot').filter((k) => k.name.startsWith(`temper ${HOST} watcher `));
@@ -1642,8 +1638,6 @@ test('the watcher swaps its own key after 22 hours of fake time', async () => {
   assert.equal(await t.column('s'), 'Done');
 });
 
-// --- One key per card session ----------------------------------------------------------------------------------
-
 // Every key the fake makes, kept after it is deleted. `edit` changes each as it is made.
 function keepKeys(edit = () => {}) {
   const all = [];
@@ -1913,8 +1907,6 @@ test('idling says how many cards are Blocked, once', async () => {
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(count(t.events(), 'watch: idle — 2 Blocked, nothing Ready\n'), 1);
 });
-
-// --- Assignment ---------------------------------------------------------------------------------------------------
 
 const crash = { '*': [{ exit: 3 }] };
 
