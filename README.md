@@ -33,9 +33,9 @@ never edit.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
-- **For `/temper:ticket` and `/temper:project`:** Node 22.21+ or 24+, a Kaneo
-  board and its key file (see [Board work](#board-work)). They run anywhere, macOS
-  included.
+- **For `/temper:ticket`, `/temper:project` and `/temper:board`:** Node 22.21+ or
+  24+, a Kaneo board and its key file (see [Board work](#board-work)). They run
+  anywhere, macOS included. `/temper:board` needs the key file and no watcher.
 - **For the watcher:** a dedicated Linux VM with systemd, and on it:
   - Node 22.21+ or 24+, with `npm`. On Ubuntu 26.04: `sudo apt install nodejs npm`.
     Ubuntu 24.04's own is too old, and with it `temper` only says which Node it
@@ -225,6 +225,8 @@ and `/temper:cleanup`, which runs from the main checkout on any branch or from
 inside the worktree you want gone. temper creates the worktree and the branch
 itself. `/temper:ticket` and `/temper:project` only write cards, so they make no
 worktree: see [Board work](#board-work).
+`/temper:board` runs from anywhere, on any branch, and makes no worktree either;
+`fix` needs you to be inside the repo.
 
 ### Build something new
 
@@ -457,6 +459,32 @@ With no argument it resumes a grill still in Grilling. A new app's first epic is
 Foundations, whose first card brings the `Gates:` line up to standard. An existing
 repo gets that Chore too when its `Gates:` line falls short.
 
+### `/temper:board`
+
+```
+/temper:board check
+/temper:board fix
+```
+
+Two modes, for keeping a board's columns the way `/temper:setup` gives them.
+
+- **`/temper:board check [workspace]`** looks at every board in one workspace and
+  says what is off on each. Name the workspace, or leave it out when there is only
+  one. It changes nothing until you answer one question: fix all of them, some, or
+  none. A board it couldn't read is shown as an error, never as right.
+- **`/temper:board fix`** arranges the board linked to the repo you are in,
+  without asking first. It asks only which board, when several are linked, and
+  before deleting an empty To Do column. With no linked board it says so and points
+  to `/temper:setup`. Put nothing after `fix`: extra words change nothing, and it
+  tells you `check` fixes other boards.
+
+Both offer to delete an empty To Do column that stands beside Backlog. With no
+mode, or any other word, it explains the two modes and changes nothing. When a
+workspace or board name matches more than one, it asks which, by id.
+
+It never moves or deletes a card, and never writes a label, a project's `GitHub:`
+line, a member, a role or an invitation.
+
 ### Before you run the watcher
 
 The watcher pushes to GitHub with the token that `gh` holds on the VM, and card
@@ -562,8 +590,8 @@ The watcher used to come with the plugin. Now it is an npm package. On the VM:
    card being built, then moves the service to the new version. It keeps your clones,
    unfinished cards, the GitHub token and AI Snr Dev's sign-in, and asks only for
    what is missing or doesn't work.
-3. Delete your own Kaneo key, unless you run `/temper:ticket` or `/temper:project`
-   on the VM: `rm ~/.config/temper/kaneo`.
+3. Delete your own Kaneo key, unless you run `/temper:ticket`, `/temper:project` or
+   `/temper:board` on the VM: `rm ~/.config/temper/kaneo`.
 4. If nobody uses Claude Code by hand there, remove the plugin too:
    `claude plugin uninstall temper@temper`. Leave out `--prune`: the watcher needs
    Superpowers and Matt's skills.
@@ -1218,7 +1246,8 @@ temper/
 │   ├── review.md
 │   ├── cleanup.md
 │   ├── ticket.md            /temper:ticket: grill one card onto the board
-│   └── project.md           /temper:project: grill an Initiative tree onto the board
+│   ├── project.md           /temper:project: grill an Initiative tree onto the board
+│   └── board.md             /temper:board: check and fix a board's columns
 ├── skills/
 │   ├── start/               worktree from main, branch named for the work
 │   ├── baseline/            a refactor's before: the gates, caching off

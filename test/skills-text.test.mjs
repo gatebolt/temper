@@ -720,3 +720,100 @@ test('setup and standards put the install step first in the Gates line', () => {
   const standards = skill('standards').replace(/\n\s*/g, ' ');
   assert.match(standards, /the new Gates line, whose first command is still the stack's install step/);
 });
+
+const boardParts = () => {
+  const b = command('board');
+  const at = (h) => b.indexOf(`\n${h}\n`);
+  const [c, f, e] = ['## Check', '## Fix', '## Empty To Do columns'].map(at);
+  assert.ok(c > 0 && f > c && e > f, 'board has its three sections in order');
+  return { all: b, top: b.slice(0, c), check: b.slice(c, f), fix: b.slice(f, e), empty: b.slice(e) };
+};
+
+test('board picks its mode from the first word and explains itself otherwise', () => {
+  const { all, top } = boardParts();
+  assert.ok(top.includes('/temper:board check [workspace]'));
+  assert.ok(top.includes('/temper:board fix'));
+  assert.match(top.replace(/\n\s*/g, ' '), /nothing or any other word[^.]*explain[^.]*changes nothing[^.]*runs no command/i);
+  assert.ok(all.indexOf('runs no command') < all.indexOf('temper-preflight creds'));
+});
+
+test('board check changes nothing before the user answers', () => {
+  const { check } = boardParts();
+  const q = check.indexOf('Fix all of them, some, or none?');
+  assert.ok(check.indexOf('columns-check') > 0);
+  assert.ok(check.indexOf('columns-check') < q);
+  assert.ok(q < check.indexOf('columns-fix'));
+  assert.match(check.replace(/\n\s*/g, ' '), /never opens another workspace's boards/);
+});
+
+test('board fix arranges only the linked board', () => {
+  const { all, fix } = boardParts();
+  for (const t of ['projects-linked', 'columns-fix', '/temper:setup', '/temper:board check']) assert.ok(fix.includes(t), t);
+  assert.ok(!all.includes('project-link '));
+  assert.ok(!all.includes('bot-role'));
+});
+
+test('board asks before deleting an empty To Do', () => {
+  const { empty } = boardParts();
+  assert.ok(empty.includes('Delete the empty To Do column'));
+  assert.ok(empty.includes('without a status'));
+  assert.ok(empty.indexOf('Delete the empty To Do column') < empty.indexOf('column-delete-todo'));
+});
+
+test('board does not write the column list out', () => {
+  assert.doesNotMatch(command('board'), /Grilling[^]{0,20}Backlog[^]{0,20}Ready/);
+});
+
+test('the README documents both board modes', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes('/temper:board check'));
+  assert.ok(readme.includes('/temper:board fix'));
+  assert.ok(!readme.includes('/temper:board-check'));
+  assert.ok(!readme.includes('/temper:board-fix'));
+});
+
+const flat = (text) => text.replace(/\s+/g, ' ');
+const boardReadme = () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const at = readme.indexOf('### `/temper:board`');
+  return readme.slice(at, readme.indexOf('### Before you run the watcher'));
+};
+
+test('neither the board command nor the README says fix asks nothing', () => {
+  for (const text of [flat(command('board')), flat(boardReadme())]) {
+    assert.doesNotMatch(text, /asks nothing/i);
+    assert.match(text, /only which board[^.]*before deleting/i);
+  }
+});
+
+test('words after fix change nothing', () => {
+  const { top, fix } = boardParts();
+  const text = flat(top + fix);
+  assert.match(text, /`fix` takes nothing after it/);
+  assert.match(text, /more words[^.]*only this repo's linked board[^.]*`check` fixes others[^.]*changes nothing[^.]*runs no command[^.]*stops/i);
+  assert.match(flat(boardReadme()), /nothing after `fix`/i);
+});
+
+test('a name that matches several is asked about', () => {
+  const { check, fix, empty } = boardParts();
+  assert.match(flat(check), /more than one workspace[^.]*ask which[^.]*\bid\b/i);
+  assert.match(flat(check), /more than one board[^.]*ask which[^.]*\bid\b/i);
+  assert.match(flat(fix), /more than one[^.]*`github`/i);
+  assert.match(flat(empty), /more than one board[^.]*ask which/i);
+});
+
+test('the columns-fix result is explained', () => {
+  const { all } = boardParts();
+  const text = flat(all);
+  assert.match(text, /`changed` true[^.]*arranged[^.]*other fields[^.]*off before/i);
+  assert.match(text, /`changed` false[^.]*already right/i);
+  assert.match(text, /never read a `needsFix` true or `ok` false[^.]*still broken/i);
+  assert.match(text, /`ok` true[^.]*board is right/i);
+  assert.match(text, /entry has `ok` true/i);
+});
+
+test('a board command that fails outright stops the run', () => {
+  const text = flat(boardParts().all);
+  assert.match(text, /exits non-zero or times out[^.]*show its message[^.]*stop/i);
+  assert.match(text, /don't say any board was fixed[^.]*safe[^.]*finishes what is left/i);
+});

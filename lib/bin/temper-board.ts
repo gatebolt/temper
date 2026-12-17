@@ -1,6 +1,7 @@
 import { createClient } from '../kaneo.ts';
 import { appendEvent, redact } from '../events.ts';
 import * as board from '../board.ts';
+import * as layout from '../board-layout.ts';
 import { UsageError, exitWith, parseFlags } from '../cli.ts';
 import { botEmailProblem, kaneoCredentials, readBotEmail } from '../keyfile.ts';
 
@@ -58,6 +59,14 @@ async function main() {
     },
     'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
     'columns-ensure': () => boardFor().ensureColumns(),
+    'columns-check': async () => layout.checkBoards(client, need(workspace, 'workspace')),
+    'columns-fix': async () => {
+      const ids = args.projects;
+      if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string')) {
+        throw new UsageError('columns-fix needs --json \'{"projects":["<id>"]}\'');
+      }
+      return layout.fixBoards(client, need(workspace, 'workspace'), ids);
+    },
     'column-delete-todo': () => boardFor().deleteTodo(),
     'card-create': () => boardFor().createCard(args as Parameters<ReturnType<typeof board.createBoard>['createCard']>[0]),
     'card-get': () => boardFor().getCard(args.ref),

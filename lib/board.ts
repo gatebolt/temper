@@ -17,7 +17,7 @@ export type Card = {
   // The user the card waits on, null for nobody.
   assigneeId: string | null;
 };
-type Column = { id: string; name: string; slug: string; position: number; isFinal?: boolean };
+export type Column = { id: string; name: string; slug: string; position: number; isFinal?: boolean };
 type LabelRow = { id: string; name: string };
 type Task = {
   id: string; number: number; title: string; description?: string | null; position?: unknown;
@@ -445,7 +445,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload,
   };
 }

@@ -12,12 +12,14 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { addBot, createBoard, createProject, linkProject, setBotRole, whoSaidGo } from '../../lib/board.ts';
+import { checkBoards, fixBoards } from '../../lib/board-layout.ts';
 import { createClient } from '../../lib/kaneo.ts';
 import { withSession } from '../../lib/kaneo-auth.ts';
 import { keyManager, keyNames, SWAP_AFTER_MS } from '../../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE, checkRights } from '../../lib/rights.ts';
 import { kaneoCheck } from '../../lib/vm/checks.ts';
 import { main } from '../../lib/vm/main.ts';
+import { COLUMNS } from '../../lib/workflow.ts';
 import { GH, GONE, fakeVm, installed, knows } from '../helpers/fake-vm.ts';
 import { botFile, saveBot, web } from '../helpers/fake-web.ts';
 
@@ -244,6 +246,58 @@ test('as the bot: adding, renaming, reordering and deleting columns are refused'
   assert.deepEqual(await owner.deleteTodo(), { deleted: 'To Do' });
 });
 
+test('columns-check reports and columns-fix arranges real boards, without touching a card', async () => {
+  const workspaceId = live.workspaceId;
+  const make = async (name) => (await live.owner.request('POST', '/project',
+    { name, workspaceId, icon: 'Layout', slug: `${name}-${RUN}`.toLowerCase().slice(0, 24) })).id;
+  const [plain, reversed] = [await make('Layout A'), await make('Layout B')];
+  const boardOf = (projectId, client = live.owner) => createBoard({ client, projectId, workspaceId });
+  const addCard = async (projectId, title, column) => {
+    const slug = (await boardOf(projectId).columns()).find((c) => c.name === column).slug;
+    await live.owner.request('POST', `/task/${projectId}`, { title, description: `${title} body`, priority: 'no-priority', status: slug });
+  };
+  await addCard(plain, 'one', 'To Do');
+  await addCard(plain, 'two', 'In Progress');
+  await boardOf(reversed).ensureColumns();
+  const ours = await boardOf(reversed).columns();
+  await live.owner.request('PUT', `/column/reorder/${reversed}`,
+    { columns: ours.map((c, i) => ({ id: c.id, position: ours.length - i })) });
+  await addCard(reversed, 'three', COLUMNS[0]);
+
+  const snapshot = async (projectId) => ({
+    columns: await boardOf(projectId).columns(),
+    cards: await boardOf(projectId).listCards(),
+  });
+  const before = { [plain]: await snapshot(plain), [reversed]: await snapshot(reversed) };
+  const mine = (entries) => [plain, reversed].map((id) => entries.find((e) => e.id === id));
+  const unchanged = async () => {
+    for (const id of [plain, reversed]) assert.deepEqual((await snapshot(id)).columns, before[id].columns);
+  };
+
+  const [checkedPlain, checkedReversed] = mine(await checkBoards(live.owner, workspaceId));
+  assert.deepEqual(checkedPlain.renameTodo, { cards: 1 });
+  assert.equal(checkedPlain.missing.length, 4);
+  assert.deepEqual(checkedReversed.missing, []);
+  assert.equal(checkedReversed.wrongOrder, true);
+  await unchanged();
+
+  for (const entry of mine(await fixBoards(live.manager.client(), workspaceId, [plain, reversed]))) {
+    assert.ok(entry.error, `${entry.name} should have failed for the bot`);
+  }
+  await unchanged();
+
+  for (const entry of mine(await fixBoards(live.owner, workspaceId, [plain, reversed]))) assert.equal(entry.changed, true);
+  for (const entry of mine(await checkBoards(live.owner, workspaceId))) assert.equal(entry.ok, true);
+
+  for (const id of [plain, reversed]) {
+    const after = await snapshot(id);
+    assert.deepEqual(after.columns.toSorted((a, b) => a.position - b.position).map((c) => c.name), COLUMNS);
+    const view = (cards) => cards.map(({ id: cardId, title, description, labels, column }) =>
+      ({ cardId, title, description, labels, column: column === 'To Do' ? 'Backlog' : column }));
+    assert.deepEqual(view(after.cards), view(before[id].cards));
+  }
+});
+
 test('the watcher and session keys swap, and every key is deleted at the end', async () => {
   const keyOf = (file) => /^key=(.+)$/m.exec(readFileSync(file, 'utf8'))[1];
   const works = async (key) => (await fetch(`${url}/api/workspace`, { headers: { authorization: `Bearer ${key}` } })).status;
@@ -319,7 +373,10 @@ test("a session's own token reads the projects as a key does, until its sign-out
   };
   const before = sessionsOfBot();
   const token = await withSession(login(), async (s) => {
-    assert.deepEqual(await read(s.token), [200, [live.projectId]]);
+    const [status, ids] = await read(s.token);
+    const all = await live.owner.request('GET', `/project?workspaceId=${live.workspaceId}`);
+    assert.deepEqual([status, ids], [200, all.map((p) => p.id)]);
+    assert.ok(ids.includes(live.projectId));
     return s.token;
   });
   assert.deepEqual(await read(token), [401, null]);
