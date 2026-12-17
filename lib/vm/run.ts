@@ -1,11 +1,9 @@
 // The watcher's own process, as the service starts it. The caller reads the version before it loads this module, since
 // npm may replace both while the watcher starts.
 import { execFileSync } from 'node:child_process';
-import os from 'node:os';
 import { appendEvent, redact } from '../events.ts';
 import { githubHost } from '../githost/github.ts';
-import { createClient } from '../kaneo.ts';
-import { readKaneoKey } from '../keyfile.ts';
+import { readBotLogin, readKaneoKey } from '../keyfile.ts';
 import { checkGh } from '../preflight.cjs';
 import { UNSANDBOXED_WARNING, VersionChanged, runWatcher } from '../watch.ts';
 
@@ -21,6 +19,22 @@ export function requireGh(run: (cmd: string, args: string[]) => string) {
   if (!gh.ok) throw new Error(gh.message);
 }
 
+// The bot password and the user's key, where their files can be read, kept out of the stop message.
+function knownSecrets() {
+  const secrets: string[] = [];
+  try {
+    secrets.push(readBotLogin().password);
+  } catch {
+    /* no usable bot file */
+  }
+  try {
+    secrets.push(readKaneoKey().key);
+  } catch {
+    /* no usable key file */
+  }
+  return secrets;
+}
+
 // Returns the exit code once the watcher is told to stop, or must start again; throws when it can't go on.
 export async function run({
   version,
@@ -32,7 +46,6 @@ export async function run({
   claude?: string;
 }): Promise<number> {
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
-  const { url, key } = readKaneoKey({ home: os.homedir() });
   const controller = new AbortController();
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => controller.abort());
   if (process.platform !== 'darwin') {
@@ -40,7 +53,6 @@ export async function run({
   }
   try {
     await runWatcher({
-      client: createClient({ url, token: key }),
       hostFor: (repo: string) => githubHost({ repo }),
       pluginDir,
       version,
@@ -51,9 +63,10 @@ export async function run({
     // Any failure makes systemd start the watcher again, on the new version; the watcher has logged why.
     if (caught instanceof VersionChanged) return 75;
     const err = caught as Error & { detail?: string };
-    const message = redact(err.detail ? `${err.message}: ${err.detail}` : err.message, [key]);
+    const secrets = knownSecrets();
+    const message = redact(err.detail ? `${err.message}: ${err.detail}` : err.message, secrets);
     try {
-      appendEvent(`watch: stopped — ${message}`, { secrets: [key] });
+      appendEvent(`watch: stopped — ${message}`, { secrets });
     } catch {
       /* no state dir to write to */
     }

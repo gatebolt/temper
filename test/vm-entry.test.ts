@@ -227,11 +227,11 @@ async function copyOf(platform = 'linux') {
   const kaneo = await startFakeKaneo({ token: 'tok' });
   const config = join(home, '.config', 'temper');
   mkdirSync(config, { recursive: true });
-  const saveKey = (key: string, mode = 0o600) => {
-    writeFileSync(join(config, 'kaneo'), `url=${kaneo.url}\nkey=${key}\n`);
-    chmodSync(join(config, 'kaneo'), mode);
+  const saveBot = (password: string, mode = 0o600) => {
+    writeFileSync(join(config, 'kaneo-bot'), `url=${kaneo.url}\nemail=ai-snr-dev@gatebolt.com\npassword=${password}\n`);
+    chmodSync(join(config, 'kaneo-bot'), mode);
   };
-  saveKey('tok');
+  saveBot('bot-pass-SECRET');
   const preload = join(base, 'preload.mjs');
   writeFileSync(
     preload,
@@ -265,7 +265,7 @@ globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...ar
       await kaneo.close();
     }
   }
-  return { plugin, manifest, bin, saveKey, run };
+  return { plugin, manifest, bin, saveBot, run };
 }
 
 test('temper run exits 0 when it is told to stop', async () => {
@@ -279,17 +279,17 @@ test('temper run exits 75 on a new version, so systemd starts it again', async (
   const t = await copyOf();
   const r = await t.run([], () => writeFileSync(t.manifest, '{"version": "0.18.0"}'));
   assert.equal(r.code, 75, r.stderr + r.events);
-  assert.match(r.events, /watch: installed version changed from 0\.17\.0 to 0\.18\.0, restarting\n$/);
+  assert.match(r.events, /watch: installed version changed from 0\.17\.0 to 0\.18\.0, restarting\n/);
 });
 
-test('temper run exits 1 and logs why when Kaneo refuses the key', async () => {
+test('temper run exits 1 and logs why when Kaneo refuses the sign-in', async () => {
   const t = await copyOf();
-  t.saveKey('SECRET-KEY');
+  t.saveBot('WRONG-SECRET');
   const r = await t.run();
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /^temper: Kaneo rejected the token$/m);
-  assert.match(r.events, /watch: stopped — Kaneo rejected the token\n$/);
-  assert.doesNotMatch(r.stderr + r.events, /SECRET-KEY/);
+  assert.match(r.stderr, /^temper: could not sign in as ai-snr-dev@gatebolt\.com: .*Check the email and password/m);
+  assert.match(r.events, /watch: stopped — could not sign in as ai-snr-dev@gatebolt\.com: .*\n$/);
+  assert.doesNotMatch(r.stderr + r.events, /WRONG-SECRET/);
 });
 
 test('temper run reads the version before any other module is loaded', async () => {
@@ -307,18 +307,18 @@ test('temper run reads the version before any other module is loaded', async () 
   assert.match(r.events, /watch: started — temper 0\.17\.0\n/);
 });
 
-test('temper run refuses a gh older than 2.50.0, saying how to upgrade, and a key file others can read', async () => {
+test('temper run refuses a gh older than 2.50.0, saying how to upgrade, and a bot login file others can read', async () => {
   const old = await copyOf();
   writeFileSync(join(old.bin, 'gh'), '#!/bin/sh\necho "gh version 2.45.0 (2024-01-01)"\n');
   const r = await old.run();
   assert.equal(r.code, 1);
   assert.match(r.stderr, /needs gh 2\.50\.0 or newer; found 2\.45\.0\. .*install_linux\.md/);
   const open = await copyOf();
-  open.saveKey('SECRET-KEY', 0o644);
+  open.saveBot('SECRET-PASS', 0o644);
   const refused = await open.run();
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /chmod 600/);
-  assert.doesNotMatch(refused.stderr + refused.events, /SECRET-KEY/);
+  assert.doesNotMatch(refused.stderr + refused.events, /SECRET-PASS/);
 });
 
 test('temper run refuses macOS, and flags it does not know', async () => {

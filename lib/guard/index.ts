@@ -8,7 +8,7 @@ import { checkCloud } from './cloud.ts';
 import { Deny, deny } from './deny.ts';
 import { checkComposeAssignments, checkDocker } from './docker.ts';
 import { checkGh } from './gh.ts';
-import { checkGit, checkGitAssignments } from './git.ts';
+import { checkGit, checkGitAssignments, checkGitUnsets } from './git.ts';
 import {
   checkFileRead, checkFileWrite, checkReadWords, checkRedirects, checkWriteCommand, environment, resolveWord,
 } from './paths.ts';
@@ -24,6 +24,7 @@ export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: strin
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
+const DECLARERS = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
 
 export function decide(rawInput: unknown, rawCtx: unknown): Decision {
   // Narrowed by the checks below, which deny anything that is not this shape.
@@ -73,8 +74,9 @@ function checkBash(command: string, env: Env) {
 
 function checkSimple({ words: raw, redirects, piped = false, stdinScript = false }: Command, env: Env, cwd: string): string {
   checkRedirects(redirects, env, cwd);
-  const { assignments, words } = unwrap(raw);
+  const { assignments, unsets, words } = unwrap(raw);
   checkGitAssignments(assignments, env, cwd);
+  checkGitUnsets(unsets);
   checkComposeAssignments(assignments);
   if (!words.length) return cwd;
   checkTokenWords(words);
@@ -87,11 +89,14 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
     const p = target === undefined ? env.home : resolveWord(target, env, cwd);
     return p ?? cwd;
   }
-  if (program === 'export') {
+  if (DECLARERS.has(program)) {
     const exported = args.filter((a) => a.includes('=')).map((a) => [a.split('=')[0], a.slice(a.indexOf('=') + 1)]);
     checkGitAssignments(exported, env, cwd);
     checkComposeAssignments(exported);
+    // `export -n` and `declare +x` stop passing a variable on to the commands after it.
+    if (args.some((a) => a === '-n' || a.startsWith('+'))) checkGitUnsets(args.filter((a) => !/^[-+]/.test(a)));
   }
+  if (program === 'unset') checkGitUnsets(args.filter((a) => !a.startsWith('-')));
   if (program === 'eval') {
     checkBash(args.join(' '), { ...env, cwd });
     return cwd;

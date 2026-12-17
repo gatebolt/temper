@@ -2,7 +2,7 @@ import { createClient } from '../kaneo.ts';
 import { appendEvent, redact } from '../events.ts';
 import * as board from '../board.ts';
 import { UsageError, exitWith, parseFlags } from '../cli.ts';
-import { kaneoCredentials } from '../keyfile.ts';
+import { botEmailProblem, kaneoCredentials, readBotEmail } from '../keyfile.ts';
 
 let token: string | undefined;
 
@@ -36,13 +36,26 @@ async function main() {
     client, projectId: need(project, 'project'), workspaceId: workspace, events: log,
   });
 
+  const botEmail = (): string | null => {
+    const email = args.bot ?? readBotEmail();
+    const problem = email && botEmailProblem(email);
+    if (problem) throw new UsageError(problem);
+    return email;
+  };
+  const withBot = () => ({ ...args, bot: botEmail() });
+
   const verbs: Record<string, () => unknown> = {
     workspaces: () => board.listWorkspaces(client),
     projects: async () => board.listProjects(client, await workspaceOf(), args),
-    'project-link': () => board.linkProject(client, need(project, 'project'), { workspaceId: workspace, ...args }),
-    'project-create': () => board.createProject(client, { workspaceId: need(workspace, 'workspace'), ...args } as Parameters<typeof board.createProject>[1]),
+    'project-link': () => board.linkProject(client, need(project, 'project'), { workspaceId: workspace, ...withBot() }),
+    'project-create': () => board.createProject(client, { workspaceId: need(workspace, 'workspace'), ...withBot() } as Parameters<typeof board.createProject>[1]),
     'project-rename': () => board.renameProject(client, need(project, 'project'), args.name),
     'projects-linked': () => board.listLinkedProjects(client),
+    'bot-role': async () => {
+      const email = botEmail();
+      if (!email) throw new UsageError('bot-role needs a bot= line in ~/.config/temper/kaneo');
+      return board.setBotRole(client, await workspaceOf(), email);
+    },
     'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
     'columns-ensure': () => boardFor().ensureColumns(),
     'column-delete-todo': () => boardFor().deleteTodo(),

@@ -20,6 +20,9 @@ export const shareDir = (home: string) => path.join(home, '.local', 'share', 'te
 // The card sessions' wrapper scripts: outside the state dir, which Safety Net denies to card sessions.
 export const wrapperDir = (home: string = os.homedir()) => path.join(shareDir(home), 'bin');
 
+// The card sessions' git hooks: beside the wrappers, so also outside the state dir, the clone and the worktrees.
+export const hooksDir = (home = os.homedir()) => path.join(shareDir(home), 'hooks');
+
 // owner/repo as GitHub allows it: a project's GitHub: line is the user's text, so `..` or a slash too many is
 // refused before it becomes a path.
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;

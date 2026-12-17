@@ -196,34 +196,43 @@ class Parser {
   }
 }
 
-function stripFlags(words: string[], head: string) {
-  while (words.length && words[0].startsWith('-') && words[0] !== '-') {
+// `unsets` gathers the names env removes, and `*` for an env that clears them all.
+function stripFlags(words: string[], head: string, unsets: string[] = []) {
+  while (words.length && words[0].startsWith('-')) {
     const flag = words.shift() as string;
     if (flag === '--') return;
+    if (head === 'env') {
+      if (flag === '-' || flag === '-i' || flag === '--ignore-environment') unsets.push('*');
+      else if (flag === '-u' || flag === '--unset') unsets.push(words[0] ?? '');
+      else if (/^-u./.test(flag)) unsets.push(flag.slice(2));
+      else if (flag.startsWith('--unset=')) unsets.push(flag.slice('--unset='.length));
+      if (flag === '--unset') { words.shift(); continue; }
+    } else if (flag === '-') { words.unshift(flag); return; }
     if (WRAPPER_VALUE_FLAGS[head]?.test(flag)) words.shift();
   }
 }
 
 // The words of a simple command with its leading NAME=value assignments and wrappers (env, sudo, timeout, ...)
-// removed: { assignments: [[name, value]], words }.
+// removed, and the assignments and unsets it found.
 export function unwrap(raw: string[]) {
   const words = [...raw];
   const assignments: string[][] = [];
+  const unsets: string[] = [];
   for (;;) {
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
       const w = words.shift() as string;
       assignments.push([w.split('=')[0], w.slice(w.indexOf('=') + 1)]);
     }
-    if (!words.length) return { assignments, words };
+    if (!words.length) return { assignments, unsets, words };
     const head = path.basename(words[0]);
     // `command -v` only says where a program is.
-    if (head === 'command' && /^-p?[vV]/.test(words[1] ?? '')) return { assignments, words };
+    if (head === 'command' && /^-p?[vV]/.test(words[1] ?? '')) return { assignments, unsets, words };
     if (WRAPPERS.has(head)) {
       words.shift();
-      stripFlags(words, head);
+      stripFlags(words, head, unsets);
       continue;
     }
     if (head === 'timeout') { words.shift(); stripFlags(words, head); words.shift(); continue; }
-    return { assignments, words };
+    return { assignments, unsets, words };
   }
 }

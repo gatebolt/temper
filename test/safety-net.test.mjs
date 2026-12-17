@@ -10,6 +10,14 @@ import { SAFETY_NET_VERSION, ensureSafetyNet, safetyNetHook, writeSafetyNetConfi
 const tempDir = async () => realpath(await mkdtemp(join(tmpdir(), 'temper-safety-net-')));
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
+test('Safety Net denies the bot login file', async () => {
+  const base = await tempDir();
+  const botFile = join(base, 'home', '.config', 'temper', 'kaneo-bot');
+  writeSafetyNetConfig({ dir: join(base, 'sn'), keyFile: join(base, 'k'), botFile, stateDir: join(base, 'state'),
+    mirrorsDir: join(base, 'm'), home: join(base, 'home') });
+  assert.ok(readJson(join(base, 'sn', 'policy.json')).secret_protection.deny_paths.includes(botFile));
+});
+
 test('writes policy, rule.json and the temper rulebook', async () => {
   const base = await tempDir();
   const dir = join(base, 'state', 'safety-net');

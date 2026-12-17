@@ -1,4 +1,5 @@
 import type { Client, KaneoError } from './kaneo.ts';
+import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
 import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
 
 export type Card = {
@@ -13,12 +14,14 @@ export type Card = {
   type: string | null;
   blockedBy: string[];
   parentId: string | null;
+  // The user the card waits on, null for nobody.
+  assigneeId: string | null;
 };
 type Column = { id: string; name: string; slug: string; position: number; isFinal?: boolean };
 type LabelRow = { id: string; name: string };
 type Task = {
   id: string; number: number; title: string; description?: string | null; position?: unknown;
-  labels?: LabelRow[]; descriptionDeferred?: boolean;
+  labels?: LabelRow[]; descriptionDeferred?: boolean; assigneeId?: string | null;
 };
 type TaskPage = {
   pagination?: { totalPages?: number; relatedTotalPages?: number };
@@ -26,6 +29,11 @@ type TaskPage = {
 };
 type Relation = { relationType: string; sourceTaskId: string; targetTaskId: string };
 export type Comment = { id: string; taskId?: string; content: string; createdAt?: string };
+// One entry of a card's history; a move's eventData names the column slug it went to.
+export type Activity = {
+  type: string; userId?: string | null; eventData?: { newStatus?: string } | null; createdAt: string;
+};
+type Member = { id: string; userId: string; role: string; user?: { email?: string } };
 export type Project = {
   id: string;
   name: string;
@@ -46,6 +54,8 @@ const TYPES = LABELS.filter((l: string) => l.startsWith('type:')).map((l: string
 const COMMENT_MAX = 10_000;
 const LABEL_COLOR = '#6366f1';
 const PROJECT_ICON = 'Layout';
+const UPLOAD_TYPE = 'application/gzip';
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 // Kaneo takes any slug, but the key starts every ticket, card branch and merge trailer: ASCII letters and
 // digits, in runs joined by single dashes.
@@ -87,11 +97,12 @@ export function githubOf(description: unknown) {
 
 const sameRepo = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
-export function createBoard({ client, projectId, workspaceId, events = () => {} }: {
+export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch }: {
   client: Client;
   projectId: string;
   workspaceId?: string;
   events?: (line: string) => void;
+  fetch?: typeof globalThis.fetch;
 }) {
   let project: Project | undefined;
   const getProject = async () => (project ??= await client.request('GET', `/project/${projectId}`));
@@ -233,6 +244,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
             .map((r) => r.sourceTaskId),
           parentId: relations.find((r) => r.relationType === 'subtask' && r.targetTaskId === task.id)?.sourceTaskId
             ?? null,
+          assigneeId: task.assigneeId ?? null,
         };
       })
       .sort((a, b) => a.number - b.number);
@@ -375,9 +387,34 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     events(`#${source.number} board: link — ${relationType} #${dest.number}`);
   }
 
+  // `userId` null leaves the card unassigned.
+  async function assign(ref: string, userId: string | null) {
+    const card = await target(ref);
+    await client.request('PUT', `/task/assignee/${card.id}`, { userId });
+  }
+
+  // The card's activity: each { type, userId, eventData, createdAt }, a move being a status_changed to a slug.
+  async function history(ref: string): Promise<Activity[]> {
+    const card = await target(ref);
+    return client.request('GET', `/activity/${card.id}`);
+  }
+
   async function comments(ref: string | { id: string }): Promise<Comment[]> {
     const card = (ref as { id?: string })?.id ? (ref as { id: string }) : await target(ref as string);
     return client.request('GET', `/comment/${card.id}`);
+  }
+
+  // Kaneo's three-step upload: a presigned S3 PUT, made without the Kaneo key, between Kaneo's two calls.
+  async function upload(ref: string, { name, bytes }: { name: string; bytes: Buffer }): Promise<{ url: string }> {
+    const card = await target(ref);
+    const file = { filename: name, contentType: UPLOAD_TYPE, size: bytes.length, surface: 'comment' };
+    const { key, uploadUrl, headers } = await client.request('PUT', `/task/image-upload/${card.id}`, file);
+    const res = await fetch(uploadUrl, { method: 'PUT', headers: headers ?? {}, body: bytes as Uint8Array<ArrayBuffer>,
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`the upload of ${name} was refused (${res.status})`);
+    const { url } = await client.request('POST', `/task/image-upload/${card.id}/finalize`, { key, ...file });
+    events(`#${card.number} board: uploaded ${name}`);
+    return { url };
   }
 
   async function nextCard() {
@@ -409,7 +446,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
 
   return {
     ensureColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
-    rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go,
+    rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload,
   };
 }
 export type Board = ReturnType<typeof createBoard>;
@@ -425,25 +462,101 @@ async function updateProject(client: Client, projectId: string, changes: Partial
   });
 }
 
+// Who said go on a card: the latest move to Ready made by someone other than the bot, else its creator unless that
+// is the bot, else null. An imported card's creation is `create`.
+export function whoSaidGo(history: Activity[], { readySlug, botId }: { readySlug?: string; botId?: string }) {
+  const byTime = [...history].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const person = (e: Activity) => e.userId && e.userId !== botId;
+  const go = byTime.findLast((e) => e.type === 'status_changed' && e.eventData?.newStatus === readySlug && person(e));
+  if (go) return go.userId;
+  const made = byTime.find((e) => e.type === 'created' || e.type === 'create');
+  return made && person(made) ? made.userId : null;
+}
+
+// better-auth answers { members, total }, 100 at a time unless asked for more; every page is read.
+async function allMembers(client: Client, workspaceId: string): Promise<Member[]> {
+  const members: Member[] = [];
+  for (;;) {
+    const page = await client.request('GET', `${ORG}/list-members?organizationId=${encodeURIComponent(workspaceId)}`
+      + `&limit=100&offset=${members.length}&sortBy=createdAt&sortDirection=asc`);
+    if (!Array.isArray(page?.members) || !Number.isInteger(page.total)) {
+      throw new Error('Kaneo answered GET organization/list-members with an unexpected shape');
+    }
+    members.push(...page.members);
+    if (!page.members.length || members.length >= page.total) return members;
+  }
+}
+
+export async function workspaceOwner(client: Client, workspaceId: string) {
+  return (await allMembers(client, workspaceId)).find((m) => m.role === 'owner')?.userId ?? null;
+}
+
 const LINK_LINE = /^(Origin|Repo|Loop|GitHub):/;
 const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
 
+const ORG = '/auth/organization';
+const ALREADY = new Set(['ROLE_NAME_IS_ALREADY_TAKEN', 'USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION',
+  'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION']);
+
+// Runs a call whose "already there" answer is fine; false then, true when it went through.
+async function once(call: () => Promise<unknown>) {
+  try { await call(); return true; } catch (err) {
+    if (ALREADY.has((err as KaneoError).code as string)) return false;
+    throw err;
+  }
+}
+
+const findMember = async (client: Client, workspaceId: string, email: string) => (await allMembers(client, workspaceId))
+  .find((m) => String(m.user?.email).toLowerCase() === email.toLowerCase()) ?? null;
+// better-auth keeps several roles as one comma-separated string.
+const roles = (member: Member) => String(member.role ?? '').split(',').map((r) => r.trim());
+
+// The owner makes the bot's role and invites its account; the bot accepts when it signs in. A bot already a member
+// is left as it is, and its `role` returned.
+export async function addBot(client: Client, workspaceId: string, email: string) {
+  const roleCreated = await once(() => client.request('POST', `${ORG}/create-role`,
+    { organizationId: workspaceId, role: BOT_ROLE, permission: BOT_RIGHTS }));
+  const member = await findMember(client, workspaceId, email);
+  if (member) return { roleCreated, invited: false, role: member.role };
+  const invited = await once(() => client.request('POST', `${ORG}/invite-member`,
+    { organizationId: workspaceId, email, role: BOT_ROLE }));
+  return { roleCreated, invited };
+}
+
+// Gives the bot, already a member, exactly the ai-snr-dev role. An owner's role is never changed.
+export async function setBotRole(client: Client, workspaceId: string, email: string) {
+  const member = await findMember(client, workspaceId, email);
+  if (!member) throw new Error(`${email} is not a member of this workspace; link the project to invite it`);
+  if (roles(member).includes('owner')) {
+    throw new Error(`${email} is this workspace's owner; temper never changes an owner's role`);
+  }
+  if (member.role === BOT_ROLE) return { role: BOT_ROLE, changed: false };
+  await client.request('POST', `${ORG}/update-member-role`,
+    { organizationId: workspaceId, memberId: member.id, role: BOT_ROLE });
+  return { role: BOT_ROLE, previousRole: member.role, changed: true };
+}
+
+const withBot = async <T>(client: Client, workspaceId: string, bot: string | null | undefined, result: T) =>
+  bot ? { ...result, bot: await addBot(client, workspaceId, bot) } : result;
+
 // A new project gets temper's columns and the workspace's labels at once, as a linked one does.
-export async function createProject(client: Client, { workspaceId, name, slug, github }: {
-  workspaceId: string; name: string; slug: string; github?: string;
+export async function createProject(client: Client, { workspaceId, name, slug, github, bot }: {
+  workspaceId: string; name: string; slug: string; github?: string; bot?: string | null;
 }) {
   checkKey(slug);
   const created = await client.request('POST', '/project', { name, workspaceId, icon: PROJECT_ICON, slug });
   const project = github ? await updateProject(client, created.id, { description: `${GITHUB_LINE} ${github}` }) : created;
   const added = await createBoard({ client, projectId: created.id, workspaceId }).linkColumnsAndLabels();
-  return { ...project, ...added };
+  return withBot(client, workspaceId, bot, { ...project, ...added });
 }
 
 export const renameProject = (client: Client, projectId: string, name: string) => updateProject(client, projectId, { name });
 
-export async function linkProject(client: Client, projectId: string, { workspaceId, github }: { workspaceId?: string; github?: string } = {}) {
+export async function linkProject(client: Client, projectId: string, { workspaceId, github, bot }: {
+  workspaceId?: string; github?: string; bot?: string | null;
+} = {}) {
   if (!GITHUB_REPO.test(github ?? '')) throw new Error(`github ${JSON.stringify(github ?? '')} is not owner/repo`);
-  const { name, slug, description } = await client.request('GET', `/project/${projectId}`);
+  const { name, slug, description, workspaceId: workspaceOfProject } = await client.request('GET', `/project/${projectId}`);
   checkKey(slug);
   const linked = githubOf(description);
   if (linked && !sameRepo(linked, github)) {
@@ -453,7 +566,7 @@ export async function linkProject(client: Client, projectId: string, { workspace
   const kept = (description ?? '').split('\n').filter((l: string) => !LINK_LINE.test(l));
   const project = await updateProject(client, projectId,
     { description: [`${GITHUB_LINE} ${github}`, ...kept].join('\n') });
-  return { project, ...added };
+  return withBot(client, workspaceId ?? workspaceOfProject, bot, { project, ...added });
 }
 
 export const listWorkspaces = (client: Client) => client.request('GET', '/workspace');

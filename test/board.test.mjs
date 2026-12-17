@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
-import { createClient } from '../lib/kaneo.ts';
-import { createBoard, githubRepoOf, isTemperComment, movedTo } from '../lib/board.ts';
+import { createClient, KaneoError } from '../lib/kaneo.ts';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
+import { addBot, createBoard, workspaceOwner, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Grilling', 'Backlog', 'Ready', 'In Progress', 'Testing', 'In Review', 'Done', 'Blocked'];
@@ -638,6 +639,32 @@ test('column-delete-todo refuses when there is no separate Backlog', async () =>
   assert.deepEqual(deletes(), []);
 });
 
+// The column changes setup makes run with the user's own key: AI Snr Dev's role has no project:update, so Kaneo
+// refuses the bot every column write.
+function asBot() {
+  fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws1', BOT_ROLE, `${resource}:${action}`);
+  }
+  fake.state.sessions.set('bot-session-tok', 'u_bot');
+  return { TEMPER_KANEO_TOKEN: 'bot-session-tok' };
+}
+
+test('AI Snr Dev cannot delete To Do, nor reorder or add columns', async () => {
+  await boot();
+  const mine = todoBeside(false);
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const env = asBot();
+  const before = JSON.stringify(fake.state.columns);
+  let r = await run('column-delete-todo', undefined, { flags, env });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /permission/);
+  r = await run('columns-ensure', undefined, { flags, env });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /permission/);
+  assert.equal(JSON.stringify(fake.state.columns), before);
+});
+
 test('column-delete-todo reports Kaneo\'s 409', async () => {
   await boot();
   const mine = todoBeside(false);
@@ -791,9 +818,11 @@ test('githubRepoOf reads owner/repo from GitHub remotes only', () => {
   assert.equal(githubRepoOf('https://gitlab.com/o/r'), null);
 });
 
-test('listLinkedProjects returns only projects with a GitHub line, across workspaces', async () => {
+test('listLinkedProjects returns only projects with a GitHub line, across the workspaces it is a member of', async () => {
   await boot();
-  fake.state.workspaces.push({ id: 'ws2', name: 'Work' });
+  fake.state.workspaces.push({ id: 'ws2', name: 'Work' }, { id: 'ws3', name: 'Not mine' });
+  fake.state.addMember('ws2', 'u_owner', 'owner');
+  fake.state.addProject({ name: 'D', slug: 'dd', workspaceId: 'ws3', description: 'GitHub: o/d' });
   const a = fake.state.addProject({ name: 'A', slug: 'aa', description: 'notes\nGitHub: o/a' });
   const b = fake.state.addProject({ name: 'B', slug: 'bb', workspaceId: 'ws2', description: 'GitHub: o/b' });
   fake.state.addProject({ name: 'C', slug: 'cc', workspaceId: 'ws2', description: 'Repo: git@github.com:o/c.git' });
@@ -927,6 +956,138 @@ test('go readies a Backlog Chore with no parent that blocks a card in the tree, 
   assert.equal((await ok('card-get', { ref: users.id })).column, 'Backlog');
 });
 
+const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
+const botRoleRights = () => fake.state.roles.filter((r) => r.workspaceId === 'ws1' && r.role === 'ai-snr-dev')
+  .map((r) => r.permission).sort();
+const linkWithBot = (extra = {}) => {
+  const mine = existingProject();
+  return run('project-link', { github: 'o/mine', bot: BOT_EMAIL, ...extra },
+    { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+};
+
+test('project-link creates the ai-snr-dev role with exactly the bot rights and invites the bot email', async () => {
+  await boot();
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: true });
+  assert.deepEqual(botRoleRights(), ['label:create', 'label:read', 'label:update', 'project:read',
+    'task:assign', 'task:create', 'task:read', 'task:update', 'workspace:read']);
+  assert.deepEqual(fake.state.invitations.map(({ email, role, organizationId, status }) => ({ email, role, organizationId, status })),
+    [{ email: BOT_EMAIL, role: 'ai-snr-dev', organizationId: 'ws1', status: 'pending' }]);
+});
+
+test('project-link run again creates and invites nothing', async () => {
+  await boot();
+  await linkWithBot();
+  const rights = botRoleRights();
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: false, invited: false });
+  assert.equal(fake.state.invitations.length, 1);
+  assert.deepEqual(botRoleRights(), rights);
+});
+
+test('project-link skips the invite when the bot is already a member', async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'ai-snr-dev');
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: false, role: 'ai-snr-dev' });
+  assert.deepEqual(fake.state.invitations, []);
+});
+
+const botRole = () => fake.state.members.find((m) => m.workspaceId === 'ws1' && m.userId === 'u_bot')?.role;
+
+test('project-link leaves a bot already in the workspace with another role as it is, and says the role', async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'member');
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: false, role: 'member' });
+  assert.equal(botRole(), 'member');
+  assert.deepEqual(fake.state.invitations, []);
+});
+
+test('bot-role changes a member bot to exactly ai-snr-dev, and again changes nothing', async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'member');
+  assert.equal((await linkWithBot()).code, 0);
+  const flags = ['--workspace', 'ws1'];
+  const r = await run('bot-role', { bot: BOT_EMAIL }, { flags });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json, { role: 'ai-snr-dev', previousRole: 'member', changed: true });
+  assert.equal(botRole(), 'ai-snr-dev');
+  assert.deepEqual((await run('bot-role', { bot: BOT_EMAIL }, { flags })).json, { role: 'ai-snr-dev', changed: false });
+});
+
+test("bot-role never changes an owner's role, and refuses a bot that isn't a member", async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'owner');
+  const flags = ['--workspace', 'ws1'];
+  const owner = await run('bot-role', { bot: BOT_EMAIL }, { flags });
+  assert.notEqual(owner.code, 0);
+  assert.match(owner.stderr, /owner; temper never changes an owner's role/);
+  assert.equal(botRole(), 'owner');
+  fake.state.members.find((m) => m.userId === 'u_bot').role = 'admin,owner';
+  assert.match((await run('bot-role', { bot: BOT_EMAIL }, { flags })).stderr, /never changes an owner's role/);
+  assert.equal(botRole(), 'admin,owner');
+  const stranger = await run('bot-role', { bot: 'nobody@gatebolt.com' }, { flags });
+  assert.notEqual(stranger.code, 0);
+  assert.match(stranger.stderr, /not a member of this workspace/);
+});
+
+test('project-link and bot-role refuse a placeholder bot email before changing anything', async () => {
+  await boot();
+  for (const bot of ['ai-snr-dev@example.com', 'bot@mail.EXAMPLE.org', 'not-an-email']) {
+    const r = await linkWithBot({ bot });
+    assert.notEqual(r.code, 0, bot);
+    assert.match(r.stderr, /placeholder|not an email/, bot);
+    assert.notEqual((await run('bot-role', { bot }, { flags: ['--workspace', 'ws1'] })).code, 0, bot);
+  }
+  assert.deepEqual(fake.state.roles, []);
+  assert.deepEqual(fake.state.invitations, []);
+});
+
+test('addBot takes an invite refused as already a member as nothing to do', async () => {
+  const client = {
+    async request(method, url) {
+      if (url.includes('list-members')) return { members: [], total: 0 };
+      if (url.endsWith('/invite-member')) {
+        throw new KaneoError({ status: 400, code: 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION', message: 'member' });
+      }
+      return { success: true };
+    },
+  };
+  assert.deepEqual(await addBot(client, 'ws1', BOT_EMAIL), { roleCreated: true, invited: false });
+});
+
+test('project-link with no bot email changes no role or member', async () => {
+  await boot();
+  const r = await linkWithBot({ bot: undefined });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.json.bot, undefined);
+  assert.deepEqual(fake.state.roles, []);
+  assert.deepEqual(fake.state.invitations, []);
+  assert.equal(fake.state.members.length, 1);
+});
+
+test('whoSaidGo picks the last non-bot move to Ready, else the creator, else null', () => {
+  const opts = { readySlug: 'ready', botId: 'u_bot' };
+  let at = 0;
+  const when = () => new Date(Date.UTC(2026, 0, 1, 0, ++at)).toISOString();
+  const created = (userId, type = 'created') => ({ type, userId, eventData: {}, createdAt: when() });
+  const moved = (userId, newStatus) => ({ type: 'status_changed', userId, eventData: { oldStatus: 'x', newStatus },
+    createdAt: when() });
+  assert.equal(whoSaidGo([created('u_alice'), moved('u_owner', 'ready'), moved('u_carol', 'ready'),
+    moved('u_bot', 'ready'), moved('u_dan', 'in-progress')], opts), 'u_carol');
+  assert.equal(whoSaidGo([created('u_alice'), moved('u_bot', 'ready')], opts), 'u_alice');
+  assert.equal(whoSaidGo([created('u_alice', 'create')], opts), 'u_alice', 'an import says create');
+  assert.equal(whoSaidGo([created('u_bot'), moved('u_bot', 'ready')], opts), null);
+  assert.equal(whoSaidGo([], opts), null);
+  const newestFirst = [moved('u_carol', 'ready'), moved('u_owner', 'ready')];
+  assert.equal(whoSaidGo(newestFirst, opts), 'u_owner', 'the latest by time, whatever the order given');
+});
+
 async function timeEntryBoard() {
   await boot();
   const card = fake.state.addTask({ projectId: project.id, column: 'To Do' });
@@ -939,7 +1100,7 @@ async function timeEntryBoard() {
 test('timeEntry posts the card, ISO start and end, and the description', async () => {
   const { card, board, events } = await timeEntryBoard();
   await board.timeEntry(card.id, { start: Date.UTC(2026, 11, 17, 9), end: new Date(Date.UTC(2026, 11, 17, 9, 30)), description: 'temper: x' });
-  assert.deepEqual(fake.state.timeEntries.map(({ id, duration, ...e }) => e), [
+  assert.deepEqual(fake.state.timeEntries.map(({ id, duration, userId, ...e }) => e), [
     { taskId: card.id, startTime: '2026-12-17T09:00:00.000Z', endTime: '2026-12-17T09:30:00.000Z', description: 'temper: x' },
   ]);
   assert.deepEqual(events, [`#${card.number} board: time entry`]);
@@ -949,4 +1110,26 @@ test('timeEntry rejects when Kaneo refuses it', async () => {
   const { card, board } = await timeEntryBoard();
   fake.state.refuseTimeEntries = true;
   await assert.rejects(board.timeEntry(card.id, { start: 0, end: 1, description: 'x' }), /task:update/);
+});
+
+test('workspaceOwner and addBot read every page of list-members', async () => {
+  const fake = await startFakeKaneo({ token: 'owner-token' });
+  try {
+    fake.state.members.length = 0;
+    for (let i = 0; i < 150; i += 1) {
+      fake.state.users.push({ id: `u${i}`, name: `U${i}`, email: `u${i}@example.com` });
+      fake.state.addMember('ws1', `u${i}`, 'member');
+    }
+    fake.state.addMember('ws1', 'u_owner', 'owner');
+    fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
+    const client = createClient({ url: fake.url, token: 'owner-token', perMinute: Infinity });
+    assert.equal(await workspaceOwner(client, 'ws1'), 'u_owner');
+    assert.deepEqual(await addBot(client, 'ws1', BOT_EMAIL), { roleCreated: true, invited: false, role: BOT_ROLE });
+    assert.deepEqual(fake.state.invitations, []);
+  } finally { await fake.close(); }
+});
+
+test('list-members answered in an unexpected shape names the call', async () => {
+  const client = { request: async () => [] };
+  await assert.rejects(workspaceOwner(client, 'ws1'), { message: 'Kaneo answered GET organization/list-members with an unexpected shape' });
 });

@@ -337,7 +337,7 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     'a key file others can read',
     {},
     (t) => chmodSync(t.key, 0o644),
-    '  ✗ ~/.config/temper/kaneo is mode 0644, and anyone else on this machine could read the key. ' +
+    '  ✗ ~/.config/temper/kaneo is mode 0644, and anyone else on this machine could read it. ' +
       'Run: chmod 600 ~/.config/temper/kaneo',
   ],
   [
@@ -473,10 +473,7 @@ test('a VM with nothing on it: everything broken is listed, and nothing crashes'
   const text = t.output();
   assert.match(text, new RegExp(`^temper ${VERSION.replaceAll('.', '\\.')} {3}not installed\n`));
   assert.match(text, /✗ No watcher is installed on this VM\n {6}Fix: temper install/);
-  assert.match(
-    text,
-    /✗ temper needs the Kaneo key file ~\/\.config\/temper\/kaneo, and it is missing\.\n {6}Create it/,
-  );
+  assert.match(text, /✗ temper needs the Kaneo file ~\/\.config\/temper\/kaneo, and it is missing\.\n {6}Create it/);
   assert.match(text, /\nNow\n {2}no report from the watcher yet\n\nLast events\n {2}none yet$/);
 });
 

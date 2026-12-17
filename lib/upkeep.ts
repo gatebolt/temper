@@ -2,12 +2,13 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Board } from './board.ts';
+import type { Board, Card } from './board.ts';
 import type { GitHost } from './githost/github.ts';
 import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { runGit, safeGit } from './safe-git.ts';
 import { COLUMN, LABEL } from './workflow.ts';
+import { withTrailers } from './conventional.ts';
 
 // A fence longer than any run of backticks in the log, so the log can't close it.
 function fenced(text: string) {
@@ -39,8 +40,8 @@ function mainIsIn(mirror: string, main: string, branch: string) {
 
 // Merges origin/<main> into the PR's branch, in a scratch clone fetched from the host's mirror, so nothing a card
 // wrote in the clone reaches the push. Returns 'current', 'updated', or the files in conflict.
-function mergeMain({ rec, host, clone, home, main }: {
-  rec: PrRecord; host: GitHost; clone: string; home: string; main: string;
+function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
+  rec: PrRecord; ticket: string; sessions: string[]; host: GitHost; clone: string; home: string; main: string;
 }): 'current' | 'updated' | string[] {
   const dir = path.join(home, '.local', 'state', 'temper-watch', 'upkeep');
   mkdirSync(dir, { recursive: true });
@@ -58,7 +59,8 @@ function mergeMain({ rec, host, clone, home, main }: {
     } catch { /* main has moved on */ }
     sg(['checkout', '-q', '-b', rec.branch, `refs/remotes/origin/${rec.branch}`]);
     try {
-      sg(['merge', '-q', '--no-edit', `refs/remotes/origin/${main}`]);
+      const message = withTrailers(`chore(${ticket}): merge main`, { card: ticket, sessions });
+      sg(['merge', '-q', '-m', message, `refs/remotes/origin/${main}`]);
     } catch (err) {
       const files = sg(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
       try { sg(['merge', '--abort']); } catch { /* nothing to abort */ }
@@ -78,13 +80,14 @@ export type UpkeepResult =
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
 // moved, and fetches into a scratch clone only when it has.
+// `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 // Returns what it did: 'done' | 'backlog' | 'review' | 'fix' | 'blocked' | 'conflict' | 'waiting' | 'updated' |
 // 'skipped'.
 export async function upkeepPr({
-  rec, board, host, clone, prs, home = os.homedir(), events = () => {}, maxCiTries = 2,
+  rec, board, host, clone, prs, home = os.homedir(), events = () => {}, maxCiTries = 2, sessions = [], handBack = async () => {},
 }: {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
-  events?: (line: string) => void; maxCiTries?: number;
+  events?: (line: string) => void; maxCiTries?: number; sessions?: string[]; handBack?: (card: Card) => Promise<void>;
 }): Promise<UpkeepResult> {
   const card = await board.getCard(rec.cardId);
   const say = (what: string) => events(`#${card.number} upkeep: ${what}`);
@@ -108,7 +111,7 @@ export async function upkeepPr({
   if (rec.phase === 'fixing' || rec.phase === 'blocked' || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
   const main = host.defaultBranch();
-  const merge = mainIsIn(host.mirror, main, rec.branch) ? 'current' : mergeMain({ rec, host, clone, home, main });
+  const merge = mainIsIn(host.mirror, main, rec.branch) ? 'current' : mergeMain({ rec, ticket: card.ticket, sessions, host, clone, home, main });
   if (merge === 'updated') {
     prs.update(rec.cardId, { phase: 'ci', noneSeen: 0 });
     say(`merged ${main} into ${rec.branch}`);
@@ -128,6 +131,7 @@ export async function upkeepPr({
   if (rec.phase === 'ci' && (checks === 'green' || noneSeen >= 2)) {
     if (card.column !== COLUMN.inReview) {
       await board.moveCard(card.id, COLUMN.inReview, `PR: ${rec.url} — ${checks === 'green' ? 'CI green' : 'no CI'}`);
+      await handBack(card);
     }
     prs.update(rec.cardId, { phase: 'review', noneSeen: 0 });
     return 'review';
@@ -144,6 +148,7 @@ export async function upkeepPr({
     }
     // Left for the user: it is not checked again until it is landed again, merged or closed.
     await board.moveCard(card.id, COLUMN.blocked, `Needs you: CI still red after ${tries} fix tries: ${rec.url}`);
+    await handBack(card);
     prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
     say('CI still red — blocked');
     return 'blocked';

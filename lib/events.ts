@@ -3,9 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { statePaths } from './paths.ts';
 
-export function redact(text: unknown, secrets: string[] = []) {
+export function redact(text: unknown, secrets: string[] = [], replacement = '***') {
   let out = String(text);
-  for (const secret of secrets) if (secret) out = out.split(secret).join('***');
+  for (const secret of secrets) if (secret) out = out.split(secret).join(replacement);
   return out;
 }
 

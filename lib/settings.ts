@@ -25,14 +25,15 @@ export function envFileText({ composeProject }: { composeProject?: string } = {}
 
 // Safety Net runs first, on every tool; temper's guard then adds the rules Safety Net can't express. A leading
 // `/` makes a permission path absolute.
-export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, nodePath = process.execPath }: {
-  guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; nodePath?: string;
+export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, botFile, nodePath = process.execPath }: {
+  guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
+  nodePath?: string;
 }) {
   return {
     // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
     env: { NODE_USE_ENV_PROXY: '1' },
     permissions: {
-      deny: [...BASH_DENIES, `Read(/${keyFile})`, `Edit(/${safetyNet.dir}/**)`, `Write(/${safetyNet.dir}/**)`],
+      deny: [...BASH_DENIES, `Read(/${keyFile})`, ...(botFile ? [`Read(/${botFile})`] : []), `Edit(/${safetyNet.dir}/**)`, `Write(/${safetyNet.dir}/**)`],
     },
     hooks: {
       PreToolUse: [{
@@ -53,10 +54,10 @@ export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, no
 // A session's settings file at `out`, with its .context.json and .env.sh beside it. Also makes the cards'
 // worktrees folder in the clone.
 export function writeSessionSettings({
-  out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, safetyNet, keyFile,
+  out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, protectedDirs, safetyNet, keyFile, botFile,
 }: {
   out: string; clone: string; projectId: string; kaneoUrl: string; composeProject?: string; stateDir: string;
-  mirrorsDir: string; safetyNet: SafetyNetPaths; keyFile: string;
+  mirrorsDir: string; protectedDirs?: string[]; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
 }) {
   if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
   const clone = realpathSync(givenClone);
@@ -68,9 +69,10 @@ export function writeSessionSettings({
   const stem = path.basename(settingsPath, '.json');
   mkdirSync(dir, { recursive: true });
   const contextFile = path.join(dir, `${stem}.context.json`);
-  const context = { clone, projectId, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir };
+  const context = { clone, projectId, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir,
+    ...(protectedDirs?.length ? { protectedDirs } : {}) };
   writeFileSync(contextFile, `${JSON.stringify(context, null, 2)}\n`);
-  const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile });
+  const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile });
   writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   const envFile = path.join(dir, `${stem}.env.sh`);
   writeFileSync(envFile, envFileText({ composeProject }));

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { CARD_TYPES } from '../lib/conventional.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -28,6 +29,23 @@ test('the card skill scales its review to the diff with temper-review-plan', () 
   }
   const all = card.replace(/\n\s*/g, ' ');
   assert.doesNotMatch(all, /quality seat \*\*(yes|no)\*\*/);
+});
+
+test('the card skill says commit titles are conventional and the hook adds scope and trailers', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /`<type>: <what>`/);
+  assert.match(card, /feat, fix, refactor, chore, docs, test, perf, build, ci, style, revert/);
+  assert.match(card, /hook adds the card's ticket as the scope and the `Temper-Card` and `Temper-Sessions` trailers/);
+});
+
+test("the card skill's branch kind for each card type is the type its PR title and commits get", () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  const m = /The \*\*kind\*\* is `feat` for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a Chore/
+    .exec(card);
+  assert.ok(m, 'the kind sentence');
+  const said = { story: 'feat', improvement: 'feat', epic: 'feat', bug: 'fix', chore: 'refactor' };
+  for (const [type, kind] of Object.entries(said)) assert.equal(CARD_TYPES[type], kind, type);
+  assert.match(card, /A commit that changes what the code does takes the card's kind/);
 });
 
 test('the card skill builds a plan of 3 tasks or fewer inline', () => {
@@ -191,6 +209,30 @@ test('setup links the board and writes both link lines', () => {
   assert.match(s, /- GitHub:/);
 });
 
+test('setup asks for the bot email once and saves it as bot= in the key file', () => {
+  const s = command('setup');
+  assert.match(s, /bot=/);
+  assert.match(s, /ai-snr-dev/);
+  assert.match(s, /AI Snr Dev/);
+});
+
+test('setup recommends no placeholder bot address and refuses example domains', () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.doesNotMatch(command('setup'), /@example\.(com|net|org)/);
+  assert.doesNotMatch(readFileSync(join(ROOT, 'README.md'), 'utf8'), /ai-snr-dev@example\.com/);
+  assert.match(s, /with no recommended or default address/);
+  assert.match(s, /Refuse an address at `example\.com`, `example\.net` or `example\.org`/);
+  assert.match(s, /on `placeholder-bot`, say the saved address is a placeholder/);
+});
+
+test("setup says a member bot's wrong role and asks before bot-role changes it, never an owner's", () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.match(s, /When `bot\.role` is set, the account is already a member/);
+  assert.match(s, /temper never changes an owner's role/);
+  assert.match(s, /ask once: \*Change AI Snr Dev's role from `<role>` to `ai-snr-dev`\?\*/);
+  assert.match(s, /On yes, run `temper-board bot-role --workspace <workspace id>`/);
+});
+
 test('setup orders the columns and asks before deleting an empty To Do', () => {
   const s = command('setup').replace(/\n\s*/g, ' ');
   assert.doesNotMatch(s, /never renames, reorders/);
@@ -326,7 +368,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.17.0');
+  assert.equal(plugin.version, '0.18.0');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
@@ -495,6 +537,16 @@ test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linu
   assert.doesNotMatch(example, /mapfile|readarray|<\(|\[\[/);
   const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
+});
+
+test('README explains AI Snr Dev, the kaneo-bot file and the one step done by hand', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  for (const t of ['kaneo-bot', 'ai-snr-dev', 'AI Snr Dev', 'marked verified']) assert.ok(readme.includes(t), t);
+});
+
+test('README names conventional titles with the ticket as scope and the trailers', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  for (const t of ['feat(', 'Temper-Card', 'Temper-Sessions']) assert.ok(readme.includes(t), t);
 });
 
 test("an Epic's end-state move comes last and it stops its background work", () => {

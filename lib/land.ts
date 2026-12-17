@@ -21,6 +21,7 @@ import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
 import { COLUMN, LABEL, LANDABLE, epicRollUp } from './workflow.ts';
 import type { ColumnName } from './workflow.ts';
+import { prTitle, withTrailers } from './conventional.ts';
 import { HostError, MirrorRefusal } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
 
@@ -37,7 +38,7 @@ type Sg = (dir: string, args: string[]) => string;
 // What every step of a land shares. `main` is only known once the card is to be landed.
 export type Land = {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
-  prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
+  sessions: string[]; prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
   gateTimeoutMs?: number;
   killGraceMs: number; landDir: string; scratches: string[]; sg: Sg; step: Step; say: (line: string) => void;
 };
@@ -341,12 +342,18 @@ function rebaseOnto(target: string, scratch: string, sg: Sg) {
   return sg(scratch, ['rev-parse', 'HEAD']);
 }
 
-function squash({ card, target }: Pick<Land, 'card' | 'target'>, scratch: string, sg: Sg,
+// The trailer block's lines, all after the body: the card, every session it ran, and (for a squash) the branch tip.
+function withCardTrailers(message: string, { card, sessions }: Pick<Land, 'card' | 'sessions'>, extra: string[] = []) {
+  return [withTrailers(message, { card: card.ticket, sessions }).trimEnd(), ...extra].join('\n');
+}
+
+function squash({ card, target, sessions }: Pick<Land, 'card' | 'target' | 'sessions'>, scratch: string, sg: Sg,
   { branch, tip, rebased, baseSha }: { branch: string; tip: string; rebased: string; baseSha: string }) {
   sg(scratch, ['checkout', '-q', '--detach', `origin/${target}`]);
   sg(scratch, ['merge', '--squash', '-q', branch]);
-  sg(scratch, ['commit', '-q', '--no-verify', '-m', `${card.title} (${card.ticket})`,
-    '-m', reviewSummary(card.description), '-m', `${CARD_TRAILER}: ${card.ticket}\n${TIP_TRAILER}: ${tip}`]);
+  const message = withCardTrailers(`${prTitle(card)}\n\n${reviewSummary(card.description)}`, { card, sessions },
+    [`${TIP_TRAILER}: ${tip}`]);
+  sg(scratch, ['commit', '-q', '--no-verify', '-m', message]);
   const mergeSha = sg(scratch, ['rev-parse', 'HEAD']);
   // On the target as fetched, the squash of a branch rebased onto it has exactly the rebased tip's tree.
   const onBase = isAncestor(sg, scratch, baseSha, rebased);
@@ -366,8 +373,8 @@ async function pushTicket(land: Land, branch: string): Promise<Pr> {
   host.push(tip, branch);
   const found = host.findPr(branch);
   if (found?.state === 'OPEN') return { number: found.number, url: found.url };
-  return host.openPr({ head: branch, base: main as string, title: `${card.title} (${card.ticket})`,
-    body: reviewSummary(card.description) });
+  return host.openPr({ head: branch, base: main as string, title: prTitle(card),
+    body: withTrailers(reviewSummary(card.description), { card: card.ticket, sessions: land.sessions }) });
 }
 
 // The card's squash merge on its project branch: one already there, or a new one pushed as a fast-forward.
@@ -585,11 +592,12 @@ function landFailure(err: unknown, kind: string | null, branch: string | null):
 // `target` is the host's default branch for a ticket, or the project branch for a project card or an Initiative's
 // fix.
 export async function landCard({
-  card: given, board, clone, host, target, projectId, prs, version, home = os.homedir(), events = () => {},
+  card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
+  events = () => {},
   gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
-  version: string | null; home?: string; events?: (line: string) => void; gatesCommand?: string[];
+  sessions?: string[]; version: string | null; home?: string; events?: (line: string) => void; gatesCommand?: string[];
   env?: NodeJS.ProcessEnv; signal?: AbortSignal; gateTimeoutMs?: number; killGraceMs?: number;
 }): Promise<LandResult> {
   requireRepoPath(clone, 'clone');
@@ -599,8 +607,8 @@ export async function landCard({
   // What every step of this land shares. `step(name, what)` posts `#N land: name — what`; `say(line)` posts
   // `#N line`.
   const land: Land = {
-    card, board, clone, host, main: null, target, projectId, prs, version, env, signal, gatesCommand, gateTimeoutMs,
-    killGraceMs,
+    card, board, clone, host, main: null, target, sessions, projectId, prs, version, env, signal, gatesCommand,
+    gateTimeoutMs, killGraceMs,
     landDir: path.join(home, '.local', 'state', 'temper-watch', 'land'),
     scratches: [],
     // The identity is read only once the clone's config has been checked.
@@ -688,14 +696,15 @@ export async function landCard({
 
 // The project's one PR, from its branch to main, with the Initiative's wrap-up as its body: the open one, or a new
 // one. Returns { number, url }.
-export async function openProjectPr({ initiative, board, host, branch, prs, projectId, version }: {
+export async function openProjectPr({ initiative, board, host, branch, prs, projectId, sessions = [], version }: {
   initiative: Card; board: Board; host: GitHost; branch: string; prs: PrStore; projectId: string;
-  version: string | null;
+  sessions?: string[]; version: string | null;
 }): Promise<Pr> {
   const found = host.findPr(branch);
   const pr = found?.state === 'OPEN' ? { number: found.number, url: found.url } : host.openPr({
-    head: branch, base: host.defaultBranch(), title: `${initiative.title} (${initiative.ticket})`,
-    body: sectionText(initiative.description, 'Wrap-up') || 'No wrap-up on the Initiative.',
+    head: branch, base: host.defaultBranch(), title: prTitle(initiative),
+    body: withTrailers(sectionText(initiative.description, 'Wrap-up') || 'No wrap-up on the Initiative.',
+      { card: initiative.ticket, sessions }),
   });
   await recordPr(board, initiative, pr.url, version);
   // A PR reopened under a new number replaces the old record; its fix tries are kept.
