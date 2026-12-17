@@ -61,6 +61,15 @@ test("a second session's commit on the same card merges Temper-Sessions without 
   assert.equal(merged.match(/Temper-Card/g).length, 1);
 });
 
+test('withTrailers joins an existing final trailer block rather than starting a second', () => {
+  const message = 'feat(KAN-1): b\n\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n';
+  assert.equal(withTrailers(message, { card: 'KAN-1', sessions: ['s1'] }),
+    'feat(KAN-1): b\n\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nTemper-Card: KAN-1\nTemper-Sessions: s1\n');
+  assert.equal(withTrailers('feat: b\n', { card: 'KAN-1', sessions: [] }), 'feat: b\n\nTemper-Card: KAN-1\n');
+  assert.equal(withTrailers('feat(KAN-1): b\n\nbody text', { card: 'KAN-1', sessions: [] }),
+    'feat(KAN-1): b\n\nbody text\n\nTemper-Card: KAN-1\n');
+});
+
 test('a Merge title is left alone, and no TEMPER_CARD leaves any message alone', () => {
   assert.equal(repo().commit('Merge branch x').log, 'Merge branch x');
   assert.equal(repo().commit('whatever', {}).log, 'whatever');
