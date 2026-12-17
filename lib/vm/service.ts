@@ -3,7 +3,7 @@ import path from 'node:path';
 import { statePaths } from '../paths.ts';
 import type { StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
-import { findClaude, limited, locate, toolFolders } from './programs.ts';
+import { findClaude, limited, locate, sameFile, toolFolders } from './programs.ts';
 import { Cancelled } from './terminal.ts';
 
 export const UNIT = 'temper-watch';
@@ -165,6 +165,12 @@ const newUnit = (vm: Vm, claude: string) =>
 // Whether the unit file there is the one that `writeUnit` would write.
 export const isUnitCurrent = (vm: Vm, claude: string): boolean =>
   existsSync(unitPath(vm.home)) && readFileSync(unitPath(vm.home), 'utf8') === newUnit(vm, claude);
+
+// What the service runs when that is in another copy of temper than this one, or null.
+export function otherCopy(vm: Vm): string | null {
+  const { script } = readUnit(vm.home);
+  return script === null || sameFile(path.dirname(path.dirname(script)), vm.pluginDir) ? null : script;
+}
 
 // True when the file changed. systemd reads it again either way: an earlier run may have ended before it did.
 export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {

@@ -6,7 +6,17 @@ import { lockHolder, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import { Cancelled } from './terminal.ts';
-import { activity, disable, enable, readStatus, renewUnit, serviceState, stateOf, unfit } from './service.ts';
+import {
+  activity,
+  disable,
+  enable,
+  otherCopy,
+  readStatus,
+  renewUnit,
+  serviceState,
+  stateOf,
+  unfit,
+} from './service.ts';
 import type { ServiceState } from './service.ts';
 
 export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
@@ -147,7 +157,8 @@ export const start: Command = {
 Undo stop: switch the watcher back on.
 
 It comes back after a reboot too. A paused watcher stays paused: temper resume
-ends that. It also puts this version's service file in place.`,
+ends that. It also puts this version's service file in place, unless the
+service runs another copy of temper.`,
   async run(args, vm) {
     takesNothing(args);
     if (isBusy(vm)) return 1;
@@ -161,10 +172,11 @@ ends that. It also puts this version's service file in place.`,
       vm.err(problem);
       return 1;
     }
+    const other = otherCopy(vm);
     let renewed = false;
     try {
       // The one there can be another version's, as after going back to an older temper.
-      renewed = await renewUnit(vm);
+      if (!other) renewed = await renewUnit(vm);
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       vm.err(`${NOT_RENEWED}: ${(err as Error).message}`);
@@ -176,6 +188,7 @@ ends that. It also puts this version's service file in place.`,
       vm.out('Already running.');
       if (renewed) vm.out('Its service file was renewed, and counts from its next start.');
     } else vm.out('Started: the watcher is on, and comes back after a reboot.');
+    if (other) vm.out(`The service runs another copy of temper: ${other}. temper install moves it to this one.`);
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
     return 0;

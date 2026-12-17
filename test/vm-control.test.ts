@@ -203,6 +203,23 @@ test('start still switches the watcher on when its service file can not be renew
   assert.equal(t.state.active, 'active');
 });
 
+test("start leaves another copy's service file as it is, and says which copy runs", async () => {
+  for (const script of ['/plugins/temper/bin/temper-watch', '/usr/lib/node_modules/@gatebolt/temper/dist/bin/temper']) {
+    const t = await running();
+    const other = readFileSync(t.unit, 'utf8').replace(`${ROOT}/bin/temper`, script);
+    writeFileSync(t.unit, other);
+    Object.assign(t.state, { enabled: false, active: 'inactive' });
+    assert.equal(await main(['start'], t.vm), 0);
+    assert.equal(readFileSync(t.unit, 'utf8'), other);
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+    assert.equal(
+      t.output(),
+      `Started: the watcher is on, and comes back after a reboot.
+The service runs another copy of temper: ${script}. temper install moves it to this one.`,
+    );
+  }
+});
+
 test('start with no unit says to install', async () => {
   const t = fakeVm();
   assert.equal(await main(['start'], t.vm), 1);
