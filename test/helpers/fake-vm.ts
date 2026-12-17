@@ -90,7 +90,9 @@ export const CLAUDE = {
   'auth status': "echo '{}'",
   'plugin list --json': `echo '${JSON.stringify(PLUGINS)}'`,
 };
-export const NPM = { '--version': "echo '11.6.1'", 'prefix -g': 'echo "$HOME/.npm-global"' };
+// Without these settings the real one writes a log file, whatever it is asked.
+const QUIET = '[ "$npm_config_logs_max" = 0 ] && [ "$npm_config_update_notifier" = false ] || exit 65; ';
+export const NPM = { '--version': `${QUIET}echo '11.6.1'`, 'prefix -g': `${QUIET}echo "$HOME/.npm-global"` };
 
 export const GONE = 'gone';
 const PROGRAMS: Record<string, string> = {
@@ -127,6 +129,14 @@ function scriptFile(body: string) {
   return file;
 }
 
+// Puts fake programs in a folder: the usual ones, with `changes` made.
+export function putPrograms(folder: string, changes: Record<string, string> = {}) {
+  mkdirSync(folder, { recursive: true });
+  for (const [name, body] of Object.entries({ ...PROGRAMS, ...changes })) {
+    if (body !== GONE) symlinkSync(scriptFile(body), join(folder, name));
+  }
+}
+
 type Call = { args: string[]; input: string };
 
 // A VM in a temp home. Commands run for real, against fake programs: PATH holds nothing else.
@@ -135,11 +145,7 @@ export function fakeVm(options: Options = {}) {
   const home = join(base, 'home');
   const bin = join(base, 'bin');
   mkdirSync(home);
-  mkdirSync(bin);
-  for (const [name, body] of Object.entries({ ...PROGRAMS, ...options.programs })) {
-    if (body === GONE) continue;
-    symlinkSync(scriptFile(body), join(bin, name));
-  }
+  putPrograms(bin, options.programs);
   const serviceFile = join(bin, 'systemctl.state');
   const readService = (): Service => {
     const of = (name: string) => new RegExp(`^${name}='?(.*?)'?$`, 'm').exec(readFileSync(serviceFile, 'utf8'))![1];
@@ -267,9 +273,10 @@ export function fakeVm(options: Options = {}) {
   };
 }
 
-// A unit file that is there, whatever it says.
-export function installed(home: string) {
+// A unit file that is there. It sets only the PATH it is given: without one, checks look in the shell's, so that no test
+// finds this machine's own programs.
+export function installed(home: string, folders?: string) {
   const unit = join(home, '.config', 'systemd', 'user', 'temper-watch.service');
   mkdirSync(dirname(unit), { recursive: true });
-  writeFileSync(unit, '');
+  writeFileSync(unit, folders === undefined ? '' : `[Service]\nEnvironment="PATH=${folders}"\n`);
 }

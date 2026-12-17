@@ -3,6 +3,7 @@ import path from 'node:path';
 import { statePaths } from '../paths.ts';
 import type { StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
+import { limited, locate, toolFolders } from './programs.ts';
 import { Cancelled } from './terminal.ts';
 
 export const UNIT = 'temper-watch';
@@ -15,9 +16,19 @@ const quoteEnv = (s: string) => `"${quoteValue(s)}"`;
 const quoteArg = (s: string) => `"${quoteValue(s).replace(/\$/g, '$$$$')}"`;
 
 // node's own folder goes first: with nvm, fnm or volta it is the only place npm, and so every gate, lives.
-export function unitText({ node, script, claude }: { node: string; script: string; claude: string }) {
+export function unitText({
+  node,
+  script,
+  claude,
+  folders = [path.dirname(node), path.dirname(claude), '/usr/local/bin', '/usr/bin', '/bin'],
+}: {
+  node: string;
+  script: string;
+  claude: string;
+  folders?: string[];
+}) {
   const exec = [node, script, 'run', '--claude', claude].map(quoteArg).join(' ');
-  const PATH = [path.dirname(node), path.dirname(claude), '/usr/local/bin', '/usr/bin', '/bin'].join(':');
+  const PATH = folders.join(':');
   return [
     '[Unit]',
     'Description=temper watcher',
@@ -34,14 +45,47 @@ export function unitText({ node, script, claude }: { node: string; script: strin
   ].join('\n');
 }
 
-// The folders the service looks for programs in, null without a unit file that sets them.
-export function servicePath(home: string): string | null {
+const unquote = (s: string) => s.replace(/\\(.)/g, '$1').replace(/%%/g, '%');
+
+// What the unit file names, as `unitText` writes it. All null without one, and each that it doesn't name.
+export function readUnit(home: string): { node: string | null; claude: string | null; folders: string | null } {
+  let text = '';
   try {
-    const set = /^Environment="PATH=((?:[^"\\]|\\.)*)"$/m.exec(readFileSync(unitPath(home), 'utf8'));
-    return set && set[1].replace(/\\(.)/g, '$1').replace(/%%/g, '%');
+    text = readFileSync(unitPath(home), 'utf8');
   } catch {
-    return null;
+    /* no unit */
   }
+  const folders = /^Environment="PATH=((?:[^"\\]|\\.)*)"$/m.exec(text)?.[1];
+  const quoted = /^ExecStart=(.*)$/m.exec(text)?.[1].matchAll(/"((?:[^"\\]|\\.)*)"/g);
+  const exec = [...(quoted ?? [])].map((m) => unquote(m[1]).replace(/\$\$/g, '$'));
+  const claude = exec.indexOf('--claude');
+  return {
+    node: exec[0] ?? null,
+    claude: claude < 0 ? null : (exec[claude + 1] ?? null),
+    folders: folders === undefined ? null : unquote(folders),
+  };
+}
+
+// The variables systemd gives a user's services. A shell's others, which can hold a sign-in or name another config
+// folder, never reach the watcher.
+const SERVICE_VARS = /^(HOME|USER|LOGNAME|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|LANG|LANGUAGE|LC_[A-Z]+)$/;
+
+// The same VM, where a program runs as it does for the watcher: the unit's PATH, the service's variables, and the home
+// folder, so that no project's settings count. `node` and `claude` are the files the unit names. Without a unit, or when
+// `installing`, it is as the unit that temper install writes will have it.
+export function asService(vm: Vm, { installing = false } = {}): Vm & { node: string; claude: string } {
+  const unit = installing ? null : readUnit(vm.home);
+  const claude = locate('claude', vm.env.PATH);
+  const PATH = installing ? toolFolders(vm, claude).join(':') : (unit?.folders ?? vm.env.PATH);
+  const kept = Object.entries(vm.env).filter(([name]) => SERVICE_VARS.test(name));
+  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(kept), PATH };
+  return {
+    ...vm,
+    env,
+    node: unit?.node ?? process.execPath,
+    claude: unit?.claude ?? (installing ? claude : null) ?? 'claude',
+    run: (cmd, args, options) => limited(vm).run(cmd, args, { env, cwd: vm.home, ...options }),
+  };
 }
 
 export type ServiceState = 'running' | 'stopped' | 'missing';
@@ -76,7 +120,7 @@ export const activity = (vm: Vm): Promise<string | null> => word(vm, 'is-active'
 // Whether the service comes back after a reboot. Throws as `activity` does.
 export const isEnabled = async (vm: Vm): Promise<boolean> => (await word(vm, 'is-enabled')) === 'enabled';
 
-const property = async (vm: Vm, name: string, env?: NodeJS.ProcessEnv) =>
+const property = async (vm: Vm, name: string, env = vm.env) =>
   (await vm.run('systemctl', ['--user', 'show', UNIT, '-p', name, '--value'], { env })).stdout.trim();
 
 // The status the watcher's last run ended with, as text. Empty when systemd doesn't say.
@@ -85,7 +129,7 @@ export const lastExit = (vm: Vm): Promise<string> => property(vm, 'ExecMainStatu
 // When the service last started, null when systemd doesn't say.
 export async function runningSince(vm: Vm): Promise<string | null> {
   // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
-  const printed = await property(vm, 'ActiveEnterTimestamp', { TZ: 'UTC' });
+  const printed = await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' });
   const at = new Date(printed.replace(/^\w+ /, ''));
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
@@ -101,7 +145,8 @@ export const serviceState = async (vm: Vm): Promise<ServiceState> => stateOf(awa
 // True when the file changed. systemd reads it again either way: an earlier run may have ended before it did.
 export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
   const file = unitPath(vm.home);
-  const text = unitText({ node: process.execPath, script: path.join(vm.pluginDir, 'bin', 'temper'), claude });
+  const script = path.join(vm.pluginDir, 'bin', 'temper');
+  const text = unitText({ node: process.execPath, script, claude, folders: toolFolders(vm, claude) });
   const changed = !existsSync(file) || readFileSync(file, 'utf8') !== text;
   if (changed) {
     mkdirSync(path.dirname(file), { recursive: true });

@@ -1,14 +1,32 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, mock, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
-import { githubChecks, kaneoCheck } from '../lib/vm/checks.ts';
+import { githubChecks, kaneoCheck, repoAccess, toolChecks } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { writePause } from '../lib/vm/pause.ts';
-import { enable, unitPath, writeUnit } from '../lib/vm/service.ts';
-import { CLAUDE, GH, GIT, GONE, NOON, NPM, PLUGINS, ROOT, STORED_TOKEN, fakeVm, knows } from './helpers/fake-vm.ts';
+import { enable, writeUnit } from '../lib/vm/service.ts';
+import {
+  CLAUDE,
+  GH,
+  GIT,
+  GONE,
+  NOON,
+  NPM,
+  PLUGINS,
+  ROOT,
+  STORED_TOKEN,
+  fakeVm,
+  installed,
+  knows,
+  putPrograms,
+} from './helpers/fake-vm.ts';
 
 process.env.TZ = 'UTC';
 
@@ -42,6 +60,8 @@ const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.st
 const setUp = (repo: string) =>
   new Response(`# temper\n\n- Gates: none\n- Board: kaneo project p1\n- GitHub: ${repo}\n`);
 
+const repoBody = (repo: string, changes = {}) => ({ full_name: repo, private: true, archived: false, ...changes });
+
 // Kaneo and GitHub in memory: every repo in `repos` is linked, readable and set up, unless a route answers first.
 function web({ repos = ['gatebolt/links'], kaneo, github }: { repos?: string[]; kaneo?: Route; github?: Route } = {}) {
   const asked: { url: string; token: string | null }[] = [];
@@ -57,7 +77,7 @@ function web({ repos = ['gatebolt/links'], kaneo, github }: { repos?: string[]; 
   const onGithub: Route = (path) => {
     if (path === '/user') return json({ login: 'watcher' });
     const repo = repos.find((r) => path === `/repos/${r}` || path.startsWith(`/repos/${r}/`));
-    if (repo) return path.endsWith('/contents/.claude/temper.md') ? setUp(repo) : json({});
+    if (repo) return path.endsWith('/contents/.claude/temper.md') ? setUp(repo) : json(repoBody(repo));
   };
   const fetch = (async (url: string, init: RequestInit) => {
     asked.push({ url, token: new Headers(init.headers).get('authorization') });
@@ -82,6 +102,7 @@ async function healthy({ repos, kaneo, github, ...options }: Options = {}) {
   const t = fakeVm({ fetch: net.fetch, ...options });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
   await enable(t.vm);
+  installed(t.home);
   const key = join(t.home, '.config', 'temper', 'kaneo');
   mkdirSync(dirname(key), { recursive: true });
   writeFileSync(key, `url=https://kaneo.test\nkey=${KEY}\n`, { mode: 0o600 });
@@ -281,9 +302,43 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
   [
     "a tool that is not on the service's PATH",
     {},
-    (t) => writeFileSync(unitPath(t.home), '[Service]\nEnvironment="PATH=/nowhere/50%%:/no\\"where"\n'),
-    "  ✗ The watcher can't find git, gh, npm, claude: its service looks in other folders than your shell\n" +
-      '      Fix: temper install',
+    (t) => installed(t.home, '/nowhere/50%%:/no\\"where'),
+    "  ✗ The watcher can't find gh: its service looks in other folders than your shell\n      Fix: temper install",
+  ],
+  [
+    'an unparsable gh version',
+    { programs: { gh: without(GH, { '--version': 'echo gh, built from source' }) } },
+    null,
+    '  ✗ gh is an unknown version, and temper needs 2.50 or newer\n      Fix: https://github.com/cli',
+  ],
+  [
+    'an archived repo',
+    {
+      github: (path) =>
+        path === '/repos/gatebolt/links' ? json(repoBody('gatebolt/links', { archived: true })) : undefined,
+    },
+    null,
+    '  ✗ gatebolt/links is archived on GitHub, so nothing can be pushed to it\n' +
+      '      Fix: unarchive it at https://github.com/gatebolt/links/settings',
+  ],
+  [
+    'a token without Pull requests',
+    { github: (path) => (path.includes('/pulls') ? json({}, 403) : undefined) },
+    null,
+    `  ✗ gatebolt/links: the GitHub token can't read its pull requests\n      Fix: edit the token at ${TOKENS}`,
+  ],
+  [
+    'a token without Contents',
+    { github: (path) => (path.includes('/contents/') ? json({}, 403) : undefined) },
+    null,
+    `  ✗ gatebolt/links: the GitHub token can't read its files\n      Fix: edit the token at ${TOKENS}`,
+  ],
+  [
+    "a board's GitHub: line that names no repo",
+    { repos: ['gatebolt/links/../../user'] },
+    null,
+    `  ✗ The GitHub: line of the Kaneo project gatebolt/links/../../user isn't owner/repo: gatebolt/links/../../user
+      Fix: correct the GitHub: line in the project's description in Kaneo`,
   ],
   [
     'a pause whose command is gone',
@@ -466,6 +521,16 @@ const WARNINGS: [string, Options, RegExp][] = [
     /! gatebolt\/links: can't tell .*: GitHub's rate limit is reached\n/,
   ],
   [
+    'a secondary rate limit told only in words',
+    {
+      github: (path) =>
+        path === '/repos/gatebolt/links'
+          ? json({ message: 'You have exceeded a secondary rate limit.' }, 403)
+          : undefined,
+    },
+    /! gatebolt\/links: can't tell .*: GitHub's rate limit is reached\n/,
+  ],
+  [
     'Kaneo limiting requests',
     { kaneo: () => json({}, 429, { 'retry-after': '60' }) },
     /! can't tell whether the Kaneo key works: Kaneo is limiting requests\n/,
@@ -536,7 +601,7 @@ test('a key and a token given by the caller are the ones tested', async () => {
   const t = fakeVm({ fetch: net.fetch, programs: { gh: GONE } });
   const kaneo = await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'new-key' });
   assert.deepEqual([kaneo.result, kaneo.projects?.map((p) => p.github)], ['ok', ['gatebolt/links']]);
-  const checks = await githubChecks(t.vm, kaneo.projects, 'new-token');
+  const checks = await githubChecks(t.vm, kaneo.projects, { token: 'new-token' });
   assert.deepEqual(
     checks.map((c) => [c.name, c.result]),
     [
@@ -551,10 +616,246 @@ test('a key and a token given by the caller are the ones tested', async () => {
 test('a token or key that can not be sent is refused, not a network failure', async () => {
   const t = fakeVm({ fetch: web().fetch });
   assert.match((await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'a\nb' })).found, /refused the key/);
-  assert.match((await githubChecks(t.vm, [], 'tøken'))[0].found, /refused the token/);
+  assert.match((await githubChecks(t.vm, [], { token: 'tøken' }))[0].found, /refused the token/);
 });
 
-test('paused, by the user and by a command at work', async () => {
+test("a secret under test has the caller's fix, or none, and no word of the saved one", async () => {
+  const no = () => json({}, 401);
+  const t = fakeVm({ fetch: web({ kaneo: no, github: no }).fetch });
+  const given = { url: 'https://kaneo.test', key: 'new-key' };
+  assert.equal((await kaneoCheck(t.vm, given)).fix, undefined);
+  assert.equal((await kaneoCheck(t.vm, { ...given, fix: 'paste it again' })).fix, 'paste it again');
+  assert.equal((await githubChecks(t.vm, [], { token: 'new' }))[0].fix, undefined);
+  assert.equal((await githubChecks(t.vm, [], { token: 'new', fix: 'paste it again' }))[0].fix, 'paste it again');
+  const down = fakeVm();
+  assert.doesNotMatch((await kaneoCheck(down.vm, given)).fix ?? '', /\.config/);
+  const expires = { 'github-authentication-token-expiration': '2026-12-18 12:00:00 UTC' };
+  const soon = fakeVm({
+    fetch: web({ github: (path) => (path === '/user' ? json({}, 200, expires) : undefined) }).fetch,
+  });
+  const expiry = (await githubChecks(soon.vm, [], { token: 'new' })).find((c) => c.name === 'github expiry');
+  assert.ok(expiry && expiry.fix === undefined);
+});
+
+describe('as the service sees it', { concurrency: true }, () => {
+  const oldGh = { gh: without(GH, { '--version': "echo 'gh version 2.45.0 (2024-03-04)'" }) };
+  // The service has the usual programs with `changes`, in a folder of its own.
+  async function apart(shell: Record<string, string>, changes: Record<string, string>) {
+    const t = await healthy({ programs: shell });
+    const folder = join(dirname(t.home), 'service-bin');
+    putPrograms(folder, changes);
+    installed(t.home, folder);
+    return t;
+  }
+
+  test("an old gh in the shell doesn't matter when the service has a new one", async () => {
+    const { code, text } = await status(await apart(oldGh, {}));
+    assert.match(text, /, gh 2\.107, /);
+    assert.equal(code, 0);
+  });
+
+  test("a new gh in the shell doesn't help while the service has an old one", async () => {
+    const { code, text } = await status(await apart({}, oldGh));
+    assert.ok(text.includes('  ✗ gh is 2.45, and temper needs 2.50 or newer\n      Fix: temper install\n'), text);
+    assert.equal(code, 1);
+  });
+
+  test('a tool that only the service has is fine', async () => {
+    const { code, text } = await status(await apart({ git: GONE }, {}));
+    assert.match(text, /, git 2\.43, /);
+    assert.equal(code, 0);
+  });
+
+  test('temper install checks what its new unit will find', async () => {
+    const t = await apart({}, oldGh);
+    const gh = (await toolChecks(t.vm, { installing: true })).find((c) => c.name === 'gh');
+    assert.equal(gh?.result, 'ok');
+  });
+
+  test('programs run in the home folder, with only the variables the service has', async () => {
+    const strange = {
+      CLAUDE_CONFIG_DIR: '/x',
+      GH_CONFIG_DIR: '/x',
+      XDG_CONFIG_HOME: '/x',
+      CLAUDE_CODE_USE_BEDROCK: '1',
+      GIT_CONFIG_GLOBAL: '/x',
+    };
+    const guard = `
+[ "$PWD" = "$HOME" ] || { echo "in $PWD" >&2; exit 66; }
+[ "$XDG_RUNTIME_DIR$LC_ALL" = /run/user/1000C ] || { echo "a variable is missing" >&2; exit 67; }
+[ -z "$${Object.keys(strange).join('$')}" ] || { echo "a variable is left" >&2; exit 68; }`;
+    const t = await healthy({
+      env: { ...strange, XDG_RUNTIME_DIR: '/run/user/1000', LC_ALL: 'C' },
+      programs: Object.fromEntries(
+        Object.entries({ git: GIT, gh: GH, claude: CLAUDE }).map(([name, calls]) => [name, guard + knows(calls)]),
+      ),
+    });
+    const { code, text } = await status(t);
+    assert.equal(code, 0, text);
+    assert.ok(checksOf(text).includes('  ✓ Superpowers and Matt'), text);
+  });
+
+  test('the claude and the node that the unit names are the ones checked', async () => {
+    const t = await healthy();
+    const unit = (node: string, claude: string) =>
+      writeFileSync(
+        join(t.home, '.config', 'systemd', 'user', 'temper-watch.service'),
+        `[Service]\nExecStart="${node}" "/t/bin/temper" "run" "--claude" "${claude}"\n`,
+      );
+    unit('/gone/node', '/gone/claude');
+    const { code, text } = await status(t);
+    const lost = (what: string) =>
+      `  ✗ The watcher can't find ${what}: its service looks in other folders than your shell\n      Fix: temper install`;
+    assert.ok(text.includes(lost('Node')) && text.includes(lost('Claude Code')), text);
+    assert.equal(code, 1);
+    const old = join(t.home, 'node');
+    writeFileSync(old, '#!/bin/sh\necho v20.18.1\n', { mode: 0o755 });
+    unit(old, join(t.vm.env.PATH!, 'claude'));
+    const [node] = await toolChecks(t.vm);
+    assert.deepEqual([node.found, node.fix], ['Node is 20.18, and temper needs 22.21+ or 24+', 'temper install']);
+  });
+
+  test('the unit written by temper has every tool the shell has', async () => {
+    const t = await healthy({ programs: { gh: GONE } });
+    const other = join(dirname(t.home), 'gh 100%');
+    putPrograms(other, { git: GONE, npm: GONE, claude: GONE });
+    t.vm.env.PATH += `:${other}`;
+    installed(t.home, join(dirname(t.home), 'empty'));
+    assert.match((await status(t)).text, /✗ The watcher can't find gh: .*\n {6}Fix: temper install/);
+    await writeUnit(t.vm, join(t.vm.env.PATH!.split(':')[0], 'claude'));
+    const gh = (await toolChecks(t.vm)).find((c) => c.name === 'gh');
+    assert.deepEqual([gh?.result, gh?.found], ['ok', 'gh 2.107']);
+  });
+});
+
+test("text from outside can't drive the terminal", async () => {
+  const nasty = '\x1b[2J\x07\r\x9b31m\x7f';
+  const t = await healthy({
+    repos: ['gatebolt/links', `bad${nasty}`],
+    ...plugins([PLUGINS[0], { ...PLUGINS[1], errors: ['ERR'] }]),
+  });
+  const claude = join(t.vm.env.PATH!, 'claude');
+  const listed = readFileSync(claude, 'utf8').replace('"ERR"', '"a\\u001b[2Jb\\u009bc"');
+  rmSync(claude);
+  writeFileSync(claude, listed, { mode: 0o755 });
+  t.report({
+    ...REPORT,
+    current: { ...REPORT.current, ticket: `LINK-20${nasty}\n  ✓ made up` },
+    queue: [`LINK-21${nasty}`],
+    prs: [{ ticket: null, url: `https://x${nasty}`, phase: 'ci' }],
+  });
+  writeFileSync(t.events, `2026-12-17T10:38:00.000Z LINK-1 build: ${nasty}text\n`);
+  const { text } = await status(t);
+  assert.doesNotMatch(text.replaceAll('\n', ''), /\p{Cc}/u);
+  assert.doesNotMatch(text, /^ {2}✓ made up/m);
+  assert.match(text, /can't be loaded: a\[2Jbc\n/);
+
+  const down = await healthy({ kaneo: () => json({ message: `oops${nasty}` }, 500) });
+  const { text: said } = await status(down);
+  assert.match(said, /has a problem: oops/);
+  assert.doesNotMatch(said.replaceAll('\n', ''), /\p{Cc}/u);
+});
+
+test('a public repo is fine, but its access is not taken as shown', async () => {
+  const repos = ['gatebolt/links', 'gatebolt/open', 'gatebolt/shut'];
+  const github: Route = (path) => {
+    if (path === '/repos/gatebolt/open') return json(repoBody('gatebolt/open', { private: false }));
+    if (path === '/repos/gatebolt/shut') return json({}, 404);
+  };
+  const net = web({ repos, github });
+  const t = fakeVm({ fetch: net.fetch });
+  const { projects } = await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'k' });
+  const checks = await githubChecks(t.vm, projects, { token: 'new' });
+  assert.deepEqual(repoAccess(checks), { linked: 3, confirmed: 1, public: 1 });
+  const open = await healthy({ repos: repos.slice(0, 2), github });
+  const { code, text } = await status(open);
+  assert.ok(
+    text.includes(`  ✓ ${GITHUB_OK}. gatebolt/open is public, so the token's access to it can't be confirmed\n`),
+    text,
+  );
+  assert.doesNotMatch(text, /^ {2}[!✗]/m);
+  assert.equal(code, 0);
+});
+
+test('a missing temper.md is not counted as a repo the token can not read', async () => {
+  const net = web({ github: (path) => (path.includes('/contents/') ? json({}, 404) : undefined) });
+  const t = fakeVm({ fetch: net.fetch });
+  const { projects } = await kaneoCheck(t.vm, { url: 'https://kaneo.test', key: 'k' });
+  const checks = await githubChecks(t.vm, projects, { token: 'new' });
+  assert.deepEqual(repoAccess(checks), { linked: 1, confirmed: 1, public: 0 });
+});
+
+test('a renamed repo is followed, and named', async () => {
+  const server = http.createServer((req, res) => {
+    const to = req.url!.replace('/repos/gatebolt/links', '/repositories/7');
+    if (to !== req.url) return res.writeHead(301, { location: to }).end();
+    if (req.url!.endsWith('/temper.md')) return res.end('- Board: kaneo project p1\n- GitHub: gatebolt/chains\n');
+    res.end(JSON.stringify(req.url === '/repositories/7' ? repoBody('gatebolt/chains') : {}));
+  });
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  try {
+    const t = await healthy();
+    const kaneo = t.vm.fetch;
+    t.vm.fetch = ((url: string, init: RequestInit) =>
+      url.startsWith('https://api.github.com')
+        ? fetch(
+            url.replace('https://api.github.com', `http://127.0.0.1:${(server.address() as AddressInfo).port}`),
+            init,
+          )
+        : kaneo(url, init)) as typeof fetch;
+    const { code, text } = await status(t);
+    assert.ok(
+      text.includes(
+        '  ! gatebolt/links is now gatebolt/chains on GitHub\n' +
+          "      Fix: correct the GitHub: line in the project's description in Kaneo\n",
+      ),
+      text,
+    );
+    assert.equal(code, 0);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("a key file that can't be opened is named, with the reason", { skip: process.getuid?.() === 0 }, async () => {
+  const t = await healthy();
+  chmodSync(t.key, 0o000);
+  const { code, text } = await status(t);
+  assert.ok(
+    text.includes("  ✗ can't read ~/.config/temper/kaneo: permission denied\n      Fix: sudo chown watcher "),
+    text,
+  );
+  assert.equal(code, 1);
+});
+
+test("a pause by a command at work is that command's, and is broken once the command is gone", async (context) => {
+  const t = await healthy();
+  const script = join(t.home, 'temper');
+  writeFileSync(script, 'setInterval(() => {}, 1000);');
+  const child = spawn(process.execPath, [script, 'update'], { stdio: 'ignore' });
+  context.after(() => child.kill('SIGKILL'));
+  await once(child, 'spawn');
+  writePause(t.home, 'update', () => NOON - 60_000);
+  const file = statePaths(t.home).pause;
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/"pid":\d+/, `"pid":${child.pid}`));
+  const { code, text } = await status(t);
+  assert.equal(text.split('\n')[0], `temper ${VERSION}   paused since 11:59 by temper update`);
+  assert.equal(code, 0);
+  child.kill('SIGKILL');
+  await once(child, 'exit');
+  t.vm.out('--');
+  assert.equal(await main(['status'], t.vm), 1);
+  assert.match(t.output().split('--\n')[1], /✗ Paused by a temper update that no longer runs/);
+});
+
+test('systemd is asked once whether the watcher runs', async () => {
+  const t = await healthy();
+  await status(t);
+  assert.equal(t.calls('systemctl').filter((c) => c.args.includes('is-active')).length, 1);
+});
+
+test('paused by the user', async () => {
   const t = await healthy();
   writePause(t.home, 'user', () => NOON - 60_000);
   const { code, text } = await status(t);
@@ -589,9 +890,11 @@ test('stopped on purpose: only a warning, and what the watcher last reported is 
 test('restarting after a version change is only a warning', async () => {
   const t = await healthy();
   Object.assign(t.state, { active: 'activating', exit: '75' });
+  t.report({ ...REPORT, version: '0.16.9' });
   const { code, text } = await status(t);
   assert.match(text, /! The watcher is restarting, on the version that was just installed\n/);
-  assert.doesNotMatch(text, /✗/);
+  assert.equal(text.split('\n')[0], `temper ${VERSION}   running`);
+  assert.doesNotMatch(text, /✗|0\.16\.9|temper update/);
   assert.equal(code, 0);
 });
 

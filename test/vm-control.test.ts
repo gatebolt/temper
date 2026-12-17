@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ import { main } from '../lib/vm/main.ts';
 import { heldBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, readStatus, removeUnit, serviceState, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { NOON, ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
+import { GONE, NOON, ROOT, fakeVm, installed, putPrograms } from './helpers/fake-vm.ts';
 
 process.env.TZ = 'UTC';
 
@@ -313,6 +313,22 @@ test('writeUnit says whether the file changed, and has systemd read it every tim
   );
   const text = readFileSync(join(t.home, '.config', 'systemd', 'user', 'temper-watch.service'), 'utf8');
   assert.ok(text.includes('"/p 100%%/a$$b/bin/temper" "run" "--claude" "/opt/claude"\n'), text);
+});
+
+test("the unit's PATH has the folders where each tool was found, in order and once each", async () => {
+  const t = fakeVm({ programs: { gh: GONE, git: GONE } });
+  const bin = t.vm.env.PATH!;
+  const [one, two, link] = ['one', 'two', 'link'].map((name) => join(dirname(t.home), name));
+  // The fake systemctl works only from the VM's own folder.
+  putPrograms(one, { gh: GONE, npm: GONE, systemctl: GONE });
+  putPrograms(two, { systemctl: GONE });
+  // As fnm's folder for one shell: it leads to the folder of the node itself.
+  symlinkSync(bin, link);
+  t.vm.env.PATH = `relative:${one}:${two}:${link}`;
+  await writeUnit(t.vm, join(bin, 'claude'));
+  const text = readFileSync(join(t.home, '.config', 'systemd', 'user', 'temper-watch.service'), 'utf8');
+  const folders = [dirname(process.execPath), bin, two, one, '/usr/local/bin', '/usr/bin', '/bin'];
+  assert.ok(text.includes(`Environment="PATH=${[...new Set(folders)].join(':')}"\n`), text);
 });
 
 test('removeUnit switches the service off and removes it, and does nothing the second time', async () => {

@@ -4,11 +4,11 @@ import type { CurrentCard, StatusFile } from '../watch.ts';
 import {
   githubChecks,
   kaneoCheck,
-  limited,
   otherVersion,
   pluginChecks,
   printChecks,
   serviceChecks,
+  serviceFacts,
   storedToken,
   toolChecks,
 } from './checks.ts';
@@ -17,7 +17,7 @@ import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
 import type { Command } from './main.ts';
 import { heldBy, readPause } from './pause.ts';
-import { readStatus, runningSince, serviceState } from './service.ts';
+import { readStatus } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -29,16 +29,6 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
   fixing: 'being fixed',
   blocked: 'needs you: its card is Blocked',
 };
-
-// Null when systemd can't be asked: the service's own check says why.
-async function stateNow(vm: Vm): Promise<ServiceState | null> {
-  try {
-    return await serviceState(vm);
-  } catch (err) {
-    if (err instanceof Cancelled) throw err;
-    return null;
-  }
-}
 
 async function webChecks(vm: Vm) {
   const token = storedToken(vm);
@@ -78,7 +68,8 @@ function printNow(vm: Vm, state: ServiceState | null) {
     vm.out('  no report from the watcher yet');
     return;
   }
-  const line = (label: string, text: string) => vm.out(`  ${label.padEnd(11)}${text}`);
+  // One line each, whatever the report holds.
+  const line = (label: string, text: string) => vm.out(`  ${label.padEnd(11)}${text.replace(/\s+/g, ' ')}`);
   const { queue = [], prs = [], blocked = [], paused = [] } = report;
   line('Building:', building(vm, report.current, state));
   line('Next:', queue.join(', ') || 'nothing');
@@ -105,23 +96,23 @@ Show whether everything is OK, and how to fix what isn't.
 It checks the tools, the service, Kaneo, the GitHub token and each linked
 repo, then shows what the watcher is doing. It changes nothing. The exit code
 is 1 when something is broken; warnings alone leave it 0.`,
-  async run(args, given) {
+  async run(args, vm) {
     parseArgs({ args, options: {} });
-    const vm = limited(given);
-    const [state, since, ...groups] = await Promise.all([
-      stateNow(vm),
-      runningSince(vm),
+    const asking = serviceFacts(vm);
+    const [facts, ...groups] = await Promise.all([
+      asking,
       toolChecks(vm),
       pluginChecks(vm),
-      serviceChecks(vm),
+      asking.then((known) => serviceChecks(vm, known)),
       webChecks(vm),
     ]);
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
     const checks = groups.flat();
+    const { state, since } = facts;
 
     const installed = versionText(readVersion(vm.pluginDir));
-    const other = state === 'running' ? otherVersion(vm) : null;
+    const other = otherVersion(vm, facts);
     const versions = other ? `${installed} installed, ${other} in use` : installed;
     vm.out(`temper ${versions}   ${stateText(vm, state, since)}`);
     vm.out('');

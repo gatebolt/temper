@@ -24,10 +24,11 @@ export const wrapperDir = (home: string = os.homedir()) => path.join(shareDir(ho
 // refused before it becomes a path.
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
+export const isRepo = (repo: string) => REPO.test(repo) && !repo.split('/').some((p) => p === '.' || p === '..');
+
 function repoParts(repo: string) {
-  const parts = String(repo).split('/');
-  if (!REPO.test(repo) || parts.some((p) => p === '.' || p === '..')) throw new Error(`${repo} is not owner/repo`);
-  return parts;
+  if (!isRepo(repo)) throw new Error(`${repo} is not owner/repo`);
+  return repo.split('/');
 }
 
 // The card sessions' clone of a repo: their cwd, and the home of their worktrees.

@@ -1,21 +1,31 @@
 // The health checks that status, install and rotate share. Each is asked about what the watcher's service will find,
 // which can differ from what this shell finds.
-import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import path from 'node:path';
 import { listLinkedProjects } from '../board.ts';
 import { KaneoError, createClient } from '../kaneo.ts';
-import { KeyFileError, readKaneoKey } from '../keyfile.ts';
+import { KEY_FILE_REL, KeyFileError, readKaneoKey } from '../keyfile.ts';
+import { isRepo } from '../paths.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
 import { boardValue, githubValue } from '../temper-md.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
 import { eventText, lastEvents } from './events.ts';
 import { heldBy, readPause } from './pause.ts';
-import { activity, firstLine, isEnabled, lastExit, readStatus, servicePath, stateOf } from './service.ts';
+import { limited, locate, readNpm, sameFile, toolFolders } from './programs.ts';
+import { activity, asService, firstLine, isEnabled, lastExit, readStatus, runningSince, stateOf } from './service.ts';
+import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 // `found` can be several lines. `fix` is a command, a link or one sentence.
-export type Check = { name: string; result: 'ok' | 'broken' | 'warning'; found: string; fix?: string };
+export type Check = {
+  name: string;
+  result: 'ok' | 'broken' | 'warning';
+  found: string;
+  fix?: string;
+  // A repo's checks only: whether the token was shown to have access. Any token can read a public repo.
+  access?: 'confirmed' | 'public' | 'none' | 'unknown';
+};
 export type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
 
 const ok = (name: string, found: string): Check => ({ name, result: 'ok', found });
@@ -23,8 +33,6 @@ const broken = (name: string, found: string, fix?: string): Check => ({ name, re
 const warning = (name: string, found: string, fix?: string): Check => ({ name, result: 'warning', found, fix });
 
 // Together they keep `temper status` under 20 s: the token is read while Kaneo is asked, and GitHub is asked after both.
-// A program gets up to 4 s more to end.
-const PROGRAM_MS = 8000;
 const TOKEN_MS = 4000;
 const KANEO_MS = 8000;
 const GITHUB_MS = 10_000;
@@ -37,6 +45,7 @@ const NODE_FIX = 'https://nodejs.org/en/download';
 const GH_FIX = 'https://github.com/cli/cli/blob/trunk/docs/install_linux.md';
 const NPM_FOLDER_FIX = 'https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally';
 const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
+const LINE_FIX = "correct the GitHub: line in the project's description in Kaneo";
 const IDENTITY_FIX = 'git config --global user.name "Your Name"\ngit config --global user.email "you@example.com"';
 // What the watcher needs of a GitHub token.
 export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
@@ -47,12 +56,6 @@ const PLUGINS = [
   { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't" },
   { id: 'mattpocock-skills@claude-plugins-official', label: "Matt's skills", is: 'are', isnt: "aren't" },
 ];
-
-// The same VM, with a time limit on every program that has none of its own.
-export const limited = (vm: Vm): Vm => ({
-  ...vm,
-  run: (cmd, args, options) => vm.run(cmd, args, { timeoutMs: PROGRAM_MS, ...options }),
-});
 
 class NoAnswer extends Error {}
 
@@ -77,35 +80,59 @@ async function within<T>(vm: Vm, ms: number, asking: Promise<T>): Promise<T> {
 const why = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 const majorMinor = (text: string) => /\d+\.\d+/.exec(text)?.[0] ?? 'an unknown version';
 
-// The service starts without this shell's environment, so a sign-in that only these variables hold isn't the watcher's.
-const CLAUDE_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
-const GITHUB_VARS = ['GH_TOKEN', 'GITHUB_TOKEN'];
-const unset = (names: string[]) => Object.fromEntries(names.map((name) => [name, undefined]));
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+// The service starts without this shell's variables, so a sign-in that only these hold isn't the watcher's.
+const CLAUDE_VARS = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CONFIG_DIR',
+  'CLAUDE_CODE_USE_BEDROCK',
+];
+const TOKEN_VARS = ['GH_TOKEN', 'GITHUB_TOKEN'];
+const GITHUB_VARS = [...TOKEN_VARS, 'GH_CONFIG_DIR'];
 const inShell = (vm: Vm, names: string[]) => names.find((name) => vm.env[name]);
 const onlyInShell = (vm: Vm, names: string[]) => {
   const name = inShell(vm, names);
   return name ? `. ${name} is set in this shell, where the watcher doesn't see it` : '';
 };
 
-function program(name: string, label: string, r: RunResult, fix: string, found: (printed: string) => string): Check {
+// A program as the service finds it. `reinstall` is whether temper install would have the service find the shell's copy.
+type Tool = { name: string; label: string; r: RunResult; fix: string; reinstall: boolean };
+
+const missing = ({ name, label, reinstall, fix }: Tool, needs = '') =>
+  reinstall
+    ? broken(
+        name,
+        `The watcher can't find ${label}: its service looks in other folders than your shell`,
+        'temper install',
+      )
+    : broken(name, `${label} isn't installed${needs}`, fix);
+
+function program(tool: Tool, found: (printed: string) => string): Check {
+  const { name, label, r, fix } = tool;
   if (r.status === 0) return ok(name, found(r.stdout));
-  if (r.status === 127) return broken(name, `${label} isn't installed`, fix);
+  if (r.status === 127) return missing(tool);
   if (r.status === 124) return warning(name, `can't tell whether ${label} works: ${why(r)}`);
   return broken(name, `${label} can't be run: ${why(r)}`, fix);
 }
 
-function nodeCheck(): Check {
-  const found = majorMinor(process.version);
-  if (checkNode(process.version).ok) return ok('node', `Node ${found}`);
-  return broken('node', `Node is ${found}, and temper needs 22.21+ or 24+`, NODE_FIX);
+function nodeCheck(tool: Tool): Check {
+  const { r } = tool;
+  const version = r.stdout.trim();
+  if (r.status !== 0 || checkNode(version).ok) return program(tool, () => `Node ${majorMinor(version)}`);
+  const fix = checkNode(process.version).ok ? 'temper install' : tool.fix;
+  return broken('node', `Node is ${majorMinor(version)}, and temper needs 22.21+ or 24+`, fix);
 }
 
-function ghCheck(r: RunResult): Check {
+function ghCheck(tool: Tool, shell: RunResult): Check {
+  const { r, reinstall } = tool;
   const needs = `, and temper needs ${GH_MIN.slice(0, 2).join('.')} or newer`;
-  if (r.status === 127) return broken('gh', `gh isn't installed${needs}`, GH_FIX);
-  const found = majorMinor(r.stdout);
-  if (r.status === 0 && !checkGh(r.stdout).ok) return broken('gh', `gh is ${found}${needs}`, GH_FIX);
-  return program('gh', 'gh', r, GH_FIX, () => `gh ${found}`);
+  if (r.status === 127) return missing(tool, needs);
+  if (r.status !== 0 || checkGh(r.stdout).ok) return program(tool, () => `gh ${majorMinor(r.stdout)}`);
+  const fix = reinstall && checkGh(shell.stdout).ok ? 'temper install' : tool.fix;
+  return broken('gh', `gh is ${majorMinor(r.stdout)}${needs}`, fix);
 }
 
 function signInCheck(vm: Vm, r: RunResult): Check {
@@ -157,41 +184,60 @@ function dockerCheck(r: RunResult): Check {
   return warning('docker', `${found}. Only needed for repos whose tests use it.`);
 }
 
-// What a missing program would also fail is left out: its own check says it.
-export async function toolChecks(given: Vm): Promise<Check[]> {
-  const vm = limited(given);
-  const [npm, prefix, git, userName, email, gh, claude, signIn, linger, docker] = await Promise.all([
-    vm.run('npm', ['--version']),
-    vm.run('npm', ['prefix', '-g']),
-    vm.run('git', ['--version']),
-    vm.run('git', ['config', '--global', 'user.name']),
-    vm.run('git', ['config', '--global', 'user.email']),
-    vm.run('gh', ['--version']),
-    vm.run('claude', ['--version']),
-    vm.run('claude', ['auth', 'status'], { env: unset(CLAUDE_VARS) }),
-    vm.run('loginctl', ['show-user', vm.user, '-p', 'Linger']),
-    vm.run('docker', ['--version']),
+// What the watcher's service finds, or with `installing` what the unit that temper install writes will. What a missing
+// program would also fail is left out: its own check says it.
+export async function toolChecks(given: Vm, { installing = false } = {}): Promise<Check[]> {
+  // temper update runs npm in the user's shell, and systemd is asked from there.
+  const shell = limited(given);
+  const service = asService(given, { installing });
+  const ours = service.node === process.execPath;
+  const [node, npm, prefix, git, userName, email, gh, shellGh, claude, signIn, linger, docker] = await Promise.all([
+    ours ? { status: 0, stdout: process.version, stderr: '' } : service.run(service.node, ['--version']),
+    readNpm(service, ['--version']),
+    readNpm(shell, ['prefix', '-g']),
+    service.run('git', ['--version']),
+    service.run('git', ['config', '--global', 'user.name']),
+    service.run('git', ['config', '--global', 'user.email']),
+    service.run('gh', ['--version']),
+    service.run('gh', ['--version'], { env: { ...service.env, PATH: given.env.PATH } }),
+    service.run(service.claude, ['--version']),
+    service.run(service.claude, ['auth', 'status']),
+    shell.run('loginctl', ['show-user', given.user, '-p', 'Linger']),
+    service.run('docker', ['--version']),
   ]);
+  const shellClaude = locate('claude', given.env.PATH);
+  const next = toolFolders(given, shellClaude).join(':');
+  const tool = (name: string, label: string, r: RunResult, fix: string, now = locate(name, service.env.PATH)): Tool => {
+    const there = locate(name, given.env.PATH);
+    const reinstall = !installing && !sameFile(there, now) && sameFile(there, locate(name, next));
+    return { name, label, r, fix, reinstall };
+  };
   const claudeFix = 'curl -fsSL https://claude.ai/install.sh | bash';
+  const claudeFile = path.isAbsolute(service.claude) ? service.claude : undefined;
   const installed = (r: RunResult, check: () => Check) => (r.status === 127 ? [] : [check()]);
   return [
-    nodeCheck(),
-    program('npm', 'npm', npm, NODE_FIX, () => 'npm'),
-    program('git', 'git', git, 'sudo apt install git', (printed) => `git ${majorMinor(printed)}`),
-    ghCheck(gh),
-    program('claude', 'Claude Code', claude, claudeFix, (printed) => `Claude Code ${printed.trim().split(' ')[0]}`),
-    ...installed(claude, () => signInCheck(vm, signIn)),
+    // This command's own node is the one that temper install would name.
+    nodeCheck({ ...tool('node', 'Node', node, NODE_FIX), reinstall: !ours }),
+    program(tool('npm', 'npm', npm, NODE_FIX), () => 'npm'),
+    program(tool('git', 'git', git, 'sudo apt install git'), (printed) => `git ${majorMinor(printed)}`),
+    ghCheck(tool('gh', 'gh', gh, GH_FIX), shellGh),
+    program(
+      tool('claude', 'Claude Code', claude, claudeFix, claudeFile),
+      (printed) => `Claude Code ${printed.trim().split(/\s/)[0]}`,
+    ),
+    ...installed(claude, () => signInCheck(given, signIn)),
     ...installed(git, () => identityCheck([userName, email])),
-    lingerCheck(vm, linger),
-    ...installed(npm, () => npmFolderCheck(prefix)),
+    lingerCheck(given, linger),
+    ...installed(prefix, () => npmFolderCheck(prefix)),
     dockerCheck(docker),
   ];
 }
 
 type InstalledPlugin = { id?: string; scope?: string; enabled?: boolean; errors?: string[] };
 
-export async function pluginChecks(given: Vm): Promise<Check[]> {
-  const r = await limited(given).run('claude', ['plugin', 'list', '--json']);
+export async function pluginChecks(given: Vm, options: { installing?: boolean } = {}): Promise<Check[]> {
+  const service = asService(given, options);
+  const r = await service.run(service.claude, ['plugin', 'list', '--json']);
   let all: InstalledPlugin[] | null = null;
   try {
     const listed = JSON.parse(r.stdout);
@@ -215,11 +261,35 @@ export async function pluginChecks(given: Vm): Promise<Check[]> {
   });
 }
 
+// What systemd says of the service, asked once. `state` is null when it can't be asked, and `problem` says why.
+export type ServiceFacts = {
+  state: ServiceState | null;
+  active: string | null;
+  enabled: boolean;
+  exit: string;
+  since: string | null;
+  problem: string;
+};
+
+export async function serviceFacts(given: Vm): Promise<ServiceFacts> {
+  const vm = limited(given);
+  try {
+    const asked = [activity(vm), isEnabled(vm), lastExit(vm), runningSince(vm)] as const;
+    const [active, enabled, exit, since] = await Promise.all(asked);
+    return { state: stateOf(active), active, enabled, exit, since, problem: '' };
+  } catch (err) {
+    if (err instanceof Cancelled) throw err;
+    return { state: null, active: null, enabled: false, exit: '', since: null, problem: (err as Error).message };
+  }
+}
+
 // The version the running watcher reported when it isn't the installed one, null when it is, or when nothing says.
-export function otherVersion(vm: Vm): string | null {
+export function otherVersion(vm: Vm, { state, active, exit }: ServiceFacts): string | null {
   const report = readStatus(vm);
-  if (!report || report.version === readVersion(vm.pluginDir)) return null;
-  return report.version ?? 'an older version';
+  // Between the two versions the report is still the old one's.
+  const changing = active === 'activating' && exit === VERSION_CHANGED;
+  if (state !== 'running' || changing || !report || report.version === readVersion(vm.pluginDir)) return null;
+  return oneLine(report.version ?? 'an older version');
 }
 
 function restartingCheck(vm: Vm, exit: string): Check {
@@ -231,41 +301,20 @@ function restartingCheck(vm: Vm, exit: string): Check {
   return broken('service', last ? `${found}\n${eventText(vm, last)}` : found, 'temper logs');
 }
 
-function activeCheck(vm: Vm, active: string, enabled: boolean, exit: string): Check {
+function activeCheck(vm: Vm, { state, active, enabled, exit }: ServiceFacts): Check {
   if (active === 'activating') return restartingCheck(vm, exit);
-  if (stateOf(active) === 'running') return ok('service', 'Service on');
+  if (state === 'running') return ok('service', 'Service on');
   // `temper stop` disables the service too, so one that is off but still enabled ended some other way.
   if (!enabled) return warning('service', 'The watcher is stopped', 'temper start');
   const found = `The watcher is switched on but doesn't run (${active})`;
   return broken('service', found, 'temper logs shows why; then temper start');
 }
 
-function versionCheck(vm: Vm): Check {
-  const other = otherVersion(vm);
+function versionCheck(vm: Vm, facts: ServiceFacts): Check {
+  const other = otherVersion(vm, facts);
   const installed = versionText(readVersion(vm.pluginDir));
   if (other === null) return ok('service version', installed);
   return warning('service version', `The watcher still runs ${other}, and ${installed} is installed`, 'temper update');
-}
-
-const onPath = (name: string, folders: string | undefined) =>
-  (folders ?? '').split(':').some((folder) => {
-    const file = path.join(folder, name);
-    try {
-      accessSync(file, constants.X_OK);
-      return path.isAbsolute(file) && statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  });
-
-function serviceToolsCheck(vm: Vm): Check {
-  const folders = servicePath(vm.home);
-  const lost = ['git', 'gh', 'npm', 'claude'].filter(
-    (name) => folders !== null && onPath(name, vm.env.PATH) && !onPath(name, folders),
-  );
-  if (!lost.length) return ok('service tools', 'The watcher finds its tools');
-  const found = `The watcher can't find ${lost.join(', ')}: its service looks in other folders than your shell`;
-  return broken('service tools', found, 'temper install');
 }
 
 function pauseCheck(vm: Vm): Check {
@@ -275,30 +324,18 @@ function pauseCheck(vm: Vm): Check {
   return broken('pause', `Paused by a temper ${pause.by} that no longer runs, so no card starts`, 'temper resume');
 }
 
-export async function serviceChecks(given: Vm): Promise<Check[]> {
-  const vm = limited(given);
-  let active: string | null;
-  let enabled: boolean;
-  let exit: string;
-  try {
-    [active, enabled, exit] = await Promise.all([activity(vm), isEnabled(vm), lastExit(vm)]);
-  } catch (err) {
-    if (err instanceof Cancelled) throw err;
-    return [broken('service', (err as Error).message), pauseCheck(vm)];
-  }
-  if (active === null) {
+export async function serviceChecks(vm: Vm, known?: ServiceFacts): Promise<Check[]> {
+  const facts = known ?? (await serviceFacts(vm));
+  const { state, enabled, problem } = facts;
+  if (state === null) return [broken('service', problem), pauseCheck(vm)];
+  if (state === 'missing') {
     return [broken('service', 'No watcher is installed on this VM', 'temper install'), pauseCheck(vm)];
   }
-  const running = stateOf(active) === 'running';
-  return [
-    activeCheck(vm, active, enabled, exit),
-    ...(running && !enabled
+  const lost =
+    state === 'running' && !enabled
       ? [broken('service enabled', "The watcher won't come back after a reboot", 'temper start')]
-      : []),
-    ...(running ? [versionCheck(vm)] : []),
-    serviceToolsCheck(vm),
-    pauseCheck(vm),
-  ];
+      : [];
+  return [activeCheck(vm, facts), ...lost, versionCheck(vm, facts), pauseCheck(vm)];
 }
 
 // A header takes no other characters. Sending them anyway fails as the network does.
@@ -306,32 +343,45 @@ const sendable = (secret: string) => /^[!-~]+$/.test(secret);
 
 class Busy extends Error {}
 
-// `given` is a key to test before it is saved. `projects` is null when Kaneo couldn't be read.
-export async function kaneoCheck(
-  vm: Vm,
-  given?: { url: string; key: string },
-): Promise<Check & { projects: LinkedProject[] | null }> {
-  const unread = (check: Check) => ({ ...check, projects: null });
-  const refused = broken('kaneo', 'Kaneo refused the key', 'temper rotate kaneo');
-  let url = '';
+// A key to test before it is saved, with the fix to give when it is refused.
+export type GivenKey = { url: string; key: string; fix?: string };
+
+// The saved key, or the check that says why there is none to test.
+function savedKey(vm: Vm): GivenKey | Check {
   try {
-    const stored = given ?? readKaneoKey({ home: vm.home });
-    vm.secrets.push(stored.key);
-    url = stored.url;
-    if (!sendable(stored.key)) return unread(refused);
+    return { ...readKaneoKey({ home: vm.home }), fix: 'temper rotate kaneo' };
+  } catch (err) {
+    if (err instanceof KeyFileError) return broken('kaneo', err.message);
+    const { code, message } = err as NodeJS.ErrnoException;
+    const file = `~/${KEY_FILE_REL}`;
+    if (code !== 'EACCES') return broken('kaneo', `can't read ${file}: ${message}`);
+    const fix = `sudo chown ${vm.user} ${file} && chmod 600 ${file}`;
+    return broken('kaneo', `can't read ${file}: permission denied`, fix);
+  }
+}
+
+// `projects` is null when Kaneo couldn't be read.
+export async function kaneoCheck(vm: Vm, given?: GivenKey): Promise<Check & { projects: LinkedProject[] | null }> {
+  const unread = (check: Check) => ({ ...check, projects: null });
+  const tested = given ?? savedKey(vm);
+  if ('result' in tested) return unread(tested);
+  const { url, key } = tested;
+  vm.secrets.push(key);
+  const refused = broken('kaneo', 'Kaneo refused the key', tested.fix);
+  if (!sendable(key)) return unread(refused);
+  try {
     const sleep = (ms: number) => (ms > KANEO_WAIT_MS ? Promise.reject(new Busy()) : vm.sleep(ms));
-    const client = createClient({ url, token: stored.key, fetch: vm.fetch, sleep });
+    const client = createClient({ url, token: key, fetch: vm.fetch, sleep });
     const projects = await within(vm, KANEO_MS, listLinkedProjects(client));
     return { ...ok('kaneo', 'Kaneo reachable, key works'), projects };
   } catch (err) {
     if (err instanceof Cancelled) throw err;
-    if (err instanceof KeyFileError) return unread(broken('kaneo', err.message));
     const { status, message } = err as KaneoError;
     if (status === 401) return unread(refused);
     if (err instanceof Busy || status === 429) {
       return unread(warning('kaneo', "can't tell whether the Kaneo key works: Kaneo is limiting requests"));
     }
-    const fix = 'check that Kaneo is up, and the url in ~/.config/temper/kaneo';
+    const fix = `check that Kaneo is up, and ${given ? 'its url' : `the url in ~/${KEY_FILE_REL}`}`;
     if (err instanceof NoAnswer) return unread(broken('kaneo', `can't reach Kaneo at ${url}: ${message}`, fix));
     if (status === 0) return unread(broken('kaneo', `can't reach Kaneo at ${url}`, fix));
     if (err instanceof KaneoError) {
@@ -342,33 +392,31 @@ export async function kaneoCheck(
   }
 }
 
-type GithubToken = { token: string; note: string } | { problem: Check };
+// A token to test, with what to add to the line when it works and the fix to give when it is refused or runs out.
+export type GithubToken = { token: string; note?: string; fix?: string };
 
-// The token in gh's own storage, which is the one the watcher uses.
-export async function storedToken(vm: Vm): Promise<GithubToken> {
-  const r = await vm.run('gh', ['auth', 'token', '--hostname', 'github.com'], {
-    env: unset(GITHUB_VARS),
-    timeoutMs: TOKEN_MS,
-  });
+// The token in gh's own storage, which is the one the watcher uses, or the check that says why there is none.
+export async function storedToken(vm: Vm, options: { installing?: boolean } = {}): Promise<GithubToken | Check> {
+  const args = ['auth', 'token', '--hostname', 'github.com'];
+  const r = await asService(vm, options).run('gh', args, { timeoutMs: TOKEN_MS });
   const token = r.stdout.trim();
   if (token) vm.secrets.push(token);
   if (r.status === 0 && token) {
-    const name = inShell(vm, GITHUB_VARS);
+    const name = inShell(vm, TOKEN_VARS);
     const note = `. ${name} is set in this shell, where gh uses it in place of the stored one; the watcher doesn't see it`;
-    return { token, note: name ? note : '' };
+    return { token, note: name && note, fix: 'temper rotate github' };
   }
-  if ([124, 126, 127].includes(r.status)) {
-    return { problem: warning('github', `can't read the GitHub token: ${why(r)}`) };
-  }
-  return { problem: broken('github', `gh holds no GitHub token${onlyInShell(vm, GITHUB_VARS)}`, 'temper install') };
+  if ([124, 126, 127].includes(r.status)) return warning('github', `can't read the GitHub token: ${why(r)}`);
+  return broken('github', `gh holds no GitHub token${onlyInShell(vm, GITHUB_VARS)}`, 'temper install');
 }
 
 // `denied` is the token's own lack, `missing` may be too: GitHub hides what a token can't see.
 type Verdict = 'ok' | 'refused' | 'denied' | 'missing' | 'unknown';
 type Answer = { verdict: Verdict; why: string; text: string; expires: string | null };
 
-function verdictOf({ status, ok: fine, headers }: Response): Pick<Answer, 'verdict' | 'why'> {
-  const limitReached = headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after');
+function verdictOf({ status, ok: fine, headers }: Response, text: string): Pick<Answer, 'verdict' | 'why'> {
+  const limitReached =
+    headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after') || /rate limit/i.test(text);
   if (status === 429 || (status === 403 && limitReached)) {
     return { verdict: 'unknown', why: "GitHub's rate limit is reached" };
   }
@@ -383,7 +431,8 @@ async function askGithub(vm: Vm, token: string, where: string, accept = 'applica
       signal: AbortSignal.any([vm.signal, AbortSignal.timeout(GITHUB_MS)]),
     });
     const expires = res.headers.get('github-authentication-token-expiration');
-    return { ...verdictOf(res), text: await res.text(), expires };
+    const text = await res.text();
+    return { ...verdictOf(res, text), text, expires };
   };
   try {
     return await within(vm, GITHUB_MS, asking());
@@ -394,76 +443,107 @@ async function askGithub(vm: Vm, token: string, where: string, accept = 'applica
   }
 }
 
-function temperMdProblem(repo: string, file: Answer): string | null {
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+// `names` are the linked one and, for a renamed repo, GitHub's.
+function temperMdProblem(names: string[], file: Answer): string | null {
   if (file.verdict === 'missing') return 'no .claude/temper.md on its default branch';
   if (!/^kaneo project \S/.test(boardValue(file.text) ?? '')) {
     return '.claude/temper.md has no Board: line on its default branch';
   }
   const named = githubValue(file.text);
   if (!named) return '.claude/temper.md has no GitHub: line on its default branch';
-  if (named.toLowerCase() === repo.toLowerCase()) return null;
+  if (names.some((name) => sameName(name, named))) return null;
   return "the GitHub: line of .claude/temper.md doesn't name this repo";
+}
+
+type Repo = { full_name?: string; private?: boolean; archived?: boolean };
+
+function repoOf({ verdict, text }: Answer): Repo {
+  try {
+    return (verdict === 'ok' && JSON.parse(text)) || {};
+  } catch {
+    return {};
+  }
 }
 
 async function repoChecks(vm: Vm, token: string, repo: string): Promise<Check[]> {
   const name = `repo ${repo}`;
-  const at = `/repos/${repo.split('/').map(encodeURIComponent).join('/')}`;
   const [whole, pulls, runs, file] = await Promise.all([
-    askGithub(vm, token, at),
-    askGithub(vm, token, `${at}/pulls?per_page=1`),
-    askGithub(vm, token, `${at}/actions/runs?per_page=1`),
-    askGithub(vm, token, `${at}/contents/.claude/temper.md`, 'application/vnd.github.raw+json'),
+    askGithub(vm, token, `/repos/${repo}`),
+    askGithub(vm, token, `/repos/${repo}/pulls?per_page=1`),
+    askGithub(vm, token, `/repos/${repo}/actions/runs?per_page=1`),
+    askGithub(vm, token, `/repos/${repo}/contents/.claude/temper.md`, 'application/vnd.github.raw+json'),
   ]);
-  const unreadable = ({ verdict }: Answer) => ['refused', 'denied', 'missing'].includes(verdict);
+  const denied = ({ verdict }: Answer) => verdict === 'refused' || verdict === 'denied';
+  const unreadable = (a: Answer) => denied(a) || a.verdict === 'missing';
   if (unreadable(whole)) {
-    return [
-      broken(
-        name,
-        `${repo}: the GitHub token can't read this repo`,
-        `add it to the token at ${TOKENS_URL}, with ${TOKEN_PERMISSIONS}`,
-      ),
-    ];
+    const fix = `add it to the token at ${TOKENS_URL}, with ${TOKEN_PERMISSIONS}`;
+    return [{ ...broken(name, `${repo}: the GitHub token can't read this repo`, fix), access: 'none' }];
   }
-  const lacks = (what: string) =>
+  const { full_name: now = repo, private: isPrivate, archived } = repoOf(whole);
+  const lacking = [
+    unreadable(pulls) && 'pull requests',
+    unreadable(runs) && 'Actions runs',
+    denied(file) && 'files',
+  ].filter((what) => what !== false);
+  const unknown = [whole, pulls, runs, file].find((a) => a.verdict === 'unknown');
+
+  let access: Check['access'] = isPrivate === false ? 'public' : 'confirmed';
+  if (unknown) access = 'unknown';
+  if (lacking.length) access = 'none';
+
+  const checks: Check[] = lacking.map((what) =>
     broken(
       name,
       `${repo}: the GitHub token can't read its ${what}`,
       `edit the token at ${TOKENS_URL}: it needs ${TOKEN_PERMISSIONS}`,
-    );
-  const checks: Check[] = [];
-  if (unreadable(pulls)) checks.push(lacks('pull requests'));
-  if (unreadable(runs)) checks.push(lacks('Actions runs'));
-  if (file.verdict === 'refused' || file.verdict === 'denied') {
-    checks.push(lacks('files'));
-  } else if (file.verdict !== 'unknown') {
-    const problem = temperMdProblem(repo, file);
-    if (problem) checks.push(broken(name, `${repo}: ${problem}`, 'run /temper:setup in that repo'));
+    ),
+  );
+  if (archived) {
+    const found = `${repo} is archived on GitHub, so nothing can be pushed to it`;
+    checks.push(broken(name, found, `unarchive it at https://github.com/${repo}/settings`));
   }
-  const unknown = [whole, pulls, runs, file].find((a) => a.verdict === 'unknown');
+  const problem = denied(file) || file.verdict === 'unknown' ? null : temperMdProblem([repo, now], file);
+  if (problem) checks.push(broken(name, `${repo}: ${problem}`, 'run /temper:setup in that repo'));
+  if (!sameName(now, repo)) checks.push(warning(name, `${repo} is now ${now} on GitHub`, LINE_FIX));
   if (unknown) {
     checks.push(warning(name, `${repo}: can't tell whether the GitHub token can read it: ${unknown.why}`));
   }
-  return checks.length ? checks : [ok(name, `${repo}: the GitHub token can read it`)];
+  if (!checks.length) checks.push(ok(name, `${repo}: the GitHub token can read it`));
+  return checks.map((check) => ({ ...check, access }));
 }
 
-function expiryChecks(vm: Vm, expires: string | null): Check[] {
+// How many linked repos the token was shown to have access to, and how many are public, where nothing can show it.
+export function repoAccess(checks: Check[]): { linked: number; confirmed: number; public: number } {
+  const byRepo = new Map(checks.filter((c) => c.access).map((c) => [c.name, c.access]));
+  const count = (access: Check['access']) => [...byRepo.values()].filter((a) => a === access).length;
+  return { linked: byRepo.size, confirmed: count('confirmed'), public: count('public') };
+}
+
+function publicNote(checks: Check[]): string {
+  const repos = [...new Set(checks.filter((c) => c.access === 'public').map((c) => c.name.replace('repo ', '')))];
+  if (!repos.length) return '';
+  const one = repos.length === 1;
+  return `. ${repos.join(', ')} ${one ? 'is' : 'are'} public, so the token's access to ${one ? 'it' : 'them'} can't be confirmed`;
+}
+
+function expiryChecks(vm: Vm, expires: string | null, fix: string | undefined): Check[] {
   const at = new Date(expires ?? NaN);
   const left = at.getTime() - vm.now();
   if (Number.isNaN(left) || left > EXPIRES_SOON_DAYS * DAY_MS) return [];
   const days = Math.floor(left / DAY_MS);
   const when = days < 1 ? 'less than a day' : `${days} day${days === 1 ? '' : 's'}`;
   const found = `The GitHub token expires on ${at.toISOString().slice(0, 10)}, in ${when}`;
-  return [warning('github expiry', found, 'temper rotate github')];
+  return [warning('github expiry', found, fix)];
 }
 
-async function tokenChecks(vm: Vm, projects: LinkedProject[] | null, token: string, note: string): Promise<Check[]> {
-  const refused = [broken('github', 'GitHub refused the token', 'temper rotate github')];
+async function tokenChecks(vm: Vm, repos: string[] | null, { token, note = '', fix }: GithubToken): Promise<Check[]> {
+  const refused = [broken('github', 'GitHub refused the token', fix)];
   if (!sendable(token)) return refused;
-  // Two boards can be linked to one repo.
-  const repos = new Map((projects ?? []).map(({ github }) => [github.toLowerCase(), github]));
   const [user, ...perRepo] = await Promise.all([
     askGithub(vm, token, '/user'),
-    ...[...repos.values()].map((repo) => repoChecks(vm, token, repo)),
+    ...(repos ?? []).map((repo) => repoChecks(vm, token, repo)),
   ]);
   if (user.verdict === 'refused') return refused;
   const checks = perRepo.flat();
@@ -472,19 +552,35 @@ async function tokenChecks(vm: Vm, projects: LinkedProject[] | null, token: stri
     return [unsure, ...checks.filter((c) => c.result !== 'warning')];
   }
   const works = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
-  const unchecked = projects ? '' : ". The linked repos weren't checked: Kaneo couldn't be read";
-  return [ok('github', `${works}${note}${unchecked}`), ...expiryChecks(vm, user.expires), ...checks];
+  const unchecked = repos ? '' : ". The linked repos weren't checked: Kaneo couldn't be read";
+  const found = `${works}${note}${publicNote(checks)}${unchecked}`;
+  return [ok('github', found), ...expiryChecks(vm, user.expires, fix), ...checks];
 }
 
-// `projects` is null when Kaneo couldn't be read. Without a `token`, gh's stored one is tested.
+// A GitHub: line is the user's text, and a wrong one would ask GitHub for something else.
+const lineCheck = ({ name, github }: LinkedProject): Check => ({
+  ...broken(
+    `repo ${github}`,
+    `The GitHub: line of the Kaneo project ${oneLine(name)} isn't owner/repo: ${github}`,
+    LINE_FIX,
+  ),
+  access: 'none',
+});
+
+// `projects` is null when Kaneo couldn't be read. Without `given`, gh's stored token is tested.
 export async function githubChecks(
   vm: Vm,
   projects: LinkedProject[] | null,
-  token?: string | GithubToken,
+  given?: GithubToken | Check,
 ): Promise<Check[]> {
-  const given = typeof token === 'string' ? { token, note: '' } : (token ?? (await storedToken(vm)));
-  if ('token' in given) vm.secrets.push(given.token);
-  return 'problem' in given ? [given.problem] : tokenChecks(vm, projects, given.token, given.note);
+  const tested = given ?? (await storedToken(vm));
+  const badLines = (projects ?? []).filter((p) => !isRepo(p.github)).map(lineCheck);
+  if ('result' in tested) return [tested, ...badLines];
+  vm.secrets.push(tested.token);
+  const good = (projects ?? []).map((p) => p.github).filter(isRepo);
+  // Two boards can be linked to one repo.
+  const repos = [...new Map(good.map((repo) => [repo.toLowerCase(), repo])).values()];
+  return [...(await tokenChecks(vm, projects && repos, tested)), ...badLines];
 }
 
 // The lines for what is fine. A check that is fine and isn't named here has no line.
