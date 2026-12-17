@@ -1219,3 +1219,58 @@ test('idling says how many cards are Blocked, once', async () => {
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(count(t.events(), 'watch: idle — 2 Blocked, nothing Ready\n'), 1);
 });
+
+// --- Card time -------------------------------------------------------------------------------------------------
+
+const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
+  .filter((e) => e.taskId === t.tasks[key].id && e.description.startsWith(prefix));
+const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
+const landing = (land) => setup({ cards: [landingCard], script: { '*': ready }, land });
+
+test('a card session logs one time entry with its tokens and cost', async () => {
+  const resultEvent = { total_cost_usd: 1.25, modelUsage: { a: { inputTokens: 1010, outputTokens: 205 } } };
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });
+  await runCycle(t.opts);
+  const [entry, ...rest] = entriesOf(t, 's');
+  assert.equal(rest.length, 0);
+  assert.equal(entry.description, 'temper: card session — tokens in 1010 / out 205, $1.25');
+  assert.ok(Date.parse(entry.startTime) <= Date.parse(entry.endTime));
+  assert.ok(t.comments('s').some((c) => c.includes('Duration ')));
+});
+
+test('a session with no result still logs its time, at zero tokens', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }] } });
+  await runCycle(t.opts);
+  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens in 0 / out 0, $0.00']);
+});
+
+test('a refused time entry is a note, and the card goes on', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  fake.state.refuseTimeEntries = true;
+  await runCycle(t.opts);
+  assert.match(t.events(), /watch: note — time entry for KAN-1 failed: /);
+  assert.equal(await t.column('s'), 'Done');
+  assert.ok(t.comments('s').some((c) => c.includes('Duration ')));
+});
+
+test('a land logs one landing entry', async () => {
+  const t = await landing(async ({ card, board }) => { await board.unlabel(card.id, 'ready-to-land'); return { ok: true }; });
+  await runCycle(t.opts);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description), ['temper: landing — landed']);
+});
+
+test('a failed land logs its reason', async () => {
+  const t = await landing(failingLand);
+  await runCycle(t.opts);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description),
+    ['temper: landing — failed: gate red']);
+});
+
+test('a skipped land logs nothing', async () => {
+  const t = await landing(async ({ card, board }) => {
+    await board.unlabel(card.id, 'ready-to-land');
+    return { ok: false, skip: true, reason: 'x' };
+  });
+  await runCycle(t.opts);
+  assert.equal(entriesOf(t, 's', 'temper: landing').length, 0);
+});
