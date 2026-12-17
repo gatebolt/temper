@@ -45,8 +45,15 @@ export interface Vm {
 // The reader of stdout is gone, as `head` is once it has its lines. The signal's reason, so that nobody is told.
 export class OutputClosed extends Error {}
 
+// Longest first: a secret that starts another would leave the other's end in sight.
+export const hide = (secrets: string[], text: string) =>
+  redact(
+    text,
+    secrets.toSorted((a, b) => b.length - a.length),
+  );
+
 export const hiding = (secrets: string[], write: (line: string) => void) => (line: string) =>
-  write(redact(line, secrets));
+  write(hide(secrets, line));
 
 // What a program told to end gets before it is killed.
 const GRACE_MS = 2000;
@@ -186,7 +193,7 @@ export function realVm(): Vm {
     if (signal.aborted) process.exit(130);
     controller.abort();
   };
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, interrupt);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const) process.on(sig, interrupt);
   // Without these, a reader that has gone away is an uncaught error with its stack.
   stdout.on('error', () => controller.abort(new OutputClosed()));
   stderr.on('error', () => {});

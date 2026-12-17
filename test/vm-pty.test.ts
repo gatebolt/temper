@@ -98,6 +98,11 @@ test('Ctrl-C ends it at a prompt and between prompts', { skip }, async () => {
   assert.deepEqual([between.code, between.answers], [130, ['TOKENA']]);
 });
 
+test('SIGQUIT gives the terminal back too', { skip }, async () => {
+  const r = await play('quit', [{ wait: 'First: ', after: 0.2, send: 'TOKENA\r' }]);
+  assert.deepEqual([r.code, r.answers], [130, ['TOKENA']]);
+});
+
 test('a second Ctrl-C ends it at once, and the program it was running', { skip }, async () => {
   const started = Date.now();
   const r = await play('stubborn', [

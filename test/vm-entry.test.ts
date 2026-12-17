@@ -379,6 +379,15 @@ test('a secret a command has in hand is in nothing it prints, an unexpected erro
   assert.equal(await main(['pause'], { ...t.vm, now }), 1);
   t.vm.out('kept SECRET');
   assert.equal(t.output(), 'temper: refused ***\nkept ***');
+
+  const overlapping = fakeVm();
+  overlapping.vm.secrets.push('abc', 'abcdef', 'two\nlines');
+  overlapping.vm.out('abcdef abc');
+  const fails = () => {
+    throw new Error('refused two\nlines here');
+  };
+  await main(['pause'], { ...overlapping.vm, now: fails });
+  assert.equal(overlapping.output(), '*** ***\ntemper: refused *** here');
 });
 
 test('the terminal is given back however a command ends', async () => {

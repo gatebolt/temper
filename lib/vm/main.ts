@@ -1,6 +1,6 @@
 import { UsageError } from '../cli.ts';
 import { readVersion, versionText } from '../version.ts';
-import { OutputClosed, refusal } from './context.ts';
+import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
 import { Cancelled } from './terminal.ts';
@@ -70,7 +70,8 @@ async function dispatch(argv: string[], vm: Vm): Promise<number> {
       if (!(vm.signal.reason instanceof OutputClosed)) vm.err('Cancelled.');
       return 130;
     }
-    const line = String((err as Error)?.message || err).split('\n')[0];
+    // Hidden first: a secret cut in two by the split would no longer be found.
+    const line = hide(vm.secrets, String((err as Error)?.message || err)).split('\n')[0];
     vm.err(`temper: ${line}`);
     if (!isUsage(err)) return vm.signal.aborted ? 130 : 1;
     vm.err(`temper ${name} --help says how to use it.`);

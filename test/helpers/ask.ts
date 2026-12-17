@@ -37,6 +37,11 @@ const scenes: Record<string, () => Promise<unknown>> = {
       await vm.sleep(20);
     }
   },
+  async quit() {
+    await keep(vm.term.secret('First:'));
+    process.kill(process.pid, 'SIGQUIT');
+    await vm.sleep(5000);
+  },
   async stubborn() {
     await keep(vm.term.secret('First:'));
     vm.out('working');
