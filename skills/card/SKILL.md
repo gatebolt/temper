@@ -328,13 +328,17 @@ fix round.
    `No Docker` Constraint on the epic, it takes the direct path. Post its log on
    the epic as a `Live test log` comment.
 5. The **finish-equivalent**. If no new tests were needed, there is nothing to
-   land: log the run, move the epic to Done, and remove the empty worktree with
-   `ExitWorktree`.
+   land: log the run, remove the empty worktree with `ExitWorktree`, stop anything
+   still running that you started (`TaskStop`), then move the epic to Done and end.
 6. A bug the run finds becomes a Bug card in Ready (`card-create` with `type`
-   `bug`, `column` `Ready`, its repro, and the epic as `parent`) that blocks the
-   epic (`card-link`, `type` `blocks`, from the bug to the epic). Commit what you
-   have, move the epic to In Progress (the fix round), and end. The watcher builds
-   the bug, then picks the epic up again as a resume.
+   `bug`, `column` `Ready`, its repro, and the epic as `parent`). Commit what you
+   have, move the epic to In Progress (the fix round), and stop anything still
+   running that you started (`TaskStop`). Last, link the bug as blocking the epic
+   (`card-link`, `type` `blocks`, from the bug to the epic) and end. The watcher
+   builds the bug, then picks the epic up again as a resume.
+
+The end-state move goes last because the watcher stops a session 60 s after its card
+reaches an end state.
 
 Done when the epic is labelled `ready-to-land`, is in Done, or waits on its Bug
 cards.

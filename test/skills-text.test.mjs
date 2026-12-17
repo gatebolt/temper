@@ -495,3 +495,17 @@ test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linu
   const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("an Epic's end-state move comes last and it stops its background work", () => {
+  const raw = skill('card');
+  const from = raw.indexOf('## Epic in Testing');
+  const section = raw.slice(from, raw.indexOf('\n## ', from + 1)).replace(/\n\s*/g, ' ');
+  const step5 = section.slice(section.indexOf(' 5. '), section.indexOf(' 6. '));
+  const step6 = section.slice(section.indexOf(' 6. '));
+  assert.ok(step5.includes('ExitWorktree'));
+  assert.ok(step5.indexOf('ExitWorktree') < step5.indexOf('move the epic to Done'));
+  const order = ['card-create', 'Commit', 'move the epic to In Progress', 'card-link'].map((t) => step6.indexOf(t));
+  assert.ok(order.every((i) => i !== -1), String(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok((section.match(/TaskStop/g) || []).length >= 2);
+});
