@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
-import { createClient } from '../lib/kaneo.mjs';
-import { githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
+import { createClient, KaneoError } from '../lib/kaneo.mjs';
+import { addBot, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
@@ -823,6 +823,19 @@ test('project-link skips the invite when the bot is already a member', async () 
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(r.json.bot, { roleCreated: true, invited: false });
   assert.deepEqual(fake.state.invitations, []);
+});
+
+test('addBot takes an invite refused as already a member as nothing to do', async () => {
+  const client = {
+    async request(method, url) {
+      if (url.includes('list-members')) return { members: [] };
+      if (url.endsWith('/invite-member')) {
+        throw new KaneoError({ status: 400, code: 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION', message: 'member' });
+      }
+      return { success: true };
+    },
+  };
+  assert.deepEqual(await addBot(client, 'ws1', BOT_EMAIL), { roleCreated: true, invited: false });
 });
 
 test('project-link with no bot email changes no role or member', async () => {
