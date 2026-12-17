@@ -18,6 +18,8 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
     labels: [],
     taskLabels: [],
     relations: [],
+    timeEntries: [],
+    refuseTimeEntries: false,
   };
 
   state.addProject = ({ name = 'Board', slug = 'kan', workspaceId = 'ws1', description = '' } = {}) => {
@@ -140,6 +142,14 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
         const comment = { id: nextId('m'), taskId: a, content: body.content };
         state.comments.push(comment);
         return [200, comment];
+      }
+      case 'POST time-entry': {
+        if (state.refuseTimeEntries) return [403, { message: 'missing task:update permission', code: 'FORBIDDEN' }];
+        if (!state.tasks.some((t) => t.id === body.taskId)) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+        if (body.endTime !== undefined && Date.parse(body.startTime) > Date.parse(body.endTime)) return [400, { message: 'startTime after endTime', code: 'BAD_REQUEST' }];
+        const entry = { id: nextId('te'), ...body };
+        state.timeEntries.push(entry);
+        return [200, entry];
       }
       case 'POST label': {
         if (!body.name || !body.color || !body.workspaceId) return [400, { message: 'missing name, color or workspaceId', code: 'VALIDATION_ERROR' }];
