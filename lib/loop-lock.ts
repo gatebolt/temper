@@ -17,11 +17,22 @@ function create(file: string, pid: number) {
   }
 }
 
-export function loopAlive(pid: number) {
+// `node <flags> <...>/bin/temper run …`, or `temper-watch` from before the rename: the script's own name and its verb,
+// since `temper logs` and any folder can hold the word.
+function isWatcher(commandLine: string) {
+  const args = commandLine.split('\0').slice(1);
+  const script = args.findIndex((a) => !a.startsWith('-'));
+  return ['temper', 'temper-watch'].includes(path.basename(args[script] ?? '')) && args[script + 1] === 'run';
+}
+
+const commandLineOf = (pid: number) => readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+
+// `commandLine` is a test seam.
+export function loopAlive(pid: number, { commandLine = commandLineOf }: { commandLine?: (pid: number) => string } = {}) {
   if (!Number.isInteger(pid) || pid < 2 || pid === process.pid) return false;
   try { process.kill(pid, 0); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EPERM') return false; }
   // After a reboot the pid can be another program's.
-  try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('temper-watch'); } catch { return true; }
+  try { return isWatcher(commandLine(pid)); } catch { return true; }
 }
 
 // Null once `pidFile` holds `pid`, else the pid of the live loop that holds it. `onStale` is a test seam.
