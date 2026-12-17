@@ -316,7 +316,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.14.0');
+  assert.equal(plugin.version, '0.15.0');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
@@ -519,4 +519,9 @@ test('project asks Design OK? before drafting cards, and records the design firs
 
 test('project plans a wide refactor as expand and contract', () => {
   assert.match(command('project').replace(/\n\s*/g, ' '), /add the new shape beside the old, move the callers across in batches, delete the old/);
+});
+
+test('no file mentions the retired overhaul command', () => {
+  const out = spawnSync('git', ['grep', '-n', '-i', '-E', 'temper:overhaul|commands/overhaul\\.md|/overhaul', '--', ':!.scratch', ':!test/skills-text.test.mjs'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(out.stdout, '');
 });

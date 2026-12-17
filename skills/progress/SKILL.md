@@ -35,8 +35,7 @@ Every line has the same shape:
 
 The phase is the part of the run doing the work, for example `check`, `build`,
 `debug`, `baseline`, `reshape` or `finish`. Work outside those, such as a stop
-in `start`, the grill, or overhaul part B, uses the command's name, like `bug`
-or `overhaul`.
+in `start` or the grill, uses the command's name, like `bug` or `refactor`.
 
 Time each gate. Note `date +%s` before the command and again after it, and
 report the difference. If a duration wasn't measured, leave it out. Never
