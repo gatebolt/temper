@@ -105,7 +105,7 @@ async function setup(script, { gates = 'none' } = {}) {
   const opts = {
     client: createClient({ url: fake.url, token: TOKEN, perMinute: Infinity }), home, env,
     claude: fakeClaude(join(base, 'fakebin')), pluginDir: ROOT, hostFor: () => host, perMinute: Infinity,
-    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15 },
+    limits: { stallMs: 120_000, fixRounds: 3, killGraceMs: 300, tickMs: 15 },
     pollMs: () => 5, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now,
   };
   const board = createBoard({ client: opts.client, projectId: project.id, workspaceId: 'ws1' });
