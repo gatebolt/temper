@@ -15,7 +15,7 @@ export function statePaths(home = os.homedir()) {
   };
 }
 
-const shareDir = (home: string) => path.join(home, '.local', 'share', 'temper-watch');
+export const shareDir = (home: string) => path.join(home, '.local', 'share', 'temper-watch');
 
 // The card sessions' wrapper scripts: outside the state dir, which Safety Net denies to card sessions.
 export const wrapperDir = (home: string = os.homedir()) => path.join(shareDir(home), 'bin');
@@ -31,8 +31,10 @@ function repoParts(repo: string) {
   return repo.split('/');
 }
 
+export const reposDir = (home: string) => path.join(shareDir(home), 'repos');
+
 // The card sessions' clone of a repo: their cwd, and the home of their worktrees.
-export const cloneDir = (home: string, repo: string) => path.join(shareDir(home), 'repos', ...repoParts(repo));
+export const cloneDir = (home: string, repo: string) => path.join(reposDir(home), ...repoParts(repo));
 
 // The watcher's own bare mirror of each repo, which all its GitHub git runs in: never a card session's cwd, and
 // write-protected from card sessions by the guard and Safety Net.

@@ -1,0 +1,872 @@
+import assert from 'node:assert/strict';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, test } from 'node:test';
+import { cloneDir, mirrorDir, statePaths } from '../lib/paths.ts';
+import { composeProjects, onlyHere, sizeOf, workOnlyHere } from '../lib/vm/leftovers.ts';
+import { lockHolder } from '../lib/vm/lock.ts';
+import { main } from '../lib/vm/main.ts';
+import { readPause, writePause } from '../lib/vm/pause.ts';
+import { Cancelled } from '../lib/vm/terminal.ts';
+import { GH, GONE, NOON, fakeVm, installed, knows } from './helpers/fake-vm.ts';
+import { json, repoBody, web } from './helpers/fake-web.ts';
+import type { Route } from './helpers/fake-web.ts';
+// @ts-expect-error plain JavaScript
+import { makeRepo } from './helpers/git-fixture.mjs';
+// @ts-expect-error plain JavaScript
+import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
+
+process.env.TZ = 'UTC';
+sealProcessEnv();
+
+type Card = { n: number; column: string; labels?: string[] };
+type Board = { key: string; repo: string | null; line?: string; cards?: Card[]; broken?: boolean; data?: object };
+
+const LINKS = 'gatebolt/links';
+const card = (n: number, column: string, labels: string[] = []): Card => ({ n, column, labels });
+const links = (...cards: Card[]): Board => ({ key: 'link', repo: LINKS, cards });
+
+// Docker with the compose projects named in ~/docker, one per line. Each has one container.
+const DOCKER = `
+file="$HOME/docker"
+[ -e "$file" ] || { echo 'Cannot connect to the Docker daemon' >&2; exit 1; }
+case "$*" in
+  'ps -a --filter label=com.docker.compose.project --format '*) /bin/cat "$file" ;;
+  'ps -aq --filter label=com.docker.compose.project='*)
+    while read -r name; do [ "$name" != "\${4#label=com.docker.compose.project=}" ] || echo "id-$name"; done < "$file" ;;
+  'rm -f -v id-'*)
+    [ ! -e "$HOME/docker-stuck" ] || exit 1
+    while read -r name; do [ "id-$name" = "$4" ] || echo "$name"; done < "$file" > "$file.new"; /bin/mv "$file.new" "$file" ;;
+  'network ls '*|'volume ls '*|'image ls '*) ;;
+  *) echo "fake docker: $*" >&2; exit 64 ;;
+esac`;
+
+type Options = Parameters<typeof fakeVm>[0] & { github?: Route; kaneo?: Route };
+
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+const git = (dir: string, ...args: string[]): string => hermeticGit([...ID, '-C', dir, ...args]).trim();
+
+// A VM whose boards, GitHub and clones the test fills in. Both can change while the command runs.
+function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = {}) {
+  // What GitHub has beside its branches: the commits of pull requests.
+  const onGithub = new Set<string>();
+  const net = web({
+    repos: [],
+    kaneo: (path) => {
+      const given = kaneo?.(path);
+      if (given) return given;
+      if (path === '/api/workspace') return json([{ id: 'ws1' }]);
+      if (path.startsWith('/api/project?')) {
+        const project = (b: Board, n: number) => ({
+          id: `p${n}`,
+          name: `${b.key} board`,
+          slug: b.key,
+          description: b.line ?? (b.repo && `GitHub: ${b.repo}`),
+        });
+        return json(boards.map(project));
+      }
+      const [, what, id] =
+        /^\/api\/(project|task\/tasks|task-relation\/project)\/p(\d+)(?:\?page=1&relatedPage=1)?$/.exec(path) ?? [];
+      const board = boards[Number(id)];
+      if (!board) return undefined;
+      if (what === 'project') return json({ id: `p${id}`, slug: board.key });
+      if (what === 'task-relation/project') return json([]);
+      if (board.broken) return json({ message: 'it broke' }, 500);
+      const columns = [...new Set((board.cards ?? []).map((c) => c.column))].map((name) => ({
+        name,
+        tasks: board
+          .cards!.filter((c) => c.column === name)
+          .map((c) => ({
+            id: `p${id}-${c.n}`,
+            number: c.n,
+            title: 'a card',
+            labels: (c.labels ?? []).map((l) => ({ id: l, name: l })),
+          })),
+      }));
+      return json({ data: { columns, ...board.data } });
+    },
+    github: (path) => {
+      const given = github?.(path);
+      if (given) return given;
+      const [, repo, sha] = /^\/repos\/([^/]+\/[^/]+)(?:\/commits\/(\w+))?$/.exec(path) ?? [];
+      if (!repo) return undefined;
+      if (!sha) return json(repoBody(repo));
+      return onGithub.has(sha) ? new Response(sha) : json({ message: `No commit found for SHA: ${sha}` }, 422);
+    },
+  });
+  const t = fakeVm({ fetch: net.fetch, programs: { docker: DOCKER, ...programs }, ...options });
+  const key = join(t.home, '.config', 'temper', 'kaneo');
+  mkdirSync(dirname(key), { recursive: true });
+  writeFileSync(key, 'url=https://kaneo.test\nkey=the-key\n', { mode: 0o600 });
+
+  // A clone and its mirror, as the watcher makes them.
+  const clone = (repo: string) => {
+    const source = makeRepo(join(t.home, '..', 'github', repo));
+    const mirror = mirrorDir(t.home, repo);
+    const dir = cloneDir(t.home, repo);
+    mkdirSync(mirror, { recursive: true });
+    mkdirSync(dir, { recursive: true });
+    hermeticGit(['init', '-q', '--bare', mirror]);
+    git(mirror, 'fetch', '-q', source, '+refs/heads/*:refs/remotes/origin/*');
+    hermeticGit(['init', '-q', '-b', 'main', dir]);
+    git(dir, 'remote', 'add', 'origin', `https://github.com/${repo}.git`);
+    git(dir, 'fetch', '-q', mirror, '+refs/remotes/origin/*:refs/remotes/origin/*');
+    git(dir, 'checkout', '-q', '-B', 'main', '--track', 'refs/remotes/origin/main');
+    return dir;
+  };
+  // A card's worktree with one commit. `at` says where GitHub has it: in a branch, in its pull request only, or nowhere.
+  const build = (repo: string, branch: string, at: 'branch' | 'pr' | 'nowhere' = 'pr') => {
+    const dir = cloneDir(t.home, repo);
+    const tree = join(dir, '.claude', 'worktrees', branch.split('/')[1]);
+    git(dir, 'worktree', 'add', '-q', '-b', branch, tree, 'origin/main');
+    const sha = commit(tree, branch);
+    if (at === 'branch') {
+      git(mirrorDir(t.home, repo), 'fetch', '-q', dir, `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
+    }
+    if (at === 'pr') onGithub.add(sha);
+    return tree;
+  };
+  const commit = (tree: string, text: string) => {
+    writeFileSync(join(tree, 'work.txt'), text);
+    git(tree, 'add', '-A');
+    git(tree, 'commit', '-q', '-m', text);
+    return git(tree, 'rev-parse', 'HEAD');
+  };
+  const cardFiles = (ticket: string) => {
+    const { cards } = statePaths(t.home);
+    mkdirSync(cards, { recursive: true });
+    for (const end of ['json', 'settings.json', 'context.json', 'env.sh', 'stderr.log']) {
+      writeFileSync(join(cards, `${ticket}.${end}`), '{}');
+    }
+  };
+  const docker = (...projects: string[]) =>
+    writeFileSync(join(t.home, 'docker'), projects.map((p) => `${p}\n`).join(''));
+  return {
+    ...t,
+    boards,
+    asked: net.asked,
+    onGithub,
+    clone,
+    build,
+    commit,
+    cardFiles,
+    docker,
+    dockerLeft: () => readFileSync(join(t.home, 'docker'), 'utf8').split('\n').slice(0, -1),
+    cardsLeft: () => readdirSync(statePaths(t.home).cards),
+    branches: (repo: string) => git(cloneDir(t.home, repo), 'branch', '--format=%(refname:short)').split('\n'),
+    runs: (current: object | null, pause: object | null = null) => {
+      installed(t.home);
+      t.state.enabled = true;
+      t.state.active = 'active';
+      t.report({ version: '0.17.0', current, watcherPaused: pause });
+    },
+    prune: () => main(['prune'], t.vm),
+  };
+}
+type World = ReturnType<typeof vm>;
+
+// Runs `change` while the question is open, then answers y.
+function whileAsked(t: World, change: () => void) {
+  const { confirm } = t.vm.term;
+  t.vm.term.confirm = async (question) => {
+    await confirm(question);
+    change();
+    return true;
+  };
+  t.answers.push('y');
+}
+
+const LIST = 'Can be deleted:';
+const LINK_20 = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
+
+describe('what is offered', { concurrency: true }, () => {
+  test('lists as agreed, keeps what exists only here, and y deletes exactly the list', async () => {
+    const t = vm([links(card(12, 'Done'), card(9, 'Done'), card(15, 'Done'))], { answers: ['y'] });
+    const dir = t.clone(LINKS);
+    const done = t.build(LINKS, 'feat/link-12-health');
+    const gone = t.build(LINKS, 'feat/link-7-old');
+    const kept = t.build(LINKS, 'feat/link-15-export', 'nowhere');
+    t.commit(kept, 'more');
+    const old = t.clone('gatebolt/old-app');
+    t.docker('temper-link-9-card', 'temper-link-9-land', 'kaneo');
+    t.cardFiles('LINK-12');
+    t.cardFiles('LINK-15');
+    assert.equal(await t.prune(), 0, t.output());
+    const lines = t
+      .output()
+      .replace(/ +\d[\d.]* [KM]?B/g, ' SIZE')
+      .split('\n')
+      .map((line) => line.trimEnd());
+    assert.deepEqual(lines, [
+      'Checking Kaneo for finished cards…',
+      '',
+      LIST,
+      '  LINK-7    deleted in Kaneo   code files SIZE',
+      '  LINK-12   Done               code files SIZE',
+      '  LINK-9    Done               Docker containers   size unknown',
+      '  old-app   repo unlinked      its whole clone SIZE',
+      '',
+      'Keeping:',
+      '  LINK-15   Done, but has 2 commits that were never pushed',
+      '            see them: git -C ~/.local/share/temper-watch/repos/gatebolt/links log feat/link-15-export',
+      '',
+      'Delete 4 items and free at least SIZE?',
+      'Deleted 4 items and freed at least SIZE.',
+    ]);
+    for (const path of [done, gone, old, mirrorDir(t.home, 'gatebolt/old-app')]) assert.equal(existsSync(path), false);
+    for (const path of [dir, kept, mirrorDir(t.home, LINKS)]) assert.ok(existsSync(path), path);
+    assert.deepEqual(t.branches(LINKS), ['feat/link-15-export', 'main']);
+    assert.deepEqual(t.dockerLeft(), ['kaneo']);
+    assert.ok(t.cardsLeft().every((file) => file.startsWith('LINK-15.')));
+    assert.equal(t.cardsLeft().length, 5);
+    assert.equal(git(dir, 'worktree', 'list', '--porcelain').match(/^worktree /gm)!.length, 2);
+  });
+
+  test('nothing to do says so', async () => {
+    for (const t of [vm([links()]), vm([])]) {
+      assert.equal(await t.prune(), 0, t.output());
+      assert.match(t.output(), /\nNothing to delete\.$/);
+      assert.equal(readPause(t.home), null);
+    }
+  });
+
+  test('Enter deletes nothing', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: [''] });
+    t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    assert.equal(await t.prune(), 0);
+    assert.match(t.output(), /Delete 1 item and free [\d.]+ \w+\?\nNothing was deleted\.$/);
+    assert.ok(existsSync(tree));
+  });
+
+  test('without a terminal it lists, deletes nothing, and says to run it in one', async () => {
+    const t = vm([links(card(12, 'Done'))], { tty: false });
+    t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    assert.equal(await t.prune(), 0);
+    assert.match(t.output(), /LINK-12 +Done[^]*\nRun temper prune in a terminal to delete these\.$/);
+    assert.ok(existsSync(tree));
+  });
+
+  test('a card in any other column is never listed', async () => {
+    const columns = ['Blocked', 'In Review', 'In Progress', 'Backlog', 'Ready', 'Testing', 'Released'];
+    const t = vm([links(...columns.map((column, n) => card(n + 1, column)), card(30, 'Done', ['ready-to-land']))]);
+    t.clone(LINKS);
+    for (const n of [...columns.keys(), 29]) {
+      t.build(LINKS, `feat/link-${n + 1}-x`);
+      t.cardFiles(`LINK-${n + 1}`);
+    }
+    t.docker('temper-link-1-card', 'temper-link-30-land');
+    assert.equal(await t.prune(), 0);
+    assert.equal(t.output(), 'Checking Kaneo for finished cards…\n\nNothing to delete.');
+  });
+
+  test('a card that Kaneo keeps outside its columns is not taken for deleted', async () => {
+    const t = vm([{ ...links(), data: { archivedTasks: [{ id: 'x', number: 4 }], plannedTasks: [{ number: 5 }] } }]);
+    t.clone(LINKS);
+    for (const n of [4, 5]) t.build(LINKS, `feat/link-${n}-x`);
+    await t.prune();
+    assert.match(t.output(), /Nothing to delete\.$/);
+  });
+
+  test('what finished cards left in the state folder alone is one line', async () => {
+    const t = vm([links(card(1, 'Done'), card(2, 'Done'), card(3, 'Blocked'))], { answers: ['y'] });
+    for (const n of [1, 2, 3]) t.cardFiles(`LINK-${n}`);
+    writeFileSync(join(statePaths(t.home).cards, 'notes.txt'), 'mine');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /\n {2}2 cards {3}finished {3}logs and settings {3}20 B\n/);
+    assert.deepEqual(new Set(t.cardsLeft().map((f) => f.split('.')[0])), new Set(['LINK-3', 'notes']));
+  });
+
+  test('a finished card with a branch and no worktree is offered', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: ['y'] });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    rmSync(tree, { recursive: true });
+    assert.equal(await t.prune(), 0, t.output());
+    assert.deepEqual(t.branches(LINKS), ['main']);
+    assert.deepEqual(
+      readdirSync(join(dir, '.git', 'worktrees').replace(/worktrees$/, '')).includes('worktrees'),
+      false,
+    );
+  });
+
+  test('a worktree with a submodule that was never fetched, and one that Claude Code locked, go too', async () => {
+    const t = vm([links(card(12, 'Done'), card(13, 'Done'))], { answers: ['y'] });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    const locked = t.build(LINKS, 'feat/link-13-x');
+    git(dir, 'worktree', 'lock', locked);
+    git(tree, 'update-index', '--add', '--cacheinfo', `160000,${git(tree, 'rev-parse', 'HEAD')},sub`);
+    git(tree, 'commit', '-q', '-m', 'sub');
+    mkdirSync(join(tree, 'sub'));
+    t.onGithub.add(git(tree, 'rev-parse', 'HEAD'));
+    assert.equal(await t.prune(), 0, t.output());
+    assert.deepEqual([tree, locked].map(existsSync), [false, false]);
+    assert.deepEqual(t.branches(LINKS), ['main']);
+  });
+
+  test('a commit in a branch on GitHub needs no question to GitHub', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: [''], programs: { gh: GONE } });
+    t.clone(LINKS);
+    t.build(LINKS, 'feat/link-12-health', 'branch');
+    await t.prune();
+    assert.match(t.output(), /LINK-12 +Done +code files/);
+    assert.ok(!t.asked.some(({ url }) => url.includes('github')));
+  });
+});
+
+describe('work that exists only here', { concurrency: true }, () => {
+  const kept = async (t: World, says: RegExp) => {
+    assert.equal(await t.prune(), 0, t.output());
+    assert.doesNotMatch(t.output(), new RegExp(LIST));
+    assert.match(t.output(), says);
+  };
+  const one = (options?: Options) => {
+    const t = vm([links(card(12, 'Done'))], options);
+    const dir = t.clone(LINKS);
+    return { ...t, dir, tree: t.build(LINKS, 'feat/link-12-health') };
+  };
+
+  test('changed and untracked files', async () => {
+    for (const file of ['work.txt', 'new.txt']) {
+      const t = one();
+      writeFileSync(join(t.tree, file), 'changed');
+      const see =
+        'see them: git -C ~/.local/share/temper-watch/repos/gatebolt/links/.claude/worktrees/link-12-health status';
+      await kept(t, new RegExp(`LINK-12 {3}Done, but has uncommitted changes\n +${see}\n`));
+    }
+  });
+
+  test('an ignored file does not count', async () => {
+    const t = one({ answers: [''] });
+    writeFileSync(join(t.dir, '.git', 'info', 'exclude'), 'node_modules\n');
+    mkdirSync(join(t.tree, 'node_modules'));
+    writeFileSync(join(t.tree, 'node_modules', 'x'), 'x');
+    await t.prune();
+    assert.match(t.output(), new RegExp(LIST));
+  });
+
+  test('one commit on top of a merged branch', async () => {
+    const t = one();
+    t.commit(t.tree, 'later');
+    await kept(t, /Done, but has 1 commit that was never pushed\n/);
+  });
+
+  test('a stash of the card, a merge in progress, and a detached HEAD', async () => {
+    const stashed = one();
+    writeFileSync(join(stashed.tree, 'work.txt'), 'changed');
+    git(stashed.tree, 'stash', '-q');
+    await kept(stashed, /Done, but has a stash\n +see it: git -C \S+ stash list\n/);
+
+    const merging = one();
+    writeFileSync(join(merging.dir, '.git', 'worktrees', 'link-12-health', 'MERGE_HEAD'), '');
+    await kept(merging, /Done, but is in the middle of a merge or rebase\n/);
+
+    const detached = one();
+    git(detached.tree, 'checkout', '-q', '--detach');
+    const sha = detached.commit(detached.tree, 'later');
+    await kept(detached, new RegExp(`Done, but has 1 commit that was never pushed\n +see it: git -C \\S+ log ${sha}`));
+  });
+
+  test("a repo inside the worktree, which temper doesn't look into", async () => {
+    const t = one();
+    const inner = makeRepo(join(t.tree, 'inner'));
+    git(t.tree, 'add', 'inner');
+    const sha = (git(t.tree, 'commit', '-q', '-m', 'inner'), git(t.tree, 'rev-parse', 'HEAD'));
+    t.onGithub.add(sha);
+    assert.ok(existsSync(inner));
+    await kept(t, /Done, but holds another git repo/);
+  });
+
+  test("GitHub can't be asked: no token, no network, a rate limit, or a repo it doesn't show", async () => {
+    const limited = () => json({ message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0' });
+    for (const [options, why] of [
+      [
+        { programs: { gh: knows({ ...GH, 'auth token --hostname github.com': 'exit 1' }) } },
+        'gh holds no GitHub token',
+      ],
+      [{ github: () => new TypeError('fetch failed') }, "can't reach GitHub"],
+      [{ github: limited }, "GitHub's rate limit is reached"],
+      [{ github: () => json({ message: 'Not Found' }, 404) }, "GitHub doesn't show gatebolt/links to this token"],
+    ] as [Options, string][]) {
+      await kept(one(options), new RegExp(`Done, but temper can't tell whether GitHub has its commits: ${why}`));
+    }
+  });
+
+  test("a branch name can't put a command into the line to copy", async () => {
+    const t = vm([links(card(12, 'Done'))]);
+    t.clone(LINKS);
+    t.build(LINKS, 'feat/link-12-$(id)', 'nowhere');
+    await kept(t, /links log "feat\/link-12-\\\$\(id\)"\n/);
+  });
+
+  test('a clone whose config or folders a session changed is left alone and named', async () => {
+    const config = one();
+    git(config.dir, 'config', 'core.fsmonitor', 'touch /tmp/ran');
+    await kept(config, /gatebolt\/links: its clone wasn't looked at, as git config has core\.fsmonitor\.\n/);
+
+    const link = one();
+    const real = join(link.home, 'elsewhere');
+    renameSync(join(link.dir, '.claude', 'worktrees'), real);
+    symlinkSync(real, join(link.dir, '.claude', 'worktrees'));
+    await kept(link, /gatebolt\/links: its clone wasn't looked at, as .*worktrees as a symlink/);
+    assert.ok(existsSync(join(real, 'link-12-health', 'work.txt')));
+
+    const admin = one();
+    const entry = join(admin.dir, '.git', 'worktrees', 'link-12-health');
+    renameSync(entry, join(admin.home, 'entry'));
+    symlinkSync(join(admin.home, 'entry'), entry);
+    await kept(admin, /its clone wasn't looked at, as .* is a symlink, not a folder/);
+  });
+
+  test("a worktree's .git file that leads to another repo is never followed", async () => {
+    const t = one();
+    const evil = makeRepo(join(t.home, 'evil'));
+    git(evil, 'config', 'core.fsmonitor', `touch ${join(t.home, 'ran')}`);
+    writeFileSync(join(t.tree, '.git'), `gitdir: ${join(evil, '.git')}\n`);
+    await kept(t, /Done, but its \.git file leads out of the clone\n/);
+    assert.equal(existsSync(join(t.home, 'ran')), false);
+  });
+
+  test('a symlink in place of a worktree is never followed', async () => {
+    const t = one();
+    const elsewhere = join(t.home, 'elsewhere');
+    renameSync(t.tree, elsewhere);
+    symlinkSync(elsewhere, t.tree);
+    await kept(t, /Done, but its worktree is a symlink/);
+    assert.ok(lstatSync(t.tree).isSymbolicLink());
+    assert.ok(existsSync(join(elsewhere, 'work.txt')));
+  });
+
+  test('a worktree outside the clone stays', async () => {
+    const t = one();
+    git(t.dir, 'worktree', 'move', t.tree, join(t.home, 'outside'));
+    await kept(t, /Done, but its worktree is outside the clone: ~\/outside\n/);
+  });
+
+  test("a worktree of no card, and a folder git doesn't know, are named", async () => {
+    const t = vm([links()]);
+    const dir = t.clone(LINKS);
+    t.build(LINKS, 'feat/old-3-x');
+    mkdirSync(join(dir, '.claude', 'worktrees', 'stray'));
+    writeFileSync(join(dir, '.claude', 'worktrees', 'stray', 'x'), '');
+    await kept(t, /old-3-x {3}belongs to no card of a board linked to gatebolt\/links\n/);
+    assert.match(t.output(), /stray {5}is a folder in gatebolt\/links that git doesn't know\n/);
+  });
+
+  test('a card whose session may still run, or whose pull request temper follows, stays', async () => {
+    const session = one();
+    session.cardFiles('LINK-12');
+    writeFileSync(join(statePaths(session.home).cards, 'LINK-12.pid'), '1 ab\n');
+    await kept(session, /Done, but its card session may still run\n/);
+
+    const followed = one();
+    mkdirSync(statePaths(followed.home).state, { recursive: true });
+    const url = 'https://github.com/gatebolt/links/pull/3';
+    writeFileSync(statePaths(followed.home).prs, JSON.stringify([{ cardId: 'p0-12', repo: LINKS, url }]));
+    await kept(followed, /Done, but temper still follows its pull request\n +see it: https:\S+\/pull\/3\n/);
+  });
+});
+
+describe('an unlinked repo', { concurrency: true }, () => {
+  const OLD = 'gatebolt/old-app';
+  const keeps = async (t: World, says: RegExp) => {
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), says);
+    assert.doesNotMatch(t.output(), new RegExp(LIST));
+    assert.ok(existsSync(cloneDir(t.home, OLD)));
+  };
+
+  test('is kept for any branch, stash, change or tag that is only here', async () => {
+    const branch = vm([links()]);
+    branch.clone(OLD);
+    const tree = branch.build(OLD, 'feat/old-1-x', 'nowhere');
+    git(cloneDir(branch.home, OLD), 'worktree', 'remove', tree);
+    await keeps(
+      branch,
+      /old-app {3}repo unlinked, but feat\/old-1-x has 1 commit that was never pushed\n +see it: git -C \S+ log feat\/old-1-x/,
+    );
+
+    const changed = vm([links()]);
+    writeFileSync(join(changed.clone(OLD), 'README.md'), 'changed');
+    await keeps(changed, /repo unlinked, but main has uncommitted changes\n/);
+
+    const stash = vm([links()]);
+    const dir = stash.clone(OLD);
+    writeFileSync(join(dir, 'README.md'), 'changed');
+    git(dir, 'stash', '-q');
+    await keeps(stash, /repo unlinked, but it has a stash\n/);
+
+    const tag = vm([links()]);
+    const tagged = tag.clone(OLD);
+    git(tagged, 'checkout', '-q', '--detach');
+    tag.commit(tagged, 'later');
+    git(tagged, 'tag', 'keep');
+    git(tagged, 'checkout', '-q', 'main');
+    await keeps(tag, /repo unlinked, but refs\/tags\/keep has 1 commit that was never pushed\n/);
+  });
+
+  test('a line that only changed case, or is written as a link, is still linked', async () => {
+    for (const board of [
+      { key: 'old', repo: 'GateBolt/Old-App' },
+      { key: 'old', repo: OLD, line: `GitHub: https://github.com/${OLD}` },
+    ]) {
+      const t = vm([board]);
+      t.clone(OLD);
+      await keeps(t, /Nothing to delete\.$/);
+    }
+  });
+
+  test("a line that can't be read keeps every repo that seems unlinked", async () => {
+    const t = vm([{ key: 'old', repo: null, line: 'GitHub: the old app' }]);
+    t.clone(OLD);
+    await keeps(t, /repo unlinked, but the GitHub: line of the Kaneo project old board can't be read/);
+  });
+
+  test('one that GitHub moved to a linked repo is kept', async () => {
+    const moved: Route = (path) => (path === `/repos/${OLD}` ? json(repoBody(LINKS)) : undefined);
+    const t = vm([links()], { github: moved });
+    t.clone(OLD);
+    await keeps(t, /repo unlinked, but it is now gatebolt\/links on GitHub, which is linked\n/);
+  });
+
+  test("one that GitHub doesn't show may be the last copy", async () => {
+    const t = vm([links()], { github: () => json({ message: 'Not Found' }, 404) });
+    t.clone(OLD);
+    await keeps(t, /repo unlinked, but GitHub doesn't show gatebolt\/old-app to this token/);
+  });
+
+  test('a mirror alone is offered, and a symlink in its place or in its path is not', async () => {
+    const t = vm([links()], { answers: ['y'] });
+    rmSync(t.clone(OLD), { recursive: true });
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /old-app {3}repo unlinked {3}its mirror/);
+    assert.equal(existsSync(mirrorDir(t.home, OLD)), false);
+
+    for (const at of [mirrorDir, cloneDir, (home: string, repo: string) => dirname(cloneDir(home, repo))]) {
+      const linked = vm([links()]);
+      linked.clone(OLD);
+      const path = at(linked.home, OLD);
+      const elsewhere = join(linked.home, 'elsewhere');
+      renameSync(path, elsewhere);
+      symlinkSync(elsewhere, path);
+      await keeps(linked, /repo unlinked, but .* is a symlink, not a folder\n/);
+      assert.ok(readdirSync(elsewhere).length);
+    }
+  });
+});
+
+describe('two boards', { concurrency: true }, () => {
+  const twice = (...cards: Card[]): Board => ({ key: 'link', repo: 'gatebolt/site', cards });
+
+  test("with one key: a worktree is judged by its repo's board, Docker and state by both", async () => {
+    const t = vm([links(), twice(card(7, 'In Progress'))], { answers: ['y'] });
+    t.clone(LINKS);
+    t.clone('gatebolt/site');
+    const gone = t.build(LINKS, 'feat/link-7-a');
+    const live = t.build('gatebolt/site', 'feat/link-7-b');
+    t.cardFiles('LINK-7');
+    t.docker('temper-link-7-card');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /LINK-7 \(gatebolt\/links\) {3}deleted in Kaneo {3}code files/);
+    assert.equal(existsSync(gone), false);
+    assert.ok(existsSync(live));
+    assert.equal(t.cardsLeft().length, 5);
+    assert.deepEqual(t.dockerLeft(), ['temper-link-7-card']);
+  });
+
+  test("one that can't be read: its repo is left alone, and nothing counts as deleted", async () => {
+    const t = vm([links(card(12, 'Done')), { ...twice(), key: 'site', broken: true }], { answers: ['y'] });
+    t.clone(LINKS);
+    t.clone('gatebolt/site');
+    const done = t.build(LINKS, 'feat/link-12-a');
+    const maybe = t.build(LINKS, 'feat/link-7-a');
+    const unread = t.build('gatebolt/site', 'feat/site-1-a');
+    t.docker('temper-site-1-card', 'temper-link-7-card');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(
+      t.output(),
+      /gatebolt\/site: its board in Kaneo couldn't be read \(it broke\), so it was left alone\./,
+    );
+    assert.deepEqual([done, maybe, unread].map(existsSync), [false, true, true]);
+    assert.equal(t.dockerLeft().length, 2);
+  });
+});
+
+describe('Kaneo', { concurrency: true }, () => {
+  test('out of reach, or with part of the list of projects failing: nothing is deleted, exit 1', async () => {
+    const down: Route = () => new TypeError('fetch failed');
+    const half: Route = (path) => {
+      if (path === '/api/workspace') return json([{ id: 'ws1' }, { id: 'ws2' }]);
+      return path.endsWith('=ws2') ? json({ message: 'it broke' }, 500) : undefined;
+    };
+    const none: Route = (path) => (path === '/api/workspace' ? json([]) : undefined);
+    for (const [kaneo, says] of [
+      [down, /can't reach Kaneo/],
+      [half, /it broke/],
+      [none, /Kaneo shows this key no workspace/],
+    ] as [Route, RegExp][]) {
+      const t = vm([links(card(12, 'Done'))], { kaneo });
+      t.clone(LINKS);
+      const old = t.clone('gatebolt/old-app');
+      const tree = t.build(LINKS, 'feat/link-12-a');
+      assert.equal(await t.prune(), 1);
+      assert.match(t.output(), says);
+      assert.match(t.output(), /Nothing was deleted\.$/);
+      assert.ok(existsSync(tree) && existsSync(old));
+      assert.equal(readPause(t.home), null);
+    }
+  });
+
+  test('out of reach once the question is answered: nothing is deleted, exit 1', async () => {
+    let isDown = false;
+    const t = vm([links(card(12, 'Done'))], { kaneo: () => (isDown ? new TypeError('fetch failed') : undefined) });
+    t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-a');
+    whileAsked(t, () => (isDown = true));
+    assert.equal(await t.prune(), 1);
+    assert.match(t.output(), /Nothing was deleted\.$/);
+    assert.ok(existsSync(tree));
+  });
+});
+
+describe('a change while the question is open', { concurrency: true }, () => {
+  const both = () => {
+    const t = vm([links(card(1, 'Done'), card(2, 'Done'))]);
+    t.clone(LINKS);
+    return { ...t, first: t.build(LINKS, 'feat/link-1-a'), second: t.build(LINKS, 'feat/link-2-a') };
+  };
+
+  test('new work, or a card that left Done, is kept and named, and the rest goes', async () => {
+    for (const [change, says] of [
+      [(t) => writeFileSync(join(t.first, 'new.txt'), ''), /LINK-1 was kept: it has uncommitted changes now\./],
+      [(t) => t.commit(t.first, 'later'), /LINK-1 was kept: it has 1 commit that was never pushed now\./],
+      [(t) => (t.boards[0].cards![0].column = 'Ready'), /LINK-1 was kept: it isn't finished any more\./],
+    ] as [(t: ReturnType<typeof both>) => void, RegExp][]) {
+      const t = both();
+      whileAsked(t, () => change(t));
+      assert.equal(await t.prune(), 1);
+      assert.match(t.stderr(), says);
+      assert.match(t.stdout(), /Deleted 1 item and freed /);
+      assert.deepEqual([t.first, t.second].map(existsSync), [true, false]);
+    }
+  });
+
+  test('a land that began in the repo keeps it', async () => {
+    const t = both();
+    t.runs({ ticket: 'OTHER-1', phase: 'land' });
+    t.boards.push({ key: 'other', repo: 'gatebolt/other', cards: [card(1, 'In Progress')] });
+    whileAsked(t, () => t.report({ version: '0.17.0', current: { ...LINK_20, phase: 'land' }, watcherPaused: null }));
+    t.boards[0].cards!.push(card(20, 'In Progress'));
+    assert.equal(await t.prune(), 1);
+    assert.match(t.stderr(), /LINK-1 was kept: gatebolt\/links is being built in now\./);
+    assert.ok(existsSync(t.first) && existsSync(t.second));
+  });
+
+  test("one that can't be deleted is named, the rest goes, exit 1", async () => {
+    const t = both();
+    t.docker('temper-link-1-card');
+    writeFileSync(join(t.home, 'docker-stuck'), '');
+    t.answers.push('y');
+    assert.equal(await t.prune(), 1);
+    assert.match(t.stderr(), /^LINK-1's Docker containers couldn't be deleted: Docker still has some of them\.$/m);
+    assert.match(t.stdout(), /Deleted 2 items and freed /);
+  });
+
+  test('Ctrl-C at the question deletes nothing and lifts the pause', async () => {
+    const t = both();
+    t.answers.push(new Cancelled() as never);
+    assert.equal(await t.prune(), 130);
+    assert.ok(existsSync(t.first));
+    assert.equal(readPause(t.home), null);
+    assert.equal(lockHolder(t.home), null);
+  });
+});
+
+describe('Docker', { concurrency: true }, () => {
+  test("reads only the names temper gives a card's projects", async () => {
+    const t = vm([]);
+    t.docker(
+      'temper-link-9-card',
+      'temper-link-9-land',
+      'temper-link-9-card',
+      'temper-kaneo',
+      'links',
+      'temper-link-9-x',
+    );
+    assert.deepEqual(await composeProjects(t.vm), [
+      { project: 'temper-link-9-card', ticket: 'LINK-9' },
+      { project: 'temper-link-9-land', ticket: 'LINK-9' },
+    ]);
+  });
+
+  test('missing, or without its daemon, is nothing to list', async () => {
+    for (const docker of [GONE, 'exit 1']) {
+      const t = vm([links(card(9, 'Done'))], { programs: { docker } });
+      assert.equal(await t.prune(), 0);
+      assert.match(t.output(), /Nothing to delete\.$/);
+    }
+  });
+
+  test('alone it is offered without a size', async () => {
+    const t = vm([links(card(9, 'Done'))], { answers: ['y'] });
+    t.docker('temper-link-9-card');
+    assert.equal(await t.prune(), 0);
+    assert.match(t.output(), /size unknown\n\nDelete 1 item\?\nDeleted 1 item\.$/);
+    assert.deepEqual(t.dockerLeft(), []);
+  });
+});
+
+describe('beside a watcher', { concurrency: true }, () => {
+  const busy = (...more: Board[]) => {
+    const t = vm([links(card(20, 'In Progress'), card(12, 'Done')), ...more], { answers: ['y'] });
+    t.clone(LINKS);
+    return { ...t, tree: t.build(LINKS, 'feat/link-12-a') };
+  };
+
+  test("does not wait for the card being built, and leaves its repo and that card's Docker alone", async () => {
+    const t = busy(
+      { key: 'site', repo: 'gatebolt/site', cards: [card(1, 'Done')] },
+      { key: 'more', repo: 'gatebolt/more' },
+    );
+    t.clone('gatebolt/site');
+    const site = t.build('gatebolt/site', 'feat/site-1-a');
+    t.docker('temper-link-20-card');
+    t.cardFiles('LINK-12');
+    t.runs(LINK_20);
+    const { confirm } = t.vm.term;
+    t.vm.term.confirm = async (question) => {
+      assert.deepEqual(readPause(t.home), { since: new Date(NOON).toISOString(), by: 'prune', pid: process.pid });
+      assert.equal(lockHolder(t.home)?.by, 'prune');
+      return confirm(question);
+    };
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /gatebolt\/links is being built in, so it was left alone\./);
+    assert.doesNotMatch(t.output(), /LINK-12|LINK-20|Waiting/);
+    assert.deepEqual([t.tree, site].map(existsSync), [true, false]);
+    assert.equal(t.cardsLeft().length, 5);
+    assert.deepEqual(t.dockerLeft(), ['temper-link-20-card']);
+    assert.equal(readPause(t.home), null);
+    assert.equal(lockHolder(t.home), null);
+  });
+
+  test('a current card that is on no board leaves every repo alone', async () => {
+    const t = busy();
+    t.clone('gatebolt/old-app');
+    t.runs({ ...LINK_20, ticket: 'NEW-1' });
+    assert.equal(await t.prune(), 0);
+    assert.match(
+      t.output(),
+      /NEW-1 is being built, and Kaneo doesn't say in which repo, so every repo was left alone\./,
+    );
+    assert.match(t.output(), /Nothing to delete\.$/);
+    assert.ok(existsSync(t.tree));
+  });
+
+  test('without a current card it waits until the watcher has seen the pause', async () => {
+    const t = busy();
+    t.runs(null);
+    const { sleep } = t.vm;
+    let naps = 0;
+    t.vm.sleep = async (ms, options) => {
+      assert.doesNotMatch(t.output(), /LINK-12/);
+      if (++naps === 2)
+        t.report({ version: '0.17.0', current: null, watcherPaused: { since: readPause(t.home)!.since } });
+      return sleep(ms, options);
+    };
+    assert.equal(await t.prune(), 0, t.output());
+    assert.equal(naps, 2);
+    assert.equal(existsSync(t.tree), false);
+  });
+
+  test("a stopped watcher needs no wait, whatever it last reported, and the user's pause stays", async () => {
+    const t = busy();
+    t.runs(LINK_20);
+    t.state.active = 'inactive';
+    const pause = writePause(t.home, 'user', () => NOON - 60_000);
+    assert.equal(await t.prune(), 0, t.output());
+    assert.equal(existsSync(t.tree), false);
+    assert.deepEqual(readPause(t.home), pause);
+  });
+
+  test('a watcher from before 0.17.0 knows no pause, so nothing is done', async () => {
+    for (const current of [null, LINK_20]) {
+      const t = busy();
+      t.runs(null);
+      t.report({ current });
+      assert.equal(await t.prune(), 1);
+      assert.match(t.stderr(), /temper install/);
+      assert.ok(existsSync(t.tree));
+      assert.equal(readPause(t.home), null);
+    }
+  });
+});
+
+describe('the helpers', { concurrency: true }, () => {
+  test('onlyHere counts the commits GitHub lacks, and says -1 when it can not tell', async () => {
+    const t = vm([]);
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-1-a');
+    assert.equal(await onlyHere(t.vm, dir, LINKS, 'main'), 0);
+    assert.equal(await onlyHere(t.vm, dir, LINKS, 'feat/link-1-a'), 0);
+    t.commit(tree, 'two');
+    t.commit(tree, 'three');
+    assert.equal(await onlyHere(t.vm, dir, LINKS, 'feat/link-1-a'), 2);
+    const off = vm([], { github: () => new TypeError('fetch failed') });
+    const clone = off.clone(LINKS);
+    off.build(LINKS, 'feat/link-1-a');
+    assert.equal(await onlyHere(off.vm, clone, LINKS, 'feat/link-1-a'), -1);
+  });
+
+  test('sizeOf adds up files, and follows no link', () => {
+    const t = vm([]);
+    const dir = join(t.home, 'sized');
+    mkdirSync(join(dir, 'in'), { recursive: true });
+    writeFileSync(join(dir, 'a'), 'x'.repeat(1000));
+    writeFileSync(join(dir, 'in', 'b'), 'x'.repeat(500));
+    writeFileSync(join(t.home, 'big'), 'x'.repeat(50_000));
+    symlinkSync(join(t.home, 'big'), join(dir, 'link'));
+    symlinkSync(t.home, join(dir, 'in', 'home'));
+    assert.equal(sizeOf(dir), 1500);
+    assert.equal(sizeOf(join(dir, 'link')), 0);
+    assert.equal(sizeOf(join(dir, 'missing')), 0);
+  });
+
+  test('workOnlyHere names every branch in every clone that exists only here', async () => {
+    const t = vm([]);
+    t.clone(LINKS);
+    t.clone('gatebolt/site');
+    t.build(LINKS, 'feat/link-1-a');
+    t.build(LINKS, 'feat/link-2-a', 'nowhere');
+    writeFileSync(join(t.build('gatebolt/site', 'fix/site-1-a', 'branch'), 'new.txt'), '');
+    const found = await workOnlyHere(t.vm);
+    assert.deepEqual(
+      found.map(({ repo, branch, what }) => ({ repo, branch, what })),
+      [
+        { repo: LINKS, branch: 'feat/link-2-a', what: 'has 1 commit that was never pushed' },
+        { repo: 'gatebolt/site', branch: 'fix/site-1-a', what: 'has uncommitted changes' },
+      ],
+    );
+  });
+
+  test("a folder that can't be opened counts as nothing", () => {
+    const t = vm([]);
+    const dir = join(t.home, 'closed');
+    mkdirSync(dir);
+    chmodSync(dir, 0);
+    assert.equal(sizeOf(dir), 0);
+    chmodSync(dir, 0o700);
+  });
+});

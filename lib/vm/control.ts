@@ -38,7 +38,8 @@ export function localTime(vm: Vm, iso: string) {
 }
 
 // A report outlives its watcher, so it names a card at work only while the service runs.
-const currentCard = (vm: Vm, state: ServiceState) => (state === 'running' ? (readStatus(vm)?.current ?? null) : null);
+export const currentCard = (vm: Vm, state: ServiceState) =>
+  state === 'running' ? (readStatus(vm)?.current ?? null) : null;
 
 // Says which command is at work, if any: it may be replacing what the watcher runs on.
 function isBusy(vm: Vm) {

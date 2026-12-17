@@ -344,12 +344,13 @@ test('the help lists the commands in order, each with what it does', async () =>
   update     Install the newest temper and plugins, after the current card.
   rotate     Replace the GitHub token or the Kaneo key.
   logs       Follow what the watcher is doing.
+  prune      Delete what finished cards and unlinked repos left on this VM.
 `;
   assert.ok(t.output().includes(listed), t.output());
 });
 
 test("a command's own help works on any platform and does nothing", async () => {
-  for (const name of ['install', 'status', 'pause', 'resume', 'stop', 'start', 'update', 'rotate', 'logs']) {
+  for (const name of ['install', 'status', 'pause', 'resume', 'stop', 'start', 'update', 'rotate', 'logs', 'prune']) {
     const t = fakeVm({ platform: 'darwin', uid: 0 });
     assert.equal(await main([name, '--help'], t.vm), 0);
     assert.match(t.output(), new RegExp(`^Usage: temper ${name}[ \n]`));

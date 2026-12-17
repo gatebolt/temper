@@ -98,7 +98,7 @@ async function within<T>(vm: Vm, ms: number, asking: Promise<T>): Promise<T> {
 const why = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 const majorMinor = (text: string) => /\d+\.\d+/.exec(text)?.[0] ?? 'an unknown version';
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 // The service starts without this shell's variables, so a sign-in that only these hold isn't the watcher's.
 const CLAUDE_VARS = [
@@ -513,7 +513,8 @@ export async function keyringChecks(vm: Vm, fix: string, options: { installing?:
 
 // `denied` is the token's own lack, `missing` may be too: GitHub hides what a token can't see.
 type Verdict = 'ok' | 'refused' | 'denied' | 'missing' | 'unknown';
-type Answer = { verdict: Verdict; why: string; text: string; expires: string | null };
+// `status` is 0 without an answer.
+type Answer = { verdict: Verdict; status: number; why: string; text: string; expires: string | null };
 
 function verdictOf({ status, ok: fine, headers }: Response, text: string): Pick<Answer, 'verdict' | 'why'> {
   const limitReached =
@@ -525,7 +526,7 @@ function verdictOf({ status, ok: fine, headers }: Response, text: string): Pick<
   return { verdict: fine ? 'ok' : (verdicts[status] ?? 'unknown'), why: `GitHub answered ${status}` };
 }
 
-async function askGithub(vm: Vm, token: string, where: string, accept = 'application/vnd.github+json') {
+export async function askGithub(vm: Vm, token: string, where: string, accept = 'application/vnd.github+json') {
   const asking = async (): Promise<Answer> => {
     const res = await vm.fetch(`https://api.github.com${where}`, {
       headers: { accept, authorization: `Bearer ${token}`, 'user-agent': 'temper' },
@@ -533,18 +534,18 @@ async function askGithub(vm: Vm, token: string, where: string, accept = 'applica
     });
     const expires = res.headers.get('github-authentication-token-expiration');
     const text = await res.text();
-    return { ...verdictOf(res, text), text, expires };
+    return { ...verdictOf(res, text), status: res.status, text, expires };
   };
   try {
     return await within(vm, GITHUB_MS, asking());
   } catch (err) {
     if (err instanceof Cancelled) throw err;
     const reason = err instanceof NoAnswer ? `GitHub gave ${err.message}` : "can't reach GitHub";
-    return { verdict: 'unknown', why: reason, text: '', expires: null } satisfies Answer;
+    return { verdict: 'unknown', status: 0, why: reason, text: '', expires: null } satisfies Answer;
   }
 }
 
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // `names` are the linked one and, for a renamed repo, GitHub's.
 function temperMdProblem(names: string[], file: Answer): string | null {
@@ -568,7 +569,7 @@ function accountOf({ text }: Answer): string | undefined {
 
 type Repo = { full_name?: string; private?: boolean; archived?: boolean };
 
-function repoOf({ verdict, text }: Answer): Repo {
+export function repoOf({ verdict, text }: Answer): Repo {
   try {
     return (verdict === 'ok' && JSON.parse(text)) || {};
   } catch {

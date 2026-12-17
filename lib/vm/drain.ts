@@ -44,6 +44,12 @@ function hold(vm: Vm, by: Pause['by']): Pause {
   return takePause(vm.home, by, vm.now);
 }
 
+// Whether the watcher is from before 0.17.0, which writes no version and knows no pause.
+export function isOld(vm: Vm): boolean {
+  const report: Partial<StatusFile> | null = readStatus(vm);
+  return report ? report.version === undefined : path.basename(readUnit(vm.home).script ?? '') === OLD_SCRIPT;
+}
+
 // What the watcher is still at, or null when it is idle and, because of this pause, stays so.
 async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCard: boolean } | null> {
   const active = await activity(limited(vm));
@@ -55,18 +61,21 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCar
     const text = card.phase === 'land' ? `Waiting: ${atWork(card)}.` : `Waiting for ${card.ticket} to finish.`;
     return { text, isCard: true };
   }
-  // A watcher from before 0.17.0 writes no version and knows no pause.
-  const isOld = report ? report.version === undefined : path.basename(readUnit(vm.home).script ?? '') === OLD_SCRIPT;
-  if (isOld || report?.watcherPaused?.since === since) return null;
+  if (isOld(vm) || report?.watcherPaused?.since === since) return null;
   return { text: 'Waiting for the watcher to finish its round (up to a minute).', isCard: false };
 }
 
 // Runs `fn` while no card is being built and none can start. The caller holds the lock. This command's
 // pause ends with it, unless `keepPause` says that what it leaves must not run. With `now` it doesn't wait for the card at work.
+// With `besideCard` a card may go on being built: it waits only until no other can start after it.
 export async function whileIdle<T>(
   vm: Vm,
   by: Exclude<Pause['by'], 'user'>,
-  { now, keepPause = () => false }: { now: boolean; keepPause?: () => boolean },
+  {
+    now,
+    besideCard = false,
+    keepPause = () => false,
+  }: { now: boolean; besideCard?: boolean; keepPause?: () => boolean },
   fn: () => Promise<T>,
 ): Promise<T> {
   try {
@@ -74,7 +83,8 @@ export async function whileIdle<T>(
     let isHinted = false;
     for (;;) {
       const pause = hold(vm, by);
-      const busy = now ? null : await busyWith(vm, pause);
+      const found = now ? null : await busyWith(vm, pause);
+      const busy = besideCard && found?.isCard ? null : found;
       // Once more: the user may have ended the pause and begun another meanwhile.
       if (busy === null && hold(vm, by).since === pause.since) break;
       // The round that ends after a card is not worth a line of its own.

@@ -92,7 +92,7 @@ export class MirrorRefusal extends Error {
 
 // What in the mirror the watcher didn't write, phrased to follow "mirror <path>", or null. The mirror and its
 // owner and mirrors folders must be real folders: a symlink would point the watcher's git at another repo.
-function mirrorProblem(mirror: string) {
+export function mirrorProblem(mirror: string) {
   for (const dir of [mirror, path.dirname(mirror), path.dirname(path.dirname(mirror))]) {
     // One not made yet is made by ensureMirror, and a git in it fails.
     const st = lstatSync(dir, { throwIfNoEntry: false });
