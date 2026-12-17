@@ -362,7 +362,7 @@ Kaneo user of its own.
 /temper:ticket add a health endpoint
 ```
 
-Grills one piece of work into one card: a Story, Bug, Chore or Improvement, with
+Grills one piece of work into one card: a Story, Bug, Chore, Improvement or Spike, with
 no parent.
 
 1. **The grill.** It asks in rounds. Each round lists every open question at
@@ -379,8 +379,9 @@ research) and asks that kind's questions, and switches kind if the grill shows i
 was something else.
 
 If the grill shows the work is too big for one card (past about 400 hand-written
-lines, or pieces that could ship on their own), it offers to switch to
-`/temper:project` and carries on there with the grill so far.
+lines, or pieces that could ship on their own), or its kind needs a project (a
+new app, a wide refactor, or a feature that needs the design step), it offers to
+switch to `/temper:project` and carries on there with the grill so far.
 
 ### `/temper:project`
 
@@ -844,7 +845,7 @@ flowchart TD
     pre["Startup<br/>Board: and GitHub: lines, Node, the Kaneo key file"]:::temper
     kind{"Which command?"}:::temper
     tgrill["The grill, in numbered rounds<br/>can offer a switch to /temper:project"]:::temper
-    card["One card in Backlog<br/>Story, Bug, Chore or Improvement"]:::temper
+    card["One card in Backlog<br/>Story, Bug, Chore, Improvement or Spike"]:::temper
     ready(["You answer Move it to Ready now?"]):::you
     init["An Initiative in Grilling"]:::temper
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper

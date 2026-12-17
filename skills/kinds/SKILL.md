@@ -43,8 +43,10 @@ cards of these types still appear wherever the work needs them.
 
 Each kind's questions live in the command that builds that kind alone. Read the
 section at grill time, and ask its questions in your rounds. Ask only the
-questions: the worktree, `spec.md`, the skills it loads and its own stops belong
-to that command's run, not to this grill.
+questions: the worktree, `spec.md`, the skills it loads and its other stops belong
+to that command's run, not to this grill. Two of its stops carry over: a stop
+that shows the ask needs no card (working as designed, not worth doing) ends the
+grill with no card, and a stop that names another kind is a switch (§4).
 
 - **bug:** `${CLAUDE_PLUGIN_ROOT}/commands/bug.md`, section `## 2. The grill`.
 - **feature** and **improvement:** `${CLAUDE_PLUGIN_ROOT}/commands/feature.md`, section `### A2. The grill`.
@@ -62,6 +64,10 @@ Done when every question the kind's section asks has an answer in the grill reco
 An answer can show the ask is another kind: a feature that is really a bug, a
 refactor that adds behaviour. Say *This is really a <kind>: switching*, keep the
 grill record, and ask the new kind's questions in the next round.
+
+From `/temper:project`, a switch to bug, improvement or research moves the
+Initiative to Done and carries on in `/temper:ticket` (its section 2, with the
+grill record).
 
 From `/temper:ticket`, a switch to new app or to a wide refactor, or to a feature
 that needs the design step, goes through the ticket's existing switch to

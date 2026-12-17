@@ -212,7 +212,8 @@ uncommitted is yours, below.
      `temper:check`.
 
    After either fix, carry on with the **Testing step** and the
-   **finish-equivalent**.
+   **finish-equivalent**. A Chore whose review plan says `docs only: yes` skips
+   the Testing step, as in Chore step 6.
 
 Done when the session is in the card's worktree on its branch, and you know the
 step it resumes at.
@@ -280,7 +281,8 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 2. Write the card's body to `.scratch/<slug>/spec.md`, leaving it uncommitted,
    and add that behaviour stays exactly as it is. Where the body doesn't name the
    target shape, the seam, which callers move or what's out of scope, decide it,
-   write it into the spec, and add a Decisions line for each.
+   write it into the spec, and add a Decisions line for each. A card that asks
+   only for documentation has none of these: it decides nothing here.
 3. Load `temper:baseline`. A red gate there moves the card to Blocked with a
    `Needs you:` note naming the failing command.
 4. Load `temper:reshape` with the scope `whole`. It commits the spec and baseline

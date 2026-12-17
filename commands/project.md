@@ -80,6 +80,14 @@ said so.
    card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
    the old one, then `card-label` the new.
 
+   A kind with a "—" in `temper:kinds`' `/temper:project` column (a bug, an
+   improvement or research) has no tree. Say so, then switch to the ticket flow:
+   move the Initiative to Done with the note *Became a single card via
+   /temper:ticket* (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`;
+   the watcher skips a Done Initiative, and it has no cards under it). Then read
+   `${CLAUDE_PLUGIN_ROOT}/commands/ticket.md` and follow it from its section 2,
+   with the grill record, so the kind isn't asked again. This command ends there.
+
    Grill the ask in rounds. Ask the questions yourself, in this shape, rather
    than loading `mattpocock-skills:grilling`. Each round lists every open
    question at once: every decision the cards need whose own prerequisites are
@@ -217,9 +225,11 @@ of the standard (a `- Gates: none` line always does), and a Docker Chore, only
 when the app runs a service or needs one and there is no compose file, each with
 the Initiative as its `parent` (`"parent":"#1"`). Link each of them as a blocker
 of every feature epic (`card-link`, `"type":"blocks"`, from the Chore to the
-epic), so no feature card starts before they are Done. When the tree has a
-`Record the design` Chore, link it the same way as a blocker of every epic, so
-every card is built against the recorded design.
+epic), so no feature card starts before they are Done.
+
+When the tree has a `Record the design` Chore, new app or existing repo, link it
+the same way as a blocker of every epic, so every card is built against the
+recorded design.
 
 Show the tree, then ask once: *Go?*
 
