@@ -30,6 +30,13 @@ test('the card skill scales its review to the diff with temper-review-plan', () 
   assert.doesNotMatch(all, /quality seat \*\*(yes|no)\*\*/);
 });
 
+test('the card skill says commit titles are conventional and the hook adds scope and trailers', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /`<type>: <what>`/);
+  assert.match(card, /feat, fix, refactor, chore, docs, test, perf, build, ci, style, revert/);
+  assert.match(card, /hook adds the card's ticket as the scope and the `Temper-Card` and `Temper-Sessions` trailers/);
+});
+
 test('the card skill builds a plan of 3 tasks or fewer inline', () => {
   const card = skill('card');
   assert.match(card, /`superpowers:executing-plans`/);

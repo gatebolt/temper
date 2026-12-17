@@ -29,6 +29,10 @@ Load `temper:progress` before the first step.
   load `temper:finish`: the finish-equivalent below takes its place. `gh` answers
   only `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, written
   exactly so; any other `gh` command, or another form of this one, is refused.
+- **Commit titles are `<type>: <what>`**, the type one of feat, fix, refactor,
+  chore, docs, test, perf, build, ci, style, revert; any other title is refused.
+  A commit hook adds the card's ticket as the scope and the `Temper-Card` and
+  `Temper-Sessions` trailers, so write neither.
 - **The card stays In Progress** for the whole build. The watcher alone moves it
   to In Review, once its pull request is open and its CI is green. Verdicts and
   live test logs go on the card as comments. Only an epic sits in Testing, for its
