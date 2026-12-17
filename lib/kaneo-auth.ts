@@ -105,6 +105,7 @@ export async function withSession<T>({ url, email, password, fetch: fetchFn }: {
   try {
     return await fn(session);
   } finally {
-    await call(ctx, 'sign-out', { method: 'POST', token }).catch(() => {});
+    // Without a JSON body Kaneo refuses it, and the session stays good for days.
+    await call(ctx, 'sign-out', { method: 'POST', token, body: {} }).catch(() => {});
   }
 }
