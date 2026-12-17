@@ -173,6 +173,36 @@ test('start on a paused watcher says it is still paused, and how to resume', asy
   assert.equal(readPause(t.home)?.by, 'user');
 });
 
+test('start renews a service file that differs, so that another version of temper runs as its own', async () => {
+  const t = await running();
+  await main(['start'], t.vm);
+  const own = readFileSync(t.unit, 'utf8');
+  const other = own.replace('RestartSec=30', 'RestartSec=5');
+  for (const [active, said] of [
+    ['inactive', /Started: the watcher is on, and comes back after a reboot\.$/],
+    ['activating', /temper logs shows why it ended\.$/],
+    ['active', /Already running\.\nIts service file was renewed, and counts from its next start\.$/],
+  ] as [string, RegExp][]) {
+    writeFileSync(t.unit, other);
+    t.state.active = active;
+    assert.equal(await main(['start'], t.vm), 0);
+    assert.equal(readFileSync(t.unit, 'utf8'), own);
+    assert.match(t.output(), said);
+    assert.deepEqual(t.calls('systemctl').at(-2)!.args, ['--user', 'daemon-reload']);
+    assert.equal(t.state.active, 'active');
+  }
+  assert.equal(await main(['start'], t.vm), 0);
+  assert.match(t.output(), /Already running\.$/);
+});
+
+test('start still switches the watcher on when its service file can not be renewed', async () => {
+  const t = fakeVm({ programs: { claude: GONE } });
+  installed(t.home);
+  assert.equal(await main(['start'], t.vm), 0);
+  assert.match(t.stderr(), /^The service file couldn't be renewed: Claude Code isn't installed$/);
+  assert.equal(t.state.active, 'active');
+});
+
 test('start with no unit says to install', async () => {
   const t = fakeVm();
   assert.equal(await main(['start'], t.vm), 1);
@@ -184,7 +214,7 @@ test('a switch that systemd refuses is reported, and nothing claims to have work
     ['stop', 'disable'],
     ['start', 'enable'],
   ]) {
-    const refuses = `case "$2" in is-active) echo active ;; *) echo 'Access denied' >&2; exit 1 ;; esac`;
+    const refuses = `case "$2" in is-active) echo active ;; daemon-reload) ;; *) echo 'Access denied' >&2; exit 1 ;; esac`;
     const t = fakeVm({ programs: { systemctl: refuses } });
     installed(t.home);
     assert.equal(await main([name], t.vm), 1);

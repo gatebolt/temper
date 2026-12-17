@@ -4,10 +4,12 @@ import type { CurrentCard } from '../watch.ts';
 import type { Vm } from './context.ts';
 import type { Command } from './main.ts';
 import { clearPause, heldBy, readPause, writePause } from './pause.ts';
-import { activity, disable, enable, readStatus, serviceState, stateOf } from './service.ts';
+import { Cancelled } from './terminal.ts';
+import { activity, disable, enable, readStatus, renewUnit, serviceState, stateOf } from './service.ts';
 import type { ServiceState } from './service.ts';
 
 export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
+export const NOT_RENEWED = "The service file couldn't be renewed";
 export const STOPPED = 'The watcher is stopped: temper start switches it back on.';
 const UNTIL_RESUME = 'no new card starts until temper resume';
 
@@ -143,7 +145,7 @@ export const start: Command = {
 Undo stop: switch the watcher back on.
 
 It comes back after a reboot too. A paused watcher stays paused: temper resume
-ends that.`,
+ends that. It also puts this version's service file in place.`,
   async run(args, vm) {
     takesNothing(args);
     const active = await activity(vm);
@@ -151,11 +153,21 @@ ends that.`,
       vm.err(NOT_INSTALLED);
       return 1;
     }
+    let renewed = false;
+    try {
+      // The one there can be another version's, as after going back to an older temper.
+      renewed = await renewUnit(vm);
+    } catch (err) {
+      if (err instanceof Cancelled) throw err;
+      vm.err(`${NOT_RENEWED}: ${(err as Error).message}`);
+    }
     await enable(vm);
     if (active === 'activating') {
       vm.out('The watcher ended by itself and systemd is starting it again: temper logs shows why it ended.');
-    } else if (stateOf(active) === 'running') vm.out('Already running.');
-    else vm.out('Started: the watcher is on, and comes back after a reboot.');
+    } else if (stateOf(active) === 'running') {
+      vm.out('Already running.');
+      if (renewed) vm.out('Its service file was renewed, and counts from its next start.');
+    } else vm.out('Started: the watcher is on, and comes back after a reboot.');
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
     return 0;

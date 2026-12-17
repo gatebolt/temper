@@ -156,6 +156,16 @@ export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
   return changed;
 }
 
+// Writes this version's unit over the one there, as `writeUnit` does, with that one's claude and folders: this shell may
+// know fewer.
+export async function renewUnit(vm: Vm): Promise<boolean> {
+  const { claude, folders } = readUnit(vm.home);
+  const PATH = [folders, vm.env.PATH].filter(Boolean).join(':');
+  const file = (claude && locate(path.basename(claude), path.dirname(claude))) ?? locate('claude', PATH);
+  if (!file) throw new Error("Claude Code isn't installed");
+  return writeUnit({ ...vm, env: { ...vm.env, PATH } }, file);
+}
+
 export const enable = (vm: Vm): Promise<void> => systemctl(vm, 'enable', '--now', UNIT);
 
 export const disable = (vm: Vm): Promise<void> => systemctl(vm, 'disable', '--now', UNIT);
