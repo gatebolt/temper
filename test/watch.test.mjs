@@ -1033,11 +1033,12 @@ test('no bot key or the bot password appears in events.log, the settings files o
   async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: `build: task 1/1 — echoed ${BOT_PASSWORD} by mistake` }, { exit: 2 }] },
+    script: { '*': [{ emit: `build: task 1/1 — echoed ${BOT_PASSWORD} and ${TOKEN} by mistake` }, { exit: 2 }] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.match(t.events(), /echoed \*\*\* by mistake/);
-  const secrets = [BOT_PASSWORD, ...botKeys()];
+  assert.match(t.events(), /echoed \*\*\* and \*\*\* by mistake/);
+  // The user's key is still redacted: card sessions' temper-board acts with it until they get their own keys.
+  const secrets = [BOT_PASSWORD, TOKEN, ...botKeys()];
   assert.ok(secrets.length > 1, 'the watcher used a key');
   for (const secret of secrets) {
     assert.ok(!t.events().includes(secret));
@@ -1213,6 +1214,7 @@ for (const [problem, spoil, said] of [
     assert.deepEqual(slept, [5]);
     assert.match(t.events(), /^watch: refused — /m);
     assert.match(t.events(), said);
+    assert.ok(!t.events().includes(BOT_PASSWORD));
     assert.equal(fake.requests.slice(from).filter(ownerToken).length, 0);
     assert.equal(t.calls().length, 0);
     assert.equal(existsSync(join(t.state, 'watch.pid')), false);
@@ -1328,6 +1330,50 @@ test('a 403 from Kaneo on one board skips it for the cycle; the other board buil
   assert.equal(await runCycle(opts), 'ran');
   assert.ok(asked() > before, 'the workspace\'s rights were checked again');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+});
+
+const refusing = (when) => (url, init) => (when(String(url), init)
+  ? Promise.resolve(new Response(JSON.stringify({ message: 'no', code: 'MISSING_PERMISSION' }), { status: 403 }))
+  : globalThis.fetch(url, init));
+
+test('a 403 during a card run skips that board for the cycle, re-checks its rights, and the other board builds',
+  async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  // The watcher's end-of-session comment on KAN-1, made with the bot key after the session, is refused once.
+  let refuse = true;
+  const fetch = refusing((url, init) => {
+    const hit = refuse && init?.method === 'POST' && url.includes(`/api/comment/${t.tasks.k.id}`)
+      && String(init.body).includes('Duration');
+    if (hit) refuse = false;
+    return hit;
+  });
+  const opts = { ...t.opts, fetch };
+  const asked = (ws) => fake.requests.filter((r) => r.path === '/api/auth/organization/has-permission'
+    && r.body.organizationId === ws).length;
+  await runCycle(opts);
+  assert.equal(refuse, false, 'the comment was refused');
+  assert.match(t.events(), /^watch: skipped — KAN \(o\/app\): Kaneo refused a request \(403\)/m);
+  assert.doesNotMatch(t.events(), /Kaneo unreachable/);
+  const before = asked('ws1');
+  assert.equal(await runCycle(opts), 'ran');
+  assert.ok(asked('ws1') > before, 'ws1\'s rights were checked again');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+  assert.deepEqual(t.status().skipped, []);
+});
+
+test('a 403 in a per-board step skips each refused board under its own name', async () => {
+  const t = await setup({ cards: [{ key: 'kd', type: 'story', column: 'Done' }],
+    other: [{ key: 'od', type: 'story', column: 'Done' }] });
+  // The follow-up scan reads each Done card's comments: both are refused.
+  const fetch = refusing((url, init) => (init?.method ?? 'GET') === 'GET'
+    && [t.tasks.kd.id, t.tasks.od.id].some((id) => url.endsWith(`/api/comment/${id}`)));
+  assert.equal(await runCycle({ ...t.opts, fetch }), 'idle');
+  const reason = 'Kaneo refused a request (403); checking AI Snr Dev\'s rights again next cycle';
+  assert.equal(count(t.events(), `watch: skipped — KAN (o/app): ${reason}\n`), 1, t.events());
+  assert.equal(count(t.events(), `watch: skipped — APP (o/other): ${reason}\n`), 1, t.events());
+  assert.deepEqual(t.status().skipped.map((x) => x.name).sort(), ['APP (o/other)', 'KAN (o/app)']);
 });
 
 test('the watcher key is deleted when runWatcher stops', async () => {

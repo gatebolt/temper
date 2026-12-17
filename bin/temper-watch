@@ -32,7 +32,7 @@ async function run(flags) {
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const { githubHost } = await load('githost/github.mjs');
   const { runWatcher, UNSANDBOXED_WARNING } = await load('watch.mjs');
-  const { appendEvent } = await load('events.mjs');
+  const { appendEvent, redact } = await load('events.mjs');
   const controller = new AbortController();
   let signalled = null;
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) {
@@ -47,11 +47,20 @@ async function run(flags) {
       signal: controller.signal,
     });
   } catch (err) {
-    // The watcher signs in as the bot from its own file: its messages never hold the password or a key.
-    const message = err.detail ? `${err.message}: ${err.detail}` : err.message;
-    try { appendEvent(`watch: stopped — ${message}`); } catch { /* no state dir to write to */ }
+    const secrets = await knownSecrets();
+    const message = redact(err.detail ? `${err.message}: ${err.detail}` : err.message, secrets);
+    try { appendEvent(`watch: stopped — ${message}`, { secrets }); } catch { /* no state dir to write to */ }
     process.stderr.write(`temper-watch: ${message}\n`);
     process.exit(1);
   }
   process.exit(0);
+}
+
+// The bot password and the user's key, where their files can be read, kept out of the stop message.
+async function knownSecrets() {
+  const { readBotLogin, readKaneoKey } = await load('keyfile.mjs');
+  const secrets = [];
+  try { secrets.push(readBotLogin().password); } catch { /* no usable bot file */ }
+  try { secrets.push(readKaneoKey().key); } catch { /* no usable key file */ }
+  return secrets;
 }
