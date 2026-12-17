@@ -3,15 +3,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { riskyGlobs, riskyPathsValue } from './temper-md.ts';
-import { isolatedGitEnv, runGit } from './safe-git.mjs';
+import { isolatedGitEnv, runGit } from './safe-git.ts';
 
 export const PANEL_LINE_LIMIT = 150;
 
-const escape = (c) => c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+const escape = (c: string) => c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
 
 // `**` crosses `/` (and may match no segment at all); `*` and `?` do not. A glob with no `/` matches the basename
 // at any depth, one with a `/` is anchored at the repo root. A glob ending in `/` is a folder: everything under it.
-export function matchesGlob(file, glob) {
+export function matchesGlob(file: string, glob: string) {
   if (glob.endsWith('/')) glob += '**';
   let re = '';
   for (let i = 0; i < glob.length; i += 1) {
@@ -25,24 +25,26 @@ export function matchesGlob(file, glob) {
   return new RegExp(`^${re}$`).test(glob.includes('/') ? file : file.slice(file.lastIndexOf('/') + 1));
 }
 
-const anyGlob = (file, globs) => globs.some((g) => matchesGlob(file, g));
-const inDir = (file, dirs) => file.split('/').slice(0, -1).some((s) => dirs.includes(s));
-const isTest = (f) => inDir(f, ['test', 'tests', '__tests__', 'spec', 'e2e']) || anyGlob(f, ['*.test.*', '*.spec.*', '*_test.*']);
-const isLock = (f) => anyGlob(f, ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'Cargo.lock', 'poetry.lock',
+const anyGlob = (file: string, globs: string[]) => globs.some((g) => matchesGlob(file, g));
+const inDir = (file: string, dirs: string[]) => file.split('/').slice(0, -1).some((s) => dirs.includes(s));
+const isTest = (f: string) => inDir(f, ['test', 'tests', '__tests__', 'spec', 'e2e']) || anyGlob(f, ['*.test.*', '*.spec.*', '*_test.*']);
+const isLock = (f: string) => anyGlob(f, ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'Cargo.lock', 'poetry.lock',
   'uv.lock', 'go.sum', 'Gemfile.lock', 'composer.lock']);
 // Build output sits at the root; a nested build/ or dist/ (src/build/) is as likely hand-written code.
-const isGenerated = (f) => /^(dist|build)\//.test(f) || inDir(f, ['vendor', 'node_modules'])
+const isGenerated = (f: string) => /^(dist|build)\//.test(f) || inDir(f, ['vendor', 'node_modules'])
   || anyGlob(f, ['*.min.*', '*.map', '*.snap']);
-const isConfig = (f) => f.slice(f.lastIndexOf('/') + 1).startsWith('.') || anyGlob(f, ['Dockerfile*', 'compose*.yml', 'compose*.yaml',
+const isConfig = (f: string) => f.slice(f.lastIndexOf('/') + 1).startsWith('.') || anyGlob(f, ['Dockerfile*', 'compose*.yml', 'compose*.yaml',
   'docker-compose*.yml', 'docker-compose*.yaml', '*.json', '*.yml', '*.yaml', '*.toml', '*.ini', '*.cfg', '.*rc']);
-const isDocs = (f) => anyGlob(f, ['*.md', '*.txt', 'LICENSE*']);
+const isDocs = (f: string) => anyGlob(f, ['*.md', '*.txt', 'LICENSE*']);
 
 // A card's own spec and plan live under .scratch/ until check removes them; they are not part of the change.
-const isScratch = (f) => f.split('/')[0] === '.scratch';
+const isScratch = (f: string) => f.split('/')[0] === '.scratch';
 
-export function reviewPlan({ cwd, reviewed = null, wholeBranchReviewed = false, main = null }) {
-  const git = (...args) => runGit(['-C', cwd, ...args], { env: isolatedGitEnv() }).trim();
-  const ok = (...args) => { try { git(...args); return true; } catch { return false; } };
+export function reviewPlan({ cwd, reviewed = null, wholeBranchReviewed = false, main = null }: {
+  cwd: string; reviewed?: string | null; wholeBranchReviewed?: boolean; main?: string | null;
+}) {
+  const git = (...args: string[]) => runGit(['-C', cwd, ...args], { env: isolatedGitEnv() }).trim();
+  const ok = (...args: string[]) => { try { git(...args); return true; } catch { return false; } };
   if (!main) {
     try { main = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD').replace(/^origin\//, ''); } catch { main = 'main'; }
   }
@@ -70,7 +72,7 @@ export function reviewPlan({ cwd, reviewed = null, wholeBranchReviewed = false, 
     .reduce((n, [a]) => n + Number(a), 0);
 
   // The merge-base's Risky paths count too, so a branch cannot unmark its own risky files by editing the line.
-  const globsIn = (read) => { try { return riskyGlobs(riskyPathsValue(read()) ?? ''); } catch { return []; } };
+  const globsIn = (read: () => string) => { try { return riskyGlobs(riskyPathsValue(read()) ?? ''); } catch { return []; } };
   const globs = [...new Set([
     ...globsIn(() => git('show', `${mergeBase}:.claude/temper.md`)),
     ...globsIn(() => readFileSync(join(cwd, '.claude', 'temper.md'), 'utf8')),

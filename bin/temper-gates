@@ -16,7 +16,7 @@ const load = (name) => import(pathToFileURL(join(lib, name)).href);
 const { GATE_FAILED, GATE_TIMED_OUT, gatesValue, gateCommands } = await load('temper-md.ts');
 const { removeComposeProject, PROJECT_NAME } = await load('docker-cleanup.ts');
 const { KILL_GRACE_MS, RUN_ID_VAR, newRunId, reapRun } = await load('reap.ts');
-const { isolatedGitEnv, runGit } = await load('safe-git.mjs');
+const { isolatedGitEnv, runGit } = await load('safe-git.ts');
 const { parseFlags } = await load('cli.ts');
 
 // A gate that runs longer than this fails: a hung test server must not hold up the board for ever.

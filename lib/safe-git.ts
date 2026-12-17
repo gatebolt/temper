@@ -1,6 +1,7 @@
 // Card sessions can write .git, so refuse a repo whose config names a program to run.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import type { Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -31,13 +32,13 @@ export const RISKY_GIT_CONFIG = [
 // core.fsmonitor true or false picks git's own daemon or none; any other value is a command.
 // core.hooksPath may name a dir inside the work tree, as husky's `.husky/_` does: those hooks are the repo's
 // own, committed. An absolute path, `~`, or a path that climbs out of the tree points anywhere.
-const hooksInTree = (value) => {
+const hooksInTree = (value: string) => {
   const v = value.trim();
   if (!v || path.isAbsolute(v) || v.startsWith('~')) return false;
   const norm = path.posix.normalize(v);
   return norm !== '..' && !norm.startsWith('../');
 };
-const riskyValue = (name, value) =>
+const riskyValue = (name: string, value: string) =>
   (name === 'core.fsmonitor' && !/^(true|false|yes|no|on|off|1|0)?$/i.test(value.trim()))
   || (name === 'core.hookspath' && !hooksInTree(value));
 
@@ -46,7 +47,7 @@ const riskyValue = (name, value) =>
 const LOCATING = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX'];
 
-export const safeGitEnv = (env = process.env) => ({
+export const safeGitEnv = (env: NodeJS.ProcessEnv = process.env) => ({
   ...Object.fromEntries(Object.entries(env).filter(([k]) => !LOCATING.includes(k))),
   GIT_NO_REPLACE_OBJECTS: '1',
 });
@@ -55,18 +56,18 @@ export const safeGitEnv = (env = process.env) => ({
 // gates, and the Kaneo key is read from its file.
 const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_HOST',
   'TEMPER_KANEO_TOKEN', 'TEMPER_KANEO_URL', 'SSH_AUTH_SOCK', 'SSH_AGENT_PID'];
-export const withoutSecrets = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !SECRET_ENV.includes(k)));
+export const withoutSecrets = (env: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(env).filter(([k]) => !SECRET_ENV.includes(k)));
 
 // No global/system config, so none of the user's filters (git-lfs) run on card content.
 const NO_USER_CONFIG = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 export const isolatedGitEnv = () => ({ ...safeGitEnv(), ...NO_USER_CONFIG });
 
-export function requireRepoPath(p, what = 'repo path') {
+export function requireRepoPath(p: unknown, what = 'repo path') {
   if (typeof p !== 'string' || p.trim() === '') throw new Error(`${what} is missing`);
   return p;
 }
 
-export function requireRepoArgs(args) {
+export function requireRepoArgs(args: string[]) {
   for (let i = 0; i < args.length; i++) {
     if (['-C', '--git-dir', '--work-tree'].includes(args[i])) requireRepoPath(args[i + 1], `git ${args[i]}`);
   }
@@ -76,39 +77,40 @@ export function requireRepoArgs(args) {
 // Every git the runner starts goes through here or runGitAsync, which ignore global and system config whatever
 // env is given: none of the user's config, nor a credential helper or proxy in it, reaches the watcher's git.
 // Returns stdout untrimmed.
-export const runGit = (args, { env = safeGitEnv(), ...opts } = {}) =>
+type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number };
+export const runGit = (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
   execFileSync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { ...env, ...NO_USER_CONFIG } });
 
 const execFileAsync = promisify(execFile);
-export const runGitAsync = async (args, { env = safeGitEnv(), ...opts } = {}) =>
+export const runGitAsync = async (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
   (await execFileAsync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
     { encoding: 'utf8', ...opts, env: { ...env, ...NO_USER_CONFIG } })).stdout;
 
 // The one read of the user's global config, outside any repo: an identity key (user.name, user.email), or ''.
-export function globalGitConfig(key, env = process.env) {
+export function globalGitConfig(key: string, env: NodeJS.ProcessEnv = process.env) {
   try {
     return execFileSync('git', [...SAFE_GIT, 'config', '--global', '--get', key],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: os.homedir(), env: safeGitEnv(env) }).trim();
   } catch { return ''; }
 }
 
-export const safeGit = (cwd, args) => runGit(['-C', requireRepoPath(cwd), ...args]).trim();
+export const safeGit = (cwd: string, args: string[]) => runGit(['-C', requireRepoPath(cwd), ...args]).trim();
 
 // For output that can be long when only its start is needed: past HEAD_BYTES git is stopped and `cut` is set.
 const HEAD_BYTES = 64 * 1024;
-export function gitHead(dir, args, env) {
+export function gitHead(dir: string, args: string[], env?: NodeJS.ProcessEnv) {
   try {
     return { out: runGit(['-C', requireRepoPath(dir), ...args], { env, maxBuffer: HEAD_BYTES }), cut: false };
   } catch (err) {
-    if (err.code !== 'ENOBUFS') throw err;
-    return { out: String(err.stdout ?? ''), cut: true };
+    if ((err as NodeJS.ErrnoException).code !== 'ENOBUFS') throw err;
+    return { out: String((err as { stdout?: unknown }).stdout ?? ''), cut: true };
   }
 }
 
 // Whether the clone can run and land cards: clean, and on the default branch. Paths under
 // .claude/worktrees are the cards' own worktrees, so they don't count. Phrased to follow "clone", or null.
-export function cloneProblem(clone, main) {
+export function cloneProblem(clone: string, main: string) {
   const status = ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.', ':(exclude).claude/worktrees'];
   const { out, cut } = gitHead(clone, status, safeGitEnv());
   if (out || cut) return 'has uncommitted changes';
@@ -118,19 +120,19 @@ export function cloneProblem(clone, main) {
 
 // A card's branches in the loop folder, named as skills/card names them: <kind>/<ticket>-<slug>, as in
 // feat/kan-12-thing, never kan-12 or feat/kan-123-other.
-export function ticketBranches(loopFolder, ticket) {
+export function ticketBranches(loopFolder: string, ticket: string) {
   const own = new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i');
   const glob = `*${ticket.replace(/[*?[\]\\]/g, '\\$&')}*`;
   return safeGit(loopFolder, ['branch', '--list', '--ignore-case', '--format=%(refname:short)', glob])
     .split('\n').filter((b) => own.test(b));
 }
 
-const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 
 // The real path of `p`, or for a path that doesn't exist yet, of its nearest existing parent with the rest after.
-export function realish(p) {
+export function realish(p: string) {
   let head = path.resolve(p);
-  const tail = [];
+  const tail: string[] = [];
   for (;;) {
     try { return path.join(realpathSync(head), ...tail.reverse()); } catch { /* not there yet */ }
     const parent = path.dirname(head);
@@ -141,7 +143,7 @@ export function realish(p) {
 }
 
 // A GitHub url names its repo in any form (ssh or https, any case); a path names its real folder.
-function sameRemote(actual, expected) {
+function sameRemote(actual: string, expected: string) {
   const want = githubRepoOf(expected);
   if (want) return githubRepoOf(actual)?.toLowerCase() === want.toLowerCase();
   return !githubRepoOf(actual) && realish(actual) === realish(expected);
@@ -149,7 +151,7 @@ function sameRemote(actual, expected) {
 
 // Grafts survive --no-replace-objects, and a commondir/gitdir file in a main .git redirects git to other
 // config: checked before any git call. `expectedRemote` is the url or path origin must name.
-export function distrustedConfig(cwd, expectedRemote) {
+export function distrustedConfig(cwd: string, expectedRemote: string) {
   const dotGit = path.join(requireRepoPath(cwd), '.git');
   if (isDir(dotGit)) {
     const planted = ['commondir', 'gitdir'].find((f) => existsSync(path.join(dotGit, f)));
@@ -187,9 +189,9 @@ export function distrustedConfig(cwd, expectedRemote) {
 
 // The loop folder's .claude and .claude/worktrees must be real folders: a symlink at either would point the
 // cards' worktrees, and the runner's reads of them, elsewhere. Phrased to follow "loop folder", or null.
-export function worktreesDirProblem(loopFolder) {
+export function worktreesDirProblem(loopFolder: string) {
   for (const rel of ['.claude', '.claude/worktrees']) {
-    let st;
+    let st: Stats;
     try { st = lstatSync(path.join(loopFolder, rel)); } catch { return null; }
     if (!st.isDirectory()) return `has ${rel} as ${st.isSymbolicLink() ? 'a symlink' : 'a file'}, not a folder`;
   }

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
-import { buildSettings, writeSessionSettings } from '../lib/settings.mjs';
+import { buildSettings, writeSessionSettings } from '../lib/settings.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'tok-SECRET-123';

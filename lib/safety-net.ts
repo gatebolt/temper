@@ -9,12 +9,12 @@ import { shellWord } from './shell-words.ts';
 export const SAFETY_NET_VERSION = '2.9.6';
 const PACKAGE = 'cc-safety-net';
 
-const writeJson = (file, value) => {
+const writeJson = (file: string, value: unknown) => {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 };
 
-const hardStop = (name, command, match, reason) => ({ name, command, match, reason, intent: 'hard_stop' });
+const hardStop = (name: string, command: string, match: object, reason: string) => ({ name, command, match, reason, intent: 'hard_stop' });
 
 // v2 rules match a subcommand path and whole words, so a rule can't refuse every call of a CLI or part of a URL.
 const RULEBOOK = {
@@ -45,7 +45,9 @@ export const HOME_SECRET_DIRS = ['.gnupg', '.azure', '.kube', '.config/gh'];
 // <dir>/policy.json, <dir>/rules/rule.json and the temper rulebook. dir is CC_SAFETY_NET_HOME. The key file,
 // the watcher's state dir (card settings, prs.json, Safety Net's own config), its mirrors (which its GitHub git
 // runs in) and the home secret folders are neither read nor written by a card.
-export function writeSafetyNetConfig({ dir, keyFile, stateDir, mirrorsDir, home = os.homedir() }) {
+export function writeSafetyNetConfig({ dir, keyFile, stateDir, mirrorsDir, home = os.homedir() }: {
+  dir: string; keyFile: string; stateDir: string; mirrorsDir: string; home?: string;
+}) {
   const denied = [keyFile, dir, stateDir, mirrorsDir, ...HOME_SECRET_DIRS.map((d) => path.join(home, d))];
   writeJson(path.join(dir, 'policy.json'), {
     version: 1,
@@ -57,7 +59,7 @@ export function writeSafetyNetConfig({ dir, keyFile, stateDir, mirrorsDir, home 
   writeJson(path.join(dir, 'rules', 'temper', 'rulebook.json'), RULEBOOK);
 }
 
-export function safetyNetHook({ dir, nodePath = process.execPath, pkgDir }) {
+export function safetyNetHook({ dir, nodePath = process.execPath, pkgDir }: { dir: string; nodePath?: string; pkgDir: string }) {
   const script = path.join(pkgDir, 'node_modules', PACKAGE, 'dist', 'bin', 'cc-safety-net.js');
   // TIGHTEN_ONLY: a .cc-safety-net/ folder in the card's repo may add rules but never drop ours.
   const env = `CC_SAFETY_NET_HOME=${shellWord(dir)} CC_SAFETY_NET_LEVEL=strict CC_SAFETY_NET_WORKTREE=1 `
@@ -69,7 +71,7 @@ export function safetyNetHook({ dir, nodePath = process.execPath, pkgDir }) {
   };
 }
 
-const installedVersion = (pkg) => {
+const installedVersion = (pkg: string) => {
   try {
     return JSON.parse(readFileSync(path.join(pkg, 'node_modules', PACKAGE, 'package.json'), 'utf8')).version;
   } catch {
@@ -78,7 +80,7 @@ const installedVersion = (pkg) => {
 };
 
 // Installs the pinned Safety Net into <stateDir>/safety-net/pkg unless it is already there; returns that folder.
-export function ensureSafetyNet({ stateDir, npm = 'npm' }) {
+export function ensureSafetyNet({ stateDir, npm = 'npm' }: { stateDir: string; npm?: string }) {
   const pkg = path.join(stateDir, 'safety-net', 'pkg');
   if (installedVersion(pkg) === SAFETY_NET_VERSION) return pkg;
   mkdirSync(pkg, { recursive: true });
@@ -86,7 +88,7 @@ export function ensureSafetyNet({ stateDir, npm = 'npm' }) {
     execFileSync(npm, ['install', '--prefix', pkg, '--no-save', '--no-audit', '--no-fund',
       `${PACKAGE}@${SAFETY_NET_VERSION}`], { stdio: ['ignore', 'ignore', 'pipe'] });
   } catch (err) {
-    throw new Error(`installing ${PACKAGE}@${SAFETY_NET_VERSION} failed: ${String(err.stderr ?? err.message).trim()}`);
+    throw new Error(`installing ${PACKAGE}@${SAFETY_NET_VERSION} failed: ${String((err as { stderr?: unknown }).stderr ?? (err as Error).message).trim()}`);
   }
   const got = installedVersion(pkg);
   if (got !== SAFETY_NET_VERSION) {

@@ -33,7 +33,7 @@ async function run(flags) {
   const { readKaneoKey } = await load('keyfile.ts');
   const { requireGh } = await load('service.mjs');
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
-  const { githubHost } = await load('githost/github.mjs');
+  const { githubHost } = await load('githost/github.ts');
   const { runWatcher, UNSANDBOXED_WARNING } = await load('watch.mjs');
   const { appendEvent, redact } = await load('events.ts');
   const { url, key } = readKaneoKey({ home: os.homedir() });

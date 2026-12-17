@@ -5,7 +5,7 @@ import { mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeBin } from './helpers/fake-bin.mjs';
-import { SAFETY_NET_VERSION, ensureSafetyNet, safetyNetHook, writeSafetyNetConfig } from '../lib/safety-net.mjs';
+import { SAFETY_NET_VERSION, ensureSafetyNet, safetyNetHook, writeSafetyNetConfig } from '../lib/safety-net.ts';
 
 const tempDir = async () => realpath(await mkdtemp(join(tmpdir(), 'temper-safety-net-')));
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));

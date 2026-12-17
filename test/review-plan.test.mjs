@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
-import { PANEL_LINE_LIMIT, matchesGlob, reviewPlan } from '../lib/review-plan.mjs';
+import { PANEL_LINE_LIMIT, matchesGlob, reviewPlan } from '../lib/review-plan.ts';
 import { riskyGlobs, riskyPathsValue } from '../lib/temper-md.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-review-plan');

@@ -20,9 +20,9 @@ import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.ts';
 import { createBoard, MOVE_MARKER } from '../lib/board.ts';
-import { githubHost } from '../lib/githost/github.mjs';
+import { githubHost } from '../lib/githost/github.ts';
 import { mirrorDir } from '../lib/paths.ts';
-import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
+import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import {
   FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { distrustedConfig, globalGitConfig, requireRepoArgs, runGit, runGitAsync, safeGit, safeGitEnv, ticketBranches,
-  withoutSecrets, worktreesDirProblem } from '../lib/safe-git.mjs';
+  withoutSecrets, worktreesDirProblem } from '../lib/safe-git.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit([...ID, ...args]).trim();
@@ -193,11 +193,11 @@ test('a card\'s branches are named <kind>/<ticket>-<slug>, as the card skill nam
   assert.deepEqual(ticketBranches(repo, 'KAN-12').sort(), ['feat/kan-12-thing', 'fix/KAN-12-other']);
 });
 
-test('no file in lib/ or bin/ but lib/safe-git.mjs starts git itself', () => {
+test('no file in lib/ or bin/ but lib/safe-git.ts starts git itself', () => {
   const root = join(import.meta.dirname, '..');
   const files = ['lib', 'lib/githost', 'bin'].flatMap((dir) => readdirSync(join(root, dir), { withFileTypes: true })
     .filter((e) => e.isFile()).map((e) => `${dir}/${e.name}`));
-  const spawning = files.filter((f) => f !== 'lib/safe-git.mjs'
+  const spawning = files.filter((f) => f !== 'lib/safe-git.ts'
     && /\w+\(\s*['"`]git['"`]\s*,/.test(readFileSync(join(root, f), 'utf8')));
   assert.ok(files.includes('lib/land.mjs') && files.includes('bin/temper-gates'));
   assert.deepEqual(spawning, []);

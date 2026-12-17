@@ -8,7 +8,7 @@ import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
-import { githubHost } from '../lib/githost/github.mjs';
+import { githubHost } from '../lib/githost/github.ts';
 import { prStore } from '../lib/prs.ts';
 import { landCard, openProjectPr } from '../lib/land.mjs';
 

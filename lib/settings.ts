@@ -2,8 +2,10 @@
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { safetyNetHook } from './safety-net.mjs';
+import { safetyNetHook } from './safety-net.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
+
+type SafetyNetPaths = { dir: string; pkgDir: string };
 
 const GUARD_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin', 'temper-guard');
 
@@ -16,14 +18,16 @@ const BASH_DENIES = [
 export const HOOK_MATCHER = 'Bash|Monitor|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit';
 
 // Run by Claude Code before each Bash command of a card session.
-export function envFileText({ composeProject } = {}) {
+export function envFileText({ composeProject }: { composeProject?: string } = {}) {
   const compose = composeProject ? [`export COMPOSE_PROJECT_NAME=${shellWord(composeProject)}`] : [];
   return [...compose, ''].join('\n');
 }
 
 // Safety Net runs first, on every tool; temper's guard then adds the rules Safety Net can't express. A leading
 // `/` makes a permission path absolute.
-export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, nodePath = process.execPath }) {
+export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, nodePath = process.execPath }: {
+  guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; nodePath?: string;
+}) {
   return {
     // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
     env: { NODE_USE_ENV_PROXY: '1' },
@@ -50,6 +54,9 @@ export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, no
 // worktrees folder in the clone.
 export function writeSessionSettings({
   out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, safetyNet, keyFile,
+}: {
+  out: string; clone: string; projectId: string; kaneoUrl: string; composeProject?: string; stateDir: string;
+  mirrorsDir: string; safetyNet: SafetyNetPaths; keyFile: string;
 }) {
   if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
   const clone = realpathSync(givenClone);

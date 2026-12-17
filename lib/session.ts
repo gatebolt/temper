@@ -5,27 +5,42 @@ import { createInterface } from 'node:readline';
 import { redact } from './events.ts';
 import { KILL_GRACE_MS, RUN_ID_VAR, carriesRunId, newRunId, reapRun } from './reap.ts';
 
-const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const realSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // The kill grace runs on its own timer: the loop's stop signal, which cuts every other wait short, must not cut it.
-const settlesWithin = (promise, ms) => new Promise((resolve) => {
+const settlesWithin = (promise: Promise<unknown>, ms: number) => new Promise<boolean>((resolve) => {
   const timer = setTimeout(() => resolve(false), ms);
   promise.then(() => { clearTimeout(timer); resolve(true); });
 });
-const groupAlive = (pgid) => {
-  try { process.kill(-pgid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+const groupAlive = (pgid: number) => {
+  try { process.kill(-pgid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM'; }
 };
 
-function lastLineOf(file, from) {
+function lastLineOf(file: string, from: number) {
   try {
     const text = readFileSync(file, 'utf8').slice(from);
     return text.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? null;
   } catch { return null; }
 }
 
+// How a session's process ended, or why it could not be started.
+type SessionExit = { code: number | string | null; signal: NodeJS.Signals | null };
+
+export type Session = {
+  readonly exit: SessionExit | null;
+  exited: Promise<SessionExit>;
+  spawned: Promise<SessionExit | null>;
+  stop(): Promise<void>;
+  reap(): Promise<void>;
+  lastStderrLine(): string | null;
+};
+
 // The pid file's `<pgid> <runId>` line is what reapLeftover reads.
 export function startSession({
   command, args, cwd, env, pidFile, stderrLog, secrets = [], killGraceMs = KILL_GRACE_MS, onLine,
-}) {
+}: {
+  command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; pidFile: string; stderrLog: string;
+  secrets?: string[]; killGraceMs?: number; onLine: (line: string) => void;
+}): Session {
   const runId = newRunId();
   mkdirSync(path.dirname(stderrLog), { recursive: true });
   const stderrFrom = existsSync(stderrLog) ? statSync(stderrLog).size : 0;
@@ -36,19 +51,19 @@ export function startSession({
     .on('line', (text) => appendFileSync(stderrLog, `${redact(text, secrets)}\n`));
   // A loop that dies uncleanly leaves this for the next to stop.
   if (child.pid) writeFileSync(pidFile, `${child.pid} ${runId}\n`);
-  let exit = null;
-  const exited = new Promise((resolve) => {
+  let exit: SessionExit | null = null;
+  const exited = new Promise<SessionExit>((resolve) => {
     child.on('exit', (code, signal) => resolve((exit = { code, signal })));
-    child.on('error', (err) => resolve((exit = { code: err.code ?? 'spawn error', signal: null })));
+    child.on('error', (err: NodeJS.ErrnoException) => resolve((exit = { code: err.code ?? 'spawn error', signal: null })));
   });
   const closed = new Promise((resolve) => child.on('close', resolve));
   // Null once the process runs; the error's exit when it could not be started.
-  const spawned = new Promise((resolve) => {
+  const spawned = new Promise<SessionExit | null>((resolve) => {
     child.once('spawn', () => resolve(null));
-    child.once('error', (err) => { if (!child.pid) resolve({ code: err.code ?? 'spawn error', signal: null }); });
+    child.once('error', (err: NodeJS.ErrnoException) => { if (!child.pid) resolve({ code: err.code ?? 'spawn error', signal: null }); });
   });
   createInterface({ input: child.stdout }).on('line', onLine);
-  const group = (sig) => { try { process.kill(-child.pid, sig); } catch { /* already gone */ } };
+  const group = (sig: NodeJS.Signals) => { try { process.kill(-child.pid!, sig); } catch { /* already gone */ } };
 
   return {
     get exit() { return exit; },
@@ -72,12 +87,12 @@ export function startSession({
 
 // A session a SIGKILLed loop left running in its own process group. After a reboot the pid can be anyone's, so
 // only a group still carrying the session's run id is stopped.
-export async function reapLeftover(pidFile, killGraceMs = KILL_GRACE_MS) {
+export async function reapLeftover(pidFile: string, killGraceMs = KILL_GRACE_MS) {
   if (!existsSync(pidFile)) return null;
   const [pidText, runId = ''] = readFileSync(pidFile, 'utf8').trim().split(/\s+/);
   const pgid = Number(pidText);
   const marked = /^[0-9a-f]+$/.test(runId);
-  let found = null;
+  let found: { pgid: number; stopped: boolean } | null = null;
   if (Number.isInteger(pgid) && pgid > 1 && groupAlive(pgid)) {
     found = { pgid, stopped: false };
     if (marked && carriesRunId(pgid, runId)) {
