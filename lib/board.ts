@@ -16,6 +16,14 @@ export type Card = {
 };
 type Column = { id: string; name: string; slug: string; isFinal?: boolean };
 type LabelRow = { id: string; name: string };
+type Task = {
+  id: string; number: number; title: string; description?: string | null; position?: unknown;
+  labels?: LabelRow[]; descriptionDeferred?: boolean;
+};
+type TaskPage = {
+  pagination?: { totalPages?: number; relatedTotalPages?: number };
+  data: { columns: { name: string; tasks: Task[] }[] };
+};
 type Relation = { relationType: string; sourceTaskId: string; targetTaskId: string };
 export type Comment = { id: string; taskId?: string; content: string; createdAt?: string };
 export type Project = {
@@ -94,8 +102,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
   }
 
   async function ensureColumns() {
-    // eslint-disable-next-line prefer-const
-    let existing = await columns();
+    const existing = await columns();
     const todo = existing.find((c) => c.slug === 'to-do' && c.name !== COLUMN.backlog);
     if (todo && !existing.some((c) => c.name === COLUMN.backlog)) {
       await client.request('PUT', `/column/${todo.id}`, { name: COLUMN.backlog });
@@ -148,20 +155,19 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
 
   // Tasks come 50 a page; labels come through relatedPage (union them); descriptions over 64 KiB are deferred
   // and read separately.
-  async function listCards() {
+  async function listCards(): Promise<Card[]> {
     const key = (await getProject()).slug.toUpperCase();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const byId = new Map<string, { task: any; column: string; labels: Map<string, string>; place: number }>();
+    const byId = new Map<string, { task: Task; column: string; labels: Map<string, string>; place: number }>();
     const placed = new Map<string, number>();
     for (let page = 1, totalPages = 1; page <= totalPages; page++) {
       for (let relatedPage = 1, relatedTotal = 1; relatedPage <= relatedTotal; relatedPage++) {
-        const res = await client.request('GET', `/task/tasks/${projectId}?page=${page}&relatedPage=${relatedPage}`);
+        const res: TaskPage = await client.request('GET', `/task/tasks/${projectId}?page=${page}&relatedPage=${relatedPage}`);
         totalPages = res.pagination?.totalPages ?? 1;
         relatedTotal = res.pagination?.relatedTotalPages ?? 1;
         for (const col of res.data.columns) {
           for (const task of col.tasks) {
             const seen = byId.get(task.id);
-            const labels = new Map<string, string>((task.labels ?? []).map((l: { id: string; name: string }) => [l.id, l.name]));
+            const labels = new Map<string, string>((task.labels ?? []).map((l) => [l.id, l.name]));
             if (!seen) {
               const place = placed.get(col.name) ?? 0;
               placed.set(col.name, place + 1);
@@ -176,7 +182,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     for (const t of tasks) {
       if (t.task.descriptionDeferred) t.task = { ...t.task, description: await fullDescription(t.task.id) };
     }
-    const relations = await client.request('GET', `/task-relation/project/${projectId}`);
+    const relations: Relation[] = await client.request('GET', `/task-relation/project/${projectId}`);
     return tasks
       .map(({ task, column, labels: labelMap, place }) => {
         const labels = [...new Set(labelMap.values())];
@@ -190,9 +196,9 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
           position: typeof task.position === 'number' ? task.position : place,
           labels,
           type: labels.find((l) => l.startsWith('type:'))?.slice(5) ?? null,
-          blockedBy: relations.filter((r: Relation) => r.relationType === 'blocks' && r.targetTaskId === task.id)
-            .map((r: Relation) => r.sourceTaskId),
-          parentId: relations.find((r: Relation) => r.relationType === 'subtask' && r.targetTaskId === task.id)?.sourceTaskId
+          blockedBy: relations.filter((r) => r.relationType === 'blocks' && r.targetTaskId === task.id)
+            .map((r) => r.sourceTaskId),
+          parentId: relations.find((r) => r.relationType === 'subtask' && r.targetTaskId === task.id)?.sourceTaskId
             ?? null,
         };
       })
@@ -336,7 +342,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {} 
     events(`#${source.number} board: link — ${relationType} #${dest.number}`);
   }
 
-  async function comments(ref: string | { id: string }) {
+  async function comments(ref: string | { id: string }): Promise<Comment[]> {
     const card = (ref as { id?: string })?.id ? (ref as { id: string }) : await target(ref as string);
     return client.request('GET', `/comment/${card.id}`);
   }
