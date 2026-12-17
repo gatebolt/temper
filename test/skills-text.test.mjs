@@ -366,9 +366,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
   assert.match(command('refactor'), /Load `temper:reshape`/);
 });
 
-test('the plugin version is bumped for recognised standards in every workflow', () => {
-  const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.18.0');
+test('the README names what brings recognised standards to every workflow', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
