@@ -8,12 +8,13 @@ import { tempDir } from './helpers/temp-dir.ts';
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
-test('Safety Net denies the bot login file', async () => {
+test('Safety Net denies the bot login file, and the one it is written to first', async () => {
   const base = tempDir('temper-safety-net-');
   const botFile = join(base, 'home', '.config', 'temper', 'kaneo-bot');
   writeSafetyNetConfig({ dir: join(base, 'sn'), keyFile: join(base, 'k'), botFile, stateDir: join(base, 'state'),
     mirrorsDir: join(base, 'm'), home: join(base, 'home') });
-  assert.ok(readJson(join(base, 'sn', 'policy.json')).secret_protection.deny_paths.includes(botFile));
+  const denied = readJson(join(base, 'sn', 'policy.json')).secret_protection.deny_paths;
+  for (const file of [botFile, `${botFile}.tmp`]) assert.ok(denied.includes(file), file);
 });
 
 test('writes policy, rule.json and the temper rulebook', async () => {

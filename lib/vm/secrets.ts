@@ -1,7 +1,7 @@
 // The one place that knows each secret: what to ask, how to test it, where it is kept and how the old one is revoked.
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { botEmailProblem, botFilePath, readKaneoKey } from '../keyfile.ts';
+import { botEmailProblem, botFilePath, botTempOf, readKaneoKey } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import {
   LOGOUT_FIX,
@@ -201,7 +201,7 @@ const kaneo: Secret<BotLogin> = {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     chmodSync(folder, 0o700);
     // A killed run can have left its own, with a secret in it. One name for all, so that this clears it.
-    const options = { temp: `${file}.tmp`, mode: 0o600, flush: true };
+    const options = { temp: botTempOf(file), mode: 0o600, flush: true };
     writeWhole(file, `url=${url}\nemail=${email}\npassword=${password}\n`, options);
   },
   stored: storedKaneo,

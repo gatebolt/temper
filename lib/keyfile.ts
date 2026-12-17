@@ -16,6 +16,8 @@ export const BOT_FILE_REL = '.config/temper/kaneo-bot';
 
 export const keyFilePath = (home = os.homedir()) => path.join(home, KEY_FILE_REL);
 export const botFilePath = (home = os.homedir()) => path.join(home, BOT_FILE_REL);
+// What a new login is written to before it takes the file's place. A killed command can leave it, with the password.
+export const botTempOf = (botFile: string) => `${botFile}.tmp`;
 
 const CREATE = [
   'Create it in a shell (the key prompt is hidden):',

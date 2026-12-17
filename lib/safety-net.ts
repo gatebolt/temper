@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { botTempOf } from './keyfile.ts';
 import { shellWord } from './shell-words.ts';
 
 export const SAFETY_NET_VERSION = '2.9.6';
@@ -49,7 +50,7 @@ export const HOME_SECRET_DIRS = ['.gnupg', '.azure', '.kube', '.config/gh'];
 export function writeSafetyNetConfig({ dir, keyFile, botFile, stateDir, mirrorsDir, trashDir, home = os.homedir() }: {
   dir: string; keyFile: string; botFile?: string; stateDir: string; mirrorsDir: string; trashDir?: string; home?: string;
 }) {
-  const denied = [keyFile, ...(botFile ? [botFile] : []), dir, stateDir, mirrorsDir, ...(trashDir ? [trashDir] : []),
+  const denied = [keyFile, ...(botFile ? [botFile, botTempOf(botFile)] : []), dir, stateDir, mirrorsDir, ...(trashDir ? [trashDir] : []),
     ...HOME_SECRET_DIRS.map((d) => path.join(home, d))];
   writeJson(path.join(dir, 'policy.json'), {
     version: 1,

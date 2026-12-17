@@ -72,7 +72,8 @@ test('card settings deny reading the bot login file', async () => {
   const file = join(base, 'bot-settings.json');
   writeSessionSettings({ out: file, clone: loop, projectId: 'p', kaneoUrl: 'http://localhost:1337',
     composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile });
-  assert.ok(JSON.parse(await readFile(file, 'utf8')).permissions.deny.includes(`Read(/${botFile})`));
+  const { deny } = JSON.parse(await readFile(file, 'utf8')).permissions;
+  for (const secret of [botFile, `${botFile}.tmp`]) assert.ok(deny.includes(`Read(/${secret})`), secret);
 });
 
 test('settings hold the safety net hook before the temper guard', () => {

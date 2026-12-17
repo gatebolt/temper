@@ -2,6 +2,7 @@
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { botTempOf } from './keyfile.ts';
 import { safetyNetHook } from './safety-net.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 
@@ -33,7 +34,7 @@ export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, bo
     // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
     env: { NODE_USE_ENV_PROXY: '1' },
     permissions: {
-      deny: [...BASH_DENIES, `Read(/${keyFile})`, ...(botFile ? [`Read(/${botFile})`] : []), `Edit(/${safetyNet.dir}/**)`, `Write(/${safetyNet.dir}/**)`],
+      deny: [...BASH_DENIES, `Read(/${keyFile})`, ...(botFile ? [botFile, botTempOf(botFile)].map((file) => `Read(/${file})`) : []), `Edit(/${safetyNet.dir}/**)`, `Write(/${safetyNet.dir}/**)`],
     },
     hooks: {
       PreToolUse: [{
