@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `/temper:board-check` says what is off on every board in a workspace and offers to fix it; `/temper:board-fix` arranges the current repo's linked board.
+**Goal:** `/temper:board check [workspace]` says what is off on every board in a workspace and offers to fix it; `/temper:board fix` arranges the current repo's linked board.
 
-**Architecture:** One new module, `lib/board-layout.mjs`, holds check and fix. Both run the existing `arrangeColumns`; check runs it against a client that records writes instead of sending them. Two new `temper-board` verbs expose them, and two slash commands do the asking.
+**Architecture:** One new module, `lib/board-layout.mjs`, holds check and fix. Both run the existing `arrangeColumns`; check runs it against a client that records writes instead of sending them. Two new `temper-board` verbs expose them, and one slash command with two modes does the asking.
 
 **Tech Stack:** Node 22.21+ ES modules with no dependencies, `node:test`, the fake Kaneo in `test/helpers/fake-kaneo.mjs`, Docker for the live check.
 
@@ -180,10 +180,10 @@ Expected: PASS
 
 ---
 
-### Task 3: The two commands, the README and the version
+### Task 3: The command, the README and the version
 
 **Files:**
-- Create: `commands/board-check.md`, `commands/board-fix.md`
+- Create: `commands/board.md`
 - Modify: `README.md`, `.claude-plugin/plugin.json`, `test/skills-text.test.mjs`
 
 **Interfaces:**
@@ -191,37 +191,42 @@ Expected: PASS
 
 - [ ] **Step 1: Write the failing tests in `test/skills-text.test.mjs`**
 
-- `board-check changes nothing before the user answers`: the command names `columns-check`, `columns-fix` and `column-delete-todo`; `columns-check` comes before the question `Fix all of them, some, or none?`, which comes before `columns-fix`; it says it never opens another workspace's boards.
-- `board-fix arranges only the linked board`: it names `projects-linked`, `columns-fix`, `/temper:setup` and `/temper:board-check`, and contains neither `project-link ` nor `bot-role`.
-- `both board commands ask before deleting an empty To Do`: each contains `Delete the empty To Do column` and `without a status`, and the question comes before `column-delete-todo`.
-- `no command writes the column list out`: for both, the text doesn't match `/Grilling[^]{0,20}Backlog[^]{0,20}Ready/`.
-- `the README documents both board commands`: it contains `/temper:board-check` and `/temper:board-fix`.
+Split `commands/board.md` at its `## Check`, `## Fix` and `## Empty To Do columns` headings.
+
+- `board picks its mode from the first word and explains itself otherwise`: the text before `## Check` names `/temper:board check [workspace]` and `/temper:board fix`, says that nothing or any other word explains the two modes, changes nothing and runs no command, and comes before the first `temper-preflight creds`.
+- `board check changes nothing before the user answers`: in the Check section, `columns-check` comes before `Fix all of them, some, or none?`, which comes before `columns-fix`; it says it never opens another workspace's boards.
+- `board fix arranges only the linked board`: the Fix section names `projects-linked`, `columns-fix`, `/temper:setup` and `/temper:board check`, and the whole file contains neither `project-link ` nor `bot-role`.
+- `board asks before deleting an empty To Do`: the last section contains `Delete the empty To Do column` and `without a status`, and the question comes before `column-delete-todo`.
+- `board does not write the column list out`: the file doesn't match `/Grilling[^]{0,20}Backlog[^]{0,20}Ready/`.
+- `the README documents both board modes`: it contains `/temper:board check` and `/temper:board fix`, and neither `/temper:board-check` nor `/temper:board-fix`.
 - In the existing version test, expect `0.18.0`.
 
 Run: `node --test test/skills-text.test.mjs`. Expected: FAIL, no such file.
 
-- [ ] **Step 2: Write the commands**
+- [ ] **Step 2: Write `commands/board.md`**
 
-Match `commands/cleanup.md` and `commands/setup.md` in shape: `description` frontmatter, numbered passes, each ending in a "Done when". Both open by running `temper-preflight creds`, stopping with its message if it fails, and say the key never goes into chat or a command. Both tell the reader to give `columns-check` and `columns-fix` a 10-minute timeout, because the client waits to stay inside Kaneo's request limit.
+Match `commands/cleanup.md` and `commands/setup.md` in shape: `description` frontmatter, then passes, each ending in a "Done when".
 
-`board-check.md` (takes `$ARGUMENTS`, the workspace's name):
+*Opening: pick the mode.* The mode is the first word of `$ARGUMENTS`, ignoring case. `check`: the rest is the workspace's name; go to Check. `fix`: go to Fix. Nothing, or any other word: explain the two modes in a line each, change nothing, run no command, and stop. Then, for either mode: run `temper-preflight creds`, stopping with its message if it fails; the key never goes into chat or a command. Give `columns-check` and `columns-fix` a 10-minute timeout, because the client waits to stay inside Kaneo's request limit. Neither mode touches cards, labels, the `GitHub:` line or the bot.
+
+`## Check`:
 1. *Pick the workspace.* `temper-board workspaces`. Match the name given, ignoring case; no match → list the names and stop. None given: use the only one, or ask which. Never open another workspace's boards.
 2. *Check.* `temper-board columns-check --workspace <id>`. Show one line per board, in plain words: what is off; a To Do to be renamed, with its card count (the cards stay in it); an empty To Do beside a Backlog; a To Do kept because it holds cards; own final columns as a note; `error` boards by name with the message; right boards as right. No boards, or all right → say so and stop.
-3. *Offer.* When any entry has `needsFix`, ask once: *Fix all of them, some, or none?* None → change nothing. Then run `columns-fix` once with every chosen id, and report each board's result, errors included; running it again finishes a board that failed.
-4. *Empty To Do columns.* For chosen boards, and boards whose only problem it is, with `todo.cards === 0`: ask once, listing them: *Delete the empty To Do column on these boards?*, with the risk in setup's words (Kaneo files a task created without a status under `to-do`, so with To Do gone it belongs to no column). Run `temper-board column-delete-todo --project <id>` for each one the user names. If it refuses, show its message, say To Do is kept, and carry on.
+3. *Offer.* When any entry has `needsFix`, ask once: *Fix all of them, some, or none?* None → change nothing and stop. Then run `columns-fix` once with every chosen id, and report each board's result, errors included; running it again finishes a board that failed.
+4. Go to Empty To Do columns with the chosen boards, and any board whose only problem it is.
 
-`board-fix.md`:
-1. *Find the board.* Take `<owner>/<repo>` from `git remote get-url origin`, as setup does; no GitHub `origin` → say why and stop. `temper-board projects-linked`, keeping those whose `github` matches, ignoring case. None → change nothing, say no board is linked, and point to `/temper:setup`, which links one, or `/temper:board-check`, which fixes a board without linking it. Several → ask which.
+`## Fix`:
+1. *Find the board.* Take `<owner>/<repo>` from `git remote get-url origin`, as setup does; no GitHub `origin` → say why and stop. `temper-board projects-linked`, keeping those whose `github` matches, ignoring case. None → change nothing, say no board is linked, and point to `/temper:setup`, which links one, or `/temper:board check`, which fixes a board without linking it. Several → ask which.
 2. *Fix.* Running the command is the go, so don't ask. `columns-fix` with that board's `workspaceId` and id. Report what changed, or that it was already right.
-3. *Empty To Do column.* As board-check's pass 4, for this board: *Delete the empty To Do column?*
+3. Go to Empty To Do columns with this board.
 
-Both end by saying they never touch cards, labels, the `GitHub:` line or the bot.
+`## Empty To Do columns`, shared by both modes: for boards with `todo.cards === 0`, ask once, listing them: *Delete the empty To Do column on these boards?*, with the risk in setup's words (Kaneo files a task created without a status under `to-do`, so with To Do gone it belongs to no column). Run `temper-board column-delete-todo --project <id>` for each one the user names. If it refuses, show its message, say To Do is kept, and carry on. With none, ask nothing.
 
 - [ ] **Step 3: README and version**
 
-- Under `## Board work`, after `/temper:project`, add `### Keep every board the same` with both commands, when to use each, and what they never touch. Say the columns are those `/temper:setup` gives a board; don't list them.
-- In `## How to use it`, say both run from anywhere, on any branch, and make no worktree; `board-fix` needs to be inside the repo.
-- In `## Requirements`, add both to the line that says what `/temper:ticket` and `/temper:project` need, saying they need the key file and no watcher.
+- Under `## Board work`, after `/temper:project`, add a `/temper:board` section: both modes, when to use each, what the command does with no mode, and what it never touches. Say the columns are those `/temper:setup` gives a board; don't list them.
+- In `## How to use it`, say `/temper:board` runs from anywhere, on any branch, and makes no worktree; `fix` needs to be inside the repo.
+- In `## Requirements`, add `/temper:board` to the line that says what `/temper:ticket` and `/temper:project` need, saying it needs the key file and no watcher.
 - `.claude-plugin/plugin.json`: `0.18.0`.
 
 - [ ] **Step 4: Run the tests and validate**
@@ -229,7 +234,7 @@ Both end by saying they never touch cards, labels, the `GitHub:` line or the bot
 Run: `node --test test/skills-text.test.mjs` and any other test file that names `README.md` or `plugin.json`, then `claude plugin validate .`
 Expected: PASS
 
-- [ ] **Step 5: Commit** — `add /temper:board-check and /temper:board-fix, and release 0.18.0`
+- [ ] **Step 5: Commit** — `add /temper:board with check and fix modes, and release 0.18.0`
 
 ---
 
