@@ -60,11 +60,14 @@ const record = (event) => {
 const out = (event) => { record(event); process.stdout.write(JSON.stringify(event) + '\\n'); };
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const board = (verb, args) => execFileSync(process.execPath, ['${BOARD}', verb, '--project', process.env.TEMPER_KANEO_PROJECT, '--json', JSON.stringify(args)], { stdio: 'ignore' });
-// The hermetic git drops GIT_CONFIG_GLOBAL, so the card's hooks folder is read from that file and passed as -c.
+// The hermetic git drops the GIT_CONFIG_* the watcher sets, so the card's hooks folder is read from them and passed
+// as -c, the same command scope.
 const hooksPath = () => {
-  const file = process.env.GIT_CONFIG_GLOBAL;
-  const m = file && existsSync(file) ? /hooksPath = "?([^"\\n]*)"?/.exec(readFileSync(file, 'utf8')) : null;
-  return m ? ['-c', 'core.hooksPath=' + m[1]] : [];
+  const env = process.env;
+  for (let i = 0; i < Number(env.GIT_CONFIG_COUNT ?? 0); i++) {
+    if (env['GIT_CONFIG_KEY_' + i] === 'core.hooksPath') return ['-c', 'core.hooksPath=' + env['GIT_CONFIG_VALUE_' + i]];
+  }
+  return [];
 };
 let worktree = process.cwd();
 

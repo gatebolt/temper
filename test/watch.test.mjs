@@ -1031,7 +1031,9 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
       join(t.home, '.local', 'share', 'temper-watch', 'hooks')] });
   const hook = join(t.home, '.local', 'share', 'temper-watch', 'hooks', 'commit-msg');
   assert.ok(statSync(hook).mode & 0o100, 'the commit-msg hook is executable');
-  assert.match(readFileSync(join(t.state, 'card.gitconfig'), 'utf8'), /\[core\]\n\thooksPath = "[^"]+\/hooks"\n/);
+  assert.doesNotMatch(readFileSync(join(t.state, 'card.gitconfig'), 'utf8'), /hooksPath/);
+  assert.deepEqual([call.env.GIT_CONFIG_COUNT, call.env.GIT_CONFIG_KEY_0, call.env.GIT_CONFIG_VALUE_0],
+    ['1', 'core.hooksPath', join(t.home, '.local', 'share', 'temper-watch', 'hooks')]);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
 });
 
@@ -1153,6 +1155,23 @@ test("a card session's commits carry the conventional title and trailers", async
   const msg = git(['-C', t.clone(), 'log', '-1', '--format=%B', 'refs/heads/feat/kan-1-add-thing']);
   assert.equal(msg, `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${id}`);
 });
+
+test("a clone with its own core.hooksPath still gets the card's title and trailers, and runs its own hooks",
+  async () => {
+    const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+    const log = join(t.base, 'own-hooks.log');
+    const hook = (name, line) => `printf '#!/bin/sh\\n${line} >> ${log}\\n' > .husky/${name}`;
+    writeFileSync(join(t.base, 'script.json'), JSON.stringify({ '*': [
+      { worktree: 'kan-1-add-thing' },
+      { sh: ['mkdir -p .husky', hook('pre-commit', 'echo pre-commit'), hook('commit-msg', 'head -n 1 "$1"'),
+        'chmod +x .husky/pre-commit .husky/commit-msg', 'git config core.hooksPath .husky'].join(' && ') },
+      { commit: 'feat: one' }, { label: 'ready-to-land' }] }));
+    assert.equal(await runCycle(t.opts), 'ran');
+    const id = t.cardState('KAN-1').sessions[0];
+    const msg = git(['-C', t.clone(), 'log', '-1', '--format=%B', 'refs/heads/feat/kan-1-add-thing']);
+    assert.equal(msg, `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${id}`);
+    assert.equal(readFileSync(log, 'utf8'), 'pre-commit\nfeat(KAN-1): one\n');
+  });
 
 // --- Transcripts -----------------------------------------------------------------------------------------------
 

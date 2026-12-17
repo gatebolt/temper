@@ -1,33 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hermeticGit } from './helpers/hermetic.mjs';
+import { execFileSync } from 'node:child_process';
+import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
+import { cardHookEnv, writeCardHooks } from '../lib/card-hooks.mjs';
 import { cardType, prTitle, scopeTitle, withTrailers } from '../lib/conventional.mjs';
 import { nodeCommand } from '../lib/shell-words.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 
-function repo() {
+// A repo whose commits run temper's card hooks, as a card session's do. `own` gives the repo hooks of its own:
+// { dir, hooks: { name: script } }, dir relative to the repo; a dir other than .git/hooks is set as its
+// core.hooksPath, husky-style.
+function repo({ own } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'temper-conv-')));
   const dir = join(root, 'repo');
-  const hooks = join(root, 'hooks');
-  mkdirSync(hooks);
-  const hook = join(hooks, 'commit-msg');
-  writeFileSync(hook, `#!/bin/sh\nexec ${nodeCommand(join(ROOT, 'bin', 'temper-commit-msg'))} "$@"\n`);
-  chmodSync(hook, 0o755);
+  const hooks = writeCardHooks(join(root, 'hooks'), { commitMsg: nodeCommand(join(ROOT, 'bin', 'temper-commit-msg')) });
   hermeticGit(['init', '-q', dir]);
+  if (own) {
+    mkdirSync(join(dir, own.dir), { recursive: true });
+    for (const [name, script] of Object.entries(own.hooks)) {
+      writeFileSync(join(dir, own.dir, name), `#!/bin/sh\n${script}\n`);
+      chmodSync(join(dir, own.dir, name), 0o755);
+    }
+    if (own.dir !== '.git/hooks') hermeticGit(['-C', dir, 'config', 'core.hooksPath', own.dir]);
+  }
+  // The hooks come as the watcher gives them, through the environment: hermeticGit would strip it.
   const commit = (message, env = { TEMPER_CARD: 'KAN-1', TEMPER_SESSION_ID: 's1' }) => {
     try {
-      hermeticGit([...ID, '-c', `core.hooksPath=${hooks}`, '-C', dir, 'commit', '-q', '--allow-empty', '-m', message],
-        { stdio: 'pipe', env: { ...process.env, ...env } });
+      execFileSync('git', [...ID, '-C', dir, 'commit', '-q', '--allow-empty', '-m', message],
+        { stdio: 'pipe', cwd: dir, env: { ...hermeticEnv(root), ...cardHookEnv(hooks), ...env } });
       return { ok: true, log: hermeticGit(['-C', dir, 'log', '-1', '--format=%B']).trim() };
     } catch (e) { return { ok: false, stderr: String(e.stderr) }; }
   };
-  return { commit };
+  return { commit, dir };
 }
 
 test('feat: add x becomes feat(KAN-1): add x with both trailers', () => {
@@ -68,6 +78,34 @@ test('withTrailers joins an existing final trailer block rather than starting a 
   assert.equal(withTrailers('feat: b\n', { card: 'KAN-1', sessions: [] }), 'feat: b\n\nTemper-Card: KAN-1\n');
   assert.equal(withTrailers('feat(KAN-1): b\n\nbody text', { card: 'KAN-1', sessions: [] }),
     'feat(KAN-1): b\n\nbody text\n\nTemper-Card: KAN-1\n');
+});
+
+for (const ownDir of ['.husky/_', '.git/hooks']) {
+  test(`a repo's own hooks in ${ownDir} still run, and its commit-msg sees the scoped title and trailers`, () => {
+    const r = repo({ own: { dir: ownDir, hooks: {
+      'pre-commit': 'echo pre-commit >> ran.log',
+      'commit-msg': 'head -n 1 "$1" >> ran.log; grep -q "^Temper-Card: KAN-1$" "$1"',
+    } } });
+    const done = r.commit('feat: add x');
+    assert.equal(done.ok, true, done.stderr);
+    assert.equal(done.log, 'feat(KAN-1): add x\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
+    assert.equal(readFileSync(join(r.dir, 'ran.log'), 'utf8'), 'pre-commit\nfeat(KAN-1): add x\n');
+  });
+}
+
+test("a repo's own commit-msg refusing refuses the commit; temper's refusal comes first", () => {
+  const r = repo({ own: { dir: '.husky/_', hooks: { 'commit-msg': 'echo repo-ran >> ran.log; exit 1' } } });
+  assert.equal(r.commit('feat: add x').ok, false);
+  assert.equal(readFileSync(join(r.dir, 'ran.log'), 'utf8'), 'repo-ran\n');
+  const bad = r.commit('add x');
+  assert.match(bad.stderr, /temper: commit title must be/);
+  assert.equal(readFileSync(join(r.dir, 'ran.log'), 'utf8'), 'repo-ran\n', "the repo's hook ran after temper refused");
+});
+
+test('a repo whose hooksPath points at temper\'s hooks folder does not loop', () => {
+  const r = repo();
+  hermeticGit(['-C', r.dir, 'config', 'core.hooksPath', join(r.dir, '..', 'hooks')]);
+  assert.equal(r.commit('feat: add x').log, 'feat(KAN-1): add x\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
 });
 
 test('a Merge title is left alone, and no TEMPER_CARD leaves any message alone', () => {

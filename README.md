@@ -578,7 +578,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   ticket as scope, such as `feat(TEMPER-6): add the health endpoint`. A commit-msg
   hook refuses a title with no valid type, and the guard denies
   `git commit --no-verify`. Every commit and PR ends with `Temper-Card` and
-  `Temper-Sessions` trailers.
+  `Temper-Sessions` trailers. The repo's own git hooks (`.git/hooks`, or husky's
+  or lefthook's `core.hooksPath`) still run, after temper's.
 - **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
   `feat/kan-12-health-endpoint`), from `origin/main`. When its session ends ready
   to land, the watcher's own code, never Claude, runs the gates in a fresh clone,
