@@ -27,6 +27,7 @@ import {
   copies,
   distrust,
   entryOf,
+  foundText,
   github,
   mirrorWork,
   strayFolders,
@@ -35,12 +36,22 @@ import {
   workIn,
   worktreesOf,
 } from './leftovers.ts';
-import type { Copy, Work, Worktree } from './leftovers.ts';
+import type { Copy, Found, Work, Worktree } from './leftovers.ts';
 import { locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
-import { approve, emptyTrash, isElsewhere, moveAside, placeOf, putBack, strangersIn, trashOf } from './trash.ts';
+import {
+  approve,
+  asBefore,
+  emptyTrash,
+  isElsewhere,
+  moveAside,
+  placeOf,
+  putBack,
+  strangersIn,
+  trashOf,
+} from './trash.ts';
 import type { Trash } from './trash.ts';
 
 const NOTHING = 'Nothing was deleted.';
@@ -64,7 +75,7 @@ type Offer = {
   remove: (tally: Tally) => void | Promise<void>;
   left: () => string[];
 };
-type Keep = { what: string; see?: string };
+type Keep = Found & { see?: string };
 // `unread` is why Kaneo doesn't say, and null is for what isn't finished.
 type Finding = { offer: Offer } | { keep: Keep[] } | { unread: string } | null;
 type Verdict = { reason: string } | { unread: string } | null;
@@ -313,18 +324,21 @@ class Kept extends Error {}
 
 // Judges what was just moved to the trash for the last time, and moves it back when it has to stay.
 async function approved(vm: Vm, trash: Trash, judge: () => Promise<Keep[]>): Promise<Trash> {
-  let why: string | undefined;
+  let found: Found | undefined;
   try {
-    why = (await judge())[0]?.what;
+    [found] = await judge();
   } catch (err) {
-    why = `it can't be looked at: ${reasonOf(err)}`;
+    found = { what: `it can't be looked at: ${reasonOf(err)}` };
   }
   // Nothing may come between the judge and this.
-  if (why === undefined && !vm.signal.aborted) return approve(trash);
+  if (!found && !vm.signal.aborted) return approve(trash);
+  const before = asBefore(trash);
   const stays = putBack(vm.home, trash);
   if (vm.signal.aborted && !stays) throw new Cancelled();
   const place = stays ? `. ${stays.replace(/^i/, 'I')}, so it is in ${shown(vm, trash.dir)}` : '';
-  throw new Kept(`${said(why ?? 'was stopped')} now${place}`);
+  const { what, at } = found ?? { what: 'was stopped' };
+  const now = stays ? { what, at } : { what: before(what), at: at && before(at) };
+  throw new Kept(`${said(foundText(vm, now))} now${place}`);
 }
 
 // Takes git's entries and the branches of a card whose folders were judged in the trash.
@@ -349,7 +363,7 @@ const onOtherDisk = (vm: Vm, files: string[]): Keep | null =>
     ? { what: `is on another disk than ${shown(vm, trashDir(vm.home))}, so temper prune can't delete it` }
     : null;
 
-const toKeep = (work: Work[]): Keep[] => work.map(({ what, see }) => ({ what, see }));
+const toKeep = (work: Work[]): Keep[] => work.map(({ what, at, see }) => ({ what, at, see }));
 
 async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): Promise<Look> {
   const linked = boardsOf(boards, copy.repo);
@@ -442,7 +456,7 @@ async function repoWork(vm: Vm, copy: Copy): Promise<Keep[]> {
   }
   const named = ({ branch, what }: Work) =>
     branch || !/^(has|holds|is) /.test(what) ? `${branch ?? ''} ${what}`.trim() : said(what);
-  return work.map((w) => ({ what: named(w), see: w.see }));
+  return work.map((w) => ({ what: named(w), at: w.at, see: w.see }));
 }
 
 async function lookAtRepo(vm: Vm, boards: Board[], copy: Copy, name: string, what: string): Promise<Look> {
@@ -749,7 +763,7 @@ async function deleteAll(vm: Vm, offered: Offered[]): Promise<number> {
       const { found } = await look(vm, leftover, boards);
       if (vm.signal.aborted) throw new Cancelled();
       if (!found || !('offer' in found)) {
-        vm.err(`${name} was kept: ${oneLine(whyKept(found))}.`);
+        vm.err(`${name} was kept: ${oneLine(whyKept(vm, found))}.`);
         continue;
       }
       const { offer } = found;
@@ -789,10 +803,10 @@ async function deleteAll(vm: Vm, offered: Offered[]): Promise<number> {
   return deleted.length === offered.length ? 0 : 1;
 }
 
-function whyKept(found: Exclude<Finding, { offer: Offer }>): string {
+function whyKept(vm: Vm, found: Exclude<Finding, { offer: Offer }>): string {
   if (!found) return "it isn't finished any more";
   if ('unread' in found) return `Kaneo couldn't be read (${found.unread})`;
-  return `${said(found.keep[0].what)} now`;
+  return `${said(foundText(vm, found.keep[0]))} now`;
 }
 
 async function offerAll(vm: Vm): Promise<number> {
@@ -823,7 +837,8 @@ async function offerAll(vm: Vm): Promise<number> {
     if ('offer' in found) offered.push({ ...leftover, offer: found.offer });
     else {
       const but = reason && `${reason}, but `;
-      kept.push(...found.keep.map(({ what, see }) => ({ name: leftover.name, what: `${but}${what}`, see })));
+      const named = found.keep.map((k) => ({ name: leftover.name, what: `${but}${foundText(vm, k)}`, see: k.see }));
+      kept.push(...named);
     }
   }
   if (offered.length) printOffered(vm, offered);

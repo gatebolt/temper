@@ -817,6 +817,31 @@ describe('what changes after it was judged', { concurrency: true }, () => {
     assert.match(t.output(), /old-app {3}was moved to ~\S+ by a prune that was cut off, and its old place is taken\n/);
   });
 
+  test('what is found inside is named by the place it went back to', async () => {
+    for (const repo of [LINKS, OLD]) {
+      let sha = '';
+      let change = () => {};
+      const t = vm([links(card(12, 'Done'))], {
+        answers: ['y'],
+        github: onAsk(
+          3,
+          () => sha,
+          () => change(),
+        ),
+      });
+      const dir = t.clone(repo);
+      const tree = t.build(repo, 'feat/link-12-a$b');
+      sha = git(tree, 'rev-parse', 'HEAD');
+      const at = repo === LINKS ? tree : dir;
+      change = () => hermeticGit(['init', '-q', join(trashOf(t), inTrash(t)[0], '0', 'inner')]);
+      assert.equal(await t.prune(), 1);
+      const inner = join(at, 'inner', '.git');
+      const shown = repo === LINKS ? `"${inner.replace('$', '\\$')}"` : inner.replace(t.home, '~');
+      assert.ok(t.stderr().includes(`holds another git repo: ${shown} now.`), t.stderr());
+      assert.ok(existsSync(join(at, 'inner')));
+    }
+  });
+
   test('what a killed run had moved and not judged goes back, and is judged', async () => {
     const t = vm([links(card(12, 'Done'))], { answers: [''] });
     t.clone(LINKS);
@@ -839,6 +864,7 @@ describe('what changes after it was judged', { concurrency: true }, () => {
     mkdirSync(join(dir, '0'), { recursive: true });
     writeFileSync(join(dir, 'note.json'), JSON.stringify({ name: 'x', what: 'y', from: [outside] }));
     await t.prune();
+    assert.match(t.output(), /a prune that was cut off, and its old place isn't one of temper's\n/);
     assert.equal(existsSync(outside), false);
     assert.ok(existsSync(join(dir, '0')));
   });
@@ -871,6 +897,25 @@ describe('what else lies in the trash', { concurrency: true }, () => {
     writeFileSync(join(dir, 'note.json'), JSON.stringify({ name: from, what: 'code files', from: [from] }));
     return dir;
   };
+
+  test('why one stays there is said: its note, or its old place', async () => {
+    const t = vm([links()]);
+    const dir = t.clone(LINKS);
+    writeFileSync(join(moved(t, 'moved-note', dir), 'note.json'), '{');
+    moved(t, 'moved-gone', join(dir, '..', 'gone', 'link-1-a'));
+    moved(t, 'moved-taken', dir);
+    writeFileSync(join(moved(t, 'moved-more', join(dir, '..', 'free')), 'more'), '');
+    assert.equal(await t.prune(), 0, t.output());
+    for (const [name, why] of [
+      ['note', "its note can't be read"],
+      ['gone', 'the folder it was in is gone'],
+      ['taken', 'its old place is taken'],
+      ['more', "it holds something that its note doesn't name"],
+    ]) {
+      const line = `was moved to ~/.local/share/temper-watch/pruned/moved-${name} by a prune that was cut off, and ${why}\n`;
+      assert.ok(t.output().includes(line), `${name}\n${t.output()}`);
+    }
+  });
 
   test("a folder that can't be read or put back is kept and named, and the rest goes", async () => {
     const t = vm([links(card(12, 'Done'))], { answers: ['y'] });

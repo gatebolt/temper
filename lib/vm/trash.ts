@@ -16,7 +16,7 @@ import {
 import path from 'node:path';
 import { mirrorsDir, reposDir, shareDir, trashDir } from '../paths.ts';
 import type { Vm } from './context.ts';
-import { deleteAt, entries, isThere, mountPoints, pathProblem, reasonOf } from './files.ts';
+import { deleteAt, entries, isThere, mountPoints, pathProblem, realOf, reasonOf } from './files.ts';
 import type { Tally } from './files.ts';
 
 const MOVED = 'moved-';
@@ -75,14 +75,28 @@ export const placeOf = ({ dir, from }: Trash, file: string) => {
   return n < 0 ? file : placeIn(dir, n);
 };
 
-// Moves one thing back to its old path, unless that is taken or gone. Whether it did.
-function moveBack(home: string, at: string, file: string): boolean {
+// Gives a path in this folder of the trash, or a text with such paths in it, as it was before the move.
+export function asBefore({ dir, from }: Trash): (text: string) => string {
+  const places = from.flatMap((file, n) =>
+    [placeIn(dir, n), realOf(placeIn(dir, n))].flatMap((at) => (at ? [{ at, file }] : [])),
+  );
+  // So that the place 1 isn't found in the place 10.
+  const ends = (text: string) => /^([^\w-]|$)/.test(text);
+  const back = (text: string, { at, file }: (typeof places)[number]) =>
+    text.split(at).reduce((before, after) => `${before}${ends(after) ? file : at}${after}`);
+  return (text) => places.reduce(back, text);
+}
+
+// Moves one thing back to its old path, or gives why that can't be.
+function moveBack(home: string, at: string, file: string): string | null {
   const parent = path.dirname(file);
-  const isOurs = [reposDir(home), mirrorsDir(home)].some((root) => isThere(parent) && !pathProblem(root, parent));
+  const roots = [reposDir(home), mirrorsDir(home)];
+  if (roots.every((root) => pathProblem(root, parent))) return "its old place isn't one of temper's";
+  if (!isThere(parent)) return 'the folder it was in is gone';
   // A rename would replace an empty folder there.
-  if (!isOurs || isThere(file)) return false;
+  if (isThere(file)) return 'its old place is taken';
   renameSync(at, file);
-  return true;
+  return null;
 }
 
 // Moves everything back to its old path. Why something stays in the trash, or null. It doesn't throw: one folder that
@@ -97,13 +111,16 @@ export function putBack(home: string, { dir, from }: Trash): string | null {
   for (const [n, file] of from.entries()) {
     const at = placeIn(dir, n);
     try {
-      if (isThere(at) && !moveBack(home, at, file)) why ??= 'its old place is taken';
+      const stays = isThere(at) ? moveBack(home, at, file) : null;
+      why ??= stays;
     } catch (err) {
       why ??= `it can't be put back: ${reasonOf(err)}`;
     }
   }
   if (why) return why;
-  if (!entries(dir).every((name) => name === NOTE)) return 'its old place is taken';
+  if (!entries(dir).every((name) => name === NOTE)) {
+    return from.length ? "it holds something that its note doesn't name" : "its note can't be read";
+  }
   try {
     rmSync(dir, { recursive: true });
   } catch (err) {
