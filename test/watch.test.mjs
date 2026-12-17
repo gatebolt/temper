@@ -7,6 +7,8 @@ import {
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { IDENTITY } from './helpers/board-fixture.mjs';
@@ -454,7 +456,8 @@ test('each repo gets its own clone under ~/.local/share/temper-watch/repos and t
   }
   assert.equal(realpathSync(t.calls()[1].cwd), realpathSync(t.clone('o/other')));
   assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
-  assert.deepEqual(readdirSync(t.home).sort(), ['.config', '.local']);
+  // ~/.claude is the (fake) claude's own, where it keeps its transcripts.
+  assert.deepEqual(readdirSync(t.home).sort(), ['.claude', '.config', '.local']);
   assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')).sort(), ['kaneo', 'kaneo-bot']);
   assert.deepEqual(readdirSync(join(t.home, '.local')).sort(), ['share', 'state']);
 });
@@ -669,14 +672,16 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
 
 test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
   const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-settings-')));
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024 });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024 });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
   assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number/);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "uploadLimitBytes": 0 }');
+  assert.throws(() => readWatchSettings({ home: base }), /uploadLimitBytes must be a positive number/);
 });
 
 test('moving a Blocked card out of Blocked resets its fix rounds and spend', async () => {
@@ -1125,7 +1130,90 @@ test('each session leaves one session comment with its commits, files, check, fi
   assert.match(text, /\nFiles changed: 1: feat-one\.txt\n/);
   assert.match(text, /\nCheck: clean\n/);
   assert.match(text, new RegExp(`\\nKeys: temper KAN-1 ${id} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
-  assert.match(text, /\nTranscript: none found$/);
+  assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\)$`));
+});
+
+// --- Transcripts -----------------------------------------------------------------------------------------------
+
+const keptTranscript = (t, id) => join(t.state, 'transcripts', 'KAN-1', `${id}.jsonl`);
+const sessionLine = (t) => t.comments('s').find((c) => /^🔧 temper: Session /.test(c))?.split('\n').at(-1);
+const gunzipped = (uploads) => gunzipSync(Buffer.concat(uploads.map((u) => u.bytes))).toString('utf8');
+
+test('a session\'s transcript is kept on the VM and linked from its comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ emit: 'build: one — hello' }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const kept = readFileSync(keptTranscript(t, id), 'utf8');
+  assert.match(kept, /build: one — hello/);
+  const uploads = fake.state.uploads;
+  assert.deepEqual(uploads.map((u) => [u.taskId, u.filename, u.contentType]),
+    [[t.tasks.s.id, `${id}.jsonl.gz`, 'application/gzip']]);
+  assert.equal(uploads[0].headers.authorization, undefined, 'no Kaneo key went to S3');
+  assert.equal(gunzipped(uploads), kept);
+  assert.equal(sessionLine(t), `Transcript: [${id}.jsonl.gz](${uploads[0].url})`);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+test('a large transcript is uploaded in parts', async () => {
+  const limit = 200 * 1024;
+  const text = `${randomBytes(500 * 1024).toString('base64')}\n`;
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], watch: JSON.stringify({ uploadLimitBytes: limit }),
+    script: { '*': [{ transcript: text }, ...done] } });
+  fake.state.uploadLimit = limit;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const uploads = fake.state.uploads;
+  assert.ok(uploads.length > 1, `${uploads.length} parts`);
+  const names = uploads.map((u, i) => `${id}.jsonl.part${i + 1}of${uploads.length}.gz`);
+  assert.deepEqual(uploads.map((u) => u.filename), names);
+  assert.equal(gunzipped(uploads), text);
+  assert.equal(sessionLine(t), `Transcript: ${uploads.map((u) => `[${u.filename}](${u.url})`).join(', ')}`);
+});
+
+test('a failed upload is noted and the card still lands', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ worktree: 'kan-1-add-thing' }, { commit: 'add thing' }, ...ready] } });
+  fake.state.uploadFails = true;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  assert.equal(sessionLine(t),
+    `Transcript: not uploaded — storage unavailable; kept on the VM at ${keptTranscript(t, id)}`);
+  assert.ok(existsSync(keptTranscript(t, id)));
+  assert.match(t.events(), /^KAN-1 watch: note — transcript not uploaded: storage unavailable$/m);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.ghState().prs.length, 1);
+  assert.notEqual(await t.column('s'), 'Blocked');
+});
+
+test('a missing transcript is noted in the session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  // Claude keeps its transcripts under CLAUDE_CONFIG_DIR when it is set; the fake writes under ~/.claude regardless.
+  const env = { ...t.env, CLAUDE_CONFIG_DIR: join(t.base, 'claude-config') };
+  assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+  assert.equal(sessionLine(t), 'Transcript: none found');
+  assert.deepEqual(fake.state.uploads, []);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+test('no uploaded transcript contains a key, the bot password or the GitHub token', async () => {
+  const fromGh = 'gho_FROM-GH-AUTH-555';
+  const fromEnv = 'ghp_FROM-ENV-444';
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [
+    { emit: `found ${BOT_PASSWORD}, ${TOKEN}, ${fromEnv} and ${fromGh}` }, { sh: 'cat "$TEMPER_KANEO_KEY_FILE"' },
+    ...done] } });
+  const ghDir = join(t.base, 'auth-gh');
+  fakeBin(ghDir, 'gh', `#!/bin/sh\n[ "$1 $2" = "auth token" ] && echo ${fromGh}\n`);
+  const env = { ...t.env, PATH: `${ghDir}:${t.env.PATH}`, GH_TOKEN: fromEnv };
+  assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const sessionKey = /key=(kan_\S+)/.exec(readFileSync(keptTranscript(t, id), 'utf8'))?.[1];
+  assert.ok(sessionKey, 'the session read its key into its transcript');
+  const uploaded = gunzipped(fake.state.uploads);
+  assert.match(uploaded, /found \[redacted\], \[redacted\], \[redacted\] and \[redacted\]/);
+  for (const secret of [BOT_PASSWORD, TOKEN, fromEnv, fromGh, sessionKey, ...botKeys()]) {
+    assert.ok(!uploaded.includes(secret), secret);
+    assert.ok(!t.events().includes(secret), secret);
+  }
 });
 
 test('a crashed session still gets its session comment', async () => {

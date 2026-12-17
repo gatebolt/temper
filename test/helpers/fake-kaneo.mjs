@@ -32,8 +32,14 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     sessions: new Map(),
     members: [{ workspaceId: 'ws1', userId: 'u_owner', role: 'owner' }],
     roles: [],
+    // Kaneo's S3_MAX_IMAGE_UPLOAD_BYTES; `uploadFails` refuses every presign. `uploads` holds each finished file.
+    uploadLimit: 10 * 1024 * 1024,
+    uploadFails: false,
+    pendingUploads: new Map(),
+    uploads: [],
   };
   let currentUserId = 'u_owner';
+  let baseUrl;
 
   state.keysOf = (userId) => state.keys.filter((k) => k.userId === userId);
   state.expireKeys = () => { for (const k of state.keys) k.expiresAt = new Date(Date.now() - 1000).toISOString(); };
@@ -142,6 +148,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         return [200, column];
       }
       case 'POST task': {
+        if (a === 'image-upload') return imageUpload(segments.slice(2), body);
         const task = state.addTask({ projectId: a, title: body.title, status: body.status, description: body.description });
         task.priority = body.priority;
         return [200, task];
@@ -218,6 +225,29 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       }
       default: return [404, { message: `no route ${method} /${segments.join('/')}`, code: 'NOT_FOUND' }];
     }
+  }
+
+  // Kaneo's presign answers a PUT URL on S3 (here, on this server) that lives 5 minutes; finalize records the file.
+  function imageUpload([taskId, step], body) {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+    if (!holds(currentUserId, state.projects.find((x) => x.id === task.projectId)?.workspaceId, 'task:update')) return denied;
+    const fields = ['filename', 'contentType', 'size', 'surface'];
+    if (fields.some((f) => body?.[f] === undefined)) return [400, { message: 'missing a field', code: 'VALIDATION_ERROR' }];
+    if (step === 'finalize') {
+      const pending = state.pendingUploads.get(body.key);
+      if (!pending || pending.taskId !== taskId || !pending.bytes) return [400, { message: 'no such upload', code: 'BAD_REQUEST' }];
+      state.pendingUploads.delete(body.key);
+      const id = nextId('f');
+      const url = `${baseUrl}/files/${body.key}`;
+      state.uploads.push({ id, taskId, filename: body.filename, contentType: body.contentType, bytes: pending.bytes, headers: pending.headers, url });
+      return [200, { id, url }];
+    }
+    if (state.uploadFails) return [500, { message: 'storage unavailable', code: 'INTERNAL_SERVER_ERROR' }];
+    if (body.size > state.uploadLimit) return [400, { message: 'file too large', code: 'BAD_REQUEST' }];
+    const key = `${taskId}/${randomBytes(6).toString('hex')}-${body.filename}`;
+    state.pendingUploads.set(key, { taskId, bytes: null });
+    return [200, { key, uploadUrl: `${baseUrl}/s3/${key}`, headers: { 'content-type': body.contentType } }];
   }
 
   function descriptionPage(taskId, offset, version) {
@@ -371,11 +401,24 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
   }
 
   const requests = [];
+  // The presigned S3 PUT: binary, and S3's rather than Kaneo's, so not in `requests`. Its headers are kept with the
+  // upload, to show no Kaneo key went to S3.
+  function s3Put(req, res, bytes, url) {
+    const key = decodeURIComponent(url.pathname.slice('/s3/'.length));
+    const pending = state.pendingUploads.get(key);
+    if (req.method !== 'PUT' || !pending) { res.writeHead(403); res.end(); return; }
+    Object.assign(pending, { bytes, headers: req.headers });
+    res.writeHead(200);
+    res.end();
+  }
+
   const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
+    const chunks = [];
+    req.on('data', (chunk) => { chunks.push(chunk); });
     req.on('end', () => {
       const url = new URL(req.url, 'http://fake');
+      if (url.pathname.startsWith('/s3/')) return s3Put(req, res, Buffer.concat(chunks), url);
+      const raw = Buffer.concat(chunks).toString('utf8');
       const body = raw ? JSON.parse(raw) : undefined;
       const entry = { method: req.method, path: url.pathname + url.search, headers: req.headers, body };
       requests.push(entry);
@@ -404,8 +447,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
   // call closes a socket the client still thinks is open. Only the client closes idle sockets.
   server.keepAliveTimeout = 0;
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
   return {
-    url: `http://127.0.0.1:${server.address().port}`,
+    url: baseUrl,
     state,
     requests,
     close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),

@@ -26,9 +26,12 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file
 //   {exit: code}
 //   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
+//   {transcript: text}      the session's transcript is exactly this text, from now on
+// Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
+// every event it prints, and each sh action's output as a tool result.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,7 +48,16 @@ appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(),
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
 const actions = script[ticket + '#' + run] ?? script[ticket] ?? script['*'] ?? [];
 
-const out = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
+const hasSession = argv.includes('--session-id');
+const sessionId = argv[argv.indexOf('--session-id') + 1];
+const transcriptDir = join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
+const transcript = join(transcriptDir, sessionId + '.jsonl');
+let transcriptGiven = false;
+if (hasSession) { mkdirSync(transcriptDir, { recursive: true }); writeFileSync(transcript, ''); }
+const record = (event) => {
+  if (hasSession && !transcriptGiven) appendFileSync(transcript, JSON.stringify(event) + '\\n');
+};
+const out = (event) => { record(event); process.stdout.write(JSON.stringify(event) + '\\n'); };
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const board = (verb, args) => execFileSync(process.execPath, ['${BOARD}', verb, '--project', process.env.TEMPER_KANEO_PROJECT, '--json', JSON.stringify(args)], { stdio: 'ignore' });
 let worktree = process.cwd();
@@ -67,7 +79,15 @@ for (const a of actions) {
   } else if ('move' in a) board('card-move', { ref: ticket, column: a.move });
   else if ('label' in a) board('card-label', { ref: ticket, name: a.label });
   else if ('board' in a) board(a.board[0], a.board[1]);
-  else if ('sh' in a) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, execFileSync('/bin/sh', ['-c', a.sh], { encoding: 'utf8', cwd: worktree }));
+  else if ('sh' in a) {
+    const said = execFileSync('/bin/sh', ['-c', a.sh], { encoding: 'utf8', cwd: worktree });
+    record({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: said }] } });
+    if (process.env.FAKE_CLAUDE_SH_LOG) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, said);
+  }
+  else if ('transcript' in a) {
+    if (hasSession) writeFileSync(transcript, a.transcript);
+    transcriptGiven = true;
+  }
   else if ('sleep' in a) await new Promise((r) => setTimeout(r, a.sleep));
   else if ('advanceClock' in a) {
     const clock = process.env.FAKE_CLOCK;
