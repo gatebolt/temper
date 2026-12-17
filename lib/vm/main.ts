@@ -5,6 +5,7 @@ import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
 import { install } from './install.ts';
 import { CommandRunning } from './lock.ts';
+import { logs } from './logs.ts';
 import { rotate } from './rotate.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
@@ -18,7 +19,7 @@ export interface Command {
 }
 
 // In the order the help lists them.
-const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate];
+const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate, logs];
 
 const help = () =>
   [

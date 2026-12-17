@@ -3,6 +3,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { redact } from '../events.ts';
@@ -22,6 +23,8 @@ export interface RunOptions {
   evenCancelled?: boolean;
   // Told the program's pid as soon as it runs.
   onStart?: (pid: number) => void;
+  // Given what the program prints on stdout, as it comes. The result's stdout is then empty.
+  onStdout?: (chunk: Buffer) => void;
 }
 
 export interface Vm {
@@ -39,6 +42,8 @@ export interface Vm {
   // Ends with the program, not with what it leaves running. Never throws. Status 127 is a missing program, 126 one that
   // can't be started, 124 one that took longer than timeoutMs, and 130 one that Ctrl-C stopped or kept from starting.
   run: (cmd: string, args: string[], opts?: RunOptions) => Promise<RunResult>;
+  // `run` for a program that goes on until `signal` aborts: `onLine` gets each line it prints, as it comes.
+  spawn: (cmd: string, args: string[], onLine: (line: string) => void) => Promise<RunResult>;
   fetch: typeof fetch;
   now: () => number;
   // Throws Cancelled as soon as `signal` aborts, or with `evenCancelled` sleeps on.
@@ -82,7 +87,7 @@ process.on('exit', () => running.forEach((child) => signalGroup(child, 'SIGKILL'
 
 export const runner =
   (env: NodeJS.ProcessEnv, signal: AbortSignal): Vm['run'] =>
-  (cmd, args, { input, timeoutMs, env: own, cwd, evenCancelled = false, onStart } = {}) =>
+  (cmd, args, { input, timeoutMs, env: own, cwd, evenCancelled = false, onStart, onStdout } = {}) =>
     new Promise((resolve) => {
       const refuse = (status: number, stderr: string) => resolve({ status, stdout: '', stderr });
       if (signal.aborted && !evenCancelled) return refuse(130, `${cmd} was cancelled`);
@@ -107,12 +112,15 @@ export const runner =
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];
       let chunks = 0;
-      const keep = (to: Buffer[]) => (chunk: Buffer) => {
+      const keep = (take: (chunk: Buffer) => void) => (chunk: Buffer) => {
         chunks += 1;
-        to.push(chunk);
+        take(chunk);
       };
-      child.stdout.on('data', keep(stdout));
-      child.stderr.on('data', keep(stderr));
+      child.stdout.on('data', keep(onStdout ?? ((chunk) => stdout.push(chunk))));
+      child.stderr.on(
+        'data',
+        keep((chunk) => stderr.push(chunk)),
+      );
       // A program that doesn't read all its input is fine: its own status counts.
       child.stdin.on('error', () => {});
       child.stdin.end(input ?? '');
@@ -175,6 +183,20 @@ export const runner =
       child.on('close', finish);
     });
 
+export const spawner =
+  (run: Vm['run']): Vm['spawn'] =>
+  (cmd, args, onLine) => {
+    const decoder = new StringDecoder();
+    // What the program never ended with a newline is not given: half a line can hold half a secret, which nothing hides.
+    let rest = '';
+    const onStdout = (chunk: Buffer) => {
+      const lines = (rest + decoder.write(chunk)).split('\n');
+      rest = lines.pop()!;
+      lines.forEach(onLine);
+    };
+    return run(cmd, args, { onStdout });
+  };
+
 // Why this user on this machine can't use temper's commands, or null.
 export function refusal({ platform, uid }: Pick<Vm, 'platform' | 'uid'>): string | null {
   const checked = checkPlatform(platform);
@@ -213,6 +235,7 @@ export function realVm(): Vm {
   const term = createTerminal({ input: stdin, output: stdout.isTTY ? stdout : stderr, signal, interrupt });
   process.on('exit', term.close);
   const secrets: string[] = [];
+  const run = runner(env, signal);
   return {
     home: os.homedir(),
     env,
@@ -224,7 +247,8 @@ export function realVm(): Vm {
     err: hiding(secrets, (line) => stderr.write(`${line}\n`)),
     term,
     secrets,
-    run: runner(env, signal),
+    run,
+    spawn: spawner(run),
     fetch,
     now: Date.now,
     sleep: async (ms, { evenCancelled = false } = {}) => {

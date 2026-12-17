@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statePaths } from '../../lib/paths.ts';
-import { hiding, runner } from '../../lib/vm/context.ts';
+import { hiding, runner, spawner } from '../../lib/vm/context.ts';
 import type { Vm } from '../../lib/vm/context.ts';
 import { Cancelled, NoTerminal } from '../../lib/vm/terminal.ts';
 
@@ -237,6 +237,7 @@ export function fakeVm(options: Options = {}) {
   const controller = new AbortController();
   let clock = options.now ?? NOON;
   const env = { PATH: bin, HOME: home, USER: 'watcher', ...options.env };
+  const run = runner(env, controller.signal);
   const vm: Vm = {
     home,
     env,
@@ -259,7 +260,8 @@ export function fakeVm(options: Options = {}) {
       },
       close: () => {},
     },
-    run: runner(env, controller.signal),
+    run,
+    spawn: spawner(run),
     fetch:
       options.fetch ??
       (async () => {
