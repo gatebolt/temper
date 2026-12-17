@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { KEY_FILE_REL, KeyFileError, keyFilePath, kaneoCredentials, readKaneoKey } from '../lib/keyfile.mjs';
+import {
+  KEY_FILE_REL, BOT_FILE_REL, KeyFileError, keyFilePath, botFilePath, kaneoCredentials, readKaneoKey, readBotLogin, readBotEmail,
+} from '../lib/keyfile.mjs';
 
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 
@@ -90,6 +92,100 @@ test('kaneoCredentials prefers the hand-off variables, else the file', () => {
   assert.deepEqual(kaneoCredentials({ env: { TEMPER_KANEO_URL: 'http://env.example' }, home }),
     { url: 'http://file.example', key: 'filekey' });
   assert.deepEqual(kaneoCredentials({ env: {}, home }), { url: 'http://file.example', key: 'filekey' });
+});
+
+function writeBot(home, text, mode) {
+  const file = botFilePath(home);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  chmodSync(file, mode);
+  return file;
+}
+const botRefusal = (home) => { try { readBotLogin({ home }); } catch (err) { return err; } assert.fail('expected a refusal'); };
+const BOT_TEXT = 'url=http://k.example/\nemail=ai-snr-dev@gatebolt.com\npassword=PW-SECRET-9\n';
+
+test('the bot login lives at ~/.config/temper/kaneo-bot and reads url, email, password', () => {
+  assert.equal(BOT_FILE_REL, '.config/temper/kaneo-bot');
+  const home = newHome();
+  writeBot(home, BOT_TEXT, 0o600);
+  assert.deepEqual(readBotLogin({ home }),
+    { url: 'http://k.example', email: 'ai-snr-dev@gatebolt.com', password: 'PW-SECRET-9' });
+});
+
+test('bot login: refused at 0640, 0604 and 0644, accepted at 0600 and 0400', () => {
+  for (const mode of [0o640, 0o604, 0o644]) {
+    const home = newHome();
+    writeBot(home, BOT_TEXT, mode);
+    const err = botRefusal(home);
+    assert.ok(err instanceof KeyFileError);
+    assert.ok(err.message.includes('~/.config/temper/kaneo-bot'), err.message);
+    assert.match(err.message, /chmod 600/);
+  }
+  for (const mode of [0o600, 0o400]) {
+    const home = newHome();
+    writeBot(home, BOT_TEXT, mode);
+    assert.equal(readBotLogin({ home }).email, 'ai-snr-dev@gatebolt.com');
+  }
+});
+
+test('bot login: a missing file gives the hidden-prompt hint', () => {
+  const err = botRefusal(newHome());
+  assert.ok(err instanceof KeyFileError);
+  assert.match(err.message, /read -rs/);
+  assert.match(err.message, /kaneo-bot/);
+});
+
+test('bot login: a missing email= or password= line is named', () => {
+  const home = newHome();
+  writeBot(home, 'url=http://k.example\npassword=pw\n', 0o600);
+  assert.match(botRefusal(home).message, /email=/);
+  writeBot(home, 'url=http://k.example\nemail=a@b.c\n', 0o600);
+  assert.match(botRefusal(home).message, /password=/);
+  writeBot(home, 'email=a@b.c\npassword=pw\n', 0o600);
+  assert.match(botRefusal(home).message, /url=/);
+});
+
+test('bot login: the password never appears in any error message', () => {
+  const home = newHome();
+  writeBot(home, BOT_TEXT, 0o644);
+  assert.ok(!botRefusal(home).message.includes('PW-SECRET-9'));
+  writeBot(home, 'url=http://k.example\npassword=PW-SECRET-9\n', 0o600);
+  assert.ok(!botRefusal(home).message.includes('PW-SECRET-9'));
+});
+
+test('readBotEmail returns the bot= line, or null', () => {
+  const home = newHome();
+  assert.equal(readBotEmail({ home }), null);
+  writeKey(home, 'url=http://k.example\nkey=abc\n', 0o600);
+  assert.equal(readBotEmail({ home }), null);
+  writeKey(home, 'url=http://k.example\nkey=abc\nbot=ai-snr-dev@gatebolt.com\n', 0o600);
+  assert.equal(readBotEmail({ home }), 'ai-snr-dev@gatebolt.com');
+});
+
+test('kaneoCredentials reads TEMPER_KANEO_KEY_FILE when set, and re-reads it on every call', () => {
+  const home = newHome();
+  writeKey(home, 'url=http://file.example\nkey=filekey\n', 0o600);
+  const keyFile = join(home, 'session-key');
+  writeFileSync(keyFile, 'url=http://s.example/\nkey=one\n');
+  chmodSync(keyFile, 0o600);
+  const env = { TEMPER_KANEO_KEY_FILE: keyFile, TEMPER_KANEO_URL: 'http://env.example', TEMPER_KANEO_TOKEN: 'envkey' };
+  assert.deepEqual(kaneoCredentials({ env, home }), { url: 'http://s.example', key: 'one' });
+  writeFileSync(keyFile, 'url=http://s.example\nkey=two\n');
+  assert.equal(kaneoCredentials({ env, home }).key, 'two');
+});
+
+test('kaneoCredentials refuses a TEMPER_KANEO_KEY_FILE looser than 0600, naming that file', () => {
+  const home = newHome();
+  const keyFile = join(home, 'session-key');
+  writeFileSync(keyFile, 'url=http://s.example\nkey=SECRET123\n');
+  chmodSync(keyFile, 0o644);
+  try { kaneoCredentials({ env: { TEMPER_KANEO_KEY_FILE: keyFile }, home }); assert.fail('expected a refusal'); } catch (err) {
+    assert.ok(err instanceof KeyFileError);
+    assert.ok(err.message.includes(keyFile), err.message);
+    assert.ok(!err.message.includes('.config/temper/kaneo'), err.message);
+    assert.match(err.message, /chmod 600/);
+    assert.ok(!err.message.includes('SECRET123'));
+  }
 });
 
 let fake;
