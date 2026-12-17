@@ -149,10 +149,9 @@ test('the plugin folder resolves to dist from the compiled modules', async () =>
   assert.equal(readVersion(dist), JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
 });
 
-test('temper-watch loads its modules from the compiled copy', () => {
-  const r = spawnSync(process.execPath, [join(dist, 'bin', 'temper-watch')], { encoding: 'utf8' });
-  assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /usage: temper-watch/);
+test('temper is the only command for the watcher', () => {
+  assert.equal(existsSync(join(dist, 'bin', 'temper-watch')), false);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).bin), ['temper']);
 });
 
 test('the temper command runs from the unpacked package, as npm links it', () => {

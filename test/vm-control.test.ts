@@ -6,7 +6,7 @@ import { loopAlive } from '../lib/loop-lock.ts';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, readStatus, removeUnit, serviceState, writeUnit } from '../lib/vm/service.ts';
+import { enable, readStatus, removeUnit, serviceState, unitText, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GONE, NOON, ROOT, fakeVm, installed, putPrograms } from './helpers/fake-vm.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
@@ -349,6 +349,17 @@ test('writeUnit says whether the file changed, and has systemd read it every tim
   );
   const text = readFileSync(join(t.home, '.config', 'systemd', 'user', 'temper-watch.service'), 'utf8');
   assert.ok(text.includes('"/p 100%%/a$$b/bin/temper" "run" "--claude" "/opt/claude"\n'), text);
+});
+
+test("paths in the unit are quoted as systemd reads them, with node's folder first", () => {
+  const node = '/opt/n v/bin/node';
+  const claude = '/c/"x"/claude';
+  const text = unitText({ node, script: '/p 100%/a$b/temper', claude, folders: ['/opt/n v/bin', '/c/"x"', '/100%$'] });
+  assert.ok(
+    text.includes('ExecStart="/opt/n v/bin/node" "/p 100%%/a$$b/temper" "run" "--claude" "/c/\\"x\\"/claude"\n'),
+    text,
+  );
+  assert.ok(text.includes('Environment="PATH=/opt/n v/bin:/c/\\"x\\":/100%%$"\n'), text);
 });
 
 test("the unit's PATH has the folders where each tool was found, in order and once each", async () => {

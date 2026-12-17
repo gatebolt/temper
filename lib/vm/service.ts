@@ -15,17 +15,16 @@ const quoteValue = (s: string) => String(s).replace(/[\\"]/g, '\\$&').replace(/%
 const quoteEnv = (s: string) => `"${quoteValue(s)}"`;
 const quoteArg = (s: string) => `"${quoteValue(s).replace(/\$/g, '$$$$')}"`;
 
-// node's own folder goes first: with nvm, fnm or volta it is the only place npm, and so every gate, lives.
 export function unitText({
   node,
   script,
   claude,
-  folders = [path.dirname(node), path.dirname(claude), '/usr/local/bin', '/usr/bin', '/bin'],
+  folders,
 }: {
   node: string;
   script: string;
   claude: string;
-  folders?: string[];
+  folders: string[];
 }) {
   const exec = [node, script, 'run', '--claude', claude].map(quoteArg).join(' ');
   const PATH = folders.join(':');

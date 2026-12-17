@@ -227,8 +227,10 @@ async function copyOf(platform = 'linux') {
   const kaneo = await startFakeKaneo({ token: 'tok' });
   const config = join(home, '.config', 'temper');
   mkdirSync(config, { recursive: true });
-  const saveKey = (key: string) =>
-    writeFileSync(join(config, 'kaneo'), `url=${kaneo.url}\nkey=${key}\n`, { mode: 0o600 });
+  const saveKey = (key: string, mode = 0o600) => {
+    writeFileSync(join(config, 'kaneo'), `url=${kaneo.url}\nkey=${key}\n`);
+    chmodSync(join(config, 'kaneo'), mode);
+  };
   saveKey('tok');
   const preload = join(base, 'preload.mjs');
   writeFileSync(
@@ -290,22 +292,33 @@ test('temper run exits 1 and logs why when Kaneo refuses the key', async () => {
   assert.doesNotMatch(r.stderr + r.events, /SECRET-KEY/);
 });
 
-test('temper run and temper-watch run read the version before any other module is loaded', async () => {
-  for (const command of ['temper', 'temper-watch']) {
-    const t = await copyOf();
-    cpSync(join(ROOT, 'bin', command), join(t.plugin, 'bin', 'temper'));
-    // Loading any of them now replaces the version, as an update at that moment would.
-    for (const file of readdirSync(join(t.plugin, 'lib'), { recursive: true }).map(String)) {
-      if (!file.endsWith('.ts') || ['version.ts', join('bin', `${command}.ts`)].includes(file)) continue;
-      appendFileSync(
-        join(t.plugin, 'lib', file),
-        `\n(await import('node:fs')).writeFileSync(${JSON.stringify(t.manifest)}, '{"version": "0.18.0"}');\n`,
-      );
-    }
-    const r = await t.run();
-    assert.equal(r.code, 75, r.stderr + r.events);
-    assert.match(r.events, /watch: started — temper 0\.17\.0\n/);
+test('temper run reads the version before any other module is loaded', async () => {
+  const t = await copyOf();
+  // Loading any of them now replaces the version, as an update at that moment would.
+  for (const file of readdirSync(join(t.plugin, 'lib'), { recursive: true }).map(String)) {
+    if (!file.endsWith('.ts') || ['version.ts', join('bin', 'temper.ts')].includes(file)) continue;
+    appendFileSync(
+      join(t.plugin, 'lib', file),
+      `\n(await import('node:fs')).writeFileSync(${JSON.stringify(t.manifest)}, '{"version": "0.18.0"}');\n`,
+    );
   }
+  const r = await t.run();
+  assert.equal(r.code, 75, r.stderr + r.events);
+  assert.match(r.events, /watch: started — temper 0\.17\.0\n/);
+});
+
+test('temper run refuses a gh older than 2.50.0, saying how to upgrade, and a key file others can read', async () => {
+  const old = await copyOf();
+  writeFileSync(join(old.bin, 'gh'), '#!/bin/sh\necho "gh version 2.45.0 (2024-01-01)"\n');
+  const r = await old.run();
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /needs gh 2\.50\.0 or newer; found 2\.45\.0\. .*install_linux\.md/);
+  const open = await copyOf();
+  open.saveKey('SECRET-KEY', 0o644);
+  const refused = await open.run();
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /chmod 600/);
+  assert.doesNotMatch(refused.stderr + refused.events, /SECRET-KEY/);
 });
 
 test('temper run refuses macOS, and flags it does not know', async () => {
@@ -346,7 +359,7 @@ test("a command's own help works on any platform and does nothing", async () => 
 
 test('a command is refused on macOS, on any other platform but Linux, and as root, and does nothing', async () => {
   for (const [options, said] of [
-    [{ platform: 'darwin' }, /^temper-watch runs cards .* macOS is refused\.$/],
+    [{ platform: 'darwin' }, /^temper runs cards .* macOS is refused\.$/],
     [{ platform: 'freebsd' }, /freebsd has none$/],
     [{ uid: 0 }, /root.*run it as the watcher's user$/],
   ] as [object, RegExp][]) {

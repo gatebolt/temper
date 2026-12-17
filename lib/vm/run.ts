@@ -36,7 +36,7 @@ export async function run({
   const controller = new AbortController();
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => controller.abort());
   if (process.platform !== 'darwin') {
-    process.stderr.write(`temper-watch: ${UNSANDBOXED_WARNING.replace(/^watch: /, '')}\n`);
+    process.stderr.write(`temper: ${UNSANDBOXED_WARNING.replace(/^watch: /, '')}\n`);
   }
   try {
     await runWatcher({

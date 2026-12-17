@@ -214,6 +214,13 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.deepEqual([...unread.did(), ...broken.did()], []);
   });
 
+  test('a missing claude is one problem, not three', async () => {
+    const t = bare({ programs: { claude: GONE } });
+    assert.equal(await install(t), 1);
+    assert.match(t.output(), /✗ Claude Code isn't installed\n {6}Fix: .*\nNothing was changed\. Fix this and/);
+    assert.deepEqual(t.did(), []);
+  });
+
   test("npx's cache is refused before anything is checked", async () => {
     const t = bare({ pluginDir: '/home/watcher/.npm/_npx/0123abcd/node_modules/@gatebolt/temper/dist' });
     assert.equal(await install(t), 1);

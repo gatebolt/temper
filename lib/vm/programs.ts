@@ -51,6 +51,7 @@ export function findClaude(folders: string | undefined): string | null {
 }
 
 // The folders a new unit looks in: where this shell finds each tool, then the system's.
+// node's own folder goes first: with nvm, fnm or volta it is the only place npm, and so every gate, lives.
 export function toolFolders(vm: Vm, claude: string | null): string[] {
   const files = [process.execPath, claude, ...['gh', 'git', 'npm'].map((name) => locate(name, vm.env.PATH))];
   const folders = new Map<string, string>();

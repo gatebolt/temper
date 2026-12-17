@@ -14,6 +14,7 @@ const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-p
 
 test('macOS is refused, with no way round it; Linux passes', () => {
   assert.deepEqual(checkPlatform('darwin'), { ok: false, message: PLATFORM_REFUSAL });
+  assert.match(PLATFORM_REFUSAL, /^temper runs cards /);
   assert.deepEqual(checkPlatform('linux'), { ok: true });
   const run = spawnSync(process.execPath, [BIN, 'platform'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
   if (process.platform === 'darwin') {
@@ -26,7 +27,7 @@ test('macOS is refused, with no way round it; Linux passes', () => {
 });
 
 test('node below 22.21, and 23, are refused with the clear message', () => {
-  const message = (v) => `temper-watch needs Node 22.21+ or 24+; found v${v}.`;
+  const message = (v) => `temper needs Node 22.21+ or 24+; found v${v}.`;
   for (const v of ['20.11.0', '21.9.9', '22.0.0', '22.20.0', '23.0.0', '23.5.0']) {
     assert.deepEqual(checkNode(v), { ok: false, message: message(v) }, v);
   }
@@ -61,7 +62,7 @@ test('gh below 2.50.0, or none, is refused with how to upgrade', () => {
     assert.equal(r.ok, false, v);
     assert.match(r.message, new RegExp(`needs gh 2\\.50\\.0 or newer; found ${v.replace(/\./g, '\\.')}\\. .*install_linux\\.md`));
   }
-  assert.match(checkGh('').message, /found no gh on PATH/);
+  assert.match(checkGh('').message, /^temper needs gh 2\.50\.0 or newer, and found no gh on PATH/);
   for (const v of ['2.50.0', '2.51.0', '3.0.0']) assert.deepEqual(checkGh(`gh version ${v} (x)`), { ok: true, version: v });
   const bin = mkdtempSync(join(tmpdir(), 'temper-preflight-gh-'));
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh version 2.45.0 (2024-01-01)"\n', { mode: 0o755 });
