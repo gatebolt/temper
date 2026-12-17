@@ -1,11 +1,12 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, realpath, symlink, cp } from 'node:fs/promises';
+import { mkdir, writeFile, symlink, cp } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GUARD = join(ROOT, 'bin', 'temper-guard');
@@ -15,7 +16,7 @@ const PROJECT = 'proj-own';
 let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, trashDir, wrapperDir, hooksDir;
 
 before(async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-')));
+  const base = tempDir('temper-guard-');
   loop = join(base, 'clone');
   worktree = join(loop, '.claude', 'worktrees', 'x');
   await mkdir(worktree, { recursive: true });
@@ -324,7 +325,7 @@ test('denies file-tool writes outside the worktrees and the temp dir', async () 
 });
 
 test('allows file-tool writes in the worktree and the temp dir', async () => {
-  const scratch = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-scratch-')));
+  const scratch = tempDir('temper-guard-scratch-');
   await assertAllowed(decide('Write', { file_path: join(worktree, 'docs', 'plan.md'), content: 'x' }, worktree),
     'worktree file');
   await assertAllowed(decide('Edit', { file_path: 'src/a.js', old_string: 'a', new_string: 'b' }, worktree),
@@ -353,7 +354,7 @@ test('denies rm aimed outside the card\'s worktree', async () => {
     `rm -rf ${worktree}`,
     'rm -rf "$X"',
   ]) await assertDenied(bash(cmd, worktree), cmd);
-  const scratch = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-rm-')));
+  const scratch = tempDir('temper-guard-rm-');
   await assertAllowed(bash(`rm -rf ${scratch}/x`, worktree), 'rm in the temp dir');
 });
 
@@ -632,7 +633,7 @@ test('known pass-throughs the guard does not see', async () => {
 
 test('the guard launcher denies when its body cannot load', async () => {
   // a copy of bin/ with no lib/ beside it
-  const broken = await mkdtemp(join(tmpdir(), 'temper-guard-broken-'));
+  const broken = tempDir('temper-guard-broken-');
   await mkdir(join(broken, 'bin'));
   await cp(GUARD, join(broken, 'bin', 'temper-guard'));
   await cp(join(ROOT, 'bin', 'package.json'), join(broken, 'bin', 'package.json'));

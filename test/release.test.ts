@@ -1,25 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const MANIFESTS = ['package.json', '.claude-plugin/plugin.json'];
-const temp = () => realpathSync(mkdtempSync(join(tmpdir(), 'temper-release-')));
+const temp = () => tempDir('temper-release-');
 
 // The odd spacing and the second version stand for formatting a rewrite through JSON would lose or get wrong.
 const pkgText = (v: string) =>

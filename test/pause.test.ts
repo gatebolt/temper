@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { clearPause, readPause, writePause } from '../lib/vm/pause.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
-const newHome = () => realpathSync(mkdtempSync(join(tmpdir(), 'temper-pause-')));
+const newHome = () => tempDir('temper-pause-');
 const NOON = Date.UTC(2026, 11, 17, 12);
 
 function saved(text: string) {

@@ -4,7 +4,6 @@ import { spawn } from 'node:child_process';
 import {
   appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -34,6 +33,7 @@ import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
   FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
 } from '../lib/watch.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
@@ -67,7 +67,7 @@ async function setup({
   // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
   // limit is lifted with it: kaneo-auth.test holds the fake to the limit, and test/live holds Kaneo to it.
   fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-')));
+  const base = tempDir('temper-watch-');
   const home = join(base, 'home');
   mkdirSync(join(home, '.config', 'temper'), { recursive: true, mode: 0o700 });
   // temper-board run by hand reads the user's key file; the watcher and its card sessions never do.
@@ -692,7 +692,7 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
 });
 
 test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-settings-')));
+  const base = tempDir('temper-watch-settings-');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024 });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
@@ -1433,7 +1433,7 @@ test('the old Duration comment is gone: tokens and cost are on the one session c
 
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
   async () => {
-  const pidFile = join(tmpdir(), `temper-daemon-${process.pid}-${Date.now()}`);
+  const pidFile = join(tempDir('temper-daemon-'), 'pid');
   const t = await setup({
     cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
     script: { '*': [{ daemon: pidFile }, { label: 'ready-to-land' }, { sleep: 60_000 }] },

@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, mock, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -31,6 +30,7 @@ import {
 import { BOT, SESSION, SIGN_IN, json, refusal, repoBody, saveBot, setUp, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const { waitFor } = await import(new URL('./helpers/wait-for.mjs', import.meta.url).href);
 process.env.TZ = 'UTC';
@@ -509,7 +509,7 @@ test('an unsupported Node is broken', async () => {
 });
 
 test("npm's global folder must be writable", { skip: process.getuid?.() === 0 }, async () => {
-  const prefix = mkdtempSync(join(tmpdir(), 'temper-prefix-'));
+  const prefix = tempDir('temper-prefix-');
   mkdirSync(join(prefix, 'lib', 'node_modules'), { recursive: true });
   chmodSync(join(prefix, 'lib', 'node_modules'), 0o555);
   const t = await healthy({ programs: { npm: without(NPM, { 'prefix -g': `echo '${prefix}'` }) } });

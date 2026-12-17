@@ -1,17 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { SAFETY_NET_VERSION, ensureSafetyNet, safetyNetHook, writeSafetyNetConfig } from '../lib/safety-net.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
-const tempDir = async () => realpath(await mkdtemp(join(tmpdir(), 'temper-safety-net-')));
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 test('Safety Net denies the bot login file', async () => {
-  const base = await tempDir();
+  const base = tempDir('temper-safety-net-');
   const botFile = join(base, 'home', '.config', 'temper', 'kaneo-bot');
   writeSafetyNetConfig({ dir: join(base, 'sn'), keyFile: join(base, 'k'), botFile, stateDir: join(base, 'state'),
     mirrorsDir: join(base, 'm'), home: join(base, 'home') });
@@ -19,7 +17,7 @@ test('Safety Net denies the bot login file', async () => {
 });
 
 test('writes policy, rule.json and the temper rulebook', async () => {
-  const base = await tempDir();
+  const base = tempDir('temper-safety-net-');
   const dir = join(base, 'state', 'safety-net');
   const keyFile = join(base, 'home', '.config', 'temper', 'kaneo');
   const home = join(base, 'home');
@@ -57,7 +55,7 @@ test('writes policy, rule.json and the temper rulebook', async () => {
 });
 
 test('the hook blocks on failure and pins the version', async () => {
-  const base = await tempDir();
+  const base = tempDir('temper-safety-net-');
   const dir = join(base, 'safety-net');
   const pkgDir = join(dir, 'pkg');
   const hook = safetyNetHook({ dir, nodePath: '/opt/node/bin/node', pkgDir });
@@ -74,7 +72,7 @@ test('the hook blocks on failure and pins the version', async () => {
 });
 
 test('ensureSafetyNet installs once', async () => {
-  const base = await tempDir();
+  const base = tempDir('temper-safety-net-');
   const bin = join(base, 'bin');
   const calls = join(bin, 'npm.calls');
   // Writes the package.json an install of the pinned version leaves behind.

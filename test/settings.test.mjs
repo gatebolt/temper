@@ -2,12 +2,13 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 import { buildSettings, writeSessionSettings } from '../lib/settings.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'tok-SECRET-123';
@@ -26,7 +27,7 @@ function run(file, args, env = {}) {
 }
 
 before(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), 'temper-settings-')));
+  base = tempDir('temper-settings-');
   HOME = join(base, 'home');
   await mkdir(HOME);
   origin = join(base, 'app.git');

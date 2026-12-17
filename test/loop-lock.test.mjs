@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { loopAlive, releaseLock, takeLock } from '../lib/loop-lock.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
-const lockFile = () => join(realpathSync(mkdtempSync(join(tmpdir(), 'temper-lock-'))), 'p', 'loop.pid');
+const lockFile = () => join(tempDir('temper-lock-'), 'p', 'loop.pid');
 const live = (...pids) => (pid) => pids.includes(pid);
 
 test('the lock is taken when free, refused while a live loop holds it, and released only by its holder', () => {

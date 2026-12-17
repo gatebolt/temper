@@ -1,21 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Linter } from 'eslint';
 import { readVersion } from '../lib/version.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const LINUX = "Object.defineProperty(process, 'platform', { value: 'linux' }); process.getuid = () => 1000";
@@ -25,7 +16,7 @@ let dist: string;
 let files: string[];
 
 before(() => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-package-')));
+  base = tempDir('temper-package-');
   execFileSync(process.execPath, [join(ROOT, 'scripts', 'build.ts')], { cwd: ROOT, stdio: 'pipe' });
   const out = join(base, 'out');
   mkdirSync(out);

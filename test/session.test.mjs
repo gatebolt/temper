@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startSession } from '../lib/session.ts';
 import { alive } from './helpers/alive.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 function session(script, { pidFile } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-session-')));
+  const base = tempDir('temper-session-');
   const out = join(base, 'out');
   const start = () =>
     startSession({

@@ -1,9 +1,10 @@
 // Every git a test runs must target a dir under one temp root, with GIT_* repo variables stripped: `git rebase
 // --exec` exports GIT_DIR and would otherwise hit the real repo.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { tempDir } from './temp-dir.ts';
 
 const TMP = realpathSync(tmpdir());
 
@@ -64,7 +65,7 @@ export function sealProcessEnv() {
   process.env.GIT_CEILING_DIRECTORIES = TMP;
   Object.assign(process.env, NO_AUTO_MAINTENANCE);
   for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME']) delete process.env[k];
-  process.env.HOME = mkdtempSync(join(TMP, 'temper-test-home-'));
+  process.env.HOME = tempDir('temper-test-home-');
 }
 
 function targetsOf(args) {

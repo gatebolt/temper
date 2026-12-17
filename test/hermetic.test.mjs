@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { makeBare, makeRepo, refsOf } from './helpers/git-fixture.mjs';
 import { assertInside, hermeticEnv, hermeticGit, tempRoot } from './helpers/hermetic.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const TMP = realpathSync(tmpdir());
-const root = () => realpathSync(mkdtempSync(join(tmpdir(), 'temper-hermetic-')));
+const root = () => tempDir('temper-hermetic-');
 
 function gitRan(fn) {
   const dir = join(root(), 'bin');
@@ -97,4 +98,21 @@ test('the fixtures refuse an undefined or outside dir', () => {
   assert.throws(() => makeBare(undefined), /hermetic:/);
   assert.throws(() => makeRepo(join(process.cwd(), 'x')), /hermetic:/);
   assert.throws(() => refsOf(undefined), /hermetic:/);
+});
+
+test("a test's temp folders go when its file ends, one closed to it too, and stay when asked for", () => {
+  const body = `import { chmodSync, mkdirSync } from 'node:fs';
+import { tempDir } from '${new URL('./helpers/temp-dir.ts', import.meta.url).href}';
+const dir = tempDir('temper-hermetic-');
+mkdirSync(dir + '/closed/in', { recursive: true });
+chmodSync(dir + '/closed', 0);
+console.log(dir);`;
+  for (const keep of ['', '1']) {
+    const env = { ...process.env, TEMPER_KEEP_TEMP: keep };
+    const dir = execFileSync(process.execPath, ['--input-type=module', '-e', body], { encoding: 'utf8', env }).trim();
+    assert.equal(existsSync(dir), keep === '1');
+    if (!keep) continue;
+    chmodSync(join(dir, 'closed'), 0o700);
+    rmSync(dir, { recursive: true });
+  }
 });

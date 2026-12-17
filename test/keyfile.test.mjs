@@ -1,18 +1,18 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import {
   KEY_FILE_REL, BOT_FILE_REL, KeyFileError, keyFilePath, botFilePath, kaneoCredentials, readKaneoKey, readBotLogin, readBotEmail,
 } from '../lib/keyfile.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 
-const newHome = () => realpathSync(mkdtempSync(join(tmpdir(), 'temper-keyfile-')));
+const newHome = () => tempDir('temper-keyfile-');
 function writeKey(home, text, mode) {
   const file = keyFilePath(home);
   mkdirSync(dirname(file), { recursive: true });

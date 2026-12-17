@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withSession, BotLoginError } from '../lib/kaneo-auth.ts';
 import { keyManager, keyNames, KEY_NAME_MAX } from '../lib/keys.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const BOT = { id: 'u_bot', name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
@@ -181,7 +180,7 @@ test('a bot whose email is not verified cannot list its invites', () => withFake
 }));
 
 test('a watcher start whose key list fails creates no key, so retries leak none', () => withFake(async (fake, login) => {
-  const keysDir = mkdtempSync(join(tmpdir(), 'temper-keys-'));
+  const keysDir = tempDir('temper-keys-');
   const manager = keyManager({ login, post: () => {}, secrets: [], keysDir, board: () => null,
     fetch: answering(fake, 'api-key/list', []), host: 'rig' });
   for (let i = 0; i < 3; i += 1) await assert.rejects(manager.start(), /GET api-key\/list with an unexpected shape/);

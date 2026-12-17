@@ -6,21 +6,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { OutputClosed, runner } from '../lib/vm/context.ts';
 import { main } from '../lib/vm/main.ts';
 import { ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
 const { startFakeKaneo } = await helper('fake-kaneo.mjs');
@@ -180,7 +177,7 @@ test('Ctrl-C stops the program that runs, and no other starts unless it has to',
 });
 
 test('a reader that has gone away ends the command quietly', async () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'temper-talk-')), 'answers');
+  const file = join(tempDir('temper-talk-'), 'answers');
   const child = spawn(process.execPath, [join(ROOT, 'test', 'helpers', 'ask.ts'), 'talk', file]);
   let stderr = '';
   child.stderr.on('data', (d) => {
@@ -208,7 +205,7 @@ test('temper run --help prints help on any platform', () => {
 
 // A copy of the plugin, whose version can change, on what looks like Linux under a user of its own, and polls without the wait.
 async function copyOf(platform = 'linux') {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-entry-')));
+  const base = tempDir('temper-entry-');
   const plugin = join(base, 'plugin');
   const home = join(base, 'home');
   const bin = join(base, 'bin');
@@ -269,9 +266,8 @@ globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...ar
   return { plugin, manifest, bin, saveBot, run };
 }
 
-test('a temper that fails to load, or ends without an answer, never ends with 0', (t) => {
-  const base = mkdtempSync(join(tmpdir(), 'temper-entry-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+test('a temper that fails to load, or ends without an answer, never ends with 0', () => {
+  const base = tempDir('temper-entry-');
   for (const file of ['bin/temper', 'bin/package.json', 'lib/preflight.cjs']) {
     cpSync(join(ROOT, file), join(base, file), { recursive: true });
   }

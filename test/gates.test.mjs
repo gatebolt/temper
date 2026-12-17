@@ -2,12 +2,12 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertInside, hermeticEnv } from './helpers/hermetic.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GATES = join(ROOT, 'bin', 'temper-gates');
@@ -15,7 +15,7 @@ const GATES = join(ROOT, 'bin', 'temper-gates');
 let base;
 
 before(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), 'temper-gates-')));
+  base = tempDir('temper-gates-');
   await mkdir(join(base, 'home'));
 });
 

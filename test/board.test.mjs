@@ -1,8 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
@@ -11,6 +10,7 @@ import { unstamp } from './helpers/events.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
 import { addBot, createBoard, workspaceOwner, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Grilling', 'Backlog', 'Ready', 'In Progress', 'Testing', 'In Review', 'Done', 'Blocked'];
@@ -22,7 +22,7 @@ async function boot(opts = {}) {
   fake = await startFakeKaneo({
     token, pageSize: opts.pageSize, deferAbove: opts.deferAbove, relatedPageSize: opts.relatedPageSize,
     descriptionPageSize: opts.descriptionPageSize });
-  home = await mkdtemp(join(tmpdir(), 'temper-board-'));
+  home = tempDir('temper-board-');
   project = fake.state.addProject({});
 }
 
