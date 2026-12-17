@@ -16,6 +16,7 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { createClient } from '../lib/kaneo.mjs';
 import { createBoard } from '../lib/board.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
 import { runCycle } from '../lib/watch.mjs';
 
@@ -70,6 +71,13 @@ async function setup(script, { gates = 'none' } = {}) {
   const card = fake.state.addTask({ projectId: project.id, title: 'thing', column: 'Ready', labels: ['type:story'] });
   mkdirSync(join(home, '.config', 'temper'), { recursive: true });
   writeFileSync(join(home, '.config', 'temper', 'kaneo'), `url=${fake.url}\nkey=${TOKEN}\n`, { mode: 0o600 });
+  // The watcher acts as AI Snr Dev, with exactly the agreed rights.
+  writeFileSync(join(home, '.config', 'temper', 'kaneo-bot'),
+    `url=${fake.url}\nemail=ai-snr-dev@gatebolt.com\npassword=bot-pass-SECRET\n`, { mode: 0o600 });
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws1', BOT_ROLE, `${resource}:${action}`);
+  }
+  fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
   // Safety Net as an install leaves it: no npm runs.
   const stateDir = join(home, '.local', 'state', 'temper-watch');
   const pkg = join(stateDir, 'safety-net', 'pkg', 'node_modules', 'cc-safety-net');
@@ -96,7 +104,7 @@ async function setup(script, { gates = 'none' } = {}) {
   });
   const opts = {
     client: createClient({ url: fake.url, token: TOKEN, perMinute: Infinity }), home, env,
-    claude: fakeClaude(join(base, 'fakebin')), pluginDir: ROOT, hostFor: () => host,
+    claude: fakeClaude(join(base, 'fakebin')), pluginDir: ROOT, hostFor: () => host, perMinute: Infinity,
     limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15 },
     pollMs: () => 5, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now,
   };
