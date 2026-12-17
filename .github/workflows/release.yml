@@ -147,6 +147,9 @@ jobs:
 
   publish:
     needs: version
+    # npm can't be told which branch to trust, so this environment is limited to main in the repo's settings, and npm
+    # trusts only jobs in it.
+    environment: npm
     # npm trusts GitHub's own runners only, not the Blacksmith ones CI uses.
     runs-on: ubuntu-latest
     timeout-minutes: 15

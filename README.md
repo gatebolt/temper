@@ -1276,7 +1276,14 @@ Don't unpublish it: npm never takes the same number again.
 1. On GitHub, in Settings > Actions > General > Workflow permissions, turn on "Allow
    GitHub Actions to create and approve pull requests". If it is greyed out, turn it
    on for the organisation first.
-2. Publish the first version by hand, since npm can only trust a workflow for a
+2. In Settings > Environments, create an environment named `npm`. Under "Deployment
+   branches and tags", choose "Selected branches and tags" and add a rule for the
+   branch `main` only. Do this before the first press of the button, as GitHub makes a
+   missing environment by itself, without limits.
+
+   npm can't be limited to a branch, so only this and step 4 together keep a changed
+   `release.yml` on another branch from publishing; the file can't do that alone.
+3. Publish the first version by hand, since npm can only trust a workflow for a
    package that exists. From a clean, up-to-date `main`, signed in to npm as
    `gatebolt` (`npm whoami` shows it):
 
@@ -1293,9 +1300,9 @@ Don't unpublish it: npm never takes the same number again.
    git push origin v0.18.0
    ```
 
-3. On npmjs.com, in the settings of `@gatebolt/temper`, add a
+4. On npmjs.com, in the settings of `@gatebolt/temper`, add a
    [trusted publisher](https://docs.npmjs.com/trusted-publishers) for GitHub Actions:
    organisation `gatebolt`, repository `temper`, workflow filename `release.yml`
-   (don't rename it), no environment, and `npm publish` as an allowed action.
-4. Make a release with the button within 2 days, or npm drops the trusted publisher.
+   (don't rename it), environment `npm`, and `npm publish` as an allowed action.
+5. Make a release with the button within 2 days, or npm drops the trusted publisher.
    It gets the next number: 0.18.1 after 0.18.0, with patch.

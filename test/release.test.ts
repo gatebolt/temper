@@ -89,6 +89,7 @@ type Step = { name?: string; id?: string; if?: string; uses?: string; run?: stri
 type Job = {
   'runs-on'?: string;
   needs?: string | string[];
+  environment?: string;
   uses?: string;
   permissions?: Record<string, string>;
   env?: Record<string, string>;
@@ -143,6 +144,14 @@ test('each job gets only the permissions it needs', () => {
     ],
   );
   assert.equal(jobs.publish['runs-on'], 'ubuntu-latest');
+});
+
+test('only the publish job runs in the environment that npm trusts', () => {
+  const { jobs } = workflow();
+  assert.deepEqual(
+    Object.entries(jobs).flatMap(([name, j]) => (j.environment === undefined ? [] : [[name, j.environment]])),
+    [['publish', 'npm']],
+  );
 });
 
 test('no npm token is named', () => {
