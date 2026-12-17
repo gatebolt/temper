@@ -7,6 +7,7 @@ export function statePaths(home = os.homedir()) {
     state,
     events: path.join(state, 'events.log'),
     status: path.join(state, 'status.json'),
+    pause: path.join(state, 'pause.json'),
     prs: path.join(state, 'prs.json'),
     pid: path.join(state, 'watch.pid'),
     cards: path.join(state, 'cards'),

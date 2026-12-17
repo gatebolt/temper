@@ -35,6 +35,7 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, sessionFigures, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
+import { readPause } from './vm/pause.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
   treeOf, wrapUpDue,
@@ -44,7 +45,7 @@ type Limits = {
   stallMs: number; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
   backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number;
 };
-export type CurrentCard = { ticket: string; phase: string };
+export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
 export type WatchOptions = {
   client: Client;
@@ -98,6 +99,7 @@ type Memo = {
   waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
   lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
   current: CurrentCard | null; ctxs: Ctx[]; timeEntries: Parameters<typeof timeAndCostTable>[2];
+  watcherPaused: StatusFile['watcherPaused'];
 };
 
 type CardState = {
@@ -122,6 +124,7 @@ export type StatusFile = {
   prs: { ticket: string | null; url: string; phase: PrRecord['phase'] }[];
   blocked: string[];
   paused: string[];
+  watcherPaused: { since: string; idle: true } | null;
   kaneoRequestsLastMinute: number;
 };
 
@@ -219,6 +222,7 @@ function memoOf(opts: WatchOptions): Memo {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
       safetyNet: null, safetyNetProblem: null, current: null, ctxs: [], timeEntries: new Map(),
+      watcherPaused: null,
     });
   }
   return memos.get(opts) as Memo;
@@ -318,6 +322,7 @@ function writeStatus(o: Options, m: Memo) {
     prs: prStore(o.paths.prs).all().map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),
     blocked: all.filter((c) => c.column === COLUMN.blocked).map((c) => c.ticket),
     paused: all.filter((c) => c.labels.includes(LABEL.paused)).map((c) => c.ticket),
+    watcherPaused: m.watcherPaused,
     kaneoRequestsLastMinute: o.client.recentRequests?.() ?? 0,
   } satisfies StatusFile);
 }
@@ -602,8 +607,8 @@ async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
     };
     try {
       const target = baseOf(o, ctx, card);
-      setCurrent(o, m, { ticket: card.ticket, phase: 'land' });
       const landStart = o.now();
+      setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
       const result = await o.land({
         card, board: ctx.board, clone: ctx.clone, host: ctx.host, target, projectId: ctx.projectId, prs,
         home: o.home, events: o.post, signal: o.signal, env: o.env, killGraceMs: o.limits.killGraceMs,
@@ -873,7 +878,9 @@ function startCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: strin
         if (!PROGRESS_LINE.test(line)) continue;
         run.lastProgress = o.now();
         if (FIX_LINE.test(line)) run.over ??= addFixRound(o, card, state);
-        setCurrent(o, m, { ticket: card.ticket, phase: line.split(' ')[1].replace(/:$/, '') });
+        // A line that comes after the session was reaped must not bring `current` back.
+        if (m.current?.ticket !== card.ticket) continue;
+        setCurrent(o, m, { ...m.current, phase: line.split(' ')[1].replace(/:$/, '') });
       }
       if (parsed.usage) run.usage = parsed.usage;
       if (parsed.done) run.result = parsed.done;
@@ -969,7 +976,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, 
   const moves = await watchMoves(o, ctx, card, state);
   const run: CardRun = { started: null, lastProgress: null, lastLine: null, usage: null, result: null, endedAt: null,
     endStopped: false, over: null };
-  setCurrent(o, m, { ticket: card.ticket, phase: 'starting' });
+  setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
   try {
     const session = startCard(o, m, ctx, card, prompt, run, state);
     const job = { card, session, run, moves };
@@ -1079,6 +1086,19 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
 }
 
+// Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
+// card session runs or will start, so it is written only here, where the cycle is about to start one or not.
+function pausedNow(o: Options, m: Memo) {
+  const pause = readPause(o.home);
+  if (pause && pause.since !== m.watcherPaused?.since) {
+    o.post(`watch: paused — by ${pause.by} since ${pause.since}; no card session starts`);
+  }
+  if (!pause && m.watcherPaused) o.post('watch: pause ended');
+  m.watcherPaused = pause && { since: pause.since, idle: true };
+  writeStatus(o, m);
+  return !!pause;
+}
+
 async function cycle(o: CycleOptions, m: Memo) {
   o.noteOnce = (line: string) => {
     if (!m.noted.has(line)) o.post(line);
@@ -1105,7 +1125,7 @@ async function cycle(o: CycleOptions, m: Memo) {
     if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
   }
   writeStatus(o, m);
-  if (o.signal?.aborted || !safetyNetReady(o, m)) return 'idle';
+  if (o.signal?.aborted || pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
   const ran = await buildOne(o, m, ctxs);
   for (const ctx of ctxs) await refresh(ctx);
   writeStatus(o, m);
