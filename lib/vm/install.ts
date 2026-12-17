@@ -186,13 +186,15 @@ function isCut({ home }: Vm) {
   return readMark(home) !== null || (pause !== null && isLeftBy(home, pause.by));
 }
 
-// Before each change, so that one that is cut off is known. `token` says that the one gh holds is the watcher's.
-async function mark(vm: Vm, { token = false } = {}) {
+// Before each change, so that one that is cut off is known. `token` says that the one gh holds is the watcher's. The pause
+// asked for is written here too: the next install may be run without --paused.
+async function mark(vm: Vm, paused: boolean, { token = false } = {}) {
   const before = readMark(vm.home);
   const { state, enabled, problem } = await serviceFacts(vm);
   if (state === null) throw new Error(problem);
   const on = enabled || (before?.on ?? state !== 'stopped');
   writeMark(vm.home, { on, token: token || (before?.token ?? false) });
+  pauseIfAsked(vm, paused);
 }
 
 // False when a plugin couldn't be put there, which is said.
@@ -230,21 +232,15 @@ function hasMarketplace(printed: string): boolean {
   }
 }
 
-// What to say about the user's pause. This command's own ends with it.
-function pauseAsAsked(vm: Vm, paused: boolean): string | null {
-  if (readPause(vm.home)?.by === 'user') return pausedNote(vm);
-  if (!paused) return null;
-  takePause(vm.home, 'user', vm.now);
-  return `Paused: ${UNTIL_RESUME}.`;
+function pauseIfAsked({ home, now }: Vm, paused: boolean) {
+  if (paused && readPause(home)?.by !== 'user') takePause(home, 'user', now);
 }
 
 // Puts the service in place and has it run this version, unless the user switched it off. Returns the exit code.
-async function setUpService(vm: Vm, claude: string, paused: boolean): Promise<number> {
+async function setUpService(vm: Vm, claude: string): Promise<number> {
   const before = await serviceFacts(vm);
   if (before.state === null) throw new Error(before.problem);
   await writeUnit(vm, claude);
-  // Before the watcher starts, or it could take a card.
-  const note = pauseAsAsked(vm, paused);
   // Read now: temper stop can have changed it since.
   const switchesOn = !before.enabled && readMark(vm.home)?.on;
   if (switchesOn) {
@@ -265,7 +261,6 @@ async function setUpService(vm: Vm, claude: string, paused: boolean): Promise<nu
   const version = versionText(readVersion(vm.pluginDir));
   const started = before.state === 'running' ? `Watcher restarted, on temper ${version}` : 'Watcher started';
   vm.out(`  ${outcome.state === 'up' ? `✓ ${started}` : STOPPED}`);
-  if (note) vm.out(`  ${note}`);
   return 0;
 }
 
@@ -278,29 +273,28 @@ async function change(
 ): Promise<number> {
   const wasCut = isCut(vm);
   // Before the wait for the card: a watcher from before 0.17.0 can't be kept from taking another one meanwhile.
-  if (plugins.some((p) => p.state !== 'ok')) await mark(vm);
+  if (plugins.some((p) => p.state !== 'ok')) await mark(vm, paused);
   if (!(await addPlugins(vm, plugins))) return 1;
   if (token !== null) {
     const own = finishing(vm);
-    await mark(own);
+    await mark(own, paused);
     await SECRETS.github.save(own, token, INSTALLING);
-    await mark(own, { token: true });
+    await mark(own, paused, { token: true });
   }
   const facts = await serviceFacts(vm);
   if (vm.signal.aborted) throw new Cancelled();
   if (key === null && !wasCut && isServiceDone(vm, claude, facts)) {
     clearMark(vm.home);
-    const note = pauseAsAsked(vm, paused);
+    pauseIfAsked(vm, paused);
     if (facts.state === 'stopped') vm.out(`  ${STOPPED}`);
-    if (note) vm.out(`  ${note}`);
     return 0;
   }
   return whileIdle(vm, 'install', { now }, () =>
     finishesFirst(vm, async () => {
       const own = finishing(vm);
-      await mark(own, { token: true });
+      await mark(own, paused, { token: true });
       if (key !== null) await SECRETS.kaneo.save(own, key);
-      return setUpService(own, claude, paused);
+      return setUpService(own, claude);
     }),
   );
 }
@@ -358,10 +352,13 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
   const keeps = token.value !== null || (held !== null && !isOurs && (await maySignIn(vm, held, kaneo)));
   const newToken = keeps ? null : await askUntilItWorks(vm, SECRETS.github, kaneo);
 
+  const wasPaused = readPause(vm.home)?.by === 'user';
   const code = await lockedInTurn(vm, 'install', (own) =>
     change(own, plugins, { key: newKey, token: newToken }, { claude, ...options }),
   );
   if (code === 0) {
+    const note = options.paused && !wasPaused ? `Paused: ${UNTIL_RESUME}.` : pausedNote(vm);
+    if (note) vm.out(`  ${note}`);
     vm.out('');
     vm.out("Done. temper status shows how it's doing.");
   }

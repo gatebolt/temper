@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
@@ -440,7 +440,7 @@ Done. temper status shows how it's doing.`,
   });
 });
 
-// Has the nth call that starts like this end as `then` says from now on, until the test puts it back.
+// Has each call that starts like this end as `then` says, until the test puts it back.
 function breakAt(
   t: Bare,
   call: string,
@@ -448,7 +448,7 @@ function breakAt(
 ) {
   const { run } = t.vm;
   t.vm.run = async (cmd, args, options) =>
-    [cmd, ...args].join(' ').startsWith(call) ? then() : run(cmd, args, options);
+    [basename(cmd), ...args].join(' ').startsWith(call) ? then() : run(cmd, args, options);
   return () => void (t.vm.run = run);
 }
 const denied = () => ({ status: 1, stdout: '', stderr: 'Access denied' });
@@ -511,6 +511,35 @@ describe('an install that did not finish', { concurrency: true }, () => {
     assert.deepEqual(t.did(), []);
     await isFinishedByTheNext(t, restore);
     assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch');
+  });
+
+  test('with --paused, the next one without it is paused too, wherever the first ended', async () => {
+    const plugin = 'claude plugin install superpowers';
+    for (const call of [plugin, `gh ${LOGIN}`, RELOAD]) {
+      const t = bare({ answers: [KANEO, KEY, TOKEN, KANEO, KEY, TOKEN], plugins: [] });
+      const restore = breakAt(t, call, denied);
+      assert.equal(await install(t, '--paused'), 1);
+      restore();
+      let atStart: string | undefined;
+      const { run } = t.vm;
+      t.vm.run = (cmd, args, options) => {
+        if (args[1] === 'enable') atStart = readPause(t.home)?.by;
+        return run(cmd, args, options);
+      };
+      assert.equal(await install(t), 0, t.output());
+      assert.equal(atStart, 'user', call);
+      assert.equal(readPause(t.home)?.by, 'user', call);
+    }
+  });
+
+  test('with --paused, a resume before the next one counts', async () => {
+    const t = bare(first);
+    const restore = breakAt(t, RELOAD, denied);
+    await install(t, '--paused');
+    restore();
+    assert.equal(await main(['resume'], t.vm), 0);
+    assert.equal(await install(t), 0);
+    assert.equal(readPause(t.home), null);
   });
 
   test('a watcher that does not stay up leaves it unfinished', async () => {
