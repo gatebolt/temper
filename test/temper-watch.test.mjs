@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { hermeticEnv } from './helpers/hermetic.mjs';
-import { install, status, uninstall, unitText } from '../lib/service.mjs';
+import { install, status, uninstall, unitText } from '../lib/service.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 

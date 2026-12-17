@@ -7,16 +7,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBoard, isTemperComment, listLinkedProjects, movedTo } from './board.ts';
+import type { Board, Card, Comment } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
+import type { GitHost } from './githost/github.ts';
 import { KaneoError } from './kaneo.ts';
+import type { Client } from './kaneo.ts';
 import { kaneoCredentials, keyFilePath } from './keyfile.ts';
 import { landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, mirrorsDir, statePaths, wrapperDir } from './paths.ts';
 import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
+import type { PrRecord, PrStore } from './prs.ts';
 import { parseStreamLine } from './relay.ts';
+import type { Usage } from './relay.ts';
 import {
   cloneProblem, distrustedConfig, globalGitConfig, runGit, runGitAsync, safeGit, ticketBranches, withoutSecrets,
   worktreesDirProblem,
@@ -26,6 +31,7 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand } from './shell-words.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
+import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, sessionFigures, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
@@ -34,31 +40,117 @@ import {
   treeOf, wrapUpDue,
 } from './workflow.ts';
 
+type Limits = {
+  stallMs: number; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
+  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number;
+};
+export type CurrentCard = { ticket: string; phase: string };
+
+export type WatchOptions = {
+  client: Client;
+  hostFor?: (repo: string) => GitHost;
+  pluginDir?: string;
+  claude?: string;
+  signal?: AbortSignal;
+  env?: NodeJS.ProcessEnv;
+  home?: string;
+  limits?: Partial<Limits>;
+  pollMs?: () => number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  land?: typeof landCard;
+  upkeep?: typeof upkeepPr;
+  platform?: string;
+  kaneo?: { url: string; key: string };
+  npm?: string;
+};
+
+type Options = {
+  client: Client;
+  pluginDir: string;
+  env: NodeJS.ProcessEnv;
+  home: string;
+  pollMs: () => number;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  hostFor: (repo: string) => GitHost;
+  land: typeof landCard;
+  upkeep: typeof upkeepPr;
+  signal?: AbortSignal;
+  npm?: string;
+  limits: Limits;
+  paths: ReturnType<typeof statePaths>;
+  kaneo: { url: string; key: string };
+  secrets: string[];
+  post: (line: string) => void;
+};
+type CycleOptions = Options & { claude: string; noteOnce: (line: string) => void };
+
+type Ctx = {
+  projectId: string; name: string; board: Board; host: GitHost; clone: string; main: string; cards: Card[];
+  dirty?: boolean;
+};
+type Cloned = { host: GitHost; clone: string; main: string };
+type Opened = { problem: string } | (Cloned & { problem?: undefined });
+type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
+
+type Memo = {
+  waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
+  lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
+  current: CurrentCard | null; ctxs: Ctx[]; timeEntries: Parameters<typeof timeAndCostTable>[2];
+};
+
+type CardState = {
+  fixRounds: number; startedAt: string; elapsedMs: number; tokens: { input: number; output: number };
+  costUsd?: number; blocked?: boolean;
+};
+type BoardState = {
+  blockedByRule?: string[]; handledComments?: string[]; doneCards?: string[]; scanCursor?: number;
+};
+
+type CardRun = {
+  started: number | null; lastProgress: number | null; lastLine: string | null; usage: Usage | null;
+  result: { exitOk: boolean } | null; endedAt: number | null; endStopped: boolean; over: string | null;
+};
+type Moves = { over: string | null; read(): Promise<boolean> };
+type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
+
+export type StatusFile = {
+  updatedAt: string;
+  current: CurrentCard | null;
+  queue: string[];
+  prs: { ticket: string | null; url: string; phase: PrRecord['phase'] }[];
+  blocked: string[];
+  paused: string[];
+  kaneoRequestsLastMinute: number;
+};
+
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000,
 };
-const DEFAULT_SETTINGS = { cardCostLimitUsd: 25 };
+const DEFAULT_SETTINGS: { cardCostLimitUsd: number } = { cardCostLimitUsd: 25 };
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
 
 // Without claude no card can run, so the watcher stops instead of Blocking every card in turn.
 export class ClaudeMissing extends Error {
-  constructor(detail) {
+  declare detail: string;
+  constructor(detail: string) {
     super('claude not found');
     this.name = 'ClaudeMissing';
     this.detail = detail;
   }
 }
 
-const executable = (file) => {
+const executable = (file: string) => {
   try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; }
 };
 
 // An executable file, never a shell alias: the session is spawned without a shell.
-export function resolveClaude(given, env = process.env) {
+export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.env) {
   if (given !== undefined) {
     if (!path.isAbsolute(given) || !executable(given)) throw new ClaudeMissing(`${given} is not an executable file`);
     return given;
@@ -77,7 +169,7 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
   try {
     given = JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
-    throw new Error(`~/.config/temper/watch.json is not valid JSON: ${err.message}`);
+    throw new Error(`~/.config/temper/watch.json is not valid JSON: ${(err as Error).message}`);
   }
   const settings = { ...DEFAULT_SETTINGS, ...given };
   const limit = settings.cardCostLimitUsd;
@@ -87,11 +179,12 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
   return settings;
 }
 
-const firstLine = (err) => String(err?.stderr || err?.message || err).trim().split('\n')[0];
-const memos = new WeakMap();
+const firstLine = (err: unknown) => String((err as Failure | undefined)?.stderr || (err as Failure | undefined)?.message || err).trim().split('\n')[0];
+type Failure = { stderr?: unknown; message?: unknown };
+const memos = new WeakMap<WatchOptions, Memo>();
 
-function abortableSleep(signal) {
-  return (ms) => new Promise((resolve) => {
+function abortableSleep(signal?: AbortSignal) {
+  return (ms: number) => new Promise<void>((resolve) => {
     if (signal?.aborted) return resolve();
     const timer = setTimeout(done, ms);
     function done() { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); }
@@ -99,78 +192,78 @@ function abortableSleep(signal) {
   });
 }
 
-function resolveOptions(opts) {
+function resolveOptions(opts: WatchOptions): Options {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
-  const limits = { ...DEFAULT_LIMITS, ...opts.limits };
+  const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
   limits.tickMs ??= Math.min(30_000, limits.stallMs / 4);
   limits.cardCostLimitUsd ??= readWatchSettings({ home }).cardCostLimitUsd;
   const o = {
     pluginDir: ROOT, env, home,
     pollMs: () => 30_000 + Math.floor(Math.random() * 30_000),
     now: Date.now, sleep: abortableSleep(opts.signal),
-    hostFor: (repo) => githubHost({ repo, env, mirror: mirrorDir(home, repo) }),
+    hostFor: (repo: string) => githubHost({ repo, env, mirror: mirrorDir(home, repo) }),
     land: landCard, upkeep: upkeepPr,
     ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     limits,
-  };
+  } as Options;
   o.paths = statePaths(home);
   o.kaneo = opts.kaneo ?? kaneoCredentials({ env, home });
   o.secrets = [o.kaneo.key].filter(Boolean);
-  o.post = (line) => appendEvent(line, { home, secrets: o.secrets });
+  o.post = (line: string) => appendEvent(line, { home, secrets: o.secrets });
   return o;
 }
 
-function memoOf(opts) {
+function memoOf(opts: WatchOptions): Memo {
   if (!memos.has(opts)) {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
       safetyNet: null, safetyNetProblem: null, current: null, ctxs: [], timeEntries: new Map(),
     });
   }
-  return memos.get(opts);
+  return memos.get(opts) as Memo;
 }
 
 // A file a crash cut short is set aside as <file>.corrupt and said once; the watcher carries on from `fallback`.
-function readJson(o, file, fallback) {
+function readJson<T>(o: Options, file: string, fallback: T): T {
   if (!existsSync(file)) return fallback;
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
     renameSync(file, `${file}.corrupt`);
-    o.post(`watch: note — ${path.relative(o.paths.state, file)} was unreadable (${err.message.split('\n')[0]}); `
+    o.post(`watch: note — ${path.relative(o.paths.state, file)} was unreadable (${(err as Error).message.split('\n')[0]}); `
       + `kept as ${path.basename(file)}.corrupt and started afresh`);
     return fallback;
   }
 }
 // Written whole or not at all: a crash mid-write leaves the old file.
-function writeJson(file, value) {
+function writeJson(file: string, value: unknown) {
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
   renameSync(temp, file);
 }
-const cardFile = (o, ticket) => path.join(o.paths.cards, `${ticket}.json`);
-const boardFile = (o, ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
-const loadBoardState = (o, ctx) => readJson(o, boardFile(o, ctx), {});
-const saveBoardState = (o, ctx, state) => writeJson(boardFile(o, ctx), state);
+const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
+const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
+const loadBoardState = (o: Options, ctx: Ctx) => readJson<BoardState>(o, boardFile(o, ctx), {});
+const saveBoardState = (o: Options, ctx: Ctx, state: BoardState) => writeJson(boardFile(o, ctx), state);
 
-function formatLimit(ms) {
+function formatLimit(ms: number) {
   if (ms % 3_600_000 === 0) return `${ms / 3_600_000} h`;
   if (ms % 60_000 === 0) return `${ms / 60_000} min`;
   if (ms % 1000 === 0) return `${ms / 1000} s`;
   return `${ms} ms`;
 }
 
-function ordinal(n) {
+function ordinal(n: number) {
   const teen = n % 100 >= 11 && n % 100 <= 13;
   return `${n}${teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th')}`;
 }
 
-const dollars = (n) => `$${n.toFixed(2)}`;
+const dollars = (n: number) => `$${n.toFixed(2)}`;
 
 // A time entry is a courtesy to the board: a refusal is a note, never a block, and is not retried.
-async function logTime(o, m, ctx, card, start, end, description) {
+async function logTime(o: Options, m: Memo, ctx: Ctx, card: Card, start: number, end: number, description: string) {
   m.timeEntries.delete(card.id);
   try {
     await ctx.board.timeEntry(card.id, { start, end, description });
@@ -181,7 +274,7 @@ async function logTime(o, m, ctx, card, start, end, description) {
 
 // Keeps the `## Time and cost` section of the Initiative over `card`, if it has one. A courtesy too: a failure is a
 // note. Entries already read are kept in memory, as every read counts towards Kaneo's rate limit.
-async function refreshTimeAndCost(o, m, ctx, card) {
+async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: string }) {
   const known = ctx.cards.find((c) => c.id === card.id);
   const top = known && topOf(known, ctx.cards);
   if (top?.type !== 'initiative') return;
@@ -199,22 +292,22 @@ async function refreshTimeAndCost(o, m, ctx, card) {
   }
 }
 
-const costOver = (o, state) => ((state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
+const costOver = (o: Options, state: CardState) => ((state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
   ? `cost ${dollars(state.costUsd ?? 0)} of ${dollars(o.limits.cardCostLimitUsd)}` : null);
 
 // A landed ticket stays In Progress while its PR waits on CI (or a human): only a fix brings it back to a session,
 // so to the pick it is In Review. A PR left to the user ('blocked') or being fixed doesn't hold its card back.
-function asPicked(o, cards) {
+function asPicked(o: Options, cards: Card[]) {
   const waiting = new Set(prStore(o.paths.prs).all().filter((r) => ['ci', 'review'].includes(r.phase))
     .map((r) => r.cardId));
-  const onPr = (c) => waiting.has(c.id) && c.column === COLUMN.inProgress;
+  const onPr = (c: Card) => waiting.has(c.id) && c.column === COLUMN.inProgress;
   return cards.map((c) => (onPr(c) ? { ...c, column: COLUMN.inReview } : c));
 }
 
-const queueOf = (o, ctx, current) =>
+const queueOf = (o: Options, ctx: Ctx, current: string | undefined) =>
   buildQueue(asPicked(o, ctx.cards)).map((c) => c.ticket).filter((t) => t !== current);
 
-function writeStatus(o, m) {
+function writeStatus(o: Options, m: Memo) {
   const ctxs = m.ctxs;
   const tickets = new Map(ctxs.flatMap((c) => c.cards.map((card) => [card.id, card.ticket])));
   const all = ctxs.flatMap((c) => c.cards);
@@ -226,23 +319,23 @@ function writeStatus(o, m) {
     blocked: all.filter((c) => c.column === COLUMN.blocked).map((c) => c.ticket),
     paused: all.filter((c) => c.labels.includes(LABEL.paused)).map((c) => c.ticket),
     kaneoRequestsLastMinute: o.client.recentRequests?.() ?? 0,
-  });
+  } satisfies StatusFile);
 }
 
-function setCurrent(o, m, current) {
+function setCurrent(o: Options, m: Memo, current: CurrentCard | null) {
   m.current = current;
   writeStatus(o, m);
 }
 
-function loadCardState(o, card) {
-  const fresh = {
+function loadCardState(o: Options, card: Card): CardState {
+  const fresh: CardState = {
     fixRounds: 0, startedAt: new Date(o.now()).toISOString(), elapsedMs: 0, tokens: { input: 0, output: 0 }, costUsd: 0,
   };
   if (card.column === COLUMN.ready) return fresh;
   return { ...fresh, ...readJson(o, cardFile(o, card.ticket), fresh) };
 }
 
-async function block(o, ctx, card, reason, gotTo) {
+async function block(o: Options, ctx: Ctx, card: Card, reason: string, gotTo: string | false | null) {
   const note = gotTo === false
     ? `Needs you: ${reason}`
     : `Needs you: ${reason}. Got to: ${gotTo ?? 'no progress line yet'}`;
@@ -252,20 +345,20 @@ async function block(o, ctx, card, reason, gotTo) {
 }
 
 // Moving a card out of Blocked answers it, so its budgets start again; state records that it was Blocked.
-function markBlocked(o, card) {
+function markBlocked(o: Options, card: Card) {
   const file = cardFile(o, card.ticket);
   if (!existsSync(file)) return;
-  const state = readJson(o, file, null);
+  const state = readJson<CardState | null>(o, file, null);
   if (state && !state.blocked) writeJson(file, { ...state, blocked: true });
 }
 
-function resetAnswered(o, cards) {
+function resetAnswered(o: Options, cards: Card[]) {
   const prs = prStore(o.paths.prs);
   for (const card of cards) {
     if (!card.ticket) continue;
     const file = cardFile(o, card.ticket);
     if (!existsSync(file)) continue;
-    const state = readJson(o, file, null);
+    const state = readJson<CardState | null>(o, file, null);
     if (!state) continue;
     if (card.column === COLUMN.blocked) {
       if (!state.blocked) writeJson(file, { ...state, blocked: true });
@@ -278,14 +371,14 @@ function resetAnswered(o, cards) {
   }
 }
 
-function addFixRound(o, card, state) {
+function addFixRound(o: Options, card: Card, state: CardState) {
   state.fixRounds += 1;
   writeJson(cardFile(o, card.ticket), state);
   return state.fixRounds > o.limits.fixRounds ? `${ordinal(state.fixRounds)} fix round` : null;
 }
 
 // A move back to In Progress the watcher made (a failed land, red CI, a conflict with main) is a fix round.
-async function watcherFixRound(o, ctx, card, gotTo) {
+async function watcherFixRound(o: Options, ctx: Ctx, card: Card, gotTo: string) {
   const state = loadCardState(o, { ...card, column: COLUMN.inProgress });
   const over = addFixRound(o, card, state);
   if (over) await block(o, ctx, card, `budget exceeded — ${over}`, gotTo);
@@ -294,16 +387,16 @@ async function watcherFixRound(o, ctx, card, gotTo) {
 // The board's clone, checked, fetched and fast-forwarded: { host, clone, main }, or { problem }. GitHub is fetched
 // into the host's mirror, and the clone from the mirror once its config is checked: a card session may have put a
 // command there.
-function openClone(o, project) {
-  let clone;
-  let host;
+function openClone(o: Options, project: LinkedProject): Opened {
+  let clone: string;
+  let host: GitHost;
   try {
     clone = cloneDir(o.home, project.github);
     host = o.hostFor(project.github);
   } catch (err) {
     return { problem: firstLine(err) };
   }
-  let main;
+  let main: string;
   try {
     host.fetch();
     main = host.defaultBranch();
@@ -328,7 +421,7 @@ function openClone(o, project) {
   return { host, clone, main };
 }
 
-function noteUntyped(o, m, cards) {
+function noteUntyped(o: Options, m: Memo, cards: Card[]) {
   for (const c of cards.filter((x) => x.type === null && x.column === COLUMN.ready && !m.untyped.has(x.id))) {
     m.untyped.add(c.id);
     o.post(`watch: note — card ${c.ticket} is in Ready without a type: label; it won't be built`);
@@ -337,8 +430,8 @@ function noteUntyped(o, m, cards) {
 
 // Every linked board whose clone is ready, as { projectId, name, board, host, clone, main, cards }. A board whose
 // clone isn't is said once and left out of this cycle.
-async function openBoards(o, m) {
-  const ctxs = [];
+async function openBoards(o: Options, m: Memo) {
+  const ctxs: Ctx[] = [];
   const seen = new Set();
   for (const project of await listLinkedProjects(o.client)) {
     seen.add(project.id);
@@ -352,18 +445,18 @@ async function openBoards(o, m) {
     m.waiting.delete(project.id);
     const board = createBoard({ client: o.client, projectId: project.id, workspaceId: project.workspaceId,
       events: o.post });
-    ctxs.push({ projectId: project.id, name, board, ...opened, cards: await board.listCards() });
+    ctxs.push({ projectId: project.id, name, board, ...(opened as Cloned), cards: await board.listCards() });
   }
   for (const id of m.waiting.keys()) if (!seen.has(id)) m.waiting.delete(id);
   return ctxs;
 }
 
-async function refresh(ctx) {
+async function refresh(ctx: Ctx) {
   ctx.cards = await ctx.board.listCards();
 }
 
 // An Initiative put back in Ready (from Blocked, say) is picked up again.
-async function resumeInitiatives(ctx) {
+async function resumeInitiatives(ctx: Ctx) {
   for (const init of ctx.cards.filter((c) => c.type === 'initiative' && c.column === COLUMN.ready)) {
     await ctx.board.moveCard(init.id, COLUMN.inProgress, 'Back from Ready: the watcher picks the Initiative up again');
     init.column = COLUMN.inProgress;
@@ -372,13 +465,13 @@ async function resumeInitiatives(ctx) {
 
 // The Initiatives the watcher itself Blocked are kept in the board's state, so a restart still frees them; one the
 // user Blocked, or moved out of Blocked, is forgotten.
-async function projectBlocks(o, ctx) {
+async function projectBlocks(o: Options, ctx: Ctx) {
   const state = loadBoardState(o, ctx);
   const byRule = new Set(state.blockedByRule ?? []);
   const moves = projectBlockMove(ctx.cards, byRule);
   for (const move of moves) {
     await ctx.board.moveCard(move.id, move.to, move.note);
-    ctx.cards.find((c) => c.id === move.id).column = move.to;
+    (ctx.cards.find((c) => c.id === move.id) as Card).column = move.to;
     if (move.to === COLUMN.blocked) byRule.add(move.id);
   }
   const kept = [...byRule].filter((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
@@ -387,12 +480,12 @@ async function projectBlocks(o, ctx) {
   }
 }
 
-const slugOf = (title) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
+const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
 
 // The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
 // can write. It is found by its ticket, so renaming the Initiative keeps it.
-function projectBranchOf(o, ctx, initiative) {
+function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
   const prefix = `project/${initiative.ticket.toLowerCase()}-`;
   const found = runGit(['--git-dir', ctx.host.mirror, 'for-each-ref', '--format=%(refname:lstrip=3)',
     'refs/remotes/origin/project/']).trim().split('\n').filter((b) => b.startsWith(prefix)).sort();
@@ -404,7 +497,7 @@ function projectBranchOf(o, ctx, initiative) {
 }
 
 // Made from GitHub's <main> and pushed when the project's first card starts.
-function ensureProjectBranch(o, ctx, initiative) {
+function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
   const have = projectBranchOf(o, ctx, initiative);
   if (have) return have;
   const branch = `project/${initiative.ticket.toLowerCase()}-${slugOf(initiative.title)}`;
@@ -420,7 +513,7 @@ function ensureProjectBranch(o, ctx, initiative) {
 
 // Where a card lands and branches from: main for a ticket, or its Initiative's project branch. A card under a Done
 // Initiative (a gap found after its project PR merged) is a ticket: its project branch gets no PR again.
-function baseOf(o, ctx, card) {
+function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
   if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
   if (isTicket(card)) return ctx.main;
   const top = topOf(card, ctx.cards);
@@ -434,7 +527,7 @@ const UPKEEP_FAILING_MS = 15 * 60_000;
 
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
-async function upkeepAll(o, m, ctxs) {
+async function upkeepAll(o: Options, m: Memo, ctxs: Ctx[]) {
   const prs = prStore(o.paths.prs);
   for (let rec of prs.all()) {
     const ctx = ctxs.find((c) => c.projectId === rec.projectId);
@@ -462,7 +555,7 @@ async function upkeepAll(o, m, ctxs) {
 }
 
 // Noted each time until the card is Blocked for it, then quiet: the card's comment says it once.
-async function upkeepFailed(o, ctx, prs, rec, message) {
+async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
   const prev = rec.failure?.message === message ? rec.failure : null;
   const failure = { message, count: (prev?.count ?? 0) + 1, since: prev?.since ?? o.now(),
     blocked: !!rec.failure?.blocked };
@@ -484,26 +577,26 @@ async function upkeepFailed(o, ctx, prs, rec, message) {
 }
 
 // A card Blocked for failing upkeep and moved out of Blocked goes back to waiting on CI.
-async function resumeAfterFailures(o, ctx, prs, rec) {
+async function resumeAfterFailures(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
   const card = await ctx.board.getCard(rec.cardId);
   if (card.column === COLUMN.blocked) return rec;
   o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
-  return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined });
+  return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
 }
 
 // What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
-function landingOutcome(result) {
+function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean; aborted?: boolean } | null) {
   if (!result || result.skip) return null;
   if (result.aborted) return 'stopped with the watcher';
   return result.ok ? 'landed' : `failed: ${result.reason}`;
 }
 
-async function landAll(o, m, ctx) {
+async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
   const prs = prStore(o.paths.prs);
   for (const card of ctx.cards.filter((c) => c.type !== null && c.labels.includes(LABEL.readyToLand))) {
     if (o.signal?.aborted) return;
     let logged = false;
-    const log = async (start, how) => {
+    const log = async (start: number, how: string) => {
       logged = true;
       await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
     };
@@ -539,9 +632,9 @@ async function landAll(o, m, ctx) {
   }
 }
 
-const hasPrLine = (card) => /^PR: /m.test(card.description);
+const hasPrLine = (card: Card) => /^PR: /m.test(card.description);
 
-async function openProjectPrFor(o, m, ctx, initiative) {
+async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card) {
   try {
     const branch = projectBranchOf(o, ctx, initiative);
     if (!branch) {
@@ -557,19 +650,19 @@ async function openProjectPrFor(o, m, ctx, initiative) {
   }
 }
 
-async function projectPrs(o, m, ctx) {
+async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx) {
   const wrapped = ctx.cards.filter((c) => c.type === 'initiative' && c.column !== COLUMN.done
     && c.labels.includes(LABEL.wrapped) && !hasPrLine(c));
   for (const initiative of wrapped) await openProjectPrFor(o, m, ctx, initiative);
 }
 
-const sortByCreated = (comments) =>
-  [...comments].sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
-const quoted = (text) => text.split('\n').map((l) => `> ${l}`).join('\n');
+const sortByCreated = (comments: Comment[]) =>
+  [...comments].sort((a, b) => (Date.parse(a.createdAt as string) || 0) - (Date.parse(b.createdAt as string) || 0));
+const quoted = (text: string) => text.split('\n').map((l) => `> ${l}`).join('\n');
 
 // Done-card comments after "Moved to Done" are follow-ups; one known Done card is re-read per cycle to spare the
 // rate limit.
-async function followUps(o, ctx) {
+async function followUps(o: Options, ctx: Ctx) {
   const state = loadBoardState(o, ctx);
   const handled = new Set(state.handledComments ?? []);
   const known = new Set(state.doneCards ?? []);
@@ -611,7 +704,7 @@ async function followUps(o, ctx) {
 }
 
 // Land rolls an epic up to Testing after its last story; this catches Spikes and hand moves.
-async function rollUps(ctx) {
+async function rollUps(ctx: Ctx) {
   for (const epic of ctx.cards.filter((c) => c.type === 'epic')) {
     const children = ctx.cards.filter((c) => c.parentId === epic.id);
     const to = epicRollUp(epic, children);
@@ -620,21 +713,21 @@ async function rollUps(ctx) {
     if (to === COLUMN.testing) await ctx.board.moveCard(epic.id, COLUMN.testing, 'Every child card is Done');
     else if (to === COLUMN.done) {
       await ctx.board.moveCard(epic.id, COLUMN.done, 'Every child card is Done; one child, so no whole-flow cycle');
-    } else await ctx.board.moveCard(epic.id, to, `Rolled up: #${firstStarted(children).number} has started`);
+    } else await ctx.board.moveCard(epic.id, to, `Rolled up: #${(firstStarted(children) as Card).number} has started`);
   }
 }
 
-async function rollUpStart(ctx, card) {
+async function rollUpStart(ctx: Ctx, card: Card) {
   if (!card.parentId || card.type === 'epic' || card.type === 'initiative') return;
   const parent = ctx.cards.find((c) => c.id === card.parentId);
   // The card about to start is enough to roll its epic up.
   const to = epicRollUp(parent, [{ ...card, column: COLUMN.inProgress }]);
-  if (to) await ctx.board.moveCard(parent.id, to, `Rolled up: #${card.number} has started`);
+  if (to) await ctx.board.moveCard((parent as Card).id, to, `Rolled up: #${card.number} has started`);
 }
 
 // Safety Net's package and rules must be in place before any card session: without its rules the session would
 // run with no push ban. Tried again each cycle while it fails, and said once.
-function safetyNetReady(o, m) {
+function safetyNetReady(o: Options, m: Memo) {
   if (m.safetyNet) return true;
   try {
     const pkgDir = ensureSafetyNet({ stateDir: o.paths.state, ...(o.npm ? { npm: o.npm } : {}) });
@@ -652,19 +745,19 @@ function safetyNetReady(o, m) {
 }
 
 // A card session's settings, env, context and pid files are named by its ticket; the wrappers are shared.
-const cardSettingsPath = (o, ticket) => path.join(o.paths.cards, `${ticket}.settings.json`);
-const cardPidFile = (o, ticket) => path.join(o.paths.cards, `${ticket}.pid`);
+const cardSettingsPath = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.settings.json`);
+const cardPidFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.pid`);
 
-function writeCardSettings(o, m, ctx, card) {
+function writeCardSettings(o: Options, m: Memo, ctx: Ctx, card: Card) {
   return writeSessionSettings({
     out: cardSettingsPath(o, card.ticket), clone: ctx.clone, projectId: ctx.projectId, kaneoUrl: o.kaneo.url,
     composeProject: composeProjectFor(card.ticket, 'card'), stateDir: o.paths.state, mirrorsDir: mirrorsDir(o.home),
-    safetyNet: { dir: o.paths.safetyNet, pkgDir: m.safetyNet }, keyFile: keyFilePath(o.home),
+    safetyNet: { dir: o.paths.safetyNet, pkgDir: m.safetyNet as string }, keyFile: keyFilePath(o.home),
   });
 }
 
 // Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.
-function writeWrappers(o) {
+function writeWrappers(o: Options) {
   const dir = wrapperDir(o.home);
   mkdirSync(dir, { recursive: true });
   for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
@@ -677,12 +770,12 @@ function writeWrappers(o) {
 
 // A resume touches neither the card's worktree nor .git/worktrees, which cards can write: the resumed
 // session discards its own uncommitted work, and prunes a stale entry itself (skills/card).
-function sayResume(o, ctx, card, branch) {
+function sayResume(o: Options, ctx: Ctx, card: Card, branch: string | undefined) {
   const at = () => safeGit(ctx.clone, ['rev-parse', '--short', `refs/heads/${branch}`]);
   o.post(`${card.ticket} watch: resume — ${branch ? `resuming from branch ${branch} at ${at()}` : 'no branch yet'}`);
 }
 
-async function reapLeftovers(o) {
+async function reapLeftovers(o: Options) {
   const dir = o.paths.cards;
   const pidFiles = existsSync(dir)
     ? readdirSync(dir).filter((f) => f.endsWith('.pid')).sort().map((f) => path.join(dir, f))
@@ -698,7 +791,7 @@ async function reapLeftovers(o) {
 }
 
 // The card's branch head, read in the clone: never git inside the card's worktree.
-async function headOf(ctx, ticket) {
+async function headOf(ctx: Ctx, ticket: string): Promise<string | null> {
   try {
     const [branch, other] = ticketBranches(ctx.clone, ticket);
     if (!branch || other) return null;
@@ -706,19 +799,19 @@ async function headOf(ctx, ticket) {
   } catch { return null; }
 }
 
-async function endState(ctx, card) {
+async function endState(ctx: Ctx, card: Card) {
   const cards = await ctx.board.listCards();
-  const after = cards.find((c) => c.id === card.id);
+  const after = cards.find((c) => c.id === card.id) as Card;
   return { ended: hasEnded(after, cards), column: after.column };
 }
 
 // Every move posts a `Moved to` comment: reading those, not polling the column, catches a bounce between ticks. A
 // move is progress; an epic sent back from Testing (its whole-flow cycle failed) is a fix round, and `over` is the
 // first one past the budget.
-async function watchMoves(o, ctx, card, state) {
+async function watchMoves(o: Options, ctx: Ctx, card: Card, state: CardState): Promise<Moves> {
   const seen = new Set((await ctx.board.comments(card)).map((c) => c.id));
   let column = card.column;
-  const watch = {
+  const watch: Moves = {
     over: null,
     async read() {
       let moved = false;
@@ -741,9 +834,9 @@ async function watchMoves(o, ctx, card, state) {
 
 // The card session's only global git config: the user's identity, and no credential helper that would hand it the
 // watcher's GitHub token.
-function writeCardGitConfig(o) {
-  const get = (key) => globalGitConfig(key, o.env);
-  const quote = (v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+function writeCardGitConfig(o: Options) {
+  const get = (key: string) => globalGitConfig(key, o.env);
+  const quote = (v: string) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   const lines = ['name', 'email'].map((k) => [k, get(`user.${k}`)]).filter(([, v]) => v)
     .map(([k, v]) => `\t${k} = ${quote(v)}\n`);
   const file = path.join(o.paths.state, 'card.gitconfig');
@@ -753,7 +846,7 @@ function writeCardGitConfig(o) {
 }
 
 // Fills `run` as output arrives: the last line, the usage, the result and when it last made progress.
-function startCard(o, m, ctx, card, prompt, run, state) {
+function startCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, run: CardRun, state: CardState) {
   const { settingsPath, envFile } = writeCardSettings(o, m, ctx, card);
   const wrappers = writeWrappers(o);
   // Only the user's settings and the generated ones: a project's .claude/settings.json or .mcp.json, which a
@@ -772,7 +865,7 @@ function startCard(o, m, ctx, card, prompt, run, state) {
     },
     stderrLog: path.join(o.paths.cards, `${card.ticket}.stderr.log`), secrets: o.secrets,
     killGraceMs: o.limits.killGraceMs,
-    onLine: (text) => {
+    onLine: (text: string) => {
       const parsed = parseStreamLine(text, card.ticket);
       for (const line of parsed.lines) {
         o.post(line);
@@ -791,10 +884,10 @@ function startCard(o, m, ctx, card, prompt, run, state) {
   return session;
 }
 
-async function supervise(o, ctx, { card, session, run, moves }, head) {
-  const aborted = new Promise((resolve) => {
+async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Job, head: string | null) {
+  const aborted = new Promise<void>((resolve) => {
     if (o.signal?.aborted) resolve();
-    o.signal?.addEventListener('abort', resolve, { once: true });
+    o.signal?.addEventListener('abort', resolve as () => void, { once: true });
   });
   while (!session.exit) {
     await Promise.race([session.exited, aborted, o.sleep(o.limits.tickMs)]);
@@ -805,7 +898,7 @@ async function supervise(o, ctx, { card, session, run, moves }, head) {
     if (await moves.read().catch(() => false)) run.lastProgress = o.now();
     const t = o.now();
     const over = run.over ?? moves.over
-      ?? (t - run.lastProgress > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
+      ?? (t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
     if (over) { await session.stop(); return over; }
     if (card.type === 'initiative') continue;
     // A session kept open after its card's end state (a background agent it never stopped) is stopped.
@@ -822,7 +915,7 @@ async function supervise(o, ctx, { card, session, run, moves }, head) {
   return null;
 }
 
-function account(o, card, state, ms, usage) {
+function account(o: Options, card: Card, state: CardState, ms: number, usage: Usage | null) {
   state.elapsedMs += ms;
   state.tokens.input += usage?.input_tokens ?? 0;
   state.tokens.output += usage?.output_tokens ?? 0;
@@ -831,11 +924,11 @@ function account(o, card, state, ms, usage) {
 }
 
 // Why the card goes to Blocked after its session, or null when the session left it where it should.
-async function verdict(o, ctx, { card, session, run }, over) {
+async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: string | null) {
   if (over) return `budget exceeded — ${over}`;
   // The watcher stopped it, so its exit says nothing about the card.
   if (run.endStopped && (await endState(ctx, card)).ended) return null;
-  const { exit } = session;
+  const { exit } = session as { exit: NonNullable<Session['exit']> };
   if (!run.result && exit.code !== 0) {
     const stderr = session.lastStderrLine();
     const said = stderr ? ` — stderr: ${redact(stderr, o.secrets).slice(0, 200)}` : '';
@@ -850,7 +943,7 @@ async function verdict(o, ctx, { card, session, run }, over) {
 
 // Claims the card (Ready to In Progress) and runs its session in the clone. `resume` is decided here for a card
 // picked from the board; the Initiative's sessions say it.
-async function runCard(o, m, ctx, given, { base, resume } = {}) {
+async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card, { base, resume }: { base?: string; resume?: boolean } = {}) {
   let card = given;
   const isInitiative = card.type === 'initiative';
   const branches = isInitiative ? [] : ticketBranches(ctx.clone, card.ticket);
@@ -874,7 +967,7 @@ async function runCard(o, m, ctx, given, { base, resume } = {}) {
   const prompt = `/temper:card ${card.ticket}${resuming ? ' resume' : ''} base=${base}`;
 
   const moves = await watchMoves(o, ctx, card, state);
-  const run = { started: null, lastProgress: null, lastLine: null, usage: null, result: null, endedAt: null,
+  const run: CardRun = { started: null, lastProgress: null, lastLine: null, usage: null, result: null, endedAt: null,
     endStopped: false, over: null };
   setCurrent(o, m, { ticket: card.ticket, phase: 'starting' });
   try {
@@ -882,7 +975,7 @@ async function runCard(o, m, ctx, given, { base, resume } = {}) {
     const job = { card, session, run, moves };
     const head = await headOf(ctx, card.ticket);
     const failed = await session.spawned;
-    if (failed && ['ENOENT', 'EACCES'].includes(failed.code)) throw new ClaudeMissing(`${o.claude}: ${failed.code}`);
+    if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${o.claude}: ${failed.code}`);
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
@@ -894,10 +987,10 @@ async function runCard(o, m, ctx, given, { base, resume } = {}) {
       last = await ctx.board.getCard(card.id).catch(() => null);
     }
     over ??= run.over ?? moves.over;
-    const ms = o.now() - run.started;
+    const ms = o.now() - (run.started as number);
     account(o, card, state, ms, run.usage);
     // Logged before anything below can fail or return: a session that was stopped or Blocked took its time too.
-    await logTime(o, m, ctx, card, run.started, run.started + ms, sessionEntry(run.usage));
+    await logTime(o, m, ctx, card, run.started as number, (run.started as number) + ms, sessionEntry(run.usage));
     // A session may Block its own card: the user's move out of Blocked must still reset the budget.
     if (last?.column === COLUMN.blocked) markBlocked(o, card);
     if (o.signal?.aborted && !over) return;
@@ -923,7 +1016,7 @@ async function runCard(o, m, ctx, given, { base, resume } = {}) {
 // The wrap-up session writes the Initiative's wrap-up and labels it wrapped; its project PR follows at once. One run
 // again (after a stall, say) is a resume, so it adds to the wrap-up and gap cards already there rather than
 // making them twice.
-async function wrapUp(o, m, ctx, initiative, base) {
+async function wrapUp(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, base: string) {
   const resume = /^##\s+Wrap-up\s*$/im.test(initiative.description ?? '') || existsSync(cardFile(o, initiative.ticket));
   await runCard(o, m, ctx, initiative, { base, resume });
   if (o.signal?.aborted) return;
@@ -937,12 +1030,12 @@ async function wrapUp(o, m, ctx, initiative, base) {
 
 // The one session this cycle runs, in order: a due wrap-up, an Initiative fixing its project PR, then the next card
 // across the boards. Returns whether anything ran.
-async function buildOne(o, m, ctxs) {
+async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   const prs = prStore(o.paths.prs);
-  const startable = (c) => c.column === COLUMN.inProgress && !c.labels.includes(LABEL.paused)
+  const startable = (c: Card) => c.column === COLUMN.inProgress && !c.labels.includes(LABEL.paused)
     && !c.labels.includes(LABEL.readyToLand);
   // Before the claim: a project branch that can't be made or pushed leaves the card where it was.
-  const baseFor = (ctx, card) => {
+  const baseFor = (ctx: Ctx, card: Card) => {
     try { return baseOf(o, ctx, card); } catch (err) {
       o.post(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);
       return null;
@@ -970,7 +1063,7 @@ async function buildOne(o, m, ctxs) {
   const picked = pickAcross(ctxs.map((c) => ({ projectId: c.projectId, cards: asPicked(o, c.cards) })), m.lastBoard);
   if (!picked) return false;
   m.lastBoard = picked.projectId;
-  const ctx = ctxs.find((c) => c.projectId === picked.projectId);
+  const ctx = ctxs.find((c) => c.projectId === picked.projectId) as Ctx;
   const base = baseFor(ctx, picked.card);
   if (!base) return false;
   await rollUpStart(ctx, picked.card);
@@ -979,15 +1072,15 @@ async function buildOne(o, m, ctxs) {
   return true;
 }
 
-function sayIdle(o, m, ctxs) {
+function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   if (m.idle) return;
   m.idle = true;
   const blocked = ctxs.flatMap((c) => c.cards).filter((c) => c.column === COLUMN.blocked).length;
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
 }
 
-async function cycle(o, m) {
-  o.noteOnce = (line) => {
+async function cycle(o: CycleOptions, m: Memo) {
+  o.noteOnce = (line: string) => {
     if (!m.noted.has(line)) o.post(line);
     m.noted.add(line);
   };
@@ -1021,8 +1114,8 @@ async function cycle(o, m) {
   return 'idle';
 }
 
-export async function runCycle(opts) {
-  const o = resolveOptions(opts);
+export async function runCycle(opts: WatchOptions) {
+  const o = resolveOptions(opts) as CycleOptions;
   o.claude = resolveClaude(opts.claude, o.env);
   const m = memoOf(opts);
   const status = await cycle(o, m);
@@ -1036,7 +1129,7 @@ export class MacosRefused extends Error {
 }
 
 // Retries for ever with backoff so an outage can't end an overnight run; only a bad token or missing claude stops it.
-export async function runWatcher(given) {
+export async function runWatcher(given: WatchOptions) {
   if ((given.platform ?? process.platform) === 'darwin') throw new MacosRefused();
   const o = resolveOptions(given);
   const opts = { ...given, claude: resolveClaude(given.claude, o.env) };
@@ -1055,9 +1148,9 @@ export async function runWatcher(given) {
         backoff = 0;
       } catch (err) {
         if (o.signal?.aborted) return;
-        if (err.status === 401) throw new Error('Kaneo rejected the token');
+        if ((err as KaneoError).status === 401) throw new Error('Kaneo rejected the token');
         if (err instanceof ClaudeMissing) throw err;
-        const reason = err.message.split('\n')[0];
+        const reason = (err as Error).message.split('\n')[0];
         const what = err instanceof KaneoError ? `Kaneo unreachable (${reason})` : `cycle failed (${reason})`;
         if (!backoff) o.post(`watch: waiting — ${what}`);
         backoff = backoff ? Math.min(backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;

@@ -26,7 +26,7 @@ import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import {
   FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
-} from '../lib/watch.mjs';
+} from '../lib/watch.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';

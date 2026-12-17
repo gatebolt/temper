@@ -17,7 +17,7 @@ import { createClient } from '../lib/kaneo.ts';
 import { createBoard } from '../lib/board.ts';
 import { githubHost } from '../lib/githost/github.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
-import { runCycle } from '../lib/watch.mjs';
+import { runCycle } from '../lib/watch.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
