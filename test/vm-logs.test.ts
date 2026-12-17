@@ -152,6 +152,27 @@ describe('temper logs --no-follow', { concurrency: 4 }, () => {
     );
   });
 
+  test("with a ticket, shows the watcher's board, land and upkeep lines for it, and not another board's card of that number", async () => {
+    const t = setUp({
+      events: [
+        'LINK-13 land: gates — npm ci: pass (1s)',
+        'APP-13 board: column — In Review → Done',
+        'LINK-13 board: column — In Review → Done',
+        'LINK-13 upkeep: merged — https://github.com/o/links/pull/5',
+        '#13 board: column — Ready → In Progress',
+      ]
+        .map((text, n) => event(at(`10:0${n}:00.000`), text))
+        .join(''),
+    });
+    assert.equal(await t.print('LINK-13'), 0);
+    assert.equal(
+      t.output(),
+      `19:00  LINK-13 land: gates — npm ci: pass (1s)
+19:02  LINK-13 board: column — In Review → Done
+19:03  LINK-13 upkeep: merged — https://github.com/o/links/pull/5`,
+    );
+  });
+
   test('looks for a ticket further back than the last lines, up to 50 of them', async () => {
     const other = Array.from({ length: 5000 }, () => event(at('10:30:00.000'), 'LINK-20 build: ünrelated')).join('');
     const own = (from: number) =>

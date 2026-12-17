@@ -91,7 +91,7 @@ export async function upkeepPr({
   events?: (line: string) => void; maxCiTries?: number; sessions?: string[]; handBack?: (card: Card) => Promise<void>;
 }): Promise<UpkeepResult> {
   const card = await board.getCard(rec.cardId);
-  const say = (what: string) => events(`#${card.number} upkeep: ${what}`);
+  const say = (what: string) => events(`${card.ticket} upkeep: ${what}`);
   const fixing = (changes: Partial<PrRecord> = {}) => prs.update(rec.cardId, { ...changes, phase: 'fixing', noneSeen: 0 });
 
   // Merged or closed wins over anything else, a fix under way included.

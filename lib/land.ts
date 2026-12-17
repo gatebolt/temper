@@ -605,8 +605,8 @@ export async function landCard({
   if (typeof target !== 'string' || !target) throw new Error('target is missing');
   const card = await board.getCard(given.id);
   let identity: string[] | undefined;
-  // What every step of this land shares. `step(name, what)` posts `#N land: name — what`; `say(line)` posts
-  // `#N line`.
+  // What every step of this land shares. `step(name, what)` posts `<ticket> land: name — what`; `say(line)` posts
+  // `<ticket> line`.
   const land: Land = {
     card, board, clone, host, main: null, target, sessions, projectId, prs, version, env, signal, gatesCommand,
     gateTimeoutMs, killGraceMs,
@@ -614,8 +614,8 @@ export async function landCard({
     scratches: [],
     // The identity is read only once the clone's config has been checked.
     sg: (dir: string, args: string[]) => scratchGit(dir, args, (identity ??= userIdentity(clone))),
-    step: (name: string, what: string) => events(`#${card.number} land: ${name} — ${what}`),
-    say: (line: string) => events(`#${card.number} ${line}`),
+    step: (name: string, what: string) => events(`${card.ticket} land: ${name} — ${what}`),
+    say: (line: string) => events(`${card.ticket} ${line}`),
   };
   const { step } = land;
   // The default branch comes from gh, so it is asked for only once the card is to be landed.

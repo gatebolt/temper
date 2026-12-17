@@ -112,7 +112,8 @@ test('a write by task id reads that one card, never the whole board', async () =
   for (const r of fake.requests.slice(sent))
     assert.doesNotMatch(r.path, /^\/api\/(task\/tasks|task-relation\/project)\//, r.path);
   assert.equal(fake.requests.slice(sent).filter((r) => r.method === 'POST' && r.body?.name === 'wrapped').length, 1);
-  assert.match(await eventLog(), /#1 board: column — Backlog → Ready/);
+  assert.match(await eventLog(), /^KAN-1 board: column — Backlog → Ready$/m);
+  assert.match(await eventLog(), /^KAN-1 board: link — blocks KAN-2$/m);
   const got = await ok('card-get', { ref: a.id });
   assert.equal(got.column, 'Ready');
   assert.equal(got.title, 'A2');
@@ -130,10 +131,23 @@ test('card-move emits a column event and a milestone comment', async () => {
   await ok('columns-ensure');
   for (let i = 0; i < 3; i++) await ok('card-create', { type: 'story', title: `c${i}`, column: 'Ready' });
   await ok('card-move', { ref: '#3', column: 'In Progress' });
-  assert.match(await eventLog(), /^#3 board: column — Ready → In Progress$/m);
+  assert.match(await eventLog(), /^KAN-3 board: column — Ready → In Progress$/m);
   const posted = fake.requests.find((r) => r.method === 'POST' && r.path.startsWith('/api/comment/'));
   assert.match(posted.body.content, /Moved to In Progress/);
   assert.equal((await ok('card-get', { ref: 'KAN-3' })).column, 'In Progress');
+});
+
+test("log lines name the card by its ticket, so one board's #1 isn't another's", async () => {
+  await boot();
+  const other = fake.state.addProject({ slug: 'oth' });
+  for (const p of [project, other]) {
+    await ok('columns-ensure', undefined, { flags: ['--project', p.id, '--workspace', 'ws1'] });
+    await ok('card-create', { type: 'story', title: 'c', column: 'Ready' }, { flags: ['--project', p.id, '--workspace', 'ws1'] });
+  }
+  await ok('card-move', { ref: '#1', column: 'In Progress' }, { flags: ['--project', other.id, '--workspace', 'ws1'] });
+  const lines = (await eventLog()).trim().split('\n');
+  assert.deepEqual(lines, ['KAN-1 board: created — story: c', 'OTH-1 board: created — story: c',
+    'OTH-1 board: column — Ready → In Progress']);
 });
 
 test('every card write appends one event line, never a description or comment body', async () => {
@@ -150,13 +164,13 @@ test('every card write appends one event line, never a description or comment bo
   await ok('card-move', { ref: '#1', column: 'In Progress', note: 'a move note' });
   const lines = (await eventLog()).trim().split('\n');
   assert.deepEqual(lines, [
-    '#1 board: created — story: c',
-    '#1 board: updated — description',
-    '#1 board: updated — title, description',
-    '#1 board: commented',
-    '#1 board: labelled — ready-to-land',
-    '#1 board: unlabelled — ready-to-land',
-    '#1 board: column — Ready → In Progress',
+    'KAN-1 board: created — story: c',
+    'KAN-1 board: updated — description',
+    'KAN-1 board: updated — title, description',
+    'KAN-1 board: commented',
+    'KAN-1 board: labelled — ready-to-land',
+    'KAN-1 board: unlabelled — ready-to-land',
+    'KAN-1 board: column — Ready → In Progress',
   ]);
 });
 
@@ -1103,7 +1117,7 @@ test('timeEntry posts the card, ISO start and end, and the description', async (
   assert.deepEqual(fake.state.timeEntries.map(({ id, duration, userId, ...e }) => e), [
     { taskId: card.id, startTime: '2026-12-17T09:00:00.000Z', endTime: '2026-12-17T09:30:00.000Z', description: 'temper: x' },
   ]);
-  assert.deepEqual(events, [`#${card.number} board: time entry`]);
+  assert.deepEqual(events, [`KAN-${card.number} board: time entry`]);
 });
 
 test('timeEntry rejects when Kaneo refuses it', async () => {

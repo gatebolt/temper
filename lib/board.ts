@@ -251,6 +251,11 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   // A ticket is this project's key, then a dash and the number: KAN-12, APP2-5, LINK-SHORTENER-12.
+  // A log line names the card by its ticket, as a session's lines do: `temper logs <ticket>` finds it, and one board's #13
+  // can't be taken for another's.
+  const ticketOf = async (number: number) => `${(await getProject()).slug.toUpperCase()}-${number}`;
+  const log = async (number: number, what: string) => events(`${await ticketOf(number)} board: ${what}`);
+
   async function numberOf(text: string) {
     const prefix = `${(await getProject()).slug.toUpperCase()}-`;
     const ticket = text.toUpperCase().startsWith(prefix) ? text.slice(prefix.length).match(/^\d+$/)?.[0] : undefined;
@@ -287,7 +292,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const entry = await client.request('POST', '/time-entry', {
       taskId: card.id, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(), description,
     });
-    events(`#${card.number} board: time entry`);
+    await log(card.number, 'time entry');
     return entry;
   }
 
@@ -324,7 +329,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
         { sourceTaskId: parentCard.id, targetTaskId: task.id, relationType: 'subtask' });
     }
     const card = await getCard(task.id);
-    events(`#${card.number} board: created — ${type}: ${title}`);
+    await log(card.number, `created — ${type}: ${title}`);
     return card;
   }
 
@@ -334,14 +339,14 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     if (title !== undefined) await client.request('PUT', `/task/title/${card.id}`, { title });
     if (description !== undefined) await client.request('PUT', `/task/description/${card.id}`, { description });
     const changed = [title !== undefined && 'title', description !== undefined && 'description'].filter(Boolean);
-    if (changed.length) events(`#${card.number} board: updated — ${changed.join(', ')}`);
+    if (changed.length) await log(card.number, `updated — ${changed.join(', ')}`);
   }
 
   // The event line names the card, never the comment's text: it can be long, and the log is tailed.
   async function comment(ref: string, markdown: string) {
     const card = await target(ref);
     await postComment(card, markdown);
-    events(`#${card.number} board: commented`);
+    await log(card.number, 'commented');
   }
 
   // Kaneo refuses a comment over 10,000 characters: a longer one keeps its start and says it was cut.
@@ -360,7 +365,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const { status } = await client.request('GET', `/task/${card.id}`);
     const from = columnName(cols.find((c) => c.slug === status)?.name ?? status);
     await client.request('PUT', `/task/status/${card.id}`, { status: to.slug });
-    events(`#${card.number} board: column — ${from} → ${column}`);
+    await log(card.number, `column — ${from} → ${column}`);
     await postComment(card, `Moved to ${column}${note ? `\n\n${note}` : ''}`, MOVE_MARKER);
   }
 
@@ -369,7 +374,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const labels = (await client.request('GET', `/label/task/${card.id}`)).map((l: LabelRow) => l.name);
     if (labels.includes(name)) return;
     await attachLabel(card, name);
-    events(`#${card.number} board: labelled — ${name}`);
+    await log(card.number, `labelled — ${name}`);
   }
 
   async function unlabel(ref: string, name: string) {
@@ -378,13 +383,13 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     for (const copy of copies.filter((l: LabelRow) => l.name === name)) {
       await client.request('DELETE', `/label/${copy.id}/task`);
     }
-    if (copies.some((l: LabelRow) => l.name === name)) events(`#${card.number} board: unlabelled — ${name}`);
+    if (copies.some((l: LabelRow) => l.name === name)) await log(card.number, `unlabelled — ${name}`);
   }
 
   async function link(sourceRef: string, targetRef: string, relationType: string) {
     const [source, dest] = [await target(sourceRef), await target(targetRef)];
     await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType });
-    events(`#${source.number} board: link — ${relationType} #${dest.number}`);
+    await log(source.number, `link — ${relationType} ${await ticketOf(dest.number)}`);
   }
 
   // `userId` null leaves the card unassigned.
@@ -413,7 +418,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
       signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`the upload of ${name} was refused (${res.status})`);
     const { url } = await client.request('POST', `/task/image-upload/${card.id}/finalize`, { key, ...file });
-    events(`#${card.number} board: uploaded ${name}`);
+    await log(card.number, `uploaded ${name}`);
     return { url };
   }
 
