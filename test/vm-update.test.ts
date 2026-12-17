@@ -24,7 +24,7 @@ const SINCE = '2026-12-17T12:00:00.000Z';
 const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
 const VIEW = 'npm view @gatebolt/temper version';
 const INSTALL = 'npm install -g @gatebolt/temper@0.18.0';
-const BACK = 'npm install -g @gatebolt/temper@0.17.0 && temper update';
+const BACK = 'To go back to 0.17.0: npm install -g @gatebolt/temper@0.17.0';
 const SWITCH = (how: string) => `systemctl --user ${how} temper-watch`;
 const MARKETPLACE = 'claude plugin marketplace update claude-plugins-official';
 const PLUGIN = (name: string) => `claude plugin update ${name}@claude-plugins-official --scope user`;
@@ -61,13 +61,15 @@ const claude = (update = 'true') =>
     'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
   });
 
-type Options = Parameters<typeof fakeVm>[0] & { latest?: string; install?: string; version?: string };
+type Options = Parameters<typeof fakeVm>[0] & { latest?: string; install?: string; version?: string; silent?: boolean };
 
 // temper 0.17.0 as npm's global package, its watcher running and idle as soon as it is asked to pause.
 async function running({
   latest = 'echo 0.18.0',
   install = PUT,
   version = '0.17.0',
+  // Whether a watcher that starts writes no report.
+  silent = false,
   programs,
   ...options
 }: Options = {}) {
@@ -90,12 +92,22 @@ async function running({
     if (report.version && !report.current) t.report({ ...report, watcherPaused: readPause(t.home) });
     return sleep(ms, options);
   };
+  const onDisk = () => JSON.parse(readFileSync(manifest(dist), 'utf8')).version;
+  const { run } = t.vm;
+  t.vm.run = async (cmd, args, options) => {
+    const r = await run(cmd, args, options);
+    const starts = args.includes('finish-update') || ['start', 'restart'].includes(args[1]);
+    if (starts && t.state.active === 'active' && !silent) {
+      t.report({ version: onDisk(), current: null, watcherPaused: readPause(t.home) });
+    }
+    return r;
+  };
   const start = t.order().length;
   return {
     ...t,
     dist,
     seen,
-    version: () => JSON.parse(readFileSync(manifest(dist), 'utf8')).version,
+    version: onDisk,
     // What it ran that changes something, in order.
     did: () =>
       t
@@ -200,9 +212,12 @@ Updated to temper 0.18.0.`,
     );
     assert.ok(t.all().indexOf(VIEW) < t.all().indexOf(SWITCH('stop')));
     assert.deepEqual(t.did(), [SWITCH('stop'), INSTALL, ...FINISHED, SWITCH('start')]);
+    assert.equal(
+      readFileSync(statePaths(t.home).events, 'utf8'),
+      `2026-12-17T12:00:02.000Z update: installing temper 0.18.0; if temper is gone afterwards: ${repair(t)}\n`,
+    );
     assert.deepEqual([t.state.enabled, t.state.active, t.version()], [true, 'active', '0.18.0']);
     assert.equal(readPause(t.home), null);
-    t.report({ version: '0.18.0', current: null, watcherPaused: null });
     assert.equal(await update(t), 0);
     assert.match(t.output(), /\ntemper 0\.18\.0 is the newest, and the watcher runs it: nothing to update\.$/);
   });
@@ -258,6 +273,7 @@ Updated to temper 0.18.0.`,
     assert.equal(await update(t), 1);
     assert.deepEqual(t.did(), [SWITCH('stop'), INSTALL, SWITCH('start')]);
     assert.equal(t.state.active, 'active');
+    assert.match(readFileSync(statePaths(t.home).events, 'utf8'), /update: installing temper 0\.18\.0/);
     assert.match(t.stderr(), /^npm couldn't install temper 0\.18\.0:\n {2}npm error code ENOSPC\n/);
     assert.match(t.output(), /temper 0\.17\.0 is still installed\.\nThe watcher runs again\./);
     assert.equal(readPause(t.home), null);
@@ -274,37 +290,110 @@ Updated to temper 0.18.0.`,
     assert.equal(readPause(t.home), null);
   });
 
-  test('a new version that does not stay up exits 1 with the journal and the way back, which works', async () => {
+  // systemd's next start, 30 s after the watcher ended, which a watcher that sees another version on disk brings on.
+  const laterWith = (t: Running, works: string) => {
+    if (t.state.active === 'active') t.state.active = 'activating';
+    if (t.state.enabled && t.state.active === 'activating' && t.version() === works) t.state.active = 'active';
+  };
+  const CRASHES: [string, (t: Running) => void][] = [
+    ['at once', (t) => void (t.state.comes = 'activating')],
+    [
+      'after a while',
+      (t) => {
+        // The eighth look at it, of the ten that finish-update takes.
+        const state = join(t.vm.env.PATH!, 'systemctl.state');
+        const looks = join(t.vm.env.PATH!, 'looks');
+        const file = join(t.vm.env.PATH!, 'systemctl');
+        const body = readFileSync(file, 'utf8');
+        rmSync(file);
+        writeFileSync(
+          file,
+          body.replace(
+            'case "$*" in',
+            `if [ "$2" = is-active ] && [ -e "${looks}" ]; then
+  echo x >> "${looks}"; [ "$(/usr/bin/wc -l < "${looks}")" -lt 9 ] || { active=activating; save; }
+fi
+[ "$2" != start ] || echo x > "${looks}"
+case "$*" in`,
+          ),
+          { mode: 0o755 },
+        );
+        assert.ok(existsSync(state));
+      },
+    ],
+  ];
+  for (const [when, breaks] of CRASHES) {
+    test(`a new version that ends ${when} is left to systemd, and putting the old one back is enough`, async () => {
+      const t = await running();
+      breaks(t);
+      assert.equal(await update(t), 1, t.output());
+      assert.match(
+        t.output(),
+        /\n {2}It ended within 10 seconds \(activating\)\.\n {2}temper: Kaneo rejected the key\n/,
+      );
+      assert.ok(
+        t.output().endsWith(`${BACK}\nThe watcher comes up on it by itself within a minute: temper status shows it.`),
+        t.output(),
+      );
+      assert.deepEqual([t.state.enabled, t.state.active, t.version()], [true, 'activating', '0.18.0']);
+      assert.equal(readPause(t.home), null);
+      assert.equal(t.did().at(-1), SWITCH('start'));
+
+      laterWith(t, '0.17.0');
+      assert.equal(t.state.active, 'activating');
+      setVersion(t.dist, '0.17.0');
+      laterWith(t, '0.17.0');
+      assert.equal(t.state.active, 'active');
+    });
+  }
+
+  test('a new version that runs but reports nothing is said to, and the way back restarts it', async () => {
+    const t = await running({ silent: true });
+    assert.equal(await update(t), 0);
+    assert.deepEqual([t.state.enabled, t.state.active, t.version()], [true, 'active', '0.18.0']);
+    assert.ok(
+      t.output().endsWith(`Updated to temper 0.18.0.
+The watcher runs, but hasn't reported yet: temper status shows whether it does.
+If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
+      t.output(),
+    );
+    setVersion(t.dist, '0.17.0');
+    assert.equal(await main(['stop'], t.vm), 0);
+    assert.equal(await main(['start'], t.vm), 0);
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+  });
+
+  test('a new version that ends without an error is not started by systemd, so the way back starts it', async () => {
+    const t = await running();
+    t.state.comes = 'inactive';
+    assert.equal(await update(t), 1);
+    assert.equal(t.state.enabled, true);
+    assert.ok(t.output().endsWith(`${BACK} && temper start`), t.output());
+    setVersion(t.dist, '0.17.0');
+    assert.equal(await main(['start'], t.vm), 0);
+    assert.equal(t.state.active, 'active');
+  });
+
+  test('when the service file changed, the way back puts the old one there too', async () => {
+    const t = await running();
+    const unit = unitPath(t.home);
+    const own = readFileSync(unit, 'utf8');
+    writeFileSync(unit, own.replace('RestartSec=30', 'RestartSec=20'));
+    t.state.comes = 'activating';
+    assert.equal(await update(t), 1);
+    assert.equal(readFileSync(unit, 'utf8'), own);
+    assert.ok(t.output().endsWith(`${BACK} && temper start`), t.output());
+  });
+
+  test('an update tried again goes to the newest version again', async () => {
     const t = await running();
     t.state.comes = 'activating';
     assert.equal(await update(t), 1);
-    assert.match(t.output(), /\n {2}temper: Kaneo rejected the key\n/);
-    assert.ok(t.output().endsWith(`To go back to 0.17.0: ${BACK}`), t.output());
-    assert.equal(readPause(t.home), null);
-    const starts = t.did().filter((c) => c === SWITCH('start')).length;
-    assert.equal(starts, 1);
-
-    // What the way back does: npm puts the old files there, then temper update runs from them.
     setVersion(t.dist, '0.17.0');
     t.state.comes = 'active';
-    const before = t.output().length;
-    const installs = () => t.did().filter((c) => c === INSTALL).length;
     assert.equal(await update(t), 0, t.output());
-    assert.equal(installs(), 1);
-    assert.match(
-      t.output().slice(before),
-      /^\ntemper 0\.18\.0 is out, but it didn't work here, so it isn't installed again\. To try it again: npm install -g @gatebolt\/temper@0\.18\.0 && temper update\n/,
-    );
-    assert.deepEqual([t.state.active, t.version()], ['active', '0.17.0']);
-    // And once more, with nothing left to put right.
-    const did = t.did().length;
-    assert.equal(await update(t), 0);
-    assert.equal(t.did().length, did);
-    assert.match(t.output(), /\nThe watcher runs 0\.17\.0: nothing to update\.$/);
-    // Put there by hand, it is finished.
-    setVersion(t.dist, '0.18.0');
-    assert.equal(await update(t), 0);
-    assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
+    assert.equal(t.did().filter((c) => c === INSTALL).length, 2);
+    assert.equal(t.version(), '0.18.0');
   });
 
   test('a new version whose own code does not run is an error, and the watcher is started all the same', async () => {
@@ -314,7 +403,10 @@ Updated to temper 0.18.0.`,
     assert.equal(t.state.active, 'active');
     assert.match(t.output(), /broken build/);
     assert.match(t.output(), /The new version didn't finish the update\./);
-    assert.ok(t.output().endsWith(`To go back to 0.17.0: ${BACK}`));
+    assert.ok(
+      t.output().endsWith(`${BACK}\nThe watcher restarts on it by itself between two cards: temper status shows it.`),
+      t.output(),
+    );
   });
 
   test("a global npm folder that can't be written stops before the wait", async () => {
@@ -424,17 +516,6 @@ describe('Ctrl-C during an update', { concurrency: true }, () => {
     assert.deepEqual([t.state.active, t.version()], ['active', '0.17.0']);
   });
 
-  test('keeps what an earlier update that was killed left to do', async () => {
-    const t = await running({ latest: 'echo 0.18.0' });
-    setVersion(t.dist, '0.18.0');
-    const file = join(statePaths(t.home).state, 'update.json');
-    const left = JSON.stringify({ from: '0.17.0', to: '0.18.0', state: 'installing' });
-    writeFileSync(file, left);
-    after(t, SWITCH('stop'), t.cancel);
-    assert.equal(await update(t), 130);
-    assert.equal(readFileSync(file, 'utf8').trim(), left);
-  });
-
   test('once npm has begun finishes the update', async () => {
     const t = await running();
     after(t, INSTALL, t.cancel);
@@ -448,37 +529,29 @@ describe('Ctrl-C during an update', { concurrency: true }, () => {
 
 // Each: where update was killed, what that leaves, what status says the fix is, and what the next update does.
 describe('an update that was killed is completed by the next', { concurrency: true }, () => {
-  const record = (t: Running, state = 'installing') =>
-    writeFileSync(
-      join(statePaths(t.home).state, 'update.json'),
-      JSON.stringify({ from: '0.17.0', to: '0.18.0', state }),
-    );
+  const scope = (t: Running) => dirname(dirname(t.dist));
+  const retire = (t: Running) => mkdirSync(join(scope(t), '.temper-Epl2zf0J', 'dist'), { recursive: true });
   const off = (t: Running) => void (t.state.active = 'inactive');
   const whole = [SWITCH('stop'), INSTALL, ...FINISHED, SWITCH('start')];
   const rest = [SWITCH('stop'), ...FINISHED, SWITCH('start')];
   for (const [where, leave, did] of [
     ['while it waited', () => {}, whole],
     ['after the stop', off, whole],
-    ['while npm had not yet replaced anything', (t) => (off(t), record(t)), whole],
-    ['while npm had half of it in place', (t) => (off(t), record(t), rmSync(manifest(t.dist))), whole],
+    ['while npm had not yet replaced anything', (t) => off(t), whole],
+    ['while npm had half of it in place', (t) => (off(t), retire(t), rmSync(manifest(t.dist))), whole],
     [
       'while npm had put the new version in place, perhaps not all of it',
-      (t) => (off(t), record(t), setVersion(t.dist, '0.18.0')),
+      (t) => (off(t), retire(t), setVersion(t.dist, '0.18.0')),
       whole,
     ],
-    [
-      'after npm, before the new version finished',
-      (t) => (off(t), record(t, 'installed'), setVersion(t.dist, '0.18.0')),
-      rest,
-    ],
+    ['after npm, before the new version finished', (t) => (off(t), setVersion(t.dist, '0.18.0')), whole],
     [
       'after the start, before the pause was lifted',
       (t) => {
-        record(t, 'installed');
         setVersion(t.dist, '0.18.0');
         t.report({ version: '0.18.0', current: null, watcherPaused: { since: SINCE, idle: true } });
       },
-      rest,
+      whole,
     ],
   ] as [string, (t: Running) => unknown, string[]][]) {
     test(where, async () => {
@@ -506,24 +579,55 @@ describe('an update that was killed is completed by the next', { concurrency: tr
     });
   }
 
-  test("npm's folder of the version it was replacing is cleared, as npm fails on it", async () => {
-    const scope = (t: Running) => dirname(dirname(t.dist));
+  test("npm's folder of the version it was replacing is cleared, as npm fails on it, and nothing else is", async () => {
     const t = await running({
       install: `[ ! -e "$D/../../.temper-Epl2zf0J" ] || { echo 'npm error code ENOTEMPTY' >&2; exit 1; }; ${PUT}`,
     });
-    leavePause(t);
-    record(t);
     off(t);
-    mkdirSync(join(scope(t), '.temper-Epl2zf0J', 'dist'), { recursive: true });
-    mkdirSync(join(scope(t), 'other'));
+    retire(t);
+    const others = ['.temper-short', '.temper-much-too-long', '.other-Epl2zf0J', 'temper-Epl2zf0J', 'other'];
+    for (const name of others) mkdirSync(join(scope(t), name));
+    writeFileSync(join(scope(t), '.temper-AAAAAAAA'), 'a file');
+    const outside = join(t.home, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'kept'), '');
+    symlinkSync(outside, join(scope(t), '.temper-BBBBBBBB'));
+    symlinkSync(outside, join(scope(t), '.temper-Epl2zf0J', 'link'));
     assert.equal(await update(t), 0, t.output());
-    assert.deepEqual(readdirSync(scope(t)).sort(), ['other', 'temper']);
+    assert.deepEqual(
+      readdirSync(scope(t)).sort(),
+      [...others, '.temper-AAAAAAAA', '.temper-BBBBBBBB', 'temper'].sort(),
+    );
+    assert.equal(existsSync(join(outside, 'kept')), true);
+  });
+
+  test('half a package is installed again also when the pause was ended, and never started', async () => {
+    const t = await running();
+    off(t);
+    retire(t);
+    setVersion(t.dist, '0.18.0');
+    assert.equal(await update(t), 0);
+    assert.deepEqual(t.did(), whole);
+
+    const offline = await running({ latest: "echo 'npm error network' >&2; exit 1" });
+    off(offline);
+    retire(offline);
+    assert.equal(await update(offline), 1);
+    assert.deepEqual(offline.did(), []);
+    assert.match(offline.stderr(), /can't ask npm for the newest version: npm error network$/);
+
+    const fails = await running({ latest: 'echo 0.17.0', install: 'exit 1' });
+    const again = INSTALL.replace('0.18.0', '0.17.0');
+    off(fails);
+    retire(fails);
+    assert.equal(await update(fails), 1);
+    assert.deepEqual(fails.did(), [SWITCH('stop'), again]);
+    assert.match(fails.stderr(), /temper's files are incomplete\. To repair it: /);
   });
 
   test('also when the user has ended its pause, or npm does not answer', async () => {
     const t = await running({ latest: 'exit 1' });
     off(t);
-    record(t, 'installed');
     setVersion(t.dist, '0.18.0');
     assert.equal(await update(t), 0, t.output());
     assert.deepEqual(t.did(), rest);
@@ -534,7 +638,6 @@ describe('an update that was killed is completed by the next', { concurrency: tr
     const t = await running();
     Object.assign(t.state, { enabled: false, active: 'inactive' });
     leavePause(t);
-    record(t, 'installed');
     setVersion(t.dist, '0.18.0');
     assert.equal(await update(t), 0);
     assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive']);

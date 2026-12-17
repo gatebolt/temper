@@ -1,30 +1,31 @@
 // temper update, and the last part of it, which the version just installed runs as `temper finish-update`.
 //
 // It can be killed anywhere, and nothing here depends on its own cleanup: the service stays enabled, its pause names it,
-// and `update.json` says which versions were involved. From these the next update knows what is left to do.
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+// and npm keeps the old package beside the new one until that is whole. From these the next update knows what is left.
+import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { statePaths } from '../paths.ts';
+import { appendEvent } from '../events.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { StatusFile } from '../watch.ts';
 import { PLUGINS, npmFolderCheck, otherVersion, printChecks, serviceFacts } from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
 import type { RunResult, Vm } from './context.ts';
-import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
+import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
-import { limited, locate, readNpm, sameFile } from './programs.ts';
+import { limited, readNpm, sameFile } from './programs.ts';
 import {
+  activity,
   asService,
   firstLine,
   isEnabled,
   readStatus,
-  readUnit,
+  renewUnit,
   serviceState,
   switchService,
-  writeUnit,
+  unitPath,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -37,31 +38,8 @@ const FINISH_UPDATE_MS = 20 * 60_000;
 // finish-update's own exit code: all is done, but the watcher doesn't stay up, and it has said why.
 const DOWN = 3;
 
-const putThere = (version: string) => `npm install -g ${PACKAGE}@${version} && temper update`;
+const putThere = (version: string) => `npm install -g ${PACKAGE}@${version}`;
 const exitCode = (vm: Vm, code: number) => (vm.signal.aborted ? 130 : code);
-
-// The last update. `installing`: npm hasn't said that all of `to` is in place. `installed`: it has. `failed`: `to` didn't
-// work here. `back`: the same, and `from` is in place again.
-type Update = { from: string | null; to: string; state: 'installing' | 'installed' | 'failed' | 'back' };
-const updateFile = (vm: Vm) => path.join(statePaths(vm.home).state, 'update.json');
-
-function readUpdate(vm: Vm): Update | null {
-  try {
-    const value = JSON.parse(readFileSync(updateFile(vm), 'utf8'));
-    return typeof value?.to === 'string' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveUpdate(vm: Vm, update: Update | null) {
-  const file = updateFile(vm);
-  if (!update) return rmSync(file, { force: true });
-  mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(update)}\n`);
-  renameSync(temp, file);
-}
 
 // Numbers only: it goes into a command line, and nothing else is ever published as the newest.
 const PLAIN = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
@@ -85,16 +63,29 @@ async function newest(vm: Vm): Promise<string | Error> {
 
 const reason = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
+// Where npm keeps this package.
+const packageIn = (prefix: string) => path.join(prefix, 'lib', 'node_modules', PACKAGE);
+const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
 // Why npm can't replace this temper, or null.
 function notGlobal(vm: Vm, prefix: string): string | null {
-  const folder = path.join(prefix, 'lib', 'node_modules', PACKAGE);
+  const folder = packageIn(prefix);
   // `npm link` makes it a link to a checkout, which an update would leave behind.
-  const isLink = lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink();
-  if (!isLink && sameFile(path.join(folder, 'dist'), vm.pluginDir)) return null;
+  if (!isLink(folder) && sameFile(path.join(folder, 'dist'), vm.pluginDir)) return null;
   return (
     `This temper runs from ${vm.pluginDir}, not from npm's global folder (${prefix}), so it can't update itself. ` +
     `To have one there: npm install -g ${PACKAGE}`
   );
+}
+
+// While npm replaces a package it keeps the old one beside it, as `.temper-` and 8 letters or digits. It is still there
+// when npm was killed: then the package may not be whole, and every later install fails on it (ENOTEMPTY).
+function leftByNpm(prefix: string): string[] {
+  const scope = path.dirname(packageIn(prefix));
+  if (isLink(scope)) return [];
+  return readdirSync(scope, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^\.temper-[A-Za-z0-9]{8}$/.test(entry.name))
+    .map((entry) => path.join(scope, entry.name));
 }
 
 // Starts the watcher again unless `temper stop` switched it off. Empty when it stays up or is to be off.
@@ -103,19 +94,51 @@ async function startAgain(vm: Vm): Promise<string[]> {
   return bringUp(vm, 'start');
 }
 
+const unitText = (vm: Vm) => {
+  try {
+    return readFileSync(unitPath(vm.home), 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+// The version that was there before, and its service file.
+type Before = { version: string; unit: string | null };
+
+// After a new version failed. The service is still enabled, so systemd starts whatever version is on disk.
+async function printWayBack(vm: Vm, { version, unit }: Before) {
+  const back = `To go back to ${version}: ${putThere(version)}`;
+  const isOn = (await serviceState(vm)) !== 'missing' && (await isEnabled(vm));
+  if (!isOn) return vm.err(back);
+  const active = await activity(vm);
+  // systemd leaves one alone that ended without an error, and only `temper start` writes the old service file again.
+  if (unitText(vm) !== unit || (active !== 'active' && active !== 'activating'))
+    return vm.err(`${back} && temper start`);
+  vm.err(back);
+  const when =
+    active === 'active' ? 'restarts on it by itself between two cards' : 'comes up on it by itself within a minute';
+  vm.err(`The watcher ${when}: temper status shows it.`);
+}
+
 // The last part, by the code of the version that is installed now. Returns the exit code.
-async function finish(given: Vm, version: string, done: string): Promise<number> {
+async function finish(given: Vm, version: string, done: string, before: Before | null): Promise<number> {
   const vm = finishing(given);
   const script = path.join(vm.pluginDir, 'bin', 'temper');
   const r = await vm.run(process.execPath, [script, 'finish-update'], { cwd: vm.home, timeoutMs: FINISH_UPDATE_MS });
   const lines = (text: string) => text.split('\n').filter((line) => line.trim());
   lines(r.stdout).forEach(vm.out);
   lines(r.stderr).forEach(vm.err);
-  const update = readUpdate(vm);
   if (r.status === 0) {
-    const isBack = update?.state === 'failed' && update.to !== version;
-    saveUpdate(vm, isBack ? { ...update, state: 'back' } : null);
     vm.out(done);
+    // A watcher writes its first report as it starts. One that hangs doesn't see that its files change, either.
+    if ((await serviceState(vm)) === 'running' && readStatus(vm)?.version !== version) {
+      vm.out("The watcher runs, but hasn't reported yet: temper status shows whether it does.");
+      if (before) {
+        vm.out(
+          `If it doesn't: to go back to ${before.version}: ${putThere(before.version)} && temper stop && temper start`,
+        );
+      }
+    }
     return exitCode(vm, 0);
   }
   if (r.status !== DOWN) {
@@ -123,47 +146,32 @@ async function finish(given: Vm, version: string, done: string): Promise<number>
     const down = await startAgain(vm);
     if (down.length) printDown(vm, `temper ${version} is installed`, down);
   }
-  if (update?.to === version && update.from) {
-    // Without it, the way back would install this version again.
-    saveUpdate(vm, { ...update, state: 'failed' });
-    vm.err(`To go back to ${update.from}: ${putThere(update.from)}`);
-  }
+  if (before) await printWayBack(vm, before);
   return exitCode(vm, 1);
 }
 
-// Where npm keeps this package, and beside it, while it replaces the package, the old one as `.temper-<hash>`.
-const scopeFolder = (vm: Vm) => path.dirname(path.dirname(vm.pluginDir));
-
-// An npm that was killed leaves the old one there, and every later install then fails on it (ENOTEMPTY).
-function clearRetired(vm: Vm) {
-  for (const name of readdirSync(scopeFolder(vm))) {
-    if (/^\.temper-[A-Za-z0-9]+$/.test(name))
-      rmSync(path.join(scopeFolder(vm), name), { recursive: true, force: true });
-  }
-}
-
-async function install(given: Vm, from: string | null, to: string): Promise<number> {
-  // Both before the watcher is off: a full disk or a folder that can't be changed must not leave it so.
-  clearRetired(given);
-  const before = readUpdate(given);
-  saveUpdate(given, { from, to, state: 'installing' });
-  if (!(await switchOff(given))) {
-    saveUpdate(given, before);
-    throw new Cancelled();
-  }
+// `from` is null when what is there may not be whole.
+async function install(given: Vm, prefix: string, from: string | null, to: string): Promise<number> {
+  if (!(await switchOff(given))) throw new Cancelled();
+  const vm = finishing(given);
   try {
-    return await replace(finishing(given), from, to);
+    return await replace(vm, prefix, from, to);
   } catch (err) {
-    await startAgain(finishing(given));
+    await startAgain(vm);
     throw err;
   }
 }
 
 // With the watcher off.
-async function replace(vm: Vm, from: string | null, to: string): Promise<number> {
-  const repair = `rm -rf ${scopeFolder(vm)}/.temper-*; ${putThere(to)}`;
+async function replace(vm: Vm, prefix: string, from: string | null, to: string): Promise<number> {
+  const before = from === null || from === to ? null : { version: from, unit: unitText(vm) };
+  const repair = `rm -rf ${path.dirname(packageIn(prefix))}/.temper-*; ${putThere(to)} && temper update`;
   vm.out(`Installing temper ${to}…`);
   vm.out(`If this is cut off and temper is gone: ${repair}`);
+  // Also where it can be found once the screen is gone.
+  const line = `update: installing temper ${to}; if temper is gone afterwards: ${repair}`;
+  appendEvent(line, { home: vm.home, now: () => new Date(vm.now()) });
+  for (const folder of leftByNpm(prefix)) rmSync(folder, { recursive: true, force: true });
   const r = await vm.run('npm', ['install', '-g', `${PACKAGE}@${to}`], {
     cwd: vm.home,
     env: { ...vm.env, npm_config_update_notifier: 'false' },
@@ -171,9 +179,8 @@ async function replace(vm: Vm, from: string | null, to: string): Promise<number>
   });
   const onDisk = readVersion(vm.pluginDir);
   if (r.status === 0 && onDisk === to) {
-    saveUpdate(vm, { from, to, state: 'installed' });
     vm.out('Installed. The new version finishes the update…');
-    return finish(vm, to, `Updated to temper ${to}.`);
+    return finish(vm, to, `Updated to temper ${to}.`, before);
   }
   vm.err(`npm couldn't install temper ${to}:`);
   for (const line of (r.stderr.trim() || `it ended with ${r.status}`).split('\n').slice(0, 5)) vm.err(`  ${line}`);
@@ -181,7 +188,6 @@ async function replace(vm: Vm, from: string | null, to: string): Promise<number>
     vm.err(`temper's files are incomplete. To repair it: ${repair}`);
     return exitCode(vm, 1);
   }
-  saveUpdate(vm, null);
   vm.err(`temper ${from} is still installed.`);
   const down = await startAgain(vm);
   if (down.length) printDown(vm, 'It was started again', down);
@@ -214,13 +220,9 @@ async function restart(vm: Vm, version: string): Promise<number> {
   return exitCode(vm, down.length ? 1 : 0);
 }
 
-// What is left to do when the newest version that works is installed: why, or null for nothing.
+// Why the last part has to run though the newest version is installed, or null.
 function unfinished(vm: Vm, version: string, { state, active, enabled }: ServiceFacts): string | null {
-  const last = readUpdate(vm);
-  if (last?.to === version || isLeftBy(vm.home, 'update')) {
-    return 'The last update was cut off or failed, so it is finished now.';
-  }
-  if (last?.state === 'failed' && last.from === version) return `temper ${version} is put back in place.`;
+  if (isLeftBy(vm.home, 'update')) return 'The last update was cut off, so it is finished now.';
   // Its service file may name other files than this temper's, so a restart alone could bring the same one back.
   const report: Partial<StatusFile> | null = readStatus(vm);
   if (state === 'running' && report && report.version === undefined) {
@@ -242,10 +244,11 @@ version and switches the watcher back on. A paused or stopped watcher stays so.
 was cut off is finished by the next one.`,
   async run(args, vm) {
     const { now } = parseArgs({ args, options: { now: { type: 'boolean', default: false } } }).values;
-    const prefix = await readNpm(limited(vm), ['prefix', '-g']);
+    const asked = await readNpm(limited(vm), ['prefix', '-g']);
     if (vm.signal.aborted) throw new Cancelled();
-    if (prefix.status !== 0) throw new Error(`can't tell where npm's global folder is: ${reason(prefix)}`);
-    const elsewhere = notGlobal(vm, prefix.stdout.trim());
+    const prefix = asked.stdout.trim();
+    if (asked.status !== 0 || !prefix) throw new Error(`can't tell where npm's global folder is: ${reason(asked)}`);
+    const elsewhere = notGlobal(vm, prefix);
     if (elsewhere) {
       vm.err(elsewhere);
       return 1;
@@ -255,7 +258,6 @@ was cut off is finished by the next one.`,
     const latest = await newest(vm);
     const facts = await serviceFacts(vm);
     if (facts.state === null) throw new Error(facts.problem);
-    const last = readUpdate(vm);
     const idle = async (fn: () => Promise<number>) => {
       const code = await whileIdle(vm, 'update', { now }, () => finishesFirst(vm, fn));
       const paused = code !== 1 && pausedNote(vm);
@@ -263,28 +265,23 @@ was cut off is finished by the next one.`,
       return code;
     };
 
-    if (typeof latest === 'string' && isNewer(latest, installed)) {
-      if (last?.to !== latest || !['failed', 'back'].includes(last.state)) {
-        const folder = npmFolderCheck(prefix);
-        if (folder.result !== 'ok') {
-          printChecks(vm, [folder]);
-          return 1;
-        }
-        vm.out(`temper ${latest} is out, and this is ${versionText(installed)}.`);
-        return idle(() => install(vm, installed, latest));
+    const version = versionText(installed);
+    const isCut = leftByNpm(prefix).length > 0;
+    const isNew = typeof latest === 'string' && isNewer(latest, installed);
+    // After an update that was cut off, npm is the one to say that the package is whole.
+    const isAgain = !isNew && PLAIN.test(version) && (isCut || isLeftBy(vm.home, 'update'));
+    if (typeof latest === 'string' && (isNew || isAgain)) {
+      const folder = npmFolderCheck(asked);
+      if (folder.result !== 'ok') {
+        printChecks(vm, [folder]);
+        return 1;
       }
-      vm.out(
-        `temper ${latest} is out, but it didn't work here, so it isn't installed again. ` +
-          `To try it again: ${putThere(latest)}`,
-      );
+      if (isNew) vm.out(`temper ${latest} is out, and this is ${version}.`);
+      else vm.out(`The last update was cut off, so temper ${version} is installed again.`);
+      return idle(() => install(vm, prefix, isCut ? null : installed, isNew ? latest : version));
     }
 
-    const version = versionText(installed);
-    if (last?.to === version && last.state === 'installing') {
-      vm.out(`The last update was cut off while npm was at work, so temper ${version} is installed again.`);
-      return idle(() => install(vm, last.from, version));
-    }
-    const left = unfinished(vm, version, facts);
+    const left = isCut ? null : unfinished(vm, version, facts);
     if (latest instanceof Error) {
       if (!left) throw latest;
       vm.err(`${latest.message}.`);
@@ -293,19 +290,13 @@ was cut off is finished by the next one.`,
       vm.out(left);
       return idle(async () => {
         if (!(await switchOff(vm))) throw new Cancelled();
-        return finish(
-          vm,
-          version,
-          last?.to === version ? `Updated to temper ${version}.` : `temper ${version} is in place.`,
-        );
+        return finish(vm, version, `temper ${version} is in place.`, null);
       });
     }
     const other = otherVersion(vm, facts);
     if (other === null) {
-      const runs = facts.state === 'running';
-      if (latest === installed || !last) {
-        vm.out(`temper ${version} is the newest${runs ? ', and the watcher runs it' : ''}: nothing to update.`);
-      } else vm.out(runs ? `The watcher runs ${version}: nothing to update.` : 'Nothing to update.');
+      const runs = facts.state === 'running' ? ', and the watcher runs it' : '';
+      vm.out(`temper ${version} is the newest${runs}: nothing to update.`);
       return 0;
     }
     vm.out(`temper ${version} is installed, but the watcher still runs ${other}.`);
@@ -327,15 +318,6 @@ async function updatePlugins(vm: Vm) {
     vm,
     problems.map(([found, fix]) => ({ name: 'plugin', result: 'warning', found, fix })),
   );
-}
-
-// This version's service file. It keeps the claude and the folders of the one there, as this shell may know fewer.
-async function renewUnit(vm: Vm) {
-  const { claude, folders } = readUnit(vm.home);
-  const PATH = [folders, vm.env.PATH].filter(Boolean).join(':');
-  const file = (claude && locate(path.basename(claude), path.dirname(claude))) ?? locate('claude', PATH);
-  if (!file) throw new Error("Claude Code isn't installed");
-  await writeUnit({ ...vm, env: { ...vm.env, PATH } }, file);
 }
 
 // Left out of the help. The service is off when it runs, and an earlier version waits for it and holds the pause.
@@ -362,7 +344,7 @@ The last part of temper update, which runs it.`,
       await renewUnit(vm);
     } catch (err) {
       // The old one still starts this version: npm's folder keeps its place.
-      const found = `The service file couldn't be renewed: ${(err as Error).message}`;
+      const found = `${NOT_RENEWED}: ${(err as Error).message}`;
       printChecks(vm, [{ name: 'unit', result: 'warning', found, fix: 'temper install' }]);
     }
     if (!(await isEnabled(vm))) {
