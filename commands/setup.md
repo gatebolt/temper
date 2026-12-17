@@ -69,7 +69,15 @@ Work out each field from the repo itself:
 
 - **Gates** — the commands the repo's CI runs to accept a change, in the order it
   runs them. Read the CI workflow files and the package scripts, `Makefile` or
-  build config they call.
+  build config they call. The gates run in a fresh clone, where nothing is
+  installed yet, so the first command is always the stack's install step: the one
+  CI runs, or else the one the lockfile names (`package-lock.json` → `npm ci`,
+  `pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `yarn.lock` →
+  `yarn install --frozen-lockfile`, or `yarn install --immutable` for Yarn 2 and
+  later, `bun.lock` or `bun.lockb` → `bun install --frozen-lockfile`, `uv.lock` →
+  `uv sync --locked`, `poetry.lock` → `poetry install`, `Gemfile.lock` →
+  `bundle install`). A stack with nothing to install, such as Go or Rust, whose
+  build fetches its own dependencies, has no install step.
 - **Risky paths** — globs for code where a mistake is a security or integrity
   problem: authentication, money, migrations, cryptography, anything append-only.
   For each, name the project skill under `.claude/skills/` or the doc that explains
@@ -94,7 +102,8 @@ from, so the user can accept it in a word:
 Every field carries a value: a field with nothing to put in it says `none`.
 
 If the file already exists, show the differences field by field and keep only
-the changes the user confirms. Pass 4 adds the board's lines and writes the file.
+the changes the user confirms. An existing Gates line without the install step
+first is one of those differences: propose it with the install step added. Pass 4 adds the board's lines and writes the file.
 
 Done when every field has a value the user confirmed.
 

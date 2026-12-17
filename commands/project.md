@@ -71,7 +71,24 @@ said so.
    `card-create --json '{"type":"initiative","title":"…","description":"<ask>","column":"Grilling"}'`.
    Arriving from `/temper:ticket`'s switch, the Initiative already exists, with
    the grill record so far: start at step 2 with that record.
-2. Grill the ask in rounds. Ask the questions yourself, in this shape, rather
+2. Load `temper:kinds` first. It settles the ask's kind as question 1 of round
+   1, says which questions that kind asks, and says whether the design step
+   (step 4) runs. Once the user confirms the kind, label the Initiative with it:
+   `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`, as in
+   `kind:feature`. If the record already holds a confirmed kind, label it and
+   don't ask again. Only the Initiative gets a `kind:<kind>` label; every other
+   card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
+   the old one, then `card-label` the new.
+
+   A kind with a "—" in `temper:kinds`' `/temper:project` column (a bug, an
+   improvement or research) has no tree. Say so, then switch to the ticket flow:
+   move the Initiative to Done with the note *Became a single card via
+   /temper:ticket* (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`;
+   the watcher skips a Done Initiative, and it has no cards under it). Then read
+   `${CLAUDE_PLUGIN_ROOT}/commands/ticket.md` and follow it from its section 2,
+   with the grill record, so the kind isn't asked again. This command ends there.
+
+   Grill the ask in rounds. Ask the questions yourself, in this shape, rather
    than loading `mattpocock-skills:grilling`. Each round lists every open
    question at once: every decision the cards need whose own prerequisites are
    settled. Number them, and give each a recommended answer worded so "yes"
@@ -93,9 +110,46 @@ said so.
    it as the answer. A further round asks only the questions the new answers
    opened, numbered from 1 again. A fact you can find yourself, in the repo or a
    library's docs, you find instead of asking.
-3. After each round, update the Initiative's grill record
-   (`card-update --json '{"ref":"#1","description":"<grill record>"}'`),
-   and create or update the draft cards in Backlog
+3. **A wide refactor.** When the kind is a wide refactor: a refactor too wide
+   for one card is planned here as a tree; it is no longer a separate command. Use
+   `mattpocock-skills:codebase-design` as the grill's vocabulary (module,
+   interface, seam, depth), and settle:
+   - the **target shape**: the modules and interfaces as they should be;
+   - the **seams** the change happens at;
+   - which **callers** move, in batches that can each land alone;
+   - what's **out** of scope.
+
+   Behaviour stays exactly as it is. Name every piece of code that moves with no
+   test covering it; a Story pinning its behaviour comes first, and blocks the
+   Chores. The cards are Chores under an epic, never straight under the
+   Initiative, so `Record the design` and every other blocker of that epic holds
+   them back. They come in expand–contract order: add the new shape
+   beside the old, move the callers across in batches, delete the old, each
+   green. Link each Chore as a blocker of the next. It ends in the one project
+   pull request every project gets.
+
+   Done when every caller is in a batch and every uncovered move has its Story,
+   or the kind isn't a wide refactor.
+4. **The design.** When `temper:kinds` says the kind needs it, run this step
+   after the kind's questions (for a wide refactor, after step 3's) and before any
+   card is drafted:
+   1. Write the design into a `## Design` section of the Initiative's
+      description: the modules and their interfaces, the data model, the seams,
+      and each decision with its reason.
+   2. Show it, then ask once: *Design OK?* No cards are drafted until yes. A no
+      says what to change: revise the design, show it again and ask again.
+   3. On yes, the tree's first card is a Chore titled `Record the design`, with
+      the Initiative as its `parent`. Its body says to commit
+      `docs/architecture.md`, written from the Initiative's `## Design` section,
+      and an ADR for each decision in the format of
+      `mattpocock-skills:domain-modeling`; behaviour stays unchanged and it adds
+      no tests. At the "go" it is linked as a blocker of every epic (section 3).
+
+   Done when the user has said yes to the design, or the kind doesn't need one.
+5. After each round, update the Initiative's grill record
+   (`card-update --json '{"ref":"#1","description":"<grill record>"}'`), keeping
+   its `## Design` section when it has one. Then create or update the draft
+   cards in Backlog, once the design is OK when step 4 runs
    (`card-create … '{"type":"story","title":"…","description":"…","column":"Backlog","parent":"#2"}'`). Fill each card's contents for its type:
    - **Initiative:** ask, grill record, scope, out-of-scope, wrap-up.
    - **Epic:** goal, scope, Constraints, child stories, integration and live-test results.
@@ -117,17 +171,17 @@ said so.
    better), wrong behaviour is a Bug, and a Chore only reshapes code without
    changing what it does. A Chore is built with the refactor process, which needs
    the tests to pass unchanged, so a card that adds code is never a Chore.
-4. Link the tree as you build it. Parent to child is a `subtask` link: Initiative
+6. Link the tree as you build it. Parent to child is a `subtask` link: Initiative
    to Epic, Epic to Story, Bug, Chore, Spike or Improvement. Passing `parent` to
    `card-create` makes it; `card-link --json '{"source":"#2","target":"#5","type":"subtask"}'`
    makes it later. A dependency is a `blocks` link from the blocker to the blocked
    card, the same way (`"type":"blocks"`). The Foundations epic blocks every
    feature epic, and a card waits on every blocker of its epic as well as its own.
    A card sits only in Backlog until the "go".
-5. Size each story against about 400 hand-written lines, with a hard ceiling of
+7. Size each story against about 400 hand-written lines, with a hard ceiling of
    2,000. A call that is hard to undo becomes a Spike, decided before the cards
    that depend on it.
-6. For every ask, a new app or an existing repo, the grill settles and records one
+8. For every ask, a new app or an existing repo, the grill settles and records one
    decision first: whether the app runs a service (a server, API or UI reached
    over the network) or needs one to run against (a database, queue or cache). If
    it does either, the compose text below applies. If it does neither, it
@@ -172,6 +226,10 @@ when the app runs a service or needs one and there is no compose file, each with
 the Initiative as its `parent` (`"parent":"#1"`). Link each of them as a blocker
 of every feature epic (`card-link`, `"type":"blocks"`, from the Chore to the
 epic), so no feature card starts before they are Done.
+
+When the tree has a `Record the design` Chore, new app or existing repo, link it
+the same way as a blocker of every epic, so every card is built against the
+recorded design.
 
 Show the tree, then ask once: *Go?*
 

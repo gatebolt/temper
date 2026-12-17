@@ -9,7 +9,7 @@ import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { createClient } from '../lib/kaneo.mjs';
-import { githubRepoOf, isTemperComment, movedTo } from '../lib/board.mjs';
+import { createBoard, githubRepoOf, isTemperComment, movedTo } from '../lib/board.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
@@ -783,4 +783,28 @@ test('go readies a Backlog Chore with no parent that blocks a card in the tree, 
   const out = await ok('go', { initiative: `#${initiative.number}` });
   assert.deepEqual(out.ready, [epic, chore].map((c) => `${project.slug.toUpperCase()}-${c.number}`));
   assert.equal((await ok('card-get', { ref: users.id })).column, 'Backlog');
+});
+
+async function timeEntryBoard() {
+  await boot();
+  const card = fake.state.addTask({ projectId: project.id, column: 'To Do' });
+  const events = [];
+  const client = createClient({ url: fake.url, token, perMinute: Infinity });
+  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1', events: (line) => events.push(line) });
+  return { card, board, events };
+}
+
+test('timeEntry posts the card, ISO start and end, and the description', async () => {
+  const { card, board, events } = await timeEntryBoard();
+  await board.timeEntry(card.id, { start: Date.UTC(2026, 11, 17, 9), end: new Date(Date.UTC(2026, 11, 17, 9, 30)), description: 'temper: x' });
+  assert.deepEqual(fake.state.timeEntries.map(({ id, duration, ...e }) => e), [
+    { taskId: card.id, startTime: '2026-12-17T09:00:00.000Z', endTime: '2026-12-17T09:30:00.000Z', description: 'temper: x' },
+  ]);
+  assert.deepEqual(events, [`#${card.number} board: time entry`]);
+});
+
+test('timeEntry rejects when Kaneo refuses it', async () => {
+  const { card, board } = await timeEntryBoard();
+  fake.state.refuseTimeEntries = true;
+  await assert.rejects(board.timeEntry(card.id, { start: 0, end: 1, description: 'x' }), /task:update/);
 });
