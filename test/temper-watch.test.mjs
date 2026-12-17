@@ -108,12 +108,20 @@ test('status prints service state, the status file and the last 20 events', () =
   assert.doesNotMatch(out, /line 4\n/);
 });
 
-test('run refuses a 0644 key file', () => {
+test('status prints acting as and skipped boards', () => {
   const t = setup();
-  mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
-  writeFileSync(join(t.home, '.config', 'temper', 'kaneo'), 'url=http://127.0.0.1:1\nkey=SECRET-KEY\n', { mode: 0o644 });
-  const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'temper-watch'), 'run'], { env: t.env, encoding: 'utf8' });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /chmod 600/);
-  assert.doesNotMatch(r.stderr + r.stdout, /SECRET-KEY/);
+  const state = join(t.home, '.local', 'state', 'temper-watch');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'status.json'), JSON.stringify({
+    current: null, queue: [], prs: [], blocked: [], paused: [], kaneoRequestsLastMinute: 0,
+    actingAs: { name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com' },
+    skipped: [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete' },
+      { name: 'OPS (o/ops)', reason: "AI Snr Dev isn't a member: run /temper:setup" }],
+  }));
+  const out = status({ home: t.home, env: t.env });
+  assert.match(out, /^acting as: AI Snr Dev \(ai-snr-dev@gatebolt\.com\)$/m);
+  assert.match(out, /^skipped: APP \(o\/other\): AI Snr Dev has extra right task:delete; /m);
+  assert.match(out, /OPS \(o\/ops\): AI Snr Dev isn't a member: run \/temper:setup$/m);
+  writeFileSync(join(state, 'status.json'), JSON.stringify({ actingAs: null, skipped: [] }));
+  assert.match(status({ home: t.home, env: t.env }), /^skipped: none$/m);
 });

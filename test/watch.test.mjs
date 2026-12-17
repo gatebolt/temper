@@ -18,8 +18,10 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { createClient, KaneoError } from '../lib/kaneo.mjs';
+import { createClient } from '../lib/kaneo.mjs';
 import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
+import { withSession } from '../lib/kaneo-auth.mjs';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
 import { mirrorDir } from '../lib/paths.mjs';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
@@ -30,6 +32,8 @@ import {
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
+const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
+const BOT_PASSWORD = 'bot-pass-SECRET';
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (args, opts = {}) => String(hermeticGit(args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts }) ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,25 +48,47 @@ afterEach(async () => { await fake?.close(); fake = undefined; });
 
 // Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
 // `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
+// The bot is AI Snr Dev, a member of ws1 with exactly the agreed rights. `appIn: 'ws2'` puts APP in a second
+// workspace, where the bot is no member until the test says (`t.giveBot`).
 async function setup({
   cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
+  appIn = 'ws1',
 } = {}) {
   fake = await startFakeKaneo({ token: TOKEN });
   const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-')));
   const home = join(base, 'home');
   mkdirSync(join(home, '.config', 'temper'), { recursive: true, mode: 0o700 });
+  // Card sessions' temper-board still reads the user's key file; the watcher never does.
   const keyFile = join(home, '.config', 'temper', 'kaneo');
   writeFileSync(keyFile, `url=${fake.url}\nkey=${TOKEN}\n`, { mode: 0o600 });
+  const botFile = join(home, '.config', 'temper', 'kaneo-bot');
+  writeFileSync(botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\npassword=${BOT_PASSWORD}\n`, { mode: 0o600 });
+  const giveBot = (workspaceId, rights = BOT_RIGHTS) => {
+    for (const [resource, actions] of Object.entries(rights)) {
+      for (const action of actions) fake.state.setRole(workspaceId, BOT_ROLE, `${resource}:${action}`);
+    }
+    if (!fake.state.members.some((x) => x.workspaceId === workspaceId && x.userId === 'u_bot')) {
+      fake.state.addMember(workspaceId, 'u_bot', BOT_ROLE);
+    }
+  };
+  giveBot('ws1');
+  if (appIn !== 'ws1') {
+    fake.state.workspaces.push({ id: appIn, name: 'Other' });
+    fake.state.addMember(appIn, 'u_owner', 'owner');
+  }
   if (watch !== undefined) writeFileSync(join(home, '.config', 'temper', 'watch.json'), watch);
+  // The test's own reads and writes act as the owner; the watcher signs in as the bot.
   const client = createClient({ url: fake.url, token: TOKEN, perMinute: Infinity });
 
   const repos = {};
   const hosts = {};
   const boards = [];
-  for (const [i, { slug, repo, list }] of [
-    { slug: 'kan', repo: 'o/app', list: cards }, { slug: 'app', repo: 'o/other', list: other }].entries()) {
-    const project = fake.state.addProject({ slug, name: slug.toUpperCase(), description: `GitHub: ${repo}\nNotes.` });
-    const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
+  for (const [i, { slug, repo, list, workspaceId }] of [
+    { slug: 'kan', repo: 'o/app', list: cards, workspaceId: 'ws1' },
+    { slug: 'app', repo: 'o/other', list: other, workspaceId: appIn }].entries()) {
+    const project = fake.state.addProject({ slug, name: slug.toUpperCase(), description: `GitHub: ${repo}\nNotes.`,
+      workspaceId });
+    const board = createBoard({ client, projectId: project.id, workspaceId });
     await board.ensureColumns();
     const remote = makeBare(join(base, 'github', `${repo.replace('/', '-')}.git`));
     const seed = makeRepo(join(base, 'seeds', slug), { remote,
@@ -110,9 +136,9 @@ async function setup({
   const started = Date.now();
   const fakeMs = () => (existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8') || 0) : 0);
   const opts = {
-    client, home, env, claude, pluginDir: ROOT,
+    home, env, claude, pluginDir: ROOT, perMinute: Infinity,
     hostFor: (repo) => hosts[repo],
-    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, ...limits },
+    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, refusalWaitMs: 5, ...limits },
     pollMs: () => 5, sleep, now: () => started + (Date.now() - started) + fakeMs(), platform: 'linux',
     ...(land ? { land } : {}), ...(upkeep ? { upkeep } : {}),
   };
@@ -120,7 +146,7 @@ async function setup({
   const cardOf = (key) => fake.state.tasks.find((x) => x.id === tasks[key].id);
   const boardOf = (key) => boards.find((b) => b.project.id === tasks[key].projectId).board;
   return {
-    opts, base, home, state, keyFile, tasks, repos, hosts, env, kan, app, clockFile,
+    opts, base, home, state, keyFile, botFile, tasks, repos, hosts, env, kan, app, clockFile, client, giveBot,
     clone: (repo = 'o/app') => join(home, '.local', 'share', 'temper-watch', 'repos', ...repo.split('/')),
     events: () => (existsSync(join(state, 'events.log')) ? unstamp(readFileSync(join(state, 'events.log'), 'utf8')) : ''),
     calls: () => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : []),
@@ -416,7 +442,7 @@ test('each repo gets its own clone under ~/.local/share/temper-watch/repos and t
   assert.equal(realpathSync(t.calls()[1].cwd), realpathSync(t.clone('o/other')));
   assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
   assert.deepEqual(readdirSync(t.home).sort(), ['.config', '.local']);
-  assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')), ['kaneo']);
+  assert.deepEqual(readdirSync(join(t.home, '.config', 'temper')).sort(), ['kaneo', 'kaneo-bot']);
   assert.deepEqual(readdirSync(join(t.home, '.local')).sort(), ['share', 'state']);
 });
 
@@ -964,9 +990,12 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   const envFile = readFileSync(call.env.CLAUDE_ENV_FILE, 'utf8');
   assert.match(envFile, /^export COMPOSE_PROJECT_NAME="temper-kan-1-card"$/m);
   assert.ok(!envFile.includes(TOKEN));
+  assert.ok(!JSON.stringify(call).includes(BOT_PASSWORD), 'the bot password reached the card session');
   const settings = readFileSync(settingsPath, 'utf8');
   assert.ok(!settings.includes(TOKEN));
+  assert.ok(!settings.includes(BOT_PASSWORD));
   const parsed = JSON.parse(settings);
+  assert.ok(parsed.permissions.deny.includes(`Read(/${t.botFile})`), 'the card session may not read the bot file');
   assert.ok(parsed.hooks.PreToolUse[0].hooks[0].command.includes(`CC_SAFETY_NET_HOME="${join(t.state, 'safety-net')}"`));
   const context = JSON.parse(readFileSync(join(cards, 'KAN-1.settings.context.json'), 'utf8'));
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
@@ -996,18 +1025,30 @@ test('the card session gets no GitHub token and a git config with only the user\
   assert.equal(get('user.email'), 'real@example.com');
 });
 
-test('the token never appears in events.log, the settings files or the fake board\'s request bodies', async () => {
+// Every key the bot has used, read from the requests' bearer headers: deleted keys are gone from the fake's state.
+const botKeys = () => [...new Set(fake.requests.map((r) => /^Bearer (kan_\S+)$/.exec(r.headers.authorization ?? '')?.[1])
+  .filter(Boolean))];
+
+test('no bot key or the bot password appears in events.log, the settings files or the fake board\'s request bodies',
+  async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: `build: task 1/1 — echoed ${TOKEN} by mistake` }, { exit: 2 }] },
+    script: { '*': [{ emit: `build: task 1/1 — echoed ${BOT_PASSWORD} by mistake` }, { exit: 2 }] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.match(t.events(), /echoed \*\*\* by mistake/);
-  assert.ok(!t.events().includes(TOKEN));
-  for (const f of readdirSync(join(t.state, 'cards'))) {
-    assert.ok(!readFileSync(join(t.state, 'cards', f), 'utf8').includes(TOKEN), f);
+  const secrets = [BOT_PASSWORD, ...botKeys()];
+  assert.ok(secrets.length > 1, 'the watcher used a key');
+  for (const secret of secrets) {
+    assert.ok(!t.events().includes(secret));
+    for (const f of readdirSync(join(t.state, 'cards'))) {
+      assert.ok(!readFileSync(join(t.state, 'cards', f), 'utf8').includes(secret), f);
+    }
+    assert.ok(!readFileSync(join(t.state, 'status.json'), 'utf8').includes(secret));
+    for (const r of fake.requests.filter((x) => x.path !== '/api/auth/sign-in/email')) {
+      assert.ok(!JSON.stringify(r.body ?? '').includes(secret), `${r.method} ${r.path}`);
+    }
   }
-  for (const r of fake.requests) assert.ok(!JSON.stringify(r.body ?? '').includes(TOKEN), `${r.method} ${r.path}`);
 });
 
 test('a card session\'s temper-board reads the key file', async () => {
@@ -1019,7 +1060,7 @@ test('a card session\'s temper-board reads the key file', async () => {
 test('crash without result is Blocked with the exit code and the stderr line', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: 'build: task 1/2 — add the table' }, { stderr: `Error: bad config ${TOKEN}` }, { exit: 3 }] },
+    script: { '*': [{ emit: 'build: task 1/2 — add the table' }, { stderr: `Error: bad config ${BOT_PASSWORD}` }, { exit: 3 }] },
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
@@ -1116,6 +1157,210 @@ test('no session starts until Safety Net is installed and configured', async () 
     1, t.events());
 });
 
+// --- Acting as AI Snr Dev --------------------------------------------------------------------------------------
+
+const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
+const watcherKeys = () => fake.state.keysOf('u_bot').filter((k) => k.name.startsWith('temper watcher '));
+const KEY_LINE = /^watch: key — created (temper watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
+
+test('the watcher acts as AI Snr Dev: every request after start is made with a bot key', async () => {
+  // A session that makes no board calls of its own (they still use the user's key until sessions get theirs).
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': [result()] } });
+  const from = fake.requests.length;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const mine = fake.requests.slice(from);
+  assert.ok(mine.length > 10, `${mine.length} requests`);
+  assert.equal(mine.filter(ownerToken).length, 0, 'a request used the user\'s key');
+  for (const r of mine.filter((x) => x.path !== '/api/auth/sign-in/email')) {
+    assert.equal(r.userId, 'u_bot', `${r.method} ${r.path}`);
+  }
+  // The board calls use the watcher's key, not a session token.
+  const [key] = watcherKeys();
+  const rest = mine.filter((r) => !r.path.startsWith('/api/auth/'));
+  assert.ok(rest.length > 0);
+  for (const r of rest) assert.equal(r.headers.authorization, `Bearer ${key.key}`, `${r.method} ${r.path}`);
+  assert.ok(t.comments('s').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`)));
+  assert.equal(fake.state.comments.find((c) => c.taskId === t.tasks.s.id).userId, 'u_bot');
+});
+
+test('the first events-log lines say acting as AI Snr Dev and log the watcher key, never the key itself', async () => {
+  const t = await setup();
+  assert.equal(await runCycle(t.opts), 'idle');
+  const lines = t.events().split('\n');
+  assert.equal(lines[0], 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)');
+  const [, name, id, start, expires] = KEY_LINE.exec(lines[1]) ?? [];
+  const [key] = watcherKeys();
+  assert.deepEqual([name, id, start, expires], [key.name, key.id, key.start, key.expiresAt], lines[1]);
+  assert.match(name, /^temper watcher \d{4}-\d\d-\d\dT[\d:.]+Z$/);
+  assert.ok(!t.events().includes(key.key));
+  assert.deepEqual(t.status().actingAs, { name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com' });
+  assert.deepEqual(t.status().skipped, []);
+});
+
+for (const [problem, spoil, said] of [
+  ['a missing', (t) => rmSync(t.botFile), /~\/\.config\/temper\/kaneo-bot, and it is missing/],
+  ['a too-open', (t) => chmodSync(t.botFile, 0o644), /chmod 600 ~\/\.config\/temper\/kaneo-bot/],
+  ['an incomplete', (t) => writeFileSync(t.botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\n`),
+    /kaneo-bot has no password= line/],
+]) {
+  test(`${problem} kaneo-bot file refuses to start, waits, and never uses the user's key`, async () => {
+    const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+    spoil(t);
+    const from = fake.requests.length;
+    const slept = [];
+    await assert.rejects(runWatcher({ ...t.opts, sleep: (ms) => { slept.push(ms); return sleep(ms); } }), said);
+    assert.deepEqual(slept, [5]);
+    assert.match(t.events(), /^watch: refused — /m);
+    assert.match(t.events(), said);
+    assert.equal(fake.requests.slice(from).filter(ownerToken).length, 0);
+    assert.equal(t.calls().length, 0);
+    assert.equal(existsSync(join(t.state, 'watch.pid')), false);
+  });
+}
+
+test('a wrong bot password refuses to start', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  writeFileSync(t.botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\npassword=wrong-pass-SECRET\n`);
+  const from = fake.requests.length;
+  const slept = [];
+  await assert.rejects(runWatcher({ ...t.opts, sleep: (ms) => { slept.push(ms); return sleep(ms); } }),
+    /could not sign in as ai-snr-dev@gatebolt\.com/);
+  assert.deepEqual(slept, [5]);
+  assert.match(t.events(), /^watch: refused — could not sign in as ai-snr-dev@gatebolt\.com: .*kaneo-bot/m);
+  assert.ok(!t.events().includes('wrong-pass-SECRET'));
+  assert.equal(fake.requests.slice(from).filter(ownerToken).length, 0);
+  assert.equal(await t.column('s'), 'Ready');
+});
+
+test('ai-snr-dev invites are accepted at start; an invite with another role is not', async () => {
+  const t = await setup();
+  for (const ws of ['ws2', 'ws3']) fake.state.workspaces.push({ id: ws, name: ws });
+  fake.state.invitations.push(
+    { id: 'inv_a', organizationId: 'ws2', email: BOT_EMAIL, userId: 'u_bot', role: BOT_ROLE, status: 'pending' },
+    { id: 'inv_b', organizationId: 'ws3', email: BOT_EMAIL, userId: 'u_bot', role: 'admin', status: 'pending' });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.ok(fake.state.members.some((m) => m.workspaceId === 'ws2' && m.userId === 'u_bot' && m.role === BOT_ROLE));
+  assert.ok(!fake.state.members.some((m) => m.workspaceId === 'ws3' && m.userId === 'u_bot'));
+  assert.equal(fake.state.invitations.find((i) => i.id === 'inv_b').status, 'pending');
+  assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
+  assert.doesNotMatch(t.events(), /ws3/);
+});
+
+test('leftover keys and key files are deleted at startup', async () => {
+  const t = await setup();
+  const login = { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD };
+  const made = await withSession(login, async (s) => [await s.createKey('temper KAN-1 s1'),
+    await s.createKey('temper watcher 2026-01-01T00:00:00.000Z'), await s.createKey('other')]);
+  const keysDir = join(t.state, 'keys');
+  mkdirSync(keysDir, { recursive: true });
+  writeFileSync(join(keysDir, 's1'), `url=${fake.url}\nkey=${made[0].key}\n`, { mode: 0o600 });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const left = fake.state.keysOf('u_bot');
+  assert.equal(left.length, 2);
+  assert.equal(left.find((k) => k.name === 'other').id, made[2].id);
+  assert.match(left.find((k) => k.name !== 'other').name, /^temper watcher \d{4}/);
+  assert.ok(!left.some((k) => [made[0].id, made[1].id].includes(k.id)));
+  assert.deepEqual(readdirSync(keysDir), []);
+  assert.match(t.events(), new RegExp(`^watch: key — deleted temper KAN-1 s1 \\(id ${made[0].id}, starts ${made[0].start}\\)$`, 'm'));
+});
+
+const skipLine = (reason) => `watch: skipped — APP (o/other): ${reason}\n`;
+
+test('a board where the bot has an extra right is skipped and named; the other board builds', async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.equal(await t.column('o'), 'Ready');
+  assert.equal(count(t.events(), skipLine('AI Snr Dev has extra right task:delete')), 1, t.events());
+  assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete' }]);
+});
+
+test('a board where the bot is missing a right is skipped and named', async () => {
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  t.giveBot('ws2', { ...BOT_RIGHTS, label: ['create', 'read'] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  assert.ok(t.events().includes(skipLine('AI Snr Dev is missing right label:update')), t.events());
+});
+
+test('a board whose workspace the bot isn\'t in is skipped with "run /temper:setup"', async () => {
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  assert.ok(t.events().includes(skipLine("AI Snr Dev isn't a member: run /temper:setup")), t.events());
+});
+
+test('a skipped board builds once its role is fixed, without a restart', async () => {
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  fake.state.roles = fake.state.roles.filter((r) => !(r.workspaceId === 'ws2' && r.permission === 'task:delete'));
+  // A skipped board's rights are asked again a few minutes on, not every cycle.
+  writeFileSync(t.clockFile, String(6 * MIN));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.deepEqual(t.status().skipped, []);
+});
+
+test('a 403 from Kaneo on one board skips it for the cycle; the other board builds', async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  let refuse = true;
+  const fetch = (url, init) => {
+    if (refuse && String(url).includes(`/api/task/tasks/${t.app.project.id}`)) {
+      refuse = false;
+      return Promise.resolve(new Response(JSON.stringify({ message: 'no', code: 'MISSING_PERMISSION' }), { status: 403 }));
+    }
+    return globalThis.fetch(url, init);
+  };
+  const opts = { ...t.opts, fetch };
+  assert.equal(await runCycle(opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.match(t.events(), /^watch: skipped — APP \(o\/other\): Kaneo refused a request \(403\)/m);
+  const asked = () => fake.requests.filter((r) => r.path === '/api/auth/organization/has-permission'
+    && r.body.organizationId === 'ws2').length;
+  const before = asked();
+  assert.equal(await runCycle(opts), 'ran');
+  assert.ok(asked() > before, 'the workspace\'s rights were checked again');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+});
+
+test('the watcher key is deleted when runWatcher stops', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let during;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1, sleep: async () => {
+    during ??= watcherKeys().map((k) => k.id);
+    controller.abort();
+  } });
+  assert.equal(during.length, 1);
+  assert.deepEqual(watcherKeys(), []);
+  assert.match(t.events(), new RegExp(`^watch: key — deleted temper watcher \\S+ \\(id ${during[0]}, starts \\S+\\)`, 'm'));
+  assert.equal(t.events().split('\n')[0], 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)');
+});
+
+test('the watcher swaps its own key after 22 hours of fake time', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], limits: { stallMs: 100 * 3_600_000 },
+    script: { '*': [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const [first] = watcherKeys();
+  await t.move('s', 'Ready');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const keys = watcherKeys();
+  assert.equal(keys.length, 1);
+  assert.notEqual(keys[0].id, first.id);
+  assert.ok(!fake.state.keys.some((k) => k.id === first.id));
+  assert.match(t.events(), new RegExp(`^watch: key — swapped ${keys[0].name} \\(id ${keys[0].id}, starts ${keys[0].start}\\), `
+    + 'expires \\S+$', 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${first.name} \\(id ${first.id}, starts \\S+\\)`, 'm'));
+  assert.equal(await t.column('s'), 'Done');
+});
+
 // --- runWatcher ------------------------------------------------------------------------------------------------
 
 test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxed and writes watch.pid', async () => {
@@ -1151,12 +1396,13 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', asyn
   const t = await setup();
   const controller = new AbortController();
   let failures = 6;
-  const client = { ...t.opts.client, request: async (...args) => {
-    if (failures-- > 0) throw new KaneoError({ status: 0, code: 'NETWORK', message: 'Kaneo request failed: ECONNREFUSED' });
-    return t.opts.client.request(...args);
-  } };
+  // Signing in works; the board calls after it fail.
+  const fetch = async (url, init) => {
+    if (!String(url).includes('/api/auth/') && failures-- > 0) throw new TypeError('ECONNREFUSED');
+    return globalThis.fetch(url, init);
+  };
   const slept = [];
-  await runWatcher({ ...t.opts, client, signal: controller.signal, pollMs: () => 1,
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal, pollMs: () => 1,
     sleep: async (ms) => { slept.push(ms); if (ms === 1) controller.abort(); } });
   assert.deepEqual(slept, [65_000, 130_000, 260_000, 520_000, 600_000, 600_000, 1]);
   assert.equal(count(t.events(), 'watch: waiting — Kaneo unreachable (Kaneo request failed: ECONNREFUSED)\n'), 1);
@@ -1165,9 +1411,9 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', asyn
 
 test('a rejected token or a missing claude stops runWatcher', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
-  const client = { ...t.opts.client, request: async () => {
-    throw new KaneoError({ status: 401, code: 'UNAUTHORIZED', message: 'Kaneo rejected the token (401)' }); } };
-  await assert.rejects(runWatcher({ ...t.opts, client, sleep: async () => {} }), /Kaneo rejected the token/);
+  const fetch = async (url, init) => (String(url).includes('/api/auth/') ? globalThis.fetch(url, init)
+    : new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 }));
+  await assert.rejects(runWatcher({ ...t.opts, fetch, sleep: async () => {} }), /Kaneo rejected the token/);
   await assert.rejects(runWatcher({ ...t.opts, claude: join(t.base, 'missing', 'claude'), sleep: async () => {} }),
     /claude not found/);
   await assert.rejects(runCycle({ ...t.opts, claude: join(t.base, 'missing', 'claude') }), /claude not found/);

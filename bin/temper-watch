@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -29,14 +28,11 @@ try {
 }
 
 async function run(flags) {
-  const { createClient } = await load('kaneo.mjs');
-  const { readKaneoKey } = await load('keyfile.mjs');
   const { requireGh } = await load('service.mjs');
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const { githubHost } = await load('githost/github.mjs');
   const { runWatcher, UNSANDBOXED_WARNING } = await load('watch.mjs');
-  const { appendEvent, redact } = await load('events.mjs');
-  const { url, key } = readKaneoKey({ home: os.homedir() });
+  const { appendEvent } = await load('events.mjs');
   const controller = new AbortController();
   let signalled = null;
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) {
@@ -45,15 +41,15 @@ async function run(flags) {
   if (process.platform !== 'darwin') process.stderr.write(`temper-watch: ${UNSANDBOXED_WARNING.replace(/^watch: /, '')}\n`);
   try {
     await runWatcher({
-      client: createClient({ url, token: key }),
       hostFor: (repo) => githubHost({ repo }),
       pluginDir: root,
       claude: flags.claude,
       signal: controller.signal,
     });
   } catch (err) {
-    const message = redact(err.detail ? `${err.message}: ${err.detail}` : err.message, [key]);
-    try { appendEvent(`watch: stopped — ${message}`, { secrets: [key] }); } catch { /* no state dir to write to */ }
+    // The watcher signs in as the bot from its own file: its messages never hold the password or a key.
+    const message = err.detail ? `${err.message}: ${err.detail}` : err.message;
+    try { appendEvent(`watch: stopped — ${message}`); } catch { /* no state dir to write to */ }
     process.stderr.write(`temper-watch: ${message}\n`);
     process.exit(1);
   }

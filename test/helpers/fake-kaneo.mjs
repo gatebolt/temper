@@ -373,7 +373,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       };
       const segments = url.pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
       if (segments[0] === 'auth') {
-        entry.userId = sessionUser(req)?.userId ?? null;
+        entry.userId = identify(req);
         return send(...authRoute(req, segments, body, url));
       }
       const userId = identify(req);
