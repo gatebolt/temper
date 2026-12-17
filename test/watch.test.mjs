@@ -1108,27 +1108,28 @@ test('a wrap-up\'s comment has the versions too', async () => {
 });
 
 // Each way the watcher Blocks a card after its session, with temper updated while the session ran.
-for (const [how, card, script, limits, why] of [
-  ['a session that ends too early', { type: 'story' }, [result()], {}, 'card session ended at In Progress'],
-  ['a session that takes its card over its cost', { type: 'epic', column: 'Testing' }, [
-    { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
-    { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
-    { move: 'In Progress' }, { resultEvent: { total_cost_usd: 9 } }],
-  { cardCostLimitUsd: 5 }, 'budget exceeded — cost $9.00 of $5.00'],
-  ['a wrap-up that leaves no label', { type: 'initiative', column: 'In Progress' }, [result()], {},
-    'the wrap-up session ended without labelling the Initiative wrapped'],
-]) {
-  test(`a temper update during ${how} is in its Needs you: note and its comment`, async () => {
+test('a temper update during a session whose card is then Blocked is in the Needs you: note and the comment', async () => {
+  for (const [how, card, script, limits, why] of [
+    ['a session that ends too early', { type: 'story' }, [result()], {}, 'card session ended at In Progress'],
+    ['a session that takes its card over its cost', { type: 'epic', column: 'Testing' }, [
+      { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
+      { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
+      { move: 'In Progress' }, { resultEvent: { total_cost_usd: 9 } }],
+      { cardCostLimitUsd: 5 }, 'budget exceeded — cost $9.00 of $5.00'],
+    ['a wrap-up that leaves no label', { type: 'initiative', column: 'In Progress' }, [result()], {},
+      'the wrap-up session ended without labelling the Initiative wrapped'],
+  ]) {
     const t = await setup({ cards: [{ key: 's', ...card }, ...(card.type === 'initiative'
       ? [{ key: 'e', type: 'epic', column: 'Done', parent: 's' }] : [])], script: { '*': script }, limits });
     const plugin = pluginOf(t, '0.17.0');
     updateDuringSession(t, plugin, '0.18.0');
     assert.equal(await runCycle({ ...t.opts, pluginDir: plugin.pluginDir }), 'ran');
     assert.ok(noteOf(t, 's').includes(`Needs you: ${why}`), t.comments('s').join('\n'));
-    assert.equal(noteOf(t, 's').split('\n').at(-1), UPDATED);
-    assert.equal(sessionComment(t, 's')[2], UPDATED);
-  });
-}
+    assert.equal(noteOf(t, 's').split('\n').at(-1), UPDATED, how);
+    assert.equal(sessionComment(t, 's')[2], UPDATED, how);
+    await fake.close();
+  }
+});
 
 test('a temper update during a session that Blocked its own card is only in the session comment', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Blocked' }, result()] } });
@@ -1149,31 +1150,32 @@ test('a version on disk that can not be read at the end of a session is not call
 });
 
 // How the session ends makes no difference: there is no card left to Block or comment on.
-for (const [how, card, end, limits] of [
-  ['ends well', { type: 'story' }, [result()], {}],
-  ['crashes', { type: 'story' }, [{ exit: 3 }], {}],
-  ['stalls', { type: 'story' }, [{ sleep: 20_000 }], { stallMs: 1000 }],
-  ['wraps up an Initiative', { type: 'initiative', column: 'In Progress' }, [result()], {}],
-]) {
-  test(`a card deleted from the board during a session that ${how} is noted, and the cycle goes on`, async () => {
+test('a card deleted from the board during its session is noted, and the cycle goes on', async () => {
+  for (const [how, card, end, limits] of [
+    ['ends well', { type: 'story' }, [result()], {}],
+    ['crashes', { type: 'story' }, [{ exit: 3 }], {}],
+    ['stalls', { type: 'story' }, [{ sleep: 20_000 }], { stallMs: 1000 }],
+    ['wraps up an Initiative', { type: 'initiative', column: 'In Progress' }, [result()], {}],
+  ]) {
     const t = await setup({ cards: [{ key: 's', ...card }, ...(card.type === 'initiative'
       ? [{ key: 'e', type: 'epic', column: 'Done', parent: 's' }] : [])], other: [{ key: 'o', type: 'story' }],
-    script: { 'KAN-1': [{ sleep: 400 }, ...end], '*': done }, limits });
+      script: { 'KAN-1': [{ sleep: 400 }, ...end], '*': done }, limits });
     const { id } = t.tasks.s;
     const running = runCycle(t.opts);
     await waitFor(() => t.calls().length, 'the card session');
     fake.state.tasks = fake.state.tasks.filter((x) => x.id !== id);
     const before = fake.state.comments.length;
-    assert.equal(await running, 'ran');
-    assert.equal(fake.state.comments.length, before);
+    assert.equal(await running, 'ran', how);
+    assert.equal(fake.state.comments.length, before, how);
     assert.equal(count(t.events(), 'KAN-1 watch: note — deleted from the board during its session; nothing to Block or '
       + 'comment on\n'), 1, t.events());
     assert.doesNotMatch(t.events(), /failed/);
     assert.equal(t.status().current, null);
     assert.equal(await runCycle(t.opts), 'ran');
     assert.deepEqual(t.prompts().slice(1), ['/temper:card APP-1 base=main']);
-  });
-}
+    await fake.close();
+  }
+});
 
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
   async () => {
