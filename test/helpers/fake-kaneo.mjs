@@ -1,10 +1,14 @@
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 
 const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // Like the live server: descriptions above 64 KiB are left out of the board, labels on a task page come
 // relatedPageSize at a time through relatedPage, and a description is read in pages of descriptionPageSize.
-export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 1024, relatedPageSize = 100, descriptionPageSize = 64 * 1024 }) {
+const DAY_SECONDS = 86400;
+const DEFAULT_BOT = { id: 'u_bot', name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
+
+export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100, deferAbove = 64 * 1024, relatedPageSize = 100, descriptionPageSize = 64 * 1024 }) {
   let seq = 0;
   const nextId = (prefix) => `${prefix}_${(++seq).toString(16).padStart(4, '0')}`;
   const state = {
@@ -18,7 +22,22 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
     labels: [],
     taskLabels: [],
     relations: [],
+    activity: [],
+    invitations: [],
+    users: [
+      { id: 'u_owner', name: 'Owner', email: 'owner@example.com' },
+      { id: bot.id, name: bot.name, email: bot.email, password: bot.password },
+    ],
+    keys: [],
+    sessions: new Map(),
   };
+  let currentUserId = 'u_owner';
+
+  state.keysOf = (userId) => state.keys.filter((k) => k.userId === userId);
+  state.expireKeys = () => { for (const k of state.keys) k.expiresAt = new Date(Date.now() - 1000).toISOString(); };
+  const publicUser = ({ id, name, email }) => ({ id, name, email });
+  const recordActivity = (taskId, type, eventData) =>
+    state.activity.push({ id: nextId('a'), taskId, type, userId: currentUserId, eventData, createdAt: new Date().toISOString() });
 
   state.addProject = ({ name = 'Board', slug = 'kan', workspaceId = 'ws1', description = '' } = {}) => {
     const project = { id: nextId('p'), name, slug, workspaceId, icon: 'Layout', description, isPublic: false };
@@ -38,6 +57,7 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
     const task = { id: nextId('t'), projectId, number, title, description, status: slug, priority: 'no-priority' };
     if (position !== undefined) task.position = position;
     state.tasks.push(task);
+    recordActivity(task.id, 'created', {});
     for (const name of labels) attachLabel(task, name, 'ws1', '#888888');
     return task;
   };
@@ -130,6 +150,7 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
         if (!task) return [404, { message: 'not found', code: 'NOT_FOUND' }];
         const field = { status: 'status', title: 'title', description: 'description' }[a];
         if (!field || typeof body?.[field] !== 'string') return [400, { message: `no route or missing ${field}`, code: 'VALIDATION_ERROR' }];
+        if (field === 'status' && task.status !== body.status) recordActivity(task.id, 'status_changed', { oldStatus: task.status, newStatus: body.status });
         task[field] = body[field];
         task.version = (task.version ?? 0) + 1;
         return [200, task];
@@ -137,7 +158,7 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
       case 'GET comment': return [200, state.comments.filter((c) => c.taskId === a)];
       case 'POST comment': {
         if (!body.content || body.content.length > 10_000) return [400, { message: 'content must be 1 to 10000 characters', code: 'VALIDATION_ERROR' }];
-        const comment = { id: nextId('m'), taskId: a, content: body.content };
+        const comment = { id: nextId('m'), taskId: a, content: body.content, userId: currentUserId };
         state.comments.push(comment);
         return [200, comment];
       }
@@ -213,6 +234,70 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
     };
   }
 
+  const sessionUser = (req) => {
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const userId = bearer && state.sessions.get(bearer);
+    return userId ? { userId, bearer } : null;
+  };
+
+  // The auth routes live outside /api/<head>/..., need no key, and key management needs a signed-in session.
+  function authRoute(req, segments, body) {
+    const path = segments.slice(1).join('/');
+    const call = `${req.method} ${path}`;
+    if (call === 'POST sign-in/email') {
+      const user = state.users.find((u) => u.email === body?.email && u.password && u.password === body?.password);
+      if (!user) return [401, { message: 'Invalid email or password', code: 'INVALID_EMAIL_OR_PASSWORD' }];
+      const sessionToken = `sess_${randomBytes(12).toString('hex')}`;
+      state.sessions.set(sessionToken, user.id);
+      return [200, { token: sessionToken, user: publicUser(user) }];
+    }
+    const session = sessionUser(req);
+    if (call === 'POST sign-out') {
+      if (session) state.sessions.delete(session.bearer);
+      return [200, { success: true }];
+    }
+    if (!session) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
+    switch (call) {
+      case 'POST api-key/create': {
+        if (!(body.expiresIn >= DAY_SECONDS)) return [400, { message: 'expiresIn is too small', code: 'EXPIRES_IN_IS_TOO_SMALL' }];
+        const key = `kan_${randomBytes(16).toString('hex')}`;
+        const record = {
+          id: nextId('k'), userId: session.userId, name: body.name, key, start: key.slice(0, 6),
+          expiresAt: new Date(Date.now() + body.expiresIn * 1000).toISOString(), createdAt: new Date().toISOString(),
+        };
+        state.keys.push(record);
+        return [200, { id: record.id, key, name: record.name, start: record.start, expiresAt: record.expiresAt }];
+      }
+      case 'GET api-key/list':
+        return [200, state.keysOf(session.userId).map(({ key, userId, ...rest }) => rest)];
+      case 'POST api-key/delete': {
+        const index = state.keys.findIndex((k) => k.id === body.keyId && k.userId === session.userId);
+        if (index < 0) return [404, { message: 'API key not found', code: 'KEY_NOT_FOUND' }];
+        state.keys.splice(index, 1);
+        return [200, { success: true }];
+      }
+      case 'GET organization/list-user-invitations':
+        return [200, state.invitations.filter((i) => i.userId === session.userId && i.status === 'pending')
+          .map(({ id, organizationId, role }) => ({ id, organizationId, role }))];
+      case 'POST organization/accept-invitation': {
+        const invitation = state.invitations.find((i) => i.id === body.invitationId && i.userId === session.userId);
+        if (!invitation) return [404, { message: 'Invitation not found', code: 'INVITATION_NOT_FOUND' }];
+        invitation.status = 'accepted';
+        return [200, { success: true }];
+      }
+      default: return [404, { message: `no route ${call}`, code: 'NOT_FOUND' }];
+    }
+  }
+
+  // The owner's token, a live session token or an unexpired key each stand for one user.
+  function identify(req) {
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (!bearer) return null;
+    if (bearer === token) return 'u_owner';
+    const key = state.keys.find((k) => k.key === bearer && new Date(k.expiresAt) > new Date());
+    return key?.userId ?? state.sessions.get(bearer) ?? null;
+  }
+
   const requests = [];
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -220,17 +305,25 @@ export async function startFakeKaneo({ token, pageSize = 100, deferAbove = 64 * 
     req.on('end', () => {
       const url = new URL(req.url, 'http://fake');
       const body = raw ? JSON.parse(raw) : undefined;
-      requests.push({ method: req.method, path: url.pathname + url.search, headers: req.headers, body });
+      const entry = { method: req.method, path: url.pathname + url.search, headers: req.headers, body };
+      requests.push(entry);
       const send = (status, payload, headers = {}) => {
         res.writeHead(status, { 'content-type': 'application/json', ...headers });
         res.end(JSON.stringify(payload));
       };
-      if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: 'Unauthorized', code: 'UNAUTHORIZED' });
+      const segments = url.pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
+      if (segments[0] === 'auth') {
+        entry.userId = sessionUser(req)?.userId ?? null;
+        return send(...authRoute(req, segments, body));
+      }
+      const userId = identify(req);
+      entry.userId = userId;
+      if (!userId) return send(401, { message: 'Unauthorized', code: 'UNAUTHORIZED' });
+      currentUserId = userId;
       if (state.rateLimitOnce) {
         state.rateLimitOnce = false;
         return send(429, { message: 'Too many requests', code: 'RATE_LIMITED' }, { 'retry-after': '1' });
       }
-      const segments = url.pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
       const [status, payload] = route(req.method, segments, url.searchParams, body);
       send(status, payload);
     });
