@@ -52,9 +52,11 @@ const ok = (name: string, found: string): Check => ({ name, result: 'ok', found 
 const broken = (name: string, found: string, fix?: string): Check => ({ name, result: 'broken', found, fix });
 const warning = (name: string, found: string, fix?: string): Check => ({ name, result: 'warning', found, fix });
 
-// Together they keep `temper status` under 20 s: the token is read while Kaneo is asked, and GitHub is asked after both.
+// Together they end `temper status` in 20 s: the token is read while Kaneo is asked, and GitHub is asked after both.
 const TOKEN_MS = 4000;
 const KANEO_MS = 8000;
+// For ending the session of a check that is over. One that isn't ended stays good for days.
+const SIGN_OUT_MS = 2000;
 const GITHUB_MS = 10_000;
 // Kaneo can ask for a minute's wait.
 const KANEO_WAIT_MS = 2000;
@@ -81,13 +83,13 @@ export const PLUGINS = [
 
 class NoAnswer extends Error {}
 
-// What `asking` gives, or NoAnswer after `ms`, or Cancelled at Ctrl-C, whether or not `asking` ever ends.
-async function within<T>(vm: Vm, ms: number, asking: Promise<T>): Promise<T> {
+// What `asking` gives, or NoAnswer after `ms` if there is a limit, or Cancelled at Ctrl-C, whether or not `asking` ever ends.
+async function within<T>(vm: Vm, ms: number | null, asking: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let cancel = () => {};
   const over = new Promise<never>((_, reject) => {
     cancel = () => reject(new Cancelled());
-    timer = setTimeout(() => reject(new NoAnswer(`no answer in ${ms / 1000} s`)), ms);
+    if (ms !== null) timer = setTimeout(() => reject(new NoAnswer(`no answer in ${ms / 1000} s`)), ms);
     vm.signal.addEventListener('abort', cancel);
     if (vm.signal.aborted) cancel();
   });
@@ -97,6 +99,14 @@ async function within<T>(vm: Vm, ms: number, asking: Promise<T>): Promise<T> {
     clearTimeout(timer);
     vm.signal.removeEventListener('abort', cancel);
   }
+}
+
+// Until `ending` has ended, however, or `ms` are over. Ctrl-C doesn't cut it short.
+async function settled(ms: number, ending: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const over = new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)));
+  await Promise.race([ending.catch(() => {}), over]);
+  clearTimeout(timer);
 }
 
 const why = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
@@ -523,33 +533,42 @@ export async function kaneoCheck(
   const unread = (check: Check): KaneoCheck => ({ ...check, projects: null });
   const login = given ?? savedLogin(vm);
   if ('result' in login) return unread(login);
-  const { url, email, password } = login;
+  const { url, password } = login;
   vm.secrets.push(password);
 
+  const stop = new AbortController();
+  const fetch: typeof vm.fetch = (input, init) =>
+    vm.fetch(input, { ...init, signal: AbortSignal.any([stop.signal, ...(init?.signal ? [init.signal] : [])]) });
   let answer: KaneoCheck | undefined;
   let answered = () => {};
   const reading = new Promise<void>((resolve) => (answered = resolve));
+  // Only the reading is cut short: a sign-in that Kaneo got has to be seen through to be ended.
   const session = withSession({ ...login, fetch: vm.fetch }, async ({ user, token }) => {
     vm.secrets.push(token);
+    stop.signal.throwIfAborted();
     const sleep = (ms: number) => (ms > KANEO_WAIT_MS ? Promise.reject(new Busy()) : vm.sleep(ms));
-    const client = createClient({ url, token, fetch: vm.fetch, sleep });
+    const client = createClient({ url, token, fetch, sleep });
     const projects = await listLinkedProjects(client);
     const isMember = projects.length > 0 || (await listWorkspaces(client)).length > 0;
     const name = oneLine(String(user.name));
-    const found = `Kaneo reachable, acting as ${name} (${email})${isMember ? '' : NO_BOARD}`;
-    answer = { ...ok('kaneo', found), account: email, projects, bot: { name, isMember } };
+    // As Kaneo has it, whatever its case was when it was typed.
+    const account = oneLine(String(user.email));
+    const found = `Kaneo reachable, acting as ${name} (${account})${isMember ? '' : NO_BOARD}`;
+    answer = { ...ok('kaneo', found), account, projects, bot: { name, isMember } };
     answered();
     await whenRead?.({ url, token }, projects);
   });
   try {
     await within(vm, KANEO_MS, Promise.race([reading, session]));
+    if (whenRead) await within(vm, null, session);
+    else await settled(SIGN_OUT_MS, session);
   } catch (err) {
-    if (err instanceof Cancelled) throw err;
+    stop.abort();
+    await settled(SIGN_OUT_MS, session);
+    // What went wrong after the check itself is the caller's.
+    if (err instanceof Cancelled || answer) throw err;
     return unread(kaneoProblem(login, err as Error, given === undefined));
   }
-  // Its sign-out is still under way. Nothing hangs on that but the session itself.
-  if (whenRead) await session;
-  else await within(vm, KANEO_WAIT_MS, session).catch(() => {});
   if (vm.signal.aborted) throw new Cancelled();
   return answer!;
 }
@@ -649,7 +668,7 @@ function accountOf({ text }: Answer): string | undefined {
   }
 }
 
-type Repo = { full_name?: string; private?: boolean; archived?: boolean };
+type Repo = { full_name?: string; default_branch?: string; private?: boolean; archived?: boolean };
 
 export function repoOf({ verdict, text }: Answer): Repo {
   try {

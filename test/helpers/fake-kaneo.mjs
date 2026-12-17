@@ -430,7 +430,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
       if (req.headers.origin !== baseUrl) return [403, { message: 'Invalid origin', code: 'INVALID_ORIGIN' }];
     }
     if (call === 'POST sign-in/email') {
-      const user = state.users.find((u) => u.email === body?.email && u.password && u.password === body?.password);
+      // Kaneo keeps emails in lower case, and takes any.
+      const email = String(body?.email).toLowerCase();
+      const user = state.users.find((u) => u.email === email && u.password && u.password === body?.password);
       if (!user) return [401, { message: 'Invalid email or password', code: 'INVALID_EMAIL_OR_PASSWORD' }];
       const sessionToken = `sess_${randomBytes(12).toString('hex')}`;
       state.sessions.set(sessionToken, user.id);

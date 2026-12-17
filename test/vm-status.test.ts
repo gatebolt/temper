@@ -11,6 +11,7 @@ import { githubChecks, kaneoCheck, repoAccess, toolChecks } from '../lib/vm/chec
 import { main } from '../lib/vm/main.ts';
 import { writePause } from '../lib/vm/pause.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
+import { Cancelled } from '../lib/vm/terminal.ts';
 import {
   CLAUDE,
   GH,
@@ -31,6 +32,7 @@ import { BOT, SESSION, SIGN_IN, json, refusal, repoBody, saveBot, setUp, web } f
 import type { Route } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
+const { waitFor } = await import(new URL('./helpers/wait-for.mjs', import.meta.url).href);
 process.env.TZ = 'UTC';
 
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
@@ -1029,7 +1031,7 @@ test('it signs in once, and out again', async () => {
   assert.equal(t.open(), 0);
 });
 
-test('a report from before 0.17.0 has no version, start time or paused list', async () => {
+test('a report from before 0.18.0 has no version, start time or paused list', async () => {
   const t = await healthy();
   t.report({ current: { ticket: 'LINK-20' }, queue: [] });
   const { text } = await status(t);
@@ -1083,7 +1085,87 @@ test('the last ten events, newest first, without control characters', async () =
   assert.equal(lines[2], '  2026-12-16 09:00  LINK-1 build: line 2999 [2J…');
 });
 
-test('requests that never answer end it in 18 seconds', async () => {
+// Has Kaneo take a sign-in and then give no list of workspaces.
+const hangs: Route = (path) => (path === '/api/workspace' ? 'never' : undefined);
+
+test('a check of Kaneo that is cancelled, or takes too long, ends its session first', async () => {
+  const cancelled = fakeVm({ fetch: web().fetch });
+  const net = web({ kaneo: hangs });
+  cancelled.vm.fetch = net.fetch;
+  const checking = kaneoCheck(cancelled.vm, BOT);
+  await waitFor(() => net.asked.some((a) => a.url.endsWith('/api/workspace')), 'Kaneo to be read');
+  cancelled.cancel();
+  await assert.rejects(checking, Cancelled);
+  assert.equal(net.open(), 0);
+
+  const slow = web({ kaneo: hangs });
+  const t = fakeVm({ fetch: slow.fetch });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const late = kaneoCheck(t.vm, BOT);
+    while (!slow.asked.some((a) => a.url.endsWith('/api/workspace'))) await new Promise((r) => setImmediate(r));
+    mock.timers.tick(8000);
+    assert.match((await late).found, /no answer in 8 s$/);
+  } finally {
+    mock.timers.reset();
+  }
+  assert.equal(slow.open(), 0);
+});
+
+test('a sign-in that Kaneo answers only after Ctrl-C is ended too', async () => {
+  const net = web();
+  const t = fakeVm();
+  t.vm.fetch = (async (url: string, init: RequestInit) => {
+    if (url.endsWith(SIGN_IN)) {
+      t.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return net.fetch(url, init);
+  }) as typeof fetch;
+  await assert.rejects(kaneoCheck(t.vm, BOT), Cancelled);
+  assert.deepEqual(
+    net.asked.map((a) => new URL(a.url).pathname),
+    [SIGN_IN, '/api/auth/sign-out'],
+  );
+});
+
+test('a Kaneo that does not answer the sign-out either holds up Ctrl-C for 2 seconds', async () => {
+  const t = fakeVm({ fetch: web({ kaneo: (path) => (path === SIGN_IN ? undefined : 'never') }).fetch });
+  const began = Date.now();
+  const checking = kaneoCheck(t.vm, BOT);
+  setTimeout(() => t.cancel(), 50);
+  await assert.rejects(checking, Cancelled);
+  const took = Date.now() - began;
+  assert.ok(took >= 1900 && took < 5000, String(took));
+});
+
+test('Ctrl-C leaves no session of any command that signs in', async () => {
+  for (const [command, options] of [
+    ['status', {}],
+    ['install', { answers: [BOT.url, BOT.email, BOT.password] }],
+    ['rotate github', { answers: ['github_pat_new'] }],
+    ['rotate kaneo', { answers: ['another'] }],
+    ['prune', {}],
+  ] as [string, Options][]) {
+    const t = await healthy({ kaneo: hangs, ...options });
+    const ended = main(command.split(' '), t.vm);
+    await waitFor(() => t.asked.some((a) => a.url.endsWith('/api/workspace')), `${command} to read Kaneo`);
+    t.cancel();
+    assert.equal(await ended, 130, command);
+    assert.equal(t.open(), 0, command);
+  }
+});
+
+test('a sign-in saved with capitals is still the one the watcher acts as', async () => {
+  const t = await healthy();
+  saveBot(t.home, { email: 'AI-Snr-Dev@GateBolt.com' });
+  const { code, text } = await status(t);
+  assert.doesNotMatch(text, /still acts as/);
+  assert.ok(text.includes(KANEO_OK), text);
+  assert.equal(code, 0);
+});
+
+test('requests that never answer end it in 20 seconds', async () => {
   const t = await healthy({ kaneo: () => 'never', github: () => 'never' });
   const until = async (ready: () => boolean) => {
     while (!ready()) await new Promise((resolve) => setImmediate(resolve));
@@ -1097,6 +1179,8 @@ test('requests that never answer end it in 18 seconds', async () => {
     // The other checks' programs end by themselves.
     await until(() => t.calls('docker').length > 0 && t.calls('claude').length === 3);
     mock.timers.tick(8000);
+    await new Promise((resolve) => setImmediate(resolve));
+    mock.timers.tick(2000);
     await until(github);
     mock.timers.tick(10_000);
     await done;

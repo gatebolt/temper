@@ -32,6 +32,7 @@ export const setUp = (repo: string) =>
 
 export const repoBody = (repo: string, changes = {}) => ({
   full_name: repo,
+  default_branch: 'main',
   private: true,
   archived: false,
   ...changes,
@@ -51,7 +52,10 @@ export function web({
     if (path === SIGN_IN) {
       if (wrong.includes(String(body?.password))) return refusal(401, 'INVALID_EMAIL_OR_PASSWORD');
       sessions += 1;
-      return json({ token: SESSION, user: { id: 'u_bot', name: 'AI Snr Dev', email: body?.email } });
+      return json({
+        token: SESSION,
+        user: { id: 'u_bot', name: 'AI Snr Dev', email: String(body?.email).toLowerCase() },
+      });
     }
     if (path === '/api/auth/sign-out') {
       sessions -= 1;
@@ -79,7 +83,9 @@ export function web({
       origin === 'https://api.github.com'
         ? (github?.(path) ?? onGithub(path))
         : (kaneo?.(path, body) ?? onKaneo(path, body));
-    if (reply === 'never') return new Promise(() => {});
+    if (reply === 'never') {
+      return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    }
     if (reply instanceof Error) throw reply;
     return reply ?? json({ message: 'Not Found' }, 404);
   }) as typeof globalThis.fetch;

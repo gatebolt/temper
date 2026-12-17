@@ -69,7 +69,7 @@ function minutesSince(vm: Vm, startedAt: string | undefined) {
   return minutes < 60 ? `, ${minutes} min` : `, ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-// A watcher from before 0.17.0 may have written it, without the newer fields.
+// A watcher from before 0.18.0 may have written it, without the newer fields.
 function building(vm: Vm, current: Partial<CurrentCard> | null | undefined, state: ServiceState | null) {
   if (!current?.ticket) return 'nothing';
   if (state === 'stopped') return `nothing; ${current.ticket} is picked up again after temper start`;
@@ -117,13 +117,14 @@ is 1 when something is broken; warnings alone leave it 0.`,
   async run(args, vm) {
     parseArgs({ args, options: {} });
     const asking = serviceFacts(vm);
+    const web = webChecks(vm, asking);
     const [facts, ...groups] = await Promise.all([
       asking,
       toolChecks(vm),
       pluginChecks(vm),
       asking.then((known) => serviceChecks(vm, known)),
-      webChecks(vm, asking),
-    ]);
+      web,
+    ]).finally(() => web.catch(() => {})); // it may have a session in Kaneo to end
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
     const checks = groups.flat();
