@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { withSession, BotLoginError } from '../lib/kaneo-auth.mjs';
+import { keyManager } from '../lib/keys.mjs';
 
 const BOT = { id: 'u_bot', name: 'AI Snr Dev', email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
@@ -103,10 +107,62 @@ test('an expired key is refused', () => withFake(async (fake, login) => {
 }));
 
 test('listInvites and acceptInvite work for the bot', () => withFake(async (fake, login) => {
-  fake.state.invitations.push({ id: 'inv1', userId: 'u_bot', organizationId: 'ws1', role: 'member', status: 'pending' });
+  fake.state.invitations.push({ id: 'inv1', email: BOT.email, organizationId: 'ws1', role: 'member', status: 'pending' });
   await withSession(login, async (s) => {
     assert.deepEqual(await s.listInvites(), [{ id: 'inv1', organizationId: 'ws1', role: 'member' }]);
     await s.acceptInvite('inv1');
     assert.deepEqual(await s.listInvites(), []);
   });
+}));
+
+test('listKeys reads every page of { apiKeys, total }', () => withFake(async (fake, login) => {
+  const expiresAt = new Date(Date.now() + 1e8).toISOString();
+  for (let i = 0; i < 250; i += 1) {
+    fake.state.keys.push({ id: `k${i}`, userId: 'u_bot', name: `temper old ${i}`, key: `kan_old${i}`, start: 'kan_ol', expiresAt });
+  }
+  await withSession(login, async (s) => {
+    const listed = await s.listKeys();
+    assert.equal(listed.length, 250);
+    assert.equal(new Set(listed.map((k) => k.id)).size, 250);
+  });
+  const pages = fake.requests.filter((r) => r.path.startsWith('/api/auth/api-key/list'));
+  assert.equal(pages.length, 3);
+}));
+
+// A fetch that answers one auth call with `body` and passes the rest to the fake.
+const answering = (fake, path, body) => async (url, init) => (new URL(url).pathname === `/api/auth/${path}`
+  ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+  : fetch(url, init));
+
+test('an unexpected answer is a REQUEST error naming the call, not a TypeError', () => withFake(async (fake, login) => {
+  const cases = [
+    ['api-key/list', [], (s) => s.listKeys(), 'GET api-key/list'],
+    ['api-key/create', { ok: true }, (s) => s.createKey('temper x'), 'POST api-key/create'],
+    ['organization/list-user-invitations', { invitations: [] }, (s) => s.listInvites(), 'GET organization/list-user-invitations'],
+  ];
+  for (const [path, body, use, named] of cases) {
+    const err = await withSession({ ...login, fetch: answering(fake, path, body) }, use).catch((e) => e);
+    assert.ok(err instanceof BotLoginError, named);
+    assert.equal(err.code, 'REQUEST');
+    assert.equal(err.message, `Kaneo answered ${named} with an unexpected shape`);
+  }
+  const signIn = await withSession({ ...login, fetch: answering(fake, 'sign-in/email', { user: {} }) }, async () => {})
+    .catch((e) => e);
+  assert.equal(signIn.message, 'Kaneo answered POST sign-in/email with an unexpected shape');
+}));
+
+test('a bot whose email is not verified cannot list its invites', () => withFake(async (fake, login) => {
+  fake.state.users.find((u) => u.id === 'u_bot').emailVerified = false;
+  const err = await withSession(login, (s) => s.listInvites()).catch((e) => e);
+  assert.equal(err.code, 'REQUEST');
+  assert.match(err.message, /403 EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION/);
+}));
+
+test('a watcher start whose key list fails creates no key, so retries leak none', () => withFake(async (fake, login) => {
+  const keysDir = mkdtempSync(join(tmpdir(), 'temper-keys-'));
+  const manager = keyManager({ login, post: () => {}, secrets: [], keysDir, board: () => null,
+    fetch: answering(fake, 'api-key/list', []), host: 'rig' });
+  for (let i = 0; i < 3; i += 1) await assert.rejects(manager.start(), /GET api-key\/list with an unexpected shape/);
+  assert.deepEqual(fake.state.keysOf('u_bot'), []);
+  assert.ok(!fake.requests.some((r) => r.path === '/api/auth/api-key/create'));
 }));

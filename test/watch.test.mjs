@@ -1423,8 +1423,8 @@ test('ai-snr-dev invites are accepted at start; an invite with another role is n
   const t = await setup();
   for (const ws of ['ws2', 'ws3']) fake.state.workspaces.push({ id: ws, name: ws });
   fake.state.invitations.push(
-    { id: 'inv_a', organizationId: 'ws2', email: BOT_EMAIL, userId: 'u_bot', role: BOT_ROLE, status: 'pending' },
-    { id: 'inv_b', organizationId: 'ws3', email: BOT_EMAIL, userId: 'u_bot', role: 'admin', status: 'pending' });
+    { id: 'inv_a', organizationId: 'ws2', email: BOT_EMAIL, role: BOT_ROLE, status: 'pending' },
+    { id: 'inv_b', organizationId: 'ws3', email: BOT_EMAIL, role: 'admin', status: 'pending' });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.ok(fake.state.members.some((m) => m.workspaceId === 'ws2' && m.userId === 'u_bot' && m.role === BOT_ROLE));
   assert.ok(!fake.state.members.some((m) => m.workspaceId === 'ws3' && m.userId === 'u_bot'));
@@ -1482,7 +1482,7 @@ test('a board where the bot is missing a right is skipped and named', async () =
 });
 
 const inviteBot = (workspaceId) => fake.state.invitations.push({ id: `inv_${workspaceId}`, organizationId: workspaceId,
-  email: BOT_EMAIL, userId: 'u_bot', role: BOT_ROLE, status: 'pending' });
+  email: BOT_EMAIL, role: BOT_ROLE, status: 'pending' });
 
 test('an invite that arrives mid-run is accepted at the next sign-in, and its board builds without a restart',
   async () => {

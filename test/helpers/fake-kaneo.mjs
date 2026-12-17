@@ -26,7 +26,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     invitations: [],
     users: [
       { id: 'u_owner', name: 'Owner', email: 'owner@example.com' },
-      { id: bot.id, name: bot.name, email: bot.email, password: bot.password },
+      { id: bot.id, name: bot.name, email: bot.email, password: bot.password, emailVerified: true },
     ],
     keys: [],
     sessions: new Map(),
@@ -59,7 +59,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
   const workspaceOfProject = (projectId) => state.projects.find((x) => x.id === projectId)?.workspaceId;
   const workspaceOfTask = (taskId) => workspaceOfProject(state.tasks.find((t) => t.id === taskId)?.projectId);
   const may = (workspaceId, permission) => holds(currentUserId, workspaceId, permission);
-  const publicUser = ({ id, name, email }) => ({ id, name, email });
+  const publicUser = ({ id, name, email, emailVerified = false }) => ({ id, name, email, emailVerified });
   const recordActivity = (taskId, type, eventData, userId = currentUserId) =>
     state.activity.push({ id: nextId('a'), taskId, type, userId, eventData, createdAt: new Date().toISOString() });
 
@@ -346,9 +346,15 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     const member = state.members.find((m) => m.workspaceId === organizationId && m.userId === userId);
     if (call === 'GET organization/list-members') {
       if (!member) return denied;
-      return [200, { members: state.members.filter((m) => m.workspaceId === organizationId).map((m) => ({
-        userId: m.userId, role: m.role, user: { email: state.users.find((u) => u.id === m.userId)?.email },
-      })) }];
+      // better-auth's shape: { members, total }, `limit` (100 unless asked) from `offset`.
+      const all = state.members.filter((m) => m.workspaceId === organizationId).map((m, i) => {
+        const user = state.users.find((u) => u.id === m.userId);
+        return { id: `mem_${i}`, organizationId, userId: m.userId, role: m.role,
+          user: { id: m.userId, name: user?.name, email: user?.email } };
+      });
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 100);
+      return [200, { members: all.slice(offset, offset + limit), total: all.length }];
     }
     if (member?.role !== 'owner') return denied;
     if (call === 'POST organization/create-role') {
@@ -358,15 +364,19 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       for (const [resource, actions] of Object.entries(body.permission ?? {})) {
         for (const action of actions) state.setRole(organizationId, body.role, `${resource}:${action}`);
       }
-      return [200, { success: true }];
+      return [200, { success: true, roleData: { role: body.role, permission: body.permission, organizationId } }];
     }
     const invited = state.users.find((u) => u.email === body.email);
+    if (invited && state.members.some((m) => m.workspaceId === organizationId && m.userId === invited.id)) {
+      return [400, { message: 'User is already a member of this organization', code: 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION' }];
+    }
     if (state.invitations.some((i) => i.organizationId === organizationId && i.email === body.email && i.status === 'pending')) {
       return [400, { message: 'Already invited', code: 'USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION' }];
     }
-    const invitation = { id: nextId('inv'), organizationId, email: body.email, userId: invited?.id, role: body.role, status: 'pending' };
+    const invitation = { id: nextId('inv'), organizationId, email: body.email, role: body.role, status: 'pending',
+      inviterId: userId, expiresAt: new Date(Date.now() + 48 * 3_600_000).toISOString() };
     state.invitations.push(invitation);
-    return [200, { id: invitation.id }];
+    return [200, invitation];
   }
 
   // The auth routes live outside /api/<head>/..., need no key, and key management needs a signed-in session.
@@ -378,14 +388,14 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       if (!user) return [401, { message: 'Invalid email or password', code: 'INVALID_EMAIL_OR_PASSWORD' }];
       const sessionToken = `sess_${randomBytes(12).toString('hex')}`;
       state.sessions.set(sessionToken, user.id);
-      return [200, { token: sessionToken, user: publicUser(user) }];
+      return [200, { redirect: false, token: sessionToken, url: undefined, user: publicUser(user) }];
     }
     // Unlike key management, an API key may ask what its owner may do.
     if (call === 'POST organization/has-permission') {
       const userId = identify(req);
       if (!userId) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
       const asked = Object.entries(body.permissions ?? {}).flatMap(([resource, actions]) => actions.map((action) => `${resource}:${action}`));
-      return [200, { success: asked.every((permission) => holds(userId, body.organizationId, permission)) }];
+      return [200, { error: null, success: asked.every((permission) => holds(userId, body.organizationId, permission)) }];
     }
     const managed = organizationRoute(call, identify(req), body, url);
     if (managed) return managed;
@@ -395,6 +405,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       return [200, { success: true }];
     }
     if (!session) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
+    const me = state.users.find((u) => u.id === session.userId);
+    const sameEmail = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
     switch (call) {
       case 'POST api-key/create': {
         if (!(body.expiresIn >= DAY_SECONDS)) return [400, { message: 'expiresIn is too small', code: 'EXPIRES_IN_IS_TOO_SMALL' }];
@@ -404,25 +416,41 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
           expiresAt: new Date(Date.now() + body.expiresIn * 1000).toISOString(), createdAt: new Date().toISOString(),
         };
         state.keys.push(record);
-        return [200, { id: record.id, key, name: record.name, start: record.start, expiresAt: record.expiresAt }];
+        return [200, { ...record, referenceId: session.userId, enabled: true, rateLimitEnabled: true, requestCount: 0,
+          metadata: null, permissions: null }];
       }
-      case 'GET api-key/list':
-        return [200, state.keysOf(session.userId).map(({ key, userId, ...rest }) => rest)];
+      // better-auth 1.7's shape: { apiKeys, total, limit, offset }, every key unless `limit` is given.
+      case 'GET api-key/list': {
+        const all = state.keysOf(session.userId).map(({ key, ...rest }) => rest);
+        const offset = url.searchParams.has('offset') ? Number(url.searchParams.get('offset')) : undefined;
+        const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : undefined;
+        const from = offset ?? 0;
+        const apiKeys = all.slice(from, limit === undefined ? undefined : from + limit);
+        return [200, { apiKeys, total: all.length, limit, offset }];
+      }
       case 'POST api-key/delete': {
         const index = state.keys.findIndex((k) => k.id === body.keyId && k.userId === session.userId);
         if (index < 0) return [404, { message: 'API key not found', code: 'KEY_NOT_FOUND' }];
         state.keys.splice(index, 1);
         return [200, { success: true }];
       }
-      case 'GET organization/list-user-invitations':
-        return [200, state.invitations.filter((i) => i.userId === session.userId && i.status === 'pending')
-          .map(({ id, organizationId, role }) => ({ id, organizationId, role }))];
+      // Invitations go by email. Listing them needs a verified email, whatever the server's options; accepting doesn't
+      // on Kaneo, which sets requireEmailVerificationOnInvitation to false.
+      case 'GET organization/list-user-invitations': {
+        if (!me.emailVerified) {
+          return [403, { message: 'Email verification required', code: 'EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION' }];
+        }
+        return [200, state.invitations.filter((i) => sameEmail(i.email, me.email) && i.status === 'pending')];
+      }
       case 'POST organization/accept-invitation': {
-        const invitation = state.invitations.find((i) => i.id === body.invitationId && i.userId === session.userId);
-        if (!invitation) return [404, { message: 'Invitation not found', code: 'INVITATION_NOT_FOUND' }];
+        const invitation = state.invitations.find((i) => i.id === body.invitationId && i.status === 'pending');
+        if (!invitation) return [400, { message: 'Invitation not found', code: 'INVITATION_NOT_FOUND' }];
+        if (!sameEmail(invitation.email, me.email)) {
+          return [403, { message: 'You are not the recipient', code: 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION' }];
+        }
         invitation.status = 'accepted';
         state.addMember(invitation.organizationId, session.userId, invitation.role);
-        return [200, { success: true }];
+        return [200, { invitation, member: { organizationId: invitation.organizationId, userId: session.userId, role: invitation.role } }];
       }
       default: return [404, { message: `no route ${call}`, code: 'NOT_FOUND' }];
     }

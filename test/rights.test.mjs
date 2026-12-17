@@ -64,3 +64,8 @@ test('the fake refuses a card delete and a project update to a role without the 
   const put = await client.request('PUT', `/project/${fake.state.projects[0].id}`, { name: 'n', icon: 'i', slug: 's', description: '', isPublic: false }).catch((e) => e);
   assert.equal(put.code, 'MISSING_PERMISSION');
 }));
+
+test('has-permission answered in an unexpected shape names the call', async () => {
+  const client = { request: async () => ({ ok: true }) };
+  await assert.rejects(checkRights(client, 'ws1'), { message: 'Kaneo answered POST organization/has-permission with an unexpected shape' });
+});

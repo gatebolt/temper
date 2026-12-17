@@ -10,7 +10,7 @@ import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.mjs';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
-import { addBot, createBoard, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
+import { addBot, createBoard, workspaceOwner, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Grilling', 'Backlog', 'Ready', 'In Progress', 'Testing', 'In Review', 'Done', 'Blocked'];
@@ -999,7 +999,7 @@ test('project-link skips the invite when the bot is already a member', async () 
 test('addBot takes an invite refused as already a member as nothing to do', async () => {
   const client = {
     async request(method, url) {
-      if (url.includes('list-members')) return { members: [] };
+      if (url.includes('list-members')) return { members: [], total: 0 };
       if (url.endsWith('/invite-member')) {
         throw new KaneoError({ status: 400, code: 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION', message: 'member' });
       }
@@ -1058,4 +1058,26 @@ test('timeEntry rejects when Kaneo refuses it', async () => {
   const { card, board } = await timeEntryBoard();
   fake.state.refuseTimeEntries = true;
   await assert.rejects(board.timeEntry(card.id, { start: 0, end: 1, description: 'x' }), /task:update/);
+});
+
+test('workspaceOwner and addBot read every page of list-members', async () => {
+  const fake = await startFakeKaneo({ token: 'owner-token' });
+  try {
+    fake.state.members.length = 0;
+    for (let i = 0; i < 150; i += 1) {
+      fake.state.users.push({ id: `u${i}`, name: `U${i}`, email: `u${i}@example.com` });
+      fake.state.addMember('ws1', `u${i}`, 'member');
+    }
+    fake.state.addMember('ws1', 'u_owner', 'owner');
+    fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
+    const client = createClient({ url: fake.url, token: 'owner-token', perMinute: Infinity });
+    assert.equal(await workspaceOwner(client, 'ws1'), 'u_owner');
+    assert.deepEqual(await addBot(client, 'ws1', BOT_EMAIL), { roleCreated: true, invited: false });
+    assert.deepEqual(fake.state.invitations, []);
+  } finally { await fake.close(); }
+});
+
+test('list-members answered in an unexpected shape names the call', async () => {
+  const client = { request: async () => [] };
+  await assert.rejects(workspaceOwner(client, 'ws1'), { message: 'Kaneo answered GET organization/list-members with an unexpected shape' });
 });
