@@ -379,15 +379,15 @@ sessions can't read the file.
 
 The watcher never uses your key. It signs in as a Kaneo account of its own,
 **AI Snr Dev**, so the board shows what the bot did and what you did. You make
-the account once, by hand, in Kaneo's admin panel (for example
-`ai-snr-dev@example.com`). Make sure its email is marked verified there: Kaneo
+the account once, by hand, in Kaneo's admin panel, with an email address of its own
+that is not yours. Make sure its email is marked verified there: Kaneo
 refuses a password sign-in until it is.
 
 The watcher reads the account from `~/.config/temper/kaneo-bot`, three lines:
 
 ```
 url=https://kaneo.example.com
-email=ai-snr-dev@example.com
+email=<the bot email>
 password=<the account's password>
 ```
 
@@ -395,7 +395,7 @@ Create it with the same kind of hidden prompt:
 
 ```sh
 umask 077; mkdir -p ~/.config/temper
-read -rs PW && printf 'url=https://kaneo.example.com\nemail=ai-snr-dev@example.com\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
+read -rs PW && printf 'url=https://kaneo.example.com\nemail=<the bot email>\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
 ```
 
 It has the same rules as the key file: mode 600 or 400, refused when looser,
@@ -406,8 +406,13 @@ goes on the VM. Your own key file stays on your own machine, where
 `/temper:setup`, run as you, creates the `ai-snr-dev` role and invites the
 account. The role can read the workspace and projects, create, read, update and
 assign tasks, and create, read and update labels. It can't delete anything. Setup
-asks once for the account's email and saves it as a `bot=` line in your key file.
-The watcher accepts `ai-snr-dev` invites when it signs in.
+asks once for the account's email, with no suggested address, and saves it as a
+`bot=` line in your key file; it refuses an `example.com`, `example.net` or
+`example.org` address, which can only be a placeholder. When the account is
+already in the workspace with another role, setup tells you that role and asks
+before changing it to `ai-snr-dev` (`temper-board bot-role`); until then the
+watcher skips that workspace's boards. It never changes an owner's role. The
+watcher accepts `ai-snr-dev` invites when it signs in.
 
 ### `/temper:ticket`
 

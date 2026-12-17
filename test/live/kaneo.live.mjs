@@ -11,7 +11,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { addBot, createBoard, createProject, linkProject, whoSaidGo } from '../../lib/board.mjs';
+import { addBot, createBoard, createProject, linkProject, setBotRole, whoSaidGo } from '../../lib/board.mjs';
 import { createClient } from '../../lib/kaneo.mjs';
 import { withSession } from '../../lib/kaneo-auth.mjs';
 import { keyManager, keyNames, SWAP_AFTER_MS } from '../../lib/keys.mjs';
@@ -153,7 +153,8 @@ test('the watcher signs in, accepts the invite, and at start deletes only its ow
 
   const { members } = await live.owner.request('GET', `/auth/organization/list-members?organizationId=${live.workspaceId}`);
   assert.equal(members.find((m) => m.userId === live.botId)?.role, BOT_ROLE);
-  assert.deepEqual(await addBot(live.owner, live.workspaceId, BOT.email), { roleCreated: false, invited: false });
+  assert.deepEqual(await addBot(live.owner, live.workspaceId, BOT.email),
+    { roleCreated: false, invited: false, role: BOT_ROLE });
 });
 
 test('the exact-rights check passes, names an extra task:delete, and finds every right missing outside the workspace',
@@ -254,6 +255,42 @@ test('the watcher and session keys swap, and every key is deleted at the end', a
   const left = await withSession(login(), async (s) => (await s.listKeys()).map((k) => k.name));
   assert.ok(!left.some((n) => keyNames(HOST).ours.test(n)), left.join(', '));
 });
+
+test("a bot already in a workspace as a plain member is reported, changed to ai-snr-dev on request, and an owner's role never",
+  async () => {
+    const team = (await auth('organization/create', { token: live.ownerSession,
+      body: { name: 'Team', slug: `team-${RUN}` } })).id;
+    await live.owner.request('POST', '/auth/organization/invite-member',
+      { organizationId: team, email: BOT.email, role: 'member' });
+    const botSession = (await auth('sign-in/email', { body: BOT })).token;
+    const invitation = (await auth('organization/list-user-invitations', { token: botSession }))
+      .find((i) => i.organizationId === team);
+    await auth('organization/accept-invitation', { token: botSession, body: { invitationId: invitation.id } });
+    const roleOf = async (userId) => (await live.owner.request('GET',
+      `/auth/organization/list-members?organizationId=${team}`)).members.find((m) => m.userId === userId)?.role;
+
+    assert.deepEqual(await addBot(live.owner, team, BOT.email), { roleCreated: true, invited: false, role: 'member' });
+    assert.equal(await roleOf(live.botId), 'member');
+    const bot = createClient({ url, token: (await auth('api-key/create', { token: botSession,
+      body: { name: 'team live', expiresIn: 86400 } })).key });
+    assert.equal((await checkRights(bot, team)).ok, false);
+
+    assert.deepEqual(await setBotRole(live.owner, team, BOT.email),
+      { role: BOT_ROLE, previousRole: 'member', changed: true });
+    assert.equal(await roleOf(live.botId), BOT_ROLE);
+    assert.deepEqual(await checkRights(bot, team), { ok: true });
+    assert.deepEqual(await setBotRole(live.owner, team, BOT.email), { role: BOT_ROLE, changed: false });
+
+    await assert.rejects(setBotRole(live.owner, team, OWNER.email), /never changes an owner's role/);
+    assert.equal(await roleOf(live.ownerId), 'owner');
+    // Kaneo itself refuses to take the last owner's role away, had temper asked.
+    const ownerMember = (await live.owner.request('GET', `/auth/organization/list-members?organizationId=${team}`))
+      .members.find((m) => m.userId === live.ownerId);
+    await assert.rejects(live.owner.request('POST', '/auth/organization/update-member-role',
+      { organizationId: team, memberId: ownerMember.id, role: BOT_ROLE }),
+    (err) => err.code === 'YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER');
+    assert.equal(await roleOf(live.ownerId), 'owner');
+  });
 
 test('a key gets 100 requests a minute: the 101st is 429 RATE_LIMITED with Retry-After 60', async () => {
   const session = (await auth('sign-in/email', { body: OWNER })).token;

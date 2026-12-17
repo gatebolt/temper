@@ -340,6 +340,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
   const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   const randomLetters = (n) => [...randomBytes(n)].map((b) => LETTERS[b % LETTERS.length]).join('');
 
+  // A member's id stays the same for as long as it is a member.
+  const memberId = (m) => `mem_${state.members.indexOf(m)}`;
+
   const sessionUser = (req) => {
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
     const userId = bearer && state.sessions.get(bearer);
@@ -349,7 +352,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
   // Any member may list the members; roles and invites are managed by whoever holds the owner role, with a key or
   // a session.
   function organizationRoute(call, userId, body, url) {
-    const known = ['POST organization/create-role', 'GET organization/list-members', 'POST organization/invite-member'];
+    const known = ['POST organization/create-role', 'GET organization/list-members', 'POST organization/invite-member',
+      'POST organization/update-member-role'];
     if (!known.includes(call)) return null;
     if (!userId) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
     const organizationId = body?.organizationId ?? url.searchParams.get('organizationId');
@@ -357,9 +361,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
     if (call === 'GET organization/list-members') {
       if (!member) return denied;
       // better-auth's shape: { members, total }, `limit` (100 unless asked) from `offset`.
-      const all = state.members.filter((m) => m.workspaceId === organizationId).map((m, i) => {
+      const all = state.members.filter((m) => m.workspaceId === organizationId).map((m) => {
         const user = state.users.find((u) => u.id === m.userId);
-        return { id: `mem_${i}`, organizationId, userId: m.userId, role: m.role,
+        return { id: memberId(m), organizationId, userId: m.userId, role: m.role,
           user: { id: m.userId, name: user?.name, email: user?.email } };
       });
       const offset = Number(url.searchParams.get('offset') ?? 0);
@@ -367,6 +371,26 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
       return [200, { members: all.slice(offset, offset + limit), total: all.length }];
     }
     if (member?.role !== 'owner') return denied;
+    if (call === 'POST organization/update-member-role') {
+      // better-auth's checks, for an owner caller: the member must be in this workspace, the role must exist, and
+      // the last owner can't stop being one.
+      const target = state.members.find((m) => memberId(m) === body.memberId);
+      if (!target) return [400, { message: 'Member not found', code: 'MEMBER_NOT_FOUND' }];
+      if (target.workspaceId !== organizationId) {
+        return [403, { message: 'You are not allowed to update this member', code: 'YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER' }];
+      }
+      const wanted = String(body.role ?? '').split(',').map((r) => r.trim()).filter(Boolean);
+      const unknown = wanted.filter((r) => !['owner', 'admin', 'member'].includes(r)
+        && !state.roles.some((x) => x.workspaceId === organizationId && x.role === r));
+      if (!wanted.length) return [400, { message: 'Bad Request', code: 'BAD_REQUEST' }];
+      if (unknown.length) return [400, { message: `ROLE_NOT_FOUND: ${unknown.join(', ')}`, code: 'ROLE_NOT_FOUND' }];
+      const owners = state.members.filter((m) => m.workspaceId === organizationId && m.role.split(',').includes('owner'));
+      if (target.role.split(',').includes('owner') && owners.length <= 1 && !wanted.includes('owner')) {
+        return [400, { message: 'You cannot leave the organization without an owner', code: 'YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER' }];
+      }
+      target.role = wanted.join(',');
+      return [200, { id: memberId(target), organizationId, userId: target.userId, role: target.role }];
+    }
     if (call === 'POST organization/create-role') {
       if (state.roles.some((r) => r.workspaceId === organizationId && r.role === body.role)) {
         return [400, { message: 'Role name is already taken', code: 'ROLE_NAME_IS_ALREADY_TAKEN' }];

@@ -127,8 +127,11 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    ask which to use, listing them by name.
    Then check for a bot line with
    `grep -q '^bot=' ~/.config/temper/kaneo && echo has-bot || echo no-bot`, which
-   prints no part of the key. On `no-bot`, ask once for AI Snr Dev's email,
-   recommending `ai-snr-dev@example.com`, and append `bot=<email>` to that file.
+   prints no part of the key. On `no-bot`, ask for AI Snr Dev's email with no
+   recommended or default address: the account's real one, made in Kaneo's admin
+   panel. Refuse an address at `example.com`, `example.net` or `example.org` (or
+   under one), say it is a placeholder, and ask again. Then append
+   `bot=<email>` to that file.
    An email is not a secret, so the user can say it in chat. Ask only for the
    email; the key and password stay in the user's own file.
 4. Run `temper-board projects --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`
@@ -155,7 +158,15 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      column.
      When it was given a bot email, it also creates the `ai-snr-dev` role in the
      workspace if that is missing, and invites the bot's email with that role.
-     Tell the user whether it did (`bot.roleCreated`, `bot.invited`). The
+     Tell the user whether it did (`bot.roleCreated`, `bot.invited`). When
+     `bot.role` is set, the account is already a member: if it is `ai-snr-dev`,
+     say so. If it includes `owner`, say the bot account is the workspace's owner,
+     that temper never changes an owner's role, and that the watcher skips this
+     workspace's boards until AI Snr Dev is an account of its own. Any other role:
+     name it, say the watcher skips this workspace's boards while the bot holds
+     it, and ask once: *Change AI Snr Dev's role from `<role>` to `ai-snr-dev`?*
+     On yes, run `temper-board bot-role --workspace <workspace id>` and report
+     its `previousRole` and `role`; on no, leave it. The
      AI Snr Dev account itself is made by hand, once, in Kaneo's admin panel,
      with its email marked verified; it joins the workspace when it signs in.
    - **New project:** ask for the project's name and key, recommending a key: 2

@@ -170,6 +170,19 @@ test('readBotEmail returns the bot= line, or null', () => {
   assert.equal(readBotEmail({ home }), 'ai-snr-dev@gatebolt.com');
 });
 
+test('readBotEmail refuses a placeholder or malformed bot= line, naming the file', () => {
+  const home = newHome();
+  for (const bot of ['ai-snr-dev@example.com', 'x@dev.example.net', 'X@Example.Org', 'ai-snr-dev']) {
+    writeKey(home, `url=http://k.example\nkey=abc\nbot=${bot}\n`, 0o600);
+    assert.throws(() => readBotEmail({ home }), (err) => err instanceof KeyFileError
+      && err.message.includes('~/.config/temper/kaneo') && /placeholder|not an email/.test(err.message), bot);
+  }
+  for (const bot of ['bot@examples.com', 'bot@example.co.uk', 'bot@myexample.com']) {
+    writeKey(home, `url=http://k.example\nkey=abc\nbot=${bot}\n`, 0o600);
+    assert.equal(readBotEmail({ home }), bot);
+  }
+});
+
 test('kaneoCredentials reads TEMPER_KANEO_KEY_FILE when set, and re-reads it on every call', () => {
   const home = newHome();
   writeKey(home, 'url=http://file.example\nkey=filekey\n', 0o600);

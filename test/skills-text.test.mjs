@@ -216,6 +216,22 @@ test('setup asks for the bot email once and saves it as bot= in the key file', (
   assert.match(s, /AI Snr Dev/);
 });
 
+test('setup recommends no placeholder bot address and refuses example domains', () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.doesNotMatch(command('setup'), /@example\.(com|net|org)/);
+  assert.doesNotMatch(readFileSync(join(ROOT, 'README.md'), 'utf8'), /ai-snr-dev@example\.com/);
+  assert.match(s, /with no recommended or default address/);
+  assert.match(s, /Refuse an address at `example\.com`, `example\.net` or `example\.org`/);
+});
+
+test("setup says a member bot's wrong role and asks before bot-role changes it, never an owner's", () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.match(s, /When `bot\.role` is set, the account is already a member/);
+  assert.match(s, /temper never changes an owner's role/);
+  assert.match(s, /ask once: \*Change AI Snr Dev's role from `<role>` to `ai-snr-dev`\?\*/);
+  assert.match(s, /On yes, run `temper-board bot-role --workspace <workspace id>`/);
+});
+
 test('setup orders the columns and asks before deleting an empty To Do', () => {
   const s = command('setup').replace(/\n\s*/g, ' ');
   assert.doesNotMatch(s, /never renames, reorders/);

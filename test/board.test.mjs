@@ -992,7 +992,59 @@ test('project-link skips the invite when the bot is already a member', async () 
   fake.state.addMember('ws1', 'u_bot', 'ai-snr-dev');
   const r = await linkWithBot();
   assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(r.json.bot, { roleCreated: true, invited: false });
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: false, role: 'ai-snr-dev' });
+  assert.deepEqual(fake.state.invitations, []);
+});
+
+const botRole = () => fake.state.members.find((m) => m.workspaceId === 'ws1' && m.userId === 'u_bot')?.role;
+
+test('project-link leaves a bot already in the workspace with another role as it is, and says the role', async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'member');
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: false, role: 'member' });
+  assert.equal(botRole(), 'member');
+  assert.deepEqual(fake.state.invitations, []);
+});
+
+test('bot-role changes a member bot to exactly ai-snr-dev, and again changes nothing', async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'member');
+  assert.equal((await linkWithBot()).code, 0);
+  const flags = ['--workspace', 'ws1'];
+  const r = await run('bot-role', { bot: BOT_EMAIL }, { flags });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json, { role: 'ai-snr-dev', previousRole: 'member', changed: true });
+  assert.equal(botRole(), 'ai-snr-dev');
+  assert.deepEqual((await run('bot-role', { bot: BOT_EMAIL }, { flags })).json, { role: 'ai-snr-dev', changed: false });
+});
+
+test("bot-role never changes an owner's role, and refuses a bot that isn't a member", async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'owner');
+  const flags = ['--workspace', 'ws1'];
+  const owner = await run('bot-role', { bot: BOT_EMAIL }, { flags });
+  assert.notEqual(owner.code, 0);
+  assert.match(owner.stderr, /owner; temper never changes an owner's role/);
+  assert.equal(botRole(), 'owner');
+  fake.state.members.find((m) => m.userId === 'u_bot').role = 'admin,owner';
+  assert.match((await run('bot-role', { bot: BOT_EMAIL }, { flags })).stderr, /never changes an owner's role/);
+  assert.equal(botRole(), 'admin,owner');
+  const stranger = await run('bot-role', { bot: 'nobody@gatebolt.com' }, { flags });
+  assert.notEqual(stranger.code, 0);
+  assert.match(stranger.stderr, /not a member of this workspace/);
+});
+
+test('project-link and bot-role refuse a placeholder bot email before changing anything', async () => {
+  await boot();
+  for (const bot of ['ai-snr-dev@example.com', 'bot@mail.EXAMPLE.org', 'not-an-email']) {
+    const r = await linkWithBot({ bot });
+    assert.notEqual(r.code, 0, bot);
+    assert.match(r.stderr, /placeholder|not an email/, bot);
+    assert.notEqual((await run('bot-role', { bot }, { flags: ['--workspace', 'ws1'] })).code, 0, bot);
+  }
+  assert.deepEqual(fake.state.roles, []);
   assert.deepEqual(fake.state.invitations, []);
 });
 
@@ -1072,7 +1124,7 @@ test('workspaceOwner and addBot read every page of list-members', async () => {
     fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
     const client = createClient({ url: fake.url, token: 'owner-token', perMinute: Infinity });
     assert.equal(await workspaceOwner(client, 'ws1'), 'u_owner');
-    assert.deepEqual(await addBot(client, 'ws1', BOT_EMAIL), { roleCreated: true, invited: false });
+    assert.deepEqual(await addBot(client, 'ws1', BOT_EMAIL), { roleCreated: true, invited: false, role: BOT_ROLE });
     assert.deepEqual(fake.state.invitations, []);
   } finally { await fake.close(); }
 });

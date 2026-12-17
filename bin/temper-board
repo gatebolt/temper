@@ -9,7 +9,7 @@ const { createClient } = await load('kaneo.mjs');
 const { appendEvent, redact } = await load('events.mjs');
 const board = await load('board.mjs');
 const { UsageError, exitWith, parseFlags } = await load('cli.mjs');
-const { kaneoCredentials, readBotEmail } = await load('keyfile.mjs');
+const { botEmailProblem, kaneoCredentials, readBotEmail } = await load('keyfile.mjs');
 
 let token;
 
@@ -41,7 +41,14 @@ async function main() {
     client, projectId: need(project, 'project'), workspaceId: workspace, events: log,
   });
 
-  const withBot = () => ({ bot: readBotEmail(), ...args });
+  // The bot's email: --json's bot, else the key file's bot= line; a placeholder address is refused.
+  const botEmail = () => {
+    const email = args.bot ?? readBotEmail();
+    const problem = email && botEmailProblem(email);
+    if (problem) throw new UsageError(problem);
+    return email;
+  };
+  const withBot = () => ({ ...args, bot: botEmail() });
 
   const verbs = {
     workspaces: () => board.listWorkspaces(client),
@@ -50,6 +57,11 @@ async function main() {
     'project-create': () => board.createProject(client, { workspaceId: need(workspace, 'workspace'), ...withBot() }),
     'project-rename': () => board.renameProject(client, need(project, 'project'), args.name),
     'projects-linked': () => board.listLinkedProjects(client),
+    'bot-role': async () => {
+      const email = botEmail();
+      if (!email) throw new UsageError('bot-role needs a bot= line in ~/.config/temper/kaneo');
+      return board.setBotRole(client, await workspaceOf(), email);
+    },
     'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
     'columns-ensure': () => boardFor().ensureColumns(),
     'column-delete-todo': () => boardFor().deleteTodo(),
