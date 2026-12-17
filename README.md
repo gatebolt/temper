@@ -494,7 +494,7 @@ sessions run on the same machine. Limit what that login can reach:
 The watcher runs always on, as a systemd user service on the VM. Run these there:
 
 ```sh
-temper-watch install     # check gh and lingering, write the unit, start it
+temper-watch install     # check gh and lingering, write the unit, start or restart it
 temper-watch status      # the service, current card and phase, queue, open PRs, Blocked, Paused, last events
 temper-watch uninstall   # stop it and remove the unit
 ```

@@ -26,7 +26,7 @@ function setup() {
   return { base, home, bin, claude, env, calls, unit: join(home, '.config', 'systemd', 'user', 'temper-watch.service') };
 }
 
-test('install writes the unit with absolute paths and enables it', () => {
+test('install writes the unit with absolute paths, enables it and restarts it', () => {
   const t = setup();
   install({ home: t.home, platform: 'linux', env: t.env });
   assert.equal(readFileSync(t.unit, 'utf8'),
@@ -36,7 +36,15 @@ test('install writes the unit with absolute paths and enables it', () => {
   assert.match(text, /Restart=on-failure\nRestartSec=30\n/);
   assert.ok(text.includes(`Environment="PATH=${dirname(process.execPath)}:${t.bin}:/usr/local/bin:/usr/bin:/bin"\n`), text);
   assert.deepEqual(t.calls('loginctl'), [`show-user ${os.userInfo().username} -p Linger`]);
-  assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable --now temper-watch']);
+  assert.deepEqual(t.calls('systemctl'), ['--user daemon-reload', '--user enable temper-watch', '--user restart temper-watch']);
+});
+
+test('install over a running watcher restarts it, so the new version runs', () => {
+  const t = setup();
+  install({ home: t.home, platform: 'linux', env: t.env });
+  install({ home: t.home, platform: 'linux', env: t.env });
+  assert.deepEqual(t.calls('systemctl').filter((c) => c.includes('restart')),
+    ['--user restart temper-watch', '--user restart temper-watch']);
 });
 
 test('install with lingering off says to turn it on with sudo, and writes nothing', () => {
@@ -82,7 +90,7 @@ test('uninstall disables and removes the unit', () => {
   install({ home: t.home, platform: 'linux', env: t.env });
   uninstall({ home: t.home, env: t.env });
   assert.equal(existsSync(t.unit), false);
-  assert.deepEqual(t.calls('systemctl').slice(2), ['--user disable --now temper-watch', '--user daemon-reload']);
+  assert.deepEqual(t.calls('systemctl').slice(3), ['--user disable --now temper-watch', '--user daemon-reload']);
 });
 
 test('status prints service state, the status file and the last 20 events', () => {
