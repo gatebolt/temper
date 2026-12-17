@@ -11,7 +11,7 @@ import { Cancelled } from '../lib/vm/terminal.ts';
 import { GH, GONE, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
 import { json, repoBody, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
-import { temperProcess } from './helpers/temper-process.ts';
+import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
 
@@ -105,7 +105,7 @@ describe('waiting until the watcher is idle', { concurrency: true }, () => {
     const sleeps = onSleep(t, [() => {}, () => acknowledge(t)]);
     await wait(t);
     assert.equal(sleeps(), 2);
-    assert.equal(t.output(), 'Waiting for the watcher to finish its round. Ctrl-C to cancel.\nnow');
+    assert.equal(t.output(), 'Waiting for the watcher to finish its round (up to a minute). Ctrl-C to cancel.\nnow');
   });
 
   test('a seen pause is not enough while a card is current', async () => {
@@ -191,24 +191,6 @@ describe('waiting until the watcher is idle', { concurrency: true }, () => {
     acknowledge(t);
     await wait(t);
     assert.equal(readPause(t.home), null);
-  });
-
-  test('a pause held by a live command is refused and left, also when it comes while waiting', async () => {
-    const other = await temperProcess('prune');
-    try {
-      const t = await running();
-      leavePause(t, 'prune', other.pid);
-      const before = readPause(t.home);
-      await assert.rejects(wait(t, true), /^Error: temper prune is running: wait for it to end, then try again$/);
-      assert.deepEqual(readPause(t.home), before);
-
-      const late = await running();
-      onSleep(late, [() => leavePause(late, 'prune', other.pid)]);
-      await assert.rejects(wait(late), /temper prune is running/);
-      assert.deepEqual(readPause(late.home), before);
-    } finally {
-      await other.end();
-    }
   });
 
   test('the pause is lifted when what was to be done fails', async () => {
@@ -504,6 +486,37 @@ Now delete the old key in Kaneo's settings.`,
     const key = join(t.home, '.config', 'temper', 'kaneo');
     assert.equal(readFileSync(key, 'utf8'), `url=https://kaneo.test\nkey=${NEW_KEY}\n`);
   });
+});
+
+test('rotate refuses before it asks while another command is at work, and takes over from one that is gone', async () => {
+  const other = await temperProcess('update');
+  for (const which of ['github', 'kaneo']) {
+    const t = await running({ answers: [...(which === 'kaneo' ? [''] : []), which === 'kaneo' ? NEW_KEY : NEW_TOKEN] });
+    holdLock(t.home, 'update', other.pid);
+    assert.equal(await main(['rotate', which, '--now'], t.vm), 1);
+    assert.equal(t.output(), `temper update is running (pid ${other.pid}). Try again when it ends.`);
+    holdLock(t.home, 'update', 0);
+    assert.equal(await main(['rotate', which, '--now'], t.vm), 0, t.output());
+    assert.deepEqual(
+      readdirSync(statePaths(t.home).state).filter((f) => f.startsWith('command')),
+      [],
+    );
+  }
+  await other.end();
+});
+
+test('a watcher that is stopped as the new key is being tried stays off', async () => {
+  const t = await running({ answers: ['', NEW_KEY] });
+  onSleep(t, [() => {}, () => void Object.assign(t.state, { enabled: false, active: 'inactive' })]);
+  assert.equal(await main(['rotate', 'kaneo', '--now'], t.vm), 0);
+  assert.equal(t.state.active, 'inactive');
+  assert.match(t.output(), /Saved\. The watcher is stopped: temper start switches it back on\./);
+
+  // The stop came just before the restart, which then switched it on again.
+  const late = await running({ answers: ['', NEW_KEY] });
+  onSleep(late, [() => void (late.state.enabled = false)]);
+  assert.equal(await main(['rotate', 'kaneo', '--now'], late.vm), 0);
+  assert.deepEqual([late.state.enabled, late.state.active], [false, 'inactive']);
 });
 
 test('rotate needs to know which secret, and names both', async () => {

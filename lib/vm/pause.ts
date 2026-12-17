@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { commandAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
+import { lockHolder } from './lock.ts';
 
 const BY = ['user', 'update', 'rotate', 'prune'] as const;
 
@@ -46,20 +46,9 @@ export function clearPause(home: string) {
   rmSync(statePaths(home).pause, { force: true });
 }
 
-// Who the pause is still for: the user, or a command that still runs and will lift it. Null with no pause, and for one
-// whose command is gone. `commandLine` is a test seam.
-export function heldBy(home: string, seam: { commandLine?: (pid: number) => string } = {}): Pause['by'] | null {
-  const pause = readPause(home);
-  if (!pause || pause.by === 'user') return pause?.by ?? null;
-  // The new version's own code ends an update, as `temper finish-update`.
-  const verbs = pause.by === 'update' ? ['update', 'finish-update'] : [pause.by];
-  return pause.pid !== undefined && commandAlive(pause.pid, verbs, seam) ? pause.by : null;
-}
-
-// Whether this command's pause is there though the command is gone. A pid can come round again, so one under this
-// process's own was left by another: ask before this process writes its own.
+// Whether this command's pause is there though the command is gone. Asked by the command itself, it is one from before.
 export function isLeftBy(home: string, by: Pause['by']): boolean {
-  const pause = readPause(home);
-  if (by === 'user' || pause?.by !== by) return false;
-  return pause.pid === process.pid || heldBy(home) === null;
+  if (by === 'user' || readPause(home)?.by !== by) return false;
+  const holder = lockHolder(home);
+  return holder === null || holder.pid === process.pid || (holder.by !== null && holder.by !== by);
 }

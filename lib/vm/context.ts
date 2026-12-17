@@ -20,6 +20,8 @@ export interface RunOptions {
   cwd?: string;
   // For what must be put right after Ctrl-C: the program starts all the same, and no Ctrl-C but a second one stops it.
   evenCancelled?: boolean;
+  // Told the program's pid as soon as it runs.
+  onStart?: (pid: number) => void;
 }
 
 export interface Vm {
@@ -80,7 +82,7 @@ process.on('exit', () => running.forEach((child) => signalGroup(child, 'SIGKILL'
 
 export const runner =
   (env: NodeJS.ProcessEnv, signal: AbortSignal): Vm['run'] =>
-  (cmd, args, { input, timeoutMs, env: own, cwd, evenCancelled = false } = {}) =>
+  (cmd, args, { input, timeoutMs, env: own, cwd, evenCancelled = false, onStart } = {}) =>
     new Promise((resolve) => {
       const refuse = (status: number, stderr: string) => resolve({ status, stdout: '', stderr });
       if (signal.aborted && !evenCancelled) return refuse(130, `${cmd} was cancelled`);
@@ -97,7 +99,10 @@ export const runner =
       } catch (err) {
         return couldNotStart(err);
       }
-      if (child.pid !== undefined) running.add(child);
+      if (child.pid !== undefined) {
+        running.add(child);
+        onStart?.(child.pid);
+      }
 
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];

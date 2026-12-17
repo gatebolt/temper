@@ -4,24 +4,21 @@ import { printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, STOPPED, pausedNote } from './control.ts';
 import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
+import { locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
-import { isEnabled, serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const KEPT = 'Nothing was saved: the old one stays in use.';
 
 // What to say once the new secret is saved, or null when the watcher doesn't stay up with it, which is said here.
-async function restart(given: Vm): Promise<string | null> {
-  const vm = finishing(given);
-  const state = await serviceState(vm);
-  if (state === 'missing') return `Saved. ${NOT_INSTALLED}`;
-  // One that is switched on but down may have ended because of the old secret.
-  if (state === 'stopped' && !(await isEnabled(vm))) return `Saved. ${STOPPED}`;
-  const down = await bringUp(vm, 'restart');
-  if (!down.length) return 'Saved, and the watcher runs with it.';
-  printDown(vm, 'The new one is saved', down);
+async function restart(vm: Vm): Promise<string | null> {
+  // A watcher that is switched on but down is started too: it may have ended because of the old secret.
+  const outcome = await bringUp(vm, 'restart');
+  if (outcome.state === 'up') return 'Saved, and the watcher runs with it.';
+  if (outcome.state !== 'down') return `Saved. ${outcome.state === 'off' ? STOPPED : NOT_INSTALLED}`;
+  printDown(vm, 'The new one is saved', outcome);
   return null;
 }
 
@@ -81,8 +78,12 @@ cut off and built again later.`,
       allowPositionals: true,
     });
     const [which, ...more] = positionals;
-    if (!more.length && which === 'github') return rotateSecret(vm, SECRETS.github, values.now);
-    if (!more.length && which === 'kaneo') return rotateSecret(vm, SECRETS.kaneo, values.now);
+    if (!more.length && which === 'github') {
+      return locked(vm, 'rotate', (own) => rotateSecret(own, SECRETS.github, values.now));
+    }
+    if (!more.length && which === 'kaneo') {
+      return locked(vm, 'rotate', (own) => rotateSecret(own, SECRETS.kaneo, values.now));
+    }
     throw new UsageError('say which one: temper rotate github or temper rotate kaneo');
   },
 };

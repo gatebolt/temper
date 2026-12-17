@@ -2,8 +2,9 @@
 import { parseArgs } from 'node:util';
 import type { CurrentCard } from '../watch.ts';
 import type { Vm } from './context.ts';
+import { lockHolder, runningText } from './lock.ts';
 import type { Command } from './main.ts';
-import { clearPause, heldBy, readPause, writePause } from './pause.ts';
+import { clearPause, readPause, writePause } from './pause.ts';
 import { Cancelled } from './terminal.ts';
 import { activity, disable, enable, readStatus, renewUnit, serviceState, stateOf } from './service.ts';
 import type { ServiceState } from './service.ts';
@@ -27,6 +28,13 @@ export function localTime(vm: Vm, iso: string) {
 
 // A report outlives its watcher, so it names a card at work only while the service runs.
 const currentCard = (vm: Vm, state: ServiceState) => (state === 'running' ? (readStatus(vm)?.current ?? null) : null);
+
+// Says which command is at work, if any: it may be replacing what the watcher runs on.
+function isBusy(vm: Vm) {
+  const holder = lockHolder(vm.home);
+  if (holder) vm.err(runningText(holder));
+  return holder !== null;
+}
 
 // What the watcher is doing with the card, as a sentence without its full stop.
 export const atWork = ({ ticket, phase }: CurrentCard) =>
@@ -78,14 +86,10 @@ Undo pause: start taking cards again.
 It doesn't switch on a watcher that is stopped: temper start does.`,
   async run(args, vm) {
     takesNothing(args);
+    if (isBusy(vm)) return 1;
     if (!readPause(vm.home)) {
       vm.out('Not paused, so there is nothing to resume.');
       return 0;
-    }
-    const holder = heldBy(vm.home);
-    if (holder && holder !== 'user') {
-      vm.err(`temper ${holder} is running and lifts its own pause when it ends.`);
-      return 1;
     }
     const state = await serviceState(vm);
     clearPause(vm.home);
@@ -148,6 +152,7 @@ It comes back after a reboot too. A paused watcher stays paused: temper resume
 ends that. It also puts this version's service file in place.`,
   async run(args, vm) {
     takesNothing(args);
+    if (isBusy(vm)) return 1;
     const active = await activity(vm);
     if (active === null) {
       vm.err(NOT_INSTALLED);

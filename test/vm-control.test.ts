@@ -5,11 +5,11 @@ import { test } from 'node:test';
 import { loopAlive } from '../lib/loop-lock.ts';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
-import { heldBy, readPause, writePause } from '../lib/vm/pause.ts';
+import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, readStatus, removeUnit, serviceState, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GONE, NOON, ROOT, fakeVm, installed, putPrograms } from './helpers/fake-vm.ts';
-import { temperProcess } from './helpers/temper-process.ts';
+import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
 
@@ -238,46 +238,52 @@ test('when systemctl can not answer, every switch says why and how to fix it, an
   }
 });
 
-test('resume leaves the pause of a command that still runs, and clears it once that is gone', async () => {
-  for (const by of ['update', 'rotate', 'prune'] as const) {
+test('resume and start refuse while another command is at work, and stop and pause do not', async () => {
+  for (const by of ['update', 'rotate', 'prune', 'install'] as const) {
     const t = await running();
     const other = await temperProcess(by);
     const file = statePaths(t.home).pause;
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by, pid: other.pid }));
+    writeFileSync(file, JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by: 'update', pid: other.pid }));
+    holdLock(t.home, by, other.pid);
+    const refusal = `temper ${by} is running (pid ${other.pid}). Try again when it ends.`;
     try {
-      assert.equal(heldBy(t.home), by);
+      const calls = t.calls('systemctl').length;
       assert.equal(await main(['resume'], t.vm), 1);
-      assert.equal(t.output(), `temper ${by} is running and lifts its own pause when it ends.`);
-      assert.equal(readPause(t.home)?.by, by);
+      assert.equal(await main(['start'], t.vm), 1);
+      assert.equal(t.output(), `${refusal}\n${refusal}`);
+      assert.equal(t.calls('systemctl').length, calls);
+      assert.equal(readPause(t.home)?.by, 'update');
+      assert.equal(await main(['pause'], t.vm), 0);
+      assert.equal(readPause(t.home)?.by, 'user');
+      assert.equal(await main(['stop'], t.vm), 0);
+      assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive']);
     } finally {
       await other.end();
     }
-    assert.equal(heldBy(t.home), null);
+    assert.equal(await main(['start'], t.vm), 0);
     assert.equal(await main(['resume'], t.vm), 0);
     assert.equal(readPause(t.home), null);
   }
 });
 
-test('a pause is held by the user, or by a command whose pid is still a temper command', () => {
+test("a command's pause is left behind once its command has ended, whoever holds the lock then", async () => {
   const t = fakeVm();
-  assert.equal(heldBy(t.home), null);
+  assert.equal(isLeftBy(t.home, 'update'), false);
   writePause(t.home, 'user');
-  assert.equal(heldBy(t.home), 'user');
-  const file = statePaths(t.home).pause;
-  const held = (pid: number | undefined, ...line: string[]) => {
-    writeFileSync(file, JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by: 'update', pid }));
-    return heldBy(t.home, { commandLine: () => line.map((a) => `${a}\0`).join('') });
-  };
-  const node = '/usr/bin/node';
-  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'update'), 'update');
-  assert.equal(held(process.ppid, node, '/opt/temper/dist/bin/temper', 'finish-update'), 'update');
-  // After a reboot the pid can be another program's, the watcher's included.
-  assert.equal(held(process.ppid, '/usr/bin/vim', 'temper'), null);
-  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'run'), null);
-  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'logs'), null);
-  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'prune'), null);
-  assert.equal(held(undefined, node, '/usr/bin/temper', 'update'), null);
+  assert.equal(isLeftBy(t.home, 'user'), false);
+  writePause(t.home, 'update');
+  assert.equal(isLeftBy(t.home, 'update'), true);
+  assert.equal(isLeftBy(t.home, 'rotate'), false);
+  const other = await temperProcess('update');
+  try {
+    holdLock(t.home, 'update', other.pid);
+    assert.equal(isLeftBy(t.home, 'update'), false);
+    holdLock(t.home, 'rotate', other.pid);
+    assert.equal(isLeftBy(t.home, 'update'), true);
+  } finally {
+    await other.end();
+  }
 });
 
 test('stopping while a pull request is being opened says that, not that the card is being built', async () => {

@@ -2,10 +2,10 @@
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
 import { atWork } from './control.ts';
-import { clearPause, isLeftBy, readPause, writePause } from './pause.ts';
+import { clearPause, readPause, writePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, readStatus, stateOf, switchService } from './service.ts';
+import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;
@@ -23,14 +23,11 @@ export const finishing = (vm: Vm): Vm => ({
 
 const isOurs = (pause: Pause | null, by: Pause['by']) => pause?.by === by && pause.pid === process.pid;
 
-// The pause that keeps cards from starting: the user's, or this command's own, which replaces one whose command is gone.
-// It is read anew each time, since the user can make it theirs or end it meanwhile.
+// The pause that keeps cards from starting: the user's, or this command's own. Under the lock any other command's was left
+// behind, and is replaced. It is read anew each time, since the user can make it theirs or end it meanwhile.
 function hold(vm: Vm, by: Pause['by']): Pause {
   const pause = readPause(vm.home);
   if (pause && (pause.by === 'user' || isOurs(pause, by))) return pause;
-  if (pause && !isLeftBy(vm.home, pause.by)) {
-    throw new Error(`temper ${pause.by} is running: wait for it to end, then try again`);
-  }
   const since = Date.parse(pause?.since ?? '');
   return writePause(vm.home, by, Number.isNaN(since) ? vm.now : () => since);
 }
@@ -48,10 +45,10 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCar
   }
   // A watcher from before 0.17.0 writes no version and knows no pause.
   if (report && (report.version === undefined || report.watcherPaused?.since === since)) return null;
-  return { text: 'Waiting for the watcher to finish its round.', isCard: false };
+  return { text: 'Waiting for the watcher to finish its round (up to a minute).', isCard: false };
 }
 
-// Runs `fn` while no card is being built and none can start. With `now` it doesn't wait for the card at work.
+// Runs `fn` while no card is being built and none can start. The caller holds the lock. With `now` it doesn't wait for the card at work.
 export async function whileIdle<T>(
   vm: Vm,
   by: Exclude<Pause['by'], 'user'>,
@@ -64,7 +61,7 @@ export async function whileIdle<T>(
     for (;;) {
       const pause = hold(vm, by);
       const busy = now ? null : await busyWith(vm, pause);
-      // Held once more: another command may have begun at the same moment.
+      // Once more: the user may have ended the pause and begun another meanwhile.
       if (busy === null && hold(vm, by).since === pause.since) break;
       // The round that ends after a card is not worth a line of its own.
       if (busy && !said.has(busy.text) && (busy.isCard || !said.size)) {
@@ -95,32 +92,44 @@ export async function finishesFirst<T>(vm: Vm, fn: () => Promise<T>): Promise<T>
   }
 }
 
-// Starts or restarts the watcher and sees that it stays up. Empty when it does, else the lines that say why it doesn't.
-export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<string[]> {
+// `off` is how `temper stop` leaves it. `lines` say why it is down.
+export type Outcome = { state: 'up' | 'off' | 'missing' | 'down'; lines: string[] };
+
+// Starts or restarts the watcher, unless it was switched off, and sees that it stays up. What systemd has now decides, as
+// the user can stop it at any moment, this one included.
+export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<Outcome> {
   const vm = finishing(given);
   const from = Math.floor(vm.now() / 1000);
   const lines: string[] = [];
   try {
+    const state = await serviceState(vm);
+    if (state === 'missing') return { state, lines };
+    const wasEnabled = await isEnabled(vm);
+    if (!wasEnabled && (how === 'start' || state === 'stopped')) return { state: 'off', lines };
     await switchService(vm, how);
     // One that ends by itself stays `activating` for the unit's 30 s before its restart, so none is missed here.
     for (let n = 0; n < UP_SECONDS && !lines.length; n++) {
       await vm.sleep(1000);
       const active = await activity(vm);
+      if (wasEnabled && !(await isEnabled(vm))) {
+        if (stateOf(active) === 'running') await switchService(vm, 'stop');
+        return { state: 'off', lines };
+      }
       if (active !== 'active') lines.push(`It ended within ${UP_SECONDS} seconds (${active}).`);
     }
   } catch (err) {
     lines.push((err as Error).message);
   }
-  if (!lines.length) return [];
+  if (!lines.length) return { state: 'up', lines };
   const args = ['--user', '-u', UNIT, '--since', `@${from}`, '-n', String(JOURNAL_LINES), '--no-pager', '-o', 'cat'];
   const { stdout } = await vm.run('journalctl', args);
   // journalctl's own remarks, as `-- No entries --`.
   const logged = stdout.split('\n').filter((line) => line.trim() && !line.startsWith('-- '));
-  return [...lines, ...logged];
+  return { state: 'down', lines: [...lines, ...logged] };
 }
 
 // Says why the watcher doesn't stay up, after `what` was done.
-export function printDown(vm: Vm, what: string, lines: string[]) {
+export function printDown(vm: Vm, what: string, { lines }: Outcome) {
   vm.err(`${what}, but the watcher doesn't stay up.`);
   for (const line of lines) vm.err(`  ${line}`);
   vm.err('temper logs shows more.');

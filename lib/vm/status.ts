@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { readVersion, versionText } from '../version.ts';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import {
+  VERSION_CHANGED,
   githubChecks,
   kaneoCheck,
   otherVersion,
@@ -12,11 +13,13 @@ import {
   storedToken,
   toolChecks,
 } from './checks.ts';
+import type { ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
+import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
-import { heldBy, readPause } from './pause.ts';
+import { isLeftBy, readPause } from './pause.ts';
 import { readStatus } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
@@ -36,11 +39,16 @@ async function webChecks(vm: Vm) {
   return [kaneo, ...(await githubChecks(vm, projects, await token))];
 }
 
-function stateText(vm: Vm, state: ServiceState | null, since: string | null) {
+function stateText(vm: Vm, { state, active, exit, since }: ServiceFacts) {
   if (state === 'missing') return 'not installed';
   const pause = readPause(vm.home);
-  const by = heldBy(vm.home);
-  const paused = pause && `paused since ${localTime(vm, pause.since)}${by && by !== 'user' ? ` by temper ${by}` : ''}`;
+  const by = pause && pause.by !== 'user' && !isLeftBy(vm.home, pause.by) ? ` by temper ${pause.by}` : '';
+  const paused = pause && `paused since ${localTime(vm, pause.since)}${by}`;
+  // systemd starts it again every 30 s, so when it last started says nothing.
+  if (active === 'activating') {
+    const now = exit === VERSION_CHANGED ? 'restarting' : 'failing';
+    return paused ? `${now}, and ${paused}` : now;
+  }
   if (state === 'running') return paused ?? `running${since ? ` since ${localTime(vm, since)}` : ''}`;
   const off = state === 'stopped' ? 'stopped' : 'state unknown';
   return paused ? `${off}, and ${paused}` : off;
@@ -109,12 +117,14 @@ is 1 when something is broken; warnings alone leave it 0.`,
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
     const checks = groups.flat();
-    const { state, since } = facts;
+    const { state } = facts;
 
     const installed = versionText(readVersion(vm.pluginDir));
     const other = otherVersion(vm, facts);
     const versions = other ? `${installed} installed, ${other} in use` : installed;
-    vm.out(`temper ${versions}   ${stateText(vm, state, since)}`);
+    vm.out(`temper ${versions}   ${stateText(vm, facts)}`);
+    const holder = lockHolder(vm.home);
+    if (holder) vm.out(`At work: ${holderName(holder)} (pid ${holder.pid})`);
     vm.out('');
     vm.out('Checks');
     // That npm is there goes without saying here, and it would lengthen the line.

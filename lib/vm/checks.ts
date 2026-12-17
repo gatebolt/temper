@@ -11,7 +11,8 @@ import { boardValue, githubValue } from '../temper-md.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
 import { eventText, lastEvents } from './events.ts';
-import { heldBy, isLeftBy, readPause } from './pause.ts';
+import { holderName, lockHolder } from './lock.ts';
+import { isLeftBy, readPause } from './pause.ts';
 import { limited, locate, readNpm, sameFile, toolFolders } from './programs.ts';
 import { activity, asService, firstLine, isEnabled, lastExit, readStatus, runningSince, stateOf } from './service.ts';
 import type { ServiceState } from './service.ts';
@@ -50,7 +51,7 @@ const IDENTITY_FIX = 'git config --global user.name "Your Name"\ngit config --gl
 // What the watcher needs of a GitHub token.
 export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
 // The watcher's exit status when it ends to start again on the installed version.
-const VERSION_CHANGED = '75';
+export const VERSION_CHANGED = '75';
 
 export const PLUGINS = [
   { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't" },
@@ -288,11 +289,11 @@ export async function serviceFacts(given: Vm): Promise<ServiceFacts> {
 }
 
 // The version the running watcher reported when it isn't the installed one, null when it is, or when nothing says.
-export function otherVersion(vm: Vm, { state, active, exit }: ServiceFacts): string | null {
+export function otherVersion(vm: Vm, { state, active }: ServiceFacts): string | null {
   const report = readStatus(vm);
-  // Between the two versions the report is still the old one's.
-  const changing = active === 'activating' && exit === VERSION_CHANGED;
-  if (state !== 'running' || changing || !report || report.version === readVersion(vm.pluginDir)) return null;
+  // Between two starts no version runs, and the report is an earlier one's.
+  if (state !== 'running' || active === 'activating' || !report || report.version === readVersion(vm.pluginDir))
+    return null;
   return oneLine(String(report.version ?? 'an older version'));
 }
 
@@ -310,6 +311,8 @@ function activeCheck(vm: Vm, { state, active, enabled, exit }: ServiceFacts): Ch
   if (state === 'running') return ok('service', 'Service on');
   // `temper stop` disables the service too, so one that is off but still enabled ended some other way.
   if (!enabled) return warning('service', 'The watcher is stopped', 'temper start');
+  const holder = lockHolder(vm.home);
+  if (holder) return warning('service', `The watcher is off while ${holderName(holder)} is at work`);
   const found = `The watcher is switched on but doesn't run (${active})`;
   const fix = isLeftBy(vm.home, 'update') ? 'temper update' : 'temper logs shows why; then temper start';
   return broken('service', found, fix);
@@ -325,7 +328,7 @@ function versionCheck(vm: Vm, facts: ServiceFacts): Check {
 function pauseCheck(vm: Vm): Check {
   const pause = readPause(vm.home);
   if (!pause) return ok('pause', 'Not paused');
-  if (heldBy(vm.home)) return ok('pause', 'Paused');
+  if (!isLeftBy(vm.home, pause.by)) return ok('pause', 'Paused');
   // An update that was cut off has more to put right than its pause.
   const fix = pause.by === 'update' ? 'temper update' : 'temper resume';
   return broken('pause', `Paused by a temper ${pause.by} that no longer runs, so no card starts`, fix);

@@ -3,6 +3,7 @@ import { readVersion, versionText } from '../version.ts';
 import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
+import { CommandRunning } from './lock.ts';
 import { rotate } from './rotate.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
@@ -72,6 +73,10 @@ async function dispatch(argv: string[], vm: Vm): Promise<number> {
     if (err instanceof Cancelled) {
       if (!(vm.signal.reason instanceof OutputClosed)) vm.err('Cancelled.');
       return 130;
+    }
+    if (err instanceof CommandRunning) {
+      vm.err(err.message);
+      return 1;
     }
     // Hidden first: a secret cut in two by the split would no longer be found.
     const line = hide(vm.secrets, String((err as Error)?.message || err)).split('\n')[0];

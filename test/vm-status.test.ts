@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -29,6 +28,7 @@ import {
 } from './helpers/fake-vm.ts';
 import { json, repoBody, setUp, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
+import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
 
@@ -799,24 +799,37 @@ test("a key file that can't be opened is named, with the reason", { skip: proces
   assert.equal(code, 1);
 });
 
-test("a pause by a command at work is that command's, and is broken once the command is gone", async (context) => {
+test('a command at work is named, with its pause, and what it left is broken once it is gone', async () => {
   const t = await healthy();
-  const script = join(t.home, 'temper');
-  writeFileSync(script, 'setInterval(() => {}, 1000);');
-  const child = spawn(process.execPath, [script, 'update'], { stdio: 'ignore' });
-  context.after(() => child.kill('SIGKILL'));
-  await once(child, 'spawn');
+  const other = await temperProcess('update');
+  holdLock(t.home, 'update', other.pid);
   writePause(t.home, 'update', () => NOON - 60_000);
-  const file = statePaths(t.home).pause;
-  writeFileSync(file, readFileSync(file, 'utf8').replace(/"pid":\d+/, `"pid":${child.pid}`));
+  t.state.active = 'inactive';
   const { code, text } = await status(t);
-  assert.equal(text.split('\n')[0], `temper ${VERSION}   paused since 11:59 by temper update`);
+  const [first, second] = text.split('\n');
+  assert.equal(first, `temper ${VERSION}   stopped, and paused since 11:59 by temper update`);
+  assert.equal(second, `At work: temper update (pid ${other.pid})`);
+  assert.match(text, /\n {2}! The watcher is off while temper update is at work\n(?! {6}Fix)/);
   assert.equal(code, 0);
-  child.kill('SIGKILL');
-  await once(child, 'exit');
+  await other.end();
   t.vm.out('--');
   assert.equal(await main(['status'], t.vm), 1);
-  assert.match(t.output().split('--\n')[1], /✗ Paused by a temper update that no longer runs/);
+  const after = t.output().split('--\n')[1];
+  assert.doesNotMatch(after, /At work/);
+  assert.match(after, /✗ The watcher is switched on but doesn't run \(inactive\)\n {6}Fix: temper update/);
+  assert.match(after, /✗ Paused by a temper update that no longer runs/);
+});
+
+test('a watcher that keeps failing, or restarts on a new version, is not said to run since', async () => {
+  for (const [exit, word] of [
+    ['1', 'failing'],
+    ['75', 'restarting'],
+  ]) {
+    const t = await healthy();
+    Object.assign(t.state, { active: 'activating', exit });
+    t.report({ ...REPORT, version: '0.16.9' });
+    assert.equal((await status(t)).text.split('\n')[0], `temper ${VERSION}   ${word}`);
+  }
 });
 
 test('systemd is asked once whether the watcher runs', async () => {
@@ -863,7 +876,7 @@ test('restarting after a version change is only a warning', async () => {
   t.report({ ...REPORT, version: '0.16.9' });
   const { code, text } = await status(t);
   assert.match(text, /! The watcher is restarting, on the version that was just installed\n/);
-  assert.equal(text.split('\n')[0], `temper ${VERSION}   running`);
+  assert.equal(text.split('\n')[0], `temper ${VERSION}   restarting`);
   assert.doesNotMatch(text, /✗|0\.16\.9|temper update/);
   assert.equal(code, 0);
 });

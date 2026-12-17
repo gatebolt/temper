@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { statePaths } from '../../lib/paths.ts';
 
 // A real process that looks like `temper <verb>`, until the test ends it.
 export async function temperProcess(verb: string) {
@@ -17,4 +18,17 @@ export async function temperProcess(verb: string) {
       await once(child, 'exit');
     },
   };
+}
+
+// The lock as a command with this pid holds it. `children` are programs it started.
+export function holdLock(
+  home: string,
+  by: string,
+  pid: number,
+  children: { pid: number; started: string | null }[] = [],
+) {
+  const { state } = statePaths(home);
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'command.pid'), `${pid}\n`);
+  writeFileSync(join(state, 'command.json'), JSON.stringify({ by, pid, children }));
 }

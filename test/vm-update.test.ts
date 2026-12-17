@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -11,14 +14,20 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { CLAUDE, NOON, NPM, ROOT, fakeVm, installed, knows } from './helpers/fake-vm.ts';
-import { temperProcess } from './helpers/temper-process.ts';
+import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
+
+const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
+const { waitFor } = await helper('wait-for.mjs');
+const { alive } = await helper('alive.mjs');
 
 const SINCE = '2026-12-17T12:00:00.000Z';
 const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
@@ -49,10 +58,26 @@ function putPackage(dist: string, version: string) {
   );
 }
 
-const PUT = '/bin/mkdir -p "$D/.claude-plugin"; echo "{\\"version\\":\\"0.18.0\\"}" > "$D/.claude-plugin/plugin.json"';
+// As npm replaces a package: the old one goes aside, the new one is unpacked in its place, and the old one is deleted.
+// One killed on the way leaves what is there, and a package that can't go aside is an error.
+const AWAY = `if [ -e "$P" ]; then
+  [ ! -e "$O" ] || { echo 'npm error code ENOTEMPTY' >&2; exit 1; }
+  /bin/mv "$P" "$O"
+fi`;
+const PUT = `/bin/mkdir -p "$D/.claude-plugin"; /bin/cp -R "$O/dist/bin" "$D/bin"
+echo "{\\"version\\":\\"$V\\"}" > "$D/.claude-plugin/plugin.json"`;
+const CLEAR = '/bin/rm -rf "$O"';
+const INSTALLS = [AWAY, PUT, CLEAR].join('\n');
+// Holds npm up until the test lets it go on, or for 10 s.
+const WAITS = 'n=0; until [ -e "$HOME/go" ] || [ $n = 200 ]; do /bin/sleep 0.05; n=$((n+1)); done';
 const npm = (latest: string, install: string) =>
-  `D="$HOME/.npm-global/lib/node_modules/@gatebolt/temper/dist"
-${knows({ ...NPM, 'view @gatebolt/temper version': latest, 'install -g @gatebolt/temper@0.18.0': install })}`;
+  `P="$HOME/.npm-global/lib/node_modules/@gatebolt/temper"; D="$P/dist"; O="$P/../.temper-Epl2zf0J"; V="\${3##*@}"
+${knows({
+  ...NPM,
+  'view @gatebolt/temper version': latest,
+  'install -g @gatebolt/temper@0.18.0': install,
+  'install -g @gatebolt/temper@0.17.0': install,
+})}`;
 const claude = (update = 'true') =>
   knows({
     ...CLAUDE,
@@ -66,7 +91,7 @@ type Options = Parameters<typeof fakeVm>[0] & { latest?: string; install?: strin
 // temper 0.17.0 as npm's global package, its watcher running and idle as soon as it is asked to pause.
 async function running({
   latest = 'echo 0.18.0',
-  install = PUT,
+  install = INSTALLS,
   version = '0.17.0',
   // Whether a watcher that starts writes no report.
   silent = false,
@@ -122,7 +147,7 @@ async function running({
 type Running = Awaited<ReturnType<typeof running>>;
 
 const update = (t: Running, ...args: string[]) => main(['update', ...args], t.vm);
-const repair = (t: Running) => `rm -rf ${dirname(dirname(t.dist))}/.temper-*; ${INSTALL} && temper update`;
+const repair = (t: Running) => `rm -rf '${dirname(dirname(t.dist))}/.temper-'*; ${INSTALL} && temper update`;
 const FINISHED = [MARKETPLACE, PLUGIN('superpowers'), PLUGIN('mattpocock-skills'), 'systemctl --user daemon-reload'];
 
 // Runs `then` before the nth sleep from now.
@@ -176,6 +201,23 @@ describe('temper update', { concurrency: true }, () => {
       'temper 0.17.0 is installed, but the watcher still runs 0.16.9.\nRestarted: the watcher runs 0.17.0.',
     );
     assert.equal(readPause(t.home), null);
+  });
+
+  test('a watcher stopped while the update waits stays stopped, on every path', async () => {
+    const starts = [
+      ['still on an older version', { latest: 'echo 0.17.0' }, '0.16.9'],
+      ['before a newer version', {}, '0.17.0'],
+      ['from before this command', { latest: 'echo 0.17.0' }, undefined],
+    ] as [string, Options, string | undefined][];
+    for (const [what, options, version] of starts) {
+      const t = await running(options);
+      t.report({ version, current: CARD, watcherPaused: null });
+      onSleep(t, [() => Object.assign(t.state, { enabled: false, active: 'inactive' })]);
+      assert.equal(await update(t), 0, t.output());
+      assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive'], what);
+      assert.match(t.output(), /The watcher is stopped: temper start switches it back on\./, what);
+      assert.doesNotMatch(t.output(), /Restarted/);
+    }
   });
 
   test("a watcher from before this command gets this version's service file too", async () => {
@@ -283,10 +325,13 @@ Updated to temper 0.18.0.`,
   });
 
   test('an npm that leaves temper in pieces says how to repair it, and starts nothing', async () => {
-    const t = await running({ install: '/bin/rm "$D/.claude-plugin/plugin.json"; exit 1' });
+    const t = await running({ install: `${AWAY}; exit 1` });
     assert.equal(await update(t), 1);
     assert.deepEqual(t.did(), [SWITCH('stop'), INSTALL]);
-    assert.ok(t.stderr().endsWith(`temper's files are incomplete. To repair it: ${repair(t)}`), t.stderr());
+    assert.ok(
+      t.stderr().endsWith(`temper's files may be incomplete, so the watcher stays off. To repair it: ${repair(t)}`),
+      t.stderr(),
+    );
     assert.equal(readPause(t.home), null);
   });
 
@@ -397,7 +442,9 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
   });
 
   test('a new version whose own code does not run is an error, and the watcher is started all the same', async () => {
-    const t = await running({ install: `${PUT}; echo 'throw new Error("broken build")' > "$D/bin/temper"` });
+    const t = await running({
+      install: [AWAY, PUT, `echo 'throw new Error("broken build")' > "$D/bin/temper"`, CLEAR].join('\n'),
+    });
     assert.equal(await update(t), 1);
     assert.deepEqual(t.did(), [SWITCH('stop'), INSTALL, SWITCH('start')]);
     assert.equal(t.state.active, 'active');
@@ -482,13 +529,69 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
     assert.equal(t.did().includes(INSTALL), false);
   });
 
+  // npm killed by temper's time limit, with the old package still aside.
+  const limitNpm = (t: Running) => {
+    const { run } = t.vm;
+    t.vm.run = (cmd, args, options) =>
+      run(cmd, args, cmd === 'npm' && args[0] === 'install' ? { ...options, timeoutMs: 1000 } : options);
+  };
+
+  test('an install cut off by the time limit is not taken for whole, of the same version either', async () => {
+    for (const again of [false, true]) {
+      const t = await running({
+        install: [AWAY, PUT, '/bin/sleep 30'].join('\n'),
+        latest: again ? 'echo 0.17.0' : undefined,
+      });
+      if (again) leavePause(t);
+      limitNpm(t);
+      assert.equal(await update(t), 1);
+      assert.match(t.output(), /npm gave no answer in 1 s/);
+      assert.doesNotMatch(t.output(), /still installed/);
+      assert.match(t.output(), /temper's files may be incomplete, so the watcher stays off\./);
+      assert.equal(t.state.active, 'inactive');
+      assert.deepEqual(readdirSync(dirname(dirname(t.dist))).sort(), ['.temper-Epl2zf0J', 'temper']);
+    }
+  });
+
+  test('when the events log can not be written, a whole temper is started again and half of one is not', async () => {
+    for (const half of [false, true]) {
+      const t = await running();
+      mkdirSync(statePaths(t.home).events);
+      if (half) mkdirSync(join(dirname(dirname(t.dist)), '.temper-Epl2zf0J'));
+      assert.equal(await update(t), 1);
+      assert.match(t.stderr(), /temper: EISDIR/);
+      assert.equal(t.state.active, half ? 'inactive' : 'active');
+      assert.equal(/may be incomplete, so the watcher stays off\. To repair it: rm -rf/.test(t.stderr()), half);
+      assert.equal(t.did().includes(INSTALL), false);
+    }
+  });
+
+  test('npm gives up before temper stops it', async () => {
+    const t = await running({
+      install: `[ "$npm_config_fetch_timeout" = 30000 ] && [ "$npm_config_fetch_retries" = 1 ] || exit 1\n${INSTALLS}`,
+    });
+    assert.equal(await update(t), 0, t.output());
+  });
+
+  test('a stop or a pause while npm runs is respected at the end', async () => {
+    const t = await running();
+    after(t, INSTALL, () => {
+      Object.assign(t.state, { enabled: false });
+      writePause(t.home, 'user', () => NOON);
+    });
+    assert.equal(await update(t), 0);
+    assert.deepEqual([t.state.enabled, t.state.active, t.version()], [false, 'inactive', '0.18.0']);
+    assert.equal(readPause(t.home)?.by, 'user');
+  });
+
   test('another update that runs is named, and left alone', async () => {
     const other = await temperProcess('update');
     try {
       const t = await running();
       leavePause(t, other.pid);
+      holdLock(t.home, 'update', other.pid);
       assert.equal(await update(t), 1);
-      assert.match(t.output(), /temper: temper update is running: wait for it to end, then try again$/);
+      assert.equal(t.output(), `temper update is running (pid ${other.pid}). Try again when it ends.`);
       assert.deepEqual(t.did(), []);
       assert.equal(readPause(t.home)?.pid, other.pid);
     } finally {
@@ -523,6 +626,96 @@ describe('Ctrl-C during an update', { concurrency: true }, () => {
     assert.match(t.stderr(), /^Finishing first\. Ctrl-C once more ends this at once and can leave the watcher off\.$/);
     assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
+    assert.equal(readPause(t.home), null);
+  });
+});
+
+const launched: ChildProcess[] = [];
+process.on('exit', () => launched.forEach((child) => child.kill('SIGKILL')));
+
+// The real process, as npm's temper runs it, with npm held up until `go`. Its pause must be one the watcher has seen.
+async function launch(t: Running, ...args: string[]) {
+  const child = spawn(process.execPath, [join(t.dist, 'bin', 'temper'), ...args], { env: t.vm.env, detached: true });
+  launched.push(child);
+  let printed = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (printed += chunk));
+  const ended = once(child, 'exit').then(([code]) => code as number | null);
+  return { child, ended, printed: () => printed };
+}
+const npmRuns = (t: Running) => waitFor(() => t.did().includes(INSTALL), 'npm to run');
+const go = (t: Running) => writeFileSync(join(t.home, 'go'), '');
+
+describe('an update in a process of its own', { concurrency: true }, () => {
+  const held = { install: [AWAY, WAITS, PUT, CLEAR].join('\n') };
+
+  test('hang-ups, however many, do not end it, and a second Ctrl-C does', async () => {
+    const t = await running(held);
+    leavePause(t);
+    t.seen();
+    const a = await launch(t, 'update');
+    await npmRuns(t);
+    a.child.kill('SIGHUP');
+    a.child.kill('SIGHUP');
+    await wait(200);
+    a.child.kill('SIGHUP');
+    // The terminal is gone.
+    a.child.stdout.destroy();
+    a.child.stderr.destroy();
+    await wait(200);
+    assert.equal(a.child.exitCode, null);
+    go(t);
+    assert.equal(await a.ended, 130);
+    assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
+    assert.equal(readPause(t.home), null);
+    assert.deepEqual(readdirSync(dirname(dirname(t.dist))), ['temper']);
+
+    const twice = await running(held);
+    leavePause(twice);
+    twice.seen();
+    const b = await launch(twice, 'update');
+    await npmRuns(twice);
+    b.child.kill('SIGINT');
+    await waitFor(() => /Finishing first/.test(b.printed()), 'the first Ctrl-C to be seen');
+    b.child.kill('SIGINT');
+    assert.equal(await b.ended, 130);
+    assert.equal(twice.state.active, 'inactive');
+  });
+
+  test("a second update refuses while the first runs, also under the user's own pause", async () => {
+    const t = await running(held);
+    writePause(t.home, 'user', () => NOON);
+    t.seen();
+    const a = await launch(t, 'update');
+    await npmRuns(t);
+    const did = t.did();
+    // npm has the files aside, so this one runs from a copy of them.
+    const second = await update(t);
+    assert.equal(second, 1);
+    assert.equal(t.output(), `temper update is running (pid ${a.child.pid}). Try again when it ends.`);
+    assert.deepEqual(t.did(), did);
+    assert.equal(t.state.active, 'inactive');
+    go(t);
+    assert.equal(await a.ended, 0, a.printed());
+    assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
+  });
+
+  test('when temper alone is killed, the next waits for what it left running', async () => {
+    const t = await running(held);
+    leavePause(t);
+    t.seen();
+    const a = await launch(t, 'update');
+    await npmRuns(t);
+    a.child.kill('SIGKILL');
+    await a.ended;
+    const did = t.did();
+    assert.equal(await update(t), 1);
+    const [, pid] = /temper update is running \(pid (\d+)\)/.exec(t.output()) ?? [];
+    assert.ok(pid && Number(pid) !== a.child.pid, t.output());
+    assert.deepEqual(t.did(), did);
+    go(t);
+    await waitFor(() => !alive(Number(pid)), 'npm to end');
+    assert.equal(await update(t), 0, t.output());
+    assert.deepEqual([t.state.active, t.version()], ['active', '0.18.0']);
     assert.equal(readPause(t.home), null);
   });
 });
@@ -580,9 +773,7 @@ describe('an update that was killed is completed by the next', { concurrency: tr
   }
 
   test("npm's folder of the version it was replacing is cleared, as npm fails on it, and nothing else is", async () => {
-    const t = await running({
-      install: `[ ! -e "$D/../../.temper-Epl2zf0J" ] || { echo 'npm error code ENOTEMPTY' >&2; exit 1; }; ${PUT}`,
-    });
+    const t = await running();
     off(t);
     retire(t);
     const others = ['.temper-short', '.temper-much-too-long', '.other-Epl2zf0J', 'temper-Epl2zf0J', 'other'];
@@ -622,7 +813,7 @@ describe('an update that was killed is completed by the next', { concurrency: tr
     retire(fails);
     assert.equal(await update(fails), 1);
     assert.deepEqual(fails.did(), [SWITCH('stop'), again]);
-    assert.match(fails.stderr(), /temper's files are incomplete\. To repair it: /);
+    assert.match(fails.stderr(), /temper's files may be incomplete, so the watcher stays off\. To repair it: /);
   });
 
   test('also when the user has ended its pause, or npm does not answer', async () => {
