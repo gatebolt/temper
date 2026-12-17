@@ -8,6 +8,8 @@ const root = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', '
 // tsc leaves a .ts name in a string alone, so the compiled copy swaps the extension here.
 const ext = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
 const load = (name: string) => import(pathToFileURL(join(root, 'lib', name.replace(/\.ts$/, ext))).href);
+// Read before the code it names is loaded: npm may replace both while this starts.
+const version = (await load('version.ts') as typeof import('../version.ts')).readVersion(root);
 const { exitWith, parseFlags, UsageError } = await load('cli.ts') as typeof import('../cli.ts');
 
 const [verb, ...rest] = process.argv.slice(2);
@@ -49,6 +51,7 @@ async function run(flags: Record<string, string | undefined>) {
       client: createClient({ url, token: key }),
       hostFor: (repo: string) => githubHost({ repo }),
       pluginDir: root,
+      version,
       claude: flags.claude,
       signal: controller.signal,
     });

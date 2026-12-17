@@ -122,8 +122,8 @@ test('status reads a file an older watcher wrote, with only some of the fields',
   }
 });
 
-test('run exits 75 on a new version, so systemd starts it again, and does not log that as a stop', async () => {
-  const t = setup();
+// Runs a copy of the plugin whose version can change, until it exits. `during` gets its manifest and its events.
+async function runCopy(t, during = () => {}) {
   const fake = await startFakeKaneo({ token: 'tok' });
   const plugin = join(t.base, 'plugin');
   for (const dir of ['bin', 'lib', 'package.json']) cpSync(join(ROOT, dir), join(plugin, dir), { recursive: true });
@@ -146,16 +146,32 @@ globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...ar
   child.stderr.on('data', (d) => { stderr += d; });
   const exited = new Promise((resolve) => child.on('exit', resolve));
   try {
-    await waitFor(() => events().includes('watch: started') || child.exitCode !== null, 'the watcher to start');
-    writeFileSync(manifest, '{"version": "0.18.0"}');
+    await during({ manifest, events, child });
     await waitFor(() => child.exitCode !== null, 'the watcher to exit');
-    assert.equal(await exited, 75, stderr + events());
-    assert.match(events(), /watch: installed version changed from 0\.17\.0 to 0\.18\.0, restarting\n$/);
-    assert.doesNotMatch(events(), /watch: stopped/);
+    return { code: await exited, events: events(), stderr };
   } finally {
     child.kill('SIGKILL');
     await fake.close();
   }
+}
+
+test('run exits 75 on a new version, so systemd starts it again, and does not log that as a stop', async () => {
+  const r = await runCopy(setup(), async ({ manifest, events, child }) => {
+    await waitFor(() => events().includes('watch: started') || child.exitCode !== null, 'the watcher to start');
+    writeFileSync(manifest, '{"version": "0.18.0"}');
+  });
+  assert.equal(r.code, 75, r.stderr + r.events);
+  assert.match(r.events, /watch: installed version changed from 0\.17\.0 to 0\.18\.0, restarting\n$/);
+  assert.doesNotMatch(r.events, /watch: stopped/);
+});
+
+test('run reads its version before anything else, so an update while it starts is noticed', async () => {
+  const t = setup();
+  const manifest = join(t.base, 'plugin', '.claude-plugin', 'plugin.json');
+  fakeBin(t.bin, 'gh', `#!/bin/sh\necho '{"version": "0.18.0"}' > '${manifest}'\necho "gh version 2.50.0 (2024-05-29)"\n`);
+  const r = await runCopy(t);
+  assert.equal(r.code, 75, r.stderr + r.events);
+  assert.match(r.events, /watch: started — temper 0\.17\.0\n/);
 });
 
 test('run refuses a 0644 key file', () => {

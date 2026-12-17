@@ -52,6 +52,8 @@ export type WatchOptions = {
   client: Client;
   hostFor?: (repo: string) => GitHost;
   pluginDir?: string;
+  // The version of the code that runs, null when it couldn't be read; left out, it is read from pluginDir.
+  version?: string | null;
   claude?: string;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
@@ -236,7 +238,7 @@ function memoOf(opts: WatchOptions): Memo {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
       safetyNet: null, safetyNetProblem: null, current: null, session: null, ctxs: null, timeEntries: new Map(),
-      version: readVersion(opts.pluginDir ?? ROOT), watcherPaused: null,
+      version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version, watcherPaused: null,
     });
   }
   return memos.get(opts) as Memo;
