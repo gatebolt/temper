@@ -1297,7 +1297,8 @@ describe('Kaneo', { concurrency: true }, () => {
 
 describe('whether a repo is unlinked', { concurrency: true }, () => {
   const OLD = 'gatebolt/old-app';
-  const NOT_SEEN = /\n {2}old-app {3}AI Snr Dev can't see its board; run \/temper:setup in that repo to invite it\n/;
+  const NOT_SEEN =
+    /\n {2}old-app {3}AI Snr Dev can't see its board: run \/temper:setup in that repo to invite it, or, if the board was deleted, remove its Board: line\n/;
   const md = (board: string) => `# temper\n\n- Gates: none\n- Board: ${board}\n- GitHub: ${OLD}\n`;
   const withCard = (t: ReturnType<typeof vm>) => {
     t.cardFiles('OLD-3');

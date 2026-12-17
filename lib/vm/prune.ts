@@ -196,7 +196,8 @@ async function maybeLinked(vm: Vm, boards: Board[], client: Client, copy: Copy):
   } catch (err) {
     if (vm.signal.aborted) throw new Cancelled();
     if ([403, 404].includes((err as KaneoError).status)) {
-      return "AI Snr Dev can't see its board; run /temper:setup in that repo to invite it";
+      const invite = 'run /temper:setup in that repo to invite it';
+      return `AI Snr Dev can't see its board: ${invite}, or, if the board was deleted, remove its Board: line`;
     }
     return `its board can't be read: ${reasonOf(err)}`;
   }
