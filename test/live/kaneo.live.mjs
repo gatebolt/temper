@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import net from 'node:net';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { addBot, createBoard, createProject, linkProject, setBotRole, whoSaidGo } from '../../lib/board.ts';
@@ -18,8 +18,8 @@ import { keyManager, keyNames, SWAP_AFTER_MS } from '../../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE, checkRights } from '../../lib/rights.ts';
 import { kaneoCheck } from '../../lib/vm/checks.ts';
 import { main } from '../../lib/vm/main.ts';
-import { GH, fakeVm, knows } from '../helpers/fake-vm.ts';
-import { botFile, web } from '../helpers/fake-web.ts';
+import { GH, GONE, fakeVm, installed, knows } from '../helpers/fake-vm.ts';
+import { botFile, saveBot, web } from '../helpers/fake-web.ts';
 
 const IMAGE = process.env.KANEO_IMAGE ?? 'ghcr.io/usekaneo/kaneo:2.53.0';
 const POSTGRES = 'postgres:16-alpine';
@@ -410,6 +410,26 @@ test('temper install, then rotate with a password changed in Kaneo, against the 
   assert.equal(existsSync(`${botFile(t.home)}.tmp`), false);
   assert.ok(!t.output().includes('bot-') && !t.output().includes('not-the-password'), t.output());
   assert.equal(sessionsOfBot(), before + 1, 'only the one this test signed in itself');
+});
+
+test("temper uninstall deletes this host's keys and no others, and leaves no session", async () => {
+  const before = sessionsOfBot();
+  const ours = keyNames(hostname());
+  const theirs = keyNames(`${hostname()}-2`);
+  const gone = [ours.session('LIVE-1', randomUUID()), ours.watcher(Date.now())];
+  const kept = ['my desktop', theirs.watcher(Date.now() - 60_000), theirs.session('LIVE-1', randomUUID())];
+  await withSession(login(), async (s) => { for (const name of [...gone, ...kept]) await s.createKey(name); });
+  const t = vmOf({ answers: [''], programs: { docker: GONE } });
+  installed(t.home);
+  saveBot(t.home, login());
+  assert.equal(await main(['uninstall'], t.vm), 0, t.output());
+  assert.match(t.output(), /^Removed the watcher's service, which was stopped\.\nDeleted the watcher's 2 keys in Kaneo\.\n/);
+  const names = await withSession(login(), async (s) => (await s.listKeys()).map((k) => k.name));
+  assert.deepEqual(names.filter((name) => gone.includes(name)), []);
+  assert.deepEqual(names.filter((name) => kept.includes(name)).sort(), [...kept].sort());
+  assert.equal(sessionsOfBot(), before);
+  assert.ok(existsSync(botFile(t.home)));
+  assert.ok(!t.output().includes(BOT.password));
 });
 
 test('a Kaneo that limits sign-ins takes 3 in 10 seconds, and the check then says it can not tell', async () => {
