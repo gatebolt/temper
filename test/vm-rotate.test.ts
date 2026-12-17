@@ -425,6 +425,10 @@ The old password no longer works: Kaneo keeps only one.`,
       const before = t.switched();
       assert.equal(await rotate(t), 1);
       assert.match(t.output(), said);
+      assert.match(
+        t.output(),
+        /\nNothing was saved\. If the password was changed in Kaneo, the watcher can't sign in until this succeeds\.$/,
+      );
       assert.equal(readFileSync(t.bot, 'utf8'), BOT_FILE);
       assert.deepEqual(t.switched(), before);
     }

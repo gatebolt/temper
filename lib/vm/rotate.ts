@@ -10,8 +10,6 @@ import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
 import { Cancelled } from './terminal.ts';
 
-const KEPT = 'Nothing was saved: the old one stays in use.';
-
 // What to say once the new secret is saved, or null when the watcher doesn't stay up with it, which is said here.
 async function restart(vm: Vm): Promise<string | null> {
   // A watcher that is switched on but down is started too: it may have ended because of the old secret.
@@ -31,7 +29,7 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
     if (vm.signal.aborted) throw new Cancelled();
     if (keyring.length) {
       printChecks(vm, keyring);
-      vm.err(KEPT);
+      vm.err(secret.unsaved);
       return 1;
     }
   }
@@ -49,11 +47,11 @@ async function rotateSecret<T>(vm: Vm, secret: Secret<T>, now: boolean): Promise
   if (own.fix) vm.out(`  Fix: ${own.fix}`);
   printChecks(vm, lacking);
   if (own.result !== 'ok') {
-    vm.err(KEPT);
+    vm.err(secret.unsaved);
     return 1;
   }
   if (lacking.some((c) => c.access) && !(await vm.term.confirm('Keep this one all the same?'))) {
-    vm.err(KEPT);
+    vm.err(secret.unsaved);
     return 1;
   }
 

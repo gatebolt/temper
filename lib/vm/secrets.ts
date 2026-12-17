@@ -27,9 +27,10 @@ export interface Secret<T> {
   id: 'github' | 'kaneo';
   // Whether a running watcher has to start again to use a new one.
   restart: boolean;
-  // How to end the old one, and what to say when the new one is no other.
+  // How to end the old one, and what to say when the new one is no other, or wasn't saved.
   revoke: string;
   same: string;
+  unsaved: string;
   ask(vm: Vm, options?: AskOptions<T>): Promise<T>;
   // The first check is the secret's own: unless it is ok, the secret must not be saved. The others are what it lacks.
   // `projects` are the linked ones, when Kaneo was asked for them already: null when it couldn't say.
@@ -58,6 +59,7 @@ const github: Secret<string> = {
   restart: false,
   revoke: `Now delete the old token: ${TOKENS_URL}`,
   same: "It is the one that was stored already, so don't delete it.",
+  unsaved: 'Nothing was saved: the old one stays in use.',
   ask(vm, { installing = false, last } = {}) {
     if (installing && last !== undefined) return askSecret(vm, '  GitHub token:');
     if (installing) {
@@ -154,6 +156,7 @@ const kaneo: Secret<BotLogin> = {
   restart: true,
   revoke: 'The old password no longer works: Kaneo keeps only one.',
   same: 'It is the one that was stored already.',
+  unsaved: "Nothing was saved. If the password was changed in Kaneo, the watcher can't sign in until this succeeds.",
   async ask(vm, { installing = false, last } = {}) {
     const stored = await storedKaneo(vm);
     if (!installing) {
