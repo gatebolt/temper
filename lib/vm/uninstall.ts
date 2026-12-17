@@ -356,6 +356,8 @@ async function printClosing(vm: Vm, hadLogin: boolean) {
     const label = "  Claude's plugins: ";
     PLUGINS.forEach(({ id }, n) => vm.out(`${n ? ' '.repeat(label.length) : label}claude plugin uninstall ${id}`));
   }
+  const projects = path.join(vm.home, '.claude', 'projects');
+  if (isThere(projects)) vm.out(`  Claude keeps its own copies of the cards' transcripts, in ${shown(vm, projects)}`);
   if (existsSync(keyFilePath(vm.home))) {
     vm.out(`  Your own Kaneo key, which /temper:ticket may use here: rm ${shown(vm, keyFilePath(vm.home))}`);
   }
@@ -551,7 +553,8 @@ It stops the watcher, removes its service and deletes the keys that it made in
 Kaneo. It asks first when a card is being built. Then it lists temper's files
 with their sizes, names any work that exists only on this VM, and asks whether
 to delete them too. The files are its logs and transcripts, its copies of your
-repos, AI Snr Dev's sign-in and the Docker containers of its cards.
+repos, AI Snr Dev's sign-in, and the Docker containers, networks, volumes and
+images of its cards.
 
 Node, git, gh, Claude Code and its plugins stay, and so do the GitHub token
 that gh holds and your own Kaneo key. It ends with how to remove those.`,

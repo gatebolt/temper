@@ -94,6 +94,7 @@ function vm({ github, kaneo, wrong, programs, ...options }: Options = {}) {
   const docker = (...projects: string[]) =>
     writeFileSync(join(t.home, 'docker'), projects.map((p) => `${p}\n`).join(''));
   docker();
+  mkdirSync(join(t.home, '.claude', 'projects'), { recursive: true });
   const own = pathsUnder(t.home);
   installed(t.home);
   t.state.enabled = true;
@@ -183,6 +184,7 @@ describe('temper uninstall', { concurrency: 4 }, () => {
       "  AI Snr Dev's password still works: change it in Kaneo, or delete the account there if no other VM uses it.",
       "  Claude's plugins: claude plugin uninstall superpowers@claude-plugins-official",
       '                    claude plugin uninstall mattpocock-skills@claude-plugins-official',
+      "  Claude keeps its own copies of the cards' transcripts, in ~/.claude/projects",
       "  The watcher's user stays on after logging out: loginctl disable-linger",
       'To remove temper itself: npm uninstall -g @gatebolt/temper',
     ]);
@@ -851,7 +853,7 @@ describe('a half-broken VM', { concurrency: 4 }, () => {
     installed(none.home);
     assert.equal(await main(['uninstall'], none.vm), 0, none.output());
     assert.equal(existsSync(unitPath(none.home)), false);
-    assert.doesNotMatch(none.output(), /Delete|gh auth|linger|plugin uninstall|password still works/);
+    assert.doesNotMatch(none.output(), /Delete|gh auth|linger|plugin uninstall|password still works|transcripts/);
     assert.match(none.output(), /npm uninstall -g @gatebolt\/temper$/);
     assert.equal(existsSync(statePaths(none.home).state), false);
   });
