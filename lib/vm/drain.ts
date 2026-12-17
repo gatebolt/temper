@@ -19,7 +19,7 @@ import {
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
-// What the service ran before 0.17.0.
+// What the service ran before 0.18.0.
 const OLD_SCRIPT = 'temper-watch';
 const POLL_MS = 2000;
 // A stop alone can take the 90 s systemd gives a service to end.
@@ -44,7 +44,7 @@ function hold(vm: Vm, by: Pause['by']): Pause {
   return takePause(vm.home, by, vm.now);
 }
 
-// Whether the watcher is from before 0.17.0, which writes no version and knows no pause.
+// Whether the watcher is from before 0.18.0, which writes no version and knows no pause.
 export function isOld(vm: Vm): boolean {
   const report: Partial<StatusFile> | null = readStatus(vm);
   return report ? report.version === undefined : path.basename(readUnit(vm.home).script ?? '') === OLD_SCRIPT;
