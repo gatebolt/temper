@@ -66,6 +66,10 @@ const github: Secret<string> = {
     }
     const access = repoAccess(others);
     if (!access.linked) return [ok('github', 'works. No repo is linked yet, so none was checked'), ...rest];
+    if (!access.confirmed && others.some((c) => c.access === 'unknown')) {
+      const none = "it works, but GitHub didn't say whether it can read the linked repos";
+      return [{ name: 'github', result: 'warning', found: none }, ...rest];
+    }
     if (!access.confirmed && access.linked > access.public) {
       const none = `it can read none of the linked repos${access.public ? ' but the public ones' : ''}`;
       return [{ name: 'github', result: 'broken', found: none }, ...rest];
@@ -133,9 +137,9 @@ const kaneo: Secret<KaneoKey> = {
     const folder = dirname(file);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     chmodSync(folder, 0o700);
-    const temp = `${file}.${process.pid}.tmp`;
+    const temp = `${file}.tmp`;
     try {
-      // One left there could be looser, or a link.
+      // A killed run can have left its own, with a secret in it. One name for all, so that this clears it.
       rmSync(temp, { force: true });
       writeFileSync(temp, `url=${url}\nkey=${key}\n`, { mode: 0o600, flag: 'wx', flush: true });
       renameSync(temp, file);

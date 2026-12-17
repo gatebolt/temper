@@ -247,10 +247,15 @@ Now delete the old token: https://github.com/settings/personal-access-tokens`,
     const down: Route = () => new TypeError('fetch failed');
     const refused: Route = () => json({}, 401);
     const none: Route = (path) => (path.startsWith('/repos/') ? json({}, 404) : undefined);
+    const limited: Route = (path) => (path.startsWith('/repos/') ? json({ message: 'rate limit' }, 403) : undefined);
     for (const [github, said] of [
       [refused, /^Testing it… GitHub refused the token\.$/m],
       [down, /^Testing it… can't tell whether the GitHub token works: can't reach GitHub\.$/m],
       [none, /^Testing it… it can read none of the linked repos\.$/m],
+      [
+        limited,
+        /^Testing it… it works, but GitHub didn't say whether it can read the linked repos\.\n {2}! gatebolt\/links: .*rate limit/m,
+      ],
     ] as [Route, RegExp][]) {
       const t = await running({ answers: [NEW_TOKEN], github });
       assert.equal(await main(['rotate', 'github'], t.vm), 1);
@@ -360,6 +365,14 @@ Now delete the old key in Kaneo's settings.`,
     assert.deepEqual(readdirSync(dirname(t.key)), ['kaneo']);
     assert.deepEqual(t.switched().slice(before), ['systemctl --user restart temper-watch']);
     assert.equal(readPause(t.home), null);
+  });
+
+  test('a file that a killed run left with a key in it is cleared by the next', async () => {
+    const t = await running({ answers: ['', NEW_KEY] });
+    writeFileSync(`${t.key}.tmp`, 'key=left', { mode: 0o644 });
+    assert.equal(await rotate(t, '--now'), 0);
+    assert.deepEqual(readdirSync(dirname(t.key)), ['kaneo']);
+    assert.equal(statSync(t.key).mode & 0o777, 0o600);
   });
 
   test('--now restarts without waiting for the card', async () => {
