@@ -18,7 +18,7 @@ is good enough to propose.
 | Shaping the work | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `grilling`, `research`, `to-spec`, `to-tickets`, `code-review`, `codebase-design` |
 | Building it | [Superpowers](https://github.com/obra/superpowers) | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review` |
 | Isolation and security | Claude Code itself | `EnterWorktree`, `security-review` |
-| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, `standards`, `stack-skills`, and two agents: `comments-reviewer`, `architecture-reviewer` |
+| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, `kinds`, `standards`, `stack-skills`, and two agents: `comments-reviewer`, `architecture-reviewer` |
 
 The rule behind every choice: if a skill already does the job, use it. temper
 has exactly two agents of its own. `comments-reviewer` exists because the only

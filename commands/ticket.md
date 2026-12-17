@@ -70,9 +70,7 @@ as the answer. A further round asks only the questions the new answers opened,
 numbered from 1 again. A fact you can find yourself, in the repo or a library's
 docs, you find instead of asking.
 
-The card's type follows the kind, by the kinds table: a bug is a `bug`, an
-improvement an `improvement`, a feature a `story`, a refactor a `chore`, and
-research a `spike`. Check the type against what the card does, since the type
+The card's type follows the kind, by the `temper:kinds` table. Check the type against what the card does, since the type
 picks how it's built:
 
 - **story:** something new: new code, a new file, command, endpoint or screen.
@@ -87,8 +85,8 @@ picks how it's built:
 
 Keep a grill record as you go: each decision, with its reason.
 
-**Too big for one card.** When `temper:kinds` says the kind needs a project (a
-new app, a wide refactor, or a feature that needs the design step), the switch
+**Too big for one card.** When `temper:kinds` says the kind needs a project (its table,
+or its design step), the switch
 to `/temper:project` is the only way on. Say so and ask once:
 *Switch to /temper:project?* A no means the user narrows the ask to something
 that fits one card; the grill then settles the kind again.

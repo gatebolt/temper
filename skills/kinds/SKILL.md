@@ -65,13 +65,12 @@ An answer can show the ask is another kind: a feature that is really a bug, a
 refactor that adds behaviour. Say *This is really a <kind>: switching*, keep the
 grill record, and ask the new kind's questions in the next round.
 
-From `/temper:project`, a switch to bug, improvement or research moves the
-Initiative to Done and carries on in `/temper:ticket` (its section 2, with the
-grill record).
+From `/temper:project`, a switch to a kind with a dash in §2's `/temper:project`
+column follows `/temper:project`'s section 2, step 2.
 
-From `/temper:ticket`, a switch to new app or to a wide refactor, or to a feature
-that needs the design step, goes through the ticket's existing switch to
-`/temper:project`.
+From `/temper:ticket`, a switch to a kind that needs a project (§2's table) or to
+a feature that needs the design step (§5) goes through the ticket's existing
+switch to `/temper:project`.
 
 Done when the grill asks the questions of the kind the work really is.
 
@@ -86,4 +85,4 @@ The design step runs for:
 It runs in `/temper:project` only, after the kind's questions and before any card
 is drafted. A ticket whose ask needs it switches to `/temper:project` first.
 
-Done when you know whether the design step runs.
+Done when the grill record says whether the design step runs: yes or no.
