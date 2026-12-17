@@ -6,10 +6,13 @@ import { join } from 'node:path';
 import { statePaths } from '../../lib/paths.ts';
 
 // A real process that looks like `temper <verb>`, until the test ends it.
-export async function temperProcess(verb: string) {
+export async function temperProcess(verb: string, env: NodeJS.ProcessEnv = {}) {
   const script = join(mkdtempSync(join(tmpdir(), 'temper-proc-')), 'temper');
   writeFileSync(script, "console.log('up'); setInterval(() => {}, 1000);");
-  const child = spawn(process.execPath, [script, verb], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [script, verb], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, ...env },
+  });
   await once(child.stdout, 'data');
   // A test that fails before it ends this must not keep the test run from ending.
   child.unref();

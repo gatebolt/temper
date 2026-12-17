@@ -99,15 +99,20 @@ export function lockHolder(home: string): Holder | null {
 // Whether this process is a program that the lock's holder started, and so works under its lock.
 export const isUnderLock = (home: string) => readRecord(home)?.children.some((c) => c.pid === process.pid) ?? false;
 
-// Another of these commands that this user runs now, found by its process: for when no lock can tell. Null without /proc.
-export function commandByProcess(): Holder | null {
+// Another of these commands that runs now for this home folder, found by its process: for when no lock can tell. Null
+// without /proc.
+export function commandByProcess(home: string): Holder | null {
   const uid = process.getuid?.();
   const isOther = (pid: number) => {
     try {
-      return pid !== process.pid && statSync(`/proc/${pid}`).uid === uid;
+      if (pid === process.pid || statSync(`/proc/${pid}`).uid !== uid) return false;
     } catch {
       return false;
     }
+    const its = read(`/proc/${pid}/environ`)
+      ?.split('\0')
+      .find((entry) => entry.startsWith('HOME='));
+    return its === undefined || its === `HOME=${home}`;
   };
   let pids: number[] = [];
   try {

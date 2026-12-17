@@ -455,7 +455,7 @@ async function lockedIfItCan<T>(vm: Vm, fn: (vm: Vm) => Promise<T>): Promise<T> 
     return await locked(vm, 'uninstall', fn);
   } catch (err) {
     if (!(err instanceof NoLock)) throw err;
-    const other = commandByProcess();
+    const other = commandByProcess(vm.home);
     if (other) throw new CommandRunning(runningText(other));
     const hint = "Don't run another temper command until this one ends.";
     vm.out(`temper can't lock its state folder (${oneLine(err.message)}). ${hint}`);
