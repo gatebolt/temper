@@ -1,6 +1,6 @@
 // Takes temper off this VM: the service and the watcher's keys always, its files only after a Yes. What it finds can be
 // half of an install, so no step counts on another one's files.
-import { existsSync, lstatSync, readdirSync, readlinkSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { botFilePath, keyFilePath } from '../keyfile.ts';
@@ -10,11 +10,22 @@ import { PLUGINS, TOKENS_URL, deleteWatcherKeys, oneLine, storedToken } from './
 import type { Vm } from './context.ts';
 import { atWork, currentCard } from './control.ts';
 import { finishing } from './drain.ts';
-import { deleteMost, entries, isThere, measure, mountIn, pathProblem, realOf, shown, sizeText } from './files.ts';
+import {
+  deleteMost,
+  entries,
+  isThere,
+  measure,
+  mountIn,
+  pathProblem,
+  realOf,
+  reasonOf,
+  shown,
+  sizeText,
+} from './files.ts';
 import type { Tally } from './files.ts';
-import { composeProjects, foundText, removeProjects, seeText, workOnlyHere } from './leftovers.ts';
+import { composeProjects, copies, foundText, hasIgnored, removeProjects, seeText, workOnlyHere } from './leftovers.ts';
 import type { Work } from './leftovers.ts';
-import { CommandRunning, lockFiles, lockHolder, locked, runningText } from './lock.ts';
+import { CommandRunning, NoLock, commandByProcess, lockFiles, lockHolder, locked, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { limited, locate } from './programs.ts';
 import { activityNow, otherCopy, removeUnit, stateOf, strayWatcher, switchService, unitPath } from './service.ts';
@@ -33,6 +44,7 @@ type Survey = { parts: Part[]; work: string[]; notes: string[]; stays: string[] 
 const UNKNOWN: Size = { bytes: 0, isSure: false };
 
 const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+const isFolder = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 function mountedIn(dir: string): string | null {
   try {
@@ -52,12 +64,15 @@ function addPart(vm: Vm, found: Survey, file: string, rows: () => Row[], remove:
     found.parts.push({ name, rows: [], remove });
     return;
   }
-  const mounted = lstatSync(file).isDirectory() ? mountedIn(file) : null;
+  const mounted = isFolder(file) ? mountedIn(file) : null;
   if (mounted) found.stays.push(`${name} stays: ${shown(vm, mounted)} is on another disk`);
   else found.parts.push({ name, rows: rows(), remove });
 }
 
 function stateRows(vm: Vm, state: string): Row[] {
+  if (!isFolder(state)) {
+    return [{ what: 'a file in the place of its state folder', size: measure(state), where: shown(vm, state) }];
+  }
   const transcripts = path.join(state, 'transcripts');
   const kept = measure(transcripts);
   const all = measure(state);
@@ -81,12 +96,17 @@ function stateRows(vm: Vm, state: string): Row[] {
 // The folder goes last of all, with the lock in it.
 async function removeState(vm: Vm, state: string, tally: Tally): Promise<string[]> {
   const own = lockFiles(vm.home);
-  if (!isLink(state)) {
-    const problems = await deleteMost(vm, state, tally, own);
-    if (problems.length) return problems;
+  const problems = isFolder(state) ? await deleteMost(vm, state, tally, own) : [];
+  if (problems.length) return problems;
+  for (const file of own.filter(existsSync)) rmSync(file);
+  if (!isFolder(state)) return deleteMost(vm, state, tally);
+  // From here another command can have the lock: nothing that is in the folder now is this one's to delete.
+  try {
+    if (isThere(state)) rmdirSync(state);
+    return [];
+  } catch (err) {
+    return [reasonOf(err)];
   }
-  for (const file of own) rmSync(file, { force: true });
-  return deleteMost(vm, state, tally);
 }
 
 // The files of temper's in ~/.config/temper, which can hold the user's own too.
@@ -96,11 +116,19 @@ const CONFIG_FILES = [
   ['watch.json', "the watcher's settings"],
 ];
 
+const configDir = (home: string) => path.dirname(botFilePath(home));
+
+// Where the bot's sign-in stays when its folder is a link, or null.
+function keptSignIn(vm: Vm): string | null {
+  const signIn = isLink(configDir(vm.home)) ? realOf(botFilePath(vm.home)) : null;
+  return signIn && `AI Snr Dev's sign-in stays in ${shown(vm, signIn)}. To delete it: rm ${shown(vm, signIn)}`;
+}
+
 function addConfig(vm: Vm, found: Survey) {
-  const dir = path.dirname(botFilePath(vm.home));
+  const dir = configDir(vm.home);
   if (isLink(dir)) {
-    const signIn = realOf(botFilePath(vm.home));
-    if (signIn) found.notes.push(`AI Snr Dev's sign-in stays in ${shown(vm, signIn)}`);
+    const signIn = keptSignIn(vm);
+    if (signIn) found.notes.push(signIn);
     // Without the link temper would no longer find the user's own key.
     if (existsSync(keyFilePath(vm.home))) {
       const why = 'is a link to a folder with your own Kaneo key';
@@ -141,7 +169,7 @@ async function addDocker(vm: Vm, found: Survey) {
     const name = projects.join(', ');
     found.parts.push({
       name,
-      rows: [{ what: 'Docker containers', size: UNKNOWN, where: name }],
+      rows: [{ what: 'Docker containers, networks, volumes and images', size: UNKNOWN, where: name }],
       remove: async (tally) => {
         const { gone, left } = await removeProjects(vm, projects);
         tally.things += gone;
@@ -150,7 +178,7 @@ async function addDocker(vm: Vm, found: Survey) {
     });
   } else if (locate('docker', vm.env.PATH)) {
     const { status } = await limited(vm).run('docker', ['ps', '-q']);
-    if (status !== 0) found.notes.push("Docker gives no answer, so containers of temper's cards may be left there.");
+    if (status !== 0) found.notes.push("Docker gives no answer, so what temper's cards made there may be left.");
   }
 }
 
@@ -174,14 +202,13 @@ async function workLines(vm: Vm): Promise<string[]> {
           ]),
         ]
       : [];
-  const isClosed = ({ what }: Work) => what.startsWith("can't be looked at");
-  const sure = all.filter((work) => work.unsure === undefined && !isClosed(work));
+  const sure = all.filter((work) => work.unsure === undefined && !work.isClosed);
   const reasons = [...new Set(all.flatMap((work) => work.unsure ?? []))];
   return [
     ...block(`${sure.length === 1 ? 'This exists' : 'These exist'} only on this VM`, sure, (w) => workText(vm, w)),
     ...block(
       "temper can't look into these, which may hold work that exists only on this VM",
-      all.filter(isClosed),
+      all.filter((work) => work.isClosed),
       (w) => workText(vm, w),
     ),
     ...reasons.flatMap((why) =>
@@ -212,8 +239,16 @@ async function survey(vm: Vm, hasState: boolean): Promise<Survey> {
   if (isThere(share)) {
     const rows = () => [{ what: 'its copies of your repos', size: measure(share), where: shown(vm, share) }];
     addPart(vm, found, share, rows, (tally) => deleteMost(vm, share, tally));
-    if (!isLink(share)) found.work = await workLines(vm);
   }
+  if (isFolder(share)) {
+    const repos = copies(vm.home).filter((copy) => isThere(copy.clone) && hasIgnored(vm, copy));
+    const where = repos.map(({ repo }) => repo).join(', ');
+    if (where) {
+      found.notes.push(`Files that git ignores, as a .env often is, go as well: there are some in ${where}.`);
+    }
+  }
+  // Of a link only the link goes.
+  if (isFolder(share) || (hasState && isFolder(state))) found.work = await workLines(vm);
   addConfig(vm, found);
   await addDocker(vm, found);
   return found;
@@ -301,24 +336,33 @@ async function askAndDelete(vm: Vm, hasState: boolean): Promise<number | null> {
     }
     const known = factsOf(found);
     found = await survey(vm, hasState);
-    if (factsOf(found).every((fact) => known.includes(fact))) return deleteFiles(vm, found);
+    if (factsOf(found).every((fact) => known.includes(fact))) {
+      return isWatched(vm) ? 1 : deleteFiles(vm, found);
+    }
     vm.out('Nothing was deleted yet: there is something new since the question.');
   }
 }
 
-async function printClosing(vm: Vm) {
+async function printClosing(vm: Vm, hadLogin: boolean) {
   const has = (name: string) => locate(name, vm.env.PATH) !== null;
   const [hasGit, hasGh, hasClaude] = ['git', 'gh', 'claude'].map(has);
   const tools = ['Node', ...(hasGit ? ['git'] : []), ...(hasGh ? ['gh'] : []), ...(hasClaude ? ['Claude Code'] : [])];
   vm.out('');
   vm.out(`Left in place: ${tools.join(', ').replace(/, ([^,]+)$/, ' and $1')}.`);
-  const token = hasGh ? await storedToken(vm) : null;
-  if (token && !('result' in token && token.result === 'broken')) {
-    vm.out(`  gh still holds the GitHub token: gh auth logout, then delete it at ${TOKENS_URL}`);
+  const held = hasGh ? await storedToken(vm) : null;
+  if (held && 'token' in held) {
+    // Another kind is gh's own sign-in, which isn't on that page.
+    const isMade = held.token.startsWith('github_pat_');
+    vm.out(
+      isMade
+        ? `  gh still holds the GitHub token: gh auth logout, then delete it at ${TOKENS_URL}`
+        : '  gh is still signed in to GitHub: gh auth logout',
+    );
+  } else if (held?.result === 'warning') vm.out('  gh may still be signed in to GitHub: gh auth logout');
+  if (hadLogin) {
+    const how = 'change it in Kaneo, or delete the account there if no other VM uses it.';
+    vm.out(`  AI Snr Dev's password still works: ${how}`);
   }
-  vm.out(
-    "  AI Snr Dev's password still works: change it in Kaneo, or delete the account there if no other VM uses it.",
-  );
   if (hasClaude) {
     const label = "  Claude's plugins: ";
     PLUGINS.forEach(({ id }, n) => vm.out(`${n ? ' '.repeat(label.length) : label}claude plugin uninstall ${id}`));
@@ -356,10 +400,66 @@ async function removeService(vm: Vm, { hasUnit, isRunning, card }: Found) {
 // No later watcher is there to end a card session that a killed one left running, which would go on in the files.
 async function endSessions(vm: Vm) {
   const { state, cards } = statePaths(vm.home);
-  if (!existsSync(cards) || pathProblem(state, cards)) return;
-  for (const name of readdirSync(cards).filter((file) => file.endsWith('.pid'))) {
-    const found = await reapLeftover(path.join(cards, name));
-    if (found?.stopped) vm.out(`Stopped the card session of ${path.basename(name, '.pid')}, which still ran.`);
+  const unread = (file: string, err: unknown) =>
+    vm.err(`A card session may still run: ${shown(vm, file)} can't be read (${reasonOf(err)}).`);
+  let names: string[];
+  try {
+    if (!isFolder(state) || !isThere(cards) || pathProblem(state, cards)) return;
+    names = readdirSync(cards).filter((file) => file.endsWith('.pid'));
+  } catch (err) {
+    unread(cards, err);
+    return;
+  }
+  for (const name of names) {
+    const file = path.join(cards, name);
+    try {
+      const found = await reapLeftover(file);
+      if (found?.stopped) vm.out(`Stopped the card session of ${path.basename(name, '.pid')}, which still ran.`);
+    } catch (err) {
+      unread(file, err);
+    }
+  }
+}
+
+// Whether a watcher runs though the service is gone, which is said: somebody started it by hand. It would lose its key and
+// its files while it works.
+function isWatched(vm: Vm): boolean {
+  const pid = strayWatcher(vm.home);
+  if (!pid) return false;
+  vm.err(`A watcher still runs outside its service (pid ${pid}), so the rest stays. First stop it: kill ${pid}`);
+  vm.err('Then run temper uninstall again.');
+  return true;
+}
+
+// A link that leads nowhere keeps the lock's folder from being made.
+function dropDeadLink(vm: Vm, folder: string) {
+  if (!isLink(folder)) return;
+  try {
+    realpathSync(folder);
+    return;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return;
+  }
+  const to = readlinkSync(folder);
+  try {
+    unlinkSync(folder);
+    vm.out(`Deleted ${shown(vm, folder)}, a link to ${shown(vm, to)}, which is gone.`);
+  } catch {
+    /* it goes on without the lock then */
+  }
+}
+
+// Under the lock, or without it when the state folder can't take one: that must not keep the service from being removed.
+async function lockedIfItCan<T>(vm: Vm, fn: (vm: Vm) => Promise<T>): Promise<T> {
+  try {
+    return await locked(vm, 'uninstall', fn);
+  } catch (err) {
+    if (!(err instanceof NoLock)) throw err;
+    const other = commandByProcess();
+    if (other) throw new CommandRunning(runningText(other));
+    const hint = "Don't run another temper command until this one ends.";
+    vm.out(`temper can't lock its state folder (${oneLine(err.message)}). ${hint}`);
+    return fn(vm);
   }
 }
 
@@ -386,14 +486,23 @@ async function run(vm: Vm): Promise<number> {
   if (holder) throw new CommandRunning(runningText(holder));
   const hasUnit = existsSync(unitPath(vm.home));
   const { state: folder } = statePaths(vm.home);
-  const hadState = isThere(folder);
+  let hadState = isThere(folder);
+  const hadLogin = existsSync(botFilePath(vm.home));
   if (!hasUnit && !(await hasFiles(vm, hadState))) {
     vm.out('Nothing of temper is left to remove on this VM.');
+    const signIn = keptSignIn(vm);
+    if (signIn) vm.out(signIn);
     vm.out(REMOVE_TEMPER);
     return 0;
   }
   // Throws when systemd can't say: the watcher may run then, and would lose its files while it works.
-  const state = stateOf(await activityNow(limited(vm)));
+  const active = await activityNow(limited(vm));
+  if (active === 'deactivating') {
+    const when = 'Run temper uninstall again in a minute or two.';
+    vm.err(`The watcher is still stopping, so nothing was removed. ${when}`);
+    return 1;
+  }
+  const state = stateOf(active);
   const isRunning = state === 'running';
   const stray = isRunning ? null : strayWatcher(vm.home);
   if (stray) {
@@ -414,17 +523,19 @@ async function run(vm: Vm): Promise<number> {
     }
   }
 
+  dropDeadLink(vm, folder);
+  hadState &&= isThere(folder);
+  let code: number | null;
   try {
-    return await locked(vm, 'uninstall', async (own) => {
+    code = await lockedIfItCan(vm, async (own) => {
       await removeService(own, { hasUnit, isRunning, card });
+      if (isWatched(own)) return 1;
       await endSessions(own);
       await deleteKeys(own, hasUnit || isRunning);
       // The watcher can have made the folder as it stopped.
-      const hasState =
-        hadState || readdirSync(folder).some((name) => !lockFiles(vm.home).includes(path.join(folder, name)));
-      const code = (await hasFiles(own, hasState)) ? await askAndDelete(own, hasState) : null;
-      if (!code) await printClosing(own);
-      return code ?? 0;
+      const isOwn = (name: string) => lockFiles(vm.home).includes(path.join(folder, name));
+      const hasState = hadState || !entries(folder).every(isOwn);
+      return (await hasFiles(own, hasState)) ? askAndDelete(own, hasState) : null;
     });
   } finally {
     // The lock made it.
@@ -436,6 +547,8 @@ async function run(vm: Vm): Promise<number> {
       }
     }
   }
+  if (!code) await printClosing(vm, hadLogin);
+  return code ?? 0;
 }
 
 export const uninstall: Command = {

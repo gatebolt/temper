@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -168,7 +170,7 @@ describe('temper uninstall', { concurrency: true }, () => {
       '  its copies of your repos SIZE   ~/.local/share/temper-watch',
       "  AI Snr Dev's sign-in SIZE   ~/.config/temper/kaneo-bot",
       "  the watcher's settings SIZE   ~/.config/temper/watch.json",
-      '  Docker containers   size unknown   temper-link-9-card',
+      '  Docker containers, networks, volumes and images   size unknown   temper-link-9-card',
       '  ⚠ This exists only on this VM:',
       '    gatebolt/links: feat/link-12-health has 1 commit that was never pushed',
       '      see it: git -C ~/.local/share/temper-watch/repos/gatebolt/links log feat/link-12-health',
@@ -390,6 +392,79 @@ describe('what is said before the files go', { concurrency: true }, () => {
     assert.match(t.output(), /⚠ These exist only on this VM:\n/);
   });
 
+  test('each file and folder there that temper did not make', async () => {
+    const t = vm({ answers: [''] });
+    const mirrors = join(t.share, 'mirrors');
+    const repos = join(t.share, 'repos');
+    const mine = [
+      join(t.state, 'notes.txt'),
+      join(t.state, 'backup', 'a'),
+      join(t.share, 'todo.md'),
+      join(t.share, 'old', 'a'),
+      join(repos, 'list.txt'),
+      join(repos, 'gatebolt', 'x.patch'),
+      join(repos, 'gatebolt', 'my work', 'a'),
+      join(mirrors, 'readme'),
+      join(mirrors, 'gatebolt', 'plain', 'a'),
+      join(mirrors, 'gatebolt', 'links.git.bak'),
+    ];
+    for (const file of mine) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'mine');
+    }
+    // temper's own.
+    for (const name of ['boards', 'keys', 'land', 'upkeep', 'safety-net']) mkdirSync(join(t.state, name));
+    for (const name of [
+      'prs.json',
+      'status.json.123.tmp',
+      'prs.json.corrupt',
+      'card.gitconfig',
+      'watch.pid.takeover',
+    ]) {
+      writeFileSync(join(t.state, name), '{}');
+    }
+    for (const name of ['bin', 'hooks']) mkdirSync(join(t.share, name));
+    mkdirSync(join(repos, 'gatebolt', 'links.new-AbC123'));
+    assert.equal(await t.uninstall(), 0, t.output());
+    const named = [...t.output().matchAll(/^ {4}(.+) isn't something temper made: (.+)$/gm)].map((m) => m[2]);
+    const shown = mine.map((file) => (file.endsWith('/a') ? dirname(file) : file)).map((f) => f.replace(t.home, '~'));
+    assert.deepEqual(
+      named.map((at) => at.replace(/^'(.*)'$|^"(.*)"$/, '$1$2').replace(t.home, '~')).toSorted(),
+      shown.toSorted(),
+    );
+  });
+
+  test('that files which git ignores go as well, when there are some outside node_modules', async () => {
+    const t = vm({ answers: [''] });
+    const dir = cloneDir(t.home, LINKS);
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), 'node_modules\n.env\n');
+    mkdirSync(join(dir, 'app', 'node_modules', 'x'), { recursive: true });
+    writeFileSync(join(dir, 'app', 'node_modules', 'x', '.env'), '');
+    const tree = t.build(LINKS, 'feat/link-1-a');
+    await t.uninstall();
+    assert.doesNotMatch(t.output(), /git ignores/);
+    writeFileSync(join(tree, '.env'), 'SECRET=1');
+    t.answers.push('');
+    await t.uninstall();
+    assert.match(
+      t.output(),
+      /\n {2}Files that git ignores, as a \.env often is, go as well: there are some in gatebolt\/links\.\n/,
+    );
+  });
+
+  test("a mirror or a worktree that can't be looked into is not said to hold work", async () => {
+    const t = vm({ answers: [''] });
+    const mirror = join(t.share, 'mirrors', 'gatebolt', 'links.git');
+    renameSync(mirror, join(t.home, 'mirror'));
+    symlinkSync(join(t.home, 'mirror'), mirror);
+    renameSync(cloneDir(t.home, LINKS), join(t.home, 'moved'));
+    await t.uninstall();
+    assert.match(
+      t.output(),
+      /⚠ temper can't look into these, [^\n]+:\n {4}gatebolt\/links: its mirror is reached through [^\n]+, a symlink, not a folder\n {2}Delete/,
+    );
+  });
+
   test('a commit that only a mirror has, when its clone is gone', async () => {
     const t = vm({ answers: [''] });
     const tree = t.build(LINKS, 'feat/link-1-a', 'nowhere');
@@ -429,7 +504,7 @@ describe('what is said before the files go', { concurrency: true }, () => {
   test("that Docker doesn't answer", async () => {
     const t = vm({ answers: ['y'], programs: { docker: 'echo "Cannot connect" >&2; exit 1' } });
     assert.equal(await t.uninstall(), 0, t.output());
-    assert.match(t.output(), /\n {2}Docker gives no answer, so containers of temper's cards may be left there\.\n/);
+    assert.match(t.output(), /\n {2}Docker gives no answer, so what temper's cards made there may be left\.\n/);
     const none = vm({ answers: ['y'], programs: { docker: GONE } });
     assert.equal(await none.uninstall(), 0, none.output());
     assert.doesNotMatch(none.output(), /Docker/);
@@ -464,7 +539,14 @@ describe('links and disks', { concurrency: true }, () => {
     for (const to of moved) {
       assert.ok(t.output().includes(`is a link: it goes, and ~${to.slice(t.home.length)} stays`), t.output());
     }
-    assert.ok(t.output().includes("\n  AI Snr Dev's sign-in stays in ~/elsewhere/2/kaneo-bot\n"), t.output());
+    assert.ok(
+      t
+        .output()
+        .includes(
+          "\n  AI Snr Dev's sign-in stays in ~/elsewhere/2/kaneo-bot. To delete it: rm ~/elsewhere/2/kaneo-bot\n",
+        ),
+      t.output(),
+    );
     for (const dir of [t.state, t.share, t.config]) {
       assert.equal(lstatSync(dir, { throwIfNoEntry: false }), undefined);
     }
@@ -479,7 +561,11 @@ describe('links and disks', { concurrency: true }, () => {
     writeFileSync(join(to, 'kaneo'), 'url=https://kaneo.test\nkey=own-key\n');
     assert.equal(await t.uninstall(), 0, t.output());
     assert.ok(existsSync(join(t.config, 'kaneo-bot')));
-    assert.match(t.output(), /\n {2}AI Snr Dev's sign-in stays in ~\/dotfiles\/kaneo-bot\n/);
+    const stays = "AI Snr Dev's sign-in stays in ~/dotfiles/kaneo-bot. To delete it: rm ~/dotfiles/kaneo-bot";
+    assert.ok(t.output().includes(`\n  ${stays}\n`), t.output());
+    const first = t.output().length;
+    assert.equal(await t.uninstall(), 0);
+    assert.ok(t.output().slice(first).startsWith(`\nNothing of temper is left to remove on this VM.\n${stays}\n`));
   });
 
   test('a link further down is deleted, never followed', async () => {
@@ -543,6 +629,20 @@ describe('what fails', { concurrency: true }, () => {
     assert.equal(lockHolder(t.home), null);
   });
 
+  test('another command that begins as the state folder goes keeps its lock', async () => {
+    const t = vm({ answers: ['y'] });
+    const { rmSync: remove } = fs;
+    const pid = join(t.state, 'command.pid');
+    (fs as { rmSync: typeof remove }).rmSync = (file, options) => {
+      remove(file, options);
+      if (file === pid) writeFileSync(pid, '1\n');
+    };
+    syncBuiltinESMExports();
+    assert.equal(await t.uninstall(), 1, t.output());
+    assert.equal(readFileSync(pid, 'utf8'), '1\n');
+    assert.match(t.stderr(), /^~\/\.local\/state\/temper-watch was only partly deleted: ENOTEMPTY/m);
+  });
+
   test('Docker that keeps a container is named, and the files go', async () => {
     const t = vm({ answers: ['y'] });
     t.docker('temper-link-9-card');
@@ -596,6 +696,115 @@ describe('a half-broken VM', { concurrency: true }, () => {
     await other.end();
   });
 
+  test('a watcher started by hand, over which the service keeps starting again: its files and its keys stay', async () => {
+    const t = vm();
+    t.service.active = 'activating';
+    const other = await temperProcess('run');
+    writeFileSync(statePaths(t.home).pid, `${other.pid}\n`);
+    assert.equal(await t.uninstall(), 1);
+    assert.equal(
+      t.output(),
+      'Stopped the watcher and removed its service.\n' +
+        `A watcher still runs outside its service (pid ${other.pid}), so the rest stays. First stop it: kill ${other.pid}\n` +
+        'Then run temper uninstall again.',
+    );
+    assert.equal(t.keys().length, 4);
+    assert.deepEqual(gone(t), [false, false, false]);
+    await other.end();
+  });
+
+  test('a watcher started by hand while the question is open keeps its files', async () => {
+    const t = vm();
+    const other = await temperProcess('run');
+    whileAsked(t, () => writeFileSync(statePaths(t.home).pid, `${other.pid}\n`));
+    assert.equal(await t.uninstall(), 1);
+    assert.match(t.output(), new RegExp(`so the rest stays\\. First stop it: kill ${other.pid}\nThen run temper`));
+    assert.deepEqual(gone(t), [false, false, false]);
+    await other.end();
+  });
+
+  test('a service that is still stopping is waited for by the user, not killed', async () => {
+    const t = vm();
+    t.service.active = 'deactivating';
+    writeFileSync(statePaths(t.home).pid, `${process.ppid}\n`);
+    assert.equal(await t.uninstall(), 1);
+    assert.equal(
+      t.output(),
+      'The watcher is still stopping, so nothing was removed. Run temper uninstall again in a minute or two.',
+    );
+  });
+
+  test("a card session's file that can't be read stops nothing, and is said", async () => {
+    for (const shut of ['cards', 'cards/LINK-9.pid']) {
+      const t = vm({ answers: [''] });
+      mkdirSync(statePaths(t.home).cards);
+      writeFileSync(join(t.state, 'cards/LINK-9.pid'), '1 abc');
+      chmodSync(join(t.state, shut), 0);
+      assert.equal(await t.uninstall(), 0, t.output());
+      chmodSync(join(t.state, shut), 0o755);
+      const what = `\nA card session may still run: ~/.local/state/temper-watch/${shut} can't be read (EACCES`;
+      assert.ok(t.output().includes(what), t.output());
+      assert.equal(t.keys().length, 2);
+      assert.match(t.output(), /\n {2}Delete\?\n/);
+    }
+  });
+
+  describe('a state folder that can not take the lock', () => {
+    const NO_LOCK =
+      /\ntemper can't lock its state folder \(E\w+: .+\)\. Don't run another temper command until this one ends\.\n/;
+
+    test('a link to a place that is gone is deleted, and the lock is taken', async () => {
+      const t = vm({ answers: ['y'] });
+      const to = join(t.home, 'state');
+      renameSync(t.state, join(t.home, 'elsewhere'));
+      symlinkSync(to, t.state);
+      assert.equal(await t.uninstall(), 0, t.output());
+      assert.match(
+        t.output(),
+        /^Deleted ~\/\.local\/state\/temper-watch, a link to ~\/state, which is gone\.\nStopped the/,
+      );
+      assert.deepEqual(gone(t), [true, true, true]);
+      assert.equal(lstatSync(t.state, { throwIfNoEntry: false }), undefined);
+      assert.equal(existsSync(to), false);
+    });
+
+    test('a file in its place: it goes on without the lock, names the file, and deletes it after y', async () => {
+      const t = vm({ answers: ['y'] });
+      renameSync(t.state, join(t.home, 'elsewhere'));
+      writeFileSync(t.state, 'mine');
+      assert.equal(await t.uninstall(), 0, t.output());
+      assert.match(`\n${t.output()}`, NO_LOCK);
+      assert.match(t.output(), /\n {2}a file in the place of its state folder +4 B +~\/\.local\/state\/temper-watch\n/);
+      assert.equal(t.keys().length, 2);
+      assert.deepEqual(gone(t), [true, true, true]);
+    });
+
+    test('one that takes no new file, as on a full disk: the service, the keys and the rest go', async () => {
+      const t = vm({ answers: ['y'] });
+      chmodSync(t.state, 0o555);
+      assert.equal(await t.uninstall(), 1);
+      chmodSync(t.state, 0o755);
+      assert.match(`\n${t.output()}`, NO_LOCK);
+      assert.equal(existsSync(unitPath(t.home)), false);
+      assert.equal(t.keys().length, 2);
+      assert.deepEqual(gone(t), [false, true, true]);
+    });
+
+    test(
+      'another temper command is then found by its process',
+      { skip: !existsSync('/proc/self/cmdline') },
+      async () => {
+        const t = vm();
+        chmodSync(t.state, 0o555);
+        const other = await temperProcess('prune');
+        assert.equal(await t.uninstall(), 1);
+        assert.equal(t.output(), `temper prune is running (pid ${other.pid}). Try again when it ends.`);
+        assert.equal(t.service.active, 'active');
+        await other.end();
+      },
+    );
+  });
+
   test('a card session that a killed watcher left running is ended', async () => {
     const t = vm({ answers: [''] });
     const { cards } = statePaths(t.home);
@@ -638,9 +847,16 @@ describe('a half-broken VM', { concurrency: true }, () => {
     installed(none.home);
     assert.equal(await main(['uninstall'], none.vm), 0, none.output());
     assert.equal(existsSync(unitPath(none.home)), false);
-    assert.doesNotMatch(none.output(), /Delete|gh auth|linger|plugin uninstall/);
+    assert.doesNotMatch(none.output(), /Delete|gh auth|linger|plugin uninstall|password still works/);
     assert.match(none.output(), /npm uninstall -g @gatebolt\/temper$/);
     assert.equal(existsSync(statePaths(none.home).state), false);
+  });
+
+  test("the user's own sign-in in gh is not said to be on the page of tokens", async () => {
+    const t = vm({ answers: ['y'], programs: { gh: 'echo gho_made_up' } });
+    assert.equal(await t.uninstall(), 0, t.output());
+    assert.match(t.output(), /\n {2}gh is still signed in to GitHub: gh auth logout\n/);
+    assert.doesNotMatch(t.output(), /gho_made_up|personal-access-tokens/);
   });
 
   test('a sign-in alone is asked about, and Enter leaves nothing new behind', async () => {

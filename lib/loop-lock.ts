@@ -60,6 +60,16 @@ export function commandAlive(pid: number, verbs: string[], seam: Seam = {}) {
   return alive(pid, isCommand, seam);
 }
 
+// The verb of the `temper <verb>` that this pid is, or null.
+export function commandVerb(pid: number): string | null {
+  try {
+    const { script, verb } = scriptAndVerb(commandLineOf(pid));
+    return script === 'temper' ? (verb ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 // Null once `pidFile` holds `pid`, else the pid of the live loop that holds it. `onStale` is a test seam.
 export function takeLock(pidFile: string, { pid = process.pid, isAlive = loopAlive, onStale = () => {} }: {
   pid?: number;

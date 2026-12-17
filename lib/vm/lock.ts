@@ -1,8 +1,8 @@
 // One at a time of the commands that change what the watcher runs on. The pause can't say so: the user's own pause looks
 // the same whoever works under it.
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { commandAlive, releaseLock, takeLock } from '../loop-lock.ts';
+import { commandAlive, commandVerb, releaseLock, takeLock } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 import type { Vm } from './context.ts';
 
@@ -24,6 +24,8 @@ const recordFile = (home: string) => path.join(statePaths(home).state, 'command.
 export const lockFiles = (home: string) => [recordFile(home), `${recordFile(home)}.tmp`, lockFile(home)];
 
 export class CommandRunning extends Error {}
+// The state folder takes no lock. Nothing was run.
+export class NoLock extends Error {}
 export const holderName = ({ by }: Holder) => (by ? `temper ${by}` : 'another temper command');
 export const runningText = (holder: Holder) =>
   `${holderName(holder).replace(/^a/, 'A')} is running (pid ${holder.pid}). Try again when it ends.`;
@@ -97,11 +99,39 @@ export function lockHolder(home: string): Holder | null {
 // Whether this process is a program that the lock's holder started, and so works under its lock.
 export const isUnderLock = (home: string) => readRecord(home)?.children.some((c) => c.pid === process.pid) ?? false;
 
+// Another of these commands that this user runs now, found by its process: for when no lock can tell. Null without /proc.
+export function commandByProcess(): Holder | null {
+  const uid = process.getuid?.();
+  const isOther = (pid: number) => {
+    try {
+      return pid !== process.pid && statSync(`/proc/${pid}`).uid === uid;
+    } catch {
+      return false;
+    }
+  };
+  let pids: number[] = [];
+  try {
+    pids = readdirSync('/proc').map(Number).filter(Number.isInteger).filter(isOther);
+  } catch {
+    /* no /proc */
+  }
+  for (const pid of pids) {
+    const verb = commandVerb(pid);
+    if (verb && VERBS.includes(verb)) return { by: verb.replace(/^finish-/, '') as LockedBy, pid };
+  }
+  return null;
+}
+
 // Runs `fn` while no other of these commands can, or throws CommandRunning. `fn` must run its programs with the vm it is
 // given: those are recorded, so that the lock holds until they have ended even when this process is killed.
 export async function locked<T>(vm: Vm, by: LockedBy, fn: (vm: Vm) => Promise<T>): Promise<T> {
   const { home } = vm;
-  const taken = takeLock(lockFile(home), { isAlive: (pid) => livePid(home, pid) !== null });
+  let taken: ReturnType<typeof takeLock>;
+  try {
+    taken = takeLock(lockFile(home), { isAlive: (pid) => livePid(home, pid) !== null });
+  } catch (err) {
+    throw new NoLock((err as Error).message);
+  }
   if (taken !== null) {
     const holder = lockHolder(home);
     throw new CommandRunning(holder ? runningText(holder) : 'Another temper command was running. Try again.');

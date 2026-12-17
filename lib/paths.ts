@@ -15,6 +15,12 @@ export function statePaths(home = os.homedir()) {
   };
 }
 
+// All that temper makes in the state folder itself. temper uninstall names the rest before it deletes the folder.
+const STATE_FILES =
+  /^((events|card)\.(log|gitconfig)|(status|pause|prs|command|install-unfinished)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
+const STATE_FOLDERS = /^(boards|cards|keys|land|safety-net|transcripts|upkeep)$/;
+export const isStateName = (name: string) => STATE_FILES.test(name) || STATE_FOLDERS.test(name);
+
 export const shareDir = (home: string) => path.join(home, '.local', 'share', 'temper-watch');
 
 // The card sessions' wrapper scripts: outside the state dir, which Safety Net denies to card sessions.

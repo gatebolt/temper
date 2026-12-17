@@ -4,7 +4,19 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from '
 import path from 'node:path';
 import { removeComposeProject } from '../docker-cleanup.ts';
 import { mirrorProblem } from '../githost/github.ts';
-import { cloneDir, isRepo, mirrorDir, mirrorsDir, reposDir, shareDir } from '../paths.ts';
+import {
+  cloneDir,
+  hooksDir,
+  isRepo,
+  isStateName,
+  mirrorDir,
+  mirrorsDir,
+  reposDir,
+  shareDir,
+  statePaths,
+  trashDir,
+  wrapperDir,
+} from '../paths.ts';
 import { distrustedConfig, realish, runGit, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import { askGithub, oneLine, storedToken } from './checks.ts';
 import type { Vm } from './context.ts';
@@ -23,8 +35,8 @@ export type Worktree = { path: string; at: string; branch: string | null; head: 
 // Something found here: `what`, as in `has uncommitted changes`, then the place `at`, if that says more.
 export type Found = { what: string; at?: string };
 // Work that exists only here, or may. `what` follows the name of its branch, or "it" without one.
-// `unsure` is why GitHub's side of it can't be told.
-export type Work = Found & { branch: string | null; see?: string; unsure?: string };
+// `unsure` is why GitHub's side of it can't be told, and `isClosed` is for what can't be looked into at all.
+export type Work = Found & { branch: string | null; see?: string; unsure?: string; isClosed?: true };
 
 export const seeText = ({ what, see }: { what: string; see: string }) =>
   `see ${/\b(commits|changes)\b/.test(what) ? 'them' : 'it'}: ${oneLine(see)}`;
@@ -350,7 +362,7 @@ function fileWork(vm: Vm, copy: Copy, tree: Worktree, worktrees: Worktree[]): Wo
   const isClone = tree.path === worktrees[0].path;
   const { branch, at } = tree;
   const problem = isClone ? null : worktreeProblem(vm, copy, tree);
-  if (problem) return [{ branch, what: `its ${problem}` }];
+  if (problem) return [{ branch, what: `its ${problem}`, isClosed: true }];
   if (!isThere(at)) return [];
   const gitDir = isClone ? path.join(at, '.git') : entryOf(copy, tree);
   const where = ['-C', at, '--git-dir', gitDir, '--work-tree', at];
@@ -448,7 +460,7 @@ export async function allWorkIn(vm: Vm, copy: Copy): Promise<Work[]> {
 // Commits that the watcher took into the mirror to push, and that only the mirror still has.
 export async function mirrorWork(vm: Vm, copy: Copy): Promise<Work[]> {
   const problem = mirrorProblem(copy.mirror);
-  if (problem) return [{ branch: null, what: `its mirror ${problem}` }];
+  if (problem) return [{ branch: null, what: `its mirror ${problem}`, isClosed: true }];
   const mounted = mountIn(copy.mirror);
   if (mounted) return [{ branch: null, what: 'its mirror has a folder from another disk', at: mounted }];
   const found: Work[] = [];
@@ -457,6 +469,51 @@ export async function mirrorWork(vm: Vm, copy: Copy): Promise<Work[]> {
     found.push(...(await commitWork(vm, copy, { rev, name: ref, branch: `its mirror's ${name}` }, true)));
   }
   return found;
+}
+
+// What lies among temper's own things, in its share folder and its state folder, and isn't of temper's making.
+export function strangers(home: string): string[] {
+  const { state } = statePaths(home);
+  const kindOf = (file: string) => lstatSync(file, { throwIfNoEntry: false });
+  const others = (dir: string, isOurs: (file: string, name: string) => boolean) =>
+    kindOf(dir)?.isDirectory()
+      ? entries(dir)
+          .map((name) => path.join(dir, name))
+          .filter((file) => !isOurs(file, path.basename(file)))
+      : [];
+  // A link is told where its repo is looked at.
+  const canBeRepo = (file: string, name: string) =>
+    isRepo(`${path.basename(path.dirname(file))}/${name}`) && !kindOf(file)?.isFile();
+  const isOwner = (file: string, name: string) => isRepo(`${name}/x`) && !kindOf(file)?.isFile();
+  const perOwner = (dir: string, isOurs: typeof canBeRepo) => [
+    ...others(dir, isOwner),
+    ...entries(dir).flatMap((owner) => others(path.join(dir, owner), isOurs)),
+  ];
+  const known = [wrapperDir, hooksDir, mirrorsDir, reposDir, trashDir].map((of) => of(home));
+  return [
+    ...others(state, (_, name) => isStateName(name)),
+    ...others(shareDir(home), (file) => known.includes(file)),
+    ...perOwner(reposDir(home), canBeRepo),
+    ...perOwner(mirrorsDir(home), (file, name) => name.endsWith('.git') && canBeRepo(file, name)),
+  ];
+}
+
+// Whether the clone or a worktree of it has files that git ignores, but for node_modules. False when it can't be told.
+export function hasIgnored(vm: Vm, copy: Copy): boolean {
+  const outside = [`:(exclude)${WORKTREES}`, ':(exclude,glob)**/node_modules/**'];
+  const list = ['ls-files', '-o', '-i', '--exclude-standard', '-z', '--', '.', ...outside];
+  try {
+    if (distrust(vm.home, copy)) return false;
+    return worktreesOf(copy).some((tree, n) => {
+      if (!isThere(tree.at) || (n > 0 && worktreeProblem(vm, copy, tree))) return false;
+      const gitDir = n > 0 ? entryOf(copy, tree) : path.join(tree.at, '.git');
+      const files = filesGit(['-C', tree.at, '--git-dir', gitDir, '--work-tree', tree.at], list).split('\0');
+      // node_modules itself is one when it is a link.
+      return files.some((file) => file && path.basename(file) !== 'node_modules');
+    });
+  } catch {
+    return false;
+  }
 }
 
 // Every branch in every clone that exists only on this VM, or may. One without a branch is about the clone. A mirror counts
@@ -468,12 +525,17 @@ export async function workOnlyHere(vm: Vm): Promise<(Work & { repo: string })[]>
   for (const file of strangersIn(vm.home).filter(isThere)) {
     found.push({ repo: path.basename(file), branch: null, what: "isn't a folder that temper made", at: file });
   }
+  const others = strangers(vm.home);
+  for (const file of others) {
+    found.push({ repo: path.basename(file), branch: null, what: "isn't something temper made", at: file });
+  }
   for (const copy of copies(vm.home)) {
     const { repo } = copy;
+    if ([copy.clone, copy.mirror].some((file) => others.includes(file))) continue;
     const hasClone = isThere(copy.clone);
     const problem = hasClone ? distrust(vm.home, copy) : null;
     if (problem) {
-      found.push({ repo, branch: null, what: `can't be looked at: ${problem}` });
+      found.push({ repo, branch: null, what: `can't be looked at: ${problem}`, isClosed: true });
       continue;
     }
     try {
@@ -481,7 +543,7 @@ export async function workOnlyHere(vm: Vm): Promise<(Work & { repo: string })[]>
       found.push(...work.map((w) => ({ ...w, repo })));
     } catch (err) {
       if (vm.signal.aborted) throw err;
-      found.push({ repo, branch: null, what: `can't be looked at: ${reasonOf(err)}` });
+      found.push({ repo, branch: null, what: `can't be looked at: ${reasonOf(err)}`, isClosed: true });
     }
   }
   return found;

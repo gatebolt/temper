@@ -26,7 +26,7 @@ import { withSession } from '../lib/kaneo-auth.ts';
 import { keyNames } from '../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
 import { githubHost } from '../lib/githost/github.ts';
-import { mirrorDir, statePaths } from '../lib/paths.ts';
+import { isStateName, mirrorDir, statePaths } from '../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
@@ -1055,6 +1055,7 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.deepEqual([call.env.GIT_CONFIG_COUNT, call.env.GIT_CONFIG_KEY_0, call.env.GIT_CONFIG_VALUE_0],
     ['1', 'core.hooksPath', join(t.home, '.local', 'share', 'temper-watch', 'hooks')]);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
+  assert.deepEqual(readdirSync(t.state).filter((name) => !isStateName(name)), [], 'temper uninstall would not know these');
 });
 
 test('the card session gets no GitHub token and a git config with only the user\'s identity', async () => {
