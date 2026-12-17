@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { COLUMNS } from '../lib/workflow.mjs';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const TOKEN = 'tok-SECRET-123';
@@ -20,10 +21,10 @@ async function boot() {
 
 afterEach(async () => { await fake?.close(); fake = undefined; });
 
-function run(verb, { flags = ['--workspace', 'ws1'] } = {}) {
+function run(verb, { flags = ['--workspace', 'ws1'], env = {} } = {}) {
   return new Promise((resolve) => {
     execFile(process.execPath, [BIN, verb, ...flags], {
-      env: { PATH: process.env.PATH, HOME: home, TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: TOKEN },
+      env: { PATH: process.env.PATH, HOME: home, TEMPER_KANEO_URL: fake.url, TEMPER_KANEO_TOKEN: TOKEN, ...env },
     }, (error, stdout, stderr) => {
       let json;
       try { json = JSON.parse(stdout); } catch { /* not JSON */ }
@@ -169,4 +170,139 @@ test('columns-check needs --workspace', async () => {
   await boot();
   const r = await run('columns-check', { flags: [] });
   assert.equal(r.code, 2);
+});
+
+const fix = (ids, { workspace = 'ws1', env } = {}) => run('columns-fix', {
+  flags: ['--workspace', workspace, '--json', JSON.stringify({ projects: ids })], env,
+});
+const fixed = async (...ids) => {
+  const r = await fix(ids);
+  assert.equal(r.code, 0, r.stderr);
+  return r.json;
+};
+const namesOf = (board) => fake.state.columns.filter((c) => c.projectId === board.id)
+  .sort((a, b) => a.position - b.position).map((c) => c.name);
+const onlyGets = (since) => fake.requests.slice(since).every((r) => r.method === 'GET');
+
+test('columns-fix arranges a default board and reports what was off', async () => {
+  await boot();
+  const board = fake.state.addProject({ name: 'Fresh' });
+  fake.state.addTask({ projectId: board.id, column: 'To Do' });
+  const todo = fake.state.columns.find((c) => c.projectId === board.id && c.name === 'To Do');
+  const before = await entryOf(board);
+  const card = structuredClone(fake.state.tasks.find((t) => t.projectId === board.id));
+  const [result] = await fixed(board.id);
+  assert.deepEqual(result, { ...before, changed: true });
+  assert.deepEqual(namesOf(board), COLUMNS);
+  const final = fake.state.columns.filter((c) => c.projectId === board.id && c.isFinal).map((c) => c.name);
+  assert.deepEqual(final, ['Done']);
+  const kept = fake.state.columns.find((c) => c.id === todo.id);
+  assert.equal(kept.name, 'Backlog');
+  assert.deepEqual(fake.state.tasks.find((t) => t.projectId === board.id), card);
+});
+
+test('after a fix, check finds the board right and a second fix writes nothing', async () => {
+  await boot();
+  const boards = [
+    fake.state.addProject({ name: 'Default' }),
+    boardWith([...COLUMNS].reverse(), { project: { name: 'Reversed' } }),
+    boardWith([...COLUMNS, 'blocked '], { project: { name: 'Dupe' } }),
+  ];
+  await fixed(...boards.map((b) => b.id));
+  for (const board of boards) assert.equal((await entryOf(board)).ok, true, board.name);
+  const seen = fake.requests.length;
+  const again = await fixed(...boards.map((b) => b.id));
+  assert.deepEqual(again.map((r) => r.changed), [false, false, false]);
+  assert.ok(onlyGets(seen));
+});
+
+test('a gap in the positions is not a wrong order', async () => {
+  await boot();
+  const board = boardWith([...COLUMNS, 'Doing'], { positions: [...COLUMNS.map((_, i) => i), 9] });
+  assert.equal((await entryOf(board)).ok, true);
+  const seen = fake.requests.length;
+  const [result] = await fixed(board.id);
+  assert.equal(result.changed, false);
+  assert.ok(onlyGets(seen));
+});
+
+test('a fix touches nothing but columns', async () => {
+  await boot();
+  const board = fake.state.addProject({ name: 'Fresh' });
+  fake.state.addTask({ projectId: board.id, column: 'To Do' });
+  const keys = ['tasks', 'comments', 'activity', 'labels', 'taskLabels', 'projects', 'members', 'roles', 'invitations'];
+  const before = structuredClone(Object.fromEntries(keys.map((k) => [k, fake.state[k]])));
+  const seen = fake.requests.length;
+  await fixed(board.id);
+  for (const k of keys) assert.deepEqual(fake.state[k], before[k], k);
+  const writes = fake.requests.slice(seen).filter((r) => r.method !== 'GET');
+  assert.ok(writes.length > 0);
+  assert.ok(writes.every((r) => r.path.startsWith('/api/column/') && r.method !== 'DELETE'), JSON.stringify(writes));
+});
+
+test("the user's columns stay after temper's", async () => {
+  await boot();
+  const board = boardWith(['Doing', 'To Do', 'QA', 'Done']);
+  await fixed(board.id);
+  assert.deepEqual(namesOf(board), [...COLUMNS, 'Doing', 'QA']);
+});
+
+test('an empty To Do beside a Backlog is kept', async () => {
+  await boot();
+  const board = boardWith([...COLUMNS, 'To Do']);
+  const [result] = await fixed(board.id);
+  assert.deepEqual(result.todo, { cards: 0 });
+  assert.ok(namesOf(board).includes('To Do'));
+});
+
+test("one failing board doesn't stop the others, and a second run finishes it", async () => {
+  await boot();
+  const first = fake.state.addProject({ name: 'First' });
+  const second = fake.state.addProject({ name: 'Second' });
+  fake.state.refuseColumns = (method, projectId) => method === 'PUT' && projectId === first.id;
+  const results = await fixed(first.id, second.id);
+  assert.equal(typeof results[0].error, 'string');
+  assert.equal(results[1].changed, true);
+  fake.state.refuseColumns = undefined;
+  await fixed(first.id, second.id);
+  assert.equal((await entryOf(first)).ok, true);
+  assert.equal((await entryOf(second)).ok, true);
+});
+
+test('a board outside the workspace is refused before any write', async () => {
+  await boot();
+  fake.state.workspaces.push({ id: 'ws2', name: 'Other' });
+  fake.state.addMember('ws2', 'u_owner', 'owner');
+  const mine = fake.state.addProject({ name: 'Mine' });
+  const other = fake.state.addProject({ workspaceId: 'ws2' });
+  const seen = fake.requests.length;
+  const r = await fix([mine.id, other.id]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, new RegExp(other.id));
+  assert.ok(onlyGets(seen));
+});
+
+test('columns-fix needs a list of projects', async () => {
+  await boot();
+  const seen = fake.requests.length;
+  assert.equal((await run('columns-fix')).code, 2);
+  assert.equal((await fix([])).code, 2);
+  const text = await run('columns-fix', { flags: ['--workspace', 'ws1', '--json', '{"projects":"x"}'] });
+  assert.equal(text.code, 2);
+  assert.ok(onlyGets(seen));
+});
+
+test('AI Snr Dev is refused', async () => {
+  await boot();
+  const board = fake.state.addProject({ name: 'Fresh' });
+  fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws1', BOT_ROLE, `${resource}:${action}`);
+  }
+  fake.state.sessions.set('bot-session-tok', 'u_bot');
+  const before = JSON.stringify(fake.state.columns);
+  const r = await fix([board.id], { env: { TEMPER_KANEO_TOKEN: 'bot-session-tok' } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.json[0].error, /permission/);
+  assert.equal(JSON.stringify(fake.state.columns), before);
 });

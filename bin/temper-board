@@ -65,6 +65,13 @@ async function main() {
     'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
     'columns-ensure': () => boardFor().ensureColumns(),
     'columns-check': async () => layout.checkBoards(client, need(workspace, 'workspace')),
+    'columns-fix': async () => {
+      const ids = args.projects;
+      if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string')) {
+        throw new UsageError('columns-fix needs --json \'{"projects":["<id>"]}\'');
+      }
+      return layout.fixBoards(client, need(workspace, 'workspace'), ids);
+    },
     'column-delete-todo': () => boardFor().deleteTodo(),
     'card-create': () => boardFor().createCard(args),
     'card-get': () => boardFor().getCard(args.ref),
