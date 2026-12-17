@@ -360,8 +360,8 @@ requests. Merging them is always yours.
 
 ### The key file
 
-On your own machine, `/temper:setup`, `/temper:ticket` and `/temper:project` act as
-you. They read the Kaneo URL and your API key from `~/.config/temper/kaneo`, two
+On your own machine, `/temper:setup`, `/temper:ticket`, `/temper:project` and
+`/temper:board` act as you. They read the Kaneo URL and your API key from `~/.config/temper/kaneo`, two
 lines:
 
 ```
