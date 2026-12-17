@@ -208,8 +208,10 @@ test('after a fix, check finds the board right and a second fix writes nothing',
     boardWith([...COLUMNS].reverse(), { project: { name: 'Reversed' } }),
     boardWith([...COLUMNS, 'blocked '], { project: { name: 'Dupe' } }),
   ];
-  await fixed(...boards.map((b) => b.id));
+  const first = await fixed(...boards.map((b) => b.id));
+  assert.equal(first[0].changed, true);
   for (const board of boards) assert.equal((await entryOf(board)).ok, true, board.name);
+  assert.deepEqual(namesOf(boards[2]), [...COLUMNS, 'blocked ']);
   const seen = fake.requests.length;
   const again = await fixed(...boards.map((b) => b.id));
   assert.deepEqual(again.map((r) => r.changed), [false, false, false]);
@@ -259,14 +261,27 @@ test("one failing board doesn't stop the others, and a second run finishes it", 
   await boot();
   const first = fake.state.addProject({ name: 'First' });
   const second = fake.state.addProject({ name: 'Second' });
-  fake.state.refuseColumns = (method, projectId) => method === 'PUT' && projectId === first.id;
+  fake.state.addTask({ projectId: first.id, column: 'To Do' });
+  fake.state.addTask({ projectId: second.id, column: 'To Do' });
+  const cards = structuredClone(fake.state.tasks);
+  // The rename and the first new column go through; the second new column is refused.
+  let posts = 0;
+  fake.state.refuseColumns = (method, projectId) => method === 'POST' && projectId === first.id && ++posts === 2;
   const results = await fixed(first.id, second.id);
   assert.equal(typeof results[0].error, 'string');
+  assert.equal(results[0].id, first.id);
+  assert.equal(results[0].name, 'First');
   assert.equal(results[1].changed, true);
+  const half = namesOf(first);
+  assert.ok(half.includes('Backlog') && half.includes('Grilling'), half.join());
+  assert.ok(!half.includes('Ready'), half.join());
+  assert.equal((await entryOf(first)).ok, false);
+  assert.equal((await entryOf(second)).ok, true);
   fake.state.refuseColumns = undefined;
   await fixed(first.id, second.id);
   assert.equal((await entryOf(first)).ok, true);
   assert.equal((await entryOf(second)).ok, true);
+  assert.deepEqual(fake.state.tasks, cards);
 });
 
 test('a board outside the workspace is refused before any write', async () => {
