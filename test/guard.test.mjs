@@ -478,5 +478,5 @@ test('the guard launcher denies when its body cannot load', async () => {
   assert.equal(r.code, 0);
   const out = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(out.permissionDecision, 'deny');
-  assert.match(out.permissionDecisionReason, /^temper guard: /);
+  assert.match(out.permissionDecisionReason, /^temper guard: the guard failed \(/);
 });

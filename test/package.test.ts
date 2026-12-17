@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readVersion } from '../lib/version.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 let base: string;
@@ -39,15 +40,11 @@ test('an internal helper runs from inside node_modules', () => {
 });
 
 test('the package carries what a card session loads', () => {
-  for (const f of [
-    'skills/card/SKILL.md',
-    'agents/comments-reviewer.md',
-    '.claude-plugin/plugin.json',
-    'bin/temper-guard',
-    'bin/package.json',
-    'lib/preflight.cjs',
-  ])
-    assert.ok(existsSync(join(dist, f)), f);
+  for (const dir of ['skills', 'agents', 'commands', 'bin']) {
+    const listing = (from: string) => readdirSync(join(from, dir), { recursive: true }).map(String).sort();
+    assert.deepEqual(listing(dist), listing(ROOT), dir);
+  }
+  for (const f of ['.claude-plugin/plugin.json', 'lib/preflight.cjs']) assert.ok(existsSync(join(dist, f)), f);
 });
 
 test('the package carries no source, tests or scratch files', () => {
@@ -58,35 +55,60 @@ test('the package carries no source, tests or scratch files', () => {
   );
 });
 
-test('the guard denies a push from inside node_modules', () => {
+test('the compiled guard itself allows and refuses', () => {
+  const clone = join(base, 'clone');
+  const worktree = join(clone, '.claude', 'worktrees', 'x');
+  mkdirSync(worktree, { recursive: true });
   const contextFile = join(base, 'context.json');
   writeFileSync(
     contextFile,
     JSON.stringify({
-      clone: base,
+      clone,
       projectId: 'p',
       kaneoUrl: 'http://localhost:1',
-      stateDir: base,
-      safetyNetDir: base,
-      mirrorsDir: base,
+      stateDir: join(base, 'state'),
+      safetyNetDir: join(base, 'state', 'safety-net'),
+      mirrorsDir: join(base, 'mirrors'),
     }),
   );
-  const r = spawnSync(process.execPath, [join(dist, 'bin', 'temper-guard'), '--context', contextFile], {
-    input: JSON.stringify({
-      tool_name: 'Bash',
-      tool_input: { command: 'git push origin main' },
-      cwd: base,
-      hook_event_name: 'PreToolUse',
-    }),
-    encoding: 'utf8',
-  });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  const guard = (command: string) =>
+    spawnSync(process.execPath, [join(dist, 'bin', 'temper-guard'), '--context', contextFile], {
+      input: JSON.stringify({
+        tool_name: 'Bash',
+        tool_input: { command },
+        cwd: worktree,
+        hook_event_name: 'PreToolUse',
+      }),
+      encoding: 'utf8',
+    });
+  const allowed = guard('ls');
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.equal(allowed.stdout, '');
+  const refused = guard('temper-watch status');
+  assert.equal(refused.status, 0, refused.stderr);
+  const reason = JSON.parse(refused.stdout).hookSpecificOutput.permissionDecisionReason;
+  assert.equal(reason, "temper guard: temper-watch is the watcher's, never a card session's");
 });
 
-test('the launchers import compiled files', () => {
-  for (const name of ['temper-guard', 'temper-board', 'temper-gates', 'temper-review-plan', 'temper-watch'])
-    assert.doesNotMatch(readFileSync(join(dist, 'bin', name), 'utf8'), /\.ts'/, name);
+test('no launcher names a .ts file', () => {
+  for (const name of readdirSync(join(dist, 'bin'))) {
+    assert.doesNotMatch(readFileSync(join(dist, 'bin', name), 'utf8'), /\.ts\b/, name);
+  }
+});
+
+test('readVersion gives null when the version can not be read', () => {
+  const plugin = (text?: string) => {
+    const dir = mkdtempSync(join(base, 'plugin-'));
+    if (text !== undefined) {
+      mkdirSync(join(dir, '.claude-plugin'));
+      writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), text);
+    }
+    return dir;
+  };
+  assert.equal(readVersion(plugin()), null);
+  assert.equal(readVersion(plugin('{not json')), null);
+  assert.equal(readVersion(plugin('{"version": 1}')), null);
+  assert.equal(readVersion(plugin('{"version": "1.2.3"}')), '1.2.3');
 });
 
 test('temper-preflight still runs as CommonJS and finds its key file loader', () => {
