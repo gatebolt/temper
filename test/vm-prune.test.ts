@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   chmodSync,
   existsSync,
@@ -14,8 +16,9 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
-import { cloneDir, mirrorDir, statePaths } from '../lib/paths.ts';
+import { cloneDir, mirrorDir, shareDir, statePaths } from '../lib/paths.ts';
 import { composeProjects, onlyHere, sizeOf, workOnlyHere } from '../lib/vm/leftovers.ts';
+import { mountIn } from '../lib/vm/files.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
@@ -558,6 +561,47 @@ describe("work that git status can't see", { concurrency: true }, () => {
     assert.match(t.output(), /Done, but has 1 commit that was never pushed\n/);
   });
 
+  test('a bare repo in an ignored folder', async () => {
+    const t = one();
+    exclude(t.dir, 'vendor/');
+    const bare = join(t.tree, 'vendor', 'lib');
+    mkdirSync(bare, { recursive: true });
+    hermeticGit(['init', '-q', '--bare', bare]);
+    await t.prune();
+    assert.match(t.output(), /Done, but holds another git repo: \S+vendor\/lib\n/);
+  });
+
+  test('a file that differs from a tracked one by case only', async () => {
+    const t = one({ answers: [''] });
+    git(t.dir, 'config', 'core.ignorecase', 'true');
+    writeFileSync(join(t.tree, 'WORK.txt'), 'only here');
+    await t.prune();
+    // A disk that ignores case has one file of the two.
+    assert.match(t.output(), /Done, but has uncommitted changes\n/);
+  });
+
+  test('a staged change of a submodule', async () => {
+    const t = one();
+    const head = git(t.tree, 'rev-parse', 'HEAD');
+    git(t.tree, 'update-index', '--add', '--cacheinfo', `160000,${head},sub`);
+    git(t.tree, 'commit', '-q', '-m', 'sub');
+    t.onGithub.add(git(t.tree, 'rev-parse', 'HEAD'));
+    git(t.tree, 'update-index', '--cacheinfo', `160000,${git(t.tree, 'rev-parse', 'HEAD')},sub`);
+    await t.prune();
+    assert.match(t.output(), /Done, but has uncommitted changes\n/);
+  });
+
+  test('a folder from another disk, or mounted from the same one', () => {
+    const t = vm([]);
+    const dir = join(t.home, 'tree');
+    const inner = join(dir, 'node_modules', 'data');
+    mkdirSync(inner, { recursive: true });
+    assert.equal(mountIn(dir, { mounts: [] }), null);
+    const stat = (file: string) => ({ dev: file === inner ? 2 : 1 });
+    assert.equal(mountIn(dir, { stat, mounts: [] }), inner);
+    assert.equal(mountIn(dir, { mounts: ['/', `${dir}-other`, inner] }), inner);
+  });
+
   test('a pick of several commits in progress', async () => {
     const t = one();
     mkdirSync(join(t.dir, '.git', 'worktrees', 'link-12-health', 'sequencer'));
@@ -566,58 +610,231 @@ describe("work that git status can't see", { concurrency: true }, () => {
   });
 });
 
+const trashOf = (t: World) => join(shareDir(t.home), 'pruned');
+const inTrash = (t: World) => (existsSync(trashOf(t)) ? readdirSync(trashOf(t)) : []);
+
 describe('a deletion that fails partway', { concurrency: true }, () => {
   // A file that can be deleted, then one that can't.
-  const stuck = (dir: string) => {
+  const stick = (dir: string) => {
     const locked = join(dir, 'locked');
     mkdirSync(locked, { recursive: true });
     for (const file of [join(dir, 'a'), join(locked, 'x')]) writeFileSync(file, 'x');
     chmodSync(locked, 0o555);
-    return () => chmodSync(locked, 0o755);
   };
+  const free = (t: World) => assert.equal(spawnSync('chmod', ['-R', 'u+w', trashOf(t)]).status, 0);
 
-  test('a worktree: it says so, and the next run finishes it', async () => {
+  test('a worktree: what is left lies in the trash, and the next run finishes it', async () => {
     const t = vm([links(card(12, 'Done'))], { answers: ['y', 'y'] });
     const dir = t.clone(LINKS);
     const tree = t.build(LINKS, 'feat/link-12-health');
-    writeFileSync(join(tree, '.gitignore'), 'data/\n');
-    t.onGithub.add(t.commit(tree, 'ignore'));
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), 'data/\n');
     t.cardFiles('LINK-12');
-    const free = stuck(join(tree, 'data'));
+    stick(join(tree, 'data'));
     assert.equal(await t.prune(), 1);
     assert.match(
       t.stderr(),
-      /LINK-12's code files were only partly deleted: EACCES.*\. Left: ~\S+link-12-health, feat\/link-12-health, /,
+      /LINK-12's code files were only partly deleted: EACCES.*\. Left: ~\/\.local\/share\/temper-watch\/pruned\/judged-\w+\.$/,
     );
     assert.doesNotMatch(t.output(), /Nothing was deleted|Deleted/);
     assert.match(t.stdout(), /\n1 item was partly deleted, which freed \d+ B\. Run temper prune again to finish it\.$/);
-    assert.equal(t.cardsLeft().length, 5);
-    free();
-    assert.equal(await t.prune(), 0, t.output());
-    assert.match(t.stdout(), /Deleted 1 item and freed [^\n]+$/);
     assert.equal(existsSync(tree), false);
     assert.deepEqual(t.branches(LINKS), ['main']);
     assert.deepEqual(t.cardsLeft(), []);
-    assert.ok(existsSync(join(dir, 'README.md')));
+    assert.equal(git(dir, 'worktree', 'list').split('\n').length, 1);
+    free(t);
+    // Its old path is in use again by then, and is none of this run's business.
+    mkdirSync(tree, { recursive: true });
+    writeFileSync(join(tree, 'mine'), '');
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.stdout(), /\n {2}LINK-12 {3}left by an earlier prune {3}code files {3}[\d.]+ K?B\n/);
+    assert.match(t.stdout(), /Deleted 1 item and freed [^\n]+$/);
+    assert.ok(existsSync(join(tree, 'mine')));
+    assert.equal(existsSync(trashOf(t)), false);
   });
 
-  test('a clone, in its files, in one of its worktrees, in its .git or in its mirror: the next run finishes it', async () => {
+  test('a clone or its mirror: both paths are free, also for a repo that is linked again', async () => {
     const OLD = 'gatebolt/old-app';
     for (const at of ['data', '.claude/worktrees/old-1-x/data', '.git/data', 'mirror']) {
       const t = vm([links()], { answers: ['y', 'y'] });
       const dir = t.clone(OLD);
       t.build(OLD, 'feat/old-1-x');
       writeFileSync(join(dir, '.git', 'info', 'exclude'), 'data\n');
-      const free = stuck(at === 'mirror' ? join(mirrorDir(t.home, OLD), 'data') : join(dir, at));
+      stick(at === 'mirror' ? join(mirrorDir(t.home, OLD), 'data') : join(dir, at));
       assert.equal(await t.prune(), 1, at);
       assert.match(t.stderr(), /old-app's whole clone was only partly deleted: EACCES/, at);
-      assert.doesNotMatch(t.output(), /Nothing was deleted/);
-      if (at === '.git/data') chmodSync(join(dir, '.git.pruned', 'data', 'locked'), 0o755);
-      else free();
+      assert.equal(existsSync(dir) || existsSync(mirrorDir(t.home, OLD)), false, at);
+      free(t);
+      t.boards.push({ key: 'old', repo: OLD });
+      mkdirSync(dir);
       assert.equal(await t.prune(), 0, `${at}\n${t.output()}`);
-      assert.equal(existsSync(dir), false, at);
-      assert.equal(existsSync(mirrorDir(t.home, OLD)), false, at);
+      assert.deepEqual(inTrash(t), [], at);
+      assert.ok(existsSync(dir));
     }
+  });
+
+  test('Ctrl-C in a long deletion takes effect, and the next run finishes it', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: ['y', 'y'] });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), 'data/\n');
+    mkdirSync(join(tree, 'data'));
+    for (let n = 0; n < 5000; n++) writeFileSync(join(tree, 'data', String(n)), 'x');
+    const cancel = setInterval(() => inTrash(t).some((name) => name.startsWith('judged-')) && t.cancel(), 1);
+    assert.equal(await t.prune(), 130, t.output());
+    clearInterval(cancel);
+    assert.match(
+      t.stderr(),
+      /LINK-12's code files were only partly deleted: it was stopped\. Left: ~\S+judged-\w+\.\n/,
+    );
+    assert.match(t.stdout(), /Run temper prune again to finish it\.$/);
+    assert.equal(inTrash(t).length, 1);
+    assert.equal(readPause(t.home), null);
+
+    const again = vm(t.boards, { answers: ['y'] });
+    mkdirSync(dirname(trashOf(again)), { recursive: true });
+    renameSync(trashOf(t), trashOf(again));
+    assert.equal(await again.prune(), 0, again.output());
+    assert.deepEqual(inTrash(again), []);
+  });
+});
+
+describe('what changes after it was judged', { concurrency: true }, () => {
+  const OLD = 'gatebolt/old-app';
+  // Calls `then` when GitHub is asked about this commit for the nth time: for the list, after the answer, in the trash.
+  const onAsk = (nth: number, sha: () => string, then: () => void): Route => {
+    let n = 0;
+    return (path) => {
+      if (path.endsWith(`/commits/${sha()}`) && ++n === nth) then();
+      return undefined;
+    };
+  };
+
+  test('a file written to its path while it is deleted is not lost', async () => {
+    for (const repo of [LINKS, OLD]) {
+      const t = vm([links(card(12, 'Done'))], { answers: ['y'] });
+      const dir = t.clone(repo);
+      const at = repo === LINKS ? t.build(LINKS, 'feat/link-12-health') : dir;
+      writeFileSync(join(dir, '.git', 'info', 'exclude'), 'a\ndata/\n');
+      writeFileSync(join(at, 'a'), '');
+      mkdirSync(join(at, 'data'));
+      for (let n = 0; n < 5000; n++) writeFileSync(join(at, 'data', String(n)), 'x');
+      const script = 'while [ -e "$0/a" ]; do :; done; echo "only here" > "$0/NOTES.md"';
+      const writer = spawn('sh', ['-c', script, at], { stdio: 'ignore' });
+      const ended = once(writer, 'exit');
+      assert.equal(await t.prune(), 0, t.output());
+      const [code] = await ended;
+      assert.ok(code !== 0 || existsSync(join(at, 'NOTES.md')), `${repo}: it was written, and deleted`);
+      assert.equal(existsSync(join(at, 'data')), false);
+    }
+  });
+
+  test('a commit made while GitHub is asked about another branch keeps an unlinked clone', async () => {
+    for (const nth of [1, 2]) {
+      let second = '';
+      let commit = () => {};
+      const t = vm([links()], {
+        answers: ['y'],
+        github: onAsk(
+          nth,
+          () => second,
+          () => commit(),
+        ),
+      });
+      const dir = t.clone(OLD);
+      const first = t.build(OLD, 'feat/old-1-x');
+      second = git(t.build(OLD, 'feat/old-2-x'), 'rev-parse', 'HEAD');
+      commit = () => void t.commit(first, 'only here');
+      await t.prune();
+      assert.ok(existsSync(join(first, 'work.txt')), `${nth}\n${t.output()}`);
+      assert.equal(git(dir, 'log', '-1', '--format=%s', 'feat/old-1-x'), 'only here');
+      assert.match(t.output(), /it has changed while it was looked at/);
+    }
+  });
+
+  test('a commit made once it lies in the trash brings it back whole', async () => {
+    let sha = '';
+    let commit = () => {};
+    const t = vm([links(card(12, 'Done'))], {
+      answers: ['y'],
+      github: onAsk(
+        3,
+        () => sha,
+        () => commit(),
+      ),
+    });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    sha = git(tree, 'rev-parse', 'HEAD');
+    commit = () => {
+      assert.equal(existsSync(tree), false);
+      const later = git(dir, 'commit-tree', '-p', sha, '-m', 'only here', `${sha}^{tree}`);
+      git(dir, 'update-ref', 'refs/heads/feat/link-12-health', later);
+    };
+    assert.equal(await t.prune(), 1);
+    assert.match(t.stderr(), /LINK-12 was kept: it has changed while it was looked at now\./);
+    assert.equal(git(tree, 'status', '--porcelain'), '');
+    assert.equal(git(tree, 'log', '-1', '--format=%s'), 'only here');
+    assert.deepEqual(inTrash(t), []);
+  });
+
+  test('when its old path is taken by then, it stays in the trash and is named, now and later', async () => {
+    let sha = '';
+    let change = () => {};
+    const t = vm([links()], {
+      answers: ['y'],
+      github: onAsk(
+        3,
+        () => sha,
+        () => change(),
+      ),
+    });
+    const dir = t.clone(OLD);
+    sha = git(t.build(OLD, 'feat/old-1-x'), 'rev-parse', 'HEAD');
+    change = () => {
+      const [moved] = inTrash(t);
+      writeFileSync(join(trashOf(t), moved, '0', 'new.txt'), 'only here');
+      mkdirSync(dir);
+    };
+    assert.equal(await t.prune(), 1);
+    assert.match(
+      t.stderr(),
+      /old-app was kept: main has uncommitted changes now\. Its old place is taken, so it is in ~\S+/,
+    );
+    const [moved] = inTrash(t);
+    assert.match(moved, /^moved-/);
+    assert.ok(existsSync(join(trashOf(t), moved, '0', 'new.txt')));
+    assert.ok((await workOnlyHere(t.vm)).some(({ what }) => what.includes(moved)));
+    t.boards.push({ key: 'old', repo: OLD });
+    rmSync(dir, { recursive: true });
+    mkdirSync(dir);
+    await t.prune();
+    assert.match(t.output(), /old-app {3}was moved to ~\S+ by a prune that was cut off, and its old place is taken\n/);
+  });
+
+  test('what a killed run had moved and not judged goes back, and is judged', async () => {
+    const t = vm([links(card(12, 'Done'))], { answers: [''] });
+    t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    writeFileSync(join(tree, 'new.txt'), 'only here');
+    const dir = join(trashOf(t), 'moved-abcdef');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'note.json'), JSON.stringify({ name: 'LINK-12', what: 'code files', from: [tree] }));
+    renameSync(tree, join(dir, '0'));
+    assert.equal(await t.prune(), 0, t.output());
+    assert.match(t.output(), /LINK-12 {3}Done, but has uncommitted changes\n/);
+    assert.ok(existsSync(join(tree, 'new.txt')));
+    assert.deepEqual(inTrash(t), []);
+  });
+
+  test('a note in the trash can not send a folder anywhere else', async () => {
+    const t = vm([links()]);
+    const outside = join(t.home, 'outside');
+    const dir = join(trashOf(t), 'moved-abcdef');
+    mkdirSync(join(dir, '0'), { recursive: true });
+    writeFileSync(join(dir, 'note.json'), JSON.stringify({ name: 'x', what: 'y', from: [outside] }));
+    await t.prune();
+    assert.equal(existsSync(outside), false);
+    assert.ok(existsSync(join(dir, '0')));
   });
 });
 
@@ -926,20 +1143,26 @@ describe('a change while the question is open', { concurrency: true }, () => {
     assert.equal(existsSync(t.second), false);
   });
 
-  test('Ctrl-C while deleting ends after the item at work and says what went', async () => {
-    const t = both();
-    t.answers.push('y');
-    const { push } = t.asked;
-    let commits = 0;
-    // GitHub is asked about each card's commit once for the list and once more before it is deleted.
-    t.asked.push = (...calls) => {
-      if (calls[0].url.includes('/commits/') && ++commits === 4) t.cancel();
-      return push.apply(t.asked, calls);
-    };
-    assert.equal(await t.prune(), 130);
-    assert.match(t.stdout(), /\nDeleted 1 item and freed /);
-    assert.deepEqual([t.first, t.second].map(existsSync), [false, true]);
-    assert.equal(readPause(t.home), null);
+  test('Ctrl-C while deleting ends with the item at work, which goes back or is gone', async () => {
+    // GitHub is asked about each commit for the list, then for each card after the answer and once more in the trash.
+    for (const [nth, says, left] of [
+      [4, /\nNothing was deleted\.$/, [true, true]],
+      [5, /\nDeleted 1 item and freed /, [false, true]],
+    ] as [number, RegExp, boolean[]][]) {
+      const t = both();
+      t.answers.push('y');
+      const { push } = t.asked;
+      let commits = 0;
+      t.asked.push = (...calls) => {
+        if (calls[0].url.includes('/commits/') && ++commits === nth) t.cancel();
+        return push.apply(t.asked, calls);
+      };
+      assert.equal(await t.prune(), 130);
+      assert.match(t.stdout(), says);
+      assert.deepEqual([t.first, t.second].map(existsSync), left);
+      assert.deepEqual(inTrash(t), []);
+      assert.equal(readPause(t.home), null);
+    }
   });
 
   test('a land that began in the repo keeps it', async () => {

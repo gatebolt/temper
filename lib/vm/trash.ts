@@ -1,0 +1,108 @@
+// Where prune moves a folder before it deletes it. Nothing that looks its old path up can write into it any more, so it is
+// judged for the last time in here, and only then deleted. The name says how far that came: a folder that was only moved
+// goes back to its place, and one that was judged is deleted without another look.
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { mirrorsDir, reposDir, shareDir } from '../paths.ts';
+import type { Vm } from './context.ts';
+import { deleteAt, entries, isThere, pathProblem } from './files.ts';
+import type { Tally } from './files.ts';
+
+const MOVED = 'moved-';
+const JUDGED = 'judged-';
+const NOTE = 'note.json';
+
+export const trashDir = (home: string) => path.join(shareDir(home), 'pruned');
+
+// What lies in one folder of the trash: whose it is, and the old path of each thing in it, which is named by its number.
+type Note = { name: string; what: string; from: string[] };
+export type Trash = Note & { dir: string; isJudged: boolean };
+
+const placeIn = (dir: string, n: number) => path.join(dir, String(n));
+
+// The folder is only worth keeping while something is in it.
+function tidy(home: string) {
+  try {
+    rmdirSync(trashDir(home));
+  } catch {
+    /* something else is in it */
+  }
+}
+
+// Moves folders of temper's own out of the way, all of them or none. Gives their place in the trash.
+export function moveAside(home: string, note: Note): Trash {
+  const root = trashDir(home);
+  for (const file of [root, ...note.from]) {
+    const problem = pathProblem(shareDir(home), file);
+    if (problem) throw new Error(problem);
+  }
+  mkdirSync(root, { recursive: true });
+  const trash = { ...note, dir: mkdtempSync(path.join(root, MOVED)), isJudged: false };
+  try {
+    writeFileSync(path.join(trash.dir, NOTE), `${JSON.stringify(note)}\n`);
+    note.from.forEach((file, n) => renameSync(file, placeIn(trash.dir, n)));
+  } catch (err) {
+    putBack(home, trash);
+    throw err;
+  }
+  return trash;
+}
+
+// Where in the trash the thing from this path lies now.
+export const placeOf = ({ dir, from }: Trash, file: string) => {
+  const n = from.indexOf(file);
+  return n < 0 ? file : placeIn(dir, n);
+};
+
+// Moves everything back to its old path. False when something stays in the trash, since its path is taken or gone.
+export function putBack(home: string, { dir, from }: Trash): boolean {
+  let isBack = true;
+  from.forEach((file, n) => {
+    const at = placeIn(dir, n);
+    if (!isThere(at)) return;
+    const parent = path.dirname(file);
+    const isOurs = [reposDir(home), mirrorsDir(home)].some((root) => isThere(parent) && !pathProblem(root, parent));
+    // A rename would replace an empty folder there.
+    if (isOurs && !isThere(file)) renameSync(at, file);
+    else isBack = false;
+  });
+  if (isBack && entries(dir).every((name) => name === NOTE)) rmSync(dir, { recursive: true });
+  else isBack = false;
+  tidy(home);
+  return isBack;
+}
+
+// From here on nobody looks at it again.
+export function approve(trash: Trash): Trash {
+  const dir = path.join(path.dirname(trash.dir), path.basename(trash.dir).replace(MOVED, JUDGED));
+  renameSync(trash.dir, dir);
+  return { ...trash, dir, isJudged: true };
+}
+
+// The note goes last, so that the rest of a deletion that fails still says whose it is.
+export async function emptyTrash(vm: Vm, { dir }: Trash, tally: Tally) {
+  const problem = pathProblem(shareDir(vm.home), dir);
+  if (problem) throw new Error(problem);
+  for (const name of entries(dir)) if (name !== NOTE) await deleteAt(vm, path.join(dir, name), tally);
+  rmSync(dir, { recursive: true });
+  tidy(vm.home);
+}
+
+// What earlier runs left in the trash.
+export function trashOf(home: string): Trash[] {
+  const root = trashDir(home);
+  if (pathProblem(shareDir(home), root)) return [];
+  return entries(root)
+    .filter((name) => [MOVED, JUDGED].some((start) => name.startsWith(start)))
+    .map((name) => {
+      const dir = path.join(root, name);
+      const trash = { name, what: 'files', from: [], dir, isJudged: name.startsWith(JUDGED) };
+      try {
+        const note = JSON.parse(readFileSync(path.join(dir, NOTE), 'utf8'));
+        const from = Array.isArray(note.from) ? note.from.map(String) : [];
+        return { ...trash, name: String(note.name), what: String(note.what), from };
+      } catch {
+        return trash;
+      }
+    });
+}

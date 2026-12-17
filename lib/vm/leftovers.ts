@@ -1,19 +1,24 @@
 // What temper's work leaves on this VM: clones, worktrees and Docker projects, and which of it exists nowhere else. Card
 // sessions can write the clones, so their folders, config and .git files are checked before any other git runs in them.
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { mirrorProblem } from '../githost/github.ts';
 import { cloneDir, isRepo, mirrorDir, mirrorsDir, reposDir, shareDir } from '../paths.ts';
 import { distrustedConfig, realish, runGit, safeGit, worktreesDirProblem } from '../safe-git.ts';
-import { shellWord } from '../shell-words.ts';
 import { askGithub, storedToken } from './checks.ts';
 import type { Vm } from './context.ts';
+import { entries, isThere, mountIn, pathProblem, reasonOf, shown, word } from './files.ts';
 import { limited } from './programs.ts';
 import { firstLine } from './service.ts';
+import { trashOf } from './trash.ts';
+
+export { sizeOf } from './files.ts';
 
 // One folder of clones and one of mirrors hold each repo by its owner and name. Either can be missing.
-export type Copy = { repo: string; clone: string; mirror: string };
-export type Worktree = { path: string; branch: string | null; head: string };
+// `was` is the real path a clone had before it was moved to the trash, which git still has for its worktrees.
+export type Copy = { repo: string; clone: string; mirror: string; was?: string };
+// `path` is where git lists it, and `at` where its folder is: elsewhere once that was moved to the trash.
+export type Worktree = { path: string; at: string; branch: string | null; head: string };
 // Work that exists only here, or may. `what` follows the name of its branch, or "it" without one.
 export type Work = { branch: string | null; what: string; see?: string };
 
@@ -31,35 +36,9 @@ const MERGING = [
 ];
 // Of the arguments for one hash-object, so that they fit a command line.
 const HASHED_AT_ONCE = 200;
+// With it true, git takes an untracked WORK.txt for the tracked work.txt beside it.
+const EXACT_NAMES = ['-c', 'core.ignorecase=false'];
 const LISTING_MAX = 256 * 1024 * 1024;
-
-export const reasonOf = (err: unknown) => {
-  const { stderr, message } = err as { stderr?: unknown; message?: unknown };
-  return firstLine(String(stderr || message || err));
-};
-
-const entries = (dir: string) => {
-  try {
-    return readdirSync(dir).toSorted();
-  } catch {
-    return [];
-  }
-};
-
-// Why `target` can't be taken for a folder in `root`, or null, also when it isn't there: a symlink anywhere from `root`
-// down would lead somewhere else.
-export function pathProblem(root: string, target: string): string | null {
-  const inside = path.relative(root, target);
-  if (inside.startsWith('..') || path.isAbsolute(inside)) return `${target} is outside ${root}`;
-  let at = root;
-  for (const part of ['', ...inside.split(path.sep)]) {
-    at = path.join(at, part);
-    const st = lstatSync(at, { throwIfNoEntry: false });
-    if (!st) return null;
-    if (!st.isDirectory()) return `${at} is ${st.isSymbolicLink() ? 'a symlink' : 'a file'}, not a folder`;
-  }
-  return null;
-}
 
 // Every repo that has a clone or a mirror here.
 export function copies(home: string): Copy[] {
@@ -99,16 +78,24 @@ export function distrust(home: string, { repo, clone }: Copy): string | null {
   }
 }
 
+// A path that git has for something in the clone, as it is now.
+function nowAt({ clone, was }: Copy, file: string) {
+  const real = path.join(realish(path.dirname(file)), path.basename(file));
+  return was && (real === was || real.startsWith(`${was}/`)) ? realpathSync(clone) + real.slice(was.length) : real;
+}
+
 // The clone itself comes first.
-export function worktreesOf({ clone }: Copy): Worktree[] {
-  return safeGit(clone, ['worktree', 'list', '--porcelain', '-z'])
+export function worktreesOf(copy: Copy): Worktree[] {
+  return safeGit(copy.clone, ['worktree', 'list', '--porcelain', '-z'])
     .split('\0\0')
     .filter(Boolean)
     .map((entry) => {
       const lines = entry.split('\0');
       const value = (name: string) => lines.find((l) => l.startsWith(`${name} `))?.slice(name.length + 1);
+      const at = nowAt(copy, value('worktree')!);
       return {
-        path: value('worktree')!,
+        path: at,
+        at,
         branch: value('branch')?.replace(/^refs\/heads\//, '') ?? null,
         head: value('HEAD') ?? '',
       };
@@ -125,60 +112,51 @@ export function strayFolders(copy: Copy, worktrees: Worktree[]): string[] {
   });
 }
 
-const realOf = (file: string) => {
+// The path that a file of git's names, or null.
+function pathIn(copy: Copy, file: string, start = '', from = path.dirname(file)): string | null {
   try {
-    return realpathSync(file);
-  } catch {
-    return null;
-  }
-};
-
-// The folder that an entry of .git/worktrees names, or null.
-function folderOf(admin: string): string | null {
-  try {
-    return realish(path.dirname(path.resolve(admin, readFileSync(path.join(admin, 'gitdir'), 'utf8').trim())));
+    const text = readFileSync(file, 'utf8').replace(/\n$/, '');
+    return text.startsWith(start) ? nowAt(copy, path.resolve(from, text.slice(start.length))) : null;
   } catch {
     return null;
   }
 }
 
-// Why this worktree of a clone that is trusted can't be taken for what git lists it as, or null. Follows "its".
-function worktreeProblem(vm: Vm, { repo, clone }: Copy, tree: Worktree): string | null {
-  const real = realpathSync(clone);
-  const at = path.join(realish(path.dirname(tree.path)), path.basename(tree.path));
-  if (path.dirname(at) !== path.join(real, WORKTREES)) {
+// The entries of .git/worktrees that name this worktree's folder. One of them can have been rewritten to.
+function entriesOf(copy: Copy, tree: Worktree): string[] {
+  const admins = path.join(realpathSync(copy.clone), '.git', 'worktrees');
+  return entries(admins)
+    .map((name) => path.join(admins, name))
+    .filter((admin) => pathIn(copy, path.join(admin, 'gitdir')) === path.join(tree.path, '.git'));
+}
+
+// The one entry that git has for a worktree that was judged.
+export const entryOf = (copy: Copy, tree: Worktree): string => entriesOf(copy, tree)[0];
+
+// Why this worktree of a clone that is trusted can't be taken for what git lists it as, or null. Follows "its". Only files
+// are read: git itself would follow the .git file there, which can have been written to lead to another repo, whose config
+// could run anything.
+function worktreeProblem(vm: Vm, copy: Copy, tree: Worktree): string | null {
+  const clone = realpathSync(copy.clone);
+  if (path.dirname(tree.path) !== path.join(clone, WORKTREES)) {
     return `worktree is outside the clone: ${shown(vm, tree.path)}`;
   }
-  const admins = path.join(real, '.git', 'worktrees');
-  const st = lstatSync(tree.path, { throwIfNoEntry: false });
+  const st = lstatSync(tree.at, { throwIfNoEntry: false });
   if (st && !st.isDirectory()) return `worktree is ${st.isSymbolicLink() ? 'a symlink' : 'a file'}`;
-  // An entry can have been rewritten to name the folder of another.
-  const owners = entries(admins).filter((name) => folderOf(path.join(admins, name)) === at);
+  const owners = entriesOf(copy, tree);
   if (owners.length !== 1) return "worktree's folder is also another worktree's";
   if (!st) return null;
-  // The .git file there can have been written to lead to another repo, whose config could run anything.
-  let gitDir = '';
-  let common = '';
-  try {
-    gitDir = gitDirOf(tree.path);
-    common = safeGit(tree.path, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  } catch {
-    /* it leads nowhere */
+  const [admin] = owners;
+  const dotGit = path.join(tree.at, '.git');
+  const named = lstatSync(dotGit, { throwIfNoEntry: false })?.isFile()
+    ? pathIn(copy, dotGit, 'gitdir: ', tree.path)
+    : null;
+  const common = pathIn(copy, path.join(admin, 'commondir'));
+  if (!named || path.dirname(named) !== path.dirname(admin) || common !== path.join(clone, '.git')) {
+    return '.git file leads out of the clone';
   }
-  if (path.dirname(gitDir) !== admins || common !== path.dirname(admins)) return '.git file leads out of the clone';
-  if (path.basename(gitDir) !== owners[0]) return "worktree's folder is another worktree's";
-  const why = distrustedConfig(tree.path, `https://github.com/${repo}.git`);
-  return why && `clone can't be trusted: ${why}`;
-}
-
-// A path or a branch for a command line that the user copies: both can hold anything a card session wrote.
-const word = (text: string) => (/^[\w./@%+=:,-]+$/.test(text) ? text : shellWord(text));
-export function shown(vm: Vm, file: string) {
-  for (const home of [vm.home, realOf(vm.home)]) {
-    const rest = home && file.startsWith(`${home}/`) ? file.slice(home.length) : '';
-    if (rest && word(rest) === rest) return `~${rest}`;
-  }
-  return word(file);
+  if (named !== admin) return "worktree's folder is another worktree's";
+  return isThere(path.join(admin, 'config.worktree')) ? 'worktree has git settings of its own' : null;
 }
 
 type Answer = { has: boolean | null; why: string };
@@ -251,11 +229,14 @@ export async function onlyHere(vm: Vm, clone: string, repo: string, branch: stri
 
 const refName = (ref: string) => ref.replace(/^refs\/heads\//, '');
 
-async function commitWork(vm: Vm, copy: Copy, rev: string, branch: string | null, inMirror = false): Promise<Work[]> {
+// `rev` is the commit that was seen, and `name` what the user can look it up by.
+type Tip = { rev: string; name: string; branch: string | null };
+
+async function commitWork(vm: Vm, copy: Copy, { rev, name, branch }: Tip, inMirror = false): Promise<Work[]> {
   const [flag, dir] = inMirror ? ['--git-dir', copy.mirror] : ['-C', copy.clone];
   const { count, why } = await unpushed(vm, copy, [flag, dir], rev);
   if (count === 0) return [];
-  const log = `git ${flag} ${shown(vm, dir)} log ${word(refName(rev))}`;
+  const log = `git ${flag} ${shown(vm, dir)} log ${word(name)}`;
   if (count < 0) return [{ branch, what: `temper can't tell whether GitHub has its commits: ${why}`, see: log }];
   const many = count === 1 ? '1 commit that was' : `${count} commits that were`;
   return [{ branch, what: `has ${many} never pushed`, see: log }];
@@ -263,9 +244,13 @@ async function commitWork(vm: Vm, copy: Copy, rev: string, branch: string | null
 
 type IndexEntry = { tag: string; mode: string; sha: string; file: string };
 
+// Git for the files of a worktree: `where` names its folder and its git dir, so that no .git file is followed.
+const filesGit = (where: string[], args: string[]) =>
+  runGit([...EXACT_NAMES, ...where, '--no-optional-locks', ...args], { maxBuffer: LISTING_MAX });
+
 // `H` is the tag of a file that git watches as usual.
-const indexOf = (tree: string): IndexEntry[] =>
-  runGit(['-C', tree, 'ls-files', '-v', '--stage', '-z'], { maxBuffer: LISTING_MAX })
+const indexOf = (where: string[]): IndexEntry[] =>
+  filesGit(where, ['ls-files', '-v', '--stage', '-z'])
     .split('\0')
     .filter(Boolean)
     .map((line) => {
@@ -279,7 +264,7 @@ const submodulesOf = (index: IndexEntry[]) => index.filter(({ mode }) => mode ==
 const isEmptyFolder = (file: string) => lstatSync(file).isDirectory() && !readdirSync(file).length;
 
 // A file that git was told to take for unchanged, and that isn't as the index has it. Only a plain file can be compared.
-function hiddenChange(tree: string, index: IndexEntry[]): string | null {
+function hiddenChange(tree: string, where: string[], index: IndexEntry[]): string | null {
   const flagged = index.flatMap((entry) => {
     const st = lstatSync(path.join(tree, entry.file), { throwIfNoEntry: false });
     return entry.tag === 'H' || entry.mode === SUBMODULE || !st ? [] : [{ ...entry, st }];
@@ -288,70 +273,72 @@ function hiddenChange(tree: string, index: IndexEntry[]): string | null {
   if (other) return other.file;
   for (let n = 0; n < flagged.length; n += HASHED_AT_ONCE) {
     const some = flagged.slice(n, n + HASHED_AT_ONCE);
-    const hashes = safeGit(tree, ['hash-object', '--', ...some.map(({ file }) => file)]).split('\n');
+    const hashes = filesGit(where, ['hash-object', '--', ...some.map(({ file }) => file)]).split('\n');
     const changed = some.find(({ sha }, i) => sha !== hashes[i]);
     if (changed) return changed.file;
   }
   return null;
 }
 
-// The first .git at any depth under `dir` but its own, ignored by git or not. `skip` are folders looked at on their own.
-// Throws for a folder that can't be read.
+// The first other repo at any depth under `dir`, ignored by git or not: a .git, or a bare one. `skip` are folders looked at
+// on their own. Throws for a folder that can't be read.
 function innerRepo(dir: string, skip: Set<string>, isTop = true): string | null {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const found = readdirSync(dir, { withFileTypes: true });
+  if (['HEAD', 'objects', 'refs'].every((name) => found.some((entry) => entry.name === name))) return dir;
+  for (const entry of found) {
     const at = path.join(dir, entry.name);
     if (entry.name === '.git') {
       if (!isTop) return at;
     } else if (entry.isDirectory() && entry.name !== 'node_modules' && !skip.has(at)) {
-      const found = innerRepo(at, skip, false);
-      if (found) return found;
+      const inner = innerRepo(at, skip, false);
+      if (inner) return inner;
     }
   }
   return null;
 }
 
 // What git status doesn't show of a worktree, or of the clone itself, as the disk has it.
-function unseenWork(vm: Vm, tree: Worktree, worktrees: Worktree[]): string | null {
+function unseenWork(vm: Vm, copy: Copy, tree: Worktree, worktrees: Worktree[], where: string[]): string | null {
   const isClone = tree.path === worktrees[0].path;
-  const others = worktrees.slice(1).map((w) => path.join(realish(path.dirname(w.path)), path.basename(w.path)));
-  const at = realpathSync(tree.path);
+  const others = worktrees.slice(1).map((w) => w.path);
+  const at = realpathSync(tree.at);
+  const mounted = lstatSync(at).dev === lstatSync(copy.clone).dev ? mountIn(at) : at;
+  if (mounted) return `has a folder from another disk: ${shown(vm, mounted)}`;
   const its = new Set(isClone ? others : []);
   const repo = innerRepo(at, its);
   if (repo) return `holds another git repo: ${shown(vm, repo)}`;
-  const nested = others.find((other) => !its.has(other) && other.startsWith(`${at}/`));
+  const nested = others.find((other) => !its.has(other) && other.startsWith(`${tree.path}/`));
   if (nested) return `holds another worktree: ${shown(vm, nested)}`;
-  const index = indexOf(at);
+  const index = indexOf(where);
   const submodule = submodulesOf(index).find((folder) => {
     const file = path.join(at, folder);
-    return lstatSync(file, { throwIfNoEntry: false }) && !isEmptyFolder(file);
+    return isThere(file) && !isEmptyFolder(file);
   });
   if (submodule) return `has files in the folder of a submodule: ${shown(vm, path.join(at, submodule))}`;
-  const changed = hiddenChange(at, index);
+  const changed = hiddenChange(at, where, index);
   return changed && `has a change that git status hides: ${shown(vm, path.join(at, changed))}`;
 }
 
 // What in the files of a worktree, or of the clone itself, exists only here: the one judge of a folder before it goes.
-// A tracked file that is only missing is no work, and is what a deletion that failed partway leaves.
 function fileWork(vm: Vm, copy: Copy, tree: Worktree, worktrees: Worktree[]): Work[] {
   const isClone = tree.path === worktrees[0].path;
-  const { branch } = tree;
+  const { branch, at } = tree;
   const problem = isClone ? null : worktreeProblem(vm, copy, tree);
   if (problem) return [{ branch, what: `its ${problem}` }];
-  if (!existsSync(tree.path)) return [];
-  const gitDir = gitDirOf(tree.path);
-  const see = `git -C ${shown(vm, tree.path)} status`;
+  if (!isThere(at)) return [];
+  const gitDir = isClone ? path.join(at, '.git') : entryOf(copy, tree);
+  const where = ['-C', at, '--git-dir', gitDir, '--work-tree', at];
+  const see = `git -C ${shown(vm, at)} status`;
   if (MERGING.some((name) => existsSync(path.join(gitDir, name)))) {
     return [{ branch, what: 'is in the middle of a merge or rebase', see }];
   }
-  // Git would run in a repo inside this one, under a config that nothing has checked.
   if (existsSync(path.join(gitDir, 'modules'))) return [{ branch, what: 'holds the repo of a submodule', see }];
-  const unseen = unseenWork(vm, tree, worktrees);
+  const unseen = unseenWork(vm, copy, tree, worktrees, where);
   if (unseen) return [{ branch, what: unseen }];
-  const status = ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all'];
-  const where = ['--', '.', ...(isClone ? [`:(exclude)${WORKTREES}`] : [])];
-  const changes = runGit(['-C', tree.path, '--no-optional-locks', ...status, ...where], { maxBuffer: LISTING_MAX });
-  const isWork = changes.split('\0').some((line) => line && !line.startsWith(' D '));
-  return isWork ? [{ branch, what: 'has uncommitted changes', see }] : [];
+  // No repo lies inside, so `dirty` runs no git in one, and still shows a pointer to one that was changed.
+  const status = ['status', '--porcelain', '-z', '--untracked-files=all', '--ignore-submodules=dirty', '--', '.'];
+  const changes = filesGit(where, [...status, ...(isClone ? [`:(exclude)${WORKTREES}`] : [])]);
+  return changes ? [{ branch, what: 'has uncommitted changes', see }] : [];
 }
 
 // Git names the branch that a stash was made on only in its message.
@@ -366,66 +353,92 @@ function stashWork(vm: Vm, { clone }: Copy, branches?: string[]): Work[] {
   return branches.filter(isOn).map((branch) => ({ branch, what: 'has a stash', see }));
 }
 
-// What of these branches and worktrees exists only here. The clone is trusted. The files come last, so that what is
-// deleted next was looked at a moment ago.
-export async function workIn(vm: Vm, copy: Copy, branches: string[], worktrees: Worktree[]): Promise<Work[]> {
+const CHANGED = 'has changed while it was looked at';
+
+export const tipOf = (clone: string, branch: string) =>
+  safeGit(clone, ['rev-parse', '--verify', `refs/heads/${branch}`]);
+
+// What of these branches, with the commits they were seen at, and of these worktrees exists only here. What was seen must
+// still be so at the end: GitHub is asked in between. The files come last, so that what goes next was looked at just now.
+export async function workIn(vm: Vm, copy: Copy, tips: Map<string, string>, worktrees: Worktree[]): Promise<Work[]> {
+  const problem = distrust(vm.home, copy);
+  if (problem) return [{ branch: null, what: `its clone can't be looked at: ${problem}` }];
   const found: Work[] = [];
-  for (const branch of branches) found.push(...(await commitWork(vm, copy, `refs/heads/${branch}`, branch)));
+  for (const [branch, rev] of tips) found.push(...(await commitWork(vm, copy, { rev, name: branch, branch })));
   for (const { branch, head } of worktrees) {
-    if (!branch) found.push(...(await commitWork(vm, copy, head, branch)));
+    if (!branch) found.push(...(await commitWork(vm, copy, { rev: head, name: head, branch })));
   }
-  return [...found, ...stashWork(vm, copy, branches), ...filesIn(vm, copy, worktrees)];
+  found.push(...stashWork(vm, copy, [...tips.keys()]), ...filesIn(vm, copy, worktrees));
+  const now = new Map(worktreesOf(copy).map((w) => [w.path, w]));
+  for (const { path: listed, branch, head } of worktrees) {
+    const same = now.get(listed);
+    if (same?.branch !== branch || same.head !== head) found.push({ branch, what: CHANGED });
+  }
+  const branches = new Set(branchesOf(copy));
+  for (const [branch, rev] of tips) {
+    if (!branches.has(branch) || tipOf(copy.clone, branch) !== rev) found.push({ branch, what: CHANGED });
+  }
+  return found;
 }
 
+export const branchesOf = ({ clone }: Copy) =>
+  safeGit(clone, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/']).split('\n').filter(Boolean);
+
 // What in the files of these worktrees exists only here.
-export function filesIn(vm: Vm, copy: Copy, worktrees: Worktree[]): Work[] {
+function filesIn(vm: Vm, copy: Copy, worktrees: Worktree[]): Work[] {
   const all = worktreesOf(copy);
   return worktrees.flatMap((tree) => fileWork(vm, copy, tree, all));
 }
 
-// The same of the whole clone.
-export function allFilesIn(vm: Vm, copy: Copy): Work[] {
-  const worktrees = worktreesOf(copy);
-  const strays = strayFolders(copy, worktrees).map((name) => ({
-    branch: null,
-    what: `has a folder that git doesn't know: ${shown(vm, path.join(copy.clone, WORKTREES, name))}`,
-  }));
-  return [...strays, ...filesIn(vm, copy, worktrees)];
-}
+// Every ref of a clone or a mirror with its commit, but GitHub's.
+const refsOf = (where: string[]): { rev: string; ref: string }[] =>
+  runGit([...where, 'for-each-ref', '--format=%(objectname) %(refname)'], { maxBuffer: LISTING_MAX })
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => ({ rev: line.slice(0, line.indexOf(' ')), ref: line.slice(line.indexOf(' ') + 1) }))
+    .filter(({ ref }) => !ref.startsWith('refs/remotes/'));
 
 // What of a whole clone that is trusted exists only here.
 export async function allWorkIn(vm: Vm, copy: Copy): Promise<Work[]> {
-  const refs = runGit(['-C', copy.clone, 'for-each-ref', '--format=%(refname)'], { maxBuffer: LISTING_MAX })
-    .split('\n')
-    .filter((ref) => ref && ref !== 'refs/stash' && !ref.startsWith('refs/remotes/'));
+  const look = () => ({ refs: refsOf(['-C', copy.clone]), worktrees: worktreesOf(copy) });
+  const before = look();
   const found: Work[] = [];
-  for (const ref of refs) found.push(...(await commitWork(vm, copy, ref, refName(ref))));
-  for (const { branch, head } of worktreesOf(copy)) {
-    if (!branch) found.push(...(await commitWork(vm, copy, head, branch)));
+  for (const { rev, ref } of before.refs.filter((r) => r.ref !== 'refs/stash')) {
+    found.push(...(await commitWork(vm, copy, { rev, name: refName(ref), branch: refName(ref) })));
   }
-  return [...found, ...stashWork(vm, copy), ...allFilesIn(vm, copy)];
+  for (const { branch, head } of before.worktrees) {
+    if (!branch) found.push(...(await commitWork(vm, copy, { rev: head, name: head, branch })));
+  }
+  const strays = strayFolders(copy, before.worktrees).map((name) => ({
+    branch: null,
+    what: `has a folder that git doesn't know: ${shown(vm, path.join(copy.clone, WORKTREES, name))}`,
+  }));
+  found.push(...stashWork(vm, copy), ...strays, ...filesIn(vm, copy, before.worktrees));
+  if (JSON.stringify(look()) !== JSON.stringify(before)) found.push({ branch: null, what: CHANGED });
+  return found;
 }
 
 // Commits that the watcher took into the mirror to push, and that only the mirror still has.
 export async function mirrorWork(vm: Vm, copy: Copy): Promise<Work[]> {
   const problem = mirrorProblem(copy.mirror);
   if (problem) return [{ branch: null, what: `its mirror ${problem}` }];
-  const refs = runGit(['--git-dir', copy.mirror, 'for-each-ref', '--format=%(refname)'], { maxBuffer: LISTING_MAX })
-    .split('\n')
-    .filter((ref) => ref && !ref.startsWith('refs/remotes/'));
+  const mounted = mountIn(copy.mirror);
+  if (mounted) return [{ branch: null, what: `its mirror has a folder from another disk: ${shown(vm, mounted)}` }];
   const found: Work[] = [];
-  for (const ref of refs) {
+  for (const { rev, ref } of refsOf(['--git-dir', copy.mirror])) {
     const name = ref.replace(/^refs\/(temper\/incoming|heads)\//, '');
-    found.push(...(await commitWork(vm, copy, ref, `its mirror's ${name}`, true)));
+    found.push(...(await commitWork(vm, copy, { rev, name: ref, branch: `its mirror's ${name}` }, true)));
   }
   return found;
 }
 
 // Every branch in every clone that exists only on this VM, or may. One without a branch is about the clone.
 export async function workOnlyHere(vm: Vm): Promise<(Work & { repo: string })[]> {
-  const found: (Work & { repo: string })[] = [];
+  const found: (Work & { repo: string })[] = trashOf(vm.home)
+    .filter((trash) => !trash.isJudged)
+    .map(({ name, dir }) => ({ repo: name, branch: null, what: `was moved to ${shown(vm, dir)} by a cut-off prune` }));
   for (const copy of copies(vm.home)) {
-    if (!lstatSync(copy.clone, { throwIfNoEntry: false })) continue;
+    if (!isThere(copy.clone)) continue;
     const { repo } = copy;
     const problem = distrust(vm.home, copy);
     if (problem) {
@@ -440,43 +453,6 @@ export async function workOnlyHere(vm: Vm): Promise<(Work & { repo: string })[]>
     }
   }
   return found;
-}
-
-// What deleting `file` would free at least. A file with another name elsewhere, as pnpm makes them, stays there and makes
-// it unsure. A link counts as nothing, and so does what can't be read.
-export function measure(file: string): { bytes: number; isSure: boolean } {
-  const st = lstatSync(file, { throwIfNoEntry: false });
-  if (st?.isFile()) return st.nlink > 1 ? { bytes: 0, isSure: false } : { bytes: st.size, isSure: true };
-  const total = { bytes: 0, isSure: true };
-  for (const name of st?.isDirectory() ? entries(file) : []) {
-    const { bytes, isSure } = measure(path.join(file, name));
-    total.bytes += bytes;
-    total.isSure &&= isSure;
-  }
-  return total;
-}
-
-export const sizeOf = (file: string): number => measure(file).bytes;
-
-// What has been deleted so far, also by a deletion that then fails.
-export type Tally = { things: number; bytes: number };
-
-// The files that git judges the others by go last, so that a deletion which fails partway can be judged again.
-const isGits = (name: string) => Number(name.startsWith('.git')) + Number(name === '.git');
-export const inOrder = (names: string[]) => names.toSorted().toSorted((a, b) => isGits(a) - isGits(b));
-
-// Deletes a file or folder. It never follows a link, and deletes the link itself.
-export function deleteAt(file: string, tally: Tally) {
-  const st = lstatSync(file, { throwIfNoEntry: false });
-  if (!st) return;
-  if (st.isDirectory()) {
-    for (const name of inOrder(readdirSync(file))) deleteAt(path.join(file, name), tally);
-    rmdirSync(file);
-  } else {
-    unlinkSync(file);
-    if (st.isFile() && st.nlink === 1) tally.bytes += st.size;
-  }
-  tally.things += 1;
 }
 
 const PROJECT_LABEL = 'com.docker.compose.project';
