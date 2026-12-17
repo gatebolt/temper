@@ -323,7 +323,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.14.0');
+  assert.equal(plugin.version, '0.15.0');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
@@ -492,4 +492,14 @@ test('changed-files scripts are POSIX sh, so they run on macOS bash 3.2 and Linu
   assert.doesNotMatch(example, /mapfile|readarray|<\(|\[\[/);
   const r = spawnSync('sh', ['-n'], { input: example, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
+});
+
+test('README explains AI Snr Dev, the kaneo-bot file and the one step done by hand', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  for (const t of ['kaneo-bot', 'ai-snr-dev', 'AI Snr Dev', 'marked verified']) assert.ok(readme.includes(t), t);
+});
+
+test('README names conventional titles with the ticket as scope and the trailers', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  for (const t of ['feat(', 'Temper-Card', 'Temper-Sessions']) assert.ok(readme.includes(t), t);
 });

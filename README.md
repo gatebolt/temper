@@ -378,8 +378,38 @@ what to run, `chmod 600 ~/.config/temper/kaneo`. Never paste the key into the
 chat. temper keeps it out of commands, cards, comments and the logs, and card
 sessions can't read the file.
 
-The watcher builds every linked project its Kaneo user can see. Give temper a
-Kaneo user of its own.
+#### The AI Snr Dev account
+
+The watcher never uses your key. It signs in as a Kaneo account of its own,
+**AI Snr Dev**, so the board shows what the bot did and what you did. You make
+the account once, by hand, in Kaneo's admin panel (for example
+`ai-snr-dev@gatebolt.com`). Make sure its email is marked verified there: Kaneo
+refuses a password sign-in until it is.
+
+The watcher reads the account from `~/.config/temper/kaneo-bot`, three lines:
+
+```
+url=https://kaneo.example.com
+email=ai-snr-dev@gatebolt.com
+password=<the account's password>
+```
+
+Create it with the same kind of hidden prompt:
+
+```sh
+umask 077; mkdir -p ~/.config/temper
+read -rs PW && printf 'url=https://kaneo.example.com\nemail=ai-snr-dev@gatebolt.com\npassword=%s\n' "$PW" > ~/.config/temper/kaneo-bot; unset PW
+```
+
+It has the same rules as the key file: mode 600 or 400, refused when looser,
+and only the watcher reads it. Card sessions are denied it. The VM doesn't need
+your own key file for the watcher.
+
+`/temper:setup`, run as you, creates the `ai-snr-dev` role and invites the
+account. The role can read the workspace and projects, create, read, update and
+assign tasks, and create, read and update labels. It can't delete anything. Setup
+asks once for the account's email and saves it as a `bot=` line in your key file.
+The watcher accepts `ai-snr-dev` invites when it signs in.
 
 ### `/temper:ticket`
 
@@ -497,7 +527,27 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   takes the first board's top card, then goes round-robin. A card waits until its
   blockers are Done.
 - **Following along.** `temper-watch status` shows what it is doing. Every event
-  is in `~/.local/state/temper-watch/events.log`.
+  is in `~/.local/state/temper-watch/events.log`. Both show
+  `acting as AI Snr Dev (…)`.
+- **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
+  and never falls back to your key. It waits about 5 minutes, then exits. It
+  skips, and names, any board where the bot doesn't have exactly the agreed
+  rights.
+- **Keys.** The watcher's own key lives in memory only: one day, swapped after
+  about 22 hours. Each card session gets one key of its own, also one day, in a
+  mode-600 file under the watcher's state, swapped in place past about 22 hours
+  and deleted when the session ends. Leftovers are cleared at startup. Each key
+  is recorded by name, id and first 6 characters, never the key itself: on the
+  card for a session key, in the events log for a watcher key.
+- **Assignee.** AI Snr Dev while it builds. At In Review, Blocked or Done the card
+  is handed to whoever said go, else the card's creator, else the workspace owner.
+- **The session comment.** Each session leaves one comment: its id, outcome, time,
+  cost, fix round, commits, files, check, keys and transcript.
+- **Transcripts.** Kept for ever on the VM under
+  `~/.local/state/temper-watch/transcripts/<TICKET>/`. A gzipped copy, with known
+  secrets replaced by `[redacted]`, is uploaded to the card. That needs Kaneo's
+  file storage (S3). A copy over `uploadLimitBytes` in `watch.json` (default
+  10 MiB) is split into parts.
 - **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
   project is built until you remove it. Stopping the service pauses everything.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
@@ -509,6 +559,11 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 
 ### The GitHub flow
 
+- **Titles and trailers.** Commit and PR titles are Conventional Commits with the
+  ticket as scope, such as `feat(TEMPER-6): add the health endpoint`. A commit-msg
+  hook refuses a title with no valid type, and the guard denies
+  `git commit --no-verify`. Every commit and PR ends with `Temper-Card` and
+  `Temper-Sessions` trailers.
 - **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
   `feat/kan-12-health-endpoint`), from `origin/main`. When its session ends ready
   to land, the watcher's own code, never Claude, runs the gates in a fresh clone,
@@ -596,6 +651,9 @@ macOS. Sandboxing is out of scope for now. What temper does about it:
   `alternates`, `commondir`, `gitdir` or `grafts` file and no symlink on its path.
   Otherwise the board waits with a note naming the mirror; remove it and the
   watcher rebuilds it on its next fetch.
+- **The bot account** is the only Kaneo identity the watcher uses, with the
+  `ai-snr-dev` role and no delete rights. Its file is denied to card sessions,
+  and its session keys expire after a day.
 - **The gates** it runs come from the default branch, so a card can't weaken
   them.
 - **A project card that changes `.claude/`** (other than `.claude/temper.md`) or
@@ -910,7 +968,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    boards["Every 30 to 60 s<br/>read every linked board, fetch each clone"]:::temper
+    boards["Signed in as AI Snr Dev. Every 30 to 60 s<br/>read every linked board, fetch each clone"]:::temper
     upkeep["Upkeep of open PRs<br/>CI, main moved, merged or closed"]:::temper
     land["Land what is ready-to-land<br/>the watcher's own code, never Claude"]:::temper
     next["Next card: In Progress first,<br/>then the top of Ready, round-robin across boards"]:::temper
