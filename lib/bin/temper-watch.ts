@@ -5,7 +5,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', '..');
-const load = (name: string) => import(pathToFileURL(join(root, 'lib', name)).href);
+// tsc leaves a .ts name in a string alone, so the compiled copy swaps the extension here.
+const ext = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
+const load = (name: string) => import(pathToFileURL(join(root, 'lib', name.replace(/\.ts$/, ext))).href);
 const { exitWith, parseFlags, UsageError } = await load('cli.ts') as typeof import('../cli.ts');
 
 const [verb, ...rest] = process.argv.slice(2);

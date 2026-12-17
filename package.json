@@ -17,7 +17,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
-    "test": "node --test 'test/*.test.{mjs,ts}'"
+    "test": "node --test 'test/*.test.{mjs,ts}'",
+    "build": "node scripts/build.ts",
+    "prepublishOnly": "node scripts/build.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
@@ -26,5 +28,8 @@
     "prettier": "^3.5.0",
     "typescript": "~6.0.0",
     "typescript-eslint": "^8.0.0"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }
