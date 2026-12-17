@@ -1,6 +1,9 @@
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
+// Without control characters, which could drive the terminal. Tabs and newlines stay.
+export const plain = (text: string) => text.replace(/(?![\n\t])\p{Cc}/gu, '');
+
 // Each question is followed by a space; answers come back without the spaces round them. From the first question until
 // close(), what is typed outside a question is neither shown nor kept, and Ctrl-C still acts.
 export interface Terminal {
@@ -184,7 +187,7 @@ export function createTerminal({
         quiet = setTimeout(() => {
           asked = true;
           setPasteMode(true);
-          output.write(`${text} `);
+          output.write(`${plain(text)} `);
         }, quietMs);
       });
     } finally {

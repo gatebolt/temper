@@ -7,7 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { redact } from '../events.ts';
 import { checkPlatform } from '../preflight.cjs';
-import { Cancelled, createTerminal } from './terminal.ts';
+import { Cancelled, createTerminal, plain } from './terminal.ts';
 import type { Terminal } from './terminal.ts';
 
 export type RunResult = { status: number; stdout: string; stderr: string };
@@ -54,8 +54,9 @@ export const hide = (secrets: string[], text: string) =>
     secrets.toSorted((a, b) => b.length - a.length),
   );
 
+// Every line a command prints goes through this: much of their text comes from Kaneo, GitHub and other programs.
 export const hiding = (secrets: string[], write: (line: string) => void) => (line: string) =>
-  write(hide(secrets, line));
+  write(hide(secrets, plain(line)));
 
 // What a program told to end gets before it is killed.
 const GRACE_MS = 2000;

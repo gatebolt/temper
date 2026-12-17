@@ -31,6 +31,5 @@ export function lastEvents(home: string): string[] {
 // `10:41  LINK-20 build: …`
 export function eventText(vm: Vm, line: string): string {
   const [, at, text] = /^(\S+) (.*)$/.exec(line) ?? [];
-  // A card session's words are in it, and could hold a terminal's control codes.
-  return (at ? `${localTime(vm, at)}  ${text}` : line).replace(/\p{Cc}/gu, '');
+  return at ? `${localTime(vm, at)}  ${text}` : line;
 }
