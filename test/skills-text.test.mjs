@@ -521,3 +521,12 @@ test("stack-skills routes tests to superpowers' test-driven-development, judged 
   assert.match(reviewing, /mocks/);
   assert.match(reviewing, /refactor/);
 });
+
+test("cleanup treats chore/ branches as temper's", () => {
+  const c = command('cleanup').replace(/\n\s*/g, ' ');
+  assert.match(c, /--list 'feat\/\*' 'fix\/\*' 'refactor\/\*' 'chore\/\*' 'worktree-\*'/);
+  assert.match(c, /Only temper's items can be deleted: local `feat\/`, `fix\/`, `refactor\/`, `chore\/`/);
+  const r = readme();
+  assert.match(r, /`feat\/`, `fix\/`, `refactor\/`, `chore\/`/);
+  assert.match(r, /feat\/ fix\/ refactor\/ chore\/ worktree-/);
+});
