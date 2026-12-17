@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
   symlinkSync, writeFileSync,
@@ -1418,6 +1418,92 @@ test('no uploaded transcript contains a key, the bot password or the GitHub toke
     assert.ok(!uploaded.includes(secret), secret);
     assert.ok(!t.events().includes(secret), secret);
   }
+});
+
+// `gh auth token` gives what `tokenFile` holds, and fails without it. `rotate` is a shell command that does what temper
+// rotate does to it: a new token, and gh's own hosts.yml written.
+function rotatingGh(t, first) {
+  const dir = join(t.base, 'auth-gh');
+  const tokenFile = join(t.base, 'gh-token');
+  const hosts = join(t.home, '.config', 'gh', 'hosts.yml');
+  mkdirSync(dirname(hosts), { recursive: true });
+  writeFileSync(tokenFile, `${first}\n`);
+  writeFileSync(hosts, 'first\n');
+  fakeBin(dir, 'gh', `#!/bin/sh\n[ "$1 $2" = "auth token" ] && cat "${tokenFile}"\n`);
+  return { tokenFile, opts: { ...t.opts, env: { ...t.env, PATH: `${dir}:${t.env.PATH}` } },
+    rotate: (token) => `echo ${token} > "${tokenFile}"; echo "${token} rotated" > "${hosts}"` };
+}
+const OLD_GITHUB = 'github_pat_OLD111';
+const NEW_GITHUB = 'github_pat_NEW222';
+const useScript = (t, script) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(script));
+const sayingTokens = [{ worktree: 'kan-1-add-thing' }, { emit: `build: one — found ${OLD_GITHUB} and ${NEW_GITHUB}` },
+  { stderr: `warning: ${OLD_GITHUB} and ${NEW_GITHUB}` }, { commit: `feat: add ${OLD_GITHUB} ${NEW_GITHUB}` }, ...done];
+function assertHidden(t, ticket) {
+  const stderr = readFileSync(join(t.state, 'cards', `${ticket}.stderr.log`), 'utf8');
+  const comment = t.comments('s').findLast((c) => /^🔧 temper: Session /.test(c));
+  assert.match(gunzipped(fake.state.uploads), /found \[redacted\] and \[redacted\]/);
+  assert.match(stderr, /^warning: \*\*\* and \*\*\*$/m);
+  assert.ok(t.events().includes(`${ticket} build: one — found *** and ***\n`), t.events());
+  assert.match(comment, /^\S+ .*add \*\*\* \*\*\*/m);
+  for (const token of [OLD_GITHUB, NEW_GITHUB]) {
+    for (const text of [gunzipped(fake.state.uploads), stderr, t.events(), ...t.comments('s')]) {
+      assert.ok(!text.includes(token), `${token} in ${text}`);
+    }
+  }
+}
+
+test('a GitHub token rotated between two sessions is hidden in all that the second leaves', async () => {
+  const t = await setup({ cards: [{ key: 'first', type: 'story' }, { key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  useScript(t, { 'KAN-1': done, 'KAN-2': sayingTokens.map((a) => (a.worktree ? { worktree: 'kan-2-add-thing' } : a)) });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  fake.state.uploads = [];
+  execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assertHidden(t, 'KAN-2');
+});
+
+test('a GitHub token rotated during a session is hidden in all that the session leaves', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  useScript(t, { '*': [{ sh: gh.rotate(NEW_GITHUB) }, ...sayingTokens] });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assertHidden(t, 'KAN-1');
+});
+
+test('a GitHub token rotated during a session that crashes is not in the note that Blocks its card', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  // Only gh knows of the new one: the last line was read before the watcher did.
+  useScript(t, { '*': [{ sh: `echo ${NEW_GITHUB} > "${gh.tokenFile}"` }, { emit: `build: one — found ${NEW_GITHUB}` },
+    { exit: 3 }] });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assert.ok(blockedNote(t, 's', 'Got to: KAN-1 build: one — found ***'), t.comments('s').join('\n'));
+  assert.ok(!t.comments('s').join('\n').includes(NEW_GITHUB));
+});
+
+test('a GitHub token rotated while the watcher lands a card is hidden in what it posts of that', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  const land = async () => {
+    execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
+    throw new Error(`rejected ${OLD_GITHUB} and ${NEW_GITHUB}`);
+  };
+  await runCycle({ ...gh.opts, land });
+  assert.match(t.events(), /^watch: note — landing KAN-1 failed: rejected \*\*\* and \*\*\*$/m);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description),
+    ['temper: landing — failed: rejected [redacted] and [redacted]']);
+});
+
+test('a GitHub token that can not be read again keeps the ones known hidden, and the card goes on', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  useScript(t, { '*': [{ sh: `rm "${gh.tokenFile}"` }, { emit: `build: one — found ${OLD_GITHUB}` }, ...done] });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assert.equal(await runCycle(gh.opts), 'idle');
+  assert.equal(await t.column('s'), 'Done');
+  assert.match(gunzipped(fake.state.uploads), /found \[redacted\]/);
+  assert.match(t.events(), /^KAN-1 build: one — found \*\*\*$/m);
 });
 
 test('a crashed session still gets its session comment', async () => {

@@ -38,10 +38,10 @@ export type Session = {
 
 // The pid file's `<pgid> <runId>` line is what reapLeftover reads.
 export function startSession({
-  command, args, cwd, env, pidFile, stderrLog, secrets = [], killGraceMs = KILL_GRACE_MS, onLine,
+  command, args, cwd, env, pidFile, stderrLog, secrets = () => [], killGraceMs = KILL_GRACE_MS, onLine,
 }: {
   command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; pidFile: string; stderrLog: string;
-  secrets?: string[]; killGraceMs?: number; onLine: (line: string) => void;
+  secrets?: () => string[]; killGraceMs?: number; onLine: (line: string) => void;
 }): Session {
   const runId = newRunId();
   mkdirSync(path.dirname(stderrLog), { recursive: true });
@@ -50,7 +50,7 @@ export function startSession({
     cwd, env: { ...env, [RUN_ID_VAR]: runId }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   createInterface({ input: child.stderr })
-    .on('line', (text) => appendFileSync(stderrLog, `${redact(text, secrets)}\n`));
+    .on('line', (text) => appendFileSync(stderrLog, `${redact(text, secrets())}\n`));
   // A loop that dies uncleanly leaves this for the next to stop.
   try {
     if (child.pid) writeFileSync(pidFile, `${child.pid} ${runId}\n`);

@@ -104,7 +104,8 @@ type Options = {
   limits: Limits;
   paths: ReturnType<typeof statePaths>;
   kaneo: { url: string };
-  secrets: string[];
+  // Every secret known by now, to be asked for anew at each use: the GitHub token can be rotated at any time.
+  secrets: () => string[];
   post: (line: string) => void;
 };
 type CycleOptions = Options & {
@@ -127,7 +128,7 @@ type Memo = {
   version: string | null; watcherPaused: StatusFile['watcherPaused'];
   secrets: string[]; login: ReturnType<typeof readBotLogin> | null; keys: KeyManager | null; started: boolean;
   rights: Map<string, { result: RightsResult; at: number }>; skipped: Map<string, StatusFile['skipped'][number]>;
-  githubTokensRead: boolean; kaneoUntil: KaneoUntil;
+  githubStamp: string | null; kaneoUntil: KaneoUntil;
 };
 
 type CardState = {
@@ -301,9 +302,12 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   o.kaneo = { url: m.login?.url as string };
   o.keys = m.started ? m.keys : null;
   o.client = o.keys?.client() ?? null;
-  o.secrets = m.secrets;
+  o.secrets = () => {
+    if (githubStampOf(o) !== m.githubStamp) readGithubTokens(o, m);
+    return m.secrets;
+  };
   o.fetch = m.kaneoUntil.fetch;
-  o.post = (line: string) => appendEvent(line, { home, secrets: o.secrets });
+  o.post = (line: string) => appendEvent(line, { home, secrets: o.secrets() });
   return o;
 }
 
@@ -315,7 +319,7 @@ function memoOf(opts: WatchOptions): Memo {
       safetyNet: null, safetyNetProblem: null, current: null, session: null, ctxs: null, timeEntries: new Map(),
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version, watcherPaused: null,
       secrets: [], login: null, keys: null, started: false, rights: new Map(), skipped: new Map(),
-      githubTokensRead: false,
+      githubStamp: null,
       kaneoUntil: untilStopped(opts.signal, opts.limits?.stopMs ?? STOP_MS, opts.fetch),
     });
   }
@@ -336,15 +340,29 @@ function githubTokens(env: NodeJS.ProcessEnv) {
   return tokens;
 }
 
+// Changes whenever gh writes the file it keeps its token in. It is looked at before each line the watcher logs, where
+// asking gh itself would hold the watcher up.
+function githubStampOf({ env, home }: Options) {
+  const config = env.XDG_CONFIG_HOME || path.join(env.HOME ?? home, '.config');
+  try {
+    const { ino, size, mtimeNs } = statSync(path.join(env.GH_CONFIG_DIR || path.join(config, 'gh'), 'hosts.yml'),
+      { bigint: true });
+    return `${ino} ${size} ${mtimeNs}`;
+  } catch { return 'none'; }
+}
+
+// Adds to what is known: an older token can still be in a transcript.
+function readGithubTokens(o: Options, m: Memo) {
+  m.githubStamp = githubStampOf(o);
+  for (const token of githubTokens(o.env)) if (!m.secrets.includes(token)) m.secrets.push(token);
+}
+
 const oneLine = (text: string) => String(text).split('\n').map((l) => l.trim()).filter(Boolean).join(' ');
 
 // Signs in as the bot once per memo: accepts its invites, clears leftover keys and makes the watcher's key. A bot
 // file or login that can't be used is a WatchRefused.
 async function startKeys(o: Options, m: Memo) {
-  if (!m.githubTokensRead) {
-    m.githubTokensRead = true;
-    for (const token of githubTokens(o.env)) if (!m.secrets.includes(token)) m.secrets.push(token);
-  }
+  readGithubTokens(o, m);
   if (!m.started) {
     // Neither the watcher nor its card sessions use the user's key; it is redacted in case a session finds it.
     try {
@@ -436,7 +454,7 @@ const dollars = (n: number) => `$${n.toFixed(2)}`;
 async function logTime(o: Options, m: Memo, ctx: Ctx, card: Card, start: number, end: number, description: string) {
   m.timeEntries.delete(card.id);
   try {
-    await ctx.board.timeEntry(card.id, { start, end, description: redact(description, o.secrets, '[redacted]') });
+    await ctx.board.timeEntry(card.id, { start, end, description: redact(description, o.secrets(), '[redacted]') });
   } catch (err) {
     o.post(`watch: note — time entry for ${card.ticket} failed: ${firstLine(err)}`);
   }
@@ -549,7 +567,7 @@ async function block(o: Options, ctx: Ctx, card: Card, reason: string, gotTo: st
   const note = gotTo === false
     ? `Needs you: ${reason}`
     : `Needs you: ${reason}. Got to: ${gotTo ?? 'no progress line yet'}`;
-  await ctx.board.moveCard(card.id, COLUMN.blocked, warning ? `${note}\n${warning}` : note);
+  await ctx.board.moveCard(card.id, COLUMN.blocked, redact(warning ? `${note}\n${warning}` : note, o.secrets()));
   markBlocked(o, card);
   await handBack(o, ctx, card);
   o.post(`${card.ticket} watch: blocked — ${reason}`);
@@ -1242,9 +1260,9 @@ function startCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: strin
       const parsed = parseStreamLine(text, card.ticket);
       for (const line of parsed.lines) {
         o.post(line);
-        run.lastLine = redact(line, o.secrets);
+        run.lastLine = redact(line, o.secrets());
         const checked = line.match(CHECK_VERDICT_LINE);
-        if (checked) run.verdictLine = redact(checked[1], o.secrets);
+        if (checked) run.verdictLine = redact(checked[1], o.secrets());
         if (!PROGRESS_LINE.test(line)) continue;
         run.lastProgress = o.now();
         if (FIX_LINE.test(line)) run.over ??= addFixRound(o, card, state);
@@ -1311,7 +1329,7 @@ async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: 
   const { exit } = session as { exit: NonNullable<Session['exit']> };
   if (!run.result && exit.code !== 0) {
     const stderr = session.lastStderrLine();
-    const said = stderr ? ` — stderr: ${redact(stderr, o.secrets).slice(0, 200)}` : '';
+    const said = stderr ? ` — stderr: ${redact(stderr, o.secrets()).slice(0, 200)}` : '';
     return `card session exited ${exit.code ?? exit.signal}${said}`;
   }
   if (run.result && !run.result.exitOk) return `card session exited ${exit.code ?? exit.signal} with an error result`;
@@ -1371,12 +1389,12 @@ function keepSessionTranscript(o: Options, card: Card, run: CardRun): Kept {
 async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept): Promise<Transcript | null> {
   if (!kept?.file) return kept as Transcript | null;
   try {
-    const parts = uploadParts({ file: kept.file, secrets: o.secrets, limit: o.limits.uploadLimitBytes });
+    const parts = uploadParts({ file: kept.file, secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
     const links: { name: string; url: string }[] = [];
     for (const part of parts) links.push({ name: part.name, url: (await ctx.board.upload(card.id, part)).url });
     return { links };
   } catch (err) {
-    const reason = redact(firstLine(err), o.secrets);
+    const reason = redact(firstLine(err), o.secrets());
     o.post(`${card.ticket} watch: note — transcript not uploaded: ${reason}`);
     return { note: `not uploaded — ${reason}; kept on the VM at ${kept.file}` };
   }
@@ -1393,10 +1411,10 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
   const text = sessionComment({
     sessionId: run.sessionId, outcome: sessionOutcome({ last, why, over, exit, stopped }), ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
-    verdictLine: commented ? redact(commented, o.secrets) : run.verdictLine,
+    verdictLine: commented ? redact(commented, o.secrets()) : run.verdictLine,
     keys: run.keys ?? [], transcript,
   });
-  await ctx.board.comment(card.id, redact(text, o.secrets));
+  await ctx.board.comment(card.id, redact(text, o.secrets()));
 }
 
 // Claims the card (Ready to In Progress) and runs its session in the clone. `resume` is decided here for a card
@@ -1440,6 +1458,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     return keyEnded;
   };
   setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
+  readGithubTokens(o, m);
   try {
     const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId,
       projectId: ctx.projectId });
@@ -1454,6 +1473,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     m.session = null;
+    readGithubTokens(o, m);
     const ms = o.now() - (run.started as number);
     account(o, card, state, ms, run.usage);
     const checked = moves.checkResult().catch(() => null);
