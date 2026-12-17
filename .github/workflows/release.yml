@@ -88,18 +88,36 @@ jobs:
             fi
           }
 
+          find_branch() {
+            head=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
+          }
+
+          delete_branch() {
+            find_branch
+            if [ -n "$head" ]; then git push --quiet origin --delete "refs/heads/$branch"; fi
+          }
+
           find_release
           if [ -z "$sha" ]; then
-            # An approval belongs to the pushed commit, so a good one is kept.
-            head=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
-            if [ -n "$head" ]; then git fetch --quiet origin "$head"; fi
-            if [ -z "$head" ] || [ "$(git rev-parse "$head^")" != "$GITHUB_SHA" ] || ! git diff --quiet HEAD "$head"; then
-              git push --quiet --force origin "HEAD:refs/heads/$branch"
+            pr=$(gh pr list --head "$branch" --base main --state open --json url,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not)) | .[0].url // empty')
+            find_branch
+            if [ -n "$head" ]; then
+              git fetch --quiet origin "$head"
+              # A branch from an older main is made anew, as force pushes are blocked. A good one is kept, with its pull
+              # request and any approval.
+              if [ "$(git rev-parse "$head^")" != "$GITHUB_SHA" ] || ! git diff --quiet HEAD "$head"; then
+                if [ -n "$pr" ]; then gh pr close "$pr" --comment "main has changed since, so a new pull request replaces this one."; fi
+                pr=""
+                delete_branch
+                head=""
+              fi
+            fi
+            if [ -z "$head" ]; then
+              git push --quiet origin "HEAD:refs/heads/$branch"
               head=$(git rev-parse HEAD)
             fi
 
-            pr=$(gh pr list --head "$branch" --base main --state open --json url,isCrossRepository \
-              --jq 'map(select(.isCrossRepository | not)) | .[0].url // empty')
             if [ -z "$pr" ]; then
               if ! pr=$(gh pr create --base main --head "$branch" --title "$title" \
                 --body "Raises the version for a release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"); then
@@ -112,30 +130,25 @@ jobs:
               echo "::error::GitHub refused to merge $pr (its reason is above). If it wants an approval, approve and merge it by hand before anything else reaches main, then choose Re-run failed jobs."
               exit 1
             fi
+            # Before the check below, which ends the job when main changed during the merge.
+            delete_branch || echo "::warning::Could not delete $branch."
 
             find_release
             if [ -z "$sha" ]; then
               echo "::error::$pr is merged but main does not show it yet. Choose Re-run failed jobs."
               exit 1
             fi
+          else
+            delete_branch || echo "::warning::Could not delete $branch."
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      - name: Delete the release branch
-        env:
-          VERSION: ${{ steps.bump.outputs.version }}
-        run: |
-          branch="refs/heads/release/v$VERSION"
-          if [ -n "$(git ls-remote origin "$branch")" ]; then
-            git push --quiet origin --delete "$branch" || echo "::warning::Could not delete $branch."
-          fi
 
   publish:
     needs: version
     # npm trusts GitHub's own runners only, not the Blacksmith ones CI uses.
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -156,43 +169,56 @@ jobs:
       - run: node --test test/package.test.ts
 
       - name: Check the tag is free or already ours
-        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Sets tagged to the commit the tag is on, or to nothing when there is no such tag.
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
-          exists=false
+          tagged=""
           if grep --quiet --line-regexp --fixed-strings "refs/tags/v$VERSION" <<< "$refs"; then
-            exists=true
-            if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/v$VERSION" --jq .sha)" != "$SHA" ]; then
-              echo "::error::The tag v$VERSION is on another commit than $SHA, so nothing is published."
-              exit 1
-            fi
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/v$VERSION" --jq .sha)
           fi
-          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          if [ -n "$tagged" ] && [ "$tagged" != "$SHA" ]; then
+            echo "::error::The tag v$VERSION is on another commit than $SHA, so nothing is published."
+            exit 1
+          fi
 
       - name: Publish to npm
         run: |
           if [ "$(npm view "@gatebolt/temper@$VERSION" version 2> /dev/null)" = "$VERSION" ]; then
-            echo "npm already has $VERSION."
+            echo "npm already has $VERSION from this commit."
           else
             npm publish --ignore-scripts
           fi
 
+  # Apart from publish, so that the job running the build and its packages can not write to the repository.
+  release:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
       - name: Tag the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXISTS: ${{ steps.tag.outputs.exists }}
         run: |
-          if [ "$EXISTS" = true ]; then
-            echo "v$VERSION is tagged already."
-          else
+          # Sets tagged to the commit the tag is on, or to nothing when there is no such tag.
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          tagged=""
+          if grep --quiet --line-regexp --fixed-strings "refs/tags/v$VERSION" <<< "$refs"; then
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/v$VERSION" --jq .sha)
+          fi
+          if [ -z "$tagged" ]; then
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$SHA" --silent
+          elif [ "$tagged" != "$SHA" ]; then
+            echo "::error::npm has v$VERSION, but its tag is on another commit than $SHA. Delete that tag, then choose Re-run failed jobs."
+            exit 1
           fi
 
       - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             echo "The release v$VERSION exists already."
