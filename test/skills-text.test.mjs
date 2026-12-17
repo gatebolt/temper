@@ -368,7 +368,7 @@ test('feature, bug and refactor keep today\'s review: full panel, per-task revie
 
 test('the plugin version is bumped for recognised standards in every workflow', () => {
   const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(plugin.version, '0.17.0');
+  assert.equal(plugin.version, '0.18.0');
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   for (const t of ['architecture-reviewer', 'temper:standards', 'temper:stack-skills', 'chore/standard-tools']) assert.ok(readme.includes(t), t);
 });
@@ -631,4 +631,55 @@ test('setup and standards put the install step first in the Gates line', () => {
   assert.match(setup, /An existing Gates line without the install step first is one of those differences/);
   const standards = skill('standards').replace(/\n\s*/g, ' ');
   assert.match(standards, /the new Gates line, whose first command is still the stack's install step/);
+});
+
+const boardParts = () => {
+  const b = command('board');
+  const at = (h) => b.indexOf(`\n${h}\n`);
+  const [c, f, e] = ['## Check', '## Fix', '## Empty To Do columns'].map(at);
+  assert.ok(c > 0 && f > c && e > f, 'board has its three sections in order');
+  return { all: b, top: b.slice(0, c), check: b.slice(c, f), fix: b.slice(f, e), empty: b.slice(e) };
+};
+
+test('board picks its mode from the first word and explains itself otherwise', () => {
+  const { all, top } = boardParts();
+  assert.ok(top.includes('/temper:board check [workspace]'));
+  assert.ok(top.includes('/temper:board fix'));
+  assert.match(top.replace(/\n\s*/g, ' '), /nothing or any other word[^.]*explain[^.]*changes nothing[^.]*runs no command/i);
+  assert.ok(all.indexOf('runs no command') < all.indexOf('temper-preflight creds'));
+});
+
+test('board check changes nothing before the user answers', () => {
+  const { check } = boardParts();
+  const q = check.indexOf('Fix all of them, some, or none?');
+  assert.ok(check.indexOf('columns-check') > 0);
+  assert.ok(check.indexOf('columns-check') < q);
+  assert.ok(q < check.indexOf('columns-fix'));
+  assert.match(check.replace(/\n\s*/g, ' '), /never opens another workspace's boards/);
+});
+
+test('board fix arranges only the linked board', () => {
+  const { all, fix } = boardParts();
+  for (const t of ['projects-linked', 'columns-fix', '/temper:setup', '/temper:board check']) assert.ok(fix.includes(t), t);
+  assert.ok(!all.includes('project-link '));
+  assert.ok(!all.includes('bot-role'));
+});
+
+test('board asks before deleting an empty To Do', () => {
+  const { empty } = boardParts();
+  assert.ok(empty.includes('Delete the empty To Do column'));
+  assert.ok(empty.includes('without a status'));
+  assert.ok(empty.indexOf('Delete the empty To Do column') < empty.indexOf('column-delete-todo'));
+});
+
+test('board does not write the column list out', () => {
+  assert.doesNotMatch(command('board'), /Grilling[^]{0,20}Backlog[^]{0,20}Ready/);
+});
+
+test('the README documents both board modes', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes('/temper:board check'));
+  assert.ok(readme.includes('/temper:board fix'));
+  assert.ok(!readme.includes('/temper:board-check'));
+  assert.ok(!readme.includes('/temper:board-fix'));
 });

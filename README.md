@@ -33,9 +33,9 @@ never edit.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
-- **For `/temper:ticket` and `/temper:project`:** Node 22.21+ or 24+, a Kaneo
-  board and its key file (see [Board work](#board-work)). They run anywhere, macOS
-  included.
+- **For `/temper:ticket`, `/temper:project` and `/temper:board`:** Node 22.21+ or
+  24+, a Kaneo board and its key file (see [Board work](#board-work)). They run
+  anywhere, macOS included. `/temper:board` needs the key file and no watcher.
 - **For the watcher, `temper-watch`:** a dedicated Linux VM with systemd, Node
   22.21+ or 24+, `npm`, `gh` signed in, and `claude` as an executable on your
   PATH (a shell alias isn't enough).
@@ -210,6 +210,8 @@ and `/temper:cleanup`, which runs from the main checkout on any branch or from
 inside the worktree you want gone. temper creates the worktree and the branch
 itself. `/temper:ticket` and `/temper:project` only write cards, so they make no
 worktree: see [Board work](#board-work).
+`/temper:board` runs from anywhere, on any branch, and makes no worktree either;
+`fix` needs you to be inside the repo.
 
 ### Build something new
 
@@ -468,6 +470,30 @@ request.
 With no argument it resumes a grill still in Grilling. A new app's first epic is
 Foundations, whose first card brings the `Gates:` line up to standard. An existing
 repo gets that Chore too when its `Gates:` line falls short.
+
+### `/temper:board`
+
+```
+/temper:board check
+/temper:board fix
+```
+
+Two modes, for keeping a board's columns the way `/temper:setup` gives them.
+
+- **`/temper:board check [workspace]`** looks at every board in one workspace and
+  says what is off on each. Name the workspace, or leave it out when there is only
+  one. It changes nothing until you answer one question: fix all of them, some, or
+  none. A board it couldn't read is shown as an error, never as right.
+- **`/temper:board fix`** arranges the board linked to the repo you are in. It
+  asks nothing, because running it is the go. With no linked board it says so and
+  points to `/temper:setup`.
+
+Both then offer to delete an empty To Do column that stands beside Backlog, and
+ask first. With no mode, or any other word, it explains the two modes and changes
+nothing.
+
+It never moves or deletes a card, and never writes a label, a project's `GitHub:`
+line, a member, a role or an invitation.
 
 ### Before you run the watcher
 
