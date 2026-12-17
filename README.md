@@ -555,7 +555,9 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   `~/.local/state/temper-watch/transcripts/<TICKET>/`. A gzipped copy, with known
   secrets replaced by `[redacted]`, is uploaded to the card. That needs Kaneo's
   file storage (S3). A copy over `uploadLimitBytes` in `watch.json` (default
-  10 MiB) is split into parts.
+  10 MiB) is split into parts, `<session id>.jsonl.part1of3.gz` and so on. The
+  parts are one gzip stream cut in pieces: download them all, join them in order,
+  then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`.
 - **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
   project is built until you remove it. Stopping the service pauses everything.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
