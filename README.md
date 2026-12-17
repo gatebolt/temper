@@ -360,6 +360,18 @@ pull requests. Merging them is always yours.
 4. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
    linked board itself, so a new repo needs nothing more on the VM.
 
+**Upgrading from before 0.15.0.** From 0.15.0 the watcher acts as AI Snr Dev and
+won't start without it. After updating the plugin:
+
+1. Make the AI Snr Dev account and the `kaneo-bot` file on the VM (see
+   [The AI Snr Dev account](#the-ai-snr-dev-account)).
+2. Re-run `temper-watch install`, which restarts the watcher on the new version.
+3. Re-run `/temper:setup` once in one repo of each workspace: it asks for the
+   bot's email, creates the `ai-snr-dev` role and invites the account.
+
+The running watcher accepts each invite within a few minutes and starts building
+on that workspace's boards, with no restart.
+
 ### The key file
 
 temper reads the Kaneo URL and API key from `~/.config/temper/kaneo`, two lines:
