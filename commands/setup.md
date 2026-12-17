@@ -69,7 +69,15 @@ Work out each field from the repo itself:
 
 - **Gates** — the commands the repo's CI runs to accept a change, in the order it
   runs them. Read the CI workflow files and the package scripts, `Makefile` or
-  build config they call.
+  build config they call. The gates run in a fresh clone, where nothing is
+  installed yet, so the first command is always the stack's install step: the one
+  CI runs, or else the one the lockfile names (`package-lock.json` → `npm ci`,
+  `pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `yarn.lock` →
+  `yarn install --frozen-lockfile`, or `yarn install --immutable` for Yarn 2 and
+  later, `bun.lock` or `bun.lockb` → `bun install --frozen-lockfile`, `uv.lock` →
+  `uv sync --locked`, `poetry.lock` → `poetry install`, `Gemfile.lock` →
+  `bundle install`). A stack with nothing to install, such as Go or Rust, whose
+  build fetches its own dependencies, has no install step.
 - **Risky paths** — globs for code where a mistake is a security or integrity
   problem: authentication, money, migrations, cryptography, anything append-only.
   For each, name the project skill under `.claude/skills/` or the doc that explains
@@ -94,7 +102,8 @@ from, so the user can accept it in a word:
 Every field carries a value: a field with nothing to put in it says `none`.
 
 If the file already exists, show the differences field by field and keep only
-the changes the user confirms. Pass 4 adds the board's lines and writes the file.
+the changes the user confirms. An existing Gates line without the install step
+first is one of those differences: propose it with the install step added. Pass 4 adds the board's lines and writes the file.
 
 Done when every field has a value the user confirmed.
 
@@ -130,13 +139,17 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    create a new one?*
    - **Existing project:** the user names one that isn't attached. Run
      `temper-board project-link --project <id> --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`.
-     It adds only the temper columns the project lacks, after its own, and the
-     type labels and `Paused` the workspace lacks. It never renames, reorders or
-     deletes a column, and never touches a card. It writes the
+     The pass renames To Do to Backlog when the project has no Backlog (the slug
+     stays `to-do`, and any cards in it become Backlog cards), adds the temper
+     columns the project lacks, re-flags temper's columns so Done is their only
+     final one (never a column of the project's own), and orders every column by
+     flow, temper's first and the project's own after. It adds the type labels and
+     `Paused` the workspace lacks. It never touches a card. It writes the
      `GitHub: <owner>/<repo>` line into the project's description, in place of
-     any old `Repo:`, `Origin:` or `Loop:` line, and keeps the rest. Tell the user
-     which columns and labels it added (`addedColumns`, `addedLabels`; say so when
-     none were). If it refuses because the project is linked to another repo,
+     any old `Repo:`, `Origin:` or `Loop:` line, and keeps the rest. Report
+     `renamedColumns`, `addedColumns`, `reordered` and `addedLabels`, saying so
+     when none changed. Then follow the column notes below. If it refuses because
+     the project is linked to another repo,
      show its message and ask again. The project's own cards stay where they are:
      the watcher builds only cards that carry a `type:` label and sit in a temper
      column.
@@ -152,7 +165,20 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      and `project-link` refuses a project whose key is anything else. Then run
      `temper-board project-create --workspace <workspace id> --json '{"name":"<name>","slug":"<key, lowercase>","github":"<owner>/<repo>"}'`.
      It adds temper's columns and the workspace labels too; report them as for
-     an existing project (`addedColumns`, `addedLabels`, `bot`).
+     an existing project (`renamedColumns`, `addedColumns`, `reordered`,
+     `addedLabels`, `bot`), then follow the column notes below.
+   - **Column notes** (both paths):
+     - When `otherFinalColumns` isn't empty, name those columns and say they are the
+       project's own, marked final, and left as they are.
+     - When `todo` is set, a To Do column still stands next to a Backlog. With
+       `tasks > 0`, say To Do is kept because it holds cards. With `tasks === 0`,
+       ask once: *Delete the empty To Do column?* and explain the risk: Kaneo
+       files a task created without a status under `to-do`, so with To Do gone
+       such a task belongs to no column. On yes, run
+       `temper-board column-delete-todo --project <id>` and report that it was
+       deleted. If it refuses (exit 1, for example Kaneo's 409 when a task reached
+       To Do meanwhile), show its message, say To Do is kept, and carry on with
+       setup. On no, change nothing.
 5. Add these two lines to the fields pass 3 settled, dropping any `- Origin:`
    line an old setup left, and write `.claude/temper.md`:
 

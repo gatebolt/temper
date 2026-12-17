@@ -9,10 +9,11 @@ import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { createClient, KaneoError } from '../lib/kaneo.mjs';
-import { addBot, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
+import { addBot, createBoard, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
-const COLUMNS = ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling'];
+const COLUMNS = ['Grilling', 'Backlog', 'Ready', 'In Progress', 'Testing', 'In Review', 'Done', 'Blocked'];
 
 let fake, home, project, token;
 
@@ -416,7 +417,7 @@ test('project-create adds the temper columns and the workspace labels, as projec
   }
   assert.ok(made.addedLabels.includes('type:story'), JSON.stringify(made));
   const columns = fake.state.columns.filter((c) => c.projectId === made.id).map((c) => c.name);
-  for (const name of ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Done', 'Blocked', 'Grilling']) {
+  for (const name of COLUMNS) {
     assert.ok(columns.includes(name), `${name} in ${columns.join(', ')}`);
   }
   assert.equal(made.description, 'GitHub: o/n');
@@ -478,29 +479,37 @@ const snapshot = (projectId) => ({
     .map(({ id, status, title, description }) => ({ id, status, title, description })),
 });
 
-test('project-link adds the missing temper columns and labels, and leaves the cards and columns alone', async () => {
+const namesByPosition = (projectId) => fake.state.columns.filter((c) => c.projectId === projectId)
+  .sort((a, b) => a.position - b.position).map((c) => c.name);
+const linkFlags = (p) => ['--project', p.id, '--workspace', 'ws1'];
+
+test('project-link renames To Do to Backlog, adds temper\'s columns and orders them by flow', async () => {
   await boot();
   const mine = existingProject();
   const before = snapshot(mine.id);
-  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const flags = linkFlags(mine);
   const sent = fake.requests.length;
   const out = await ok('project-link', { github: 'o/mine' }, { flags });
 
-  assert.deepEqual(out.addedColumns,
-    ['Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
+  assert.deepEqual(out.renamedColumns, ['To Do → Backlog']);
+  assert.equal(out.todo, null);
+  assert.deepEqual(out.addedColumns, ['Grilling', 'Ready', 'In Progress', 'Testing', 'In Review', 'Blocked']);
   const after = snapshot(mine.id);
-  for (const col of before.columns) assert.deepEqual(after.columns.find((c) => c.id === col.id), col);
-  const names = after.columns.sort((a, b) => a.position - b.position).map((c) => c.name);
-  assert.deepEqual(names,
-    ['To Do', 'Doing', 'Done', 'Backlog', 'Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Grilling']);
-  assert.equal(names.filter((n) => n === 'Done').length, 1);
+  assert.deepEqual(namesByPosition(mine.id), [...COLUMNS, 'Doing']);
+  const backlog = after.columns.find((c) => c.name === 'Backlog');
+  assert.equal(backlog.id, 'c_mine_0');
+  assert.equal(backlog.slug, 'to-do');
+  assert.equal((await ok('card-get', { ref: '#1' }, { flags })).column, 'Backlog');
   assert.deepEqual(after.columns.filter((c) => c.isFinal).map((c) => c.name), ['Done']);
   assert.deepEqual(after.tasks, before.tasks);
 
-  const writes = fake.requests.slice(sent).filter((r) => ['PATCH', 'PUT', 'DELETE'].includes(r.method));
-  assert.deepEqual(writes.map((r) => `${r.method} ${r.path}`), [`PUT /api/project/${mine.id}`]);
+  const writes = fake.requests.slice(sent).filter((r) => ['PATCH', 'DELETE'].includes(r.method));
+  assert.deepEqual(writes, []);
   assert.ok(!fake.requests.slice(sent).some((r) => r.method === 'POST'
     && (r.path.startsWith('/api/task') || r.path.startsWith('/api/comment'))));
+  const sentWrites = fake.requests.slice(sent).filter((r) => r.method !== 'GET');
+  assert.ok(sentWrites.length > 0);
+  for (const r of sentWrites) assert.match(r.path, /^\/api\/(column|project|label)/, `${r.method} ${r.path}`);
 
   const stored = fake.state.projects.find((p) => p.id === mine.id);
   assert.match(stored.description, /^GitHub: o\/mine$/m);
@@ -519,7 +528,7 @@ test('project-link adds the missing temper columns and labels, and leaves the ca
   assert.deepEqual(fake.state.taskLabels.map((l) => l.name), ['ui']);
 });
 
-test('project-link a second time adds nothing', async () => {
+test('a board already renamed renames nothing', async () => {
   await boot();
   const mine = existingProject();
   const flags = ['--project', mine.id, '--workspace', 'ws1'];
@@ -529,6 +538,8 @@ test('project-link a second time adds nothing', async () => {
   const description = fake.state.projects.find((p) => p.id === mine.id).description;
   const again = await ok('project-link', { github: 'o/mine' }, { flags });
   assert.deepEqual(again.addedColumns, []);
+  assert.deepEqual(again.renamedColumns, []);
+  assert.equal(again.reordered, false);
   assert.deepEqual(again.addedLabels, []);
   assert.deepEqual(snapshot(mine.id), before);
   assert.equal(fake.state.labels.length, labels);
@@ -543,8 +554,166 @@ test('project-link keeps a project whose icon is null, and keeps a temper column
     { id: 'c_mine_ready', projectId: mine.id, name: 'Ready', slug: 'ready', isFinal: true, position: 3 });
   const out = await ok('project-link', { github: 'o/mine' }, { flags: ['--project', mine.id] });
   assert.ok(!out.addedColumns.includes('Ready'));
-  assert.equal(fake.state.columns.find((c) => c.id === 'c_mine_ready').isFinal, true);
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_mine_ready').isFinal, false);
   assert.match(fake.state.projects.find((p) => p.id === mine.id).description, /^GitHub: o\/mine$/m);
+});
+
+test('a project\'s own final column is left final and reported', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns.push({ id: 'c_shipped', projectId: mine.id, name: 'Shipped', slug: 'shipped', isFinal: true, position: 3 });
+  const out = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(mine) });
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_shipped').isFinal, true);
+  assert.deepEqual(out.otherFinalColumns, ['Shipped']);
+
+  const plain = existingProject();
+  assert.deepEqual((await ok('project-link', { github: 'o/p' }, { flags: linkFlags(plain) })).otherFinalColumns, []);
+});
+
+test('a duplicate-named user column marked final is left final and reported under its own name', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns.push(
+    { id: 'c_blocked', projectId: mine.id, name: 'Blocked', slug: 'blocked', isFinal: false, position: 3 },
+    { id: 'c_blocked2', projectId: mine.id, name: 'blocked ', slug: 'blocked-2', isFinal: true, position: 4 });
+  const out = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(mine) });
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_blocked2').isFinal, true);
+  assert.equal(fake.state.columns.find((c) => c.id === 'c_blocked').isFinal, false);
+  assert.deepEqual(out.otherFinalColumns, ['blocked ']);
+});
+
+test('project-link with To Do and Backlog keeps To Do after temper\'s columns and reports it', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns.push({ id: 'c_backlog', projectId: mine.id, name: 'Backlog', slug: 'backlog', isFinal: false, position: 3 });
+  const out = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(mine) });
+  assert.deepEqual(out.renamedColumns, []);
+  assert.deepEqual(namesByPosition(mine.id), [...COLUMNS, 'To Do', 'Doing']);
+  assert.deepEqual(out.todo, { id: 'c_mine_0', tasks: 1 });
+
+  const moved = existingProject();
+  fake.state.columns.push({ id: 'c_backlog2', projectId: moved.id, name: 'Backlog', slug: 'backlog', isFinal: false, position: 3 });
+  fake.state.tasks.find((t) => t.projectId === moved.id && t.title === 'Fix login').status = 'doing';
+  const empty = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(moved) });
+  assert.deepEqual(empty.todo, { id: 'c_mine_0', tasks: 0 });
+});
+
+function todoBeside(withCard) {
+  const mine = existingProject();
+  fake.state.columns.push({ id: 'c_backlog', projectId: mine.id, name: 'Backlog', slug: 'backlog', isFinal: false, position: 3 });
+  if (!withCard) fake.state.tasks = fake.state.tasks.filter((t) => !(t.projectId === mine.id && t.status === 'to-do'));
+  return mine;
+}
+const deletes = () => fake.requests.filter((r) => r.method === 'DELETE');
+
+test('column-delete-todo deletes an empty To Do next to a Backlog', async () => {
+  await boot();
+  const mine = todoBeside(false);
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const before = namesByPosition(mine.id);
+  const out = await ok('column-delete-todo', undefined, { flags });
+  assert.deepEqual(out, { deleted: 'To Do' });
+  assert.deepEqual(namesByPosition(mine.id), before.filter((n) => n !== 'To Do'));
+});
+
+test('column-delete-todo refuses a To Do that holds cards', async () => {
+  await boot();
+  const mine = todoBeside(true);
+  const r = await run('column-delete-todo', undefined, { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /To Do holds 1 card/);
+  assert.deepEqual(deletes(), []);
+});
+
+test('column-delete-todo refuses when there is no separate Backlog', async () => {
+  await boot();
+  await ok('columns-ensure');
+  let r = await run('column-delete-todo');
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no To Do column/);
+
+  const mine = existingProject();
+  r = await run('column-delete-todo', undefined, { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no Backlog/);
+  assert.deepEqual(deletes(), []);
+});
+
+// The column changes setup makes run with the user's own key: AI Snr Dev's role has no project:update, so Kaneo
+// refuses the bot every column write.
+function asBot() {
+  fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws1', BOT_ROLE, `${resource}:${action}`);
+  }
+  fake.state.sessions.set('bot-session-tok', 'u_bot');
+  return { TEMPER_KANEO_TOKEN: 'bot-session-tok' };
+}
+
+test('AI Snr Dev cannot delete To Do, nor reorder or add columns', async () => {
+  await boot();
+  const mine = todoBeside(false);
+  const flags = ['--project', mine.id, '--workspace', 'ws1'];
+  const env = asBot();
+  const before = JSON.stringify(fake.state.columns);
+  let r = await run('column-delete-todo', undefined, { flags, env });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /permission/);
+  r = await run('columns-ensure', undefined, { flags, env });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /permission/);
+  assert.equal(JSON.stringify(fake.state.columns), before);
+});
+
+test('column-delete-todo reports Kaneo\'s 409', async () => {
+  await boot();
+  const mine = todoBeside(false);
+  fake.state.deleteConflict = true;
+  const r = await run('column-delete-todo', undefined, { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Cannot delete column/);
+  assert.ok(namesByPosition(mine.id).includes('To Do'));
+});
+
+test('user columns keep their order after temper\'s', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns = fake.state.columns.filter((c) => c.id !== 'c_mine_2' && c.id !== 'c_mine_0');
+  fake.state.columns.find((c) => c.id === 'c_mine_1').position = 1;
+  fake.state.columns.push({ id: 'c_qa', projectId: mine.id, name: 'QA', slug: 'qa', isFinal: false, position: 2 });
+  await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(mine) });
+  assert.deepEqual(namesByPosition(mine.id), [...COLUMNS, 'Doing', 'QA']);
+});
+
+test('a column named in another case is temper\'s', async () => {
+  await boot();
+  const mine = existingProject();
+  fake.state.columns.push({ id: 'c_ip', projectId: mine.id, name: 'in progress ', slug: 'in-progress', isFinal: false, position: 3 });
+  const out = await ok('project-link', { github: 'o/mine' }, { flags: linkFlags(mine) });
+  assert.ok(!out.addedColumns.includes('In Progress'));
+  assert.equal(namesByPosition(mine.id).indexOf('in progress '), 3);
+  assert.equal(fake.state.columns.filter((c) => c.projectId === mine.id && /in progress/i.test(c.name)).length, 1);
+});
+
+test('card moves work on both kinds of Backlog', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const separate = fake.state.addProject({ name: 'Sep', slug: 'sep' });
+  fake.state.columns = fake.state.columns.filter((c) => c.projectId !== separate.id);
+  ['To Do', 'Backlog'].forEach((name, position) => fake.state.columns.push({
+    id: `c_sep_${position}`, projectId: separate.id, name, slug: name === 'To Do' ? 'to-do' : 'backlog', isFinal: false, position }));
+  await ok('project-link', { github: 'o/sep' }, { flags: linkFlags(separate) });
+
+  for (const flags of [linkFlags(project), linkFlags(separate)]) {
+    const made = await ok('card-create', { type: 'story', title: 'T', column: 'Backlog' }, { flags });
+    for (const to of ['Ready', 'Backlog']) {
+      await ok('card-move', { ref: made.id, column: to }, { flags });
+      const got = await ok('card-get', { ref: made.id }, { flags });
+      assert.equal(got.column, to);
+      const slug = fake.state.columns.find((c) => c.projectId === flags[1] && c.name === to).slug;
+      assert.equal(fake.state.tasks.find((t) => t.id === made.id).status, slug);
+    }
+  }
 });
 
 test('projects lists the workspace\'s projects', async () => {
@@ -865,4 +1034,28 @@ test('whoSaidGo picks the last non-bot move to Ready, else the creator, else nul
   assert.equal(whoSaidGo([], opts), null);
   const newestFirst = [moved('u_carol', 'ready'), moved('u_owner', 'ready')];
   assert.equal(whoSaidGo(newestFirst, opts), 'u_owner', 'the latest by time, whatever the order given');
+});
+
+async function timeEntryBoard() {
+  await boot();
+  const card = fake.state.addTask({ projectId: project.id, column: 'To Do' });
+  const events = [];
+  const client = createClient({ url: fake.url, token, perMinute: Infinity });
+  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1', events: (line) => events.push(line) });
+  return { card, board, events };
+}
+
+test('timeEntry posts the card, ISO start and end, and the description', async () => {
+  const { card, board, events } = await timeEntryBoard();
+  await board.timeEntry(card.id, { start: Date.UTC(2026, 11, 17, 9), end: new Date(Date.UTC(2026, 11, 17, 9, 30)), description: 'temper: x' });
+  assert.deepEqual(fake.state.timeEntries.map(({ id, duration, userId, ...e }) => e), [
+    { taskId: card.id, startTime: '2026-12-17T09:00:00.000Z', endTime: '2026-12-17T09:30:00.000Z', description: 'temper: x' },
+  ]);
+  assert.deepEqual(events, [`#${card.number} board: time entry`]);
+});
+
+test('timeEntry rejects when Kaneo refuses it', async () => {
+  const { card, board } = await timeEntryBoard();
+  fake.state.refuseTimeEntries = true;
+  await assert.rejects(board.timeEntry(card.id, { start: 0, end: 1, description: 'x' }), /task:update/);
 });

@@ -213,13 +213,13 @@ test('matchesGlob', () => {
   assert.ok(!matchesGlob('x/secrets/k', 'secrets/'));
 });
 
-test('the CLI prints the three lines and --json the object', () => {
+test('the CLI prints the four lines and --json the object', () => {
   const { clone, base } = repo();
   commit(clone, { 'src/a.js': lines(20) });
   const run = (...args) => execFileSync(process.execPath, [BIN, '--cwd', clone, ...args],
     { encoding: 'utf8', env: hermeticEnv(base, { PATH: process.env.PATH }) });
   const out = run().trimEnd().split('\n');
-  assert.equal(out.length, 3);
+  assert.equal(out.length, 4);
   assert.match(out[0], /^fixed point: [0-9a-f]{40} \(/);
   assert.match(out[1], /^panel: light \(/);
   assert.match(out[2], /^quality: yes \(/);
@@ -227,4 +227,45 @@ test('the CLI prints the three lines and --json the object', () => {
   assert.equal(json.panel, 'light');
   assert.equal(json.addedLines, 20);
   assert.throws(() => execFileSync(process.execPath, [BIN, '--bogus'], { stdio: 'pipe' }), (e) => e.status === 2);
+});
+
+test('a branch of only docs is docs only', () => {
+  const { clone } = repo();
+  commit(clone, { 'docs/architecture.md': '# a\n', 'docs/adr/0001-store.md': '# b\n' });
+  const p = plan(clone);
+  assert.equal(p.docsOnly, true);
+  assert.equal(p.docsOnlyReason, 'every change is docs');
+});
+
+test('one code file makes it not docs only', () => {
+  const { clone } = repo();
+  commit(clone, { 'docs/architecture.md': '# a\n', 'lib/x.mjs': 'export const x = 1;\n' });
+  const p = plan(clone);
+  assert.equal(p.docsOnly, false);
+  assert.equal(p.docsOnlyReason, 'the diff changes lib/x.mjs');
+});
+
+test('config beside docs is not docs only', () => {
+  const { clone } = repo();
+  commit(clone, { 'docs/architecture.md': '# a\n', '.claude/temper.md': '- Risky paths: (none)\n' });
+  const p = plan(clone);
+  assert.equal(p.docsOnly, false);
+  assert.equal(p.docsOnlyReason, 'the diff changes .claude/temper.md');
+});
+
+test('only .scratch changes are not docs only', () => {
+  const { clone } = repo();
+  commit(clone, { '.scratch/s/spec.md': '# s\n' });
+  const p = plan(clone);
+  assert.equal(p.docsOnly, false);
+  assert.equal(p.docsOnlyReason, 'nothing outside .scratch changed');
+});
+
+test('the CLI prints the docs only line fourth', () => {
+  const { clone, base } = repo();
+  commit(clone, { 'docs/architecture.md': '# a\n' });
+  const out = execFileSync(process.execPath, [BIN, '--cwd', clone],
+    { encoding: 'utf8', env: hermeticEnv(base, { PATH: process.env.PATH }) }).trimEnd().split('\n');
+  assert.equal(out.length, 4);
+  assert.match(out[3], /^docs only: yes \(every change is docs\)$/);
 });

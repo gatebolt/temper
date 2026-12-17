@@ -134,6 +134,10 @@ yet labelled `wrapped` is a wrap-up run again, so go to **Initiative (the
 wrap-up)**. The watcher passes `resume` whenever the ticket already has a branch
 or the card was already In Progress, and for a wrap-up when an earlier one ran.
 
+Once the worktree exists, a Story, Improvement, Bug or Chore checks for the design:
+when `docs/architecture.md` exists in the worktree, read it before planning, and
+follow it. A card that must depart from it says why in a Decisions line.
+
 Done when you know the card's type, its slug, its base, and whether this is a
 resume.
 
@@ -212,7 +216,8 @@ uncommitted is yours, below.
      `temper:check`.
 
    After either fix, carry on with the **Testing step** and the
-   **finish-equivalent**.
+   **finish-equivalent**. A Chore whose review plan says `docs only: yes` skips
+   the Testing step, as in Chore step 6.
 
 Done when the session is in the card's worktree on its branch, and you know the
 step it resumes at.
@@ -280,11 +285,15 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
 2. Write the card's body to `.scratch/<slug>/spec.md`, leaving it uncommitted,
    and add that behaviour stays exactly as it is. Where the body doesn't name the
    target shape, the seam, which callers move or what's out of scope, decide it,
-   write it into the spec, and add a Decisions line for each.
+   write it into the spec, and add a Decisions line for each. A card that asks
+   only for documentation has none of these: it decides nothing here.
 3. Load `temper:baseline`. A red gate there moves the card to Blocked with a
    `Needs you:` note naming the failing command.
 4. Load `temper:reshape` with the scope `whole`. It commits the spec and baseline
-   once its pin passes. If it ends the run instead, move the card to Blocked with
+   once its pin passes. A card that asks only for documentation, such as `Record
+   the design`, moves no code: its pin has nothing to cover and passes, its
+   reshape is one step that adds the documentation the card asks for, no tests
+   are added and no coverage figure is stated. If it ends the run instead, move the card to Blocked with
    a `Needs you:` note: at the pin, name what's uncovered and that it needs tests
    pinning its current behaviour as a card of its own first; at a step that stayed
    red, name the step, what failed and which steps are committed.
@@ -292,7 +301,10 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    `temper:check` with mode `build`, the review plan's fixed point, panel and
    quality seat, intent `.scratch/<slug>/spec.md`, and the baseline
    `.scratch/<slug>/baseline.md`.
-6. The **Testing step**.
+6. When step 5's review plan said `docs only: yes`, skip the Testing step and
+   comment `Live test: skipped — docs only` instead. The baseline, `temper:check`
+   and the finish-equivalent's fresh-clone gates still run. Otherwise, the
+   **Testing step**.
 7. The **finish-equivalent**.
 
 Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
@@ -332,13 +344,17 @@ fix round.
    `No Docker` Constraint on the epic, it takes the direct path. Post its log on
    the epic as a `Live test log` comment.
 5. The **finish-equivalent**. If no new tests were needed, there is nothing to
-   land: log the run, move the epic to Done, and remove the empty worktree with
-   `ExitWorktree`.
+   land: log the run, remove the empty worktree with `ExitWorktree`, stop anything
+   still running that you started (`TaskStop`), then move the epic to Done and end.
 6. A bug the run finds becomes a Bug card in Ready (`card-create` with `type`
-   `bug`, `column` `Ready`, its repro, and the epic as `parent`) that blocks the
-   epic (`card-link`, `type` `blocks`, from the bug to the epic). Commit what you
-   have, move the epic to In Progress (the fix round), and end. The watcher builds
-   the bug, then picks the epic up again as a resume.
+   `bug`, `column` `Ready`, its repro, and the epic as `parent`). Commit what you
+   have, move the epic to In Progress (the fix round), and stop anything still
+   running that you started (`TaskStop`). Last, link the bug as blocking the epic
+   (`card-link`, `type` `blocks`, from the bug to the epic) and end. The watcher
+   builds the bug, then picks the epic up again as a resume.
+
+The step that puts the card in its end state (Done, or the blocking link) goes last because the
+watcher stops a session 60 s after its card reaches an end state.
 
 Done when the epic is labelled `ready-to-land`, is in Done, or waits on its Bug
 cards.
@@ -420,8 +436,9 @@ the diff.
      `Land failed:`, `CI failed:` or `Conflict:`, in this session or a later
      one. The sha is the latest `Reviewed:` line, from the latest clean-verdict
      comment on the card or from the review record.
-2. It prints the **review plan**, three lines: `fixed point: <sha> (<reason>)`,
-   `panel: full|light (<reason>)` and `quality: yes|no (<reason>)`. Load
+2. It prints the **review plan**, four lines: `fixed point: <sha> (<reason>)`,
+   `panel: full|light (<reason>)`, `quality: yes|no (<reason>)` and
+   `docs only: yes|no (<reason>)`. Load
    `temper:check` with that fixed point, that **Panel** and that quality seat, plus
    the mode, intent and baseline the pipeline's step names. Tell `check` that the
    spec's Constraints and Out of scope are binding, so a breach is blocking under

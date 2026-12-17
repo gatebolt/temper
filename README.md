@@ -18,7 +18,7 @@ is good enough to propose.
 | Shaping the work | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `grilling`, `research`, `to-spec`, `to-tickets`, `code-review`, `codebase-design` |
 | Building it | [Superpowers](https://github.com/obra/superpowers) | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review` |
 | Isolation and security | Claude Code itself | `EnterWorktree`, `security-review` |
-| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, `standards`, `stack-skills`, and two agents: `comments-reviewer`, `architecture-reviewer` |
+| Gates, refactor steps, review panel, proposing, progress updates, unattended cards | temper | `start`, `baseline`, `reshape`, `check`, `finish`, `progress`, `card`, `kinds`, `standards`, `stack-skills`, and two agents: `comments-reviewer`, `architecture-reviewer` |
 
 The rule behind every choice: if a skill already does the job, use it. temper
 has exactly two agents of its own. `comments-reviewer` exists because the only
@@ -158,15 +158,18 @@ proposes `.claude/temper.md`'s fields.
 Next, it links the repo to a Kaneo project, for the board commands and the
 watcher. It needs the repo's `origin` on GitHub and the
 [Kaneo key file](#the-key-file); without either it stops and says what to fix.
-You pick an existing project or create a new one. Linking an existing one adds
-only the columns and labels it lacks, and never moves or changes a card. Then it
+You pick an existing project or create a new one. Linking an existing one
+renames To Do to Backlog when there is no Backlog, adds the temper columns it
+lacks, orders every column by flow with the project's own after them, offers to
+delete an empty To Do left beside a Backlog, and never moves a card. A column of
+the project's own marked final is left as it is, and setup names it. Then it
 writes the file. Its last pass, `temper:standards`, is described below the
 example.
 
 ```markdown
 # temper
 
-- Gates: pnpm typecheck; pnpm lint; pnpm test
+- Gates: pnpm install --frozen-lockfile; pnpm typecheck; pnpm lint; pnpm test
 - Risky paths: packages/auth/** (the ledger skill); packages/db/drizzle/** (none)
 - Verify: pnpm test:live
 - Commits: lowercase subject only, at most 80 characters
@@ -179,16 +182,19 @@ the repo's `CLAUDE.md` never has to mention a workflow. There's no need to run
 `/setup-matt-pocock-skills`: each run tells Matt's skills to write to `.scratch/`.
 
 Gates, Verify and Commits each take `none` rather than being left empty, so a
-repo with no gates says so instead of silently passing. Run it again whenever
-those change; it shows what it would change rather than overwriting.
+repo with no gates says so instead of silently passing. The gates run in a fresh
+clone, so Gates starts with the install step the lockfile calls for. Run it again
+whenever those change; it shows what it would change rather than overwriting, and
+adds the install step to a Gates line that lacks it.
 
 `temper:standards` looks for recognised lint, format and type tools in the
 categories the repo has none for, and offers them. The repo's own tool config
 always wins; it's never overridden or extended. New tools, and existing ones that
 fail on old code, are scoped to changed files and arrive in their own
-`chore/standard-tools` pull request (on a first setup, the new `.claude/temper.md`
-travels in it). Decline and temper carries on with what exists. It also lists stack skills that would apply to the
-repo but aren't installed.
+`chore/standard-tools` pull request (on a first setup, the new
+`.claude/temper.md` travels in it; `/temper:cleanup` removes that branch like the
+others). Decline and temper carries on with what exists. It also lists stack
+skills that would apply to the repo but aren't installed.
 
 Stack skills are picked automatically. `temper:stack-skills` reads the repo's
 manifests and framework config and picks up to four installed skills, for
@@ -244,31 +250,8 @@ anything moves, it confirms the tests actually cover the code that's moving — 
 green suite over untested code proves nothing. Then it moves the code in small
 steps with the tests green after each.
 **Narrow refactors only**: if the grill finds the change fans out across the
-codebase, the run stops and points you to `/temper:overhaul`.
-
-### Reshape code across the codebase
-
-```
-/temper:overhaul split the api package into per-surface packages
-```
-
-A refactor too wide for one pull request becomes a plan of small ones.
-
-1. Confirm the name it proposes — the **effort**. Keep it short; every step is
-   named after it.
-2. Answer the grill: the target shape, the seams, and which callers move in which
-   batches.
-3. Type **`/to-tickets`**. Matt's skill proposes the steps — add the new shape
-   beside the old, move callers across in batches, delete the old — and you agree
-   the breakdown.
-4. Type **`/temper:overhaul publish`**. It opens a pull request with just the plan,
-   in `.scratch/<effort>/issues/`. Merge it.
-5. From the main checkout, type **`/temper:overhaul next <effort>`**. It picks the
-   first ticket nothing is waiting on, confirms it with you, and runs it as a
-   narrow refactor: baseline, pin, move, check, pull request. The pull request
-   marks the ticket done.
-6. Merge, pull, and run `next` again. The last ticket's pull request deletes the
-   plan.
+codebase, the run stops and points you to `/temper:project`, which plans it as
+Chores on one project branch and ends in one pull request.
 
 ### Review work that already exists
 
@@ -291,7 +274,7 @@ From the main checkout, to see everything:
 /temper:cleanup
 ```
 
-It shows every worktree in the project. Each local `feat/`, `fix/`, `refactor/`
+It shows every worktree in the project. Each local `feat/`, `fix/`, `refactor/`, `chore/`
 or `worktree-` branch gets a number and its details: whether its PR is open,
 merged or closed, whether it's already in `main`, whether anything exists only
 locally, and whether its worktree has uncommitted changes. Other worktrees are
@@ -329,8 +312,6 @@ report says what stopped it and where it got to.
 - **A feature** resumes from where it stopped — run `/temper:feature build`
   again in the same worktree. Superpowers keeps a ledger of finished tasks.
 - **A bug or refactor** has no resume; the report tells you what's done.
-- **An overhaul step** has no resume either, but the plan is untouched: the
-  ticket stays open until a pull request that marks it done is merged.
 
 ### After the pull request
 
@@ -360,7 +341,7 @@ pull requests. Merging them is always yours.
 4. **Install the watcher** on the VM, once: `temper-watch install`. It finds every
    linked board itself, so a new repo needs nothing more on the VM.
 
-**Upgrading from before 0.15.0.** From 0.15.0 the watcher acts as AI Snr Dev and
+**Upgrading from before 0.17.0.** From 0.17.0 the watcher acts as AI Snr Dev and
 won't start without it. After updating the plugin:
 
 1. Make the AI Snr Dev account and the `kaneo-bot` file on the VM (see
@@ -434,7 +415,7 @@ The watcher accepts `ai-snr-dev` invites when it signs in.
 /temper:ticket add a health endpoint
 ```
 
-Grills one piece of work into one card: a Story, Bug, Chore or Improvement, with
+Grills one piece of work into one card: a Story, Bug, Chore, Improvement or Spike, with
 no parent.
 
 1. **The grill.** It asks in rounds. Each round lists every open question at
@@ -446,9 +427,14 @@ no parent.
 3. **Ready?** It asks once whether to move the card to Ready. In Ready, the
    watcher builds it on its next poll. In Backlog, it waits until you move it.
 
+It first settles the ask's kind (bug, improvement, feature, refactor, new app or
+research) and asks that kind's questions, and switches kind if the grill shows it
+was something else.
+
 If the grill shows the work is too big for one card (past about 400 hand-written
-lines, or pieces that could ship on their own), it offers to switch to
-`/temper:project` and carries on there with the grill so far.
+lines, or pieces that could ship on their own), or its kind needs a project (a
+new app, a wide refactor, or a feature that needs the design step), it offers to
+switch to `/temper:project` and carries on there with the grill so far.
 
 ### `/temper:project`
 
@@ -459,10 +445,20 @@ lines, or pieces that could ship on their own), it offers to switch to
 For work bigger than one pull request. It grills the ask into an Initiative tree:
 an Initiative, its Epics and their cards.
 
-1. **The grill.** The same numbered rounds as `/temper:ticket`. The Initiative sits
-   in Grilling with the grill record; the draft cards appear in Backlog as you go.
-2. **The "go".** You approve the tree once. It moves to Ready, and the Initiative
+1. **The grill.** The same numbered rounds as `/temper:ticket`, by the ask's kind.
+   The Initiative sits in Grilling with the grill record and is labelled
+   `kind:<kind>`; the draft cards appear in Backlog as you go.
+2. **The design.** A new app, a wide refactor, or a feature that changes the data
+   model, a public API or a cross-module interface gets a design step first: a
+   `## Design` section on the Initiative and an explicit "Design OK?". Its first
+   Chore, `Record the design`, commits `docs/architecture.md` and any ADRs, and
+   blocks every epic. Card sessions read `docs/architecture.md` before planning.
+3. **The "go".** You approve the tree once. It moves to Ready, and the Initiative
    to In Progress. That's the last thing you're asked, and the command ends there.
+
+A wide refactor is planned here as Chores on one project branch: add the new shape
+beside the old, move callers in batches, delete the old. It ends in one pull
+request.
 
 With no argument it resumes a grill still in Grilling. A new app's first epic is
 Foundations, whose first card brings the `Gates:` line up to standard. An existing
@@ -567,7 +563,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **Assignee.** AI Snr Dev while it builds. At In Review, Blocked or Done the card
   is handed to whoever said go, else the card's creator, else the workspace owner.
 - **The session comment.** Each session leaves one comment: its id, outcome, time,
-  cost, fix round, commits, files, check, keys and transcript.
+  tokens, cost, fix round, commits, files, check, keys and transcript. Tokens or a
+  cost the session never reported say `unknown`.
 - **Transcripts.** Kept for ever on the VM under
   `~/.local/state/temper-watch/transcripts/<TICKET>/`. A gzipped copy, with known
   secrets replaced by `[redacted]`, is uploaded to the card. That needs Kaneo's
@@ -577,6 +574,19 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`.
 - **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
   project is built until you remove it. Stopping the service pauses everything.
+- **Time entries.** After every card session and every land, the watcher logs a
+  time entry on the card: `temper: card session — tokens in … / out …, $…`, or
+  `temper: landing — landed` or `failed: <reason>`. A session that ended without
+  reporting its figures says `tokens unknown, cost unknown`. The watcher writes
+  entries and the table below as AI Snr Dev, whose role already holds the
+  `task:update` and `task:read` they need. A refused entry shows as a `watch: note`; it never
+  blocks the card.
+- **Time and cost of a project.** The watcher keeps a `## Time and cost` table in
+  the Initiative's description, added up from those entries: a row per card, a
+  subtotal per epic, and a total that counts each session once. Time includes
+  landings. A cost it doesn't know shows as `unknown` and isn't in the sum.
+- **A docs-only Chore** adds no tests and skips the live test, saying `Live test:
+  skipped — docs only`, when `temper-review-plan` prints `docs only: yes`.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
   Do what it asks, then move it to Ready.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
@@ -749,8 +759,6 @@ Uninstalling leaves every repo's own files as they were. In each one:
   `superpowers@claude-plugins-official` from `enabledPlugins`, then commit. They
   stay listed after an uninstall.
 - **`.claude/temper.md`** — delete it, then commit.
-- **An overhaul that didn't finish** — its plan is still committed in
-  `.scratch/<effort>/`. Delete the folder, then commit.
 - **Worktrees and branches runs left behind** — run `/temper:cleanup` from the
   main checkout before uninstalling. It shows each one's PR and merge state,
   deletes the ones you name, and refuses any that still hold work, so you can
@@ -870,46 +878,6 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `/temper:overhaul`
-
-Planned once, then one ticket per pull request until the plan is gone.
-
-```mermaid
-flowchart TD
-    wt["Worktree from main<br/>EnterWorktree, branch renamed refactor/effort"]:::temper
-    grill["Grill the target shape<br/>grilling, codebase-design<br/>stops if one run is enough"]:::matt
-    tickets(["You type /to-tickets<br/>expand, migrate in batches, contract"]):::you
-    publish["Publish<br/>checks each ticket lands alone, opens the plan's PR"]:::temper
-    mergeplan(["You merge the plan"]):::you
-    next["next effort<br/>first ticket nothing waits on, confirmed with you"]:::temper
-    wt2["Worktree from main<br/>branch refactor/effort-NN"]:::temper
-    base["Baseline<br/>gates green, output recorded"]:::temper
-    pin["The pin<br/>a test covers everything that moves"]:::temper
-    go(["Start line: nothing is asked after this"]):::temper
-    move["Move what the ticket names<br/>tests green after each step"]:::temper
-    mark["Mark the ticket done<br/>or delete the plan on the last one"]:::temper
-
-    subgraph panel["Gates, review and verify — as /temper:refactor"]
-        direction LR
-        r1["standards<br/>code-review"]:::matt
-        r2["spec<br/>code-review"]:::matt
-        r3["comments<br/>comments-reviewer"]:::temper
-        r4["security, if risky<br/>security-review"]:::matt
-        r5["quality<br/>requesting-code-review"]:::sp
-        r1 ~~~ r2 ~~~ r3 ~~~ r4 ~~~ r5
-    end
-
-    pr["Clear the step's .scratch, open the PR"]:::temper
-    merge(["You merge, then run next again<br/>until the plan is gone"]):::you
-
-    wt --> grill --> tickets --> publish --> mergeplan --> next --> wt2 --> base --> pin --> go --> move --> mark --> panel --> pr --> merge
-
-    classDef matt fill:#EEEDFE,stroke:#534AB7,color:#26215C
-    classDef sp fill:#FAECE7,stroke:#993C1D,color:#4A1B0C
-    classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
-```
-
 ### `/temper:review`
 
 ```mermaid
@@ -948,7 +916,7 @@ flowchart TD
 flowchart TD
     here{"Where is the session?"}:::temper
     fetch["git fetch --no-prune origin<br/>PR checks if gh works"]:::temper
-    find["List every worktree<br/>number temper's: feat/ fix/ refactor/ worktree-"]:::temper
+    find["List every worktree<br/>number temper's: feat/ fix/ refactor/ chore/ worktree-"]:::temper
     sort["Details for each<br/>PR, in main, pushed, uncommitted changes"]:::temper
     ask(["You name the numbers to delete<br/>or none"]):::you
     remove["Delete the named ones, local only"]:::temper
@@ -977,7 +945,7 @@ flowchart TD
     pre["Startup<br/>Board: and GitHub: lines, Node, the Kaneo key file"]:::temper
     kind{"Which command?"}:::temper
     tgrill["The grill, in numbered rounds<br/>can offer a switch to /temper:project"]:::temper
-    card["One card in Backlog<br/>Story, Bug, Chore or Improvement"]:::temper
+    card["One card in Backlog<br/>Story, Bug, Chore, Improvement or Spike"]:::temper
     ready(["You answer Move it to Ready now?"]):::you
     init["An Initiative in Grilling"]:::temper
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
@@ -1034,15 +1002,15 @@ flowchart TD
 
 ### Side by side
 
-| | `/feature` | `/bug` | `/refactor` | `/overhaul` | `/review` | `/cleanup` | `/ticket` | `/project` |
-|---|---|---|---|---|---|---|---|---|
-| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | `refactor/<effort>`, then `refactor/<effort>-<NN>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `<kind>/<ticket>-<slug>` per card |
-| You type a command | `/to-spec` | — | — | `/to-tickets` | — | — | — | — |
-| Last question | okay the task list | end of the grill | end of the grill | run this ticket? | the intent | what to remove | Move it to Ready now? | Go? |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | temper, inline, a ticket at a time | nothing | nothing | the watcher, unattended | the watcher, a fresh session per card |
-| Review seats | 5 | 6 | 6 | 6 per ticket | 6 | 0 | scaled to the diff | scaled to the diff, per card |
-| Fixes return to the gates | yes | yes | yes | yes | no | no | yes | yes |
-| Ends in | a pull request | a pull request | a pull request | a plan PR, then one PR per ticket | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the project |
+| | `/feature` | `/bug` | `/refactor` | `/review` | `/cleanup` | `/ticket` | `/project` |
+|---|---|---|---|---|---|---|---|
+| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `<kind>/<ticket>-<slug>` per card |
+| You type a command | `/to-spec` | — | — | — | — | — | — |
+| Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher, unattended | the watcher, a fresh session per card |
+| Review seats | 5 | 6 | 6 | 6 | 0 | scaled to the diff | scaled to the diff, per card |
+| Fixes return to the gates | yes | yes | yes | no | no | yes | yes |
+| Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the project |
 
 `/feature` has five review seats rather than six because Superpowers' build loop
 already ran the quality review on the whole branch. A card's review is scaled to
@@ -1106,10 +1074,9 @@ It never merges.
 | What | Where | Lifetime |
 |---|---|---|
 | Worktree | `.claude/worktrees/<slug>` | until `/temper:cleanup` removes it |
-| Branch | `feat/`, `fix/` or `refactor/` + slug | until `/temper:cleanup` removes it; the remote copy is yours |
+| Branch | `feat/`, `fix/` or `refactor/` + slug (and setup's `chore/standard-tools`) | until `/temper:cleanup` removes it; the remote copy is yours |
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
-| Overhaul plan | `.scratch/<effort>/issues/` | committed on the default branch, deleted by the last ticket's PR |
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo` | permanent; mode 600 or 400 |
 | AI Snr Dev login | `~/.config/temper/kaneo-bot` | permanent; mode 600 or 400 |
@@ -1127,8 +1094,8 @@ It never merges.
   review after each, a ledger that survives a long session — is the best for
   *how*. temper doesn't rewrite either.
 - **Features use `writing-plans`, not `/to-tickets`.** Superpowers' build loop
-  reads one plan file, not a folder of tickets. `/to-tickets` is used only by
-  `/temper:overhaul`, where each ticket becomes its own pull request.
+  reads one plan file, not a folder of tickets. `/to-tickets` isn't used by any
+  temper command.
 - **Specs and plans are deleted before the PR.** Documents left in the repo get
   trusted long after they stop being true. The pull request carries what needs
   to last, attached to the change it explains.
@@ -1141,13 +1108,10 @@ It never merges.
 - **A refactor never goes through `writing-plans`.** It makes every task a failing
   test first, and a refactor's steps add no tests — their proof is the baseline
   staying green. So temper moves the code itself, one narrow run at a time.
-- **A wide refactor is a series of narrow ones.** `/temper:overhaul` plans it with
-  `/to-tickets` as expand, migrate in batches, contract, and runs each ticket as its
-  own pull request. Every merge leaves the default branch working, the reviews stay
-  small, and the work can pause between any two tickets.
-- **An overhaul's plan is committed while it runs.** Every step starts from the
-  default branch, so the plan has to be there. It's the one document temper leaves
-  in the repo past a pull request, and the last ticket's pull request deletes it.
+- **A wide refactor is a project.** `/temper:refactor` stops when the change is too
+  wide for one run. `/temper:project` plans it as Chores: add the new shape beside
+  the old, move callers in batches, delete the old. They build on one project
+  branch and end in one pull request.
 - **One task at a time.** Parallel builds need integration and conflict handling
   that nothing yet has justified.
 - **Nothing in `CLAUDE.md`.** A repo's instructions describe the repo, not the
@@ -1179,9 +1143,7 @@ not run. These can only be settled by a real run:
    repos. Per-repo enabling of a plugin and its dependencies was tested with
    stand-in plugins; Superpowers' own hook wasn't.
 5. `EnterWorktree` works when called from inside a plugin command.
-6. `/to-tickets` writes to `.scratch/<effort>/issues/` when told so in the
-   conversation, without `/setup-matt-pocock-skills` having configured a tracker.
-7. A run posts its progress lines unprompted. `/temper:review` on any branch is
+6. A run posts its progress lines unprompted. `/temper:review` on any branch is
    the cheapest check.
 
 ## Not supported
@@ -1209,7 +1171,6 @@ temper/
 │   ├── feature.md
 │   ├── bug.md
 │   ├── refactor.md
-│   ├── overhaul.md
 │   ├── review.md
 │   ├── cleanup.md
 │   ├── ticket.md            /temper:ticket: grill one card onto the board
@@ -1222,6 +1183,7 @@ temper/
 │   ├── standards/           setup's pass 5: offer missing lint, format and type tools
 │   ├── stack-skills/        pick up to four installed skills for the repo's stack
 │   ├── finish/              clear .scratch, gate again, open the PR
+│   ├── kinds/               the ask's kind and its grill questions, for ticket and project
 │   ├── progress/            one-line updates while a run works
 │   └── card/                one board card, built unattended
 ├── agents/

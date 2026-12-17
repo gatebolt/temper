@@ -37,6 +37,9 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     uploadFails: false,
     pendingUploads: new Map(),
     uploads: [],
+    timeEntries: [],
+    refuseTimeEntries: false,
+    refuseTimeEntryReads: false,
   };
   let currentUserId = 'u_owner';
   let baseUrl;
@@ -52,6 +55,10 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     return member.role === 'owner' || state.roles.some((r) => r.workspaceId === workspaceId && r.role === member.role && r.permission === permission);
   };
   const denied = [403, { message: 'You do not have permission', code: 'MISSING_PERMISSION' }];
+  // Kaneo checks the right in the workspace of the project the column or task is in.
+  const workspaceOfProject = (projectId) => state.projects.find((x) => x.id === projectId)?.workspaceId;
+  const workspaceOfTask = (taskId) => workspaceOfProject(state.tasks.find((t) => t.id === taskId)?.projectId);
+  const may = (workspaceId, permission) => holds(currentUserId, workspaceId, permission);
   const publicUser = ({ id, name, email }) => ({ id, name, email });
   const recordActivity = (taskId, type, eventData, userId = currentUserId) =>
     state.activity.push({ id: nextId('a'), taskId, type, userId, eventData, createdAt: new Date().toISOString() });
@@ -134,6 +141,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       case 'GET column':
         return [200, state.columns.filter((c) => c.projectId === a).sort((x, y) => x.position - y.position)];
       case 'POST column': {
+        if (!may(workspaceOfProject(a), 'project:update')) return denied;
         if (body.name === undefined) return [400, { message: 'missing name', code: 'VALIDATION_ERROR' }];
         const siblings = state.columns.filter((c) => c.projectId === a);
         const column = { id: nextId('c'), projectId: a, name: body.name, slug: slugify(body.name), isFinal: !!body.isFinal, position: siblings.length };
@@ -141,12 +149,24 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         return [200, column];
       }
       case 'PUT column': {
+        const projectId = a === 'reorder' ? b : state.columns.find((c) => c.id === a)?.projectId;
+        if (!may(workspaceOfProject(projectId), 'project:update')) return denied;
         if (a === 'reorder') {
           for (const { id, position } of body.columns) state.columns.find((c) => c.id === id).position = position;
           return [200, { success: true }];
         }
         const column = state.columns.find((c) => c.id === a);
         Object.assign(column, body);
+        return [200, column];
+      }
+      case 'DELETE column': {
+        const column = state.columns.find((c) => c.id === a);
+        if (!column) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+        if (!may(workspaceOfProject(column.projectId), 'project:update')) return denied;
+        if (state.deleteConflict || state.tasks.some((t) => t.projectId === column.projectId && t.status === column.slug)) {
+          return [409, { message: 'Cannot delete column that contains tasks. Move or delete tasks first.', code: 'CONFLICT' }];
+        }
+        state.columns.splice(state.columns.indexOf(column), 1);
         return [200, column];
       }
       case 'POST task': {
@@ -178,6 +198,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
           task.assigneeId = body.userId || null;
           return [200, task];
         }
+        if (!may(workspaceOfTask(task.id), 'task:update')) return denied;
         const field = { status: 'status', title: 'title', description: 'description' }[a];
         if (!field || typeof body?.[field] !== 'string') return [400, { message: `no route or missing ${field}`, code: 'VALIDATION_ERROR' }];
         if (field === 'status' && task.status !== body.status) recordActivity(task.id, 'status_changed', { oldStatus: task.status, newStatus: body.status });
@@ -200,6 +221,20 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         state.comments.push(comment);
         return [200, comment];
       }
+      case 'POST time-entry': {
+        if (state.refuseTimeEntries) return [403, { message: 'missing task:update permission', code: 'FORBIDDEN' }];
+        if (!state.tasks.some((t) => t.id === body.taskId)) return [404, { message: 'not found', code: 'NOT_FOUND' }];
+        if (!may(workspaceOfTask(body.taskId), 'task:update')) return denied;
+        if (body.endTime !== undefined && Date.parse(body.startTime) > Date.parse(body.endTime)) return [400, { message: 'startTime after endTime', code: 'BAD_REQUEST' }];
+        const duration = body.endTime === undefined ? null : Math.floor((Date.parse(body.endTime) - Date.parse(body.startTime)) / 1000);
+        const entry = { id: nextId('te'), ...body, duration, userId: currentUserId };
+        state.timeEntries.push(entry);
+        return [200, entry];
+      }
+      case 'GET time-entry':
+        if (state.refuseTimeEntryReads) return [500, { message: 'time entries are down', code: 'INTERNAL' }];
+        if (!may(workspaceOfTask(b), 'task:read')) return denied;
+        return [200, state.timeEntries.filter((e) => a === 'task' && e.taskId === b)];
       case 'POST label': {
         if (!body.name || !body.color || !body.workspaceId) return [400, { message: 'missing name, color or workspaceId', code: 'VALIDATION_ERROR' }];
         if (body.taskId === undefined) {

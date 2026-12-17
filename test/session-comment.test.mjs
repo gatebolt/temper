@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sessionComment } from '../lib/session-comment.mjs';
 
-const base = { sessionId: 'sid-1', outcome: 'ready to land', ms: 125_000, costUsd: 1.5, fixRound: 1, fixRounds: 3,
+const base = { sessionId: 'sid-1', outcome: 'ready to land', ms: 125_000,
+  usage: { input_tokens: 1200, output_tokens: 340, cost_usd: 1.5 }, fixRound: 1, fixRounds: 3,
   commits: [{ sha: 'abc1234', title: 'feat: one' }], files: ['a.js', 'b.js'], verdictLine: 'clean',
   keys: [{ name: 'temper KAN-1 sid-1', id: 'k1', start: 'temp', createdAt: 0, deletedAt: 1000 }],
   transcript: { links: [{ name: 'sid-1.jsonl.gz', url: 'http://x/y' }] } };
@@ -10,7 +11,7 @@ const base = { sessionId: 'sid-1', outcome: 'ready to land', ms: 125_000, costUs
 test('lists every field', () => {
   assert.equal(sessionComment(base), [
     'Session sid-1 — ready to land',
-    'Time 2 min · cost $1.50 · fix round 1 of 3',
+    'Time 2 min · tokens in 1200 / out 340 · cost $1.50 · fix round 1 of 3',
     'Commits:', 'abc1234 feat: one',
     'Files changed: 2: a.js, b.js',
     'Check: clean',
@@ -30,4 +31,11 @@ test('says none for no commits and not run for no check', () => {
   assert.match(text, /^Commits: none$/m);
   assert.match(text, /^Check: not run$/m);
   assert.match(text, /^Transcript: none found$/m);
+});
+
+test('says unknown for a cost and tokens the session never reported, never $0.00', () => {
+  for (const usage of [null, { input_tokens: 5 }, {}]) {
+    const line = sessionComment({ ...base, usage }).split('\n')[1];
+    assert.equal(line, 'Time 2 min · tokens unknown · cost unknown · fix round 1 of 3');
+  }
 });

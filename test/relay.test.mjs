@@ -21,12 +21,12 @@ test('tool use and other events give no lines', () => {
 
 test('a result event gives usage and done', () => {
   const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, usage: { input_tokens: 1200, output_tokens: 340 } });
-  assert.deepEqual(parseStreamLine(result, 4), { lines: [], usage: { input_tokens: 1200, output_tokens: 340, cost_usd: 0 }, done: { exitOk: true } });
+  assert.deepEqual(parseStreamLine(result, 4), { lines: [], usage: { input_tokens: 1200, output_tokens: 340, cost_usd: null }, done: { exitOk: true } });
 });
 
 test('usage counts cached input tokens as input', () => {
   const result = JSON.stringify({ type: 'result', is_error: false, usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 5 } });
-  assert.deepEqual(parseStreamLine(result, 4).usage, { input_tokens: 1110, output_tokens: 5, cost_usd: 0 });
+  assert.deepEqual(parseStreamLine(result, 4).usage, { input_tokens: 1110, output_tokens: 5, cost_usd: null });
 });
 
 // Fields from a real claude -p result event.
