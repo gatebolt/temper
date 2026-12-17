@@ -40,6 +40,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
     timeEntries: [],
     refuseTimeEntries: false,
     refuseTimeEntryReads: false,
+    // (method, projectId) => true answers 500 to that column request.
+    refuseColumns: null,
   };
   let currentUserId = 'u_owner';
   let baseUrl;
@@ -108,6 +110,11 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
 
   function route(method, segments, query, body) {
     const [head, a, b] = segments;
+    if (head === 'column') {
+      const projectId = a === 'reorder' ? b : method === 'GET' || method === 'POST' ? a
+        : state.columns.find((c) => c.id === a)?.projectId;
+      if (state.refuseColumns?.(method, projectId)) return [500, { message: 'columns are down', code: 'INTERNAL' }];
+    }
     const key = `${method} ${head}`;
     switch (key) {
       // Like Kaneo, only the workspaces the caller is a member of.
