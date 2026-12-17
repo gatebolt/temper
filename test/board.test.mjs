@@ -784,3 +784,53 @@ test('go readies a Backlog Chore with no parent that blocks a card in the tree, 
   assert.deepEqual(out.ready, [epic, chore].map((c) => `${project.slug.toUpperCase()}-${c.number}`));
   assert.equal((await ok('card-get', { ref: users.id })).column, 'Backlog');
 });
+
+const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
+const botRoleRights = () => fake.state.roles.filter((r) => r.workspaceId === 'ws1' && r.role === 'ai-snr-dev')
+  .map((r) => r.permission).sort();
+const linkWithBot = (extra = {}) => {
+  const mine = existingProject();
+  return run('project-link', { github: 'o/mine', bot: BOT_EMAIL, ...extra },
+    { flags: ['--project', mine.id, '--workspace', 'ws1'] });
+};
+
+test('project-link creates the ai-snr-dev role with exactly the bot rights and invites the bot email', async () => {
+  await boot();
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: true });
+  assert.deepEqual(botRoleRights(), ['label:create', 'label:read', 'label:update', 'project:read',
+    'task:assign', 'task:create', 'task:read', 'task:update', 'workspace:read']);
+  assert.deepEqual(fake.state.invitations.map(({ email, role, organizationId, status }) => ({ email, role, organizationId, status })),
+    [{ email: BOT_EMAIL, role: 'ai-snr-dev', organizationId: 'ws1', status: 'pending' }]);
+});
+
+test('project-link run again creates and invites nothing', async () => {
+  await boot();
+  await linkWithBot();
+  const rights = botRoleRights();
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: false, invited: false });
+  assert.equal(fake.state.invitations.length, 1);
+  assert.deepEqual(botRoleRights(), rights);
+});
+
+test('project-link skips the invite when the bot is already a member', async () => {
+  await boot();
+  fake.state.addMember('ws1', 'u_bot', 'ai-snr-dev');
+  const r = await linkWithBot();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.json.bot, { roleCreated: true, invited: false });
+  assert.deepEqual(fake.state.invitations, []);
+});
+
+test('project-link with no bot email changes no role or member', async () => {
+  await boot();
+  const r = await linkWithBot({ bot: undefined });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.json.bot, undefined);
+  assert.deepEqual(fake.state.roles, []);
+  assert.deepEqual(fake.state.invitations, []);
+  assert.equal(fake.state.members.length, 1);
+});

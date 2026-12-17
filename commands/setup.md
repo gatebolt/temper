@@ -116,6 +116,10 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    themselves, at a hidden prompt.
 3. Run `temper-board workspaces`. With exactly one, use it. With more than one,
    ask which to use, listing them by name.
+   Then see whether `~/.config/temper/kaneo` has a `bot=` line. If it has none,
+   ask once for AI Snr Dev's email, recommending `ai-snr-dev@gatebolt.com`, and
+   append `bot=<email>` to that file. An email is not a secret, so the user can
+   say it in chat. Never ask for a key or a password.
 4. Run `temper-board projects --workspace <workspace id> --json '{"github":"<owner>/<repo>"}'`
    and show the projects by name and key. A project whose `attached` is not null
    is linked to another repo: list it as attached, with its line, and say it can't
@@ -134,6 +138,11 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      show its message and ask again. The project's own cards stay where they are:
      the watcher builds only cards that carry a `type:` label and sit in a temper
      column.
+     When it was given a bot email, it also creates the `ai-snr-dev` role in the
+     workspace if that is missing, and invites the bot's email with that role.
+     Tell the user whether it did (`bot.roleCreated`, `bot.invited`). The
+     AI Snr Dev account itself is made by hand, once, in Kaneo's admin panel,
+     with its email marked verified; it joins the workspace when it signs in.
    - **New project:** ask for the project's name and key, recommending a key: 2
      to 6 letters, such as `LINK`. It is the slug, and every ticket is the key and
      a number (`LINK-12`), so a key is letters and digits in runs joined by single
@@ -141,7 +150,7 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      and `project-link` refuses a project whose key is anything else. Then run
      `temper-board project-create --workspace <workspace id> --json '{"name":"<name>","slug":"<key, lowercase>","github":"<owner>/<repo>"}'`.
      It adds temper's columns and the workspace labels too; report them as for
-     an existing project (`addedColumns`, `addedLabels`).
+     an existing project (`addedColumns`, `addedLabels`, `bot`).
 5. Add these two lines to the fields pass 3 settled, dropping any `- Origin:`
    line an old setup left, and write `.claude/temper.md`:
 

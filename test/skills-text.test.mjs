@@ -191,6 +191,13 @@ test('setup links the board and writes both link lines', () => {
   assert.match(s, /- GitHub:/);
 });
 
+test('setup asks for the bot email once and saves it as bot= in the key file', () => {
+  const s = command('setup');
+  assert.match(s, /bot=/);
+  assert.match(s, /ai-snr-dev/);
+  assert.match(s, /AI Snr Dev/);
+});
+
 test('ticket offers Ready at once, and the switch to a project when the ask is too big', () => {
   const t = command('ticket').replace(/\n\s*/g, ' ');
   assert.match(t, /Move it to Ready now\?/);

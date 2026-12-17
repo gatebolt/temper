@@ -259,8 +259,39 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
     return userId ? { userId, bearer } : null;
   };
 
+  // Roles and members are managed by whoever holds the owner role, with a key or a session.
+  function organizationRoute(call, userId, body, url) {
+    const known = ['POST organization/create-role', 'GET organization/list-members', 'POST organization/invite-member'];
+    if (!known.includes(call)) return null;
+    if (!userId) return [401, { message: 'Unauthorized', code: 'UNAUTHORIZED' }];
+    const organizationId = body?.organizationId ?? url.searchParams.get('organizationId');
+    const isOwner = state.members.some((m) => m.workspaceId === organizationId && m.userId === userId && m.role === 'owner');
+    if (!isOwner) return denied;
+    if (call === 'GET organization/list-members') {
+      return [200, { members: state.members.filter((m) => m.workspaceId === organizationId).map((m) => ({
+        userId: m.userId, role: m.role, user: { email: state.users.find((u) => u.id === m.userId)?.email },
+      })) }];
+    }
+    if (call === 'POST organization/create-role') {
+      if (state.roles.some((r) => r.workspaceId === organizationId && r.role === body.role)) {
+        return [400, { message: 'Role name is already taken', code: 'ROLE_NAME_IS_ALREADY_TAKEN' }];
+      }
+      for (const [resource, actions] of Object.entries(body.permission ?? {})) {
+        for (const action of actions) state.setRole(organizationId, body.role, `${resource}:${action}`);
+      }
+      return [200, { success: true }];
+    }
+    const invited = state.users.find((u) => u.email === body.email);
+    if (state.invitations.some((i) => i.organizationId === organizationId && i.email === body.email && i.status === 'pending')) {
+      return [400, { message: 'Already invited', code: 'USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION' }];
+    }
+    const invitation = { id: nextId('inv'), organizationId, email: body.email, userId: invited?.id, role: body.role, status: 'pending' };
+    state.invitations.push(invitation);
+    return [200, { id: invitation.id }];
+  }
+
   // The auth routes live outside /api/<head>/..., need no key, and key management needs a signed-in session.
-  function authRoute(req, segments, body) {
+  function authRoute(req, segments, body, url) {
     const path = segments.slice(1).join('/');
     const call = `${req.method} ${path}`;
     if (call === 'POST sign-in/email') {
@@ -277,6 +308,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       const asked = Object.entries(body.permissions ?? {}).flatMap(([resource, actions]) => actions.map((action) => `${resource}:${action}`));
       return [200, { success: asked.every((permission) => holds(userId, body.organizationId, permission)) }];
     }
+    const managed = organizationRoute(call, identify(req), body, url);
+    if (managed) return managed;
     const session = sessionUser(req);
     if (call === 'POST sign-out') {
       if (session) state.sessions.delete(session.bearer);
@@ -309,6 +342,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
         const invitation = state.invitations.find((i) => i.id === body.invitationId && i.userId === session.userId);
         if (!invitation) return [404, { message: 'Invitation not found', code: 'INVITATION_NOT_FOUND' }];
         invitation.status = 'accepted';
+        state.addMember(invitation.organizationId, session.userId, invitation.role);
         return [200, { success: true }];
       }
       default: return [404, { message: `no route ${call}`, code: 'NOT_FOUND' }];
@@ -340,7 +374,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, pageSize = 100,
       const segments = url.pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
       if (segments[0] === 'auth') {
         entry.userId = sessionUser(req)?.userId ?? null;
-        return send(...authRoute(req, segments, body));
+        return send(...authRoute(req, segments, body, url));
       }
       const userId = identify(req);
       entry.userId = userId;

@@ -9,7 +9,7 @@ const { createClient } = await load('kaneo.mjs');
 const { appendEvent, redact } = await load('events.mjs');
 const board = await load('board.mjs');
 const { UsageError, exitWith, parseFlags } = await load('cli.mjs');
-const { kaneoCredentials } = await load('keyfile.mjs');
+const { kaneoCredentials, readBotEmail } = await load('keyfile.mjs');
 
 let token;
 
@@ -41,11 +41,13 @@ async function main() {
     client, projectId: need(project, 'project'), workspaceId: workspace, events: log,
   });
 
+  const withBot = () => ({ bot: readBotEmail(), ...args });
+
   const verbs = {
     workspaces: () => board.listWorkspaces(client),
     projects: async () => board.listProjects(client, await workspaceOf(), args),
-    'project-link': () => board.linkProject(client, need(project, 'project'), { workspaceId: workspace, ...args }),
-    'project-create': () => board.createProject(client, { workspaceId: need(workspace, 'workspace'), ...args }),
+    'project-link': () => board.linkProject(client, need(project, 'project'), { workspaceId: workspace, ...withBot() }),
+    'project-create': () => board.createProject(client, { workspaceId: need(workspace, 'workspace'), ...withBot() }),
     'project-rename': () => board.renameProject(client, need(project, 'project'), args.name),
     'projects-linked': () => board.listLinkedProjects(client),
     'project-find-grilling': async () => board.findGrilling(client, await workspaceOf()),
