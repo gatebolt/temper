@@ -25,6 +25,7 @@ defaults:
 jobs:
   main-only:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Fail unless run from main
         if: github.ref != 'refs/heads/main'
@@ -40,6 +41,7 @@ jobs:
   version:
     needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
@@ -147,6 +149,7 @@ jobs:
     needs: version
     # npm trusts GitHub's own runners only, not the Blacksmith ones CI uses.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -201,6 +204,7 @@ jobs:
   release:
     needs: [version, publish]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     env:
