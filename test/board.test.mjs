@@ -797,7 +797,7 @@ async function timeEntryBoard() {
 test('timeEntry posts the card, ISO start and end, and the description', async () => {
   const { card, board, events } = await timeEntryBoard();
   await board.timeEntry(card.id, { start: Date.UTC(2026, 11, 17, 9), end: new Date(Date.UTC(2026, 11, 17, 9, 30)), description: 'temper: x' });
-  assert.deepEqual(fake.state.timeEntries.map(({ id, ...e }) => e), [
+  assert.deepEqual(fake.state.timeEntries.map(({ id, duration, ...e }) => e), [
     { taskId: card.id, startTime: '2026-12-17T09:00:00.000Z', endTime: '2026-12-17T09:30:00.000Z', description: 'temper: x' },
   ]);
   assert.deepEqual(events, [`#${card.number} board: time entry`]);

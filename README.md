@@ -494,9 +494,14 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   project is built until you remove it. Stopping the service pauses everything.
 - **Time entries.** After every card session and every land, the watcher logs a
   time entry on the card: `temper: card session — tokens in … / out …, $…`, or
-  `temper: landing — landed` or `failed: <reason>`. It comes alongside the
-  per-session comment. A refused entry shows as a `watch: note`; it never blocks
-  the card.
+  `temper: landing — landed` or `failed: <reason>`. A session that ended without
+  reporting its figures says `tokens unknown, cost unknown`. It comes alongside
+  the per-session comment. A refused entry shows as a `watch: note`; it never
+  blocks the card.
+- **Time and cost of a project.** The watcher keeps a `## Time and cost` table in
+  the Initiative's description, added up from those entries: a row per card, a
+  subtotal per epic, and a total that counts each session once. Time includes
+  landings. A cost it doesn't know shows as `unknown` and isn't in the sum.
 - **A docs-only Chore** adds no tests and skips the live test, saying `Live test:
   skipped — docs only`, when `temper-review-plan` prints `docs only: yes`.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
