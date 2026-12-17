@@ -58,7 +58,7 @@ export function shown(vm: Vm, file: string) {
 }
 
 // Where something is mounted, by Linux's list. It also has the folders of one disk that are mounted elsewhere on it.
-function mountPoints(): string[] {
+export function mountPoints(): string[] {
   try {
     const lines = readFileSync('/proc/self/mountinfo', 'utf8').split('\n').filter(Boolean);
     return lines.map((l) => l.split(' ')[4].replace(/\\(\d{3})/g, (_, n) => String.fromCharCode(parseInt(n, 8))));

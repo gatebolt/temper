@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -14,6 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, mirrorDir, shareDir, statePaths } from '../lib/paths.ts';
@@ -23,6 +25,7 @@ import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
+import { isElsewhere } from '../lib/vm/trash.ts';
 import { GH, GONE, NOON, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { SIGN_IN, json, refusal, repoBody, saveBot, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
@@ -896,6 +899,51 @@ describe('what else lies in the trash', { concurrency: true }, () => {
     );
     assert.equal(existsSync(tree), false);
     for (const kept of [closed, stuck]) assert.ok(existsSync(join(kept, '0', 'new.txt')));
+  });
+});
+
+// As if a disk were mounted at `dir`: no test can mount one without root.
+function onAnotherDisk(dir: string) {
+  const { lstatSync: stat, renameSync: rename } = fs;
+  const live = fs as { -readonly [name in keyof typeof fs]: (typeof fs)[name] };
+  const isThere = (file: unknown) => String(file).startsWith(`${dir}/`) || file === dir;
+  live.lstatSync = ((file: string, options: object) => {
+    const st = stat(file, options);
+    if (st && isThere(file)) Object.assign(st, { dev: Number(st.dev) + 1 });
+    return st;
+  }) as typeof fs.lstatSync;
+  live.renameSync = (from, to) => {
+    if (isThere(from) !== isThere(to)) throw Object.assign(new Error('EXDEV: cross-device link'), { code: 'EXDEV' });
+    rename(from, to);
+  };
+  syncBuiltinESMExports();
+}
+
+describe('clones on another disk than the trash', { concurrency: true }, () => {
+  test('are said to be, and kept, instead of offered by every run', async () => {
+    const t = vm([links(card(12, 'Done'), card(13, 'Done'))], { answers: ['y'] });
+    const dir = t.clone(LINKS);
+    const tree = t.build(LINKS, 'feat/link-12-health');
+    git(dir, 'branch', 'feat/link-13-x', 'origin/main');
+    const old = t.clone('gatebolt/old-app');
+    onAnotherDisk(dirname(dirname(dir)));
+    assert.equal(await t.prune(), 0, t.output());
+    const why = 'on another disk than ~/.local/share/temper-watch/pruned, so temper prune can.t delete it';
+    assert.match(t.output(), new RegExp(`LINK-12 +Done, but is ${why}\\n`));
+    assert.match(t.output(), new RegExp(`old-app +repo unlinked, but is ${why}\\n`));
+    assert.match(t.stdout(), /Deleted 1 item/);
+    assert.deepEqual(t.branches(LINKS), ['feat/link-12-health', 'main']);
+    for (const kept of [tree, old]) assert.ok(existsSync(kept));
+  });
+
+  test('also when both are folders of one disk that is mounted twice', () => {
+    const t = vm([]);
+    mkdirSync(trashOf(t), { recursive: true });
+    const repos = dirname(dirname(cloneDir(t.home, LINKS)));
+    mkdirSync(join(repos, 'a'), { recursive: true });
+    assert.equal(isElsewhere(t.home, repos, [t.home]), false);
+    assert.equal(isElsewhere(t.home, repos, [t.home, repos]), true);
+    assert.equal(isElsewhere(t.home, join(repos, 'a'), [repos, trashOf(t)]), true);
   });
 });
 

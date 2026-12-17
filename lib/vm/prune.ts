@@ -8,7 +8,7 @@ import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { createClient } from '../kaneo.ts';
 import type { Client, KaneoError } from '../kaneo.ts';
-import { isRepo, shareDir, statePaths } from '../paths.ts';
+import { isRepo, shareDir, statePaths, trashDir } from '../paths.ts';
 import { prStore } from '../prs.ts';
 import { safeGit } from '../safe-git.ts';
 import { boardValue } from '../temper-md.ts';
@@ -40,7 +40,7 @@ import { locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
-import { approve, emptyTrash, moveAside, placeOf, putBack, strangersIn, trashOf } from './trash.ts';
+import { approve, emptyTrash, isElsewhere, moveAside, placeOf, putBack, strangersIn, trashOf } from './trash.ts';
 import type { Trash } from './trash.ts';
 
 const NOTHING = 'Nothing was deleted.';
@@ -344,6 +344,11 @@ function forgetCard(copy: Copy, worktrees: Worktree[], tips: Map<string, string>
   }
 }
 
+const onOtherDisk = (vm: Vm, files: string[]): Keep | null =>
+  files.some((file) => isThere(file) && isElsewhere(vm.home, file))
+    ? { what: `is on another disk than ${shown(vm, trashDir(vm.home))}, so temper prune can't delete it` }
+    : null;
+
 const toKeep = (work: Work[]): Keep[] => work.map(({ what, see }) => ({ what, see }));
 
 async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): Promise<Look> {
@@ -366,6 +371,11 @@ async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): 
   const tips = new Map(branches.map((branch) => [branch, tipOf(copy.clone, branch)]));
   const work = await workIn(vm, copy, tips, worktrees);
   if (work.length) return keep(...toKeep(work));
+  const apart = onOtherDisk(
+    vm,
+    worktrees.flatMap((tree) => [tree.at, entryOf(copy, tree)]),
+  );
+  if (apart) return keep(apart);
   // The files are named by the ticket alone, which another board's card can have too.
   const own = isFinished(finished(ticket, boards, boards)) ? files : [];
   let trash: Trash | null = null;
@@ -451,6 +461,8 @@ async function lookAtRepo(vm: Vm, boards: Board[], copy: Copy, name: string, wha
   if (unsure) return { reason: '', found: { keep: [{ what: unsure }] } };
   const work = await repoWork(vm, copy);
   if (work.length) return keep(...work);
+  const apart = onOtherDisk(vm, there);
+  if (apart) return keep(apart);
   let trash: Trash | null = null;
   const offer: Offer = {
     reason,

@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   rmdirSync,
@@ -15,7 +16,7 @@ import {
 import path from 'node:path';
 import { mirrorsDir, reposDir, shareDir, trashDir } from '../paths.ts';
 import type { Vm } from './context.ts';
-import { deleteAt, entries, isThere, pathProblem, reasonOf } from './files.ts';
+import { deleteAt, entries, isThere, mountPoints, pathProblem, reasonOf } from './files.ts';
 import type { Tally } from './files.ts';
 
 const MOVED = 'moved-';
@@ -35,6 +36,18 @@ function tidy(home: string) {
   } catch {
     /* something else is in it */
   }
+}
+
+// Whether `file` can't be moved to the trash: they are on two disks, or on one that is mounted twice.
+export function isElsewhere(home: string, file: string, mounts = mountPoints()): boolean {
+  const root = isThere(trashDir(home)) ? trashDir(home) : shareDir(home);
+  if (lstatSync(file).dev !== lstatSync(root).dev) return true;
+  const mountOf = (given: string) => {
+    const real = realpathSync(given);
+    const over = mounts.filter((at) => at === real || real.startsWith(at.replace(/\/?$/, '/')));
+    return over.toSorted((a, b) => b.length - a.length)[0];
+  };
+  return mountOf(file) !== mountOf(root);
 }
 
 // Moves folders of temper's own out of the way, all of them or none. Gives their place in the trash.
