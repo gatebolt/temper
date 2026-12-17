@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { loopAlive, releaseLock, takeLock } from '../lib/loop-lock.ts';
 
 const lockFile = () => join(realpathSync(mkdtempSync(join(tmpdir(), 'temper-lock-'))), 'p', 'loop.pid');
@@ -28,6 +29,43 @@ test('a stale lock is replaced, and a corrupt one too', () => {
     assert.equal(readFileSync(file, 'utf8'), '222\n');
     releaseLock(file, 222);
   }
+});
+
+test('a starter that comes between the making of a file and the writing of it does not take the lock too', () => {
+  const file = lockFile();
+  const real = fs.writeFileSync;
+  let second;
+  // As the system does it: the file is there, and empty, before its text is.
+  fs.writeFileSync = (name, text, options) => {
+    const fd = fs.openSync(name, options?.flag ?? 'w');
+    fs.writeFileSync = real;
+    syncBuiltinESMExports();
+    second = takeLock(file, { pid: 222, isAlive: live(111, 222) });
+    fs.writeSync(fd, text);
+    fs.closeSync(fd);
+  };
+  syncBuiltinESMExports();
+  let first;
+  try {
+    first = takeLock(file, { pid: 111, isAlive: live(111, 222) });
+  } finally {
+    fs.writeFileSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual([first, second].filter((holder) => holder === null).length, 1);
+  assert.equal(readFileSync(file, 'utf8'), second === null ? '222\n' : '111\n');
+  assert.deepEqual(readdirSync(dirname(file)), ['loop.pid']);
+});
+
+test('an empty lock file, and what a starter that died left beside it, hold up nobody', () => {
+  const file = lockFile();
+  takeLock(file, { pid: 111, isAlive: live() });
+  writeFileSync(file, '');
+  // Linked into place, and not yet removed.
+  fs.linkSync(file, `${file}.222.tmp`);
+  assert.equal(takeLock(file, { pid: 222, isAlive: live(111, 222) }), null);
+  assert.equal(readFileSync(file, 'utf8'), '222\n');
+  assert.deepEqual(readdirSync(dirname(file)), ['loop.pid']);
 });
 
 test('a lock another loop took after this one judged it stale is left to that loop', () => {

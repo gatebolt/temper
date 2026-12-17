@@ -11,9 +11,14 @@ export async function temperProcess(verb: string) {
   writeFileSync(script, "console.log('up'); setInterval(() => {}, 1000);");
   const child = spawn(process.execPath, [script, verb], { stdio: ['ignore', 'pipe', 'inherit'] });
   await once(child.stdout, 'data');
+  // A test that fails before it ends this must not keep the test run from ending.
+  child.unref();
+  child.stdout.destroy();
+  process.on('exit', () => child.kill('SIGKILL'));
   return {
     pid: child.pid!,
     end: async () => {
+      child.ref();
       child.kill('SIGKILL');
       await once(child, 'exit');
     },

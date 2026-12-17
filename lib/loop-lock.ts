@@ -1,5 +1,5 @@
 // watch.pid is the watcher's lock: a second watcher would stop the first one's card session as a leftover.
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // A starter that died mid-takeover leaves its takeover file; past this it no longer counts.
@@ -7,13 +7,20 @@ const TAKEOVER_STALE_MS = 10_000;
 
 const syncSleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const read = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+// The file appears with its pid in it: another starter would take an empty one for stale and remove it.
 function create(file: string, pid: number) {
+  const temp = `${file}.${pid}.tmp`;
+  // One left by a starter that died can be the lock itself under a second name, so it is never written to.
+  rmSync(temp, { force: true });
   try {
-    writeFileSync(file, `${pid}\n`, { flag: 'wx' });
+    writeFileSync(temp, `${pid}\n`, { flag: 'wx' });
+    linkSync(temp, file);
     return true;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     return false;
+  } finally {
+    rmSync(temp, { force: true });
   }
 }
 
