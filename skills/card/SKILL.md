@@ -281,17 +281,13 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    and add that behaviour stays exactly as it is. Where the body doesn't name the
    target shape, the seam, which callers move or what's out of scope, decide it,
    write it into the spec, and add a Decisions line for each.
-
-   Once the docs are written, run `temper-review-plan --cwd .`. When its fourth
-   line says `docs only: yes`, the pin has nothing to cover and passes, the
-   reshape is one step that adds the docs, no tests are added and no coverage
-   figure is stated. The Testing step is replaced by a card comment, `Live test:
-   skipped — docs only`. The baseline, `temper:check` and the finish-equivalent's
-   fresh-clone gates still run.
 3. Load `temper:baseline`. A red gate there moves the card to Blocked with a
    `Needs you:` note naming the failing command.
 4. Load `temper:reshape` with the scope `whole`. It commits the spec and baseline
-   once its pin passes. If it ends the run instead, move the card to Blocked with
+   once its pin passes. A card that asks only for documentation, such as `Record
+   the design`, moves no code: its pin has nothing to cover and passes, its
+   reshape is one step that adds the documentation the card asks for, no tests
+   are added and no coverage figure is stated. If it ends the run instead, move the card to Blocked with
    a `Needs you:` note: at the pin, name what's uncovered and that it needs tests
    pinning its current behaviour as a card of its own first; at a step that stayed
    red, name the step, what failed and which steps are committed.
@@ -299,7 +295,10 @@ Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
    `temper:check` with mode `build`, the review plan's fixed point, panel and
    quality seat, intent `.scratch/<slug>/spec.md`, and the baseline
    `.scratch/<slug>/baseline.md`.
-6. The **Testing step**.
+6. When step 5's review plan said `docs only: yes`, skip the Testing step and
+   comment `Live test: skipped — docs only` instead. The baseline, `temper:check`
+   and the finish-equivalent's fresh-clone gates still run. Otherwise, the
+   **Testing step**.
 7. The **finish-equivalent**.
 
 Done when the card is labelled `ready-to-land`, or Blocked with `Needs you:`.
