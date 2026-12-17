@@ -8,6 +8,11 @@ const root = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', '
 // Read before the code it names is loaded: npm may replace both while this starts. So every other module of temper's
 // is imported below, never at the top.
 const version = readVersion(root);
+const RUN_HELP = `Usage: temper run [--claude <path>]
+
+The watcher itself, as its service runs it. To switch the service on, use
+temper start.
+`;
 const { exitWith, UsageError } = await import('../cli.ts');
 
 try {
@@ -25,6 +30,10 @@ async function command(argv: string[]) {
 
 // What the service runs. The help leaves it out.
 async function run(args: string[]) {
+  if (args.includes('--help') || args.includes('-h')) {
+    process.stdout.write(RUN_HELP);
+    return 0;
+  }
   const { refusal, surroundings } = await import('../vm/context.ts');
   const refused = refusal(surroundings());
   if (refused) {

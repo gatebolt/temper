@@ -1,14 +1,23 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { redact } from '../events.ts';
 import { checkPlatform } from '../preflight.cjs';
 import { Cancelled, createTerminal } from './terminal.ts';
 import type { Terminal } from './terminal.ts';
 
 export type RunResult = { status: number; stdout: string; stderr: string };
+
+export interface RunOptions {
+  input?: string;
+  timeoutMs?: number;
+  // For what must be put right after Ctrl-C: the program starts all the same, and no Ctrl-C but a second one stops it.
+  evenCancelled?: boolean;
+}
 
 export interface Vm {
   home: string;
@@ -20,8 +29,11 @@ export interface Vm {
   out: (line: string) => void;
   err: (line: string) => void;
   term: Terminal;
-  // Never throws. A missing program is status 127, one that took longer than timeoutMs 124.
-  run: (cmd: string, args: string[], opts?: { input?: string; timeoutMs?: number }) => RunResult;
+  // What no output may hold: a command adds each secret as soon as it has it. `out` and `err` print *** for it.
+  secrets: string[];
+  // Never throws. Status 127 is a missing program, 126 one that can't be started, 124 one that took longer than
+  // timeoutMs, and 130 one that Ctrl-C stopped or kept from starting.
+  run: (cmd: string, args: string[], opts?: RunOptions) => Promise<RunResult>;
   fetch: typeof fetch;
   now: () => number;
   // Throws Cancelled as soon as `signal` aborts.
@@ -30,26 +42,98 @@ export interface Vm {
   signal: AbortSignal;
 }
 
+// The reader of stdout is gone, as `head` is once it has its lines. The signal's reason, so that nobody is told.
+export class OutputClosed extends Error {}
+
+export const hiding = (secrets: string[], write: (line: string) => void) => (line: string) =>
+  write(redact(line, secrets));
+
+// What a program told to end gets before it is killed.
+const GRACE_MS = 2000;
+// What a killed program's output gets to arrive in: a process it left behind can hold the pipe open for ever.
+const DRAIN_MS = 200;
+
+// Each has its own process group, so the terminal's Ctrl-C doesn't reach it and its own children end with it.
+const running = new Set<ChildProcessWithoutNullStreams>();
+function signalGroup(child: ChildProcessWithoutNullStreams, sig: NodeJS.Signals) {
+  try {
+    process.kill(-child.pid!, sig);
+  } catch {
+    /* already gone */
+  }
+}
+process.on('exit', () => running.forEach((child) => signalGroup(child, 'SIGKILL')));
+
 export const runner =
-  (env: NodeJS.ProcessEnv): Vm['run'] =>
-  (cmd, args, { input, timeoutMs } = {}) => {
-    const r = spawnSync(cmd, args, {
-      env,
-      input: input ?? '',
-      timeout: timeoutMs,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
+  (env: NodeJS.ProcessEnv, signal: AbortSignal): Vm['run'] =>
+  (cmd, args, { input, timeoutMs, evenCancelled = false } = {}) =>
+    new Promise((resolve) => {
+      const refuse = (status: number, stderr: string) => resolve({ status, stdout: '', stderr });
+      if (signal.aborted && !evenCancelled) return refuse(130, `${cmd} was cancelled`);
+      // Node's own error for this repeats the argument, which may be a secret.
+      if (args.some((arg) => arg.includes('\0'))) return refuse(126, 'an argument holds a null byte');
+      const couldNotStart = (err: unknown) => {
+        const { code } = err as NodeJS.ErrnoException;
+        if (code === 'ENOENT') refuse(127, `${cmd}: not found`);
+        else refuse(126, `${cmd} could not be started (${code})`);
+      };
+      let child: ChildProcessWithoutNullStreams;
+      try {
+        child = spawn(cmd, args, { env, detached: true });
+      } catch (err) {
+        return couldNotStart(err);
+      }
+      if (child.pid !== undefined) running.add(child);
+
+      const stdout: Buffer[] = [];
+      const stderr: Buffer[] = [];
+      child.stdout.on('data', (chunk) => stdout.push(chunk));
+      child.stderr.on('data', (chunk) => stderr.push(chunk));
+      // A program that doesn't read all its input is fine: its own status counts.
+      child.stdin.on('error', () => {});
+      child.stdin.end(input ?? '');
+
+      let stopped: { status: number; why: string } | null = null;
+      const timers: NodeJS.Timeout[] = [];
+      const stop = (status: number, why: string) => {
+        if (stopped) return;
+        stopped = { status, why };
+        signalGroup(child, 'SIGTERM');
+        timers.push(setTimeout(() => signalGroup(child, 'SIGKILL'), GRACE_MS));
+      };
+      const cancel = () => stop(130, `${cmd} was cancelled`);
+      if (!evenCancelled) signal.addEventListener('abort', cancel);
+      if (timeoutMs !== undefined) {
+        timers.push(setTimeout(() => stop(124, `${cmd} gave no answer in ${timeoutMs / 1000} s`), timeoutMs));
+      }
+      const settle = () => {
+        timers.forEach(clearTimeout);
+        signal.removeEventListener('abort', cancel);
+        running.delete(child);
+      };
+      const finish = () => {
+        settle();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        const printed = Buffer.concat(stderr).toString();
+        const ended = child.exitCode ?? 128 + (os.constants.signals[child.signalCode!] ?? 0);
+        resolve({
+          status: stopped?.status ?? ended,
+          stdout: Buffer.concat(stdout).toString(),
+          stderr: stopped ? `${stopped.why}\n${printed}` : printed,
+        });
+      };
+      child.on('error', (err) => {
+        settle();
+        couldNotStart(err);
+      });
+      child.on('exit', () => {
+        if (!stopped) return;
+        signalGroup(child, 'SIGKILL');
+        timers.push(setTimeout(finish, DRAIN_MS));
+      });
+      child.on('close', finish);
     });
-    const result = { stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
-    const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === 'ENOENT') return { ...result, status: 127, stderr: `${cmd}: not found` };
-    if (code === 'ETIMEDOUT') {
-      return { ...result, status: 124, stderr: `${cmd} gave no answer in ${timeoutMs! / 1000} s` };
-    }
-    // EPIPE only says that the program didn't read all its input: its own status still counts.
-    if (r.error && code !== 'EPIPE') return { ...result, status: 126, stderr: r.error.message };
-    return { ...result, status: r.status ?? 128 + os.constants.signals[r.signal!] };
-  };
 
 // Why this user on this machine can't use temper's commands, or null.
 export function refusal({ platform, uid }: Pick<Vm, 'platform' | 'uid'>): string | null {
@@ -74,8 +158,19 @@ export function realVm(): Vm {
   const { platform, uid } = surroundings();
   const { env, stdin, stdout, stderr } = process;
   const controller = new AbortController();
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(sig, () => controller.abort());
   const { signal } = controller;
+  const interrupt = () => {
+    if (signal.aborted) process.exit(130);
+    controller.abort();
+  };
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, interrupt);
+  // Without these, a reader that has gone away is an uncaught error with its stack.
+  stdout.on('error', () => controller.abort(new OutputClosed()));
+  stderr.on('error', () => {});
+  // Questions stay on the terminal when stdout goes to a file or a pipe.
+  const term = createTerminal({ input: stdin, output: stdout.isTTY ? stdout : stderr, signal, interrupt });
+  process.on('exit', term.close);
+  const secrets: string[] = [];
   return {
     home: os.homedir(),
     env,
@@ -83,11 +178,11 @@ export function realVm(): Vm {
     uid,
     user: userName(env, uid),
     pluginDir: join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', '..'),
-    out: (line) => stdout.write(`${line}\n`),
-    err: (line) => stderr.write(`${line}\n`),
-    // Questions stay on the terminal when stdout goes to a file or a pipe.
-    term: createTerminal({ input: stdin, output: stdout.isTTY ? stdout : stderr, signal }),
-    run: runner(env),
+    out: hiding(secrets, (line) => stdout.write(`${line}\n`)),
+    err: hiding(secrets, (line) => stderr.write(`${line}\n`)),
+    term,
+    secrets,
+    run: runner(env, signal),
     fetch,
     now: Date.now,
     sleep: async (ms) => {

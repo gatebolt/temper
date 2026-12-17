@@ -8,7 +8,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, readStatus, removeUnit, serviceState, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { NOON, ROOT, fakeVm } from './helpers/fake-vm.ts';
+import { NOON, ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
 
 process.env.TZ = 'UTC';
 
@@ -22,15 +22,15 @@ const BUILDING = {
 const IDLE = { ...BUILDING, current: null };
 
 // A VM whose watcher is installed and running.
-function running(options: Parameters<typeof fakeVm>[0] = {}) {
+async function running(options: Parameters<typeof fakeVm>[0] = {}) {
   const t = fakeVm(options);
-  writeUnit(t.vm, CLAUDE);
-  enable(t.vm);
+  await writeUnit(t.vm, CLAUDE);
+  await enable(t.vm);
   return { ...t, unit: join(t.home, '.config', 'systemd', 'user', 'temper-watch.service') };
 }
 
 test('pause keeps the watcher from starting cards, and names the one still finishing', async () => {
-  const t = running();
+  const t = await running();
   t.report(BUILDING);
   assert.equal(await main(['pause'], t.vm), 0);
   assert.deepEqual(readPause(t.home), { since: '2026-12-17T12:00:00.000Z', by: 'user' });
@@ -45,7 +45,7 @@ test('pause keeps the watcher from starting cards, and names the one still finis
 });
 
 test('a second pause keeps the time of the first', async () => {
-  const t = running();
+  const t = await running();
   t.report(IDLE);
   await main(['pause'], t.vm);
   await t.vm.sleep(60_000);
@@ -55,14 +55,14 @@ test('a second pause keeps the time of the first', async () => {
 });
 
 test("pausing while another command has the watcher paused makes the pause the user's, from the same time", async () => {
-  const t = running();
+  const t = await running();
   writePause(t.home, 'update', () => NOON - 60_000);
   assert.equal(await main(['pause'], t.vm), 0);
   assert.deepEqual(readPause(t.home), { since: '2026-12-17T11:59:00.000Z', by: 'user' });
 });
 
 test('pause and resume on a watcher that is off say so', async () => {
-  const t = running();
+  const t = await running();
   t.report(BUILDING);
   t.state.active = 'inactive';
   assert.equal(await main(['pause'], t.vm), 0);
@@ -79,7 +79,7 @@ test('pause and resume on a watcher that is off say so', async () => {
 });
 
 test('resume ends a pause, and says when there is none', async () => {
-  const t = running();
+  const t = await running();
   await main(['pause'], t.vm);
   assert.equal(await main(['resume'], t.vm), 0);
   assert.equal(readPause(t.home), null);
@@ -89,7 +89,7 @@ test('resume ends a pause, and says when there is none', async () => {
 });
 
 test('stop asks before it cuts a card off, and No leaves the service running', async () => {
-  const t = running({ answers: [''] });
+  const t = await running({ answers: [''] });
   t.report(BUILDING);
   assert.equal(await main(['stop'], t.vm), 1);
   assert.equal(t.output(), `${QUESTION}\nNothing was stopped: the watcher is still running.`);
@@ -97,7 +97,7 @@ test('stop asks before it cuts a card off, and No leaves the service running', a
 });
 
 test('stop with a Yes switches the watcher off for good, and the card waits for start', async () => {
-  const t = running({ answers: ['y'] });
+  const t = await running({ answers: ['y'] });
   t.report(BUILDING);
   assert.equal(await main(['stop'], t.vm), 0);
   assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive']);
@@ -108,14 +108,14 @@ test('stop with a Yes switches the watcher off for good, and the card waits for 
 });
 
 test('Ctrl-C at the question stops nothing', async () => {
-  const t = running({ answers: [new Cancelled()] });
+  const t = await running({ answers: [new Cancelled()] });
   t.report(BUILDING);
   assert.equal(await main(['stop'], t.vm), 130);
   assert.equal(t.state.active, 'active');
 });
 
 test('stop without a terminal refuses to cut a card off', async () => {
-  const t = running({ tty: false });
+  const t = await running({ tty: false });
   t.report(BUILDING);
   assert.equal(await main(['stop'], t.vm), 1);
   assert.match(t.output(), /LINK-20.*temper pause.*in a terminal/);
@@ -129,7 +129,7 @@ test('stop asks nothing when there is no card to cut off', async () => {
     [BUILDING, 'inactive'],
     [BUILDING, 'failed'],
   ] as [object | null, string][]) {
-    const t = running({ tty: false });
+    const t = await running({ tty: false });
     if (report) t.report(report);
     t.state.active = active;
     assert.equal(await main(['stop'], t.vm), 0, t.output());
@@ -139,7 +139,7 @@ test('stop asks nothing when there is no card to cut off', async () => {
 });
 
 test('stop asks between two automatic restarts too', async () => {
-  const t = running({ answers: ['n'] });
+  const t = await running({ answers: ['n'] });
   t.report(BUILDING);
   t.state.active = 'activating';
   assert.equal(await main(['stop'], t.vm), 1);
@@ -153,7 +153,7 @@ test('stop with no watcher installed has nothing to do', async () => {
 });
 
 test('start undoes stop, and is safe to run twice', async () => {
-  const t = running();
+  const t = await running();
   await main(['stop'], t.vm);
   assert.equal(await main(['start'], t.vm), 0);
   assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
@@ -164,7 +164,7 @@ test('start undoes stop, and is safe to run twice', async () => {
 });
 
 test('start on a paused watcher says it is still paused, and how to resume', async () => {
-  const t = running();
+  const t = await running();
   writePause(t.home, 'user', () => NOON - 26 * 3_600_000);
   await main(['stop'], t.vm);
   assert.equal(await main(['start'], t.vm), 0);
@@ -178,20 +178,37 @@ test('start with no unit says to install', async () => {
   assert.equal(t.output(), 'No watcher is installed on this VM: run temper install.');
 });
 
-test('a systemctl that fails is reported, and nothing claims to have worked', async () => {
-  for (const name of ['stop', 'start']) {
-    const t = running();
-    t.state.fail = 'Failed to connect to bus: No medium found';
+test('a switch that systemd refuses is reported, and nothing claims to have worked', async () => {
+  for (const [name, verb] of [
+    ['stop', 'disable'],
+    ['start', 'enable'],
+  ]) {
+    const refuses = `case "$2" in is-active) echo active ;; *) echo 'Access denied' >&2; exit 1 ;; esac`;
+    const t = fakeVm({ programs: { systemctl: refuses } });
+    installed(t.home);
     assert.equal(await main([name], t.vm), 1);
-    assert.match(
-      t.output(),
-      /^temper: systemctl --user (en|dis)able --now temper-watch failed: Failed to connect to bus: No medium found$/,
-    );
+    assert.equal(t.output(), `temper: systemctl --user ${verb} --now temper-watch failed: Access denied`);
   }
 });
 
-test('the unit runs this temper, in words systemd reads back and the lock knows as a watcher', () => {
-  const t = running();
+test('when systemctl can not answer, every switch says why and how to fix it, and changes nothing', async () => {
+  for (const name of ['pause', 'resume', 'stop', 'start']) {
+    const t = await running();
+    if (name === 'resume') writePause(t.home, 'user', () => NOON);
+    const before = readPause(t.home);
+    t.state.fail = 'Failed to connect to bus: No medium found';
+    assert.equal(await main([name], t.vm), 1);
+    assert.equal(t.stdout(), '');
+    assert.match(t.stderr(), /^temper: .*Failed to connect to bus: No medium found.*$/);
+    assert.match(t.stderr(), /machinectl shell watcher@/);
+    assert.match(t.stderr(), /export XDG_RUNTIME_DIR=\/run\/user\/\$\(id -u\)/);
+    assert.deepEqual(readPause(t.home), before);
+    assert.equal(t.calls('systemctl').at(-1)!.args[1], 'is-active');
+  }
+});
+
+test('the unit runs this temper, in words systemd reads back and the lock knows as a watcher', async () => {
+  const t = await running();
   const text = readFileSync(t.unit, 'utf8');
   assert.ok(text.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "run" "--claude" "${CLAUDE}"\n`), text);
   assert.match(text, /\nRestart=on-failure\nRestartSec=30\n/);
@@ -199,39 +216,43 @@ test('the unit runs this temper, in words systemd reads back and the lock knows 
   assert.equal(loopAlive(process.ppid, { commandLine: () => argv }), true);
 });
 
-test('writeUnit says whether the file changed, and has systemd read it every time', () => {
+test('writeUnit says whether the file changed, and has systemd read it every time', async () => {
   const t = fakeVm({ pluginDir: '/p 100%/a$b' });
-  assert.equal(writeUnit(t.vm, CLAUDE), true);
-  assert.equal(writeUnit(t.vm, CLAUDE), false);
-  assert.equal(writeUnit(t.vm, '/opt/claude'), true);
-  assert.deepEqual(t.calls('systemctl'), Array(3).fill('--user daemon-reload'));
+  assert.equal(await writeUnit(t.vm, CLAUDE), true);
+  assert.equal(await writeUnit(t.vm, CLAUDE), false);
+  assert.equal(await writeUnit(t.vm, '/opt/claude'), true);
+  assert.deepEqual(
+    t.calls('systemctl').map((c) => c.args),
+    Array(3).fill(['--user', 'daemon-reload']),
+  );
   const text = readFileSync(join(t.home, '.config', 'systemd', 'user', 'temper-watch.service'), 'utf8');
   assert.ok(text.includes('"/p 100%%/a$$b/bin/temper" "run" "--claude" "/opt/claude"\n'), text);
 });
 
-test('removeUnit switches the service off and removes it, and does nothing the second time', () => {
-  const t = running();
-  removeUnit(t.vm);
+test('removeUnit switches the service off and removes it, and does nothing the second time', async () => {
+  const t = await running();
+  await removeUnit(t.vm);
   assert.equal(existsSync(t.unit), false);
   assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive']);
-  assert.equal(serviceState(t.vm), 'missing');
+  assert.equal(await serviceState(t.vm), 'missing');
   const calls = t.calls('systemctl').length;
-  removeUnit(t.vm);
+  await removeUnit(t.vm);
   assert.equal(t.calls('systemctl').length, calls);
 });
 
-test('the service is running while systemd has it on, starting or reloading', () => {
-  const t = running();
+test('the service is running while systemd has it on, starting or reloading', async () => {
+  const t = await running();
   for (const [active, expected] of [
     ['active', 'running'],
     ['activating', 'running'],
     ['reloading', 'running'],
+    ['refreshing', 'running'],
     ['deactivating', 'stopped'],
     ['inactive', 'stopped'],
     ['failed', 'stopped'],
   ]) {
     t.state.active = active;
-    assert.equal(serviceState(t.vm), expected, active);
+    assert.equal(await serviceState(t.vm), expected, active);
   }
 });
 

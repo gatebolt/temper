@@ -1,9 +1,18 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statePaths } from '../../lib/paths.ts';
-import { runner } from '../../lib/vm/context.ts';
+import { hiding, runner } from '../../lib/vm/context.ts';
 import type { Vm } from '../../lib/vm/context.ts';
 import { Cancelled, NoTerminal } from '../../lib/vm/terminal.ts';
 
@@ -45,12 +54,23 @@ echo '${prints}'`;
 const PROGRAMS: Record<string, string> = {
   systemctl: SYSTEMCTL,
   loginctl: only('show-user watcher -p Linger', 'Linger=yes'),
-  journalctl: '',
+  journalctl: only('--version', 'systemd 255 (255.4-1ubuntu8.11)'),
   npm: only('--version', '11.6.1'),
   gh: only('--version', 'gh version 2.107.0 (2026-11-30)'),
   claude: only('--version', '2.1.351 (Claude Code)'),
   docker: only('--version', 'Docker version 29.1.0, build 0000000'),
 };
+
+// Records a call before the program's own part runs: each argument, ended by a null byte, and the standard input.
+const RECORD = `
+n=0
+/bin/mkdir -p "$0.calls"
+until /bin/mkdir "$0.calls/$n" 2>/dev/null; do n=$((n+1)); done
+[ $# = 0 ] || printf '%s\\0' "$@" > "$0.calls/$n/args"
+/bin/cat > "$0.calls/$n/input"
+exec < "$0.calls/$n/input"`;
+
+type Call = { args: string[]; input: string };
 
 // A VM in a temp home. Commands run for real, against fake programs: PATH holds nothing else.
 export function fakeVm(options: Options = {}) {
@@ -61,7 +81,7 @@ export function fakeVm(options: Options = {}) {
   mkdirSync(bin);
   for (const [name, body] of Object.entries({ ...PROGRAMS, ...options.programs })) {
     const file = join(bin, name);
-    writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$0.calls"\n${body}\n`);
+    writeFileSync(file, `#!/bin/sh${RECORD}\n${body}\n`);
     chmodSync(file, 0o755);
   }
   const serviceFile = join(bin, 'systemctl.state');
@@ -95,6 +115,13 @@ export function fakeVm(options: Options = {}) {
   };
 
   const lines: string[] = [];
+  const printed = { out: [] as string[], err: [] as string[] };
+  const secrets: string[] = [];
+  const print = (to: 'out' | 'err') =>
+    hiding(secrets, (line) => {
+      lines.push(line);
+      printed[to].push(line);
+    });
   const answers = [...(options.answers ?? [])];
   const answer = (question: string) => {
     if (options.tty === false) throw new NoTerminal();
@@ -114,15 +141,22 @@ export function fakeVm(options: Options = {}) {
     uid: options.uid ?? 1000,
     user: options.user ?? 'watcher',
     pluginDir: options.pluginDir ?? ROOT,
-    out: (line) => lines.push(line),
-    err: (line) => lines.push(line),
+    out: print('out'),
+    err: print('err'),
+    secrets,
     term: {
       isTTY: options.tty !== false,
       ask: async (question) => answer(question),
       confirm: async (question) => /^y(es)?$/i.test(answer(question)),
-      secret: async (question) => answer(question),
+      secret: async (question) => {
+        for (;;) {
+          const given = answer(question);
+          if (given) return given;
+        }
+      },
+      close: () => {},
     },
-    run: runner(env),
+    run: runner(env, controller.signal),
     fetch:
       options.fetch ??
       (async () => {
@@ -142,15 +176,25 @@ export function fakeVm(options: Options = {}) {
     state,
     // Those not asked for yet.
     answers,
-    // Each call's arguments, joined by spaces.
-    calls: (name: string) => {
-      const file = join(bin, `${name}.calls`);
-      return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
+    // Every call of a program so far, in order.
+    calls: (name: string): Call[] => {
+      const dir = join(bin, `${name}.calls`);
+      const read = (n: number, what: string) => {
+        const file = join(dir, String(n), what);
+        return existsSync(file) ? readFileSync(file, 'utf8') : '';
+      };
+      const count = existsSync(dir) ? readdirSync(dir).length : 0;
+      return Array.from({ length: count }, (_, n) => ({
+        args: read(n, 'args').split('\0').slice(0, -1),
+        input: read(n, 'input'),
+      }));
     },
     // Everything printed and asked, in order.
     output: () => lines.join('\n'),
+    stdout: () => printed.out.join('\n'),
+    stderr: () => printed.err.join('\n'),
     // Ctrl-C away from a prompt.
-    cancel: () => controller.abort(),
+    cancel: (reason?: Error) => controller.abort(reason),
     // What the watcher last reported.
     report: (status: object) => {
       const file = statePaths(home).status;
@@ -158,4 +202,11 @@ export function fakeVm(options: Options = {}) {
       writeFileSync(file, JSON.stringify(status));
     },
   };
+}
+
+// A unit file that is there, whatever it says.
+export function installed(home: string) {
+  const unit = join(home, '.config', 'systemd', 'user', 'temper-watch.service');
+  mkdirSync(dirname(unit), { recursive: true });
+  writeFileSync(unit, '');
 }

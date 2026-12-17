@@ -3,6 +3,7 @@ import path from 'node:path';
 import { statePaths } from '../paths.ts';
 import type { StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
+import { Cancelled } from './terminal.ts';
 
 export const UNIT = 'temper-watch';
 export const unitPath = (home: string) => path.join(home, '.config', 'systemd', 'user', `${UNIT}.service`);
@@ -35,22 +36,41 @@ export function unitText({ node, script, claude }: { node: string; script: strin
 
 export type ServiceState = 'running' | 'stopped' | 'missing';
 
-function systemctl(vm: Vm, ...args: string[]) {
-  const r = vm.run('systemctl', ['--user', ...args]);
+const firstLine = (text: string) => text.trim().split('\n')[0];
+
+async function systemctl(vm: Vm, ...args: string[]) {
+  const r = await vm.run('systemctl', ['--user', ...args]);
   if (r.status === 0) return;
-  const why = r.stderr.trim().split('\n')[0] || `exit code ${r.status}`;
+  if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
+  const why = firstLine(r.stderr) || `exit code ${r.status}`;
   throw new Error(`systemctl --user ${args.join(' ')} failed: ${why}`);
 }
 
-// Between its automatic restarts the service is `activating`: still switched on.
-export function serviceState(vm: Vm): ServiceState {
-  if (!existsSync(unitPath(vm.home))) return 'missing';
-  const active = vm.run('systemctl', ['--user', 'is-active', UNIT]).stdout.trim();
-  return ['active', 'activating', 'reloading'].includes(active) ? 'running' : 'stopped';
+// systemd's own word for the service, null without a unit file. Throws when systemd can't be asked: taking that for
+// stopped would have files replaced under a live watcher.
+export async function activity(vm: Vm): Promise<string | null> {
+  if (!existsSync(unitPath(vm.home))) return null;
+  const r = await vm.run('systemctl', ['--user', 'is-active', UNIT]);
+  if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
+  const word = r.stdout.trim();
+  if (/^[a-z-]+$/.test(word)) return word;
+  throw new Error(
+    `systemd can't say whether the watcher runs: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
+      `Log in as ${vm.user} over ssh or with machinectl shell ${vm.user}@, ` +
+      'or under su first run export XDG_RUNTIME_DIR=/run/user/$(id -u)',
+  );
 }
 
+// Between its automatic restarts the service is `activating`: still switched on.
+export function stateOf(active: string | null): ServiceState {
+  if (active === null) return 'missing';
+  return ['active', 'activating', 'reloading', 'refreshing'].includes(active) ? 'running' : 'stopped';
+}
+
+export const serviceState = async (vm: Vm): Promise<ServiceState> => stateOf(await activity(vm));
+
 // True when the file changed. systemd reads it again either way: an earlier run may have ended before it did.
-export function writeUnit(vm: Vm, claude: string): boolean {
+export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
   const file = unitPath(vm.home);
   const text = unitText({ node: process.execPath, script: path.join(vm.pluginDir, 'bin', 'temper'), claude });
   const changed = !existsSync(file) || readFileSync(file, 'utf8') !== text;
@@ -58,23 +78,19 @@ export function writeUnit(vm: Vm, claude: string): boolean {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, text);
   }
-  systemctl(vm, 'daemon-reload');
+  await systemctl(vm, 'daemon-reload');
   return changed;
 }
 
-export function enable(vm: Vm) {
-  systemctl(vm, 'enable', '--now', UNIT);
-}
+export const enable = (vm: Vm): Promise<void> => systemctl(vm, 'enable', '--now', UNIT);
 
-export function disable(vm: Vm) {
-  systemctl(vm, 'disable', '--now', UNIT);
-}
+export const disable = (vm: Vm): Promise<void> => systemctl(vm, 'disable', '--now', UNIT);
 
-export function removeUnit(vm: Vm) {
-  if (serviceState(vm) === 'missing') return;
-  disable(vm);
+export async function removeUnit(vm: Vm): Promise<void> {
+  if (!existsSync(unitPath(vm.home))) return;
+  await disable(vm);
   rmSync(unitPath(vm.home), { force: true });
-  systemctl(vm, 'daemon-reload');
+  await systemctl(vm, 'daemon-reload');
 }
 
 // What the watcher last reported; a stopped watcher's report is old. One from before 0.17.0 has no `version`,

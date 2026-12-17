@@ -1,6 +1,6 @@
 import { UsageError } from '../cli.ts';
 import { readVersion, versionText } from '../version.ts';
-import { refusal } from './context.ts';
+import { OutputClosed, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
 import { Cancelled } from './terminal.ts';
@@ -32,6 +32,14 @@ const isUsage = (err: unknown) =>
 
 // 0 fine, 1 failed or a check broken, 2 wrong usage, 130 cancelled.
 export async function main(argv: string[], vm: Vm): Promise<number> {
+  try {
+    return await dispatch(argv, vm);
+  } finally {
+    vm.term.close();
+  }
+}
+
+async function dispatch(argv: string[], vm: Vm): Promise<number> {
   const [name, ...args] = argv;
   if (name === undefined || isHelp(name)) {
     vm.out(help());
@@ -59,12 +67,12 @@ export async function main(argv: string[], vm: Vm): Promise<number> {
     return await command.run(args, vm);
   } catch (err) {
     if (err instanceof Cancelled) {
-      vm.err('Cancelled.');
+      if (!(vm.signal.reason instanceof OutputClosed)) vm.err('Cancelled.');
       return 130;
     }
     const line = String((err as Error)?.message || err).split('\n')[0];
     vm.err(`temper: ${line}`);
-    if (!isUsage(err)) return 1;
+    if (!isUsage(err)) return vm.signal.aborted ? 130 : 1;
     vm.err(`temper ${name} --help says how to use it.`);
     return 2;
   }

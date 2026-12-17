@@ -1,14 +1,17 @@
-import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
-// Each question is followed by a space; answers come back without the spaces round them.
+// Each question is followed by a space; answers come back without the spaces round them. From the first question until
+// close(), what is typed outside a question is neither shown nor kept, and Ctrl-C still acts.
 export interface Terminal {
   isTTY: boolean;
   ask(question: string): Promise<string>;
   // Only y or yes is Yes.
   confirm(question: string): Promise<boolean>;
+  // Never empty: it asks again.
   secret(question: string): Promise<string>;
+  // Gives the terminal back as it was. Safe to call twice, and without a question asked.
+  close(): void;
 }
 
 export class NoTerminal extends Error {
@@ -29,125 +32,180 @@ type Input = Readable & { isTTY?: boolean; setRawMode?: (on: boolean) => unknown
 type Output = Writable & { isTTY?: boolean };
 
 const ESC = '\u001b';
-// One key at a time: an escape sequence (or the start of one, still arriving), or one character.
-const KEY = new RegExp(`${ESC}(?:\\[[0-9;?]*[@-~]?|O.?)?|[^]`, 'gu');
+const BEL = '\u0007';
+const CTRL_C = '\u0003';
+const CTRL_D = '\u0004';
+const CTRL_U = '\u0015';
+// One key at a time: an escape sequence (or the start of one, still arriving), or one character. The sequences are the
+// Linux console's function keys, the terminal's replies about itself, the other function keys, and Alt-O's.
+const KEY = new RegExp(
+  `${ESC}(?:\\[\\[.?|\\][^${BEL}${ESC}\\r\\n]*(?:${BEL}|${ESC}\\\\)?|\\[[0-?]*[ -/]*[@-~]?|O.?)?|[^]`,
+  'gu',
+);
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
+const PASTE_MODE_ON = `${ESC}[?2004h`;
+const PASTE_MODE_OFF = `${ESC}[?2004l`;
 
-// What the keys typed so far spell: null while the answer isn't finished.
-function typed(keys: string): string | null {
+// What the keys typed so far spell, and whether that is the answer.
+function typed(keys: string): { value: string; done: boolean } {
   let value = '';
   let pasting = false;
   let pastedLine = false;
   for (const [key] of keys.matchAll(KEY)) {
-    if (key === '\u0003' || key === '\u0004') throw new Cancelled();
+    if (key === CTRL_D) throw new Cancelled();
     if (key === PASTE_START) pasting = true;
     else if (key === PASTE_END) {
-      if (pastedLine) return value.trim();
+      if (pastedLine) return { value, done: true };
       pasting = false;
     } else if (key === '\r' || key === '\n') {
-      if (!pasting) return value.trim();
-      // The rest of the paste is read and dropped, or it would answer the next question.
+      if (!pasting) return { value, done: true };
+      // The answer is the paste's first line; the rest of the paste is read and dropped.
       pastedLine = value.trim() !== '';
     } else if (pastedLine) continue;
     else if (key === '\u007f' || key === '\b') value = [...value].slice(0, -1).join('');
-    else if (key === '\u0015') value = '';
-    else if (key >= ' ') value += key;
+    else if (key === CTRL_U) value = '';
+    else if (!/^\p{Cc}/u.test(key)) value += key;
   }
-  return null;
+  return { value, done: false };
 }
 
+// What turns the typed text on the screen from one value into another.
+function redraw(from: string, to: string) {
+  const [before, after] = [[...from], [...to]];
+  let same = 0;
+  while (same < before.length && before[same] === after[same]) same += 1;
+  return '\b \b'.repeat(before.length - same) + after.slice(same).join('');
+}
+
+// `interrupt` is told of each Ctrl-C, since raw mode sends no signal. `quietMs` is a test seam.
 export function createTerminal({
   input,
   output,
   signal,
+  interrupt,
+  quietMs = 100,
 }: {
   input: Input;
   output: Output;
   signal: AbortSignal;
+  interrupt: () => void;
+  quietMs?: number;
 }): Terminal {
-  const isTTY = Boolean(input.isTTY && output.isTTY);
+  const isTTY = Boolean(input.isTTY && output.isTTY && input.setRawMode);
+  const decoder = new StringDecoder('utf8');
+  let isOpen = false;
+  let isWatched = false;
+  let pasteMode = false;
+  // Why nothing can be asked any more.
+  let gone: Error | null = null;
+  // The question being asked. Without one, what is typed is dropped.
+  let current: { keys: (text: string) => void; fail: (err: Error) => void } | null = null;
 
-  // Runs one question until it settles, is cancelled, or the terminal fails or goes away.
-  async function prompt(start: (answer: (text: string) => void, fail: (err: Error) => void) => () => void) {
+  const read = (chunk: Buffer) => {
+    const text = decoder.write(chunk);
+    if (text.includes(CTRL_C)) interrupt();
+    else current?.keys(text);
+  };
+
+  const setPasteMode = (on: boolean) => {
+    if (on !== pasteMode) output.write(on ? PASTE_MODE_ON : PASTE_MODE_OFF);
+    pasteMode = on;
+  };
+
+  const lose = (err: Error) => {
+    gone ??= err;
+    current?.fail(gone);
+    close();
+  };
+
+  function open() {
+    if (isOpen) return;
+    isOpen = true;
+    if (!isWatched) {
+      isWatched = true;
+      input.on('error', lose);
+      for (const event of ['end', 'close']) input.on(event, () => lose(new Cancelled()));
+    }
+    input.setRawMode!(true);
+    input.on('data', read);
+    input.resume();
+  }
+
+  function close() {
+    if (!isOpen) return;
+    isOpen = false;
+    input.off('data', read);
+    setPasteMode(false);
+    try {
+      input.setRawMode!(false);
+    } catch {
+      /* the terminal itself is gone */
+    }
+    input.pause();
+  }
+
+  async function question(text: string, { hidden }: { hidden: boolean }) {
+    if (!isTTY) throw new NoTerminal();
+    if (gone) throw gone;
     if (signal.aborted) throw new Cancelled();
-    let stop = () => {};
+    let asked = false;
+    let quiet: NodeJS.Timeout | undefined;
     let cancel = () => {};
-    let fail: (err: Error) => void = () => {};
     try {
       return await new Promise<string>((resolve, reject) => {
-        fail = reject;
         cancel = () => reject(new Cancelled());
         signal.addEventListener('abort', cancel);
-        input.on('error', fail);
-        input.on('end', cancel);
-        stop = start(resolve, reject);
-      });
-    } finally {
-      signal.removeEventListener('abort', cancel);
-      input.off('error', fail);
-      input.off('end', cancel);
-      stop();
-    }
-  }
-
-  async function ask(question: string) {
-    if (!isTTY) throw new NoTerminal();
-    let answered = false;
-    try {
-      return await prompt((answer, fail) => {
-        const lines = createInterface({ input, output, terminal: true, historySize: 0 });
-        lines.on('SIGINT', () => fail(new Cancelled()));
-        // Ctrl-D. After an answer this changes nothing.
-        lines.on('close', () => fail(new Cancelled()));
-        lines.question(`${question} `, (text) => {
-          answered = true;
-          answer(text.trim());
-          // Now, not once the answer is taken up: the rest of a paste, maybe a secret, would still be shown.
-          lines.close();
-        });
-        return () => lines.close();
-      });
-    } finally {
-      if (!answered) output.write('\n');
-    }
-  }
-
-  async function secret(question: string) {
-    if (!isTTY || !input.setRawMode) throw new NoTerminal();
-    try {
-      input.setRawMode(true);
-      output.write(`${question} (hidden) `);
-      return await prompt((answer, fail) => {
-        const decoder = new StringDecoder('utf8');
         let keys = '';
-        const read = (chunk: Buffer) => {
-          keys += decoder.write(chunk);
-          try {
-            const value = typed(keys);
-            if (value !== null) answer(value);
-          } catch (err) {
-            fail(err as Error);
-          }
+        let shown = '';
+        current = {
+          fail: reject,
+          keys: (more) => {
+            if (!asked) {
+              quiet?.refresh();
+              return;
+            }
+            keys += more;
+            try {
+              const { value, done } = typed(keys);
+              if (!hidden) output.write(redraw(shown, value));
+              shown = value;
+              if (!done) return;
+              current = null;
+              resolve(value.trim());
+            } catch (err) {
+              reject(err);
+            }
+          },
         };
-        input.on('data', read);
-        // A question before this one left it paused, and then a listener alone doesn't start it.
-        input.resume();
-        return () => {
-          input.off('data', read);
-          input.pause();
-        };
+        open();
+        // What was typed or pasted before the question is dropped: it was meant for something else. Node can't empty
+        // the terminal's buffer, so the question waits until nothing more arrives.
+        quiet = setTimeout(() => {
+          asked = true;
+          setPasteMode(true);
+          output.write(`${text} `);
+        }, quietMs);
       });
     } finally {
-      input.setRawMode(false);
-      output.write('\n');
+      current = null;
+      clearTimeout(quiet);
+      signal.removeEventListener('abort', cancel);
+      setPasteMode(false);
+      if (asked) output.write('\n');
     }
   }
 
   return {
     isTTY,
-    ask,
-    confirm: async (question) => /^y(es)?$/i.test(await ask(`${question} [y/N]`)),
-    secret,
+    ask: (text) => question(text, { hidden: false }),
+    confirm: async (text) => /^y(es)?$/i.test(await question(`${text} [y/N]`, { hidden: false })),
+    async secret(text) {
+      for (;;) {
+        const answer = await question(`${text} (hidden)`, { hidden: true });
+        if (answer) return answer;
+      }
+    },
+    close,
   };
 }

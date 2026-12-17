@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readVersion } from '../lib/version.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
-const LINUX = "Object.defineProperty(process, 'platform', { value: 'linux' })";
+const LINUX = "Object.defineProperty(process, 'platform', { value: 'linux' }); process.getuid = () => 1000";
 let base: string;
 let pkg: string;
 let dist: string;

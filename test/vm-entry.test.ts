@@ -12,13 +12,14 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { runner } from '../lib/vm/context.ts';
+import { OutputClosed, runner } from '../lib/vm/context.ts';
 import { main } from '../lib/vm/main.ts';
-import { ROOT, fakeVm } from './helpers/fake-vm.ts';
+import { ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
 
 const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helpers', name)).href);
 const { startFakeKaneo } = await helper('fake-kaneo.mjs');
@@ -70,21 +71,88 @@ test('bin/temper passes on the exit code and prints to the right stream', () => 
   assert.match(nope.stderr, /nope/);
 });
 
-test('a program gets its arguments, environment and input, and its failure comes back as a result', () => {
-  const run = runner({ PATH: '/usr/bin:/bin', GREETING: 'hello' });
-  assert.deepEqual(run('sh', ['-c', 'echo "$GREETING $1"; cat; echo oops >&2; exit 3', 'sh', 'a b'], { input: 'in' }), {
+const ENV = { PATH: '/usr/bin:/bin', GREETING: 'hello' };
+const never = new AbortController().signal;
+// Ends only when it is killed.
+const STUBBORN = 'trap "" TERM INT; echo so far; echo $$ >&2; while :; do sleep 0.1; done';
+const isAlive = (pid: string) => spawnSync('kill', ['-0', pid.trim()]).status === 0;
+
+test('a program gets its arguments, environment and input, and its failure comes back as a result', async () => {
+  const run = runner(ENV, never);
+  const script = 'echo "$GREETING $1"; cat; echo oops >&2; exit 3';
+  assert.deepEqual(await run('sh', ['-c', script, 'sh', 'a b'], { input: 'in' }), {
     status: 3,
     stdout: 'hello a b\nin',
     stderr: 'oops\n',
   });
-  assert.equal(run('no-such-program', []).status, 127);
-  const slow = run('sleep', ['5'], { timeoutMs: 50 });
-  assert.equal(slow.status, 124);
-  assert.match(slow.stderr, /sleep gave no answer/);
-  assert.equal(run('sh', ['-c', 'kill -TERM $$']).status, 143);
+  assert.equal((await run('no-such-program', [])).status, 127);
+  assert.equal((await run('sh', ['-c', 'kill -TERM $$'])).status, 143);
+  // More input than a pipe holds, to a program that reads none of it.
+  assert.equal((await run('true', [], { input: 'x'.repeat(1_000_000) })).status, 0);
 });
 
-// A copy of the plugin, whose version can change, on what looks like Linux and polls without the wait.
+test('a program that ignores being told to end is killed at its timeout, and what it printed is kept', async () => {
+  const r = await runner(ENV, never)('sh', ['-c', STUBBORN], { timeoutMs: 300 });
+  assert.equal(r.status, 124);
+  assert.equal(r.stdout, 'so far\n');
+  const [why, pid] = r.stderr.split('\n');
+  assert.equal(why, 'sh gave no answer in 0.3 s');
+  assert.equal(isAlive(pid), false);
+});
+
+test('a program whose own child keeps its output open does not hold up the answer', async () => {
+  const started = Date.now();
+  const r = await runner(ENV, never)('sh', ['-c', 'echo so far; sleep 20; true'], { timeoutMs: 300 });
+  assert.deepEqual([r.status, r.stdout], [124, 'so far\n']);
+  assert.ok(Date.now() - started < 5000);
+});
+
+test('an argument with a null byte is refused without being repeated', async () => {
+  const r = await runner(ENV, never)('echo', ['SECRET\0x']);
+  assert.deepEqual(r, { status: 126, stdout: '', stderr: 'an argument holds a null byte' });
+});
+
+test('Ctrl-C stops the program that runs, and no other starts unless it has to', async () => {
+  const controller = new AbortController();
+  const run = runner(ENV, controller.signal);
+  const running = run('sh', ['-c', STUBBORN]);
+  await run('sleep', ['0.3']);
+  controller.abort();
+  const r = await running;
+  assert.equal(r.status, 130);
+  assert.equal(isAlive(r.stderr.split('\n')[1]), false);
+  assert.deepEqual(await run('echo', ['hi']), { status: 130, stdout: '', stderr: 'echo was cancelled' });
+  assert.equal((await run('echo', ['hi'], { evenCancelled: true })).stdout, 'hi\n');
+});
+
+test('a reader that has gone away ends the command quietly', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'temper-talk-')), 'answers');
+  const child = spawn(process.execPath, [join(ROOT, 'test', 'helpers', 'ask.ts'), 'talk', file]);
+  let stderr = '';
+  child.stderr.on('data', (d) => {
+    stderr += d;
+  });
+  await once(child.stdout, 'data');
+  child.stdout.destroy();
+  const [code] = await once(child, 'close');
+  assert.deepEqual([code, stderr], [130, '']);
+
+  const t = fakeVm({ programs: { systemctl: '/bin/sleep 20' } });
+  installed(t.home);
+  const ended = main(['start'], t.vm);
+  await waitFor(() => t.calls('systemctl').length === 1, 'systemctl to run');
+  t.cancel(new OutputClosed());
+  assert.equal(await ended, 130);
+  assert.equal(t.output(), '');
+});
+
+test('temper run --help prints help on any platform', () => {
+  const r = temper('run', '--help');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Usage: temper run /);
+});
+
+// A copy of the plugin, whose version can change, on what looks like Linux under a user of its own, and polls without the wait.
 async function copyOf(platform = 'linux') {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-entry-')));
   const plugin = join(base, 'plugin');
@@ -113,6 +181,7 @@ async function copyOf(platform = 'linux') {
   writeFileSync(
     preload,
     `Object.defineProperty(process, 'platform', { value: '${platform}' });
+process.getuid = () => 1000;
 const wait = globalThis.setTimeout;
 globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...args);
 `,
@@ -248,4 +317,35 @@ test('an unexpected error prints one line and no stack', async () => {
   };
   assert.equal(await main(['pause'], { ...t.vm, now }), 1);
   assert.equal(t.output(), 'temper: it broke');
+  assert.equal(t.stdout(), '');
+});
+
+test('a secret a command has in hand is in nothing it prints, an unexpected error included', async () => {
+  const t = fakeVm();
+  t.vm.secrets.push('SECRET');
+  const now = () => {
+    throw new TypeError('refused SECRET');
+  };
+  assert.equal(await main(['pause'], { ...t.vm, now }), 1);
+  t.vm.out('kept SECRET');
+  assert.equal(t.output(), 'temper: refused ***\nkept ***');
+});
+
+test('the terminal is given back however a command ends', async () => {
+  for (const argv of [[], ['nope'], ['resume'], ['start'], ['pause', '--nope']]) {
+    const t = fakeVm();
+    let closed = 0;
+    await main(argv, { ...t.vm, term: { ...t.vm.term, close: () => closed++ } });
+    assert.equal(closed, 1, argv.join(' '));
+  }
+});
+
+test('a command cut short by Ctrl-C ends as cancelled', async () => {
+  const t = fakeVm({ programs: { systemctl: 'while :; do /bin/sleep 0.1; done' } });
+  installed(t.home);
+  const code = main(['start'], t.vm);
+  await waitFor(() => t.calls('systemctl').length === 1, 'systemctl to run');
+  t.cancel();
+  assert.equal(await code, 130);
+  assert.equal(t.output(), 'Cancelled.');
 });

@@ -28,20 +28,34 @@ function setup({ tty = true } = {}) {
     { isTTY: tty },
   );
   const controller = new AbortController();
-  const term = createTerminal({ input, output, signal: controller.signal });
-  return { input, term, written: () => written, abort: () => controller.abort() };
+  const term = createTerminal({
+    input,
+    output,
+    signal: controller.signal,
+    interrupt: () => controller.abort(),
+    quietMs: 5,
+  });
+  // Until the question was put, for the nth time.
+  const asked = async (question: string, times = 1) => {
+    while (written.split(question).length <= times) await new Promise((resolve) => setTimeout(resolve, 1));
+  };
+  return { input, term, asked, written: () => written, abort: () => controller.abort() };
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+const PASTE_ON = '\x1b[?2004h';
+const PASTE_OFF = '\x1b[?2004l';
 
 async function typeSecret(...chunks: (string | Buffer)[]) {
   const t = setup();
   const answer = t.term.secret('GitHub token:');
+  await t.asked('token:');
   for (const chunk of chunks) {
     t.input.write(chunk);
     await tick();
   }
   const value = await answer;
+  t.term.close();
   assert.deepEqual(t.input.rawModes, [true, false]);
   return { value, written: t.written() };
 }
@@ -49,7 +63,7 @@ async function typeSecret(...chunks: (string | Buffer)[]) {
 test('a secret is read in raw mode and none of it is written', async () => {
   const { value, written } = await typeSecret('g', 'h', 'p', '_', 'Z', '9', '\r');
   assert.equal(value, 'ghp_Z9');
-  assert.equal(written, 'GitHub token: (hidden) \n');
+  assert.equal(written, `${PASTE_ON}GitHub token: (hidden) ${PASTE_OFF}\n`);
 });
 
 test('a pasted secret is one answer however it arrives', async () => {
@@ -76,7 +90,10 @@ test('a secret can be corrected, and other keys leave it alone', async () => {
     ['wrong\x15right\r', 'right'],
     ['a\x1b[D\x1b[3~\x1bOPb\t\r', 'ab'],
     ['\x1bab\r', 'ab'],
-    ['\r', ''],
+    ['a\x1b[[Ab\r', 'ab'],
+    ['a\x1b]11;rgb:0000/0000/0000\x07b\r', 'ab'],
+    ['a\x1b]11;rgb:0000/0000/0000\x1b\\b\r', 'ab'],
+    ['a\x9bb\r', 'ab'],
   ]) {
     assert.equal((await typeSecret(keys)).value, expected, JSON.stringify(keys));
   }
@@ -90,14 +107,19 @@ test('the terminal is normal again however a secret ends', async () => {
     [(t) => t.input.end(), Cancelled],
     [(t) => t.abort(), Cancelled],
     [(t) => t.input.destroy(new Error('the terminal went away')), /the terminal went away/],
+    [(t) => t.input.destroy(), Cancelled],
   ] as [(t: ReturnType<typeof setup>) => void, typeof Cancelled | RegExp][]) {
     const t = setup();
     const answer = t.term.secret('GitHub token:');
+    await t.asked('token:');
     end(t);
     await assert.rejects(answer, expected);
+    t.term.close();
+    t.term.close();
     assert.equal(t.input.isRaw, false);
     assert.deepEqual(t.input.rawModes, [true, false]);
     assert.doesNotMatch(t.written(), /abc/);
+    assert.ok(t.written().includes(PASTE_OFF));
     assert.equal(t.input.listenerCount('data'), 0);
   }
 });
@@ -105,15 +127,16 @@ test('the terminal is normal again however a secret ends', async () => {
 test('ask gives the line without the spaces round it', async () => {
   const t = setup();
   const answer = t.term.ask('Kaneo URL:');
+  await t.asked('URL:');
   t.input.write(' https://kaneo.example.com \r');
   assert.equal(await answer, 'https://kaneo.example.com');
   assert.match(t.written(), /Kaneo URL: /);
-  assert.equal(t.input.isRaw, false);
 });
 
 test('what is pasted after the answer to ask is not shown', async () => {
   const t = setup();
   const answer = t.term.ask('Kaneo URL:');
+  await t.asked('URL:');
   t.input.write('https://k.example\rSECRET\r');
   assert.equal(await answer, 'https://k.example');
   await tick();
@@ -129,9 +152,9 @@ test('Ctrl-C, Ctrl-D and a signal cancel ask and confirm', async () => {
     for (const kind of ['ask', 'confirm'] as const) {
       const t = setup();
       const answer = t.term[kind]('Sure?');
+      await t.asked('Sure?');
       end(t);
       await assert.rejects(answer, Cancelled);
-      assert.equal(t.input.isRaw, false);
     }
   }
 });
@@ -149,6 +172,7 @@ test('confirm is Yes only for y or yes', async () => {
   ] as [string, boolean][]) {
     const t = setup();
     const answer = t.term.confirm('Stop now?');
+    await t.asked('Stop now?');
     t.input.write(`${typed}\r`);
     assert.equal(await answer, expected, JSON.stringify(typed));
     assert.match(t.written(), /Stop now\? \[y\/N\] /);
@@ -158,12 +182,15 @@ test('confirm is Yes only for y or yes', async () => {
 test('questions follow each other on one terminal', async () => {
   const t = setup();
   const url = t.term.ask('URL:');
+  await t.asked('URL:');
   t.input.write('u\r');
   assert.equal(await url, 'u');
   const key = t.term.secret('Key:');
+  await t.asked('Key:');
   t.input.write('SECRET\r');
   assert.equal(await key, 'SECRET');
   const sure = t.term.confirm('Sure?');
+  await t.asked('Sure?');
   t.input.write('y\r');
   assert.equal(await sure, true);
   assert.doesNotMatch(t.written(), /SECRET/);
@@ -175,4 +202,47 @@ test('without a terminal nothing is asked', async () => {
   for (const kind of ['ask', 'confirm', 'secret'] as const) await assert.rejects(t.term[kind]('Key:'), NoTerminal);
   assert.equal(t.written(), '');
   assert.deepEqual(t.input.rawModes, []);
+});
+
+test('an empty secret is asked for again', async () => {
+  const t = setup();
+  const answer = t.term.secret('Key:');
+  await t.asked('Key:');
+  t.input.write('\r');
+  await t.asked('Key:', 2);
+  t.input.write('  \r');
+  await t.asked('Key:', 3);
+  t.input.write('abc\r');
+  assert.equal(await answer, 'abc');
+});
+
+test('a line can be corrected as it is typed, and the screen follows', async () => {
+  const t = setup();
+  const answer = t.term.ask('URL:');
+  await t.asked('URL:');
+  for (const keys of ['ab', 'x', '\x7f', 'c\x1b[D', '\r']) {
+    t.input.write(keys);
+    await tick();
+  }
+  assert.equal(await answer, 'abc');
+  assert.equal(t.written(), `${PASTE_ON}URL: abx\b \bc${PASTE_OFF}\n`);
+});
+
+test('the terminal stays quiet from the first question until it is closed', async () => {
+  const t = setup();
+  t.term.close();
+  assert.deepEqual(t.input.rawModes, []);
+  const answer = t.term.ask('URL:');
+  await t.asked('URL:');
+  t.input.write('u\r');
+  await answer;
+  assert.equal(t.input.isRaw, true);
+  const before = t.written();
+  t.input.write('SECRET\r');
+  await tick();
+  assert.equal(t.written(), before);
+  t.term.close();
+  t.term.close();
+  assert.deepEqual(t.input.rawModes, [true, false]);
+  assert.equal(t.written(), before);
 });
