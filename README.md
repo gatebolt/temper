@@ -589,8 +589,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **Titles and trailers.** Commit and PR titles are Conventional Commits with the
   ticket as scope, such as `feat(TEMPER-6): add the health endpoint`. A commit-msg
   hook refuses a title with no valid type, and the guard denies
-  `git commit --no-verify`. Every commit and PR ends with `Temper-Card` and
-  `Temper-Sessions` trailers. The repo's own git hooks (`.git/hooks`, or husky's
+  `git commit --no-verify`. Every commit and PR ends with a `Temper-Card` trailer, and a
+  `Temper-Sessions` trailer once the card has a recorded session. The repo's own git hooks (`.git/hooks`, or husky's
   or lefthook's `core.hooksPath`) still run, after temper's.
 - **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
   `feat/kan-12-health-endpoint`), from `origin/main`. When its session ends ready
