@@ -65,6 +65,10 @@ const PLAIN = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 async function newest(vm: Vm): Promise<string | Error> {
   const r = await readNpm(limited(vm, VIEW_MS), ['view', PACKAGE, 'version']);
   if (vm.signal.aborted) throw new Cancelled();
+  // npm's E404: the registry has no such package.
+  if (r.status !== 0 && /^npm (error|ERR!) code E404$/m.test(r.stderr)) {
+    return new Error(`${PACKAGE} isn't published on npm yet, so there is no version to update to (${whyFailed(r)})`);
+  }
   if (r.status !== 0) return new Error(`can't ask npm for the newest version: ${whyFailed(r)}`);
   const version = r.stdout.trim();
   return PLAIN.test(version) ? version : new Error('npm gave no version of temper that can be installed');

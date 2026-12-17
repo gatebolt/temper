@@ -500,6 +500,21 @@ If it doesn't: ${BACK.replace('To', 'to')} && temper stop && temper start`),
     assert.deepEqual(t.did(), []);
   });
 
+  test('temper not on npm yet is said in words, and nothing changes', async () => {
+    const npm404 = [
+      'npm error code E404',
+      'npm error 404 Not Found - GET https://registry.npmjs.org/@gatebolt%2ftemper - Not found',
+      "npm error 404  '@gatebolt/temper@*' is not in this registry.",
+    ];
+    const t = await running({ latest: `printf '%s\\n' ${npm404.map((l) => `"${l}"`).join(' ')} >&2; exit 1` });
+    assert.equal(await update(t), 1);
+    assert.equal(
+      t.output(),
+      "temper: @gatebolt/temper isn't published on npm yet, so there is no version to update to (npm error code E404)",
+    );
+    assert.deepEqual(t.did(), []);
+  });
+
   test('when systemctl can not answer nothing changes', async () => {
     const t = await running();
     t.state.fail = 'Failed to connect to bus';
