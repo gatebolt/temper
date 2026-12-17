@@ -94,6 +94,13 @@ test('kaneoCredentials prefers the hand-off variables, else the file', () => {
   assert.deepEqual(kaneoCredentials({ env: {}, home }), { url: 'http://file.example', key: 'filekey' });
 });
 
+test('a card session never falls back to the user\'s key file', () => {
+  const home = newHome();
+  writeKey(home, 'url=http://file.example\nkey=filekey\n', 0o600);
+  assert.throws(() => kaneoCredentials({ env: { TEMPER_CARD: 'KAN-1', TEMPER_KANEO_KEY_FILE: '' }, home }),
+    (err) => err instanceof KeyFileError && /only its own key file/.test(err.message));
+});
+
 function writeBot(home, text, mode) {
   const file = botFilePath(home);
   mkdirSync(dirname(file), { recursive: true });
