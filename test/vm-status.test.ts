@@ -370,7 +370,7 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
   ],
 ];
 
-describe('broken', { concurrency: 4 }, () => {
+describe('broken', { concurrency: true }, () => {
   for (const [name, options, change, expected] of BROKEN) {
     test(name, async () => {
       const t = await healthy(options);
@@ -468,7 +468,7 @@ const WARNINGS: [string, Options, RegExp][] = [
   ],
 ];
 
-describe('only a warning', { concurrency: 4 }, () => {
+describe('only a warning', { concurrency: true }, () => {
   for (const [name, options, expected] of WARNINGS) {
     test(name, async () => {
       const { code, text } = await status(await healthy(options));
@@ -668,7 +668,10 @@ test('programs that never answer are cut off, and each says so', async () => {
   const hang = 'exec /bin/sleep 60';
   const names = ['npm', 'git', 'gh', 'claude', 'docker', 'loginctl', 'systemctl'];
   const t = await healthy();
-  for (const name of names) writeFileSync(join(t.vm.env.PATH!, name), `#!/bin/sh\n${hang}\n`);
+  for (const name of names) {
+    rmSync(join(t.vm.env.PATH!, name));
+    writeFileSync(join(t.vm.env.PATH!, name), `#!/bin/sh\n${hang}\n`, { mode: 0o755 });
+  }
   const limits: (number | undefined)[] = [];
   t.vm.run = (cmd, args, options) => {
     limits.push(options?.timeoutMs);

@@ -1,11 +1,12 @@
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -111,6 +112,20 @@ until /bin/mkdir "$0.calls/$n" 2>/dev/null; do n=$((n+1)); done
 /bin/cat > "$0.calls/$n/input"
 exec < "$0.calls/$n/input"`;
 
+// macOS takes a tenth of a second to check a file it runs for the first time, so VMs share theirs, through links.
+// Read-only: a test that wrote to its own would change everyone's.
+const shared = mkdtempSync(join(tmpdir(), 'temper-programs-'));
+process.on('exit', () => rmSync(shared, { recursive: true, force: true }));
+const scripts = new Map<string, string>();
+function scriptFile(body: string) {
+  const known = scripts.get(body);
+  if (known) return known;
+  const file = join(shared, String(scripts.size));
+  writeFileSync(file, `#!/bin/sh${RECORD}\n${body}\n`, { mode: 0o555 });
+  scripts.set(body, file);
+  return file;
+}
+
 type Call = { args: string[]; input: string };
 
 // A VM in a temp home. Commands run for real, against fake programs: PATH holds nothing else.
@@ -122,9 +137,7 @@ export function fakeVm(options: Options = {}) {
   mkdirSync(bin);
   for (const [name, body] of Object.entries({ ...PROGRAMS, ...options.programs })) {
     if (body === GONE) continue;
-    const file = join(bin, name);
-    writeFileSync(file, `#!/bin/sh${RECORD}\n${body}\n`);
-    chmodSync(file, 0o755);
+    symlinkSync(scriptFile(body), join(bin, name));
   }
   const serviceFile = join(bin, 'systemctl.state');
   const readService = (): Service => {
