@@ -1429,12 +1429,12 @@ test('a paused watcher lands what is finished, then restarts on a new version to
   } });
   const plugin = pluginOf(t, '0.17.0');
   const opts = { ...t.opts, pluginDir: plugin.pluginDir };
-  writePause(t.home, 'user');
+  const pause = writePause(t.home, 'user');
   const land = opts.land;
   opts.land = async (given) => { plugin.set('0.18.0'); return land(given); };
   await assert.rejects(watchUntilIdle(opts), { name: 'VersionChanged' });
   assert.deepEqual(landed, ['KAN-1']);
-  assert.equal(t.status().watcherPaused, null, 'the pause is left to the new watcher to acknowledge');
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
 });
 
 test('an unreadable version on disk never stops the watcher', async () => {
