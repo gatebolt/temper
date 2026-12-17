@@ -30,12 +30,6 @@ function isWatcher(commandLine: string) {
   return ['temper', 'temper-watch'].includes(script) && verb === 'run';
 }
 
-// Any of the user's own: `run` is the watcher's.
-function isCommand(commandLine: string) {
-  const { script, verb } = scriptAndVerb(commandLine);
-  return script === 'temper' && !!verb && verb !== 'run';
-}
-
 const commandLineOf = (pid: number) => readFileSync(`/proc/${pid}/cmdline`, 'utf8');
 
 // `commandLine` is a test seam.
@@ -50,8 +44,14 @@ function alive(pid: number, isOurs: (commandLine: string) => boolean, { commandL
 
 export const loopAlive = (pid: number, seam: Seam = {}) => pid !== process.pid && alive(pid, isWatcher, seam);
 
-// Whether the pid is still that of a temper command, other than the watcher.
-export const commandAlive = (pid: number, seam: Seam = {}) => alive(pid, isCommand, seam);
+// Whether the pid is still that of `temper <verb>`, for one of these verbs.
+export function commandAlive(pid: number, verbs: string[], seam: Seam = {}) {
+  const isCommand = (commandLine: string) => {
+    const { script, verb } = scriptAndVerb(commandLine);
+    return script === 'temper' && verbs.includes(verb);
+  };
+  return alive(pid, isCommand, seam);
+}
 
 // Null once `pidFile` holds `pid`, else the pid of the live loop that holds it. `onStale` is a test seam.
 export function takeLock(pidFile: string, { pid = process.pid, isAlive = loopAlive, onStale = () => {} }: {

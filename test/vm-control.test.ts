@@ -262,6 +262,8 @@ test('a pause is held by the user, or by a command whose pid is still a temper c
   // After a reboot the pid can be another program's, the watcher's included.
   assert.equal(held(process.ppid, '/usr/bin/vim', 'temper'), null);
   assert.equal(held(process.ppid, node, '/usr/bin/temper', 'run'), null);
+  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'logs'), null);
+  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'prune'), null);
   assert.equal(held(undefined, node, '/usr/bin/temper', 'update'), null);
 });
 

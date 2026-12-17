@@ -51,5 +51,7 @@ export function clearPause(home: string) {
 export function heldBy(home: string, seam: { commandLine?: (pid: number) => string } = {}): Pause['by'] | null {
   const pause = readPause(home);
   if (!pause || pause.by === 'user') return pause?.by ?? null;
-  return pause.pid !== undefined && commandAlive(pause.pid, seam) ? pause.by : null;
+  // The new version's own code ends an update, as `temper finish-update`.
+  const verbs = pause.by === 'update' ? ['update', 'finish-update'] : [pause.by];
+  return pause.pid !== undefined && commandAlive(pause.pid, verbs, seam) ? pause.by : null;
 }
