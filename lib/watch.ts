@@ -359,6 +359,16 @@ function setCurrent(o: Options, m: Memo, current: CurrentCard | null) {
   writeStatus(o, m);
 }
 
+// Whether no card session is left. One whose clean-up failed stays in `session` and `current` until its processes are
+// shown to be gone: until then no pause is acknowledged and no other session starts.
+function sessionGone(m: Memo) {
+  if (!m.session) return true;
+  if (m.session.running()) return false;
+  m.session = null;
+  m.current = null;
+  return true;
+}
+
 function loadCardState(o: Options, card: Card): CardState {
   const fresh: CardState = {
     fixRounds: 0, startedAt: new Date(o.now()).toISOString(), elapsedMs: 0, tokens: { input: 0, output: 0 }, costUsd: 0,
@@ -981,7 +991,7 @@ async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: 
 
 // Claims the card (Ready to In Progress) and runs its session in the clone. `resume` is decided here for a card
 // picked from the board; the Initiative's sessions say it. Returns the update warning its comments
-// carry, or null when no session ran to its end.
+// carry, or null when they were not written: no session started, the watcher is stopping, or the card was deleted.
 async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   { base, resume }: { base?: string; resume?: boolean } = {}): Promise<{ warning: string | null } | null> {
   let card = given;
@@ -1064,11 +1074,15 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   } finally {
     // Still there only when something above threw: no cycle may leave a session running behind it.
     if (m.session) {
-      await m.session.stop();
-      await m.session.reap();
-      m.session = null;
+      try {
+        await m.session.stop();
+        await m.session.reap();
+        m.session = null;
+      } catch (err) {
+        o.post(`watch: note — cleaning up after ${card.ticket}'s session failed: ${firstLine(err)}`);
+      }
     }
-    setCurrent(o, m, null);
+    if (sessionGone(m)) setCurrent(o, m, null);
   }
 }
 
@@ -1183,6 +1197,7 @@ async function cycle(o: CycleOptions, m: Memo) {
     if (!m.noted.has(line)) o.post(line);
     m.noted.add(line);
   };
+  if (!sessionGone(m)) throw new Error("the last card session's processes could not be stopped");
   const ctxs = await openBoards(o, m);
   m.ctxs = ctxs;
   for (const ctx of ctxs) {
@@ -1227,7 +1242,7 @@ export async function runCycle(opts: WatchOptions) {
 // Sleeps a back-off a poll at a time, so a pause or a new version is seen about as soon as when Kaneo answers.
 async function backOff(o: Options, m: Memo, ms: number) {
   for (let left = ms; left > 0 && !o.signal?.aborted;) {
-    if (!m.session) {
+    if (sessionGone(m)) {
       stopIfUpdated(o, m);
       pausedNow(o, m);
     }
@@ -1267,8 +1282,13 @@ export async function runWatcher(given: WatchOptions) {
         backoff = 0;
       } catch (err) {
         if (o.signal?.aborted) return;
-        if ((err as KaneoError).status === 401) throw new Error('Kaneo rejected the token');
-        if (err instanceof ClaudeMissing || err instanceof VersionChanged) throw err;
+        if (err instanceof VersionChanged) throw err;
+        const rejected = (err as KaneoError).status === 401;
+        if (rejected || err instanceof ClaudeMissing) {
+          // The last word on a pause written or cleared since the last cycle that got this far.
+          if (sessionGone(m)) pausedNow(o, m);
+          throw rejected ? new Error('Kaneo rejected the token') : err;
+        }
         const reason = (err as Error).message.split('\n')[0];
         const what = err instanceof KaneoError ? `Kaneo unreachable (${reason})` : `cycle failed (${reason})`;
         if (!backoff) o.post(`watch: waiting — ${what}`);

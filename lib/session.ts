@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, 
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { redact } from './events.ts';
-import { KILL_GRACE_MS, RUN_ID_VAR, carriesRunId, newRunId, reapRun } from './reap.ts';
+import { KILL_GRACE_MS, RUN_ID_VAR, carriesRunId, newRunId, reapRun, runLeft } from './reap.ts';
 
 const realSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // The kill grace runs on its own timer: the loop's stop signal, which cuts every other wait short, must not cut it.
@@ -31,6 +31,8 @@ export type Session = {
   spawned: Promise<SessionExit | null>;
   stop(): Promise<void>;
   reap(): Promise<void>;
+  // Whether the session, or anything it started, is still there.
+  running(): boolean;
   lastStderrLine(): string | null;
 };
 
@@ -50,7 +52,14 @@ export function startSession({
   createInterface({ input: child.stderr })
     .on('line', (text) => appendFileSync(stderrLog, `${redact(text, secrets)}\n`));
   // A loop that dies uncleanly leaves this for the next to stop.
-  if (child.pid) writeFileSync(pidFile, `${child.pid} ${runId}\n`);
+  try {
+    if (child.pid) writeFileSync(pidFile, `${child.pid} ${runId}\n`);
+  } catch (err) {
+    // The caller gets no session to stop, and no later watcher would find this one.
+    try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
+    reapRun({ rootPid: child.pid, runId });
+    throw err;
+  }
   let exit: SessionExit | null = null;
   const exited = new Promise<SessionExit>((resolve) => {
     child.on('exit', (code, signal) => resolve((exit = { code, signal })));
@@ -81,6 +90,7 @@ export function startSession({
       reapRun({ rootPid: child.pid, runId });
       rmSync(pidFile, { force: true });
     },
+    running: () => !exit || groupAlive(child.pid!) || runLeft(runId),
     lastStderrLine: () => lastLineOf(stderrLog, stderrFrom),
   };
 }

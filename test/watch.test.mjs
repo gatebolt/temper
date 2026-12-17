@@ -1532,6 +1532,67 @@ test('a pause is acknowledged before the watcher exits on a rejected key', async
   assert.deepEqual(listsOf(t.status()), LISTS);
 });
 
+// Runs the watcher for one good cycle, then `change`, then a cycle that fails for good.
+async function exitAfterChange(t, opts, change, expected) {
+  let changed = false;
+  await assert.rejects(runWatcher({ ...t.opts, ...opts(() => changed), signal: AbortSignal.timeout(20_000),
+    sleep: async () => { if (!changed) { change(); changed = true; } } }), expected);
+  assert.equal(changed, true);
+}
+// A missing claude is noticed at the start of a cycle, so its file is enough.
+const leaving = (t) => [
+  ['a rejected key', (failing) => ({ client: failingClient(t, REFUSED, failing) }), () => {}, /Kaneo rejected the token/],
+  ['a missing claude', () => ({}), () => rmSync(t.opts.claude), { name: 'ClaudeMissing' }],
+];
+
+test('a pause written after the start is acknowledged before the watcher exits', async () => {
+  for (const i of [0, 1]) {
+    const t = await setup();
+    const [how, opts, breakIt, expected] = leaving(t)[i];
+    let pause;
+    await exitAfterChange(t, opts, () => { pause = writePause(t.home, 'rotate'); breakIt(); }, expected);
+    assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true }, how);
+    await fake.close();
+  }
+});
+
+test('a pause cleared after it was acknowledged is not left in the status when the watcher exits', async () => {
+  for (const i of [0, 1]) {
+    const t = await setup();
+    const [how, opts, breakIt, expected] = leaving(t)[i];
+    writePause(t.home, 'rotate');
+    await exitAfterChange(t, opts, () => {
+      assert.ok(t.status().watcherPaused, how);
+      clearPause(t.home);
+      breakIt();
+    }, expected);
+    assert.equal(t.status().watcherPaused, null, how);
+    await fake.close();
+  }
+});
+
+test('a session whose clean-up fails still frees the watcher once its processes are gone', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const pidFile = join(t.state, 'cards', 'KAN-1.pid');
+  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
+  // A folder in the pid file's place can't be removed as a file.
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    '*': [{ sh: `rm -f '${pidFile}' && mkdir '${pidFile}'` }, result()] }));
+  const controller = new AbortController();
+  let pause;
+  let naps = 0;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1000, sleep: async (ms) => {
+    await sleep(Math.min(ms, 50));
+    if (ms !== 1000) return;
+    pause ??= writePause(t.home, 'update');
+    naps += 1;
+    if (naps === 10 || t.status().watcherPaused) controller.abort();
+  } });
+  assert.match(t.events(), /watch: waiting — cycle failed/);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+});
+
 test('a pause written during a back-off is acknowledged within a poll, with the lists of the last good cycle', async () => {
   const t = await setup({ cards: [{ key: 'b', type: 'story', column: 'Blocked' },
     { key: 'p', type: 'story', column: 'Backlog', labels: ['Paused'] }] });
