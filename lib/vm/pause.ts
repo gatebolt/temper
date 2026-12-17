@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { commandAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
 
 const BY = ['user', 'update', 'rotate', 'prune'] as const;
@@ -43,4 +44,12 @@ export function writePause(home: string, by: Pause['by'], now: () => number = Da
 
 export function clearPause(home: string) {
   rmSync(statePaths(home).pause, { force: true });
+}
+
+// Who the pause is still for: the user, or a command that still runs and will lift it. Null with no pause, and for one
+// whose command is gone. `commandLine` is a test seam.
+export function heldBy(home: string, seam: { commandLine?: (pid: number) => string } = {}): Pause['by'] | null {
+  const pause = readPause(home);
+  if (!pause || pause.by === 'user') return pause?.by ?? null;
+  return pause.pid !== undefined && commandAlive(pause.pid, seam) ? pause.by : null;
 }

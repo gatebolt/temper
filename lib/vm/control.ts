@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import type { Vm } from './context.ts';
 import type { Command } from './main.ts';
-import { clearPause, readPause, writePause } from './pause.ts';
+import { clearPause, heldBy, readPause, writePause } from './pause.ts';
 import { activity, disable, enable, readStatus, serviceState, stateOf } from './service.ts';
 import type { ServiceState } from './service.ts';
 
@@ -70,6 +70,11 @@ It doesn't switch on a watcher that is stopped: temper start does.`,
       vm.out('Not paused, so there is nothing to resume.');
       return 0;
     }
+    const holder = heldBy(vm.home);
+    if (holder && holder !== 'user') {
+      vm.err(`temper ${holder} is running and lifts its own pause when it ends.`);
+      return 1;
+    }
     const state = await serviceState(vm);
     clearPause(vm.home);
     if (state === 'running') vm.out('Resumed: the watcher takes cards again.');
@@ -86,9 +91,9 @@ export const stop: Command = {
 Switch the watcher off now. A card being built is cut off and picked up again
 after start.
 
-It asks first when a card is being built. The watcher stays off until temper
-start, also after a reboot, and open PRs aren't followed meanwhile. To let the
-card finish, use temper pause.`,
+It asks first when a card is being built or its pull request is being opened.
+The watcher stays off until temper start, also after a reboot, and open PRs
+aren't followed meanwhile. To let the card finish, use temper pause.`,
   async run(args, vm) {
     takesNothing(args);
     const state = await serviceState(vm);
@@ -98,7 +103,8 @@ card finish, use temper pause.`,
     }
     const card = currentCard(vm, state);
     if (card) {
-      const cutOff = `${card.ticket} is being built`;
+      const cutOff =
+        card.phase === 'land' ? `${card.ticket}'s pull request is being opened` : `${card.ticket} is being built`;
       if (!vm.term.isTTY) {
         vm.err(`${cutOff} and would be cut off. Use temper pause to let it finish, or run temper stop in a terminal.`);
         return 1;
@@ -137,7 +143,9 @@ ends that.`,
       return 1;
     }
     await enable(vm);
-    if (stateOf(active) === 'running') vm.out('Already running.');
+    if (active === 'activating') {
+      vm.out('The watcher ended by itself and systemd is starting it again: temper logs shows why it ended.');
+    } else if (stateOf(active) === 'running') vm.out('Already running.');
     else vm.out('Started: the watcher is on, and comes back after a reboot.');
     const paused = readPause(vm.home);
     if (paused) vm.out(`Still paused since ${localTime(vm, paused.since)}: ${UNTIL_RESUME}.`);

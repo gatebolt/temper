@@ -19,21 +19,39 @@ function create(file: string, pid: number) {
 
 // `node <flags> <...>/bin/temper run …`, or `temper-watch` from before the rename: the script's own name and its verb,
 // since `temper logs` and any folder can hold the word.
-function isWatcher(commandLine: string) {
+function scriptAndVerb(commandLine: string) {
   const args = commandLine.split('\0').slice(1);
   const script = args.findIndex((a) => !a.startsWith('-'));
-  return ['temper', 'temper-watch'].includes(path.basename(args[script] ?? '')) && args[script + 1] === 'run';
+  return { script: path.basename(args[script] ?? ''), verb: args[script + 1] };
+}
+
+function isWatcher(commandLine: string) {
+  const { script, verb } = scriptAndVerb(commandLine);
+  return ['temper', 'temper-watch'].includes(script) && verb === 'run';
+}
+
+// Any of the user's own: `run` is the watcher's.
+function isCommand(commandLine: string) {
+  const { script, verb } = scriptAndVerb(commandLine);
+  return script === 'temper' && !!verb && verb !== 'run';
 }
 
 const commandLineOf = (pid: number) => readFileSync(`/proc/${pid}/cmdline`, 'utf8');
 
 // `commandLine` is a test seam.
-export function loopAlive(pid: number, { commandLine = commandLineOf }: { commandLine?: (pid: number) => string } = {}) {
-  if (!Number.isInteger(pid) || pid < 2 || pid === process.pid) return false;
+type Seam = { commandLine?: (pid: number) => string };
+
+function alive(pid: number, isOurs: (commandLine: string) => boolean, { commandLine = commandLineOf }: Seam) {
+  if (!Number.isInteger(pid) || pid < 2) return false;
   try { process.kill(pid, 0); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EPERM') return false; }
   // After a reboot the pid can be another program's.
-  try { return isWatcher(commandLine(pid)); } catch { return true; }
+  try { return isOurs(commandLine(pid)); } catch { return true; }
 }
+
+export const loopAlive = (pid: number, seam: Seam = {}) => pid !== process.pid && alive(pid, isWatcher, seam);
+
+// Whether the pid is still that of a temper command, other than the watcher.
+export const commandAlive = (pid: number, seam: Seam = {}) => alive(pid, isCommand, seam);
 
 // Null once `pidFile` holds `pid`, else the pid of the live loop that holds it. `onStale` is a test seam.
 export function takeLock(pidFile: string, { pid = process.pid, isAlive = loopAlive, onStale = () => {} }: {

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loopAlive } from '../lib/loop-lock.ts';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
-import { readPause, writePause } from '../lib/vm/pause.ts';
+import { heldBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, readStatus, removeUnit, serviceState, writeUnit } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { NOON, ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
@@ -205,6 +208,87 @@ test('when systemctl can not answer, every switch says why and how to fix it, an
     assert.deepEqual(readPause(t.home), before);
     assert.equal(t.calls('systemctl').at(-1)!.args[1], 'is-active');
   }
+});
+
+// A real process that looks like `temper <verb>`, until the test ends it.
+async function temperProcess(verb: string) {
+  const script = join(mkdtempSync(join(tmpdir(), 'temper-proc-')), 'temper');
+  writeFileSync(script, "console.log('up'); setInterval(() => {}, 1000);");
+  const child = spawn(process.execPath, [script, verb], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await once(child.stdout, 'data');
+  return {
+    pid: child.pid!,
+    end: async () => {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    },
+  };
+}
+
+test('resume leaves the pause of a command that still runs, and clears it once that is gone', async () => {
+  for (const by of ['update', 'rotate', 'prune'] as const) {
+    const t = await running();
+    const other = await temperProcess(by);
+    const file = statePaths(t.home).pause;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by, pid: other.pid }));
+    try {
+      assert.equal(heldBy(t.home), by);
+      assert.equal(await main(['resume'], t.vm), 1);
+      assert.equal(t.output(), `temper ${by} is running and lifts its own pause when it ends.`);
+      assert.equal(readPause(t.home)?.by, by);
+    } finally {
+      await other.end();
+    }
+    assert.equal(heldBy(t.home), null);
+    assert.equal(await main(['resume'], t.vm), 0);
+    assert.equal(readPause(t.home), null);
+  }
+});
+
+test('a pause is held by the user, or by a command whose pid is still a temper command', () => {
+  const t = fakeVm();
+  assert.equal(heldBy(t.home), null);
+  writePause(t.home, 'user');
+  assert.equal(heldBy(t.home), 'user');
+  const file = statePaths(t.home).pause;
+  const held = (pid: number | undefined, ...line: string[]) => {
+    writeFileSync(file, JSON.stringify({ since: '2026-12-17T12:00:00.000Z', by: 'update', pid }));
+    return heldBy(t.home, { commandLine: () => line.map((a) => `${a}\0`).join('') });
+  };
+  const node = '/usr/bin/node';
+  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'update'), 'update');
+  assert.equal(held(process.ppid, node, '/opt/temper/dist/bin/temper', 'finish-update'), 'update');
+  // After a reboot the pid can be another program's, the watcher's included.
+  assert.equal(held(process.ppid, '/usr/bin/vim', 'temper'), null);
+  assert.equal(held(process.ppid, node, '/usr/bin/temper', 'run'), null);
+  assert.equal(held(undefined, node, '/usr/bin/temper', 'update'), null);
+});
+
+test('stopping while a pull request is being opened says that, not that the card is being built', async () => {
+  const report = { ...BUILDING, current: { ...BUILDING.current, phase: 'land' } };
+  const asks = await running({ answers: ['y'] });
+  asks.report(report);
+  assert.equal(await main(['stop'], asks.vm), 0);
+  assert.match(
+    asks.output(),
+    /^LINK-20's pull request is being opened and will be cut off\. Use temper pause to let it finish\. Stop now\?\n/,
+  );
+  assert.doesNotMatch(asks.output(), /being built/);
+  const refuses = await running({ tty: false });
+  refuses.report(report);
+  assert.equal(await main(['stop'], refuses.vm), 1);
+  assert.match(refuses.output(), /^LINK-20's pull request is being opened and would be cut off\./);
+  await main(['stop', '--help'], refuses.vm);
+  assert.match(refuses.output(), /pull request/);
+});
+
+test('start says when the watcher keeps ending by itself', async () => {
+  const t = await running();
+  t.state.active = 'activating';
+  assert.equal(await main(['start'], t.vm), 0);
+  assert.match(t.output(), /^The watcher ended by itself and systemd is starting it again/);
+  assert.doesNotMatch(t.output(), /Already running/);
 });
 
 test('the unit runs this temper, in words systemd reads back and the lock knows as a watcher', async () => {
