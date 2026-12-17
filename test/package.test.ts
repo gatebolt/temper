@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
@@ -8,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readVersion } from '../lib/version.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
+const LINUX = "Object.defineProperty(process, 'platform', { value: 'linux' })";
 let base: string;
 let pkg: string;
 let dist: string;
@@ -143,4 +153,19 @@ test('temper-watch loads its modules from the compiled copy', () => {
   const r = spawnSync(process.execPath, [join(dist, 'bin', 'temper-watch')], { encoding: 'utf8' });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /usage: temper-watch/);
+});
+
+test('the temper command runs from the unpacked package, as npm links it', () => {
+  const { bin } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
+  const link = join(base, 'node_modules', '.bin', 'temper');
+  mkdirSync(join(link, '..'), { recursive: true });
+  symlinkSync(join(pkg, bin.temper), link);
+  const r = spawnSync(link, ['--version'], { encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '0.17.0\n', '']);
+  const run = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + LINUX, link, 'run'], {
+    encoding: 'utf8',
+    env: { PATH: base, HOME: base },
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /^temper: .* found no gh on PATH/);
 });

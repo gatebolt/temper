@@ -1,0 +1,70 @@
+import { UsageError } from '../cli.ts';
+import { readVersion, versionText } from '../version.ts';
+import { refusal } from './context.ts';
+import type { Vm } from './context.ts';
+import { Cancelled } from './terminal.ts';
+
+export interface Command {
+  name: string;
+  summary: string;
+  help: string;
+  run(args: string[], vm: Vm): Promise<number>;
+}
+
+// In the order the help lists them.
+const COMMANDS: Command[] = [];
+
+const help = () =>
+  [
+    'Usage: temper <command>',
+    '',
+    ...COMMANDS.map((c) => `  ${c.name.padEnd(11)}${c.summary}`),
+    '',
+    'temper <command> --help says more about a command.',
+  ].join('\n');
+
+const isHelp = (arg: string) => arg === '--help' || arg === '-h';
+
+// parseArgs's own errors are wrong usage too.
+const isUsage = (err: unknown) =>
+  err instanceof UsageError || String((err as NodeJS.ErrnoException)?.code).startsWith('ERR_PARSE_ARGS_');
+
+// 0 fine, 1 failed or a check broken, 2 wrong usage, 130 cancelled.
+export async function main(argv: string[], vm: Vm): Promise<number> {
+  const [name, ...args] = argv;
+  if (name === undefined || isHelp(name)) {
+    vm.out(help());
+    return 0;
+  }
+  if (name === '--version') {
+    vm.out(versionText(readVersion(vm.pluginDir)));
+    return 0;
+  }
+  const command = COMMANDS.find((c) => c.name === name);
+  if (!command) {
+    vm.err(`temper: there is no ${name.startsWith('-') ? 'option' : 'command'} ${name}. temper --help lists them.`);
+    return 2;
+  }
+  if (args.some(isHelp)) {
+    vm.out(command.help);
+    return 0;
+  }
+  const refused = refusal(vm);
+  if (refused) {
+    vm.err(refused);
+    return 1;
+  }
+  try {
+    return await command.run(args, vm);
+  } catch (err) {
+    if (err instanceof Cancelled) {
+      vm.err('Cancelled.');
+      return 130;
+    }
+    const line = String((err as Error)?.message || err).split('\n')[0];
+    vm.err(`temper: ${line}`);
+    if (!isUsage(err)) return 1;
+    vm.err(`temper ${name} --help says how to use it.`);
+    return 2;
+  }
+}

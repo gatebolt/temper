@@ -1,0 +1,161 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { statePaths } from '../../lib/paths.ts';
+import { runner } from '../../lib/vm/context.ts';
+import type { Vm } from '../../lib/vm/context.ts';
+import { Cancelled, NoTerminal } from '../../lib/vm/terminal.ts';
+
+export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+export const NOON = Date.UTC(2026, 11, 17, 12);
+
+type Service = { enabled: boolean; active: string; fail: string };
+// An Error is thrown in place of an answer, as `new Cancelled()` is for Ctrl-C.
+type Answer = string | Error;
+type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fetch'>> & {
+  tty?: boolean;
+  answers?: Answer[];
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+  // Shell for a program's own behaviour, in place of the one below. Each call is recorded either way.
+  programs?: Record<string, string>;
+};
+
+// Its state is the shell file `systemctl.state`, so it outlives a call. What isn't faked fails loudly.
+const SYSTEMCTL = `
+here="\${0%/*}"
+. "$here/systemctl.state"
+save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\n" "$enabled" "$active" "$fail" > "$here/systemctl.state"; }
+[ -z "$fail" ] || { echo "$fail" >&2; exit 1; }
+unit() { [ -e "$HOME/.config/systemd/user/temper-watch.service" ] || { echo "Unit file temper-watch.service does not exist." >&2; exit 1; }; }
+case "$*" in
+  '--user is-active temper-watch') echo "$active"; [ "$active" = active ] || exit 3 ;;
+  '--user is-enabled temper-watch') unit; [ "$enabled" = true ] && echo enabled || { echo disabled; exit 1; } ;;
+  '--user enable --now temper-watch') unit; enabled=true; active=active; save ;;
+  '--user disable --now temper-watch') unit; enabled=false; active=inactive; save ;;
+  '--user daemon-reload') ;;
+  *) echo "fake systemctl: $*" >&2; exit 64 ;;
+esac`;
+
+const only = (args: string, prints: string) => `
+[ "$*" = '${args}' ] || { echo "fake \${0##*/}: $*" >&2; exit 64; }
+echo '${prints}'`;
+
+const PROGRAMS: Record<string, string> = {
+  systemctl: SYSTEMCTL,
+  loginctl: only('show-user watcher -p Linger', 'Linger=yes'),
+  journalctl: '',
+  npm: only('--version', '11.6.1'),
+  gh: only('--version', 'gh version 2.107.0 (2026-11-30)'),
+  claude: only('--version', '2.1.351 (Claude Code)'),
+  docker: only('--version', 'Docker version 29.1.0, build 0000000'),
+};
+
+// A VM in a temp home. Commands run for real, against fake programs: PATH holds nothing else.
+export function fakeVm(options: Options = {}) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-vm-')));
+  const home = join(base, 'home');
+  const bin = join(base, 'bin');
+  mkdirSync(home);
+  mkdirSync(bin);
+  for (const [name, body] of Object.entries({ ...PROGRAMS, ...options.programs })) {
+    const file = join(bin, name);
+    writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$0.calls"\n${body}\n`);
+    chmodSync(file, 0o755);
+  }
+  const serviceFile = join(bin, 'systemctl.state');
+  const readService = (): Service => {
+    const of = (name: string) => new RegExp(`^${name}='?(.*?)'?$`, 'm').exec(readFileSync(serviceFile, 'utf8'))![1];
+    return { enabled: of('enabled') === 'true', active: of('active'), fail: of('fail') };
+  };
+  const saveService = (s: Service) =>
+    writeFileSync(serviceFile, `enabled=${s.enabled}\nactive=${s.active}\nfail='${s.fail}'\n`);
+  saveService({ enabled: false, active: 'inactive', fail: '' });
+  // The service as systemd has it. `fail` makes every systemctl call fail with that message.
+  const state = {
+    get enabled() {
+      return readService().enabled;
+    },
+    set enabled(enabled) {
+      saveService({ ...readService(), enabled });
+    },
+    get active() {
+      return readService().active;
+    },
+    set active(active) {
+      saveService({ ...readService(), active });
+    },
+    get fail() {
+      return readService().fail;
+    },
+    set fail(fail) {
+      saveService({ ...readService(), fail });
+    },
+  };
+
+  const lines: string[] = [];
+  const answers = [...(options.answers ?? [])];
+  const answer = (question: string) => {
+    if (options.tty === false) throw new NoTerminal();
+    lines.push(question);
+    const next = answers.shift();
+    if (next === undefined) throw new Error(`the test has no answer for: ${question}`);
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  const controller = new AbortController();
+  let clock = options.now ?? NOON;
+  const env = { PATH: bin, HOME: home, USER: 'watcher', ...options.env };
+  const vm: Vm = {
+    home,
+    env,
+    platform: options.platform ?? 'linux',
+    uid: options.uid ?? 1000,
+    user: options.user ?? 'watcher',
+    pluginDir: options.pluginDir ?? ROOT,
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+    term: {
+      isTTY: options.tty !== false,
+      ask: async (question) => answer(question),
+      confirm: async (question) => /^y(es)?$/i.test(answer(question)),
+      secret: async (question) => answer(question),
+    },
+    run: runner(env),
+    fetch:
+      options.fetch ??
+      (async () => {
+        throw new TypeError('fetch failed');
+      }),
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+      await new Promise((resolve) => setImmediate(resolve));
+      if (controller.signal.aborted) throw new Cancelled();
+    },
+    signal: controller.signal,
+  };
+  return {
+    vm,
+    home,
+    state,
+    // Those not asked for yet.
+    answers,
+    // Each call's arguments, joined by spaces.
+    calls: (name: string) => {
+      const file = join(bin, `${name}.calls`);
+      return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
+    },
+    // Everything printed and asked, in order.
+    output: () => lines.join('\n'),
+    // Ctrl-C away from a prompt.
+    cancel: () => controller.abort(),
+    // What the watcher last reported.
+    report: (status: object) => {
+      const file = statePaths(home).status;
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(status));
+    },
+  };
+}

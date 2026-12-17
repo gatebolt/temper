@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkGh } from './preflight.cjs';
 import { statePaths } from './paths.ts';
+import { requireGh } from './vm/run.ts';
 import { MacosRefused, resolveClaude } from './watch.ts';
 import type { CurrentCard, StatusFile } from './watch.ts';
 
@@ -40,14 +40,6 @@ export function unitText({ node, plugin, claude }: { node: string; plugin: strin
 type Run = (cmd: string, args: string[]) => string;
 const defaultRun = (env: NodeJS.ProcessEnv) => (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 const PLUGIN = realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
-
-// The gh the watcher calls is new enough, or an Error saying how to get one.
-export function requireGh(run: Run) {
-  let printed = '';
-  try { printed = run('gh', ['--version']); } catch { /* no gh on PATH */ }
-  const gh = checkGh(printed);
-  if (!gh.ok) throw new Error(gh.message);
-}
 
 // Lingering keeps the user's services running after they log out. Turning it on needs root, so it is only checked.
 function requireLinger(run: Run, user: string) {
