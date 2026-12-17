@@ -67,12 +67,16 @@ every gate command in `.claude/temper.md` once; not an implementer.
 
 **Interfaces:**
 - Produces: `arrangeColumns(): Promise<{ renamedColumns: string[], addedColumns: string[], reordered: boolean,
-  todo: null | { id: string, tasks: number }, slugs: Record<string,string> }>` inside `createBoard`.
+  todo: null | { id: string, tasks: number }, otherFinalColumns: string[], slugs: Record<string,string> }>` inside
+  `createBoard`.
+  - The rename happens whenever a To Do exists and no Backlog does, **whatever To Do holds**: its cards simply
+    become Backlog cards. Never condition it on To Do being empty or unused.
+  - `otherFinalColumns`: names of the project's own (non-temper) columns marked final, left as they are.
   - `renamedColumns`: `['To Do → Backlog']` when the rename happened, else `[]`.
   - `todo`: set only when a column named To Do (by `sameColumn`) still exists after the pass, i.e. next to a
     Backlog; `tasks` is how many cards sit in it (count from `listCards()` by `sameColumn(card.column, 'To Do')`).
 - `ensureColumns()` returns `(await arrangeColumns()).slugs` (unchanged contract for `columns-ensure`).
-- `linkColumnsAndLabels()` returns `{ renamedColumns, addedColumns, reordered, todo, addedLabels }`;
+- `linkColumnsAndLabels()` returns `{ renamedColumns, addedColumns, reordered, todo, otherFinalColumns, addedLabels }`;
   `project-link` and `project-create` pass these through as today.
 
 - [ ] **Step 1: Update and write the failing tests** in `test/board.test.mjs`
@@ -86,6 +90,10 @@ every gate command in `.claude/temper.md` once; not an implementer.
     - names by position deep-equal `[...FLOW, 'Doing']`;
     - the Backlog column has id `c_mine_0` and slug `to-do`; `card-get` on "Fix login" gives column `Backlog`;
     - only Done is final; every task's `status`, `title`, `description` is unchanged (snapshot of tasks).
+    - (This pins that a To Do **holding a card** is still renamed.)
+  - `a project's own final column is left final and reported`: existing project plus a pushed column
+    `{ name: 'Shipped', slug: 'shipped', isFinal: true }` → after `project-link`, Shipped is still `isFinal === true`,
+    `out.otherFinalColumns` deep-equals `['Shipped']`; without it, `otherFinalColumns` is `[]`.
   - `project-link with To Do and Backlog keeps To Do after temper's columns and reports it`: `existingProject()`
     plus a pushed column `{ name: 'Backlog', slug: 'backlog' }`. Expect `renamedColumns` `[]`, names
     `[...FLOW, 'To Do', 'Doing']`, `out.todo` deep-equals `{ id: 'c_mine_0', tasks: 1 }`.
@@ -110,7 +118,8 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `lib/board.mjs`: move `ensureColumns`' body into `arrangeColumns`, with:
     - rename when a column named To Do (by `sameColumn`) exists and no Backlog does (`sameColumn`, not `===`);
     - add missing columns (record names in `addedColumns`);
-    - re-flag `isFinal` so Done is the only final column among temper's;
+    - re-flag `isFinal` on temper's eight only, so Done is final and the other seven aren't; never change a
+      non-temper column's flag, and list the non-temper final ones in `otherFinalColumns`;
     - order: temper's eight in `COLUMNS` order, then every other column in its current position order; send all of
       them to `PUT /column/reorder/:projectId` as positions 0..n-1, only when any position differs (`reordered`);
     - compute `todo` as defined above.
@@ -144,7 +153,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
   - `column-delete-todo refuses a To Do that holds cards`: one task in To Do → exit 1, stderr matches `/To Do holds 1 card/`, no DELETE request sent.
   - `column-delete-todo refuses when there is no separate Backlog`: board after `columns-ensure` (Backlog is slug `to-do`, no To Do) → exit 1, stderr matches `/no To Do column/`; and a board with To Do but no Backlog → exit 1, stderr matches `/no Backlog/`; no DELETE sent in either.
   - `column-delete-todo reports Kaneo's 409`: empty To Do next to Backlog, with `fake.state.deleteConflict = true` (the fake's DELETE answers its 409 while set, standing in for a card arriving between the count and the delete) → exit 1, stderr matches `/Cannot delete column/`, To Do still there.
-- In `test/skills-text.test.mjs`: `setup orders the columns and asks before deleting an empty To Do` — `command('setup')` no longer matches `/never renames, reorders/`; matches `/column-delete-todo/`; matches `/status/i` near `/To Do/` explaining the default-status risk (assert `/without a status/`).
+- In `test/skills-text.test.mjs`: `setup orders the columns and asks before deleting an empty To Do` — `command('setup')` no longer matches `/never renames, reorders/`; matches `/column-delete-todo/` and `/otherFinalColumns/`; matches `/status/i` near `/To Do/` explaining the default-status risk (assert `/without a status/`).
 
 - [ ] **Step 3: Run** `node --test test/board.test.mjs test/skills-text.test.mjs` — FAIL.
 
@@ -152,9 +161,11 @@ every gate command in `.claude/temper.md` once; not an implementer.
   via `listCards()`; `DELETE /column/:id`; on a 409 rethrow with Kaneo's message) and wire the verb.
   Rewrite setup's existing-project and new-project bullets:
   - the link/create pass renames To Do to Backlog when there's no Backlog (slug stays `to-do`), adds temper's
-    missing columns, re-flags Done as the only final one, and orders every column by flow, temper's first, the
+    missing columns, re-flags temper's columns so Done is their only final one (never a column of the project's own), and orders every column by flow, temper's first, the
     project's own after; it never touches a card;
   - report `renamedColumns`, `addedColumns`, `reordered` and `addedLabels` (say so when none);
+  - when `otherFinalColumns` isn't empty, name those columns and say they're the project's own, marked final,
+    and left as they are;
   - when `todo` is set: with `tasks > 0`, say To Do is kept because it holds cards; with `tasks === 0`, ask once:
     *Delete the empty To Do column?* explaining that Kaneo files a task created without a status under `to-do`, so
     with To Do gone such a task belongs to no column. On yes run `temper-board column-delete-todo --project <id>`
