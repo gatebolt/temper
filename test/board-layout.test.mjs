@@ -38,7 +38,7 @@ const ok = async (...args) => {
   return r.json;
 };
 
-// A project whose columns are exactly these names, in this order unless positions says otherwise.
+// Replaces Kaneo's default columns with these.
 function boardWith(names, { final = ['Done'], positions, project = {} } = {}) {
   const board = fake.state.addProject(project);
   fake.state.columns = fake.state.columns.filter((c) => c.projectId !== board.id);
