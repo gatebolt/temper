@@ -1978,7 +1978,8 @@ test('the session\'s argv carries --session-id <uuid> and its env names the key 
   for (const k of made) assert.ok(!JSON.stringify(call).includes(k.key), `${k.name} reached the session's env`);
   const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
   const shown = readFileSync(shLog, 'utf8');
-  assert.match(shown, /^-rw------- /m);
+  // macOS marks a file that has attributes with an @.
+  assert.match(shown, /^-rw-------[ @]/m);
   assert.ok(shown.includes(`url=${fake.url}\nkey=${key.key}\n`), shown);
   assert.deepEqual(t.cardState('KAN-1').sessions, [id]);
 });
