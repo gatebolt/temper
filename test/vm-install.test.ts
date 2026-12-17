@@ -24,6 +24,9 @@ import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
 
+// Answers as a shell does for a program that isn't there. With GONE, a real one in /usr/bin would be found: install looks
+// there as well.
+const MISSING = 'exit 127';
 const { url: KANEO, email: EMAIL, password: PASSWORD } = BOT;
 const NEW_PASSWORD = 'bot-password-2';
 // What is asked for Kaneo, answered in full, and with the url and email that are offered.
@@ -215,7 +218,7 @@ Nothing was changed. Fix these 2 and run temper install again.`),
   });
 
   test('a missing claude is one problem, not three', async () => {
-    const t = bare({ programs: { claude: GONE } });
+    const t = bare({ programs: { claude: MISSING } });
     assert.equal(await install(t), 1);
     assert.match(t.output(), /✗ Claude Code isn't installed\n {6}Fix: .*\nNothing was changed\. Fix this and/);
     assert.deepEqual(t.did(), []);
@@ -314,7 +317,7 @@ Done. temper status shows how it's doing.`,
   });
 
   test('a warning does not stop it, and is shown', async () => {
-    const t = bare({ answers: [...LOG_IN, TOKEN], programs: { docker: GONE } });
+    const t = bare({ answers: [...LOG_IN, TOKEN], programs: { docker: MISSING } });
     assert.equal(await install(t), 0);
     assert.match(t.output(), /^Checking this VM…\n {2}✓ All checks passed\n {2}! Docker isn't installed\. Only needed/);
   });
