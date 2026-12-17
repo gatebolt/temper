@@ -5,11 +5,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
 const load = (name) => import(pathToFileURL(join(lib, name)).href);
-const { createClient } = await load('kaneo.mjs');
-const { appendEvent, redact } = await load('events.mjs');
+const { createClient } = await load('kaneo.ts');
+const { appendEvent, redact } = await load('events.ts');
 const board = await load('board.mjs');
-const { UsageError, exitWith, parseFlags } = await load('cli.mjs');
-const { kaneoCredentials } = await load('keyfile.mjs');
+const { UsageError, exitWith, parseFlags } = await load('cli.ts');
+const { kaneoCredentials } = await load('keyfile.ts');
 
 let token;
 

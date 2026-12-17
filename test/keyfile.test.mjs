@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { KEY_FILE_REL, KeyFileError, keyFilePath, kaneoCredentials, readKaneoKey } from '../lib/keyfile.mjs';
+import { KEY_FILE_REL, KeyFileError, keyFilePath, kaneoCredentials, readKaneoKey } from '../lib/keyfile.ts';
 
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 

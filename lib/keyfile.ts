@@ -6,7 +6,7 @@ import path from 'node:path';
 export const KEY_FILE_REL = '.config/temper/kaneo';
 
 export class KeyFileError extends Error {
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = 'KeyFileError';
   }
@@ -33,7 +33,7 @@ export function readKaneoKey({ home = os.homedir() } = {}) {
     throw new KeyFileError(`~/${KEY_FILE_REL} is mode 0${(mode & 0o777).toString(8)}, and anyone else on this machine `
       + `could read the key. Run: chmod 600 ~/${KEY_FILE_REL}`);
   }
-  const values = {};
+  const values: Record<string, string> = {};
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     const text = line.trim();
     if (!text || text.startsWith('#')) continue;

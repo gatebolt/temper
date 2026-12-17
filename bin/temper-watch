@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 const load = (name) => import(pathToFileURL(join(root, 'lib', name)).href);
-const { exitWith, parseFlags, UsageError } = await load('cli.mjs');
+const { exitWith, parseFlags, UsageError } = await load('cli.ts');
 
 const [verb, ...rest] = process.argv.slice(2);
 try {
@@ -29,13 +29,13 @@ try {
 }
 
 async function run(flags) {
-  const { createClient } = await load('kaneo.mjs');
-  const { readKaneoKey } = await load('keyfile.mjs');
+  const { createClient } = await load('kaneo.ts');
+  const { readKaneoKey } = await load('keyfile.ts');
   const { requireGh } = await load('service.mjs');
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const { githubHost } = await load('githost/github.mjs');
   const { runWatcher, UNSANDBOXED_WARNING } = await load('watch.mjs');
-  const { appendEvent, redact } = await load('events.mjs');
+  const { appendEvent, redact } = await load('events.ts');
   const { url, key } = readKaneoKey({ home: os.homedir() });
   const controller = new AbortController();
   let signalled = null;

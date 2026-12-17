@@ -2,12 +2,15 @@ export const USAGE = 2;
 export const FAILURE = 1;
 
 export class UsageError extends Error {
-  constructor(message) { super(message); this.name = 'UsageError'; }
+  constructor(message: string) { super(message); this.name = 'UsageError'; }
 }
 
 // An empty `required` flag counts as missing.
-export function parseFlags(argv, { booleans = [], required = [] } = {}) {
-  const flags = {};
+export function parseFlags(
+  argv: string[],
+  { booleans = [], required = [] }: { booleans?: string[]; required?: string[] } = {},
+) {
+  const flags: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i].startsWith('--') ? argv[i].slice(2) : null;
     if (name !== null && booleans.includes(name)) { flags[name] = true; continue; }
@@ -20,7 +23,7 @@ export function parseFlags(argv, { booleans = [], required = [] } = {}) {
   return flags;
 }
 
-export function exitWith(name, err, redact = (s) => s) {
+export function exitWith(name: string, err: Error, redact = (s: string) => s) {
   process.stderr.write(`${name}: ${redact(err.message ?? String(err))}\n`);
   process.exit(err instanceof UsageError ? USAGE : FAILURE);
 }

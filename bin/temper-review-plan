@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lib = join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'lib');
 const load = (name) => import(pathToFileURL(join(lib, name)).href);
-const { parseFlags } = await load('cli.mjs');
+const { parseFlags } = await load('cli.ts');
 const { reviewPlan } = await load('review-plan.mjs');
 
 const USAGE = 'usage: temper-review-plan [--cwd <dir>] [--reviewed <sha>] [--whole-branch-reviewed] [--main <branch>] [--json]';

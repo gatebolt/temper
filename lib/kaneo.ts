@@ -1,4 +1,4 @@
-import { redact } from './events.mjs';
+import { redact } from './events.ts';
 
 const MAX_RETRIES = 5;
 const TIMEOUT_MS = 30_000;
@@ -6,7 +6,10 @@ const WINDOW_MS = 60_000;
 const PER_MINUTE = 80;
 
 export class KaneoError extends Error {
-  constructor({ status, code, message }) {
+  status: number;
+  code: string | undefined;
+
+  constructor({ status, code, message }: { status: number; code: string | undefined; message: string }) {
     super(message);
     this.name = 'KaneoError';
     this.status = status;
@@ -14,15 +17,23 @@ export class KaneoError extends Error {
   }
 }
 
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const defaultSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createClient({ url, token, fetch = globalThis.fetch, sleep = defaultSleep, timeoutMs = TIMEOUT_MS, now = Date.now, perMinute = PER_MINUTE }) {
+export function createClient({ url, token, fetch = globalThis.fetch, sleep = defaultSleep, timeoutMs = TIMEOUT_MS, now = Date.now, perMinute = PER_MINUTE }: {
+  url: string;
+  token: string;
+  fetch?: typeof globalThis.fetch;
+  sleep?: (ms: number) => Promise<unknown>;
+  timeoutMs?: number;
+  now?: () => number;
+  perMinute?: number;
+}) {
   const secrets = [token];
-  const fail = (status, code, message) =>
+  const fail = (status: number, code: string | undefined, message: string) =>
     new KaneoError({ status, code, message: redact(message, secrets) });
 
   // Start times of recent attempts: Kaneo allows 100 a minute, so the client stays under it on its own.
-  let starts = [];
+  let starts: number[] = [];
   const prune = () => { starts = starts.filter((s) => s > now() - WINDOW_MS); };
 
   async function admit() {
@@ -35,10 +46,10 @@ export function createClient({ url, token, fetch = globalThis.fetch, sleep = def
     starts.push(now());
   }
 
-  async function request(method, path, body) {
+  async function request(method: string, path: string, body?: unknown) {
     for (let attempt = 0; ; attempt++) {
-      let res;
-      let text;
+      let res: Response;
+      let text: string;
       await admit();
       try {
         res = await fetch(`${url}/api${path}`, {
@@ -54,15 +65,15 @@ export function createClient({ url, token, fetch = globalThis.fetch, sleep = def
         });
         text = await res.text();
       } catch (err) {
-        if (err.name === 'TimeoutError') throw fail(0, 'NETWORK', `Kaneo did not answer ${method} ${path} within ${timeoutMs / 1000} s`);
-        throw fail(0, 'NETWORK', `Kaneo request failed: ${err.message}`);
+        if ((err as Error).name === 'TimeoutError') throw fail(0, 'NETWORK', `Kaneo did not answer ${method} ${path} within ${timeoutMs / 1000} s`);
+        throw fail(0, 'NETWORK', `Kaneo request failed: ${(err as Error).message}`);
       }
       if (res.status === 429 && attempt < MAX_RETRIES) {
         const seconds = Number(res.headers.get('retry-after'));
         await sleep((Number.isFinite(seconds) && seconds > 0 ? seconds : 1) * 1000);
         continue;
       }
-      let data;
+      let data: { code?: string; message?: string } | undefined;
       try { data = text ? JSON.parse(text) : undefined; } catch { data = undefined; }
       if (res.ok) return data;
       if (res.status === 401) throw fail(401, data?.code ?? 'UNAUTHORIZED', 'Kaneo rejected the token (401)');

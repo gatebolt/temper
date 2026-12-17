@@ -39,9 +39,9 @@ if (check === 'gh') {
 }
 
 if (check === 'creds') {
-  // keyfile.mjs is ESM; import() through Function keeps this file parseable on an old Node.
+  // keyfile.ts is ESM; import() through Function keeps this file parseable on an old Node.
   var loadKeyfile = new Function('p', 'return import(p)');
-  loadKeyfile(require('url').pathToFileURL(require('path').join(__dirname, '..', 'lib', 'keyfile.mjs')).href)
+  loadKeyfile(require('url').pathToFileURL(require('path').join(__dirname, '..', 'lib', 'keyfile.ts')).href)
     .then(function (keyfile) {
       var found;
       try {

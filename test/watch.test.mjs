@@ -18,10 +18,10 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { createClient, KaneoError } from '../lib/kaneo.mjs';
+import { createClient, KaneoError } from '../lib/kaneo.ts';
 import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
 import { githubHost } from '../lib/githost/github.mjs';
-import { mirrorDir } from '../lib/paths.mjs';
+import { mirrorDir } from '../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import {

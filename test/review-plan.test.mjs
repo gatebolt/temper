@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 import { PANEL_LINE_LIMIT, matchesGlob, reviewPlan } from '../lib/review-plan.mjs';
-import { riskyGlobs, riskyPathsValue } from '../lib/temper-md.mjs';
+import { riskyGlobs, riskyPathsValue } from '../lib/temper-md.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-review-plan');
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
