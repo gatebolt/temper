@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { once } from 'node:events';
@@ -267,6 +268,23 @@ globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...ar
   }
   return { plugin, manifest, bin, saveBot, run };
 }
+
+test('a temper that fails to load, or ends without an answer, never ends with 0', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'temper-entry-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  for (const file of ['bin/temper', 'bin/package.json', 'lib/preflight.cjs']) {
+    cpSync(join(ROOT, file), join(base, file), { recursive: true });
+  }
+  mkdirSync(join(base, 'lib', 'bin'));
+  writeFileSync(join(base, 'package.json'), '{"type": "module"}');
+  for (const [body, status] of [
+    ["throw new Error('broken build')", 1],
+    ['await new Promise(() => {})', 13],
+  ] as const) {
+    writeFileSync(join(base, 'lib', 'bin', 'temper.ts'), body);
+    assert.equal(spawnSync(process.execPath, [join(base, 'bin', 'temper'), 'run']).status, status, body);
+  }
+});
 
 test('temper run exits 0 when it is told to stop', async () => {
   const t = await copyOf();

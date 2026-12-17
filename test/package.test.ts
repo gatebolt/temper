@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Linter } from 'eslint';
 import { readVersion } from '../lib/version.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
@@ -152,6 +153,28 @@ test('the plugin folder resolves to dist from the compiled modules', async () =>
 test('temper is the only command for the watcher', () => {
   assert.equal(existsSync(join(dist, 'bin', 'temper-watch')), false);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).bin), ['temper']);
+});
+
+const OLD_NODE = "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '18.19.1' } })";
+
+test('on an old Node every temper command says which one it needs, and loads nothing else', () => {
+  for (const args of [['--version'], ['status'], ['run'], []]) {
+    const preload = ['--import', 'data:text/javascript,' + OLD_NODE];
+    const r = spawnSync(process.execPath, [...preload, join(dist, 'bin', 'temper'), ...args], { encoding: 'utf8' });
+    const said = 'temper needs Node 22.21+ or 24+; found v18.19.1.\n';
+    assert.deepEqual([r.status, r.stdout, r.stderr], [1, '', said], args.join(' '));
+  }
+});
+
+// What an old Node has to read before it can refuse: no syntax from after 2019, which Node 12 has all of, but import().
+test('what an old Node reads of temper is in syntax it knows', () => {
+  for (const file of ['bin/temper', 'bin/temper-preflight', 'lib/preflight.cjs']) {
+    const text = readFileSync(join(dist, file), 'utf8')
+      .replace(/^#!.*/, '')
+      .replace(/\bimport\(/g, 'load(');
+    const found = new Linter().verify(text, { languageOptions: { ecmaVersion: 2019, sourceType: 'commonjs' } });
+    assert.deepEqual(found, [], file);
+  }
 });
 
 test('the temper command runs from the unpacked package, as npm links it', () => {
