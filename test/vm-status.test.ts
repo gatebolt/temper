@@ -16,9 +16,8 @@ const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).ver
 const NODE = process.versions.node.split('.').slice(0, 2).join('.');
 const KEY = 'kaneo-key-abc';
 const TOKENS = 'https://github.com/settings/personal-access-tokens';
-const PUSH =
-  "Push rights can't be tested without pushing. The token needs: Contents and Pull requests (read and write), " +
-  'Actions and Commit statuses (read).';
+const PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
+const GITHUB_OK = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
 const DAY = 86_400_000;
 
 const REPORT = {
@@ -119,8 +118,7 @@ Checks
   ✓ Superpowers and Matt's skills installed
   ✓ Service on, and stays on after you log out
   ✓ Kaneo reachable, key works
-  ✓ GitHub token works
-  ! ${PUSH}
+  ✓ ${GITHUB_OK}
 
 Now
   Building:  LINK-20 (tests), 12 min
@@ -150,11 +148,10 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
   ✓ Superpowers and Matt's skills installed
   ✓ Service on, and stays on after you log out
   ✓ Kaneo reachable, key works
-  ✓ GitHub token works
+  ✓ ${GITHUB_OK}
   ✗ gatebolt/new-app: the GitHub token can't read this repo
-      Fix: add it to the token at ${TOKENS}
-  ! Docker isn't installed. Only needed for repos whose tests use it.
-  ! ${PUSH}`,
+      Fix: add it to the token at ${TOKENS}, with ${PERMISSIONS}
+  ! Docker isn't installed. Only needed for repos whose tests use it.`,
   );
 });
 
@@ -250,13 +247,30 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     'a service that failed',
     {},
     (t) => void (t.state.active = 'failed'),
-    '  ✗ The watcher ended by itself (failed)\n      Fix: temper logs shows why; then temper start',
+    "  ✗ The watcher is switched on but doesn't run (failed)\n      Fix: temper logs shows why; then temper start",
   ],
   [
-    'a service that keeps ending',
+    'a service that is switched on but not running',
     {},
-    (t) => void (t.state.active = 'activating'),
-    '  ✗ The watcher ended by itself, and systemd is starting it again\n      Fix: temper logs shows why',
+    (t) => void (t.state.active = 'inactive'),
+    "  ✗ The watcher is switched on but doesn't run (inactive)\n      Fix: temper logs shows why; then temper start",
+  ],
+  [
+    'a service that keeps failing',
+    {},
+    (t) => {
+      Object.assign(t.state, { active: 'activating', exit: '1' });
+      const stopped = '2026-12-17T10:55:00.000Z watch: stopped — Kaneo rejected the token';
+      writeFileSync(t.events, `2026-12-17T10:50:00.000Z watch: stopped — older\n${stopped}\n${EVENTS[0]}\n`);
+    },
+    '  ✗ The watcher keeps failing, and systemd keeps starting it again\n' +
+      '      10:55  watch: stopped — Kaneo rejected the token\n      Fix: temper logs\n',
+  ],
+  [
+    'a service that keeps failing without a word',
+    {},
+    (t) => void Object.assign(t.state, { active: 'activating', exit: '1' }),
+    '  ✗ The watcher keeps failing, and systemd keeps starting it again\n      Fix: temper logs\n',
   ],
   [
     'systemd not answering',
@@ -366,7 +380,7 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     { github: (path) => (path.includes('/actions/') ? json({}, 403) : undefined) },
     null,
     "  ✗ gatebolt/links: the GitHub token can't read its Actions runs\n" +
-      `      Fix: give the token Actions (read) at ${TOKENS}`,
+      `      Fix: edit the token at ${TOKENS}: it needs ${PERMISSIONS}`,
   ],
 ];
 
@@ -436,7 +450,7 @@ const WARNINGS: [string, Options, RegExp][] = [
   [
     'GitHub failing for one repo',
     { github: (path) => (path === '/repos/gatebolt/links' ? json({}, 502) : undefined) },
-    /✓ GitHub token works\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
+    /✓ GitHub token works \(read .*\)\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
   ],
   [
     'the rate limit reached',
@@ -464,7 +478,7 @@ const WARNINGS: [string, Options, RegExp][] = [
           ? json({}, 200, { 'github-authentication-token-expiration': '2026-12-30 12:00:00 UTC' })
           : undefined,
     },
-    /✓ GitHub token works\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
+    /✓ GitHub token works \(read .*\)\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
   ],
 ];
 
@@ -499,7 +513,7 @@ test('the stored GitHub token is the one tested, and one in the shell is named',
   const { code, text } = await status(t);
   assert.match(
     text,
-    /✓ GitHub token works\. GITHUB_TOKEN is set in this shell, where gh uses it in place of the stored one; the watcher doesn't see it\n/,
+    /✓ GitHub token works \(read .*\)\. GITHUB_TOKEN is set in this shell, where gh uses it in place of the stored one; the watcher doesn't see it\n/,
   );
   assert.equal(code, 0);
   const github = t.asked.filter((a) => a.url.startsWith('https://api.github.com'));
@@ -508,7 +522,7 @@ test('the stored GitHub token is the one tested, and one in the shell is named',
 
 test('without a list of repos the token itself is still tested', async () => {
   const { text } = await status(await healthy({ kaneo: () => json({}, 500) }));
-  assert.match(text, /✓ GitHub token works\. The linked repos weren't checked: Kaneo couldn't be read\n/);
+  assert.match(text, /✓ GitHub token works \(read .*\)\. The linked repos weren't checked: Kaneo couldn't be read\n/);
 });
 
 test('a repo linked to two boards is checked once, whatever its case', async () => {
@@ -528,7 +542,6 @@ test('a key and a token given by the caller are the ones tested', async () => {
     [
       ['github', 'ok'],
       ['repo gatebolt/links', 'ok'],
-      ['push rights', 'warning'],
     ],
   );
   assert.deepEqual([...new Set(net.asked.map((a) => a.token))], ['Bearer new-key', 'Bearer new-token']);
@@ -550,13 +563,13 @@ test('paused, by the user and by a command at work', async () => {
   assert.match(text, /Building: {2}LINK-20/);
 });
 
-test('stopped: broken, and what the watcher last reported is not passed off as now', async () => {
+test('stopped on purpose: only a warning, and what the watcher last reported is not passed off as now', async () => {
   const t = await healthy();
   t.state.active = 'inactive';
   t.state.enabled = false;
   const { code, text } = await status(t);
   assert.equal(text.split('\n')[0], `temper ${VERSION}   stopped`);
-  assert.match(text, /✗ The watcher is stopped\n {6}Fix: temper start\n/);
+  assert.match(text, /! The watcher is stopped\n {6}Fix: temper start\n/);
   assert.doesNotMatch(text, /reboot/);
   assert.equal(
     nowOf(text),
@@ -566,11 +579,20 @@ test('stopped: broken, and what the watcher last reported is not passed off as n
   Open PRs:  LINK-16, waiting for your review
   Blocked:   LINK-18`,
   );
-  assert.equal(code, 1);
+  assert.equal(code, 0);
   writePause(t.home, 'user', () => NOON);
   t.vm.out('--');
   await main(['status'], t.vm);
   assert.ok(t.output().includes(`--\ntemper ${VERSION}   stopped, and paused since 12:00\n`));
+});
+
+test('restarting after a version change is only a warning', async () => {
+  const t = await healthy();
+  Object.assign(t.state, { active: 'activating', exit: '75' });
+  const { code, text } = await status(t);
+  assert.match(text, /! The watcher is restarting, on the version that was just installed\n/);
+  assert.doesNotMatch(text, /✗/);
+  assert.equal(code, 0);
 });
 
 test('both versions when the watcher runs another one', async () => {

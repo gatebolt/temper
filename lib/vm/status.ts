@@ -1,6 +1,4 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { statePaths } from '../paths.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import {
@@ -16,6 +14,7 @@ import {
 } from './checks.ts';
 import type { Vm } from './context.ts';
 import { localTime } from './control.ts';
+import { eventText, lastEvents } from './events.ts';
 import type { Command } from './main.ts';
 import { heldBy, readPause } from './pause.ts';
 import { readStatus, runningSince, serviceState } from './service.ts';
@@ -23,8 +22,6 @@ import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const EVENTS = 10;
-// Far more than ten events take: the log itself only grows.
-const TAIL_BYTES = 64 * 1024;
 
 const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
   ci: 'waiting for CI',
@@ -91,35 +88,11 @@ function printNow(vm: Vm, state: ServiceState | null) {
   if (paused.length) line('Paused:', paused.join(', '));
 }
 
-function lastLines(file: string): string[] {
-  let fd: number;
-  try {
-    fd = openSync(file, 'r');
-  } catch {
-    return [];
-  }
-  try {
-    const { size } = fstatSync(fd);
-    const start = Math.max(0, size - TAIL_BYTES);
-    const tail = Buffer.alloc(size - start);
-    const read = readSync(fd, tail, 0, tail.length, start);
-    const lines = tail.subarray(0, read).toString().split('\n');
-    // The first one was cut by where the reading began.
-    return (start ? lines.slice(1) : lines).filter(Boolean);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function printEvents(vm: Vm) {
   vm.out('Last events');
-  const lines = lastLines(statePaths(vm.home).events).slice(-EVENTS).reverse();
+  const lines = lastEvents(vm.home).slice(-EVENTS).reverse();
   if (!lines.length) vm.out('  none yet');
-  for (const line of lines) {
-    const [, at, text] = /^(\S+) (.*)$/.exec(line) ?? [];
-    // A card session's words are in it, and could hold a terminal's control codes.
-    vm.out(`  ${at ? `${localTime(vm, at)}  ${text}` : line}`.replace(/\p{Cc}/gu, ''));
-  }
+  for (const line of lines) vm.out(`  ${eventText(vm, line)}`);
 }
 
 export const status: Command = {

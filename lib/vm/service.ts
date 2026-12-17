@@ -76,12 +76,17 @@ export const activity = (vm: Vm): Promise<string | null> => word(vm, 'is-active'
 // Whether the service comes back after a reboot. Throws as `activity` does.
 export const isEnabled = async (vm: Vm): Promise<boolean> => (await word(vm, 'is-enabled')) === 'enabled';
 
+const property = async (vm: Vm, name: string, env?: NodeJS.ProcessEnv) =>
+  (await vm.run('systemctl', ['--user', 'show', UNIT, '-p', name, '--value'], { env })).stdout.trim();
+
+// The status the watcher's last run ended with, as text. Empty when systemd doesn't say.
+export const lastExit = (vm: Vm): Promise<string> => property(vm, 'ExecMainStatus');
+
 // When the service last started, null when systemd doesn't say.
 export async function runningSince(vm: Vm): Promise<string | null> {
-  const asked = ['--user', 'show', UNIT, '-p', 'ActiveEnterTimestamp', '--value'];
   // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
-  const { stdout } = await vm.run('systemctl', asked, { env: { TZ: 'UTC' } });
-  const at = new Date(stdout.trim().replace(/^\w+ /, ''));
+  const printed = await property(vm, 'ActiveEnterTimestamp', { TZ: 'UTC' });
+  const at = new Date(printed.replace(/^\w+ /, ''));
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
 

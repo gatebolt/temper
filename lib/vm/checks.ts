@@ -9,8 +9,9 @@ import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
 import { boardValue, githubValue } from '../temper-md.ts';
 import { readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
+import { eventText, lastEvents } from './events.ts';
 import { heldBy, readPause } from './pause.ts';
-import { activity, firstLine, isEnabled, readStatus, servicePath, stateOf } from './service.ts';
+import { activity, firstLine, isEnabled, lastExit, readStatus, servicePath, stateOf } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 // `found` can be several lines. `fix` is a command, a link or one sentence.
@@ -37,9 +38,10 @@ const GH_FIX = 'https://github.com/cli/cli/blob/trunk/docs/install_linux.md';
 const NPM_FOLDER_FIX = 'https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally';
 const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
 const IDENTITY_FIX = 'git config --global user.name "Your Name"\ngit config --global user.email "you@example.com"';
-const PUSH_RIGHTS =
-  "Push rights can't be tested without pushing. The token needs: Contents and Pull requests (read and write), " +
-  'Actions and Commit statuses (read).';
+// What the watcher needs of a GitHub token.
+export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
+// The watcher's exit status when it ends to start again on the installed version.
+const VERSION_CHANGED = '75';
 
 const PLUGINS = [
   { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't" },
@@ -220,14 +222,22 @@ export function otherVersion(vm: Vm): string | null {
   return report.version ?? 'an older version';
 }
 
-function activeCheck(active: string | null, enabled: boolean): Check {
-  if (active === 'activating') {
-    const found = 'The watcher ended by itself, and systemd is starting it again';
-    return broken('service', found, 'temper logs shows why');
+function restartingCheck(vm: Vm, exit: string): Check {
+  if (exit === VERSION_CHANGED) {
+    return warning('service', 'The watcher is restarting, on the version that was just installed');
   }
+  const last = lastEvents(vm.home).findLast((line) => /^\S+ watch: stopped — /.test(line));
+  const found = 'The watcher keeps failing, and systemd keeps starting it again';
+  return broken('service', last ? `${found}\n${eventText(vm, last)}` : found, 'temper logs');
+}
+
+function activeCheck(vm: Vm, active: string, enabled: boolean, exit: string): Check {
+  if (active === 'activating') return restartingCheck(vm, exit);
   if (stateOf(active) === 'running') return ok('service', 'Service on');
-  if (!enabled) return broken('service', 'The watcher is stopped', 'temper start');
-  return broken('service', `The watcher ended by itself (${active})`, 'temper logs shows why; then temper start');
+  // `temper stop` disables the service too, so one that is off but still enabled ended some other way.
+  if (!enabled) return warning('service', 'The watcher is stopped', 'temper start');
+  const found = `The watcher is switched on but doesn't run (${active})`;
+  return broken('service', found, 'temper logs shows why; then temper start');
 }
 
 function versionCheck(vm: Vm): Check {
@@ -269,8 +279,9 @@ export async function serviceChecks(given: Vm): Promise<Check[]> {
   const vm = limited(given);
   let active: string | null;
   let enabled: boolean;
+  let exit: string;
   try {
-    [active, enabled] = await Promise.all([activity(vm), isEnabled(vm)]);
+    [active, enabled, exit] = await Promise.all([activity(vm), isEnabled(vm), lastExit(vm)]);
   } catch (err) {
     if (err instanceof Cancelled) throw err;
     return [broken('service', (err as Error).message), pauseCheck(vm)];
@@ -280,7 +291,7 @@ export async function serviceChecks(given: Vm): Promise<Check[]> {
   }
   const running = stateOf(active) === 'running';
   return [
-    activeCheck(active, enabled),
+    activeCheck(vm, active, enabled, exit),
     ...(running && !enabled
       ? [broken('service enabled', "The watcher won't come back after a reboot", 'temper start')]
       : []),
@@ -405,15 +416,25 @@ async function repoChecks(vm: Vm, token: string, repo: string): Promise<Check[]>
   ]);
   const unreadable = ({ verdict }: Answer) => ['refused', 'denied', 'missing'].includes(verdict);
   if (unreadable(whole)) {
-    return [broken(name, `${repo}: the GitHub token can't read this repo`, `add it to the token at ${TOKENS_URL}`)];
+    return [
+      broken(
+        name,
+        `${repo}: the GitHub token can't read this repo`,
+        `add it to the token at ${TOKENS_URL}, with ${TOKEN_PERMISSIONS}`,
+      ),
+    ];
   }
-  const lacks = (what: string, permission: string) =>
-    broken(name, `${repo}: the GitHub token can't read its ${what}`, `give the token ${permission} at ${TOKENS_URL}`);
+  const lacks = (what: string) =>
+    broken(
+      name,
+      `${repo}: the GitHub token can't read its ${what}`,
+      `edit the token at ${TOKENS_URL}: it needs ${TOKEN_PERMISSIONS}`,
+    );
   const checks: Check[] = [];
-  if (unreadable(pulls)) checks.push(lacks('pull requests', 'Pull requests (read and write)'));
-  if (unreadable(runs)) checks.push(lacks('Actions runs', 'Actions (read)'));
+  if (unreadable(pulls)) checks.push(lacks('pull requests'));
+  if (unreadable(runs)) checks.push(lacks('Actions runs'));
   if (file.verdict === 'refused' || file.verdict === 'denied') {
-    checks.push(lacks('files', 'Contents (read and write)'));
+    checks.push(lacks('files'));
   } else if (file.verdict !== 'unknown') {
     const problem = temperMdProblem(repo, file);
     if (problem) checks.push(broken(name, `${repo}: ${problem}`, 'run /temper:setup in that repo'));
@@ -450,8 +471,9 @@ async function tokenChecks(vm: Vm, projects: LinkedProject[] | null, token: stri
     const unsure = warning('github', `can't tell whether the GitHub token works: ${user.why}`);
     return [unsure, ...checks.filter((c) => c.result !== 'warning')];
   }
+  const works = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
   const unchecked = projects ? '' : ". The linked repos weren't checked: Kaneo couldn't be read";
-  return [ok('github', `GitHub token works${note}${unchecked}`), ...expiryChecks(vm, user.expires), ...checks];
+  return [ok('github', `${works}${note}${unchecked}`), ...expiryChecks(vm, user.expires), ...checks];
 }
 
 // `projects` is null when Kaneo couldn't be read. Without a `token`, gh's stored one is tested.
@@ -462,8 +484,7 @@ export async function githubChecks(
 ): Promise<Check[]> {
   const given = typeof token === 'string' ? { token, note: '' } : (token ?? (await storedToken(vm)));
   if ('token' in given) vm.secrets.push(given.token);
-  const checks = 'problem' in given ? [given.problem] : await tokenChecks(vm, projects, given.token, given.note);
-  return [...checks, warning('push rights', PUSH_RIGHTS)];
+  return 'problem' in given ? [given.problem] : tokenChecks(vm, projects, given.token, given.note);
 }
 
 // The lines for what is fine. A check that is fine and isn't named here has no line.

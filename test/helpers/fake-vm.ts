@@ -20,7 +20,7 @@ import { Cancelled, NoTerminal } from '../../lib/vm/terminal.ts';
 export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 export const NOON = Date.UTC(2026, 11, 17, 12);
 
-type Service = { enabled: boolean; active: string; fail: string };
+type Service = { enabled: boolean; active: string; fail: string; exit: string };
 // An Error is thrown in place of an answer, as `new Cancelled()` is for Ctrl-C.
 type Answer = string | Error;
 type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fetch'>> & {
@@ -37,7 +37,7 @@ type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fet
 const SYSTEMCTL = `
 here="\${0%/*}"
 . "$here/systemctl.state"
-save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\n" "$enabled" "$active" "$fail" > "$here/systemctl.state"; }
+save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\nexit=%s\\n" "$enabled" "$active" "$fail" "$exit" > "$here/systemctl.state"; }
 [ -z "$fail" ] || { echo "$fail" >&2; exit 1; }
 unit() { [ -e "$HOME/.config/systemd/user/temper-watch.service" ] || { echo "Unit file temper-watch.service does not exist." >&2; exit 1; }; }
 case "$*" in
@@ -49,6 +49,7 @@ case "$*" in
   '--user show temper-watch -p ActiveEnterTimestamp --value')
     [ "$TZ" = UTC ] || { echo "fake systemctl: show needs TZ=UTC" >&2; exit 64; }
     [ "$active" != active ] || echo 'Thu 2026-12-17 09:12:00 UTC' ;;
+  '--user show temper-watch -p ExecMainStatus --value') echo "$exit" ;;
   *) echo "fake systemctl: $*" >&2; exit 64 ;;
 esac`;
 
@@ -142,11 +143,11 @@ export function fakeVm(options: Options = {}) {
   const serviceFile = join(bin, 'systemctl.state');
   const readService = (): Service => {
     const of = (name: string) => new RegExp(`^${name}='?(.*?)'?$`, 'm').exec(readFileSync(serviceFile, 'utf8'))![1];
-    return { enabled: of('enabled') === 'true', active: of('active'), fail: of('fail') };
+    return { enabled: of('enabled') === 'true', active: of('active'), fail: of('fail'), exit: of('exit') };
   };
   const saveService = (s: Service) =>
-    writeFileSync(serviceFile, `enabled=${s.enabled}\nactive=${s.active}\nfail='${s.fail}'\n`);
-  saveService({ enabled: false, active: 'inactive', fail: '' });
+    writeFileSync(serviceFile, `enabled=${s.enabled}\nactive=${s.active}\nfail='${s.fail}'\nexit=${s.exit}\n`);
+  saveService({ enabled: false, active: 'inactive', fail: '', exit: '0' });
   // The service as systemd has it. `fail` makes every systemctl call fail with that message.
   const state = {
     get enabled() {
@@ -166,6 +167,13 @@ export function fakeVm(options: Options = {}) {
     },
     set fail(fail) {
       saveService({ ...readService(), fail });
+    },
+    // The status its last run ended with.
+    get exit() {
+      return readService().exit;
+    },
+    set exit(exit) {
+      saveService({ ...readService(), exit });
     },
   };
 
