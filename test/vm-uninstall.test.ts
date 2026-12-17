@@ -796,10 +796,12 @@ describe('a half-broken VM', { concurrency: true }, () => {
       async () => {
         const t = vm();
         chmodSync(t.state, 0o555);
-        const other = await temperProcess('prune');
+        const other = await temperProcess('prune', { HOME: t.home });
+        const elsewhere = await temperProcess('update', { HOME: '/home/other' });
         assert.equal(await t.uninstall(), 1);
         assert.equal(t.output(), `temper prune is running (pid ${other.pid}). Try again when it ends.`);
         assert.equal(t.service.active, 'active');
+        await elsewhere.end();
         await other.end();
       },
     );
