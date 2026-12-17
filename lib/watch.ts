@@ -40,7 +40,7 @@ import {
 } from './safe-git.ts';
 import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
-import { nodeCommand } from './shell-words.ts';
+import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
@@ -118,7 +118,7 @@ type Ctx = {
 };
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
-type Opened = { problem: string } | (Cloned & { problem?: undefined });
+type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
 type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
 
 type Memo = {
@@ -161,7 +161,8 @@ export type StatusFile = {
   // Who the watcher is signed in to Kaneo as, null when it isn't.
   actingAs: { name: string; email: string } | null;
   // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything. Not there in one from before 0.18.0.
-  skipped: { name: string; reason: string; passes?: boolean }[];
+  // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
+  skipped: { name: string; reason: string; passes?: boolean; fix?: string | null }[];
 };
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
@@ -655,7 +656,13 @@ async function watcherFixRound(o: Options, ctx: Ctx, card: Card, gotTo: string) 
   if (over) await block(o, ctx, card, `budget exceeded — ${over}`, gotTo);
 }
 
-// The board's clone, checked, fetched and fast-forwarded: { host, clone, main }, or { problem }. GitHub is fetched
+function hasOwnCommits(clone: string, main: string) {
+  try {
+    return safeGit(clone, ['rev-list', '--count', `refs/remotes/origin/${main}..refs/heads/${main}`]) !== '0';
+  } catch { return false; }
+}
+
+// The board's clone, checked, fetched and fast-forwarded: { host, clone, main }, or why not. GitHub is fetched
 // into the host's mirror, and the clone from the mirror once its config is checked: a card session may have put a
 // command there.
 function openClone(o: Options, project: LinkedProject): Opened {
@@ -665,14 +672,15 @@ function openClone(o: Options, project: LinkedProject): Opened {
     clone = cloneDir(o.home, project.github);
     host = o.hostFor(project.github);
   } catch (err) {
-    return { problem: firstLine(err) };
+    return { problem: firstLine(err), fix: "correct the GitHub: line in the project's description in Kaneo" };
   }
   let main: string;
   try {
     host.fetch();
     main = host.defaultBranch();
   } catch (err) {
-    return { problem: err instanceof MirrorRefusal ? err.message : `could not fetch: ${firstLine(err)}` };
+    if (err instanceof MirrorRefusal) return { problem: err.message };
+    return { problem: `could not fetch: ${firstLine(err)}`, passes: true };
   }
   try {
     host.ensureClone(clone, main);
@@ -682,12 +690,21 @@ function openClone(o: Options, project: LinkedProject): Opened {
   } catch (err) {
     return { problem: firstLine(err) };
   }
+  const inClone = `git -C ${shellWord(clone)}`;
   const why = cloneProblem(clone, main);
-  if (why) return { problem: `clone ${why}` };
+  if (why) {
+    const fix = why === 'has uncommitted changes' ? `${inClone} status shows them: move them elsewhere, or undo them`
+      : `${inClone} switch ${main}`;
+    return { problem: `clone ${why}`, fix };
+  }
   try {
     safeGit(clone, ['merge', '-q', '--ff-only', `refs/remotes/origin/${main}`]);
   } catch (err) {
-    return { problem: `clone's ${main} does not fast-forward to origin/${main}: ${firstLine(err)}` };
+    const problem = `clone's ${main} does not fast-forward to origin/${main}: ${firstLine(err)}`;
+    // A lock that a killed git left fails the merge too, and nothing is to be thrown away for that.
+    if (!hasOwnCommits(clone, main)) return { problem };
+    return { problem, fix: `${inClone} log origin/${main}..${main} shows what only it has: save that elsewhere, then `
+      + `${inClone} reset --hard origin/${main}` };
   }
   return { host, clone, main };
 }
@@ -776,6 +793,8 @@ async function openBoards(o: CycleOptions, m: Memo) {
     if (opened.problem) {
       if (m.waiting.get(project.id) !== opened.problem) o.post(`watch: waiting — ${name}: ${opened.problem}`);
       m.waiting.set(project.id, opened.problem);
+      m.skipped.set(project.id, { name, reason: redact(opened.problem, o.secrets()), passes: opened.passes ?? false,
+        fix: opened.fix ?? null });
       continue;
     }
     m.waiting.delete(project.id);

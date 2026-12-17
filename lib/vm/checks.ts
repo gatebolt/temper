@@ -478,12 +478,11 @@ export function watcherChecks(vm: Vm, { state, active }: ServiceFacts, kaneo: Ch
     const who = oneLine(`${actingAs.name} (${actingAs.email})`);
     checks.push(warning('acting as', `The watcher still acts as ${who}`, 'temper stop, then temper start'));
   }
-  for (const { name, reason, passes } of skipped) {
+  for (const { name, reason, passes, fix = 'run /temper:setup in one repo of that workspace' } of skipped) {
     const found = oneLine(`The watcher skips ${name}: ${reason}`);
-    const fix = 'run /temper:setup in one repo of that workspace';
     // Before 0.18.0 only the watcher's words said so.
     const isPassing = passes ?? /next cycle$/.test(found);
-    checks.push(isPassing ? warning('board', found) : broken('board', found, fix));
+    checks.push(isPassing ? warning('board', found) : broken('board', found, fix === null ? undefined : oneLine(fix)));
   }
   return checks;
 }

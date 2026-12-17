@@ -525,6 +525,58 @@ test('a mirror with config the watcher didn\'t write waits with what to do, and 
   assert.throws(() => git(['--git-dir', mirror, 'config', '--get', 'http.proxy']), 'a new mirror, without the proxy');
 });
 
+test('status.json names each board whose clone or mirror can not be opened, with why and how to put it right', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  const skipped = async () => {
+    assert.equal(await runCycle(t.opts), 'idle');
+    return t.status().skipped;
+  };
+  const kan = (reason, fix) => [{ name: 'KAN (o/app)', reason, passes: false, fix }];
+  assert.deepEqual(await skipped(), []);
+  const notes = join(t.clone(), 'notes.txt');
+  writeFileSync(notes, 'mine\n');
+  assert.deepEqual(await skipped(), kan('clone has uncommitted changes',
+    `git -C "${t.clone()}" status shows them: move them elsewhere, or undo them`));
+  rmSync(notes);
+  git(['-C', t.clone(), 'checkout', '-q', '-b', 'side']);
+  assert.deepEqual(await skipped(), kan('clone is not on main', `git -C "${t.clone()}" switch main`));
+  git(['-C', t.clone(), 'checkout', '-q', 'main']);
+  git(['-C', t.clone(), 'config', 'core.fsmonitor', '/nonexistent/hook']);
+  assert.deepEqual(await skipped(), kan('clone git config has core.fsmonitor; remove it', null));
+  git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
+  const mirror = mirrorDir(t.home, 'o/app');
+  git(['--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);
+  assert.deepEqual(await skipped(), kan(`mirror ${mirror} has config the watcher didn't write (http.proxy); `
+    + 'remove the mirror and the watcher rebuilds it', null));
+  git(['--git-dir', mirror, 'config', '--unset', 'http.proxy']);
+  assert.deepEqual(await skipped(), []);
+  fake.state.projects[0].description = 'GitHub: ../../etc';
+  assert.deepEqual(await skipped(), [{ name: 'KAN (../../etc)', reason: '../../etc is not owner/repo', passes: false,
+    fix: "correct the GitHub: line in the project's description in Kaneo" }]);
+});
+
+test('a repo that can not be fetched is in status.json as one that is tried again, without a secret', async () => {
+  const t = await setup();
+  const host = { ...t.hosts['o/app'], fetch: () => { throw new Error(`no route for ${BOT_PASSWORD}`); } };
+  const hostFor = (repo) => (repo === 'o/app' ? host : t.hosts[repo]);
+  assert.equal(await runCycle({ ...t.opts, hostFor }), 'idle');
+  assert.deepEqual(t.status().skipped,
+    [{ name: 'KAN (o/app)', reason: 'could not fetch: no route for ***', passes: true, fix: null }]);
+});
+
+test('a clone whose main has commits of its own is in status.json with how to put it right', async () => {
+  const t = await setup();
+  assert.equal(await runCycle(t.opts), 'idle');
+  const { seed } = t.repos['o/app'];
+  for (const dir of [seed, t.clone()]) git([...ID, '-C', dir, 'commit', '-q', '--allow-empty', '-m', `in ${dir}`]);
+  git(['-C', seed, 'push', '-q', 'origin', 'main']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  const [{ reason, passes, fix }] = t.status().skipped;
+  assert.match(reason, /^clone's main does not fast-forward to origin\/main: /);
+  assert.deepEqual([passes, fix], [false, `git -C "${t.clone()}" log origin/main..main shows what only it has: save that `
+    + `elsewhere, then git -C "${t.clone()}" reset --hard origin/main`]);
+});
+
 test('the clone fast-forwards its main to GitHub\'s each cycle', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
   assert.equal(await runCycle(t.opts), 'ran');

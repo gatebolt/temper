@@ -1068,6 +1068,29 @@ test("whether a skipped board's reason passes by itself is the watcher's to say,
   assert.match((await status(lasting)).text, /✗ The watcher skips LINK: no rights until next cycle\n {6}Fix: run/);
 });
 
+test("a skipped board's own fix is shown, and none when the watcher knows of none", async () => {
+  const t = await healthy();
+  const board = { reason: 'clone is not on main', passes: false };
+  const fix = 'git -C "/x" switch main';
+  t.report({
+    ...REPORT,
+    skipped: [
+      { ...board, name: 'LINK', fix },
+      { ...board, name: 'OPS', fix: null },
+    ],
+  });
+  const { code, text } = await status(t);
+  assert.ok(
+    text.includes(`✗ The watcher skips LINK: clone is not on main
+      Fix: ${fix}
+  ✗ The watcher skips OPS: clone is not on main
+`),
+    text,
+  );
+  assert.doesNotMatch(text, /temper:setup/);
+  assert.equal(code, 1);
+});
+
 test('a bot that is in no workspace yet is fine, and what is next is said', async () => {
   const t = await healthy({ kaneo: (path) => (path === '/api/workspace' ? json([]) : undefined) });
   const { code, text } = await status(t);
