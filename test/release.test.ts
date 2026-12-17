@@ -154,6 +154,12 @@ test('only the publish job runs in the environment that npm trusts', () => {
   );
 });
 
+test('CI can only read the repository', () => {
+  const ci = yaml.load(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  assert.deepEqual(ci.permissions, { contents: 'read' });
+  for (const job of Object.values(ci.jobs as Record<string, Job>)) assert.equal(job.permissions, undefined);
+});
+
 test('no npm token is named', () => {
   assert.doesNotMatch(source(), /NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|secrets\./i);
 });
