@@ -15,6 +15,7 @@ import {
 import type { Context, Env } from './paths.ts';
 import { SHELLS, parseShell, unwrap } from './shell.ts';
 import type { Command } from './shell.ts';
+import { checkWatcher } from './watcher.ts';
 
 export { parseShell } from './shell.ts';
 export type { Context } from './paths.ts';
@@ -22,8 +23,6 @@ export type { Context } from './paths.ts';
 export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: string };
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
-// The watcher's own tool: a card never stops or starts it.
-const WATCHER_TOOLS = new Set(['temper-watch']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
 
 export function decide(rawInput: unknown, rawCtx: unknown): Decision {
@@ -110,14 +109,10 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
       i = end;
     }
   }
+  checkWatcher(program, args, (script) => checkBash(script, { ...env, cwd }));
   if (program === 'git') checkGit(args, env, cwd);
   else if (program === 'gh') checkGh(args);
   else if (program === 'temper-board') checkBoard(args, env);
-  else if (WATCHER_TOOLS.has(program)) deny(`${program} is the watcher's, never a card session's`);
-  // Every operand: a flag's value (`node -r ./x.cjs`) is one too.
-  else if (program === 'node' && args.some((a) => WATCHER_TOOLS.has(path.basename(a)))) {
-    deny(`${path.basename(args.find((a) => WATCHER_TOOLS.has(path.basename(a))) as string)} is the watcher's, never a card session's`);
-  }
   else if (program === 'docker' || program === 'docker-compose') checkDocker(program, args, env, cwd);
   else if (HTTP_CLIENTS.has(program)) checkHttp(args, env);
   else {

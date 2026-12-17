@@ -94,10 +94,10 @@ test('the compiled guard itself allows and refuses', () => {
   const allowed = guard('ls');
   assert.equal(allowed.status, 0, allowed.stderr);
   assert.equal(allowed.stdout, '');
-  const refused = guard('temper-watch status');
+  const refused = guard('temper status');
   assert.equal(refused.status, 0, refused.stderr);
   const reason = JSON.parse(refused.stdout).hookSpecificOutput.permissionDecisionReason;
-  assert.equal(reason, "temper guard: temper-watch is the watcher's, never a card session's");
+  assert.equal(reason, "temper guard: temper is the watcher's, never a card session's");
 });
 
 test('no launcher names a .ts file', () => {

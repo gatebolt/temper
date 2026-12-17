@@ -11,7 +11,7 @@ const GUARD_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.
 
 const BASH_DENIES = [
   'Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
-  'Bash(gh repo delete *)', 'Bash(temper-watch *)',
+  'Bash(gh repo delete *)', 'Bash(temper *)',
 ];
 
 // Monitor and PowerShell run shell commands too.

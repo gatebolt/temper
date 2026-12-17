@@ -352,18 +352,77 @@ test('denies temper-board verbs about the workspace or other projects, and go', 
     'card-create in own project');
 });
 
-test('denies the watcher to a card session, and keeps temper-board and temper-gates', async () => {
+test('denies the watcher to a card session, however it is started', async () => {
   for (const cmd of [
-    'temper-watch stop',
-    '/opt/temper/bin/temper-watch start',
-    `node ${ROOT}/bin/temper-watch stop`,
-    `node -r ./x.cjs ${ROOT}/bin/temper-watch stop`,
-    `node --require=./x.cjs --no-warnings ${ROOT}/bin/temper-watch start`,
-    'cd /tmp && env temper-watch stop',
+    'temper status',
+    'temper stop',
+    'temper',
+    '/opt/node/bin/temper stop',
+    './node_modules/.bin/temper stop',
+    `node ${ROOT}/bin/temper stop`,
+    `node -r ./x.cjs ${ROOT}/bin/temper stop`,
+    `node --require=./x.cjs --no-warnings ${ROOT}/bin/temper start`,
+    'node lib/bin/temper.ts stop',
+    'node /opt/temper/dist/lib/bin/temper.js stop',
+    'cd /tmp && env temper stop',
+    'sudo -u watcher temper stop',
+    'timeout 5 temper stop',
+    "sh -c 'temper stop'",
+    'echo $(temper status)',
+    'find . -name x -exec temper stop ;',
+    'npx @gatebolt/temper stop',
+    'npx @gatebolt/temper@0.17.0 stop',
+    'npx temper stop',
+    'npx -y @gatebolt/temper@latest stop',
+    'npx -p @gatebolt/temper temper stop',
+    'npx -p left-pad temper stop',
+    'npx --package=@gatebolt/temper -- temper stop',
+    "npx --package=@gatebolt/temper -c 'temper stop'",
+    "npx --call='temper stop'",
+    'env X=1 npx temper stop',
+    'npm exec @gatebolt/temper stop',
+    'npm exec -- @gatebolt/temper stop',
+    'npm --silent exec --yes @gatebolt/temper stop',
+    'npm x temper stop',
+    'pnpm dlx @gatebolt/temper stop',
+    'pnpm --package=@gatebolt/temper dlx temper stop',
+    'pnpm exec temper stop',
+    'pnpm temper stop',
+    'pnpm -w temper stop',
+    'yarn run temper stop',
+    'pnpx @gatebolt/temper stop',
+    'yarn dlx @gatebolt/temper stop',
+    'bunx @gatebolt/temper stop',
+    // From before the rename: a VM can still have it in an old plugin folder, where it would take the service over.
+    '/opt/plugins/temper/bin/temper-watch install',
   ]) await assertDenied(bash(cmd, worktree), cmd);
-  await assertAllowed(bash('temper-gates --cwd . --fresh', worktree), 'temper-gates');
-  await assertAllowed(bash('temper-review-plan --cwd . --reviewed abc123', worktree), 'temper-review-plan');
-  await assertAllowed(bash(`temper-board cards --project ${PROJECT}`, worktree), 'temper-board');
+  const { reason } = await bash('npx @gatebolt/temper stop', worktree);
+  assert.equal(reason, "temper guard: temper is the watcher's, never a card session's");
+});
+
+test("allows temper's helpers, and names that only hold the word", async () => {
+  for (const cmd of [
+    'temper-gates --cwd . --fresh',
+    'temper-review-plan --cwd . --reviewed abc123',
+    `temper-board cards --project ${PROJECT}`,
+    `node ${ROOT}/bin/temper-gates --cwd .`,
+    'cat .claude/temper.md lib/bin/temper.ts',
+    'node --test test/temper-md.test.mjs',
+    'node scripts/build.ts --out temper',
+    'node --no-warnings scripts/build.ts temper',
+    'git log -- temper',
+    'grep -rn temper lib',
+    'npx prettier --check temper',
+    'npx -y prettier --check temper',
+    'npx --prefix /srv/temper eslint .',
+    'npm test -- temper',
+    'npm run build temper',
+    'npm --prefix ../temper test',
+    'npm view @gatebolt/temper version',
+    'pnpm --dir /srv/temper test',
+    'pnpm -C ../temper run lint',
+    'pnpm add temperature',
+  ]) await assertAllowed(bash(cmd, worktree), cmd);
 });
 
 test('allows ordinary card work', async () => {

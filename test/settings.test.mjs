@@ -13,7 +13,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'tok-SECRET-123';
 
 const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
-  'Bash(gh repo delete *)', 'Bash(temper-watch *)'];
+  'Bash(gh repo delete *)', 'Bash(temper *)'];
 
 let HOME, base, loop, origin, out, settings, context, stateDir, safetyNet, keyFile;
 
