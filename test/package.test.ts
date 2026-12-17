@@ -156,12 +156,12 @@ test('temper-watch loads its modules from the compiled copy', () => {
 });
 
 test('the temper command runs from the unpacked package, as npm links it', () => {
-  const { bin } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
+  const { bin, version } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
   const link = join(base, 'node_modules', '.bin', 'temper');
   mkdirSync(join(link, '..'), { recursive: true });
   symlinkSync(join(pkg, bin.temper), link);
   const r = spawnSync(link, ['--version'], { encoding: 'utf8' });
-  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '0.17.0\n', '']);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, `${version}\n`, '']);
   const run = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + LINUX, link, 'run'], {
     encoding: 'utf8',
     env: { PATH: base, HOME: base },

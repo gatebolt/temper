@@ -24,6 +24,7 @@ const helper = (name: string) => import(pathToFileURL(join(ROOT, 'test', 'helper
 const { startFakeKaneo } = await helper('fake-kaneo.mjs');
 const { waitFor } = await helper('wait-for.mjs');
 
+const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const TEMPER = join(ROOT, 'bin', 'temper');
 const temper = (...args: string[]) => spawnSync(process.execPath, [TEMPER, ...args], { encoding: 'utf8' });
 
@@ -43,7 +44,7 @@ test('no arguments and --help print the help, on any platform and as any user', 
 test('--version prints the version, on any platform and as any user', async () => {
   const t = fakeVm({ platform: 'darwin', uid: 0 });
   assert.equal(await main(['--version'], t.vm), 0);
-  assert.equal(t.output(), '0.17.0');
+  assert.equal(t.output(), VERSION);
 });
 
 test('an unknown command or option is wrong usage, and is named', async () => {
@@ -63,7 +64,7 @@ test('bin/temper passes on the exit code and prints to the right stream', () => 
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /^Usage: temper/);
   const version = temper('--version');
-  assert.deepEqual([version.status, version.stdout, version.stderr], [0, '0.17.0\n', '']);
+  assert.deepEqual([version.status, version.stdout, version.stderr], [0, `${VERSION}\n`, '']);
   const nope = temper('nope');
   assert.deepEqual([nope.status, nope.stdout], [2, '']);
   assert.match(nope.stderr, /nope/);
