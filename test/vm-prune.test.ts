@@ -17,8 +17,8 @@ import {
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, mirrorDir, shareDir, statePaths } from '../lib/paths.ts';
-import { composeProjects, onlyHere, sizeOf, workOnlyHere } from '../lib/vm/leftovers.ts';
-import { mountIn } from '../lib/vm/files.ts';
+import { composeProjects, workOnlyHere } from '../lib/vm/leftovers.ts';
+import { measure, mountIn } from '../lib/vm/files.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
@@ -1539,22 +1539,26 @@ describe('beside a watcher', { concurrency: 4 }, () => {
 });
 
 describe('the helpers', { concurrency: 4 }, () => {
-  test('onlyHere counts the commits GitHub lacks, and says -1 when it can not tell', async () => {
+  test('workOnlyHere counts the commits GitHub lacks, and says so when it can not tell', async () => {
     const t = vm([]);
-    const dir = t.clone(LINKS);
+    t.clone(LINKS);
     const tree = t.build(LINKS, 'feat/link-1-a');
-    assert.equal(await onlyHere(t.vm, dir, LINKS, 'main'), 0);
-    assert.equal(await onlyHere(t.vm, dir, LINKS, 'feat/link-1-a'), 0);
+    assert.deepEqual(await workOnlyHere(t.vm), []);
     t.commit(tree, 'two');
     t.commit(tree, 'three');
-    assert.equal(await onlyHere(t.vm, dir, LINKS, 'feat/link-1-a'), 2);
+    const work = (found: Awaited<ReturnType<typeof workOnlyHere>>) => found.map(({ branch, what }) => [branch, what]);
+    assert.deepEqual(work(await workOnlyHere(t.vm)), [['feat/link-1-a', 'has 2 commits that were never pushed']]);
     const off = vm([], { github: () => new TypeError('fetch failed') });
-    const clone = off.clone(LINKS);
+    off.clone(LINKS);
     off.build(LINKS, 'feat/link-1-a');
-    assert.equal(await onlyHere(off.vm, clone, LINKS, 'feat/link-1-a'), -1);
+    const [found, ...more] = await workOnlyHere(off.vm);
+    assert.deepEqual(more, []);
+    assert.equal(found.branch, 'feat/link-1-a');
+    assert.match(found.what, /^temper can't tell whether GitHub has its commits: /);
+    assert.ok(found.unsure);
   });
 
-  test('sizeOf adds up files, and follows no link', () => {
+  test('measure adds up files, and follows no link', () => {
     const t = vm([]);
     const dir = join(t.home, 'sized');
     mkdirSync(join(dir, 'in'), { recursive: true });
@@ -1563,12 +1567,12 @@ describe('the helpers', { concurrency: 4 }, () => {
     writeFileSync(join(t.home, 'big'), 'x'.repeat(50_000));
     symlinkSync(join(t.home, 'big'), join(dir, 'link'));
     symlinkSync(t.home, join(dir, 'in', 'home'));
-    assert.equal(sizeOf(dir), 1500);
+    assert.equal(measure(dir).bytes, 1500);
     writeFileSync(join(dir, 'shared'), 'x'.repeat(700));
     linkSync(join(dir, 'shared'), join(t.home, 'store'));
-    assert.equal(sizeOf(dir), 1500, 'deleting one name of a file frees nothing');
-    assert.equal(sizeOf(join(dir, 'link')), 0);
-    assert.equal(sizeOf(join(dir, 'missing')), 0);
+    assert.equal(measure(dir).bytes, 1500, 'deleting one name of a file frees nothing');
+    assert.equal(measure(join(dir, 'link')).bytes, 0);
+    assert.equal(measure(join(dir, 'missing')).bytes, 0);
   });
 
   test('workOnlyHere names every branch in every clone that exists only here', async () => {
@@ -1593,7 +1597,7 @@ describe('the helpers', { concurrency: 4 }, () => {
     const dir = join(t.home, 'closed');
     mkdirSync(dir);
     chmodSync(dir, 0);
-    assert.equal(sizeOf(dir), 0);
+    assert.equal(measure(dir).bytes, 0);
     chmodSync(dir, 0o700);
   });
 });

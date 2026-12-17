@@ -97,8 +97,6 @@ export function measure(file: string): { bytes: number; isSure: boolean } {
   return total;
 }
 
-export const sizeOf = (file: string): number => measure(file).bytes;
-
 export function sizeText(bytes: number) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let value = bytes;

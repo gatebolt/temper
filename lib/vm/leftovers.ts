@@ -26,8 +26,6 @@ import { limited } from './programs.ts';
 import { firstLine } from './service.ts';
 import { strangersIn, trashOf } from './trash.ts';
 
-export { sizeOf } from './files.ts';
-
 // One folder of clones and one of mirrors hold each repo by its owner and name. Either can be missing.
 // `was` is the real path a clone had before it was moved to the trash, which git still has for its worktrees.
 export type Copy = { repo: string; clone: string; mirror: string; was?: string };
@@ -251,14 +249,6 @@ async function unpushed(vm: Vm, copy: Copy, where: string[], rev: string): Promi
     if (has) found.push(next);
     else missing.add(next);
   }
-}
-
-// `repo` and `clone` name one clone. Throws when the clone can't be trusted.
-export async function onlyHere(vm: Vm, clone: string, repo: string, branch: string): Promise<number> {
-  const copy = { repo, clone, mirror: mirrorDir(vm.home, repo) };
-  const problem = distrust(vm.home, copy);
-  if (problem) throw new Error(`${clone} can't be trusted: ${problem}`);
-  return (await unpushed(vm, copy, ['-C', clone], `refs/heads/${branch}`)).count;
 }
 
 const refName = (ref: string) => ref.replace(/^refs\/heads\//, '');
