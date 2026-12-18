@@ -156,12 +156,15 @@ const property = async (vm: Vm, name: string, env = vm.env) =>
 // Empty when systemd doesn't say.
 export const lastExit = (vm: Vm): Promise<string> => property(vm, 'ExecMainStatus');
 
-export async function runningSince(vm: Vm): Promise<string | null> {
-  // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
-  const printed = await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' });
+// A time systemd printed with TZ=UTC, as an ISO string, or null. It prints a time in its own time zone, by a name Date
+// can't always read: `Thu 2026-12-17 09:12:00 UTC`.
+function utcTime(printed: string): string | null {
   const at = new Date(printed.replace(/^\w+ /, ''));
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
+
+export const runningSince = async (vm: Vm): Promise<string | null> =>
+  utcTime(await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' }));
 
 // Between its automatic restarts the service is `activating`: still switched on.
 export function stateOf(active: string | null): ServiceState {
@@ -230,6 +233,74 @@ export async function removeUnit(vm: Vm): Promise<void> {
   await disable(vm);
   rmSync(unitPath(vm.home), { force: true });
   await systemctl(vm, 'daemon-reload');
+}
+
+// The nightly update: a timer that starts a oneshot service, which runs temper as the watcher's own unit does.
+export const TIMER = 'temper-update';
+export const timerPath = (home: string) => path.join(path.dirname(unitPath(home)), `${TIMER}.timer`);
+export const updateUnitPath = (home: string) => path.join(path.dirname(unitPath(home)), `${TIMER}.service`);
+
+export const timerText = () =>
+  [
+    '[Unit]',
+    'Description=temper nightly update',
+    '',
+    '[Timer]',
+    'OnCalendar=*-*-* 03:00:00',
+    'RandomizedDelaySec=1h',
+    'Persistent=true',
+    '',
+    '[Install]',
+    'WantedBy=timers.target',
+    '',
+  ].join('\n');
+
+// `folders` is the PATH, as `readUnit` gives it.
+export function updateUnitText({ node, script, folders }: { node: string; script: string; folders: string }) {
+  const exec = [node, script, 'scheduled-update'].map(quoteArg).join(' ');
+  return [
+    '[Unit]',
+    'Description=temper update, started by its timer',
+    '',
+    '[Service]',
+    'Type=oneshot',
+    `ExecStart=${exec}`,
+    'TimeoutStartSec=infinity',
+    `Environment=${quoteEnv(`PATH=${folders}`)}`,
+    '',
+  ].join('\n');
+}
+
+// With the watcher's node, script and PATH, so that the update runs exactly as the watcher does.
+export async function writeTimer(vm: Vm): Promise<void> {
+  const { node, script, folders } = readUnit(vm.home);
+  if (!node || !script || folders === null) throw new Error('no watcher service to run the update as');
+  mkdirSync(path.dirname(timerPath(vm.home)), { recursive: true });
+  writeFileSync(updateUnitPath(vm.home), updateUnitText({ node, script, folders }));
+  writeFileSync(timerPath(vm.home), timerText());
+  await systemctl(vm, 'daemon-reload');
+  await systemctl(vm, 'enable', '--now', `${TIMER}.timer`);
+}
+
+export async function removeTimer(vm: Vm): Promise<void> {
+  if (!existsSync(timerPath(vm.home)) && !existsSync(updateUnitPath(vm.home))) return;
+  await systemctl(vm, 'disable', '--now', `${TIMER}.timer`);
+  rmSync(timerPath(vm.home), { force: true });
+  rmSync(updateUnitPath(vm.home), { force: true });
+  await systemctl(vm, 'daemon-reload');
+}
+
+export async function timerFacts(vm: Vm): Promise<{ installed: boolean; enabled: boolean; next: string | null }> {
+  const timer = `${TIMER}.timer`;
+  const enabled = await vm.run('systemctl', ['--user', 'is-enabled', timer]);
+  const next = await vm.run('systemctl', ['--user', 'show', timer, '-p', 'NextElapseUSecRealtime', '--value'], {
+    env: { ...vm.env, TZ: 'UTC' },
+  });
+  return {
+    installed: existsSync(timerPath(vm.home)),
+    enabled: enabled.stdout.trim() === 'enabled',
+    next: utcTime(next.stdout.trim()),
+  };
 }
 
 // What the watcher last reported; a stopped watcher's report is old. One from before 0.19.0 has no `version`,
