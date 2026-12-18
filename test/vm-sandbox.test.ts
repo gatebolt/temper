@@ -47,7 +47,8 @@ async function ready({ sandbox = true, mode = 0o600, socketFile = socket(mode), 
   const t = fakeVm({
     fetch: net.fetch,
     env: { INCUS_SOCKET: socketFile },
-    programs: { docker: GONE, ...programs },
+    // Missing, as a shell says it: install also looks in /usr/bin, where a CI runner has a real docker.
+    programs: { docker: 'echo "docker: not found" >&2; exit 127', ...programs },
   });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
   await enable(t.vm);
