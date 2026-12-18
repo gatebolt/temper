@@ -98,7 +98,7 @@ test('a healthy VM with a card building', async () => {
   assert.equal(
     text,
     `temper ${VERSION}   running since 09:12
-Auto-update: on — hasn't run yet; next run 2026-12-18 03:22
+Auto-update: on — hasn't run yet; next run tomorrow 03:22
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
@@ -126,7 +126,7 @@ const ran = (t: Awaited<ReturnType<typeof healthy>>, outcome: object) =>
   writeFileSync(statePaths(t.home).autoUpdate, JSON.stringify({ at: '2026-12-17T03:41:00.000Z', ...outcome }));
 const autoUpdateLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
   (await status(t)).text.split('\n').find((line) => line.startsWith('Auto-update:'));
-const NEXT = 'next run 2026-12-18 03:22';
+const NEXT = 'next run tomorrow 03:22';
 
 describe('the Auto-update line', { concurrency: 4 }, () => {
   test('status shows the last update and the next run', async () => {

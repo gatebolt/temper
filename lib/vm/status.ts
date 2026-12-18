@@ -61,12 +61,21 @@ function lastRun(vm: Vm, o: UpdateOutcome) {
   return `last ran ${localTime(vm, o.at)}, ${said}`;
 }
 
+// HH:MM when today, tomorrow HH:MM when tomorrow, else the date and time.
+function nextTime(vm: Vm, iso: string) {
+  const when = localTime(vm, iso);
+  const tomorrow = new Date(vm.now());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const date = localTime({ ...vm, now: () => tomorrow.getTime() }, iso);
+  return date !== when && !date.includes('-') ? `tomorrow ${when.slice(-5)}` : when;
+}
+
 // `setting` is null when watch.json can't be read.
 export function autoUpdateLine(vm: Vm, setting: AutoUpdate | null, outcome: UpdateOutcome | null, next: string | null) {
   if (setting === null) return `Auto-update: unknown — ${WATCH_SHOWN} can't be read`;
   if (setting === 'off') return 'Auto-update: off — temper auto-update on switches it on';
   const last = outcome ? lastRun(vm, outcome) : "hasn't run yet";
-  return `Auto-update: on — ${last}${next ? `; next run ${localTime(vm, next)}` : ''}`;
+  return `Auto-update: on — ${last}${next ? `; next run ${nextTime(vm, next)}` : ''}`;
 }
 
 function readAutoUpdate(vm: Vm): AutoUpdate | null {
@@ -77,7 +86,6 @@ function readAutoUpdate(vm: Vm): AutoUpdate | null {
   }
 }
 
-// Whether systemctl can't say is not told here: the service checks say so.
 const askTimer = (vm: Vm) => timerFacts(limited(vm)).catch(() => null);
 
 async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
