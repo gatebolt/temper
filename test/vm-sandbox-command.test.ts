@@ -117,7 +117,7 @@ test('incus, with every check passing, sets the sandbox and keeps the other sett
 
 test('incus asks first, and a yes switches', async () => {
   for (const [running, said] of [
-    [true, "The watcher restarts with it after the card it's building (now with --now)."],
+    [true, 'The watcher restarts with it now.'],
     [false, "The watcher isn't running: its next start uses it."],
   ] as const) {
     const t = await vm({ settings: OFF, running });
@@ -131,6 +131,13 @@ test('incus asks first, and a yes switches', async () => {
     assert.ok(at(QUESTION) < at('Sandbox set to incus'), out);
     assert.deepEqual(JSON.parse(t.read()), { sandbox: 'incus' });
   }
+});
+
+test('incus without --now says the running watcher restarts after the card it is building', async () => {
+  const t = await vm({ settings: OFF, answers: [''] });
+  assert.equal(await t.sandbox('incus'), 1);
+  assert.ok(t.output().includes("The watcher restarts with it after the card it's building.\n"), t.output());
+  assert.ok(!t.output().includes('restarts with it now'), t.output());
 });
 
 test('incus, with anything but a yes, changes nothing', async () => {

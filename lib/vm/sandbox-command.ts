@@ -45,15 +45,12 @@ function readSetting(vm: Vm): SandboxType | Error {
 }
 
 // Shows what was found and what changes, then asks. Nothing is written before it says yes.
-async function agreed(vm: Vm, current: SandboxType, checks: Check[], yes: boolean): Promise<boolean> {
+async function agreed(vm: Vm, current: SandboxType, checks: Check[], now: boolean, yes: boolean): Promise<boolean> {
   vm.out('Checking the sandbox…');
   printChecks(vm, checks);
   vm.out(`sandbox: ${current} → incus`);
-  vm.out(
-    (await serviceState(vm)) === 'running'
-      ? "The watcher restarts with it after the card it's building (now with --now)."
-      : "The watcher isn't running: its next start uses it.",
-  );
+  if ((await serviceState(vm)) !== 'running') vm.out("The watcher isn't running: its next start uses it.");
+  else vm.out(now ? 'The watcher restarts with it now.' : "The watcher restarts with it after the card it's building.");
   if (yes) return true;
   if (!vm.term.isTTY) {
     vm.err("There's no terminal to ask in: run it in a terminal, or pass --yes.");
@@ -90,7 +87,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): P
     vm.err(`Nothing was changed. Fix ${these} and run temper sandbox ${type} again.`);
     return 1;
   }
-  if (type === 'incus' && !(await agreed(vm, current, checks, yes))) return 1;
+  if (type === 'incus' && !(await agreed(vm, current, checks, now, yes))) return 1;
 
   const outcome = await lockedInTurn(vm, 'sandbox', async (own): Promise<Outcome | null> => {
     const write = () => writeSetting(own.home, type);
