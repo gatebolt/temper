@@ -5,7 +5,7 @@ VM, instead of as the watcher's own user. These steps set up that VM and the ima
 card's container starts from.
 
 Cards can't run in a container yet: that is the next step of TEMPER-1. Until it lands,
-the watcher refuses to start while sandboxing is on.
+the watcher refuses to start while the sandbox is set to `incus`.
 
 **Not yet proven:** these steps haven't been run end to end. The live check after step 2
 of TEMPER-1 runs them.
@@ -289,12 +289,13 @@ the image. temper sets them on each card's container when it launches it.
 As the watcher's user, run:
 
 ```sh
-temper sandbox on
+temper sandbox incus
 ```
 
-It runs the same sandbox checks as `temper install`, and changes nothing until they pass.
-Then it sets `"sandbox": true` in `~/.config/temper/watch.json`, keeping the other
-settings, and restarts a running watcher. Then run:
+It runs the same Incus checks as `temper install`, and changes nothing until they pass.
+Then it sets `"sandbox": "incus"` in `~/.config/temper/watch.json`, keeping the other
+settings, and restarts a running watcher. `temper sandbox` says which sandbox is set.
+Then run:
 
 ```sh
 temper install
@@ -302,7 +303,7 @@ temper install
 
 It checks Incus, the pool, the watcher's access and the image along with the rest. Today
 the watcher then refuses to start, saying cards in containers aren't built yet. To run
-cards on the VM meanwhile, run `temper sandbox off`.
+cards on the VM meanwhile, run `temper sandbox off` to go back.
 
 ## After an update
 

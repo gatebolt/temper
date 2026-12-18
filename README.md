@@ -541,9 +541,9 @@ Run it again at any time to repair the setup.
   first, then run this soon: the old one stops working at once. The watcher restarts
   after the card being built, or at once with `--now`. To change the Kaneo URL or the
   email instead, run `rm ~/.config/temper/kaneo-bot`, then `temper install`.
-- **`temper sandbox on`** or **`off`** turns sandboxing on, after the same checks as
-  `temper install`, or off, and restarts the watcher for it. `temper sandbox` says which it
-  is. See [docs/sandbox.md](docs/sandbox.md).
+- **`temper sandbox incus`** or **`off`** sets the sandbox cards run in, `incus` after
+  the same checks as `temper install`, and restarts the watcher for it. `temper sandbox`
+  says which is set. See [docs/sandbox.md](docs/sandbox.md).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.
@@ -727,7 +727,7 @@ Moving a card out of Blocked resets its budgets.
 with your rights, so a card can do anything your user can. The watcher refuses
 macOS. Sandboxing (TEMPER-1) is being built: [docs/sandbox.md](docs/sandbox.md)
 sets up the VM and the image, but cards can't run in it yet, and the watcher refuses
-to start while it's on. What temper does about it:
+to start while the sandbox is set to `incus`. What temper does about it:
 
 - **CC Safety Net** ([kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net),
   pinned at 2.9.6, in strict mode) guards every card session's commands. The
@@ -1158,7 +1158,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, and `sandbox` (default `false`, see [docs/sandbox.md](docs/sandbox.md)) |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
