@@ -102,6 +102,26 @@ export const CLAUDE = {
 const QUIET = '[ "$npm_config_logs_max" = 0 ] && [ "$npm_config_update_notifier" = false ] || exit 65; ';
 export const NPM = { '--version': `${QUIET}echo '11.6.1'`, 'prefix -g': `${QUIET}echo "$HOME/.npm-global"` };
 
+// As `incus query` answers on a VM ready for sandboxing. A failure prints `Error: <text>` and exits 1, as the real one does.
+export const INCUS = {
+  'query /1.0': `echo '${JSON.stringify({
+    api_version: '1.0',
+    auth: 'trusted',
+    environment: { server_version: '7.7', kernel_version: '7.0.0-48-generic', storage: 'zfs' },
+  })}'`,
+  'query /1.0/storage-pools/temper-cards': `echo '${JSON.stringify({
+    name: 'temper-cards',
+    driver: 'zfs',
+    config: { size: '90GiB', 'volume.zfs.use_refquota': 'true', 'zfs.pool_name': 'temper-cards' },
+    status: 'Created',
+  })}'`,
+  'query /1.0/images/aliases/temper-card': `echo '${JSON.stringify({
+    name: 'temper-card',
+    target: 'a'.repeat(64),
+    type: 'container',
+  })}'`,
+};
+
 export const GONE = 'gone';
 const PROGRAMS: Record<string, string> = {
   systemctl: SYSTEMCTL,
@@ -117,6 +137,7 @@ esac`,
   gh: knows(GH),
   claude: knows(CLAUDE),
   docker: only('--version', 'Docker version 29.1.0, build 0000000'),
+  incus: knows(INCUS),
 };
 
 // Records a call before the program's own part runs: each argument, ended by a null byte, and the standard input.

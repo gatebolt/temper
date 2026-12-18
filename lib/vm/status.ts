@@ -1,5 +1,7 @@
 import { parseArgs } from 'node:util';
+import { SANDBOX_OFF, sandboxChecks } from '../sandbox.ts';
 import { readVersion, versionText } from '../version.ts';
+import { readWatchSettings } from '../watch.ts';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import {
   LOGOUT_FIX,
@@ -17,14 +19,14 @@ import {
   toolChecks,
   watcherChecks,
 } from './checks.ts';
-import type { ServiceFacts } from './checks.ts';
+import type { Check, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
 import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
-import { readStatus } from './service.ts';
+import { asService, readStatus } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -47,6 +49,19 @@ async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
     ...(await githubChecks(vm, kaneo.projects, await token)),
     ...(await keyring),
   ];
+}
+
+// A watch.json that can't be read is a broken check, and sandboxing is taken as off.
+function sandboxSetting(vm: Vm): { sandbox: boolean; problem: Check[] } {
+  try {
+    return { sandbox: readWatchSettings({ home: vm.home }).sandbox, problem: [] };
+  } catch (err) {
+    const found = (err as Error).message;
+    return {
+      sandbox: false,
+      problem: [{ name: 'settings', result: 'broken', found, fix: 'correct ~/.config/temper/watch.json' }],
+    };
+  }
 }
 
 function stateText(vm: Vm, { state, active, exit, since }: ServiceFacts) {
@@ -117,18 +132,20 @@ shows what the watcher is doing. It changes nothing. The exit code
 is 1 when something is broken; warnings alone leave it 0.`,
   async run(args, vm) {
     parseArgs({ args, options: {} });
+    const { sandbox, problem } = sandboxSetting(vm);
     const asking = serviceFacts(vm);
     const web = webChecks(vm, asking);
     const [facts, ...groups] = await Promise.all([
       asking,
-      toolChecks(vm),
+      toolChecks(vm, { sandbox }),
+      sandbox ? sandboxChecks(asService(vm).run, vm.env) : [SANDBOX_OFF],
       pluginChecks(vm),
       asking.then((known) => serviceChecks(vm, known)),
       web,
     ]).finally(() => web.catch(() => {})); // it may have a session in Kaneo to end
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
-    const checks = [...incompleteChecks(vm), ...groups.flat()];
+    const checks = [...incompleteChecks(vm), ...problem, ...groups.flat()];
     const { state } = facts;
 
     const installed = versionText(readVersion(vm.pluginDir));
