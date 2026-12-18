@@ -464,6 +464,29 @@ Done. temper status shows how it's doing.`,
     assert.ok(!t.asked.some((a) => a.url.includes('invitation')));
   });
 
+  test('a watch entry that matches no board is shown, and the install goes on', async () => {
+    const watch = (t: Bare) => {
+      mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+      writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{"watch": ["*/NOPE"]}');
+    };
+    const bad =
+      /✗ \*\/NOPE: no board NOPE in any workspace the bot has joined\n {6}Fix: correct the watch list with temper boards/;
+    const fresh = bare({ answers: [...LOG_IN, TOKEN] });
+    watch(fresh);
+    assert.equal(await install(fresh), 0, fresh.output());
+    assert.match(fresh.output(), bad);
+
+    const stored = bare({ answers: [TOKEN] });
+    saveBot(stored.home);
+    watch(stored);
+    assert.equal(await install(stored), 0, stored.output());
+    assert.match(stored.output(), bad);
+
+    const fine = bare({ answers: [...LOG_IN, TOKEN] });
+    assert.equal(await install(fine), 0, fine.output());
+    assert.doesNotMatch(fine.output(), /correct the watch list/);
+  });
+
   test('it signs in once, leaves no session behind, and hides the one it had', async () => {
     const t = bare({ token: TOKEN, answers: [...LOG_IN, '', NEW_TOKEN] });
     assert.equal(await install(t), 0, t.output());
