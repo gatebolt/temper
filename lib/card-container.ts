@@ -66,7 +66,7 @@ export async function pushPlugin(run: Run, o: { name: string; pluginDir: string 
   const base = path.basename(o.pluginDir);
   if (base !== 'temper') await asRoot(run, o.name, ['mv', `/opt/${base}`, PLUGIN_IN]);
   await asRoot(run, o.name, ['chown', '-R', '0:0', PLUGIN_IN]);
-  await asRoot(run, o.name, ['chmod', '-R', 'go-w', PLUGIN_IN]);
+  await asRoot(run, o.name, ['chmod', '-R', 'a+rX,go-w', PLUGIN_IN]);
 }
 
 export function sessionCommand(o: { name: string; cwd: string; ticket: string; sessionId: string; claudeArgs: string[] }) {

@@ -126,14 +126,14 @@ test('pushRepo still deletes the bundle when a call fails', async () => {
   assert.equal(calls.length, 2);
 });
 
-test('pushPlugin copies the folder in, renames it and locks it down', async () => {
+test('pushPlugin copies the folder in, renames it, locks it down and leaves it readable by the card user', async () => {
   const { run, calls } = fake();
   await pushPlugin(run, { name: 'n', pluginDir: '/x/plugin' });
   assert.deepEqual(calls, [
     ['incus', ['file', 'push', '-r', '/x/plugin', 'n/opt/']],
     asRoot('n', 'mv', '/opt/plugin', '/opt/temper'),
     asRoot('n', 'chown', '-R', '0:0', '/opt/temper'),
-    asRoot('n', 'chmod', '-R', 'go-w', '/opt/temper'),
+    asRoot('n', 'chmod', '-R', 'a+rX,go-w', '/opt/temper'),
   ]);
 });
 
