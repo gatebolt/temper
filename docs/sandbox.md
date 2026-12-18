@@ -241,18 +241,17 @@ build it from a container, then publish it.
    curl -fsSL https://claude.ai/install.sh | bash
    ```
 
-   temper, Superpowers and Matt's skills. The last three commands are the ones
+   Superpowers and Matt's skills. The watcher brings temper's own plugin to each
+   card, so it isn't installed here. The last three commands are the ones
    `temper install` uses:
 
    ```sh
-   ~/.local/bin/claude plugin marketplace add gatebolt/temper
-   ~/.local/bin/claude plugin install temper@temper --scope user
    ~/.local/bin/claude plugin marketplace add anthropics/claude-plugins-official
    ~/.local/bin/claude plugin install superpowers@claude-plugins-official --scope user
    ~/.local/bin/claude plugin install mattpocock-skills@claude-plugins-official --scope user
    ```
 
-   Claude Code may have added the official marketplace already. If the third command
+   Claude Code may have added the official marketplace already. If the first command
    says so, go on.
 
    git's name and email, set to AI Snr Dev's. Use the email
@@ -269,6 +268,7 @@ build it from a container, then publish it.
    - the GitHub token, or a `gh` sign-in
    - AI Snr Dev's Kaneo sign-in
    - the `temper` command
+   - the temper plugin: the watcher brings its own to each card
    - the watcher service
 
    Anything in the image, every card can read.
@@ -293,7 +293,9 @@ temper sandbox incus
 ```
 
 It runs the same Incus checks as `temper install`, and changes nothing until they pass.
-Then it sets `"sandbox": "incus"` in `~/.config/temper/watch.json`, keeping the other
+Then it shows what it found and asks `Use Incus sandboxing?`. Only `y` or `yes` goes on;
+anything else changes nothing. With no terminal to ask in, it stops and says so: pass
+`--yes` to answer for it. Then it sets `"sandbox": "incus"` in `~/.config/temper/watch.json`, keeping the other
 settings, and restarts a running watcher. `temper sandbox` says which sandbox is set.
 Then run:
 
@@ -302,13 +304,15 @@ temper install
 ```
 
 It checks Incus, the pool, the watcher's access and the image along with the rest. Today
-the watcher then refuses to start, saying cards in containers aren't built yet. To go back to
+the watcher then refuses to start, saying the network wall and login proxy (TEMPER-1
+step 3) aren't built yet. To go back to
 running cards on the VM, run `temper sandbox off`.
 
 ## After an update
 
-When temper or a plugin updates, rebuild the image the same way. Delete the old one
-first:
+When Superpowers or mattpocock-skills updates, rebuild the image the same way. An image
+built with temper in it needs rebuilding too, now that the watcher brings temper's own
+plugin. A temper update alone needs no rebuild. Delete the old image first:
 
 ```sh
 sudo incus image delete temper-card
