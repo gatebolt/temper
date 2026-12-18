@@ -63,6 +63,8 @@ export async function pushRepo(run: Run,
     await asCard(run, o.name, ['git', '-C', repo, 'remote', 'add', 'origin', o.remote]);
     await asCard(run, o.name, ['git', '-C', repo, 'fetch', '-q', BUNDLE_IN,
       '+refs/remotes/origin/*:refs/remotes/origin/*', '+refs/heads/*:refs/remotes/origin/*']);
+    // A resumed card finds its branch among the local ones.
+    if (o.branch) await asCard(run, o.name, ['git', '-C', repo, 'branch', o.branch, `origin/${o.branch}`]);
     await asCard(run, o.name, ['git', '-C', repo, 'checkout', '-q', o.main]);
     await asRoot(run, o.name, ['rm', '-f', BUNDLE_IN]);
   } finally {

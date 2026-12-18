@@ -121,6 +121,7 @@ test('pushRepo bundles the refs, fills the repo from it with the host\'s remote 
     inside('n', 'git', '-C', '/home/ubuntu/app', 'remote', 'add', 'origin', REMOTE),
     inside('n', 'git', '-C', '/home/ubuntu/app', 'fetch', '-q', '/tmp/repo.bundle',
       '+refs/remotes/origin/*:refs/remotes/origin/*', '+refs/heads/*:refs/remotes/origin/*'),
+    inside('n', 'git', '-C', '/home/ubuntu/app', 'branch', 'feat/temper-12-x', 'origin/feat/temper-12-x'),
     inside('n', 'git', '-C', '/home/ubuntu/app', 'checkout', '-q', 'main'),
     asRoot('n', 'rm', '-f', '/tmp/repo.bundle'),
   ]);
@@ -134,6 +135,10 @@ test('pushRepo uses the default branch it is given, for a repo whose default is 
   assert.deepEqual(calls[2], inside('n', 'git', 'init', '-q', '-b', 'master', '/home/ubuntu/app'));
   assert.deepEqual(calls[5], inside('n', 'git', '-C', '/home/ubuntu/app', 'checkout', '-q', 'master'));
   assert.ok(!JSON.stringify(calls).includes('"main"'), JSON.stringify(calls));
+});
+
+test('pushRepo without a branch creates no local branch', async () => {
+  assert.ok(!(await pushed({})).calls.some(([, a]) => a.includes('branch')));
 });
 
 test('pushRepo without a branch bundles only origin/main, and adds a different base', async () => {
