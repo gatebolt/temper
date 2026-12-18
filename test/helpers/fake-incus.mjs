@@ -39,7 +39,7 @@ if (verb === 'exec') {
     const home = join(dir, 'containers', name, 'home');
     const cwd = join(dir, 'containers', name);
     mkdirSync(home, { recursive: true });
-    const env = { PATH: node + ':' + (process.env.PATH ?? '') };
+    const env = {};
     for (const [k, v] of Object.entries(process.env)) if (k.startsWith('FAKE_')) env[k] = v;
     for (let i = 1; i < before.length; i++) {
       if (before[i] === '--env') {
@@ -48,6 +48,8 @@ if (verb === 'exec') {
       } else if (before[i] === '--cwd') i++;
     }
     env.HOME = home;
+    // The container's PATH has no node of its own for the fake claude's shebang.
+    env.PATH = node + ':' + (env.PATH ?? process.env.PATH ?? '');
     const r = spawnSync(claude, cmd.slice(1), { cwd, env, stdio: 'inherit' });
     process.exit(r.status ?? 1);
   }

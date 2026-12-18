@@ -20,7 +20,10 @@ import type { GitHost } from './githost/github.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
-import { CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, removeLeftovers } from './card-container.ts';
+import {
+  CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, PLUGIN_IN, containerName, launch, pushPlugin, pushRepo, remove,
+  removeLeftovers, sessionCommand,
+} from './card-container.ts';
 import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
@@ -92,6 +95,7 @@ export type WatchOptions = {
 
 type Options = {
   sandbox: SandboxType;
+  sandboxLimits: SandboxLimits;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
@@ -330,6 +334,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
     limits,
   } as Options;
   o.sandbox = opts.sandbox ?? settings.sandbox;
+  o.sandboxLimits = settings.sandboxLimits;
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
   o.kaneo = { url: m.login?.url as string };
@@ -1296,26 +1301,49 @@ function writeCardGitConfig(o: Options) {
   return file;
 }
 
-// Fills `run` as output arrives: the last line, the usage, the result and when it last made progress.
-function startCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, run: CardRun, state: CardState,
-  keyFile: string) {
+// What a card session runs: claude on the VM, or `incus exec` into the card's container.
+type Spawn = { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
+
+// Only the user's settings and the generated ones: a project's .claude/settings.json or .mcp.json, which a landed card
+// could have changed, would run its hooks and servers.
+const claudeArgs = (prompt: string, run: CardRun, settings: string[], pluginDir: string) => ['-p', prompt,
+  '--session-id', run.sessionId, ...settings, '--setting-sources', 'user', '--strict-mcp-config', '--permission-mode',
+  'bypassPermissions', '--output-format', 'stream-json', '--verbose', '--plugin-dir', pluginDir];
+
+function onVm(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, run: CardRun, keyFile: string): Spawn {
   const { settingsPath, envFile } = writeCardSettings(o, m, ctx, card);
   const wrappers = writeWrappers(o);
-  // Only the user's settings and the generated ones: a project's .claude/settings.json or .mcp.json, which a
-  // landed card could have changed, would run its hooks and servers.
-  const args = ['-p', prompt, '--session-id', run.sessionId, '--settings', settingsPath, '--setting-sources', 'user',
-    '--strict-mcp-config', '--permission-mode', 'bypassPermissions', '--output-format', 'stream-json', '--verbose',
-    '--plugin-dir', o.pluginDir];
   // No Kaneo key in the session's environment, where /proc/<pid>/environ would show it: temper-board reads the
   // session's own key file.
-  const session = startSession({
-    command: o.claude, args, cwd: ctx.clone, pidFile: cardPidFile(o, card.ticket),
+  return {
+    command: o.claude, args: claudeArgs(prompt, run, ['--settings', settingsPath], o.pluginDir), cwd: ctx.clone,
     env: {
       ...withoutSecrets(o.env), PATH: `${wrappers}:${o.env.PATH ?? ''}`, TEMPER_KANEO_PROJECT: ctx.projectId,
       TEMPER_CARD: card.ticket, CLAUDE_ENV_FILE: envFile, GIT_CONFIG_GLOBAL: writeCardGitConfig(o),
       GIT_CONFIG_NOSYSTEM: '1', ...cardHookEnv(writeHooks(o)), TEMPER_KANEO_KEY_FILE: keyFile,
       TEMPER_SESSION_ID: run.sessionId,
     },
+  };
+}
+
+// Fills the container named `name` with the plugin and the card's repo; the session is `incus exec` run on the VM.
+async function inContainer(o: Options, ctx: Ctx, card: Card, prompt: string, run: CardRun,
+  { name, base, branch }: { name: string; base: string; branch?: string }): Promise<Spawn> {
+  const runIncus = runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS);
+  const tmpDir = path.join(o.paths.cards, `${card.ticket}.container`);
+  mkdirSync(tmpDir, { recursive: true });
+  await launch(runIncus, { name, ticket: card.ticket, limits: o.sandboxLimits });
+  await pushPlugin(runIncus, { name, pluginDir: o.pluginDir });
+  const cwd = await pushRepo(runIncus, { name, clone: ctx.clone, base, branch, tmpDir });
+  const { command, args } = sessionCommand({ name, cwd, ticket: card.ticket, sessionId: run.sessionId,
+    claudeArgs: claudeArgs(prompt, run, [], PLUGIN_IN) });
+  return { command, args, cwd: o.paths.cards, env: withoutSecrets(o.env) };
+}
+
+// Fills `run` as output arrives: the last line, the usage, the result and when it last made progress.
+function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: CardState, how: Spawn) {
+  const session = startSession({
+    ...how, pidFile: cardPidFile(o, card.ticket),
     stderrLog: path.join(o.paths.cards, `${card.ticket}.stderr.log`), secrets: o.secrets,
     killGraceMs: o.limits.killGraceMs,
     onLine: (text: string) => {
@@ -1353,7 +1381,8 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
     if (o.signal?.aborted) { await session.stop(); break; }
     await o.keys?.maybeSwapSessionKey(run.sessionId);
     await o.keys?.maybeSwapWatcherKey();
-    const nowHead = await headOf(ctx, card.ticket);
+    // A container's commits are not in the clone.
+    const nowHead = containersOn(o) ? null : await headOf(ctx, card.ticket);
     if (nowHead && nowHead !== head) { head = nowHead; run.lastProgress = o.now(); }
     if (await moves.read().catch(() => false)) run.lastProgress = o.now();
     const t = o.now();
@@ -1484,6 +1513,12 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
 // carry, or null when they were not written: no session started, the watcher is stopping, or the card was deleted.
 async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   { base, resume }: { base?: string; resume?: boolean } = {}): Promise<{ warning: string | null } | null> {
+  const contained = containersOn(o);
+  if (contained) {
+    const why = await incusNotReady(o);
+    if (why) throw new WatchRefused(why);
+    o.post(`${given.ticket} ${SANDBOX_UNFINISHED_WARNING}`);
+  }
   let card = given;
   const isInitiative = card.type === 'initiative';
   const branches = isInitiative ? [] : ticketBranches(ctx.clone, card.ticket);
@@ -1519,19 +1554,33 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     keyEnded ??= o.keys.endSession(run.sessionId).then((records) => { run.keys = records; });
     return keyEnded;
   };
+  let container: string | null = null;
   setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
   readGithubTokens(o, m);
   try {
-    const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId,
-      projectId: ctx.projectId });
-    const session = startCard(o, m, ctx, card, prompt, run, state, file);
+    let how: Spawn;
+    if (contained) {
+      // Named before the launch, so the finally deletes what a launch that failed part-way left.
+      container = containerName(card.ticket, run.sessionId);
+      try {
+        how = await inContainer(o, ctx, card, prompt, run, { name: container, base: base as string, branch: branches[0] });
+      } catch (err) {
+        await block(o, ctx, card, firstLine(err), false);
+        return null;
+      }
+    } else {
+      const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId,
+        projectId: ctx.projectId });
+      how = onVm(o, m, ctx, card, prompt, run, file);
+    }
+    const session = startCard(o, m, card, run, state, how);
     m.session = session;
     const job = { card, session, run, moves };
     const head = await headOf(ctx, card.ticket);
     run.startHead = head;
     const failed = await session.spawned;
     if (failed) m.session = null;
-    if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${o.claude}: ${failed.code}`);
+    if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${how.command}: ${failed.code}`);
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     m.session = null;
@@ -1541,18 +1590,19 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     const checked = moves.checkResult().catch(() => null);
     await endKey();
     const warning = updatedWarning(o, m);
+    const commentWarning = [contained && SANDBOX_UNFINISHED_WARNING, warning].filter(Boolean).join('\n') || null;
     const kept = keepSessionTranscript(o, card, run);
     // Stopped by a shutdown: said on the card before all else, with no upload, as the stop has a limit.
     const sayStopped = async () => {
       const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept as Transcript | null;
       await postSessionComment(o, ctx, { card, run, checked, state, stopped: true, base, ms, transcript,
-        versions: versionsLine(m, run.versions), warning })
+        versions: versionsLine(m, run.versions), warning: commentWarning })
         .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
     };
     over ??= run.over ?? moves.over;
     const isStopped = !!o.signal?.aborted && !over;
     if (isStopped) await sayStopped();
-    removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+    if (!contained) removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
 
     let last: Card | null = null;
     let deleted = false;
@@ -1593,7 +1643,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     }
     const transcript = await uploadTranscript(o, ctx, card, kept);
     await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript,
-      versions: versionsLine(m, run.versions), warning });
+      versions: versionsLine(m, run.versions), warning: commentWarning });
     return { warning };
   } finally {
     // Still there only when something above threw: no cycle may leave a session running behind it.
@@ -1607,6 +1657,10 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       }
     }
     await endKey();
+    if (container) {
+      await remove(runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS), container).catch((err) =>
+        o.post(`${card.ticket} watch: note — could not delete the container ${container}: ${firstLine(err)}`));
+    }
     if (sessionGone(m)) setCurrent(o, m, null);
   }
 }
@@ -1803,6 +1857,13 @@ export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
 
+async function incusNotReady(o: Options) {
+  const broken = (await checksFor('incus', runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
+  return broken.length
+    ? `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
+    : null;
+}
+
 // Why no card may run with the sandbox set as it is, or null for "off". Strict: a value given past watch.json's own check
 // is refused too, never taken for "off".
 async function sandboxRefusal(o: Options): Promise<string | null> {
@@ -1811,11 +1872,8 @@ async function sandboxRefusal(o: Options): Promise<string | null> {
   switch (type) {
     case 'off':
       return null;
-    case 'incus': {
-      const broken = (await checksFor(type, runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
-      if (!broken.length) return containersOn(o) ? null : SANDBOX_NOT_BUILT;
-      return `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`;
-    }
+    case 'incus':
+      return (await incusNotReady(o)) ?? (containersOn(o) ? null : SANDBOX_NOT_BUILT);
     default:
       return unhandled(type);
   }
