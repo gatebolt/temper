@@ -118,8 +118,8 @@ export const firstLine = (text: string) => text.trim().split('\n')[0];
 export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
 // What it printed. Throws when it fails.
-async function told(vm: Vm, args: string[], env = vm.env): Promise<string> {
-  const r = await vm.run('systemctl', ['--user', ...args], { env });
+async function told(vm: Vm, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+  const r = await vm.run('systemctl', ['--user', ...args], env ? { env } : {});
   if (r.status === 0) return r.stdout.trim();
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
   const why = firstLine(r.stderr) || `exit code ${r.status}`;
