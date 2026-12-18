@@ -43,6 +43,7 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
+import { runProgram, sandboxChecks } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
@@ -82,9 +83,12 @@ export type WatchOptions = {
   npm?: string;
   fetch?: typeof globalThis.fetch;
   perMinute?: number;
+  // Left out, watch.json says.
+  sandbox?: boolean;
 };
 
 type Options = {
+  sandbox?: boolean;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
@@ -286,11 +290,9 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const home = opts.home ?? os.homedir();
   const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
   limits.tickMs ??= Math.min(30_000, limits.stallMs / 4);
-  if (limits.cardCostLimitUsd === undefined || limits.uploadLimitBytes === undefined) {
-    const settings = readWatchSettings({ home });
-    limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
-    limits.uploadLimitBytes ??= settings.uploadLimitBytes;
-  }
+  const settings = readWatchSettings({ home });
+  limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
+  limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
     pluginDir: ROOT, env, home,
     pollMs: () => 30_000 + Math.floor(Math.random() * 30_000),
@@ -300,6 +302,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
     ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     limits,
   } as Options;
+  o.sandbox = opts.sandbox ?? settings.sandbox;
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
   o.kaneo = { url: m.login?.url as string };
@@ -1750,6 +1753,8 @@ async function backOff(o: Options, m: Memo, ms: number) {
 }
 
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
+export const SANDBOX_NOT_BUILT =
+  'sandboxing is on, but running cards in containers isn\'t built yet: set "sandbox": false in ~/.config/temper/watch.json to run cards on the VM';
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
@@ -1791,6 +1796,14 @@ export async function runWatcher(given: WatchOptions) {
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
     o.post(`watch: started — temper ${versionText(m.version)}`);
+    if (o.sandbox) {
+      const broken = (await sandboxChecks(runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
+      const why = broken.length
+        ? `sandboxing is on but not ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
+        : SANDBOX_NOT_BUILT;
+      await refuse(o, m, new WatchRefused(why));
+      return;
+    }
     o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
     await deleteLeftovers(o);

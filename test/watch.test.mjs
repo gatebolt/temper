@@ -16,6 +16,7 @@ import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { INCUS } from './helpers/fake-vm.ts';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
@@ -32,7 +33,7 @@ import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
-  FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
+  FIX_LINE, SANDBOX_NOT_BUILT, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { temperProcess } from './helpers/temper-process.ts';
@@ -2222,6 +2223,34 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
   assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'released on the way out');
   assert.equal(count(t.events(), `${UNSANDBOXED_WARNING}\n`), 1);
   assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
+});
+
+// A PATH of only this folder keeps a real docker or incus on the developer's machine out of the run.
+function sandboxedOn(t, incus) {
+  const bin = join(t.base, 'sandbox-bin');
+  fakeBin(bin, 'incus', incus);
+  return { ...t.opts, sandbox: true, sleep: async () => {}, env: { ...t.env, PATH: bin } };
+}
+
+test('runWatcher with sandboxing on and Incus not ready refuses, and builds nothing', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  await assert.rejects(runWatcher(sandboxedOn(t, '#!/bin/sh\nexit 127\n')), { name: 'WatchRefused' });
+  assert.ok(t.events().includes("watch: refused — sandboxing is on but not ready: Incus isn't installed"), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.deepEqual(t.calls(), []);
+});
+
+test('runWatcher with sandboxing on and Incus ready still refuses: not built yet', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const socket = join(t.base, 'incus.socket');
+  writeFileSync(socket, '', { mode: 0o600 });
+  const cases = Object.entries(INCUS).map(([args, body]) => `'${args}') ${body} ;;`).join('\n');
+  const opts = sandboxedOn(t, `#!/bin/sh\ncase "$*" in\n${cases}\n*) exit 1 ;;\nesac\n`);
+  opts.env.INCUS_SOCKET = socket;
+  await assert.rejects(runWatcher(opts), { name: 'WatchRefused' });
+  assert.ok(t.events().includes(`watch: refused — ${SANDBOX_NOT_BUILT}`), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.deepEqual(t.calls(), []);
 });
 
 // A plugin folder whose version a test can change, or take away with null.
