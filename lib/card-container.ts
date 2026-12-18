@@ -38,33 +38,19 @@ export async function launch(run: Run, o: { name: string; ticket: string; limits
     '-d', `root,size=${disk}`, '-c', `${CARD_TAG}=${o.ticket}`]);
 }
 
-// The token-bearing part of the remote must never reach the container.
-function cleanRemote(clone: string) {
-  const url = runGit(['-C', clone, 'remote', 'get-url', 'origin']).trim();
-  try {
-    const u = new URL(url);
-    u.username = '';
-    u.password = '';
-    return u.toString();
-  } catch {
-    return url;
-  }
-}
-
 export async function pushRepo(run: Run,
-  o: { name: string; clone: string; main: string; base: string; branch?: string; tmpDir: string }) {
+  o: { name: string; clone: string; main: string; base: string; remote: string; branch?: string; tmpDir: string }) {
   const repo = repoIn(o.clone);
   const bundle = path.join(o.tmpDir, 'repo.bundle');
   // The board clone is current only in its origin/* refs.
   const refs = [`refs/remotes/origin/${o.main}`, ...(o.base === o.main ? [] : [`refs/remotes/origin/${o.base}`]),
     ...(o.branch ? [`refs/heads/${o.branch}`] : [])];
-  const remote = cleanRemote(o.clone);
   runGit(['-C', o.clone, 'bundle', 'create', bundle, ...refs]);
   try {
     await incus(run, 'file push', ['file', 'push', bundle, `${o.name}${BUNDLE_IN}`]);
     await asRoot(run, o.name, ['chown', '1000:1000', BUNDLE_IN]);
     await asCard(run, o.name, ['git', 'init', '-q', '-b', o.main, repo]);
-    await asCard(run, o.name, ['git', '-C', repo, 'remote', 'add', 'origin', remote]);
+    await asCard(run, o.name, ['git', '-C', repo, 'remote', 'add', 'origin', o.remote]);
     await asCard(run, o.name, ['git', '-C', repo, 'fetch', '-q', BUNDLE_IN,
       '+refs/remotes/origin/*:refs/remotes/origin/*', '+refs/heads/*:refs/remotes/origin/*']);
     await asCard(run, o.name, ['git', '-C', repo, 'checkout', '-q', o.main]);

@@ -1334,7 +1334,8 @@ async function inContainer(o: Options, ctx: Ctx, card: Card, prompt: string, run
   mkdirSync(tmpDir, { recursive: true });
   await launch(runIncus, { name, ticket: card.ticket, limits: o.sandboxLimits });
   await pushPlugin(runIncus, { name, pluginDir: o.pluginDir });
-  const cwd = await pushRepo(runIncus, { name, clone: ctx.clone, main: ctx.main, base, branch, tmpDir });
+  const cwd = await pushRepo(runIncus, { name, clone: ctx.clone, main: ctx.main, base,
+    remote: ctx.host.remote, branch, tmpDir });
   const { command, args } = sessionCommand({ name, cwd, ticket: card.ticket, sessionId: run.sessionId,
     claudeArgs: claudeArgs(prompt, run, [], PLUGIN_IN) });
   return { command, args, cwd: o.paths.cards, env: withoutSecrets(o.env) };

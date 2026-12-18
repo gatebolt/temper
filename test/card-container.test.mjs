@@ -68,7 +68,8 @@ function clone(name = 'app', main = 'main') {
   return dir;
 }
 
-const REMOTE = 'https://github.com/o/app.git';
+// The host's own credential-free remote; the clone's origin carries a token that must never be used.
+const REMOTE = 'https://github.com/o/app-from-host.git';
 
 async function pushed(opts, main = 'main') {
   const dir = clone('app', main);
@@ -83,7 +84,7 @@ async function pushed(opts, main = 'main') {
   return { path, calls, heads, bundle };
 }
 
-test('pushRepo bundles the refs, fills the repo from it and keeps the secret out', async () => {
+test('pushRepo bundles the refs, fills the repo from it with the host\'s remote and keeps the clone\'s secret out', async () => {
   const { path, calls, heads, bundle } = await pushed({ branch: 'feat/temper-12-x' });
   assert.equal(path, '/home/ubuntu/app');
   assert.deepEqual(heads.split('\n').filter(Boolean).map((l) => l.split(' ')[1]).sort(), ['refs/heads/feat/temper-12-x', 'refs/remotes/origin/main']);
@@ -91,7 +92,7 @@ test('pushRepo bundles the refs, fills the repo from it and keeps the secret out
     ['incus', ['file', 'push', bundle, 'n/tmp/repo.bundle']],
     asRoot('n', 'chown', '1000:1000', '/tmp/repo.bundle'),
     inside('n', 'git', 'init', '-q', '-b', 'main', '/home/ubuntu/app'),
-    inside('n', 'git', '-C', '/home/ubuntu/app', 'remote', 'add', 'origin', 'https://github.com/o/app.git'),
+    inside('n', 'git', '-C', '/home/ubuntu/app', 'remote', 'add', 'origin', REMOTE),
     inside('n', 'git', '-C', '/home/ubuntu/app', 'fetch', '-q', '/tmp/repo.bundle',
       '+refs/remotes/origin/*:refs/remotes/origin/*', '+refs/heads/*:refs/remotes/origin/*'),
     inside('n', 'git', '-C', '/home/ubuntu/app', 'checkout', '-q', 'main'),
