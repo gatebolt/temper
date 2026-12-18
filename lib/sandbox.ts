@@ -58,6 +58,13 @@ function adminSocket(env: NodeJS.ProcessEnv): string | null {
   return ['/var/lib/incus/unix.socket', '/run/incus/unix.socket'].find((file) => existsSync(file)) ?? null;
 }
 
+// As the kernel decides: the owner gets only the owner bits, then a member of the group only the group bits, then the rest.
+export function writableBy(file: { uid: number; gid: number; mode: number }, uid: number | undefined, groups: number[]) {
+  if (file.uid === uid) return !!(file.mode & 0o200);
+  if (groups.includes(file.gid)) return !!(file.mode & 0o020);
+  return !!(file.mode & 0o002);
+}
+
 // With `groups`, as a process with those groups finds it: the watcher's service can lack a group that this shell has.
 function writable(file: string | null, groups?: number[]): boolean {
   if (!file) return false;
@@ -66,8 +73,7 @@ function writable(file: string | null, groups?: number[]): boolean {
       accessSync(file, constants.W_OK);
       return true;
     }
-    const { uid, gid, mode } = statSync(file);
-    return (uid === process.getuid?.() && !!(mode & 0o200)) || (groups.includes(gid) && !!(mode & 0o020)) || !!(mode & 0o002);
+    return writableBy(statSync(file), process.getuid?.(), groups);
   } catch {
     return false;
   }

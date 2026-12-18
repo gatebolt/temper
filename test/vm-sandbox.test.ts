@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { SANDBOX_DOCS, runProgram } from '../lib/sandbox.ts';
+import { SANDBOX_DOCS, runProgram, writableBy } from '../lib/sandbox.ts';
 import { main } from '../lib/vm/main.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
 import { GONE, INCUS, fakeVm, installed, knows } from './helpers/fake-vm.ts';
@@ -159,23 +159,35 @@ test('restricted access is broken', async (t) => {
 });
 
 test("access is judged by the groups of the watcher's service, not this shell's", ASKS_ON_ROOT, async (t) => {
-  // Only the socket's group can write to it. `ps` tells the groups of the user's systemd, which the service has.
-  const withGroups = async (groups: (gid: number) => string) => {
-    const file = socket(0o460);
+  // `ps` tells the groups of the user's systemd, which the service has. This process owns the socket file.
+  const withGroups = async (mode: number, groups: (gid: number) => string) => {
+    const file = socket(mode);
     const { gid } = statSync(file);
     const ps = knows({ '-o egid=,supgid= -p 4242': `echo '${groups(gid)}'` });
     return status(await ready({ socketFile: file, programs: { ps } }));
   };
-  await t.test("the service lacks the socket's group", async () => {
-    const { code, checks } = await withGroups((gid) => ` ${gid + 1} ${gid + 2},${gid + 3}`);
+  await t.test('an owner gets only the owner bits, even with the group', async () => {
+    const { code, checks } = await withGroups(0o060, (gid) => ` ${gid + 1} ${gid + 2},${gid}`);
     shows(checks, "The watcher's user has only restricted Incus access, not incus-admin");
     assert.equal(code, 1);
   });
-  await t.test("the service has the socket's group", async () => {
-    const { code, checks } = await withGroups((gid) => ` ${gid + 1} ${gid + 2},${gid}`);
+  await t.test('an owner who may write has admin access, without the group', async () => {
+    const { code, checks } = await withGroups(0o600, (gid) => ` ${gid + 1} ${gid + 2},${gid + 3}`);
     assert.ok(checks.includes(', admin access, '), checks);
     assert.equal(code, 0);
   });
+});
+
+// A socket owned by someone else can't be made in a test, so the rule is asked of directly.
+test('owner, then group, then other: only the first that applies counts', () => {
+  const me = 1000;
+  const root = { uid: 0, gid: 990 };
+  assert.equal(writableBy({ ...root, mode: 0o660 }, me, [1000, 990]), true);
+  assert.equal(writableBy({ ...root, mode: 0o660 }, me, [1000]), false);
+  assert.equal(writableBy({ ...root, mode: 0o602 }, me, [1000, 990]), false);
+  assert.equal(writableBy({ ...root, mode: 0o602 }, me, [1000]), true);
+  assert.equal(writableBy({ uid: me, gid: 990, mode: 0o066 }, me, [990]), false);
+  assert.equal(writableBy({ uid: me, gid: 990, mode: 0o200 }, me, []), true);
 });
 
 test('pool missing, not ZFS, or without refquota', async (t) => {
