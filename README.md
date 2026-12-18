@@ -713,7 +713,8 @@ never merge to a protected main or change the repo's settings.
 By default a watcher builds from every linked board the bot can see. To limit it, add
 a `watch` list to `~/.config/temper/watch.json`, as
 `{"watch": ["GateBolt/*", "temper-rig/rig"]}`. Each entry is `<workspace>/<board>`,
-written as Kaneo shows them on cards and case-sensitive. A `*` as a whole side means
+written as Kaneo shows them. The board key matches in any case (`GateBolt/temper` is
+`GateBolt/TEMPER`); the workspace name doesn't. A `*` as a whole side means
 every one. With no `watch` key, it builds from all boards. An entry that matches
 nothing, or a malformed list, stops the watcher, at start-up or later.
 

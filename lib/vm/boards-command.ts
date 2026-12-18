@@ -192,7 +192,8 @@ or set the boards it builds from.
 
   <workspace>/<board>  A workspace's name and a board's key, written
                        as Kaneo shows them on cards: GateBolt/TEMPER.
-                       Both are case-sensitive. * as a whole side means
+                       The board key matches in any case; the
+                       workspace doesn't. * as a whole side means
                        every one, as in GateBolt/* or */TEMPER.
   --all                Build from every linked board again, and clear a
                        malformed list.
