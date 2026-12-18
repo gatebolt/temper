@@ -7,7 +7,7 @@ import { readWatchSettings } from '../watch.ts';
 import { parseWatchList, resolveWatchList, watchListText } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
-import { kaneoCheck, printChecks } from './checks.ts';
+import { kaneoCheck, printChecks, watchedBoards } from './checks.ts';
 import type { Vm } from './context.ts';
 import { isLink } from './disk.ts';
 import { lockedInTurn } from './lock.ts';
@@ -77,7 +77,8 @@ async function show(vm: Vm): Promise<number> {
     printChecks(vm, [check]);
     return 1;
   }
-  const watched = new Set(resolveWatchList(list, check.seen).boards.map((b) => b.id));
+  const { boards, problems } = resolveWatchList(list, check.seen);
+  const watched = new Set(boards.map((b) => b.id));
   vm.out(`Builds from: ${watchListText(list)}`);
   for (const ws of check.seen) {
     vm.out(`${ws.name}:`);
@@ -85,13 +86,18 @@ async function show(vm: Vm): Promise<number> {
     if (!linked.length) vm.out('  (no linked boards)');
     for (const b of linked) vm.out(`${watched.has(b.id) ? '  * ' : '    '}${ws.name}/${b.slug}`);
   }
-  return 0;
+  if (!problems.length) return 0;
+  printChecks(
+    vm,
+    watchedBoards(vm, check).checks.filter((c) => c.result === 'broken'),
+  );
+  return 1;
 }
 
 const sameSet = (a: WatchList, b: string[]) =>
   a !== null && new Set(a).size === new Set(b).size && b.every((e) => a.includes(e));
 
-// Nothing is written before a yes, and none is asked for when no board dropped has cards at work.
+// Nothing is written before a yes, and none is asked for when no board dropped has cards at work or an uncounted one.
 async function agreed(vm: Vm, warnings: string[], yes: boolean) {
   for (const line of warnings) vm.out(line);
   if (!warnings.length || yes) return true;
@@ -103,7 +109,8 @@ async function agreed(vm: Vm, warnings: string[], yes: boolean) {
 }
 
 async function setList(vm: Vm, given: string[], yes: boolean): Promise<number> {
-  const current = changeable(vm);
+  // A wrong `watch` key is replaced whole, and none of its boards count as watched.
+  const current = changeable(vm, { orWrong: true });
   if (current === undefined) return 1;
   let list: string[];
   try {
@@ -127,11 +134,20 @@ async function setList(vm: Vm, given: string[], yes: boolean): Promise<number> {
     for (const ws of seen) {
       for (const board of linkedIn([ws]).filter((b) => was.has(b.id) && !kept.has(b.id))) {
         if (vm.signal.aborted) throw new Cancelled();
-        const cards = await createBoard({ client, projectId: board.id, workspaceId: ws.id }).listCards();
+        let cards;
+        try {
+          cards = await createBoard({ client, projectId: board.id, workspaceId: ws.id }).listCards();
+        } catch (err) {
+          if (vm.signal.aborted) throw new Cancelled();
+          warnings.push(
+            `couldn't count the cards on ${ws.name}/${board.slug}: ${(err as Error).message.split('\n')[0]}`,
+          );
+          continue;
+        }
         const n = cards.filter((c) => UNFINISHED.has(c.column)).length;
         if (n) {
           warnings.push(
-            `${ws.name}/${board.slug} has ${n} unfinished card(s) (In Progress or In Review) that this watcher will stop looking after.`,
+            `${ws.name}/${board.slug} has ${n} unfinished ${n === 1 ? 'card' : 'cards'} (In Progress or In Review) that this watcher will stop looking after.`,
           );
         }
       }

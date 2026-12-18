@@ -6,7 +6,7 @@ export const watchFile = (home: string) => path.join(home, '.config', 'temper', 
 
 // Every other key is kept as written, and `undefined` removes this one. A file that isn't there is made, for the
 // watcher's user alone.
-export function writeWatchKey(home: string, key: string, value: unknown | undefined): void {
+export function writeWatchKey(home: string, key: string, value: unknown): void {
   const file = watchFile(home);
   let given: Record<string, unknown> = {};
   let mode = 0o600;

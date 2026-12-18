@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { main } from '../lib/vm/main.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
-import { saveBot, web } from './helpers/fake-web.ts';
+import { refusal, saveBot, web } from './helpers/fake-web.ts';
 import type { FakeCard, Route, Space } from './helpers/fake-web.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -95,6 +95,21 @@ test('with no argument it lists what the bot can see and what is watched', async
   );
 });
 
+test('with no argument, an entry that matches nothing is printed and the exit is 1', async () => {
+  const t = await vm({ settings: '{"watch": ["GateBolt/TEMPER", "GateBolt/NOPE"]}' });
+  assert.equal(await t.boards(), 1);
+  assert.ok(
+    t.output().startsWith('Builds from: GateBolt/TEMPER, GateBolt/NOPE\nGateBolt:\n  * GateBolt/TEMPER\n'),
+    t.output(),
+  );
+  assert.ok(
+    t
+      .output()
+      .endsWith('✗ GateBolt/NOPE: no board NOPE in GateBolt\n      Fix: correct the watch list with temper boards'),
+    t.output(),
+  );
+});
+
 test('with no argument, a watch.json that cannot be read is said', async () => {
   const t = await vm({ settings: '{"watch": []}' });
   assert.equal(await t.boards(), 1);
@@ -147,7 +162,7 @@ test('a malformed entry is refused', async () => {
 });
 
 const WARNING =
-  'GateBolt/LINKS has 2 unfinished card(s) (In Progress or In Review) that this watcher will stop looking after.';
+  'GateBolt/LINKS has 2 unfinished cards (In Progress or In Review) that this watcher will stop looking after.';
 const BUSY = {
   p2: [
     { n: 1, column: 'In Progress' },
@@ -193,7 +208,7 @@ test('dropping a board from all boards counts what each one has', async () => {
     t
       .output()
       .startsWith(
-        `${WARNING}\ntemper-rig/RIG has 1 unfinished card(s) (In Progress or In Review) that this watcher will stop looking after.\n`,
+        `${WARNING}\ntemper-rig/RIG has 1 unfinished card (In Progress or In Review) that this watcher will stop looking after.\n`,
       ),
     t.output(),
   );
@@ -207,6 +222,27 @@ test('dropping a board with no unfinished cards does not ask', async () => {
     "Saved: builds from GateBolt/TEMPER. A running watcher uses it after the card it's building.",
   );
   assert.deepEqual(JSON.parse(t.read()).watch, ['GateBolt/TEMPER']);
+});
+
+test('a wrong watch key is replaced, with no boards counted as watched', async () => {
+  const t = await vm({ settings: '{"cardCostLimitUsd": 40, "watch": "GateBolt"}', cards: BUSY });
+  assert.equal(await t.boards('GateBolt/TEMPER'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { cardCostLimitUsd: 40, watch: ['GateBolt/TEMPER'] });
+  assert.ok(!t.output().includes('unfinished'), t.output());
+});
+
+test('a card count that fails is said, and the save is still asked about', async () => {
+  const kaneo: Route = (path) => (path.startsWith('/api/task/tasks/p2') ? refusal(403, 'FORBIDDEN') : undefined);
+  const no = await vm({ settings: BOTH, kaneo, answers: ['n'] });
+  assert.equal(await no.boards('GateBolt/TEMPER'), 1);
+  const [first, ...rest] = no.output().split('\n');
+  assert.match(first, /^couldn't count the cards on GateBolt\/LINKS: /);
+  assert.deepEqual(rest, [QUESTION, UNCHANGED]);
+  assert.equal(no.read(), BOTH);
+
+  const yes = await vm({ settings: BOTH, kaneo, answers: ['y'] });
+  assert.equal(await yes.boards('GateBolt/TEMPER'), 0, yes.output());
+  assert.deepEqual(JSON.parse(yes.read()).watch, ['GateBolt/TEMPER']);
 });
 
 test('the same list again changes nothing', async () => {
@@ -279,14 +315,15 @@ test('a linked watch.json is refused', async () => {
   assert.deepEqual(t.net.asked, []);
 });
 
-test('an unreadable watch.json is refused', async () => {
-  const before = '{"watch": "GateBolt/TEMPER"}';
+test('a wrong watch key does not stop a new list, but a wrong file does', async () => {
+  const wrong = await vm({ settings: '{"watch": "GateBolt/TEMPER"}' });
+  assert.equal(await wrong.boards('GateBolt/TEMPER'), 0, wrong.output());
+  assert.deepEqual(JSON.parse(wrong.read()), { watch: ['GateBolt/TEMPER'] });
+
+  const before = '{"watch": ["GateBolt/TEMPER"], "cardCostLimitUsd": -1}';
   const t = await vm({ settings: before });
   assert.equal(await t.boards('GateBolt/TEMPER'), 1);
-  assert.equal(
-    t.stderr(),
-    ['~/.config/temper/watch.json: watch must be a list of "<workspace>/<board>" strings', UNCHANGED].join('\n'),
-  );
+  assert.match(t.stderr(), /cardCostLimitUsd must be a positive number of US dollars\nNothing was changed\.$/);
   assert.equal(t.read(), before);
 });
 

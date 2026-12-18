@@ -1,6 +1,4 @@
 // One card session at a time, across every linked board.
-import { parseWatchList, resolveWatchList } from './watch-list.ts';
-import type { WatchList } from './watch-list.ts';
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript } from './session-comment.ts';
 import {
@@ -59,6 +57,8 @@ import { upkeepPr } from './upkeep.ts';
 import { UPLOAD_LIMIT, findTranscript, keepTranscript, uploadParts } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
+import { parseWatchList, resolveWatchList } from './watch-list.ts';
+import type { WatchList } from './watch-list.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
   treeOf, wrapUpDue,
