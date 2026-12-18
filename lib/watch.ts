@@ -20,7 +20,7 @@ import type { GitHost } from './githost/github.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
-import { DEFAULT_SANDBOX_LIMITS } from './card-container.ts';
+import { CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, removeLeftovers } from './card-container.ts';
 import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
@@ -254,7 +254,7 @@ function sandboxLimitsFrom(given: unknown): SandboxLimits {
 
 export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
   const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
+  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS } };
   let given;
   try {
     given = JSON.parse(readFileSync(file, 'utf8'));
@@ -1206,6 +1206,18 @@ async function reapLeftovers(o: Options) {
   }
 }
 
+async function deleteContainers(o: Options) {
+  try {
+    const { deleted, failed } = await removeLeftovers(runProgram(o.env, CONTAINER_RUN_MS));
+    if (deleted.length) {
+      o.post(`watch: deleted ${deleted.length} card container${deleted.length === 1 ? '' : 's'} that a killed watcher left`);
+    }
+    for (const { name, why } of failed) o.post(`watch: note — could not delete the card container ${name}: ${why}`);
+  } catch (err) {
+    o.post(`watch: note — could not look for card containers that a killed watcher left: ${firstLine(err)}`);
+  }
+}
+
 // What can't be deleted must not keep the watcher from starting.
 async function deleteLeftovers(o: Options) {
   let problems: Awaited<ReturnType<typeof clearScratch>>['problems'] = [];
@@ -1781,7 +1793,11 @@ async function backOff(o: Options, m: Memo, ms: number) {
 
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
 export const SANDBOX_NOT_BUILT =
-  "the sandbox is set to incus, but running cards in containers isn't built yet: run temper sandbox off to run cards on the VM";
+  "the sandbox is set to incus, but the network wall and login proxy (TEMPER-1 step 3) aren't built yet: run temper sandbox off to run cards on the VM";
+export const SANDBOX_UNFINISHED_WARNING = 'watch: warning — TEMPER_SANDBOX_UNFINISHED is set: cards run in containers '
+  + 'with no network wall and no login proxy; for the step-2 live check only';
+// Only the exact value 1, from the watcher's own environment: a test-only way past the refusal until step 3.
+const containersOn = (o: Options) => o.sandbox === 'incus' && o.env.TEMPER_SANDBOX_UNFINISHED === '1';
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
@@ -1796,7 +1812,7 @@ async function sandboxRefusal(o: Options): Promise<string | null> {
       return null;
     case 'incus': {
       const broken = (await checksFor(type, runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
-      if (!broken.length) return SANDBOX_NOT_BUILT;
+      if (!broken.length) return containersOn(o) ? null : SANDBOX_NOT_BUILT;
       return `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`;
     }
     default:
@@ -1836,7 +1852,8 @@ export async function runWatcher(given: WatchOptions) {
   const opts = { ...given };
   const m = memoOf(opts);
   const o = resolveOptions(opts, m);
-  opts.claude = resolveClaude(given.claude, o.env);
+  // Cards in containers run the container's own claude.
+  if (!containersOn(o)) opts.claude = resolveClaude(given.claude, o.env);
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
@@ -1846,7 +1863,12 @@ export async function runWatcher(given: WatchOptions) {
       await refuse(o, m, new WatchRefused(why));
       return;
     }
-    o.post(UNSANDBOXED_WARNING);
+    if (containersOn(o)) {
+      o.post(SANDBOX_UNFINISHED_WARNING);
+      await deleteContainers(o);
+    } else {
+      o.post(UNSANDBOXED_WARNING);
+    }
     await reapLeftovers(o);
     await deleteLeftovers(o);
     // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.

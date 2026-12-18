@@ -16,6 +16,7 @@ import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { fakeIncus } from './helpers/fake-incus.mjs';
 import { INCUS } from './helpers/fake-vm.ts';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
@@ -33,7 +34,7 @@ import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
-  FIX_LINE, SANDBOX_NOT_BUILT, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
+  FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { temperProcess } from './helpers/temper-process.ts';
@@ -743,6 +744,12 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.calls().length, 0);
   assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — cost $2.50 of $2.00'), t.comments('s').join('\n'));
+});
+
+test('watch.json: missing gives limits that changing does not carry to the next read', () => {
+  const base = tempDir('temper-watch-settings-');
+  readWatchSettings({ home: base }).sandboxLimits.cpus = 99;
+  assert.equal(readWatchSettings({ home: base }).sandboxLimits.cpus, 4);
 });
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
@@ -2276,19 +2283,74 @@ test('runWatcher with the sandbox set to incus and Incus not ready refuses, and 
   assert.deepEqual(t.calls(), []);
 });
 
-test('runWatcher with the sandbox set to incus and Incus ready still refuses: not built yet', async () => {
-  assert.equal(SANDBOX_NOT_BUILT,
-    "the sandbox is set to incus, but running cards in containers isn't built yet: run temper sandbox off to run cards on the VM");
-  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+const NOT_BUILT = "the sandbox is set to incus, but the network wall and login proxy (TEMPER-1 step 3) aren't built yet: run temper sandbox off to run cards on the VM";
+
+test('SANDBOX_NOT_BUILT names step 3', () => assert.equal(SANDBOX_NOT_BUILT, NOT_BUILT));
+
+// Incus ready: its socket exists and the fake answers the queries a VM ready for sandboxing does.
+function incusReady(t, extra = {}) {
   const socket = join(t.base, 'incus.socket');
   writeFileSync(socket, '', { mode: 0o600 });
-  const cases = Object.entries(INCUS).map(([args, body]) => `'${args}') ${body} ;;`).join('\n');
-  const opts = sandboxedOn(t, `#!/bin/sh\ncase "$*" in\n${cases}\n*) exit 1 ;;\nesac\n`);
-  opts.env.INCUS_SOCKET = socket;
-  await assert.rejects(runWatcher(opts), { name: 'WatchRefused' });
-  assert.ok(t.events().includes(`watch: refused — ${SANDBOX_NOT_BUILT}`), t.events());
+  const bin = join(t.base, 'sandbox-bin');
+  fakeIncus(bin, { claude: fakeClaude(join(t.base, 'unused-claude')), ...extra });
+  return { ...t.opts, sandbox: 'incus', sleep: async () => {}, env: { ...t.env, PATH: bin, INCUS_SOCKET: socket }, bin };
+}
+
+test('runWatcher with the sandbox set to incus and Incus ready still refuses: not built yet', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  for (const value of [undefined, 'true', 'yes', '', ' 1']) {
+    const opts = incusReady(t);
+    if (value !== undefined) opts.env.TEMPER_SANDBOX_UNFINISHED = value;
+    await assert.rejects(runWatcher(opts), { name: 'WatchRefused' });
+  }
+  assert.equal(count(t.events(), `watch: refused — ${NOT_BUILT}`), 5, t.events());
   assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.equal(t.events().includes(SANDBOX_UNFINISHED_WARNING), false);
   assert.deepEqual(t.calls(), []);
+});
+
+const LISTED = [{ name: 'temper-kan-1-aaaa', config: { 'user.temper.card': 'KAN-1' } }, { name: 'someone-elses', config: {} }];
+
+async function startedInContainerMode(t, opts) {
+  const controller = new AbortController();
+  opts.signal = controller.signal;
+  opts.pollMs = () => 1;
+  opts.sleep = async () => controller.abort();
+  opts.env.TEMPER_SANDBOX_UNFINISHED = '1';
+  await runWatcher(opts);
+}
+const incusCalls = (bin) => readFileSync(join(bin, 'incus.calls'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+test('runWatcher with incus and the switch deletes tagged leftovers, warns, and never warns unsandboxed', async () => {
+  const t = await setup();
+  const opts = incusReady(t);
+  writeFileSync(join(opts.bin, 'incus.list.json'), JSON.stringify(LISTED));
+  await startedInContainerMode(t, opts);
+  assert.equal(count(t.events(), `${SANDBOX_UNFINISHED_WARNING}\n`), 1);
+  assert.equal(SANDBOX_UNFINISHED_WARNING, 'watch: warning \u2014 TEMPER_SANDBOX_UNFINISHED is set: cards run in containers with no network wall and no login proxy; for the step-2 live check only');
+  assert.ok(t.events().includes('watch: deleted 1 card container that a killed watcher left\n'), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.equal(t.events().includes('ClaudeMissing'), false);
+  const deletes = incusCalls(opts.bin).filter((c) => c[0] === 'delete');
+  assert.deepEqual(deletes, [['delete', '--force', 'temper-kan-1-aaaa']]);
+});
+
+test('runWatcher in container mode says containers for more than one leftover', async () => {
+  const t = await setup();
+  const opts = incusReady(t);
+  const more = [...LISTED, { name: 'temper-kan-2-bbbb', config: { 'user.temper.card': 'KAN-2' } }];
+  writeFileSync(join(opts.bin, 'incus.list.json'), JSON.stringify(more));
+  await startedInContainerMode(t, opts);
+  assert.ok(t.events().includes('watch: deleted 2 card containers that a killed watcher left\n'), t.events());
+});
+
+test('runWatcher in container mode notes a container it could not delete and still starts', async () => {
+  const t = await setup();
+  const opts = incusReady(t, { fail: { delete: 'Error: busy' } });
+  writeFileSync(join(opts.bin, 'incus.list.json'), JSON.stringify(LISTED));
+  await startedInContainerMode(t, opts);
+  assert.ok(t.events().includes('watch: note — could not delete the card container temper-kan-1-aaaa: delete failed: Error: busy\n'), t.events());
+  assert.equal(t.events().includes('deleted 1 card container'), false);
 });
 
 test('runWatcher refuses a sandbox type it doesn\'t know, naming the allowed ones, and builds nothing', async () => {
