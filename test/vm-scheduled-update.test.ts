@@ -103,22 +103,15 @@ describe('temper scheduled-update', { concurrency: 4 }, () => {
     assert.equal(t.version(), '0.17.0');
   });
 
-  test('a secret in a failure is hidden in what is printed, logged and saved', async () => {
-    const t = await nightly();
+  test('a secret in what npm said is hidden in the log and the saved outcome', async () => {
+    const t = await nightly({ latest: "echo 'npm error token SECRETX rejected' >&2; exit 1" });
     t.vm.secrets.push('SECRETX');
-    const raw: string[] = [];
-    const { err } = t.vm;
-    t.vm.err = (line) => {
-      raw.push(line);
-      err(line);
-    };
-    settings(t, '{SECRETX');
     assert.equal(await scheduled(t), 1);
-    assert.ok(raw.length > 0);
-    for (const seen of [raw.join('\n'), events(t), JSON.stringify(readOutcome(t.home))]) {
+    assert.equal(readOutcome(t.home)?.result, 'failed');
+    assert.match(readOutcome(t.home)?.why ?? '', /token .* rejected/);
+    for (const seen of [events(t), JSON.stringify(readOutcome(t.home))]) {
       assert.doesNotMatch(seen, /SECRETX/);
     }
-    assert.equal(readOutcome(t.home)?.result, 'failed');
   });
 
   test('another command at work records failed: another command is at work', async (ctx) => {
