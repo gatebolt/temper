@@ -178,7 +178,8 @@ or set the boards it builds from.
                        as Kaneo shows them on cards: GateBolt/TEMPER.
                        Both are case-sensitive. * as a whole side means
                        every one, as in GateBolt/* or */TEMPER.
-  --all                Build from every linked board again.
+  --all                Build from every linked board again, and clear a
+                       malformed list.
 
 Each entry has to match a linked board, or nothing is changed. When a board
 left out has cards In Progress or In Review, it says so and asks first. --yes

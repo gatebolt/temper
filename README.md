@@ -715,13 +715,14 @@ a `watch` list to `~/.config/temper/watch.json`, as
 `{"watch": ["GateBolt/*", "temper-rig/rig"]}`. Each entry is `<workspace>/<board>`,
 written as Kaneo shows them on cards and case-sensitive. A `*` as a whole side means
 every one. With no `watch` key, it builds from all boards. An entry that matches
-nothing, or a malformed list, stops the watcher, at start-up or later, and
-`temper status` shows it as broken.
+nothing, or a malformed list, stops the watcher, at start-up or later.
 
 `temper boards` shows what it builds from. `temper boards <entry>...` checks each
 entry, warns about In Progress or In Review cards on boards being dropped, and asks
-before it saves. `temper boards --all` goes back to every board. A running watcher
-picks up the change after its current card, with no restart.
+before it saves (`--yes` answers for you). `temper boards --all` goes back to every
+board, and also clears a malformed list. `temper status` shows what it builds from,
+and a bad entry as broken. A running watcher picks up the change after its current
+card, with no restart.
 
 ### Budgets
 
