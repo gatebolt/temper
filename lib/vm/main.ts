@@ -8,6 +8,7 @@ import { CommandRunning } from './lock.ts';
 import { logs } from './logs.ts';
 import { prune } from './prune.ts';
 import { rotate } from './rotate.ts';
+import { sandbox } from './sandbox-command.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
 import { uninstall } from './uninstall.ts';
@@ -20,7 +21,20 @@ export interface Command {
   run(args: string[], vm: Vm): Promise<number>;
 }
 
-const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate, logs, prune, uninstall];
+const COMMANDS: Command[] = [
+  install,
+  status,
+  pause,
+  resume,
+  stop,
+  start,
+  update,
+  rotate,
+  sandbox,
+  logs,
+  prune,
+  uninstall,
+];
 
 const help = () =>
   [
