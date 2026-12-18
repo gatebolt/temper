@@ -154,8 +154,8 @@ const TWO: Space[] = [
   },
 ];
 
-async function watching(watch: string[] | null) {
-  const t = await healthy({ spaces: TWO, repos: ['gatebolt/links', 'gatebolt/site'] });
+async function watching(watch: string[] | null, options: Options = {}) {
+  const t = await healthy({ spaces: TWO, repos: ['gatebolt/links', 'gatebolt/site'], ...options });
   const file = join(t.home, '.config', 'temper', 'watch.json');
   mkdirSync(dirname(file), { recursive: true });
   if (watch) writeFileSync(file, JSON.stringify({ watch }));
@@ -165,6 +165,12 @@ async function watching(watch: string[] | null) {
 test('status says what the watcher builds from', async () => {
   assert.match((await status(await watching(null))).text, /\n {2}✓ Builds from: all boards\n/);
   const { text } = await status(await watching(['GateBolt/TEMPER']));
+  assert.match(text, /\n {2}✓ Builds from: GateBolt\/TEMPER\n/);
+});
+
+test('status says what the watcher builds from when Kaneo cannot be read', async () => {
+  const kaneo = (path: string) => (path === SIGN_IN ? refusal(429, 'RATE_LIMITED') : undefined);
+  const { text } = await status(await watching(['GateBolt/TEMPER'], { kaneo }));
   assert.match(text, /\n {2}✓ Builds from: GateBolt\/TEMPER\n/);
 });
 

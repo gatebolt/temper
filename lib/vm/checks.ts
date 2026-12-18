@@ -563,7 +563,7 @@ export type KaneoCheck = Check & {
   bot?: { name: string; isMember: boolean };
 };
 // The boards the watcher builds from, with the checks that say so. null boards: not known, and a watch.json that can't be
-// read is the `settings` check's to report.
+// read is the `settings` check's to report; Kaneo unread gives the line alone.
 export function watchedBoards(vm: Vm, kaneo: Check): { boards: LinkedProject[] | null; checks: Check[] } {
   let list;
   try {
@@ -571,7 +571,7 @@ export function watchedBoards(vm: Vm, kaneo: Check): { boards: LinkedProject[] |
   } catch {
     return { boards: null, checks: [] };
   }
-  if (!kaneo.seen) return { boards: null, checks: [] };
+  if (!kaneo.seen) return { boards: null, checks: [ok('boards', `Builds from: ${watchListText(list)}`)] };
   const { boards, problems } = resolveWatchList(list, kaneo.seen);
   const wrong = problems.map((problem) =>
     broken(`watch ${problem.split(': ')[0]}`, problem, 'correct the watch list with temper boards'),
