@@ -747,21 +747,25 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: false });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off' });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: false });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off' });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
   assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "uploadLimitBytes": 0 }');
   assert.throws(() => readWatchSettings({ home: base }), /uploadLimitBytes must be a positive number/);
-  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "sandbox": true }');
-  assert.equal(readWatchSettings({ home: base }).sandbox, true);
-  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "sandbox": "yes" }');
-  assert.throws(() => readWatchSettings({ home: base }),
-    /~\/\.config\/temper\/watch\.json: sandbox must be true or false/);
+  for (const type of ['off', 'incus']) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), `{ "sandbox": "${type}" }`);
+    assert.equal(readWatchSettings({ home: base }).sandbox, type);
+  }
+  for (const bad of ['true', 'false', '"on"', '"yes"', 'null']) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), `{ "sandbox": ${bad} }`);
+    assert.throws(() => readWatchSettings({ home: base }),
+      { message: '~/.config/temper/watch.json: sandbox must be one of "off", "incus"' }, bad);
+  }
   for (const notObject of ['[]', '[1]', 'null', '1', '"x"']) {
     writeFileSync(join(base, '.config', 'temper', 'watch.json'), notObject);
     assert.throws(() => readWatchSettings({ home: base }),
@@ -2234,18 +2238,20 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
 function sandboxedOn(t, incus) {
   const bin = join(t.base, 'sandbox-bin');
   fakeBin(bin, 'incus', incus);
-  return { ...t.opts, sandbox: true, sleep: async () => {}, env: { ...t.env, PATH: bin } };
+  return { ...t.opts, sandbox: 'incus', sleep: async () => {}, env: { ...t.env, PATH: bin } };
 }
 
-test('runWatcher with sandboxing on and Incus not ready refuses, and builds nothing', async () => {
+test('runWatcher with the sandbox set to incus and Incus not ready refuses, and builds nothing', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   await assert.rejects(runWatcher(sandboxedOn(t, '#!/bin/sh\nexit 127\n')), { name: 'WatchRefused' });
-  assert.ok(t.events().includes("watch: refused — sandboxing is on but not ready: Incus isn't installed"), t.events());
+  assert.ok(t.events().includes("watch: refused — the sandbox is set to incus but isn't ready: Incus isn't installed. temper status says how to fix it"), t.events());
   assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
   assert.deepEqual(t.calls(), []);
 });
 
-test('runWatcher with sandboxing on and Incus ready still refuses: not built yet', async () => {
+test('runWatcher with the sandbox set to incus and Incus ready still refuses: not built yet', async () => {
+  assert.equal(SANDBOX_NOT_BUILT,
+    "the sandbox is set to incus, but running cards in containers isn't built yet: run temper sandbox off to run cards on the VM");
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   const socket = join(t.base, 'incus.socket');
   writeFileSync(socket, '', { mode: 0o600 });

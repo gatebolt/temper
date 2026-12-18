@@ -8,6 +8,11 @@ export const SANDBOX_POOL = 'temper-cards';
 export const SANDBOX_IMAGE = 'temper-card';
 export const SANDBOX_DOCS = 'https://github.com/gatebolt/temper/blob/main/docs/sandbox.md';
 
+// watch.json's `sandbox`. A new type is added here, and its checks to `checksFor`.
+export const SANDBOX_TYPES = ['off', 'incus'] as const;
+export type SandboxType = (typeof SANDBOX_TYPES)[number];
+export const isSandboxType = (value: unknown): value is SandboxType => SANDBOX_TYPES.some((type) => type === value);
+
 // The same shape as lib/vm/checks.ts's Check, so the two mix freely.
 export type SandboxCheck = { name: string; result: 'ok' | 'broken' | 'warning'; found: string; fix?: string };
 export type Run = (cmd: string, args: string[]) => Promise<{ status: number; stdout: string; stderr: string }>;
@@ -101,6 +106,17 @@ function imageCheck(r: Answer): SandboxCheck {
   if (notFound(r)) return broken('sandbox image', `There is no image ${SANDBOX_IMAGE}`, `${SANDBOX_DOCS}#the-image`);
   if (r.status !== 0) return noAnswer('sandbox image', r);
   return ok('sandbox image', `image ${SANDBOX_IMAGE}`);
+}
+
+// The checks that the type's sandbox is ready. Off has none.
+export async function checksFor(
+  type: SandboxType,
+  run: Run,
+  env: NodeJS.ProcessEnv,
+  groups?: number[],
+): Promise<SandboxCheck[]> {
+  if (type === 'incus') return sandboxChecks(run, env, groups);
+  return [];
 }
 
 // One root cause is reported once: what Incus can't be asked, or is too old to ask, leaves out what comes after it.

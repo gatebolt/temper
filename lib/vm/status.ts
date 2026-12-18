@@ -125,7 +125,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     const [facts, ...groups] = await Promise.all([
       asking,
       toolChecks(vm, { sandbox }),
-      sandbox ? sandboxSurvey(vm) : problem.length ? [] : [SANDBOX_OFF],
+      sandbox !== 'off' ? sandboxSurvey(vm, sandbox) : problem.length ? [] : [SANDBOX_OFF],
       pluginChecks(vm),
       asking.then((known) => serviceChecks(vm, known)),
       web,

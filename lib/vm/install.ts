@@ -90,7 +90,7 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
     readPlugins(vm, INSTALLING),
     serviceFacts(vm),
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
-    sandbox ? sandboxSurvey(vm, INSTALLING) : [],
+    sandboxSurvey(vm, sandbox, INSTALLING),
   ]);
   const checks = [...problem, ...tools, ...isolation, ...keyring, ...(await serviceProblems(vm, facts))];
   if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));

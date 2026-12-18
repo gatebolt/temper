@@ -43,7 +43,8 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
-import { runProgram, sandboxChecks } from './sandbox.ts';
+import { SANDBOX_TYPES, checksFor, isSandboxType, runProgram } from './sandbox.ts';
+import type { SandboxType } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
@@ -84,11 +85,11 @@ export type WatchOptions = {
   fetch?: typeof globalThis.fetch;
   perMinute?: number;
   // Left out, watch.json says.
-  sandbox?: boolean;
+  sandbox?: SandboxType;
 };
 
 type Options = {
-  sandbox?: boolean;
+  sandbox?: SandboxType;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
@@ -175,8 +176,8 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
-const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: boolean } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: false,
+const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType } = {
+  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off',
 };
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -228,7 +229,7 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
   throw new ClaudeMissing('no claude on PATH');
 }
 
-export function readWatchSettings({ home = os.homedir() } = {}) {
+export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
   const file = path.join(home, '.config', 'temper', 'watch.json');
   if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
   let given;
@@ -249,8 +250,9 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
   if (typeof upload !== 'number' || !(upload > 0)) {
     throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
   }
-  if (typeof settings.sandbox !== 'boolean') {
-    throw new Error('~/.config/temper/watch.json: sandbox must be true or false');
+  if (!isSandboxType(settings.sandbox)) {
+    const types = SANDBOX_TYPES.map((type) => `"${type}"`).join(', ');
+    throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${types}`);
   }
   return settings;
 }
@@ -1757,7 +1759,7 @@ async function backOff(o: Options, m: Memo, ms: number) {
 
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
 export const SANDBOX_NOT_BUILT =
-  'sandboxing is on, but running cards in containers isn\'t built yet: set "sandbox": false in ~/.config/temper/watch.json to run cards on the VM';
+  "the sandbox is set to incus, but running cards in containers isn't built yet: run temper sandbox off to run cards on the VM";
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
@@ -1799,10 +1801,10 @@ export async function runWatcher(given: WatchOptions) {
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
     o.post(`watch: started — temper ${versionText(m.version)}`);
-    if (o.sandbox) {
-      const broken = (await sandboxChecks(runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
+    if (o.sandbox && o.sandbox !== 'off') {
+      const broken = (await checksFor(o.sandbox, runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
       const why = broken.length
-        ? `sandboxing is on but not ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
+        ? `the sandbox is set to ${o.sandbox} but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
         : SANDBOX_NOT_BUILT;
       await refuse(o, m, new WatchRefused(why));
       return;

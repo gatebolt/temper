@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';
+import { SANDBOX_TYPES, isSandboxType } from '../sandbox.ts';
+import type { SandboxType } from '../sandbox.ts';
 import { readWatchSettings } from '../watch.ts';
 import { printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
@@ -18,7 +20,7 @@ const SHOWN = '~/.config/temper/watch.json';
 const settingsFile = (home: string) => path.join(home, '.config', 'temper', 'watch.json');
 
 // Every other key is kept as written. A file that isn't there is made, for the watcher's user alone.
-function writeSetting(home: string, sandbox: boolean) {
+function writeSetting(home: string, sandbox: SandboxType) {
   const file = settingsFile(home);
   let given: Record<string, unknown> = {};
   let mode = 0o600;
@@ -32,7 +34,7 @@ function writeSetting(home: string, sandbox: boolean) {
   writeWhole(file, `${JSON.stringify({ ...given, sandbox }, null, 2)}\n`, { mode });
 }
 
-function readSetting(vm: Vm): boolean | Error {
+function readSetting(vm: Vm): SandboxType | Error {
   try {
     return readWatchSettings({ home: vm.home }).sandbox;
   } catch (err) {
@@ -40,16 +42,15 @@ function readSetting(vm: Vm): boolean | Error {
   }
 }
 
-async function turn(vm: Vm, on: boolean, now: boolean): Promise<number> {
-  const word = on ? 'on' : 'off';
+async function setType(vm: Vm, type: SandboxType, now: boolean): Promise<number> {
   const current = readSetting(vm);
   if (current instanceof Error) {
     vm.err(current.message);
     vm.err('Nothing was changed.');
     return 1;
   }
-  if (current === on) {
-    vm.out(`Sandboxing is already ${word}.`);
+  if (current === type) {
+    vm.out(`The sandbox is already ${type}.`);
     return 0;
   }
   // A card session may have left it.
@@ -57,21 +58,19 @@ async function turn(vm: Vm, on: boolean, now: boolean): Promise<number> {
     vm.err(`${SHOWN} is a link; nothing was changed.`);
     return 1;
   }
-  if (on) {
-    const checks = await sandboxSurvey(vm);
-    if (vm.signal.aborted) throw new Cancelled();
-    const problems = checks.filter((c) => c.result === 'broken').length;
-    if (problems) {
-      vm.out('Checking the sandbox…');
-      printChecks(vm, checks);
-      const these = problems === 1 ? 'this' : `these ${problems}`;
-      vm.err(`Nothing was changed. Fix ${these} and run temper sandbox on again.`);
-      return 1;
-    }
+  const checks = await sandboxSurvey(vm, type);
+  if (vm.signal.aborted) throw new Cancelled();
+  const problems = checks.filter((c) => c.result === 'broken').length;
+  if (problems) {
+    vm.out('Checking the sandbox…');
+    printChecks(vm, checks);
+    const these = problems === 1 ? 'this' : `these ${problems}`;
+    vm.err(`Nothing was changed. Fix ${these} and run temper sandbox ${type} again.`);
+    return 1;
   }
 
   const outcome = await lockedInTurn(vm, 'sandbox', async (own): Promise<Outcome | null> => {
-    const write = () => writeSetting(own.home, on);
+    const write = () => writeSetting(own.home, type);
     if ((await serviceState(own)) !== 'running') {
       write();
       return null;
@@ -83,14 +82,15 @@ async function turn(vm: Vm, on: boolean, now: boolean): Promise<number> {
       }),
     );
   });
-  const done = `Sandboxing is ${word}`;
+  const done = `Sandbox set to ${type}`;
   if (outcome?.state === 'down') {
     printDown(vm, done, outcome);
     return vm.signal.aborted ? 130 : 1;
   }
   if (outcome?.state === 'up') {
     vm.out(`${done}. The watcher restarted with it.`);
-    if (on) vm.out('Until cards can run in containers, the watcher refuses to start; temper logs says why.');
+    if (type !== 'off')
+      vm.out('Until cards can run in containers, the watcher refuses to start; temper logs says why.');
   } else {
     vm.out(`${done}.`);
     vm.out("The watcher isn't running: its next start uses it.");
@@ -98,16 +98,20 @@ async function turn(vm: Vm, on: boolean, now: boolean): Promise<number> {
   return vm.signal.aborted ? 130 : 0;
 }
 
+const TYPES = SANDBOX_TYPES.join(' or ');
+
 export const sandbox: Command = {
   name: 'sandbox',
-  summary: 'Turn sandboxing on or off, or say which it is.',
-  help: `Usage: temper sandbox [on|off] [--now]
+  summary: `Set the sandbox, ${TYPES}, or say which is set.`,
+  help: `Usage: temper sandbox [${SANDBOX_TYPES.join('|')}] [--now]
 
-Turn sandboxing on or off, or say which it is.
+Set the sandbox cards run in, or with no argument say which is set.
 
-on first runs the same sandbox checks as temper install, and changes nothing
-until they pass. Either way the other settings in ~/.config/temper/watch.json
-are kept.
+  off    Cards run on the VM as the watcher's user. No checks.
+  incus  Cards run in Incus containers. It first runs the same Incus checks
+         as temper install, and changes nothing until they pass.
+
+The other settings in ~/.config/temper/watch.json are kept.
 
 A running watcher has to restart for it, after the card being built. --now
 restarts it at once: the card is cut off and built again later.`,
@@ -118,16 +122,16 @@ restarts it at once: the card is cut off and built again later.`,
       allowPositionals: true,
     });
     const [which, ...more] = positionals;
-    if (more.length || (which !== undefined && which !== 'on' && which !== 'off')) {
-      throw new UsageError('say on or off: temper sandbox on or temper sandbox off');
+    if (more.length || (which !== undefined && !isSandboxType(which))) {
+      throw new UsageError(`say which: ${SANDBOX_TYPES.map((type) => `temper sandbox ${type}`).join(' or ')}`);
     }
-    if (which !== undefined) return turn(vm, which === 'on', values.now);
+    if (which !== undefined) return setType(vm, which, values.now);
     const current = readSetting(vm);
     if (current instanceof Error) {
       vm.err(current.message);
       return 1;
     }
-    vm.out(`Sandboxing is ${current ? 'on' : 'off'}.`);
+    vm.out(`Sandbox: ${current}.`);
     return 0;
   },
 };

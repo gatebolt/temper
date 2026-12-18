@@ -51,7 +51,7 @@ export async function run({
   // A watch.json that can't be read is left for runWatcher to refuse.
   let sandboxed = false;
   try {
-    sandboxed = readWatchSettings().sandbox;
+    sandboxed = readWatchSettings().sandbox !== 'off';
   } catch {
     // unreadable
   }

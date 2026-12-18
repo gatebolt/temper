@@ -42,7 +42,7 @@ const pool = (changes: object) =>
 
 type Options = { sandbox?: unknown; mode?: number; socketFile?: string; programs?: Record<string, string> };
 
-async function ready({ sandbox = true, mode = 0o600, socketFile = socket(mode), programs = {} }: Options = {}) {
+async function ready({ sandbox = 'incus', mode = 0o600, socketFile = socket(mode), programs = {} }: Options = {}) {
   const net = web();
   const t = fakeVm({
     fetch: net.fetch,
@@ -69,17 +69,17 @@ const shows = (checks: string, found: string, fix?: string) =>
   assert.ok(checks.includes(fix ? `  ✗ ${found}\n      Fix: ${fix}` : `  ✗ ${found}`), checks);
 
 test('sandbox off: status shows the off line and runs no incus', async () => {
-  const t = await ready({ sandbox: false });
+  const t = await ready({ sandbox: 'off' });
   const { checks } = await status(t);
   assert.ok(checks.includes(OFF), checks);
   assert.deepEqual(t.calls('incus'), []);
 });
 
-test('sandbox on and ready: one ok line', async () => {
+test('sandbox incus and ready: one ok line', async () => {
   const { code, checks } = await status(await ready());
   assert.ok(
     checks.includes(
-      '✓ Sandbox on: kernel 7.0, Incus 7.7, admin access, pool temper-cards, image temper-card, no Docker on the VM',
+      '✓ Sandbox incus: kernel 7.0, Incus 7.7, admin access, pool temper-cards, image temper-card, no Docker on the VM',
     ),
     checks,
   );
@@ -231,20 +231,24 @@ test('image missing', async () => {
   assert.equal(code, 1);
 });
 
-test('Docker on the VM is broken only when sandboxing is on', async () => {
+test('Docker on the VM is broken only when the sandbox is incus', async () => {
   const found = 'Docker is installed on the VM, where it clashes with Incus';
   const docker = 'echo "Docker version 29.1.0, build 0000000"';
   const on = await status(await ready({ programs: { docker } }));
   shows(on.checks, found, `${SANDBOX_DOCS}#no-docker-on-the-vm`);
   assert.equal(on.code, 1);
-  const off = await status(await ready({ sandbox: false, programs: { docker } }));
+  const off = await status(await ready({ sandbox: 'off', programs: { docker } }));
   assert.doesNotMatch(off.checks, /✗.*Docker/);
 });
 
 test('a bad watch.json is a broken check', async () => {
-  const t = await ready({ sandbox: 'yes' });
+  const t = await ready({ sandbox: true });
   const { code, checks } = await status(t);
-  shows(checks, '~/.config/temper/watch.json: sandbox must be true or false', 'correct ~/.config/temper/watch.json');
+  shows(
+    checks,
+    '~/.config/temper/watch.json: sandbox must be one of "off", "incus"',
+    'correct ~/.config/temper/watch.json',
+  );
   assert.doesNotMatch(checks, /sandbox — off/);
   assert.deepEqual(t.calls('incus'), []);
   assert.equal(code, 1);
@@ -271,8 +275,8 @@ test('install changes nothing while a sandbox check is broken', async () => {
   assert.equal(existsSync(unit), false);
 });
 
-test('install with sandboxing off runs no incus', async () => {
-  const t = await ready({ sandbox: false });
+test('install with the sandbox off runs no incus', async () => {
+  const t = await ready({ sandbox: 'off' });
   rmSync(unitPath(t.home));
   await main(['install'], t.vm);
   assert.deepEqual(t.calls('incus'), []);

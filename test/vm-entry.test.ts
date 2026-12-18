@@ -303,7 +303,7 @@ test('temper run warns that cards run unsandboxed only while sandboxing is off',
   const warned = await off.run([], (child) => child.kill('SIGTERM'));
   assert.match(warned.stderr, /cards run unsandboxed/);
   const on = await copyOf();
-  writeFileSync(join(on.config, 'watch.json'), '{ "sandbox": true }');
+  writeFileSync(join(on.config, 'watch.json'), '{ "sandbox": "incus" }');
   const quiet = await on.run();
   assert.doesNotMatch(quiet.stderr, /unsandboxed/);
 });
@@ -376,7 +376,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   start      Undo stop: switch the watcher back on.
   update     Install the newest temper, and its plugins with it, after the current card.
   rotate     Replace the GitHub token or AI Snr Dev's Kaneo password.
-  sandbox    Turn sandboxing on or off, or say which it is.
+  sandbox    Set the sandbox, off or incus, or say which is set.
   logs       Follow what the watcher is doing.
   prune      Delete what finished cards and unlinked repos left on this VM.
   uninstall  Remove the watcher from this VM, and its files if you want.
