@@ -723,6 +723,28 @@ describe('the log of how a hand update ended', { concurrency: 4 }, () => {
     assert.match(events(t), /update: failed — npm error code ENOSPC\n$/);
   });
 
+  test('with no header the last thing said is the reason', async () => {
+    const t = await running();
+    await recorded(t.vm, 'update', async (v) => {
+      v.err('warning: the cache is old');
+      v.err('npm error code ENOSPC');
+      return 1;
+    });
+    assert.match(events(t), /update: failed — npm error code ENOSPC\n$/);
+  });
+
+  test('a warning that ends in a colon is not taken for the reason', async () => {
+    const t = await running();
+    await recorded(t.vm, 'update', async (v) => {
+      v.err('warning, the cache is old:');
+      v.err('  it was made by npm 8');
+      v.err("npm couldn't install temper 0.18.0:");
+      v.err('  npm error code ENOSPC');
+      return 1;
+    });
+    assert.match(events(t), /update: failed — npm error code ENOSPC\n$/);
+  });
+
   test('a code from a Ctrl-C logs nothing', async () => {
     const t = await running();
     const { code } = await recorded(t.vm, 'update', async () => {

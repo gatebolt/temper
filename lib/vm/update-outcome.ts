@@ -55,21 +55,19 @@ export async function recorded(
   who: Who,
   fn: (vm: Vm) => Promise<number>,
 ): Promise<{ code: number; outcome: UpdateOutcome }> {
-  // The reason is the line under a header that ends in a colon, as npm's is; without a header, the first line.
-  let kept = '';
-  let first = '';
-  let afterHeader = false;
+  // What was said last is the reason: the line under the last header that ends in a colon, as npm's is, else the last line.
+  const said: string[] = [];
   const watched: Vm = {
     ...vm,
     err: (line) => {
       const text = firstLine(line);
-      if (text) {
-        first ||= text;
-        if (afterHeader) kept ||= text;
-        afterHeader = text.endsWith(':');
-      }
+      if (text) said.push(text);
       vm.err(line);
     },
+  };
+  const reason = () => {
+    const header = said.findLastIndex((text, n) => text.endsWith(':') && n < said.length - 1);
+    return header >= 0 ? said[header + 1] : said.at(-1);
   };
   const at = new Date(vm.now()).toISOString();
   const from = readVersion(vm.pluginDir);
@@ -90,7 +88,7 @@ export async function recorded(
   // Ctrl-C ends it with 130: that is a cancel, not a failure.
   if (code !== 0 && vm.signal.aborted) return { code, outcome: { at, result: 'failed', why: 'cancelled' } };
   if (code !== 0)
-    return { code, outcome: end({ at, result: 'failed', why: why(kept || first || `it ended with ${code}`) }) };
+    return { code, outcome: end({ at, result: 'failed', why: why(reason() || `it ended with ${code}`) }) };
   const to = readVersion(vm.pluginDir);
   if (to !== from)
     return { code, outcome: end({ at, result: 'updated', from: versionText(from), to: versionText(to) }) };
