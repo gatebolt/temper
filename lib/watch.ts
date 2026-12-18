@@ -21,8 +21,7 @@ import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
 import {
-  CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, PLUGIN_IN, containerName, launch, pushPlugin, pushRepo, remove,
-  removeLeftovers, sessionCommand,
+  CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, containerName, prepare, remove, removeLeftovers,
 } from './card-container.ts';
 import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
@@ -1211,6 +1210,8 @@ async function reapLeftovers(o: Options) {
   }
 }
 
+const runIncus = (o: Options) => runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS);
+
 async function deleteContainers(o: Options) {
   try {
     const { deleted, failed } = await removeLeftovers(runProgram(o.env, CONTAINER_RUN_MS));
@@ -1301,14 +1302,13 @@ function writeCardGitConfig(o: Options) {
   return file;
 }
 
-// What a card session runs: claude on the VM, or `incus exec` into the card's container.
 type Spawn = { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
 
 // Only the user's settings and the generated ones: a project's .claude/settings.json or .mcp.json, which a landed card
 // could have changed, would run its hooks and servers.
-const claudeArgs = (prompt: string, run: CardRun, settings: string[], pluginDir: string) => ['-p', prompt,
+const claudeArgs = (prompt: string, run: CardRun, settings: string[]) => ['-p', prompt,
   '--session-id', run.sessionId, ...settings, '--setting-sources', 'user', '--strict-mcp-config', '--permission-mode',
-  'bypassPermissions', '--output-format', 'stream-json', '--verbose', '--plugin-dir', pluginDir];
+  'bypassPermissions', '--output-format', 'stream-json', '--verbose'];
 
 function onVm(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, run: CardRun, keyFile: string): Spawn {
   const { settingsPath, envFile } = writeCardSettings(o, m, ctx, card);
@@ -1316,7 +1316,7 @@ function onVm(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, ru
   // No Kaneo key in the session's environment, where /proc/<pid>/environ would show it: temper-board reads the
   // session's own key file.
   return {
-    command: o.claude, args: claudeArgs(prompt, run, ['--settings', settingsPath], o.pluginDir), cwd: ctx.clone,
+    command: o.claude, args: [...claudeArgs(prompt, run, ['--settings', settingsPath]), '--plugin-dir', o.pluginDir], cwd: ctx.clone,
     env: {
       ...withoutSecrets(o.env), PATH: `${wrappers}:${o.env.PATH ?? ''}`, TEMPER_KANEO_PROJECT: ctx.projectId,
       TEMPER_CARD: card.ticket, CLAUDE_ENV_FILE: envFile, GIT_CONFIG_GLOBAL: writeCardGitConfig(o),
@@ -1326,22 +1326,17 @@ function onVm(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, ru
   };
 }
 
-// Fills the container named `name` with the plugin and the card's repo; the session is `incus exec` run on the VM.
+// The session runs on the VM through `incus exec`.
 async function inContainer(o: Options, ctx: Ctx, card: Card, prompt: string, run: CardRun,
   { name, base, branch }: { name: string; base: string; branch?: string }): Promise<Spawn> {
-  const runIncus = runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS);
   const tmpDir = path.join(o.paths.cards, `${card.ticket}.container`);
   mkdirSync(tmpDir, { recursive: true });
-  await launch(runIncus, { name, ticket: card.ticket, limits: o.sandboxLimits, pause: o.sleep });
-  await pushPlugin(runIncus, { name, pluginDir: o.pluginDir });
-  const cwd = await pushRepo(runIncus, { name, clone: ctx.clone, main: ctx.main, base,
-    remote: ctx.host.remote, branch, tmpDir });
-  const { command, args } = sessionCommand({ name, cwd, ticket: card.ticket, sessionId: run.sessionId,
-    claudeArgs: claudeArgs(prompt, run, [], PLUGIN_IN) });
+  const { command, args } = await prepare(runIncus(o), { name, ticket: card.ticket, limits: o.sandboxLimits,
+    pause: o.sleep, pluginDir: o.pluginDir, clone: ctx.clone, main: ctx.main, base, branch, remote: ctx.host.remote,
+    tmpDir, sessionId: run.sessionId, claudeArgs: claudeArgs(prompt, run, []) });
   return { command, args, cwd: o.paths.cards, env: withoutSecrets(o.env) };
 }
 
-// Fills `run` as output arrives: the last line, the usage, the result and when it last made progress.
 function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: CardState, how: Spawn) {
   const session = startSession({
     ...how, pidFile: cardPidFile(o, card.ticket),
@@ -1657,7 +1652,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     }
     await endKey();
     if (container) {
-      await remove(runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS), container).catch((err) =>
+      await remove(runIncus(o), container).catch((err) =>
         o.post(`${card.ticket} watch: note — could not delete the container ${container}: ${firstLine(err)}`));
     }
     if (sessionGone(m)) setCurrent(o, m, null);

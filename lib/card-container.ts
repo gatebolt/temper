@@ -7,9 +7,9 @@ export type SandboxLimits = { memory: string; cpus: number; disk: string; proces
 
 export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 };
 
-export const CARD_TAG = 'user.temper.card';
-export const PLUGIN_IN = '/opt/temper';
-export const CLAUDE_PLACEHOLDER = 'temper-placeholder-login';
+const CARD_TAG = 'user.temper.card';
+const PLUGIN_IN = '/opt/temper';
+const CLAUDE_PLACEHOLDER = 'temper-placeholder-login';
 export const CONTAINER_RUN_MS = 300_000;
 
 const HOME = '/home/ubuntu';
@@ -19,7 +19,7 @@ const AS_CARD_USER = ['--user', '1000', '--group', '1000'];
 
 export const containerName = (ticket: string, runId: string) => `temper-${ticket}-${runId.slice(0, 8)}`.toLowerCase();
 
-export const repoIn = (clone: string) => `${HOME}/${path.basename(clone)}`;
+const repoIn = (clone: string) => `${HOME}/${path.basename(clone)}`;
 
 async function incus(run: Run, what: string, args: string[]) {
   const r = await run('incus', args);
@@ -34,7 +34,7 @@ const asCard = (run: Run, name: string, cmd: string[]) =>
 const READY_TRIES = 30;
 const READY_PAUSE_MS = 1000;
 
-export async function launch(run: Run,
+async function launch(run: Run,
   o: { name: string; ticket: string; limits: SandboxLimits; pause: (ms: number) => Promise<void> }) {
   const { memory, cpus, disk, processes } = o.limits;
   await incus(run, 'launch', ['launch', SANDBOX_IMAGE, o.name, '-s', SANDBOX_POOL, '-c', 'security.nesting=true',
@@ -48,7 +48,7 @@ export async function launch(run: Run,
   throw new Error('launch failed: the container never became ready');
 }
 
-export async function pushRepo(run: Run,
+async function pushRepo(run: Run,
   o: { name: string; clone: string; main: string; base: string; remote: string; branch?: string; tmpDir: string }) {
   const repo = repoIn(o.clone);
   const bundle = path.join(o.tmpDir, 'repo.bundle');
@@ -73,7 +73,7 @@ export async function pushRepo(run: Run,
   return repo;
 }
 
-export async function pushPlugin(run: Run, o: { name: string; pluginDir: string }) {
+async function pushPlugin(run: Run, o: { name: string; pluginDir: string }) {
   await incus(run, 'file push', ['file', 'push', '-r', o.pluginDir, `${o.name}/opt/`]);
   const base = path.basename(o.pluginDir);
   if (base !== 'temper') await asRoot(run, o.name, ['mv', `/opt/${base}`, PLUGIN_IN]);
@@ -81,13 +81,27 @@ export async function pushPlugin(run: Run, o: { name: string; pluginDir: string 
   await asRoot(run, o.name, ['chmod', '-R', 'a+rX,go-w', PLUGIN_IN]);
 }
 
-export function sessionCommand(o: { name: string; cwd: string; ticket: string; sessionId: string; claudeArgs: string[] }) {
+function sessionCommand(o: { name: string; cwd: string; ticket: string; sessionId: string; claudeArgs: string[] }) {
   return {
     command: 'incus' as const,
     args: ['exec', o.name, ...AS_CARD_USER, '--cwd', o.cwd, '--env', `HOME=${HOME}`, '--env', `PATH=${PATH_IN}`,
       '--env', `TEMPER_CARD=${o.ticket}`, '--env', `TEMPER_SESSION_ID=${o.sessionId}`,
-      '--env', `CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_PLACEHOLDER}`, '--', 'claude', ...o.claudeArgs],
+      // The real login never enters the container.
+      '--env', `CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_PLACEHOLDER}`, '--', 'claude', ...o.claudeArgs, '--plugin-dir', PLUGIN_IN],
   };
+}
+
+// Launches the card's container, fills it with the plugin and the card's repo, and returns the session to run on the
+// VM. `claudeArgs` leaves out the plugin dir.
+export async function prepare(run: Run, o: {
+  name: string; ticket: string; limits: SandboxLimits; pause: (ms: number) => Promise<void>; pluginDir: string;
+  clone: string; main: string; base: string; branch?: string; remote: string; tmpDir: string; sessionId: string;
+  claudeArgs: string[];
+}) {
+  await launch(run, o);
+  await pushPlugin(run, o);
+  const cwd = await pushRepo(run, o);
+  return sessionCommand({ ...o, cwd });
 }
 
 export const remove = async (run: Run, name: string) => {
