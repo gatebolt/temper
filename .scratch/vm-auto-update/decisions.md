@@ -17,3 +17,8 @@
 7. Timer lifecycle: temper install creates it, temper update checks it at the end of every update (finish-update), both unless the setting is off; temper auto-update on/off creates/deletes it; temper uninstall always deletes it. Off stays off until temper auto-update on.
 8. Long cards: the automatic update waits as long as the current card takes (no cap), holding the queue and the lock, as temper update by hand does.
 9. Tests: through temper commands on the fake VM (fake npm, fake systemctl); plus real systemd (systemd-analyze verify/calendar) on the unit files inside a pinned Docker container, folded into pnpm test, same on Mac and CI, no skip, no env switch.
+
+Decided during the build:
+
+10. The failure `why` is the reason line: the first line under the last stderr line that ends in `:`, or, without one, the last stderr line. It is not literally the first stderr line, because temper's own first line is a header (`npm couldn't install temper X:`) that hides npm's reason.
+11. A hand `temper update` logs every outcome the nightly run does, not only updated and failed: `update: nothing to do — …`, `update: failed — another command is at work`. The log reads the same for both.
