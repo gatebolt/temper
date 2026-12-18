@@ -253,7 +253,7 @@ function webVarChecks(vm: Vm, r: RunResult): Check[] {
 }
 
 // What the watcher's service finds, or with `installing` what the unit that temper install writes will. What a missing
-// program would also fail is left out: its own check says it. With `sandbox`, `sandbox docker` replaces the docker check.
+// program would also fail is left out: its own check says it.
 export async function toolChecks(given: Vm, { installing = false, sandbox = false } = {}): Promise<Check[]> {
   // temper update runs npm in the user's shell, and systemd is asked from there.
   const shell = limited(given);

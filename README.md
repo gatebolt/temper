@@ -501,11 +501,11 @@ sessions run on the same machine. Limit what that token can reach:
   can push branches, so this is what keeps anything but a reviewed pull request
   off main. Private repos need GitHub Pro, Team or Enterprise for it; without it,
   only the review of each pull request stands between the watcher and main.
-- **Card sessions share the watcher's Linux user** until sandboxing (TEMPER-1)
-  lands. The guards below keep a card from the token and from the watcher's own
-  files by matching commands, which a script can get past: give the VM nothing
-  that user shouldn't have. Sandboxing has a setting and a setup, in
-  [docs/sandbox.md](docs/sandbox.md), but cards can't run in it yet.
+- **Card sessions share the watcher's Linux user.** The guards below keep a card
+  from the token and from the watcher's own files by matching commands, which a
+  script can get past: give the VM nothing that user shouldn't have. Sandboxing
+  has a setting and a setup, in [docs/sandbox.md](docs/sandbox.md), but cards
+  can't run in it yet.
 
 ### The `temper` command
 

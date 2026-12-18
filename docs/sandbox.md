@@ -112,6 +112,8 @@ Then make the pool:
 sudo incus storage create temper-cards zfs size=90GiB volume.zfs.use_refquota=true
 ```
 
+`size=90GiB` makes the pool a loop file of about 90 GB inside the VM's disk.
+
 The name `temper-cards` is fixed: temper looks for that pool and no other.
 
 - **Why ZFS:** a card can't get past its disk limit, as it can on btrfs. A card's
@@ -251,7 +253,9 @@ build it from a container, then publish it.
    ```
 
    Claude Code, with the [official install script](https://code.claude.com/docs/en/setup).
-   Don't sign it in.
+   The image holds no Claude login: each card's container gets a placeholder login
+   when it is launched (a later step), and a proxy on the VM puts in the real one.
+   So don't sign Claude Code in here.
 
    ```sh
    curl -fsSL https://claude.ai/install.sh | bash

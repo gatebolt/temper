@@ -35,7 +35,6 @@ const restricted = broken(
   `${SANDBOX_DOCS}#the-watchers-incus-access`,
 );
 
-// The leading major.minor, or null.
 function version(text: unknown): number[] | null {
   const match = /^(\d+)\.(\d+)/.exec(String(text ?? ''));
   return match ? [Number(match[1]), Number(match[2])] : null;
@@ -105,7 +104,6 @@ function imageCheck(r: Answer): SandboxCheck {
 }
 
 // One root cause is reported once: what Incus can't be asked, or is too old to ask, leaves out what comes after it.
-// `groups` are those of the watcher's service, when this process isn't it.
 export async function sandboxChecks(run: Run, env: NodeJS.ProcessEnv, groups?: number[]): Promise<SandboxCheck[]> {
   const [server, docker] = await Promise.all([run('incus', ['query', '/1.0']), run('docker', ['--version'])]);
   const dockerCheck =

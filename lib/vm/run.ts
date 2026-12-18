@@ -53,7 +53,7 @@ export async function run({
   try {
     sandboxed = readWatchSettings().sandbox;
   } catch {
-    /* runWatcher throws the same error */
+    // unreadable
   }
   if (process.platform !== 'darwin' && !sandboxed) {
     process.stderr.write(`temper: ${UNSANDBOXED_WARNING.replace(/^watch: /, '')}\n`);

@@ -42,7 +42,6 @@ const pool = (changes: object) =>
 
 type Options = { sandbox?: unknown; mode?: number; socketFile?: string; programs?: Record<string, string> };
 
-// A VM with everything in order, and sandboxing on unless told otherwise.
 async function ready({ sandbox = true, mode = 0o600, socketFile = socket(mode), programs = {} }: Options = {}) {
   const net = web();
   const t = fakeVm({

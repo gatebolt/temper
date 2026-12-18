@@ -17,7 +17,6 @@ export function sandboxSetting(vm: Vm): { sandbox: boolean; problem: Check[] } {
   }
 }
 
-// The sandbox checks, run as the watcher's service user.
 export async function sandboxSurvey(vm: Vm, { installing = false } = {}) {
   const groups = await serviceGroups(vm);
   return sandboxChecks(asService(vm, { installing }).run, vm.env, groups);
