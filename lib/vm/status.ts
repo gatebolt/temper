@@ -61,7 +61,6 @@ function lastRun(vm: Vm, o: UpdateOutcome) {
   return `last ran ${localTime(vm, o.at)}, ${said}`;
 }
 
-// HH:MM when today, tomorrow HH:MM when tomorrow, else the date and time.
 function nextTime(vm: Vm, iso: string) {
   const when = localTime(vm, iso);
   const tomorrow = new Date(vm.now());
