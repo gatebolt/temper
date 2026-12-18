@@ -19,8 +19,8 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 // ---- the GitHub host, against a bare repo as its remote and a fake gh ----
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit(args).trim();
-const { githubHost } = await import('../lib/githost/github.mjs');
-const { distrustedConfig } = await import('../lib/safe-git.mjs');
+const { githubHost } = await import('../lib/githost/github.ts');
+const { distrustedConfig } = await import('../lib/safe-git.ts');
 const { fakeGh, fakeGhEnv } = await import('./helpers/fake-gh.mjs');
 const { fakeBin } = await import('./helpers/fake-bin.mjs');
 

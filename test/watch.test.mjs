@@ -1,10 +1,10 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
+  symlinkSync, writeFileSync,
 } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -20,18 +20,22 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { createClient } from '../lib/kaneo.mjs';
-import { createBoard, MOVE_MARKER } from '../lib/board.mjs';
-import { withSession } from '../lib/kaneo-auth.mjs';
-import { keyNames } from '../lib/keys.mjs';
-import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
-import { githubHost } from '../lib/githost/github.mjs';
-import { mirrorDir } from '../lib/paths.mjs';
-import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
+import { createClient } from '../lib/kaneo.ts';
+import { createBoard, MOVE_MARKER } from '../lib/board.ts';
+import { withSession } from '../lib/kaneo-auth.ts';
+import { keyNames } from '../lib/keys.ts';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
+import { githubHost } from '../lib/githost/github.ts';
+import { isStateName, mirrorDir, statePaths } from '../lib/paths.ts';
+import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { readVersion } from '../lib/version.ts';
+import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
   FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
-} from '../lib/watch.mjs';
+} from '../lib/watch.ts';
+import { tempDir } from './helpers/temp-dir.ts';
+import { temperProcess } from './helpers/temper-process.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-WATCH-SECRET-987';
@@ -63,9 +67,9 @@ async function setup({
   appIn = 'ws1',
 } = {}) {
   // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
-  // limit is lifted with it: kaneo-auth.test holds the fake to the limit, and test/live holds Kaneo to it.
+  // limit is lifted with it.
   fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-')));
+  const base = tempDir('temper-watch-');
   const home = join(base, 'home');
   mkdirSync(join(home, '.config', 'temper'), { recursive: true, mode: 0o700 });
   // temper-board run by hand reads the user's key file; the watcher and its card sessions never do.
@@ -252,6 +256,8 @@ test('a built ticket is landed as a PR to main in the next cycle', async () => {
   const card = await t.card('s');
   assert.ok(!card.labels.includes('ready-to-land'));
   assert.match(card.description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
+  assert.ok(t.comments('s').includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${readVersion(ROOT)}`),
+    t.comments('s').join('\n'));
   assert.equal(t.calls().length, 1, 'no session for a landed card');
 });
 
@@ -432,7 +438,6 @@ test('a card whose PR was left to the user, answered to Ready and cut short by a
   controller.abort();
   await first;
   assert.equal(await t.column('s'), 'In Progress');
-  // A new watcher.
   assert.equal(await runCycle({ ...t.opts }), 'ran');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-1 resume base=main']);
 });
@@ -520,6 +525,58 @@ test('a mirror with config the watcher didn\'t write waits with what to do, and 
   assert.throws(() => git(['--git-dir', mirror, 'config', '--get', 'http.proxy']), 'a new mirror, without the proxy');
 });
 
+test('status.json names each board whose clone or mirror can not be opened, with why and how to put it right', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  const skipped = async () => {
+    assert.equal(await runCycle(t.opts), 'idle');
+    return t.status().skipped;
+  };
+  const kan = (reason, fix) => [{ name: 'KAN (o/app)', reason, passes: false, fix }];
+  assert.deepEqual(await skipped(), []);
+  const notes = join(t.clone(), 'notes.txt');
+  writeFileSync(notes, 'mine\n');
+  assert.deepEqual(await skipped(), kan('clone has uncommitted changes',
+    `git -C "${t.clone()}" status shows them: move them elsewhere, or undo them`));
+  rmSync(notes);
+  git(['-C', t.clone(), 'checkout', '-q', '-b', 'side']);
+  assert.deepEqual(await skipped(), kan('clone is not on main', `git -C "${t.clone()}" switch main`));
+  git(['-C', t.clone(), 'checkout', '-q', 'main']);
+  git(['-C', t.clone(), 'config', 'core.fsmonitor', '/nonexistent/hook']);
+  assert.deepEqual(await skipped(), kan('clone git config has core.fsmonitor; remove it', null));
+  git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
+  const mirror = mirrorDir(t.home, 'o/app');
+  git(['--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);
+  assert.deepEqual(await skipped(), kan(`mirror ${mirror} has config the watcher didn't write (http.proxy); `
+    + 'remove the mirror and the watcher rebuilds it', null));
+  git(['--git-dir', mirror, 'config', '--unset', 'http.proxy']);
+  assert.deepEqual(await skipped(), []);
+  fake.state.projects[0].description = 'GitHub: ../../etc';
+  assert.deepEqual(await skipped(), [{ name: 'KAN (../../etc)', reason: '../../etc is not owner/repo', passes: false,
+    fix: "correct the GitHub: line in the project's description in Kaneo" }]);
+});
+
+test('a repo that can not be fetched is in status.json as one that is tried again, without a secret', async () => {
+  const t = await setup();
+  const host = { ...t.hosts['o/app'], fetch: () => { throw new Error(`no route for ${BOT_PASSWORD}`); } };
+  const hostFor = (repo) => (repo === 'o/app' ? host : t.hosts[repo]);
+  assert.equal(await runCycle({ ...t.opts, hostFor }), 'idle');
+  assert.deepEqual(t.status().skipped,
+    [{ name: 'KAN (o/app)', reason: 'could not fetch: no route for ***', passes: true, fix: null }]);
+});
+
+test('a clone whose main has commits of its own is in status.json with how to put it right', async () => {
+  const t = await setup();
+  assert.equal(await runCycle(t.opts), 'idle');
+  const { seed } = t.repos['o/app'];
+  for (const dir of [seed, t.clone()]) git([...ID, '-C', dir, 'commit', '-q', '--allow-empty', '-m', `in ${dir}`]);
+  git(['-C', seed, 'push', '-q', 'origin', 'main']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  const [{ reason, passes, fix }] = t.status().skipped;
+  assert.match(reason, /^clone's main does not fast-forward to origin\/main: /);
+  assert.deepEqual([passes, fix], [false, `git -C "${t.clone()}" log origin/main..main shows what only it has: save that `
+    + `elsewhere, then git -C "${t.clone()}" reset --hard origin/main`]);
+});
+
 test('the clone fast-forwards its main to GitHub\'s each cycle', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
   assert.equal(await runCycle(t.opts), 'ran');
@@ -563,15 +620,21 @@ test('writes status.json and timestamped events', async () => {
   assert.doesNotMatch(t.events(), /Reading/);
 });
 
-test('status.json names the card being built and its phase while it runs', async () => {
+test('status.json names the card being built, its phase and when it started, while it runs', async () => {
   const t = await setup({
     cards: [{ key: 'a', type: 'story' }],
-    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] },
+    script: { '*': [{ emit: 'build: task 1/1 — go' }, { sleep: 700 }, { emit: 'check: gates — running' },
+      { sleep: 1500 }, ...done] },
   });
+  const phase = (name) => waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === name,
+    `the ${name} phase in status.json`);
+  const before = Date.now();
   const running = runCycle(t.opts);
-  await waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === 'check',
-    'the check phase in status.json');
-  assert.deepEqual(t.status().current, { ticket: 'KAN-1', phase: 'check' });
+  await phase('build');
+  const { startedAt } = t.status().current;
+  assert.ok(Date.parse(startedAt) >= before && Date.parse(startedAt) <= Date.now(), startedAt);
+  await phase('check');
+  assert.deepEqual(t.status().current, { ticket: 'KAN-1', phase: 'check', startedAt });
   await running;
   assert.equal(t.status().current, null);
 });
@@ -682,7 +745,7 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
 });
 
 test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
-  const base = realpathSync(await mkdtemp(join(tmpdir(), 'temper-watch-settings-')));
+  const base = tempDir('temper-watch-settings-');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024 });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
@@ -904,6 +967,8 @@ test('the wrap-up runs once the tree is done, and a wrapped initiative gets one 
     ['project/kan-1-ship-it', 'main', 'feat(KAN-1): ship it', prs[0].body]);
   assert.match(prs[0].body, /^Shipped it all\.\n\nTemper-Card: KAN-1\nTemper-Sessions: [\w-]+\n$/);
   assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
+  assert.ok(t.comments('init').includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${readVersion(ROOT)}`),
+    t.comments('init').join('\n'));
   assert.equal(t.calls().length, 1, 'one wrap-up');
 });
 
@@ -1034,6 +1099,7 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
     stateDir: t.state, safetyNetDir: join(t.state, 'safety-net'),
     mirrorsDir: join(t.home, '.local', 'share', 'temper-watch', 'mirrors'),
+    trashDir: join(t.home, '.local', 'share', 'temper-watch', 'pruned'),
     protectedDirs: [join(t.home, '.local', 'share', 'temper-watch', 'bin'),
       join(t.home, '.local', 'share', 'temper-watch', 'hooks')] });
   const hook = join(t.home, '.local', 'share', 'temper-watch', 'hooks', 'commit-msg');
@@ -1042,6 +1108,7 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.deepEqual([call.env.GIT_CONFIG_COUNT, call.env.GIT_CONFIG_KEY_0, call.env.GIT_CONFIG_VALUE_0],
     ['1', 'core.hooksPath', join(t.home, '.local', 'share', 'temper-watch', 'hooks')]);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
+  assert.deepEqual(readdirSync(t.state).filter((name) => !isStateName(name)), [], 'temper uninstall would not know these');
 });
 
 test('the card session gets no GitHub token and a git config with only the user\'s identity', async () => {
@@ -1135,6 +1202,111 @@ test('records tokens and cost in the card state and the cost in its session comm
   assert.deepEqual(state.tokens, { input: 1010, output: 205 });
   assert.equal(state.costUsd, 1.25);
   assert.equal(state.fixRounds, 0);
+});
+
+const initEvent = { raw: JSON.stringify({ type: 'system', subtype: 'init', claude_code_version: '2.1.351',
+  plugins: [{ name: 'superpowers', version: '7.0.2' }, { name: 'mattpocock-skills', version: '1.3.1' }] }) };
+const sessionComment = (t, key) => t.comments(key).find((c) => c.startsWith('🔧 temper: Session ')).split('\n');
+const UPDATED = '⚠ temper was updated from 0.17.0 to 0.18.0 while this session was running, so it may have used files '
+  + 'from both.';
+const noteOf = (t, key) => t.comments(key).find((c) => c.includes('Moved to Blocked')) ?? '';
+
+test('the session comment says which versions the card was built with', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [initEvent, ...done] } });
+  const { pluginDir } = pluginOf(t, '0.17.0');
+  await runCycle({ ...t.opts, pluginDir });
+  const lines = sessionComment(t, 's');
+  assert.match(lines[1], /^Time \d+ min · tokens in 1 \/ out 1 · cost unknown · /);
+  assert.equal(lines[2], "temper 0.17.0, Claude Code 2.1.351, Superpowers 7.0.2, Matt's skills 1.3.1");
+  assert.doesNotMatch(lines.join('\n'), /⚠/);
+});
+
+test('a version that is not known is written unknown', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  const { pluginDir } = pluginOf(t, null);
+  await runCycle({ ...t.opts, pluginDir });
+  assert.equal(sessionComment(t, 's')[2],
+    "temper unknown, Claude Code unknown, Superpowers unknown, Matt's skills unknown");
+});
+
+test('a wrap-up\'s comment has the versions too', async () => {
+  const t = await setup({
+    cards: [{ key: 'init', type: 'initiative', column: 'In Progress' }, { key: 'e', type: 'epic', column: 'Done',
+      parent: 'init' }],
+    script: { '*': [initEvent, { label: 'wrapped' }, result()] },
+  });
+  await runCycle(t.opts);
+  assert.match(sessionComment(t, 'init')[2], /, Claude Code 2\.1\.351, Superpowers 7\.0\.2, /);
+});
+
+// Each way the watcher Blocks a card after its session, with temper updated while the session ran.
+test('a temper update during a session whose card is then Blocked is in the Needs you: note and the comment', async () => {
+  for (const [how, card, script, limits, why] of [
+    ['a session that ends too early', { type: 'story' }, [result()], {}, 'card session ended at In Progress'],
+    ['a session that takes its card over its cost', { type: 'epic', column: 'Testing' }, [
+      { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
+      { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
+      { move: 'In Progress' }, { resultEvent: { total_cost_usd: 9 } }],
+      { cardCostLimitUsd: 5 }, 'budget exceeded — cost $9.00 of $5.00'],
+    ['a wrap-up that leaves no label', { type: 'initiative', column: 'In Progress' }, [result()], {},
+      'the wrap-up session ended without labelling the Initiative wrapped'],
+  ]) {
+    const t = await setup({ cards: [{ key: 's', ...card }, ...(card.type === 'initiative'
+      ? [{ key: 'e', type: 'epic', column: 'Done', parent: 's' }] : [])], script: { '*': script }, limits });
+    const plugin = pluginOf(t, '0.17.0');
+    updateDuringSession(t, plugin, '0.18.0');
+    assert.equal(await runCycle({ ...t.opts, pluginDir: plugin.pluginDir }), 'ran');
+    assert.ok(noteOf(t, 's').includes(`Needs you: ${why}`), t.comments('s').join('\n'));
+    assert.equal(noteOf(t, 's').split('\n').at(-1), UPDATED, how);
+    assert.equal(sessionComment(t, 's')[3], UPDATED, how);
+    await fake.close();
+  }
+});
+
+test('a temper update during a session that Blocked its own card is only in the session comment', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Blocked' }, result()] } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, plugin, '0.18.0');
+  await runCycle({ ...t.opts, pluginDir: plugin.pluginDir });
+  assert.equal(t.comments('s').filter((c) => c.includes(UPDATED)).length, 1);
+  assert.equal(sessionComment(t, 's')[3], UPDATED);
+});
+
+test('a version on disk that can not be read at the end of a session is not called an update', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [result()] } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, plugin, null);
+  await runCycle({ ...t.opts, pluginDir: plugin.pluginDir });
+  assert.doesNotMatch(sessionComment(t, 's').join('\n'), /⚠/);
+  assert.doesNotMatch(noteOf(t, 's'), /⚠/);
+});
+
+// How the session ends makes no difference: there is no card left to Block or comment on.
+test('a card deleted from the board during its session is noted, and the cycle goes on', async () => {
+  for (const [how, card, end, limits] of [
+    ['ends well', { type: 'story' }, [result()], {}],
+    ['crashes', { type: 'story' }, [{ exit: 3 }], {}],
+    ['stalls', { type: 'story' }, [{ sleep: 20_000 }], { stallMs: 1000 }],
+    ['wraps up an Initiative', { type: 'initiative', column: 'In Progress' }, [result()], {}],
+  ]) {
+    const t = await setup({ cards: [{ key: 's', ...card }, ...(card.type === 'initiative'
+      ? [{ key: 'e', type: 'epic', column: 'Done', parent: 's' }] : [])], other: [{ key: 'o', type: 'story' }],
+      script: { 'KAN-1': [{ sleep: 400 }, ...end], '*': done }, limits });
+    const { id } = t.tasks.s;
+    const running = runCycle(t.opts);
+    await waitFor(() => t.calls().length, 'the card session');
+    fake.state.tasks = fake.state.tasks.filter((x) => x.id !== id);
+    const before = fake.state.comments.length;
+    assert.equal(await running, 'ran', how);
+    assert.equal(fake.state.comments.length, before, how);
+    assert.equal(count(t.events(), 'KAN-1 watch: note — deleted from the board during its session; nothing to Block or '
+      + 'comment on\n'), 1, t.events());
+    assert.doesNotMatch(t.events(), /failed/);
+    assert.equal(t.status().current, null);
+    assert.equal(await runCycle(t.opts), 'ran');
+    assert.deepEqual(t.prompts().slice(1), ['/temper:card APP-1 base=main']);
+    await fake.close();
+  }
 });
 
 test('each session leaves one session comment with its commits, files, check, fix round and keys', async () => {
@@ -1299,6 +1471,92 @@ test('no uploaded transcript contains a key, the bot password or the GitHub toke
   }
 });
 
+// `gh auth token` gives what `tokenFile` holds, and fails without it. `rotate` is a shell command that does what temper
+// rotate does to it: a new token, and gh's own hosts.yml written.
+function rotatingGh(t, first) {
+  const dir = join(t.base, 'auth-gh');
+  const tokenFile = join(t.base, 'gh-token');
+  const hosts = join(t.home, '.config', 'gh', 'hosts.yml');
+  mkdirSync(dirname(hosts), { recursive: true });
+  writeFileSync(tokenFile, `${first}\n`);
+  writeFileSync(hosts, 'first\n');
+  fakeBin(dir, 'gh', `#!/bin/sh\n[ "$1 $2" = "auth token" ] && cat "${tokenFile}"\n`);
+  return { tokenFile, opts: { ...t.opts, env: { ...t.env, PATH: `${dir}:${t.env.PATH}` } },
+    rotate: (token) => `echo ${token} > "${tokenFile}"; echo "${token} rotated" > "${hosts}"` };
+}
+const OLD_GITHUB = 'github_pat_OLD111';
+const NEW_GITHUB = 'github_pat_NEW222';
+const useScript = (t, script) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(script));
+const sayingTokens = [{ worktree: 'kan-1-add-thing' }, { emit: `build: one — found ${OLD_GITHUB} and ${NEW_GITHUB}` },
+  { stderr: `warning: ${OLD_GITHUB} and ${NEW_GITHUB}` }, { commit: `feat: add ${OLD_GITHUB} ${NEW_GITHUB}` }, ...done];
+function assertHidden(t, ticket) {
+  const stderr = readFileSync(join(t.state, 'cards', `${ticket}.stderr.log`), 'utf8');
+  const comment = t.comments('s').findLast((c) => /^🔧 temper: Session /.test(c));
+  assert.match(gunzipped(fake.state.uploads), /found \[redacted\] and \[redacted\]/);
+  assert.match(stderr, /^warning: \*\*\* and \*\*\*$/m);
+  assert.ok(t.events().includes(`${ticket} build: one — found *** and ***\n`), t.events());
+  assert.match(comment, /^\S+ .*add \*\*\* \*\*\*/m);
+  for (const token of [OLD_GITHUB, NEW_GITHUB]) {
+    for (const text of [gunzipped(fake.state.uploads), stderr, t.events(), ...t.comments('s')]) {
+      assert.ok(!text.includes(token), `${token} in ${text}`);
+    }
+  }
+}
+
+test('a GitHub token rotated between two sessions is hidden in all that the second leaves', async () => {
+  const t = await setup({ cards: [{ key: 'first', type: 'story' }, { key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  useScript(t, { 'KAN-1': done, 'KAN-2': sayingTokens.map((a) => (a.worktree ? { worktree: 'kan-2-add-thing' } : a)) });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  fake.state.uploads = [];
+  execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assertHidden(t, 'KAN-2');
+});
+
+test('a GitHub token rotated during a session is hidden in all that the session leaves', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  useScript(t, { '*': [{ sh: gh.rotate(NEW_GITHUB) }, ...sayingTokens] });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assertHidden(t, 'KAN-1');
+});
+
+test('a GitHub token rotated during a session that crashes is not in the note that Blocks its card', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  // Only gh knows of the new one: the last line was read before the watcher did.
+  useScript(t, { '*': [{ sh: `echo ${NEW_GITHUB} > "${gh.tokenFile}"` }, { emit: `build: one — found ${NEW_GITHUB}` },
+    { exit: 3 }] });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assert.ok(blockedNote(t, 's', 'Got to: KAN-1 build: one — found ***'), t.comments('s').join('\n'));
+  assert.ok(!t.comments('s').join('\n').includes(NEW_GITHUB));
+});
+
+test('a GitHub token rotated while the watcher lands a card is hidden in what it posts of that', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  const land = async () => {
+    execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
+    throw new Error(`rejected ${OLD_GITHUB} and ${NEW_GITHUB}`);
+  };
+  await runCycle({ ...gh.opts, land });
+  assert.match(t.events(), /^watch: note — landing KAN-1 failed: rejected \*\*\* and \*\*\*$/m);
+  assert.deepEqual(entriesOf(t, 's', 'temper: landing').map((e) => e.description),
+    ['temper: landing — failed: rejected [redacted] and [redacted]']);
+});
+
+test('a GitHub token that can not be read again keeps the ones known hidden, and the card goes on', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const gh = rotatingGh(t, OLD_GITHUB);
+  useScript(t, { '*': [{ sh: `rm "${gh.tokenFile}"` }, { emit: `build: one — found ${OLD_GITHUB}` }, ...done] });
+  assert.equal(await runCycle(gh.opts), 'ran');
+  assert.equal(await runCycle(gh.opts), 'idle');
+  assert.equal(await t.column('s'), 'Done');
+  assert.match(gunzipped(fake.state.uploads), /found \[redacted\]/);
+  assert.match(t.events(), /^KAN-1 build: one — found \*\*\*$/m);
+});
+
 test('a crashed session still gets its session comment', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ exit: 3 }] } });
   assert.equal(await runCycle(t.opts), 'ran');
@@ -1314,7 +1572,7 @@ test('the old Duration comment is gone: tokens and cost are on the one session c
 
 test('a session that lingers after labelling its card ready-to-land is stopped after the grace, and not Blocked',
   async () => {
-  const pidFile = join(tmpdir(), `temper-daemon-${process.pid}-${Date.now()}`);
+  const pidFile = join(tempDir('temper-daemon-'), 'pid');
   const t = await setup({
     cards: [{ key: 's', type: 'story' }], limits: { endGraceMs: 200 },
     script: { '*': [{ daemon: pidFile }, { label: 'ready-to-land' }, { sleep: 60_000 }] },
@@ -1366,6 +1624,122 @@ test('no session starts until Safety Net is installed and configured', async () 
   assert.equal(await t.column('s'), 'Ready');
   assert.equal(count(t.events(), 'watch: waiting — no card session can start: installing cc-safety-net@2.9.6 failed'),
     1, t.events());
+});
+
+test('a paused watcher starts no session, and still lands and follows PRs', async () => {
+  const followed = [];
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }, { key: 'pr', type: 'story', column: 'In Review' }, { ...landingCard, key: 'l' }],
+    script: { '*': ready },
+    land: async ({ card, board }) => {
+      await board.unlabel(card.id, 'ready-to-land');
+      await board.moveCard(card.id, 'In Review', 'PR open');
+      return { ok: true };
+    },
+    upkeep: async ({ rec, board, prs }) => {
+      followed.push(rec.number);
+      await board.moveCard(rec.cardId, 'Done', 'PR merged');
+      prs.drop(rec.cardId);
+      return 'done';
+    },
+  });
+  blockedPr(t, 'pr', 'review');
+  writePause(t.home, 'user');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  assert.deepEqual(followed, [1]);
+  assert.equal(await t.column('pr'), 'Done');
+  assert.equal(await t.column('l'), 'In Review');
+  assert.equal(await t.column('s'), 'Ready');
+});
+
+test('a paused watcher starts no fix session for a red PR', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
+    upkeep: async ({ rec, board, prs }) => {
+      if (rec.phase !== 'ci') return 'skipped';
+      await board.moveCard(rec.cardId, 'In Progress', 'CI red: fix try 1 of 2');
+      prs.update(rec.cardId, { phase: 'fixing' });
+      return 'fix';
+    },
+  });
+  blockedPr(t, 's', 'ci');
+  writePause(t.home, 'user');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  clearPause(t.home);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
+});
+
+test('a pause is acknowledged in the status file once idle', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }, { key: 'b', type: 'story' }],
+    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] } });
+  const running = runCycle(t.opts);
+  await waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === 'check',
+    'the check phase in status.json');
+  const pause = writePause(t.home, 'update');
+  assert.equal(t.status().watcherPaused, null);
+  assert.equal(await running, 'ran');
+  assert.equal(t.status().watcherPaused, null, 'the cycle that ran the card never saw the pause');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+  clearPause(t.home);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.status().watcherPaused, null);
+});
+
+test('a resumed watcher withdraws its acknowledgement before it starts a session', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] } });
+  writePause(t.home, 'user');
+  await runCycle(t.opts);
+  clearPause(t.home);
+  const running = runCycle(t.opts);
+  await waitFor(() => t.status().current, 'a card in status.json');
+  assert.equal(t.status().watcherPaused, null);
+  await running;
+});
+
+test('a new pause straight after another is acknowledged with its own start', async () => {
+  const t = await setup();
+  writePause(t.home, 'user', () => Date.UTC(2026, 0, 1));
+  await runCycle(t.opts);
+  const second = writePause(t.home, 'rotate', () => Date.UTC(2026, 0, 2));
+  await runCycle(t.opts);
+  assert.equal(t.status().watcherPaused.since, second.since);
+});
+
+test('a pause is acknowledged while Safety Net can not be installed', async () => {
+  const t = await setup({ safetyNet: false });
+  const npm = fakeBin(join(t.base, 'npmbin'), 'npm', '#!/bin/sh\necho "registry unreachable" >&2\nexit 1\n');
+  const pause = writePause(t.home, 'update');
+  assert.equal(await runCycle({ ...t.opts, npm }), 'idle');
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+});
+
+test('a pause and its end are each said once', async () => {
+  const t = await setup();
+  writePause(t.home, 'user', () => Date.UTC(2026, 0, 1));
+  await runCycle(t.opts);
+  await runCycle(t.opts);
+  clearPause(t.home);
+  await runCycle(t.opts);
+  await runCycle(t.opts);
+  assert.equal(count(t.events(), 'watch: paused — by user since 2026-01-01T00:00:00.000Z; no card session starts\n'), 1,
+    t.events());
+  assert.equal(count(t.events(), 'watch: pause ended\n'), 1, t.events());
+});
+
+test('an unreadable pause file pauses the watcher', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready } });
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(statePaths(t.home).pause, '{"since": "20');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(t.calls().length, 0);
+  assert.equal(t.status().watcherPaused.idle, true);
 });
 
 const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
@@ -1506,7 +1880,7 @@ test('a board where the bot has an extra right is skipped and named; the other b
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
   assert.equal(await t.column('o'), 'Ready');
   assert.equal(count(t.events(), skipLine('AI Snr Dev has extra right task:delete')), 1, t.events());
-  assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete' }]);
+  assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete', passes: false }]);
 });
 
 test('a board where the bot is missing a right is skipped and named', async () => {
@@ -1643,7 +2017,7 @@ test('a 403 in a per-board step skips each refused board under its own name', as
   const reason = 'Kaneo refused a request (403); checking AI Snr Dev\'s rights again next cycle';
   assert.equal(count(t.events(), `watch: skipped — KAN (o/app): ${reason}\n`), 1, t.events());
   assert.equal(count(t.events(), `watch: skipped — APP (o/other): ${reason}\n`), 1, t.events());
-  assert.deepEqual(t.status().skipped.map((x) => x.name).sort(), ['APP (o/other)', 'KAN (o/app)']);
+  assert.deepEqual(t.status().skipped.map((x) => [x.name, x.passes]).sort(), [['APP (o/other)', true], ['KAN (o/app)', true]]);
 });
 
 test('the watcher key is deleted when runWatcher stops', async () => {
@@ -1657,7 +2031,8 @@ test('the watcher key is deleted when runWatcher stops', async () => {
   assert.equal(during.length, 1);
   assert.deepEqual(watcherKeys(), []);
   assert.match(t.events(), new RegExp(`^watch: key — deleted ${TAG} watcher \\S+ \\(id ${during[0]}, starts \\S+\\)`, 'm'));
-  assert.equal(t.events().split('\n')[0], 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)');
+  assert.deepEqual(t.events().split('\n').slice(0, 3), [`watch: started — temper ${readVersion(ROOT)}`,
+    UNSANDBOXED_WARNING, 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)']);
 });
 
 test('the watcher swaps its own key after 22 hours of fake time', async () => {
@@ -1738,7 +2113,8 @@ test('the session\'s argv carries --session-id <uuid> and its env names the key 
   for (const k of made) assert.ok(!JSON.stringify(call).includes(k.key), `${k.name} reached the session's env`);
   const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
   const shown = readFileSync(shLog, 'utf8');
-  assert.match(shown, /^-rw------- /m);
+  // macOS marks a file that has attributes with an @.
+  assert.match(shown, /^-rw-------[ @]/m);
   assert.ok(shown.includes(`url=${fake.url}\nkey=${key.key}\n`), shown);
   assert.deepEqual(t.cardState('KAN-1').sessions, [id]);
 });
@@ -1843,6 +2219,91 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
   assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
 });
 
+// A plugin folder whose version a test can change, or take away with null.
+function pluginOf(t, version) {
+  const pluginDir = join(t.base, 'plugin');
+  const file = join(pluginDir, '.claude-plugin', 'plugin.json');
+  mkdirSync(dirname(file), { recursive: true });
+  const set = (v) => (v === null ? rmSync(file, { force: true }) : writeFileSync(file, JSON.stringify({ version: v })));
+  set(version);
+  return { pluginDir, file, set };
+}
+// Runs the watcher until its first poll wait, or until it stops on its own.
+async function watchUntilIdle(opts) {
+  const controller = new AbortController();
+  await runWatcher({ ...opts, signal: controller.signal, pollMs: () => 7777, sleep: async (ms) => {
+    if (ms === 7777) controller.abort();
+    else await sleep(ms);
+  } });
+}
+// Every session starts by writing the version on disk, or taking it away with null, as an npm update would.
+function updateDuringSession(t, { file }, version) {
+  const scriptFile = join(t.base, 'script.json');
+  const sh = version === null ? `rm -f '${file}'` : `printf '{"version": "${version}"}' > '${file}'`;
+  const script = Object.entries(JSON.parse(readFileSync(scriptFile, 'utf8')));
+  writeFileSync(scriptFile, JSON.stringify(Object.fromEntries(script.map(([k, actions]) => [k, [{ sh }, ...actions]]))));
+  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
+}
+
+test('each start is logged with its version', async () => {
+  for (const [version, said] of [['0.17.0', '0.17.0'], [null, 'unknown']]) {
+    const t = await setup();
+    const { pluginDir } = pluginOf(t, version);
+    await watchUntilIdle({ ...t.opts, pluginDir });
+    assert.deepEqual(t.events().split('\n').slice(0, 2), [`watch: started — temper ${said}`, UNSANDBOXED_WARNING]);
+    assert.equal(t.status().version, version);
+    await fake.close();
+  }
+});
+
+test('a new version on disk stops the watcher before the next card', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, plugin, '0.18.0');
+  await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
+    { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.equal(await t.column('a'), 'Done', 'the card being built finished');
+  assert.equal(await t.column('b'), 'Ready');
+  assert.equal(count(t.events(), 'watch: installed version changed from 0.17.0 to 0.18.0, restarting\n'), 1, t.events());
+  assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'the next watcher can start');
+});
+
+test('a paused watcher lands what is finished, then restarts on a new version too', async () => {
+  const landed = [];
+  const t = await setup({ cards: [landingCard], land: async ({ card, board }) => {
+    landed.push(card.ticket);
+    await board.unlabel(card.id, 'ready-to-land');
+    return { ok: true };
+  } });
+  const plugin = pluginOf(t, '0.17.0');
+  const opts = { ...t.opts, pluginDir: plugin.pluginDir };
+  const pause = writePause(t.home, 'user');
+  const land = opts.land;
+  opts.land = async (given) => { plugin.set('0.18.0'); return land(given); };
+  await assert.rejects(watchUntilIdle(opts), { name: 'VersionChanged' });
+  assert.deepEqual(landed, ['KAN-1']);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+});
+
+test('an unreadable version on disk never stops the watcher', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const plugin = pluginOf(t, '0.17.0');
+  updateDuringSession(t, plugin, null);
+  await watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir });
+  assert.equal(t.prompts().length, 2);
+  assert.doesNotMatch(t.events(), /installed version changed/);
+  assert.equal(t.status().version, '0.17.0', 'the version it runs, not the one on disk');
+});
+
+test('a watcher whose own version could not be read restarts once one can be', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
+  const plugin = pluginOf(t, null);
+  updateDuringSession(t, plugin, '0.18.0');
+  await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
+    { name: 'VersionChanged', from: 'unknown', to: '0.18.0' });
+});
+
 test('runWatcher sleeps the poll interval only after a cycle with nothing to do', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
   const controller = new AbortController();
@@ -1855,21 +2316,359 @@ test('runWatcher sleeps the poll interval only after a cycle with nothing to do'
   assert.deepEqual(slept.filter((s) => s.ms === 7777), [{ ms: 7777, sessions: 2 }]);
 });
 
+const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
+const REFUSED = () => new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 });
+// A fetch whose every board call is answered by `answer` while `failing()` holds; signing in works.
+const failingFetch = (answer, failing = () => true) => async (url, init) => (
+  !String(url).includes('/api/auth/') && failing() ? answer() : globalThis.fetch(url, init));
+
 test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', async () => {
   const t = await setup();
   const controller = new AbortController();
-  let failures = 6;
-  // Signing in works; the board calls after it fail.
-  const fetch = async (url, init) => {
-    if (!String(url).includes('/api/auth/') && failures-- > 0) throw new TypeError('ECONNREFUSED');
-    return globalThis.fetch(url, init);
-  };
-  const slept = [];
-  await runWatcher({ ...t.opts, fetch, signal: controller.signal, pollMs: () => 1,
-    sleep: async (ms) => { slept.push(ms); if (ms === 1) controller.abort(); } });
-  assert.deepEqual(slept, [65_000, 130_000, 260_000, 520_000, 600_000, 600_000, 1]);
+  let slept = 0;
+  const waits = [];
+  const fetch = failingFetch(DOWN, () => {
+    if (waits.length === 7) return false;
+    waits.push(slept);
+    slept = 0;
+    return waits.length < 7;
+  });
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
+    assert.ok(ms <= 45_000, `slept ${ms} in one go`);
+    slept += ms;
+    if (waits.length === 7) controller.abort();
+  } });
+  assert.deepEqual(waits, [0, 65_000, 130_000, 260_000, 520_000, 600_000, 600_000]);
   assert.equal(count(t.events(), 'watch: waiting — Kaneo unreachable (Kaneo request failed: ECONNREFUSED)\n'), 1);
   assert.equal(count(t.events(), 'watch: resumed\n'), 1);
+});
+
+const LISTS = { queue: ['KAN-4'], prs: [{ ticket: 'KAN-2', url: 'https://github.com/o/app/pull/9', phase: 'ci' }],
+  blocked: ['KAN-1'], paused: ['KAN-5'] };
+const listsOf = ({ queue, prs, blocked, paused }) => ({ queue, prs, blocked, paused });
+// What a watcher killed while it built KAN-3 leaves behind.
+function leaveStatus(t) {
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'status.json'), JSON.stringify({ ...LISTS, current: { ticket: 'KAN-3', phase: 'build' } }));
+}
+
+test('a pause is acknowledged at the start and kept, with the last known lists, while Kaneo is unreachable', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const pause = writePause(t.home, 'update');
+  const controller = new AbortController();
+  let atFirstRequest;
+  const down = failingFetch(DOWN);
+  const fetch = (...args) => { atFirstRequest ??= t.status(); return down(...args); };
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal, sleep: async () => controller.abort() });
+  for (const status of [atFirstRequest, t.status()]) {
+    assert.deepEqual(status.watcherPaused, { since: pause.since, idle: true });
+    assert.equal(status.current, null);
+    assert.equal(status.version, readVersion(ROOT));
+    assert.deepEqual(listsOf(status), LISTS);
+  }
+});
+
+test('a pause is acknowledged before the watcher exits on a rejected key', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const pause = writePause(t.home, 'rotate');
+  await assert.rejects(runWatcher({ ...t.opts, fetch: failingFetch(REFUSED), sleep: async () => {} }),
+    /Kaneo rejected the watcher's key, and the new one made for it too/);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+  assert.deepEqual(listsOf(t.status()), LISTS);
+});
+
+// Runs the watcher for one good cycle, then `change`, then a cycle that fails for good.
+async function exitAfterChange(t, opts, change, expected) {
+  let changed = false;
+  await assert.rejects(runWatcher({ ...t.opts, ...opts(() => changed), signal: AbortSignal.timeout(20_000),
+    sleep: async () => { if (!changed) { change(); changed = true; } } }), expected);
+  assert.equal(changed, true);
+}
+// A missing claude is noticed at the start of a cycle, so its file is enough.
+const leaving = (t) => [
+  ['a rejected key', (failing) => ({ fetch: failingFetch(REFUSED, failing) }), () => {},
+    /Kaneo rejected the watcher's key, and the new one made for it too/],
+  ['a rejected key and a refused sign-in', (failing) => ({ fetch: failingFetch(REFUSED, failing) }),
+    () => { fake.state.users.find((u) => u.id === 'u_bot').password = 'changed'; },
+    /Kaneo rejected the watcher's key, and a new one could not be made: /],
+  ['a missing claude', () => ({}), () => rmSync(t.opts.claude), { name: 'ClaudeMissing' }],
+];
+
+test('a pause written after the start is acknowledged before the watcher exits', async () => {
+  for (const i of [0, 1, 2]) {
+    const t = await setup();
+    const [how, opts, breakIt, expected] = leaving(t)[i];
+    let pause;
+    await exitAfterChange(t, opts, () => { pause = writePause(t.home, 'rotate'); breakIt(); }, expected);
+    assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true }, how);
+    await fake.close();
+  }
+});
+
+test('a pause cleared after it was acknowledged is not left in the status when the watcher exits', async () => {
+  for (const i of [0, 1, 2]) {
+    const t = await setup();
+    const [how, opts, breakIt, expected] = leaving(t)[i];
+    writePause(t.home, 'rotate');
+    await exitAfterChange(t, opts, () => {
+      assert.ok(t.status().watcherPaused, how);
+      clearPause(t.home);
+      breakIt();
+    }, expected);
+    assert.equal(t.status().watcherPaused, null, how);
+    await fake.close();
+  }
+});
+
+test('a session whose clean-up fails still frees the watcher once its processes are gone', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const pidFile = join(t.state, 'cards', 'KAN-1.pid');
+  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
+  // A folder in the pid file's place can't be removed as a file.
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    '*': [{ sh: `rm -f '${pidFile}' && mkdir '${pidFile}'` }, result()] }));
+  const controller = new AbortController();
+  let pause;
+  let naps = 0;
+  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1000, sleep: async (ms) => {
+    await sleep(Math.min(ms, 50));
+    if (ms !== 1000) return;
+    pause ??= writePause(t.home, 'update');
+    naps += 1;
+    if (naps === 10 || t.status().watcherPaused) controller.abort();
+  } });
+  assert.match(t.events(), /watch: waiting — cycle failed/);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+});
+
+test('a pause written during a back-off is acknowledged within a poll, with the lists of the last good cycle', async () => {
+  const t = await setup({ cards: [{ key: 'b', type: 'story', column: 'Blocked' },
+    { key: 'p', type: 'story', column: 'Backlog', labels: ['Paused'] }] });
+  const controller = new AbortController();
+  const ends = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+  let down = false;
+  let tries = 0;
+  let pause;
+  await runWatcher({ ...t.opts, fetch: failingFetch(DOWN, () => { if (down) tries += 1; return down; }),
+    signal: ends, pollMs: () => 45_000, sleep: async () => {
+      if (!down) down = true;
+      else if (!pause) pause = writePause(t.home, 'update');
+      else controller.abort();
+    } });
+  assert.equal(tries, 1, 'before Kaneo is asked again');
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.deepEqual(listsOf(t.status()), { queue: [], prs: [], blocked: ['KAN-1'], paused: ['KAN-2'] });
+});
+
+test('a new version on disk restarts the watcher while Kaneo is unreachable, during a back-off too', async () => {
+  for (const sleepsBefore of [0, 1]) {
+    const t = await setup();
+    const plugin = pluginOf(t, '0.17.0');
+    let slept = 0;
+    let tries = 0;
+    const fetch = failingFetch(DOWN, () => {
+      tries += 1;
+      if (!sleepsBefore) plugin.set('0.18.0');
+      return true;
+    });
+    await assert.rejects(runWatcher({ ...t.opts, fetch, pluginDir: plugin.pluginDir, pollMs: () => 45_000,
+      signal: AbortSignal.timeout(20_000), sleep: async () => { slept += 1; plugin.set('0.18.0'); await sleep(1); } }),
+    { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
+    assert.equal(slept, sleepsBefore);
+    assert.equal(tries, 1);
+    await fake.close();
+  }
+});
+
+test('a cycle that fails during a card session stops the session before a pause is acknowledged', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
+  const cleaned = join(t.base, 'cleaned');
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    '*': [{ onTerm: { file: cleaned, ms: 400 } }, { emit: 'build: task 1/1 — go' }, { sleep: 30_000 }] }));
+  const controller = new AbortController();
+  let pause;
+  let early = false;
+  const sampler = setInterval(() => {
+    if (pause && t.status().watcherPaused && !existsSync(cleaned)) early = true;
+  }, 10);
+  try {
+    await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
+      if (ms === 45_000) { controller.abort(); return; }
+      await sleep(ms);
+      if (pause || t.status().current?.phase !== 'build') return;
+      pause = writePause(t.home, 'update');
+      throw new Error('boom');
+    } });
+  } finally {
+    clearInterval(sampler);
+    for (const { pid } of t.calls()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
+  }
+  assert.equal(early, false, 'acknowledged while the session was being stopped');
+  assert.equal(existsSync(cleaned), true, 'the session was stopped, with its grace');
+  assert.match(t.events(), /watch: waiting — cycle failed \(boom\)/);
+  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
+  assert.equal(t.status().current, null);
+});
+
+test('a progress line read after the session was reaped does not bring its card back to the status', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const go = join(t.base, 'go');
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
+    '*': [{ lateLine: 'check: gates — late', after: go }, ...done] }));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.status().current, null);
+  writeFileSync(go, '');
+  await waitFor(() => t.events().includes('KAN-1 check: gates — late'), 'the late line');
+  assert.equal(t.status().current, null);
+});
+
+// The watcher as it starts with a password Kaneo refuses, then waits: `nap(n)` runs at the nth sleep of that wait.
+const refusedStart = (t, nap, opts = {}) => {
+  writeFileSync(t.botFile, `url=${fake.url}\nemail=${BOT_EMAIL}\npassword=wrong\n`, { mode: 0o600 });
+  let naps = 0;
+  return runWatcher({ ...t.opts, limits: { ...t.opts.limits, refusalWaitMs: 300_000 }, pollMs: () => 45_000,
+    signal: AbortSignal.timeout(20_000), ...opts, sleep: async () => { naps += 1; nap(naps); } });
+};
+
+test('a pause written while the watcher waits out a refused sign-in is acknowledged within a poll', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const controller = new AbortController();
+  let pause;
+  let seen;
+  await refusedStart(t, (n) => {
+    if (n === 1) pause = writePause(t.home, 'update');
+    else { seen = t.status(); controller.abort(); }
+  }, { signal: controller.signal });
+  assert.deepEqual(seen.watcherPaused, { since: pause.since, idle: true });
+  assert.deepEqual(listsOf(seen), LISTS);
+  assert.equal(seen.actingAs, null);
+  assert.doesNotMatch(t.events(), /waiting/, 'told to stop, it stops without another word');
+});
+
+test('a pause written or cleared in the last of that wait is right in the status when the watcher exits', async () => {
+  for (const left of [true, false]) {
+    const t = await setup();
+    if (!left) writePause(t.home, 'update');
+    await assert.rejects(refusedStart(t, () => (left ? writePause(t.home, 'update') : clearPause(t.home)),
+      { pollMs: () => 300_000 }), { name: 'WatchRefused' });
+    assert.equal(!!t.status().watcherPaused, left);
+    await fake.close();
+  }
+});
+
+test('a watcher told to stop while it waits out a refused sign-in installs no Safety Net', async () => {
+  const t = await setup({ safetyNet: false });
+  const ran = join(t.base, 'npm-ran');
+  const npm = fakeBin(join(t.base, 'npmbin'), 'npm', `#!/bin/sh\ntouch '${ran}'\nexit 1\n`);
+  const controller = new AbortController();
+  await refusedStart(t, () => controller.abort(), { signal: controller.signal, npm });
+  assert.equal(existsSync(ran), false);
+});
+
+test('status.json says who the watcher acts as once it is signed in, before any board is read', async () => {
+  const t = await setup();
+  leaveStatus(t);
+  const left = JSON.parse(readFileSync(join(t.state, 'status.json'), 'utf8'));
+  writeFileSync(join(t.state, 'status.json'), JSON.stringify({ ...left, skipped: [{ name: 'OLD', reason: 'gone' }] }));
+  const controller = new AbortController();
+  let first;
+  const fetch = (url, init) => {
+    if (!String(url).includes('/api/auth/')) { first ??= t.status(); controller.abort(); }
+    return globalThis.fetch(url, init);
+  };
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal });
+  assert.deepEqual(first.actingAs, { name: 'AI Snr Dev', email: BOT_EMAIL });
+  assert.deepEqual(first.skipped, []);
+  assert.deepEqual(listsOf(first), LISTS);
+});
+
+// Kaneo takes every request and answers none, from when `isSilent` says so.
+const silentFetch = (isSilent) => (url, init) => (isSilent(String(url), init) ? new Promise((_, reject) => {
+  if (init.signal?.aborted) reject(init.signal.reason);
+  init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+}) : globalThis.fetch(url, init));
+
+test('a stop ends within its limit though Kaneo answers nothing any more', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1000 },
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal,
+    fetch: silentFetch(() => controller.signal.aborted) });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  const began = Date.now();
+  controller.abort();
+  await running;
+  const took = Date.now() - began;
+  assert.ok(took < 6000, `${took} ms`);
+  assert.match(t.events(), /could not post the session comment/);
+  assert.equal(alive(t.calls()[0].pid), false);
+});
+
+test('a stop ends within its limit though Kaneo has told the watcher to wait for longer', async () => {
+  const t = await setup({ limits: { stopMs: 500 } });
+  const controller = new AbortController();
+  let told = 0;
+  const fetch = failingFetch(() => { told += 1; return new Response('', { status: 429, headers: { 'retry-after': '20' } }); });
+  const running = runWatcher({ ...t.opts, signal: controller.signal, fetch });
+  await waitFor(() => told, 'Kaneo\'s first 429');
+  const began = Date.now();
+  controller.abort();
+  await running;
+  const took = Date.now() - began;
+  assert.ok(took < 10_000, `${took} ms`);
+  assert.equal(told, 1, 'it was still waiting when the stop came');
+});
+
+test('a stop deletes the session\'s key and posts its comment before anything else it tells Kaneo', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1500 },
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const asked = [];
+  const answers = silentFetch((url) => controller.signal.aborted && url.includes('/time-entry'));
+  const fetch = (url, init) => {
+    if (controller.signal.aborted) asked.push(`${init.method} ${String(url).split('/api/')[1].split('/').slice(0, 3).join('/')}`);
+    return answers(url, init);
+  };
+  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal, fetch });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  controller.abort();
+  await running;
+  const id = t.cardState('KAN-1').sessions[0];
+  const [comment] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+  assert.match(comment, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(t.events(), /time entry for KAN-1 failed/);
+  const at = (what) => asked.findIndex((a) => a.startsWith(what));
+  assert.ok(at('POST auth/api-key/delete') < at('POST comment/'), asked.join('\n'));
+  assert.ok(at('POST comment/') > 0 && at('POST comment/') < at('POST time-entry'), asked.join('\n'));
+});
+
+test('a watcher told to stop while it makes a new key ends as one that was told to stop', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  let signIns = 0;
+  const fetch = async (url, init) => {
+    if (String(url).endsWith('/sign-in/email') && ++signIns === 2) {
+      controller.abort();
+      throw new TypeError('ECONNRESET');
+    }
+    return failingFetch(REFUSED)(url, init);
+  };
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal });
+  assert.equal(signIns >= 2, true);
+});
+
+test('a new version on disk restarts the watcher while it waits out a refused sign-in', async () => {
+  const t = await setup();
+  const plugin = pluginOf(t, '0.17.0');
+  let naps;
+  await assert.rejects(refusedStart(t, (n) => { naps = n; plugin.set('0.18.0'); },
+    { pluginDir: plugin.pluginDir }), { name: 'VersionChanged' });
+  assert.equal(naps, 1);
 });
 
 test('a watcher key Kaneo stops taking is replaced once, and the watcher goes on', async () => {
@@ -1927,6 +2726,81 @@ test('a leftover card session is stopped when the watcher starts; one not carryi
   } finally {
     for (const pid of [leftover.pid, stranger.pid]) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
   }
+});
+
+// What a watcher that was killed while it worked leaves, and what only looks like it.
+function scratchIn(t) {
+  const share = join(t.home, '.local', 'share', 'temper-watch');
+  const put = (...parts) => {
+    const dir = join(...parts);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'file'), 'x');
+    return dir;
+  };
+  const left = [
+    put(t.state, 'land', 'KAN-1-aB3_x9'), put(t.state, 'upkeep', 'pr-7-Zz09ab'),
+    put(share, 'repos', 'o', 'lib.new-Ab12_z'),
+  ];
+  return { share, put, left };
+}
+const start = (t) => {
+  const stopped = new AbortController();
+  stopped.abort();
+  return runWatcher({ ...t.opts, signal: stopped.signal });
+};
+
+test('the scratch clones of a killed watcher are deleted at the next start, and no clone in use', async () => {
+  const t = await setup();
+  const { share, put, left } = scratchIn(t);
+  // Every repo with a clone has a mirror, this oddly named one too.
+  put(share, 'mirrors', 'o', 'tool.new-abcdef.git');
+  const kept = [
+    put(share, 'repos', 'o', 'app'), put(share, 'repos', 'o', 'tool.new-abcdef'), put(share, 'repos', 'o', 'app.new-abc'),
+    put(share, 'repos', 'o', 'app', 'x.new-abcdef'), put(t.state, 'cards'),
+    // Copied by hand: the watcher makes a clone only while there is none.
+    put(share, 'repos', 'o', 'app.new-backup'),
+  ];
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [false, false, false]);
+  assert.deepEqual(kept.map((dir) => existsSync(join(dir, 'file'))), kept.map(() => true));
+  assert.match(t.events(), /^watch: deleted 3 scratch clones that a killed watcher left$/m);
+  await start(t);
+  assert.equal(count(t.events(), 'scratch clone'), 1);
+});
+
+test('no link is followed to a scratch clone', async () => {
+  const t = await setup();
+  const { share, put, left } = scratchIn(t);
+  const outside = put(t.base, 'outside');
+  const others = [
+    put(outside, 'land', 'KAN-2-abcdef'), put(outside, 'owner', 'app.new-abcdef'), put(outside, 'clone'),
+  ];
+  symlinkSync(join(outside, 'clone'), join(left[0], 'inside'));
+  symlinkSync(join(outside, 'clone'), join(t.state, 'land', 'KAN-3-abcdef'));
+  symlinkSync(join(outside, 'owner'), join(share, 'repos', 'linked'));
+  renameSync(join(t.state, 'upkeep'), join(outside, 'upkeep'));
+  symlinkSync(join(outside, 'upkeep'), join(t.state, 'upkeep'));
+  await start(t);
+  assert.equal(existsSync(left[0]), false);
+  for (const dir of [...others, join(outside, 'upkeep', 'pr-7-Zz09ab')]) assert.ok(existsSync(join(dir, 'file')), dir);
+});
+
+test('a second watcher touches nothing of the one that runs', async (ctx) => {
+  const t = await setup();
+  const { left } = scratchIn(t);
+  const other = await temperProcess(ctx, 'run');
+  writeFileSync(join(t.state, 'watch.pid'), `${other.pid}\n`);
+  await assert.rejects(start(t), /a watcher is already running/);
+  assert.deepEqual(left.map(existsSync), [true, true, true]);
+});
+
+test("a scratch clone that can't be deleted is said, and the watcher starts", { skip: process.getuid() === 0 }, async () => {
+  const t = await setup();
+  const { left } = scratchIn(t);
+  chmodSync(left[0], 0o500);
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [true, false, false]);
+  assert.match(t.events(), /^watch: note — could not delete ~\/\.local\/state\/temper-watch\/land\/KAN-1-aB3_x9: EACCES/m);
 });
 
 test('a card in Ready without a type label is noted once and never run', async () => {

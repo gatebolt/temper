@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { withSession } from '../lib/kaneo-auth.mjs';
-import { createClient } from '../lib/kaneo.mjs';
-import { BOT_ROLE, BOT_RIGHTS, checkRights } from '../lib/rights.mjs';
+import { withSession } from '../lib/kaneo-auth.ts';
+import { createClient } from '../lib/kaneo.ts';
+import { BOT_ROLE, BOT_RIGHTS, checkRights } from '../lib/rights.ts';
 
 const login = (fake) => ({ url: fake.url, email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' });
 

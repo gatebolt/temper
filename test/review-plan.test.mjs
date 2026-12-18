@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
-import { PANEL_LINE_LIMIT, matchesGlob, reviewPlan } from '../lib/review-plan.mjs';
-import { riskyGlobs, riskyPathsValue } from '../lib/temper-md.mjs';
+import { PANEL_LINE_LIMIT, matchesGlob, reviewPlan } from '../lib/review-plan.ts';
+import { riskyGlobs, riskyPathsValue } from '../lib/temper-md.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-review-plan');
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
@@ -27,7 +27,7 @@ function commit(dir, files, message = 'work') {
 }
 
 function repo({ temperMd = '- Risky paths: .claude-plugin/** (none); lib/guard.mjs (none)\n' } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'temper-review-plan-')));
+  const base = tempDir('temper-review-plan-');
   const origin = join(base, 'origin.git');
   const seed = join(base, 'seed');
   const clone = join(base, 'clone');

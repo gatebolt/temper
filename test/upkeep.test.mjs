@@ -8,9 +8,9 @@ import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
-import { githubHost } from '../lib/githost/github.mjs';
-import { prStore } from '../lib/prs.mjs';
-import { upkeepPr } from '../lib/upkeep.mjs';
+import { githubHost } from '../lib/githost/github.ts';
+import { prStore } from '../lib/prs.ts';
+import { upkeepPr } from '../lib/upkeep.ts';
 
 const TOKEN = 'tok-UPKEEP-SECRET-123';
 sealProcessEnv();
@@ -279,6 +279,20 @@ test('a conflict comments the files and moves to In Progress', async () => {
   assert.equal(t.prs.get(t.card.id).phase, 'fixing');
   assert.deepEqual(t.pushes(), []);
   assert.equal(t.scratchLeft(), false);
+});
+
+test('a conflict on a card already In Progress leaves it there, with no move logged', async () => {
+  const t = await setup({ column: 'In Progress', phase: 'ci', checks: ['pass'] });
+  moveMain(t, 'thing.txt', 'other\n');
+  const moves = () => t.comments().filter((c) => c.includes('Moved to'));
+  const before = moves().length;
+  assert.equal(await t.upkeep(), 'conflict');
+  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal(moves().length, before);
+  assert.ok(t.comments().some((c) => c.includes(`Conflict: merging main into ${t.branch} conflicts in thing.txt`)));
+  assert.doesNotMatch(t.lines.join('\n'), /board: column/);
+  assert.ok(t.lines.includes(`KAN-${t.card.number} upkeep: conflict with main`), t.lines.join('\n'));
+  assert.equal(t.prs.get(t.card.id).phase, 'fixing');
 });
 
 test('upkeep leaves a card being fixed alone (phase fixing)', async () => {

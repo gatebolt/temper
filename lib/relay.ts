@@ -1,0 +1,69 @@
+const PROGRESS = /^[a-z][\w-]*: .+ — .+$/;
+
+// Null for a version the session didn't say.
+export type Versions = { claude: string | null; superpowers: string | null; skills: string | null };
+export type Usage = { input_tokens: number | null; output_tokens: number | null; cost_usd: number | null };
+
+const num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
+// Null when none of the figures is there: unknown, not zero.
+const total = (values: unknown[]) => (values.some(Number.isFinite) ? values.reduce((sum: number, v) => sum + num(v), 0) : null);
+
+// modelUsage includes subagents, so sum it when present; cached input counts.
+type ModelUsage = {
+  inputTokens?: number; cacheReadInputTokens?: number; cacheCreationInputTokens?: number; outputTokens?: number;
+  costUSD?: number;
+};
+type StreamEvent = {
+  type?: string;
+  subtype?: string;
+  claude_code_version?: unknown;
+  plugins?: unknown;
+  message?: { content?: { type?: string; text?: unknown }[] };
+  modelUsage?: Record<string, ModelUsage | null>;
+  usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number };
+  total_cost_usd?: number;
+  is_error?: boolean;
+};
+
+function resultUsage(event: StreamEvent): Usage {
+  const models = event.modelUsage && typeof event.modelUsage === 'object' ? Object.values(event.modelUsage) : [];
+  const u = event.usage ?? {};
+  const input = total(models.length
+    ? models.flatMap((m) => [m?.inputTokens, m?.cacheReadInputTokens, m?.cacheCreationInputTokens])
+    : [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens]);
+  const output = total(models.length ? models.map((m) => m?.outputTokens) : [u.output_tokens]);
+  const cost = num(event.total_cost_usd) || total([event.total_cost_usd, ...models.map((m) => m?.costUSD)]);
+  return { input_tokens: input, output_tokens: output, cost_usd: cost };
+}
+
+const versionOf = (v: unknown) => (typeof v === 'string' ? v : null);
+function initVersions(event: StreamEvent): Versions {
+  const plugins: ({ name?: unknown; version?: unknown } | null)[] = Array.isArray(event.plugins) ? event.plugins : [];
+  const plugin = (name: string) => versionOf(plugins.find((p) => p?.name === name)?.version);
+  return {
+    claude: versionOf(event.claude_code_version),
+    superpowers: plugin('superpowers'),
+    skills: plugin('mattpocock-skills'),
+  };
+}
+
+// `ticket` starts each relayed line, as in `KAN-3 build: task 1/3 — add the table`.
+export function parseStreamLine(jsonText: string, ticket: string): {
+  lines: string[]; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
+} {
+  let event: StreamEvent | null;
+  try { event = JSON.parse(jsonText); } catch { return { lines: [] }; }
+  if (!event || typeof event !== 'object') return { lines: [] };
+
+  if (event.type === 'assistant') {
+    const texts = (event.message?.content ?? []).filter((c) => c?.type === 'text').map((c) => String(c.text));
+    const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
+    return { lines: lines.map((l) => `${ticket} ${l}`) };
+  }
+
+  if (event.type === 'system' && event.subtype === 'init') return { lines: [], versions: initVersions(event) };
+
+  if (event.type === 'result') return { lines: [], usage: resultUsage(event), done: { exitOk: !event.is_error } };
+
+  return { lines: [] };
+}

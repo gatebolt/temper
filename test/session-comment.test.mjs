@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkResult, sessionComment } from '../lib/session-comment.mjs';
+import { checkResult, sessionComment } from '../lib/session-comment.ts';
 
 const base = { sessionId: 'sid-1', outcome: 'ready to land', ms: 125_000,
   usage: { input_tokens: 1200, output_tokens: 340, cost_usd: 1.5 }, fixRound: 1, fixRounds: 3,

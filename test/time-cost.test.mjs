@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionFigures, timeAndCostTable, withTimeAndCost } from '../lib/time-cost.mjs';
+import { sessionFigures, timeAndCostTable, withTimeAndCost } from '../lib/time-cost.ts';
 
 const card = (n, type, parentId, extra = {}) => ({
   id: `c${n}`, ticket: `KAN-${n}`, title: `Card ${n}`, type, column: 'Done', parentId: parentId ?? null, ...extra,

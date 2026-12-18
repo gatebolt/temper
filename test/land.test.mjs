@@ -8,9 +8,9 @@ import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
-import { githubHost } from '../lib/githost/github.mjs';
-import { prStore } from '../lib/prs.mjs';
-import { landCard, openProjectPr } from '../lib/land.mjs';
+import { githubHost } from '../lib/githost/github.ts';
+import { prStore } from '../lib/prs.ts';
+import { landCard, openProjectPr } from '../lib/land.ts';
 
 const TOKEN = 'tok-LAND-SECRET-123';
 sealProcessEnv();
@@ -139,6 +139,25 @@ test('a ticket is pushed and a PR opened', async () => {
     url: 'https://github.com/o/app/pull/1', branch: t.branch, kind: 'ticket', ciTries: 0, phase: 'ci' }]);
   assert.ok(existsSync(t.worktree), 'the ticket keeps its worktree until its PR is merged');
   assert.equal(t.scratchLeft(), false, 'the scratch clone is removed');
+});
+
+test('the PR comment says which temper opened it, and the description only the link', async () => {
+  for (const [version, said] of [['0.17.0', '0.17.0'], [null, 'unknown']]) {
+    const t = await setup();
+    await t.land({ version });
+    assert.ok(t.comments().includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${said}`),
+      t.comments().join('\n'));
+    assert.doesNotMatch((await t.getCard()).description, /Opened by/);
+    await fake.close();
+  }
+});
+
+test('the project PR\'s comment says which temper opened it', async () => {
+  const t = await setup({ kind: 'project' });
+  await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board, host: t.host,
+    branch: PROJECT, prs: t.prs, projectId: t.project.id, version: '0.17.0' });
+  assert.ok(t.comments(t.initiative.id)
+    .includes('🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper 0.17.0'));
 });
 
 test('an existing open PR for the head is reused', async () => {

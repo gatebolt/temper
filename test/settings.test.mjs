@@ -2,18 +2,19 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
-import { buildSettings, writeSessionSettings } from '../lib/settings.mjs';
+import { buildSettings, writeSessionSettings } from '../lib/settings.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'tok-SECRET-123';
 
 const BASH_DENIES = ['Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
-  'Bash(gh repo delete *)', 'Bash(temper-watch *)'];
+  'Bash(gh repo delete *)', 'Bash(temper *)'];
 
 let HOME, base, loop, origin, out, settings, context, stateDir, safetyNet, keyFile;
 
@@ -26,7 +27,7 @@ function run(file, args, env = {}) {
 }
 
 before(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), 'temper-settings-')));
+  base = tempDir('temper-settings-');
   HOME = join(base, 'home');
   await mkdir(HOME);
   origin = join(base, 'app.git');
@@ -71,7 +72,8 @@ test('card settings deny reading the bot login file', async () => {
   const file = join(base, 'bot-settings.json');
   writeSessionSettings({ out: file, clone: loop, projectId: 'p', kaneoUrl: 'http://localhost:1337',
     composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile });
-  assert.ok(JSON.parse(await readFile(file, 'utf8')).permissions.deny.includes(`Read(/${botFile})`));
+  const { deny } = JSON.parse(await readFile(file, 'utf8')).permissions;
+  for (const secret of [botFile, `${botFile}.tmp`]) assert.ok(deny.includes(`Read(/${secret})`), secret);
 });
 
 test('settings hold the safety net hook before the temper guard', () => {

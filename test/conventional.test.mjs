@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
-import { cardHookEnv, writeCardHooks } from '../lib/card-hooks.mjs';
-import { cardType, prTitle, scopeTitle, withTrailers } from '../lib/conventional.mjs';
-import { nodeCommand } from '../lib/shell-words.mjs';
+import { cardHookEnv, writeCardHooks } from '../lib/card-hooks.ts';
+import { cardType, prTitle, scopeTitle, withTrailers } from '../lib/conventional.ts';
+import { nodeCommand } from '../lib/shell-words.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
@@ -17,7 +17,7 @@ const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit
 // { dir, hooks: { name: script } }, dir relative to the repo; a dir other than .git/hooks is set as its
 // core.hooksPath, husky-style.
 function repo({ own } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'temper-conv-')));
+  const root = tempDir('temper-conv-');
   const dir = join(root, 'repo');
   const hooks = writeCardHooks(join(root, 'hooks'), { commitMsg: nodeCommand(join(ROOT, 'bin', 'temper-commit-msg')) });
   hermeticGit(['init', '-q', dir]);

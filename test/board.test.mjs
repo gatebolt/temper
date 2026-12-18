@@ -1,16 +1,16 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { unstamp } from './helpers/events.mjs';
-import { createClient, KaneoError } from '../lib/kaneo.mjs';
-import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
-import { addBot, createBoard, workspaceOwner, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.mjs';
+import { createClient, KaneoError } from '../lib/kaneo.ts';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
+import { addBot, createBoard, workspaceOwner, githubRepoOf, isTemperComment, movedTo, whoSaidGo } from '../lib/board.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const COLUMNS = ['Grilling', 'Backlog', 'Ready', 'In Progress', 'Testing', 'In Review', 'Done', 'Blocked'];
@@ -22,7 +22,7 @@ async function boot(opts = {}) {
   fake = await startFakeKaneo({
     token, pageSize: opts.pageSize, deferAbove: opts.deferAbove, relatedPageSize: opts.relatedPageSize,
     descriptionPageSize: opts.descriptionPageSize });
-  home = await mkdtemp(join(tmpdir(), 'temper-board-'));
+  home = tempDir('temper-board-');
   project = fake.state.addProject({});
 }
 
@@ -112,7 +112,8 @@ test('a write by task id reads that one card, never the whole board', async () =
   for (const r of fake.requests.slice(sent))
     assert.doesNotMatch(r.path, /^\/api\/(task\/tasks|task-relation\/project)\//, r.path);
   assert.equal(fake.requests.slice(sent).filter((r) => r.method === 'POST' && r.body?.name === 'wrapped').length, 1);
-  assert.match(await eventLog(), /#1 board: column — Backlog → Ready/);
+  assert.match(await eventLog(), /^KAN-1 board: column — Backlog → Ready$/m);
+  assert.match(await eventLog(), /^KAN-1 board: link — blocks KAN-2$/m);
   const got = await ok('card-get', { ref: a.id });
   assert.equal(got.column, 'Ready');
   assert.equal(got.title, 'A2');
@@ -130,10 +131,38 @@ test('card-move emits a column event and a milestone comment', async () => {
   await ok('columns-ensure');
   for (let i = 0; i < 3; i++) await ok('card-create', { type: 'story', title: `c${i}`, column: 'Ready' });
   await ok('card-move', { ref: '#3', column: 'In Progress' });
-  assert.match(await eventLog(), /^#3 board: column — Ready → In Progress$/m);
+  assert.match(await eventLog(), /^KAN-3 board: column — Ready → In Progress$/m);
   const posted = fake.requests.find((r) => r.method === 'POST' && r.path.startsWith('/api/comment/'));
   assert.match(posted.body.content, /Moved to In Progress/);
   assert.equal((await ok('card-get', { ref: 'KAN-3' })).column, 'In Progress');
+});
+
+test('a card already in the column is neither moved nor logged, and a note is still said', async () => {
+  await boot();
+  await ok('columns-ensure');
+  await ok('card-create', { type: 'story', title: 'c', column: 'In Progress' });
+  const logged = await eventLog();
+  const sent = fake.requests.length;
+  await ok('card-move', { ref: '#1', column: 'In Progress' });
+  await ok('card-move', { ref: '#1', column: 'in progress', note: 'Merging main conflicts' });
+  const made = fake.requests.slice(sent).filter((r) => r.method !== 'GET');
+  assert.deepEqual(made.map((r) => [r.method, r.path.split('/').slice(0, 3).join('/')]), [['POST', '/api/comment']]);
+  assert.equal(made[0].body.content, '🔧 temper: Merging main conflicts');
+  assert.equal(await eventLog(), logged);
+  assert.equal((await ok('card-get', { ref: '#1' })).column, 'In Progress');
+});
+
+test("log lines name the card by its ticket, so one board's #1 isn't another's", async () => {
+  await boot();
+  const other = fake.state.addProject({ slug: 'oth' });
+  for (const p of [project, other]) {
+    await ok('columns-ensure', undefined, { flags: ['--project', p.id, '--workspace', 'ws1'] });
+    await ok('card-create', { type: 'story', title: 'c', column: 'Ready' }, { flags: ['--project', p.id, '--workspace', 'ws1'] });
+  }
+  await ok('card-move', { ref: '#1', column: 'In Progress' }, { flags: ['--project', other.id, '--workspace', 'ws1'] });
+  const lines = (await eventLog()).trim().split('\n');
+  assert.deepEqual(lines, ['KAN-1 board: created — story: c', 'OTH-1 board: created — story: c',
+    'OTH-1 board: column — Ready → In Progress']);
 });
 
 test('every card write appends one event line, never a description or comment body', async () => {
@@ -150,13 +179,13 @@ test('every card write appends one event line, never a description or comment bo
   await ok('card-move', { ref: '#1', column: 'In Progress', note: 'a move note' });
   const lines = (await eventLog()).trim().split('\n');
   assert.deepEqual(lines, [
-    '#1 board: created — story: c',
-    '#1 board: updated — description',
-    '#1 board: updated — title, description',
-    '#1 board: commented',
-    '#1 board: labelled — ready-to-land',
-    '#1 board: unlabelled — ready-to-land',
-    '#1 board: column — Ready → In Progress',
+    'KAN-1 board: created — story: c',
+    'KAN-1 board: updated — description',
+    'KAN-1 board: updated — title, description',
+    'KAN-1 board: commented',
+    'KAN-1 board: labelled — ready-to-land',
+    'KAN-1 board: unlabelled — ready-to-land',
+    'KAN-1 board: column — Ready → In Progress',
   ]);
 });
 
@@ -1103,7 +1132,7 @@ test('timeEntry posts the card, ISO start and end, and the description', async (
   assert.deepEqual(fake.state.timeEntries.map(({ id, duration, userId, ...e }) => e), [
     { taskId: card.id, startTime: '2026-12-17T09:00:00.000Z', endTime: '2026-12-17T09:30:00.000Z', description: 'temper: x' },
   ]);
-  assert.deepEqual(events, [`#${card.number} board: time entry`]);
+  assert.deepEqual(events, [`KAN-${card.number} board: time entry`]);
 });
 
 test('timeEntry rejects when Kaneo refuses it', async () => {

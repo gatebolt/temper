@@ -13,12 +13,12 @@ import { fakeClaude } from './helpers/fake-claude.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
-import { createClient } from '../lib/kaneo.mjs';
-import { createBoard } from '../lib/board.mjs';
-import { githubHost } from '../lib/githost/github.mjs';
-import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
-import { SAFETY_NET_VERSION } from '../lib/safety-net.mjs';
-import { runCycle } from '../lib/watch.mjs';
+import { createClient } from '../lib/kaneo.ts';
+import { createBoard } from '../lib/board.ts';
+import { githubHost } from '../lib/githost/github.ts';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
+import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
+import { runCycle } from '../lib/watch.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
@@ -105,7 +105,7 @@ async function setup(script, { gates = 'none' } = {}) {
   const opts = {
     client: createClient({ url: fake.url, token: TOKEN, perMinute: Infinity }), home, env,
     claude: fakeClaude(join(base, 'fakebin')), pluginDir: ROOT, hostFor: () => host, perMinute: Infinity,
-    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15 },
+    limits: { stallMs: 120_000, fixRounds: 3, killGraceMs: 300, tickMs: 15 },
     pollMs: () => 5, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now,
   };
   const board = createBoard({ client: opts.client, projectId: project.id, workspaceId: 'ws1' });
@@ -162,8 +162,8 @@ test('landing runs the gates through temper-gates with node only on the fnm-styl
   assert.equal(await runCycle(t.opts), 'idle');
 
   const log = t.events();
-  assert.match(log, /^#1 land: gates — node -e 'process\.exit\(0\)': pass/m);
-  assert.match(log, /^#1 land: gates — \[ "\$\(command -v node\)" = .*: pass/m);
-  assert.match(log, /^#1 land: pushed — feat\/kan-1-thing, PR https:\/\/github\.com\/o\/app\/pull\/1$/m);
+  assert.match(log, /^KAN-1 land: gates — node -e 'process\.exit\(0\)': pass/m);
+  assert.match(log, /^KAN-1 land: gates — \[ "\$\(command -v node\)" = .*: pass/m);
+  assert.match(log, /^KAN-1 land: pushed — feat\/kan-1-thing, PR https:\/\/github\.com\/o\/app\/pull\/1$/m);
   assert.equal(hermeticGit(['--git-dir', t.remote, 'log', '-1', '--format=%s', 'feat/kan-1-thing']).trim(), 'feat(KAN-1): add thing');
 });

@@ -1,0 +1,232 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { loopAlive } from '../loop-lock.ts';
+import { statePaths } from '../paths.ts';
+import type { StatusFile } from '../watch.ts';
+import type { RunResult, Vm } from './context.ts';
+import { findClaude, limited, locate, sameFile, toolFolders } from './programs.ts';
+import { Cancelled } from './terminal.ts';
+
+export const UNIT = 'temper-watch';
+export const unitPath = (home: string) => path.join(home, '.config', 'systemd', 'user', `${UNIT}.service`);
+
+// systemd unit quoting: double quotes, a backslash before \ and ", % doubled (specifiers), and in
+// ExecStart $ doubled too (variable expansion). Environment= does no $ expansion.
+const quoteValue = (s: string) => String(s).replace(/[\\"]/g, '\\$&').replace(/%/g, '%%');
+const quoteEnv = (s: string) => `"${quoteValue(s)}"`;
+const quoteArg = (s: string) => `"${quoteValue(s).replace(/\$/g, '$$$$')}"`;
+
+export function unitText({
+  node,
+  script,
+  claude,
+  folders,
+}: {
+  node: string;
+  script: string;
+  claude: string;
+  folders: string[];
+}) {
+  const exec = [node, script, 'run', '--claude', claude].map(quoteArg).join(' ');
+  const PATH = folders.join(':');
+  return [
+    '[Unit]',
+    'Description=temper watcher',
+    '',
+    '[Service]',
+    `ExecStart=${exec}`,
+    'Restart=on-failure',
+    'RestartSec=30',
+    // More than STOP_MS in watch.ts, for what it does besides.
+    'TimeoutStopSec=90',
+    `Environment=${quoteEnv(`PATH=${PATH}`)}`,
+    '',
+    '[Install]',
+    'WantedBy=default.target',
+    '',
+  ].join('\n');
+}
+
+const unquote = (s: string) => s.replace(/\\(.)/g, '$1').replace(/%%/g, '%');
+
+// What the unit file names, as `unitText` writes it. All null without one, and each that it doesn't name.
+type Unit = { node: string | null; script: string | null; claude: string | null; folders: string | null };
+export function readUnit(home: string): Unit {
+  let text = '';
+  try {
+    text = readFileSync(unitPath(home), 'utf8');
+  } catch {
+    /* no unit */
+  }
+  const folders = /^Environment="PATH=((?:[^"\\]|\\.)*)"$/m.exec(text)?.[1];
+  const quoted = /^ExecStart=(.*)$/m.exec(text)?.[1].matchAll(/"((?:[^"\\]|\\.)*)"/g);
+  const exec = [...(quoted ?? [])].map((m) => unquote(m[1]).replace(/\$\$/g, '$'));
+  const claude = exec.indexOf('--claude');
+  return {
+    node: exec[0] ?? null,
+    script: exec[1] ?? null,
+    claude: claude < 0 ? null : (exec[claude + 1] ?? null),
+    folders: folders === undefined ? null : unquote(folders),
+  };
+}
+
+// The variables systemd gives a user's services. A shell's others, which can hold a sign-in or name another config
+// folder, never reach the watcher.
+const SERVICE_VARS = /^(HOME|USER|LOGNAME|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|LANG|LANGUAGE|LC_[A-Z]+)$/;
+
+// The same VM, where a program runs as it does for the watcher: the unit's PATH, the service's variables, and the home
+// folder, so that no project's settings count. `node` and `claude` are the files the unit names. Without a unit, or when
+// `installing`, it is as the unit that temper install writes will have it.
+export function asService(vm: Vm, { installing = false } = {}): Vm & { node: string; claude: string } {
+  const unit = installing ? null : readUnit(vm.home);
+  const claude = findClaude(vm.env.PATH);
+  const PATH = installing ? toolFolders(vm, claude).join(':') : (unit?.folders ?? vm.env.PATH);
+  const kept = Object.entries(vm.env).filter(([name]) => SERVICE_VARS.test(name));
+  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(kept), PATH };
+  return {
+    ...vm,
+    env,
+    node: unit?.node ?? process.execPath,
+    claude: unit?.claude ?? (installing ? claude : null) ?? 'claude',
+    run: (cmd, args, options) => limited(vm).run(cmd, args, { env, cwd: vm.home, ...options }),
+  };
+}
+
+// There while temper's own files may be incomplete: from before npm is run to replace them until they are known to be
+// whole. It outlasts npm's own traces, and any pause.
+export const incompleteFile = (home: string) => path.join(statePaths(home).state, 'temper-incomplete');
+
+// Why the watcher must not be started now, or null.
+export const unfit = (home: string) =>
+  existsSync(incompleteFile(home)) ? "temper's files may be incomplete: temper update repairs them." : null;
+
+export type ServiceState = 'running' | 'stopped' | 'missing';
+
+export const firstLine = (text: string) => text.trim().split('\n')[0];
+export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
+
+async function systemctl(vm: Vm, ...args: string[]) {
+  const r = await vm.run('systemctl', ['--user', ...args]);
+  if (r.status === 0) return;
+  if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
+  const why = firstLine(r.stderr) || `exit code ${r.status}`;
+  throw new Error(`systemctl --user ${args.join(' ')} failed: ${why}`);
+}
+
+async function ask(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string> {
+  const r = await vm.run('systemctl', ['--user', question, UNIT]);
+  if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
+  const said = r.stdout.trim();
+  if (/^[a-z-]+$/.test(said)) return said;
+  throw new Error(
+    `systemd can't say whether the watcher runs: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
+      `Log in as ${vm.user} over ssh or with machinectl shell ${vm.user}@, ` +
+      'or under su first run export XDG_RUNTIME_DIR=/run/user/$(id -u)',
+  );
+}
+
+const word = async (vm: Vm, question: 'is-active' | 'is-enabled') =>
+  existsSync(unitPath(vm.home)) ? ask(vm, question) : null;
+
+// As `activity`, but asks systemd without a unit file too: it runs a service on whose file was deleted.
+export const activityNow = (vm: Vm): Promise<string> => ask(vm, 'is-active');
+
+// systemd's own word for the service, null without a unit file. Throws when systemd can't be asked: taking that for
+// stopped would have files replaced under a live watcher.
+export const activity = (vm: Vm): Promise<string | null> => word(vm, 'is-active');
+
+// Throws as `activity` does.
+export const isEnabled = async (vm: Vm): Promise<boolean> => (await word(vm, 'is-enabled')) === 'enabled';
+
+const property = async (vm: Vm, name: string, env = vm.env) =>
+  (await vm.run('systemctl', ['--user', 'show', UNIT, '-p', name, '--value'], { env })).stdout.trim();
+
+// Empty when systemd doesn't say.
+export const lastExit = (vm: Vm): Promise<string> => property(vm, 'ExecMainStatus');
+
+export async function runningSince(vm: Vm): Promise<string | null> {
+  // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
+  const printed = await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' });
+  const at = new Date(printed.replace(/^\w+ /, ''));
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+}
+
+// Between its automatic restarts the service is `activating`: still switched on.
+export function stateOf(active: string | null): ServiceState {
+  if (active === null) return 'missing';
+  return ['active', 'activating', 'reloading', 'refreshing'].includes(active) ? 'running' : 'stopped';
+}
+
+export const serviceState = async (vm: Vm): Promise<ServiceState> => stateOf(await activity(vm));
+
+const scriptOf = (vm: Vm) => path.join(vm.pluginDir, 'bin', 'temper');
+
+const newUnit = (vm: Vm, claude: string) =>
+  unitText({ node: process.execPath, script: scriptOf(vm), claude, folders: toolFolders(vm, claude) });
+
+// Whether the unit file there is the one that `writeUnit` would write.
+export const isUnitCurrent = (vm: Vm, claude: string): boolean =>
+  existsSync(unitPath(vm.home)) && readFileSync(unitPath(vm.home), 'utf8') === newUnit(vm, claude);
+
+// What the service runs when that is in another copy of temper than this one, or null.
+export function otherCopy(vm: Vm): string | null {
+  const { script } = readUnit(vm.home);
+  return script === null || sameFile(path.dirname(path.dirname(script)), vm.pluginDir) ? null : script;
+}
+
+// True when the file changed. systemd reads it again either way: an earlier run may have ended before it did.
+export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
+  const file = unitPath(vm.home);
+  const changed = !isUnitCurrent(vm, claude);
+  if (changed) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, newUnit(vm, claude));
+  }
+  await systemctl(vm, 'daemon-reload');
+  return changed;
+}
+
+// Writes this version's unit over the one there, as `writeUnit` does, with that one's claude and folders: this shell may
+// know fewer.
+export async function renewUnit(vm: Vm): Promise<boolean> {
+  const { claude, folders } = readUnit(vm.home);
+  const PATH = [folders, vm.env.PATH].filter(Boolean).join(':');
+  const file = (claude && locate(path.basename(claude), path.dirname(claude))) ?? findClaude(PATH);
+  if (!file) throw new Error("Claude Code isn't installed");
+  return writeUnit({ ...vm, env: { ...vm.env, PATH } }, file);
+}
+
+export const enable = (vm: Vm): Promise<void> => systemctl(vm, 'enable', '--now', UNIT);
+
+export const disable = (vm: Vm): Promise<void> => systemctl(vm, 'disable', '--now', UNIT);
+
+// The pid of a watcher that somebody started by hand, or null. Only when the service doesn't run: it writes the same file.
+export function strayWatcher(home: string): number | null {
+  try {
+    const pid = Number(readFileSync(statePaths(home).pid, 'utf8').trim());
+    return loopAlive(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+// For a while only: unlike `disable`, the service still comes back after a reboot.
+export const switchService = (vm: Vm, how: 'start' | 'stop' | 'restart'): Promise<void> => systemctl(vm, how, UNIT);
+
+export async function removeUnit(vm: Vm): Promise<void> {
+  if (!existsSync(unitPath(vm.home))) return;
+  await disable(vm);
+  rmSync(unitPath(vm.home), { force: true });
+  await systemctl(vm, 'daemon-reload');
+}
+
+// What the watcher last reported; a stopped watcher's report is old. One from before 0.19.0 has no `version`,
+// `watcherPaused` or `current.startedAt`.
+export function readStatus(vm: Vm): StatusFile | null {
+  try {
+    const value = JSON.parse(readFileSync(statePaths(vm.home).status, 'utf8'));
+    return typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}

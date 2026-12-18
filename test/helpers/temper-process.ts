@@ -1,0 +1,41 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { statePaths } from '../../lib/paths.ts';
+import { stopAfter } from './stop-after.ts';
+import { tempDir } from './temp-dir.ts';
+
+// A real process that looks like `temper <verb>`, until the test ends it.
+export async function temperProcess(ctx: TestContext, verb: string, env: NodeJS.ProcessEnv = {}) {
+  const script = join(tempDir('temper-proc-'), 'temper');
+  writeFileSync(script, "console.log('up'); setInterval(() => {}, 1000);");
+  const child = spawn(process.execPath, [script, verb], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, ...env },
+  });
+  stopAfter(ctx, child);
+  await once(child.stdout, 'data');
+  child.stdout.destroy();
+  return {
+    pid: child.pid!,
+    end: async () => {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    },
+  };
+}
+
+// The lock as a command with this pid holds it. `children` are programs it started.
+export function holdLock(
+  home: string,
+  by: string,
+  pid: number,
+  children: { pid: number; started: string | null }[] = [],
+) {
+  const { state } = statePaths(home);
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'command.pid'), `${pid}\n`);
+  writeFileSync(join(state, 'command.json'), JSON.stringify({ by, pid, children }));
+}

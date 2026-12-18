@@ -45,3 +45,11 @@ for (const file of FILES) {
     assert.deepEqual(tokenLeaks(readFileSync(join(ROOT, file), 'utf8')), []);
   });
 }
+
+test('the bot password and the GitHub token are given to temper install, never put in a file by hand', () => {
+  for (const file of ['README.md', ...FILES]) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    assert.doesNotMatch(text, /read -rs PW|>\s*~\/\.config\/temper\/kaneo-bot/, file);
+    assert.doesNotMatch(text, /--with-token|\bGH_TOKEN\b/, file);
+  }
+});

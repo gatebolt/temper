@@ -6,18 +6,22 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import net from 'node:net';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { addBot, createBoard, createProject, linkProject, setBotRole, whoSaidGo } from '../../lib/board.mjs';
-import { checkBoards, fixBoards } from '../../lib/board-layout.mjs';
-import { createClient } from '../../lib/kaneo.mjs';
-import { withSession } from '../../lib/kaneo-auth.mjs';
-import { keyManager, keyNames, SWAP_AFTER_MS } from '../../lib/keys.mjs';
-import { BOT_RIGHTS, BOT_ROLE, checkRights } from '../../lib/rights.mjs';
-import { COLUMNS } from '../../lib/workflow.mjs';
+import { addBot, createBoard, createProject, linkProject, setBotRole, whoSaidGo } from '../../lib/board.ts';
+import { checkBoards, fixBoards } from '../../lib/board-layout.ts';
+import { createClient } from '../../lib/kaneo.ts';
+import { withSession } from '../../lib/kaneo-auth.ts';
+import { keyManager, keyNames, SWAP_AFTER_MS } from '../../lib/keys.ts';
+import { BOT_RIGHTS, BOT_ROLE, checkRights } from '../../lib/rights.ts';
+import { kaneoCheck } from '../../lib/vm/checks.ts';
+import { main } from '../../lib/vm/main.ts';
+import { COLUMNS } from '../../lib/workflow.ts';
+import { GH, GONE, fakeVm, installed, knows } from '../helpers/fake-vm.ts';
+import { botFile, saveBot, web } from '../helpers/fake-web.ts';
 
 const IMAGE = process.env.KANEO_IMAGE ?? 'ghcr.io/usekaneo/kaneo:2.53.0';
 const POSTGRES = 'postgres:16-alpine';
@@ -67,6 +71,9 @@ async function auth(path, { token, body, method = body ? 'POST' : 'GET' } = {}) 
 
 const psql = (sql) => docker('exec', `${RUN}-pg`, 'psql', '-U', 'kaneo', '-d', 'kaneo', '-tAc', sql);
 
+const kaneoEnv = (address) => ['-e', `DATABASE_URL=postgresql://kaneo:kaneo@${RUN}-pg:5432/kaneo`,
+  '-e', `AUTH_SECRET=${randomBytes(24).toString('hex')}`, '-e', `KANEO_CLIENT_URL=${address}`];
+
 before(async () => {
   const s3Port = await freePort();
   const kaneoPort = await freePort();
@@ -79,10 +86,7 @@ before(async () => {
   // on finalize, both reach it at 127.0.0.1.
   docker('run', '-d', '--name', `${RUN}-kaneo`, '--network', RUN,
     '-p', `127.0.0.1:${kaneoPort}:5173`, '-p', `127.0.0.1:${s3Port}:${s3Port}`,
-    '-e', `DATABASE_URL=postgresql://kaneo:kaneo@${RUN}-pg:5432/kaneo`,
-    '-e', `AUTH_SECRET=${randomBytes(24).toString('hex')}`,
-    '-e', `KANEO_CLIENT_URL=${url}`,
-    '-e', 'DISABLE_REGISTRATION=false', '-e', 'DISABLE_WORKSPACE_CREATION=false',
+    ...kaneoEnv(url), '-e', 'DISABLE_REGISTRATION=false', '-e', 'DISABLE_WORKSPACE_CREATION=false',
     '-e', `S3_ENDPOINT=http://127.0.0.1:${s3Port}`, '-e', 'S3_BUCKET=temper', '-e', 'S3_FORCE_PATH_STYLE=true',
     '-e', 'S3_ACCESS_KEY_ID=live', '-e', 'S3_SECRET_ACCESS_KEY=live-not-a-secret', IMAGE);
   docker('run', '-d', '--name', `${RUN}-s3`, '--network', `container:${RUN}-kaneo`,
@@ -105,7 +109,7 @@ before(async () => {
 });
 
 after(() => {
-  for (const name of ['s3', 'kaneo', 'pg']) {
+  for (const name of ['s3', 'cloud', 'kaneo', 'pg']) {
     try { docker('rm', '-f', '-v', `${RUN}-${name}`); } catch { /* never started */ }
   }
   try { docker('network', 'rm', RUN); } catch { /* never made */ }
@@ -113,6 +117,14 @@ after(() => {
 
 const login = () => ({ url, email: BOT.email, password: BOT.password });
 const status = (err) => err?.status;
+
+// A VM whose programs are fakes, and whose GitHub is in memory: only Kaneo is real.
+function vmOf(options = {}) {
+  const github = web({ repos: ['example/live'] }).fetch;
+  return fakeVm({ ...options, fetch: (address, init) =>
+    (String(address).startsWith('https://api.github.com/') ? github : fetch)(address, init) });
+}
+const sessionsOfBot = () => Number(psql(`select count(*) from session where user_id = '${live.botId}'`));
 
 test('setup makes the project, the ai-snr-dev role with exactly the bot rights, and invites the bot', async () => {
   const made = await createProject(live.owner, { workspaceId: live.workspaceId, name: 'Live', slug: 'LIVE',
@@ -127,6 +139,15 @@ test('setup makes the project, the ai-snr-dev role with exactly the bot rights, 
   const again = await linkProject(live.owner, live.projectId, { workspaceId: live.workspaceId, github: 'example/live',
     bot: BOT.email });
   assert.deepEqual(again.bot, { roleCreated: false, invited: false });
+});
+
+test("temper's check signs in before the bot is in a workspace, and leaves the invite to the watcher", async () => {
+  const t = vmOf();
+  const check = await kaneoCheck(t.vm, login());
+  assert.equal(check.found, `Kaneo reachable, acting as ${BOT.name} (${BOT.email}); no board yet. Run /temper:setup in a `
+    + 'repo to invite it');
+  const invites = await withSession(login(), (s) => s.listInvites());
+  assert.deepEqual(invites.map((i) => i.organizationId), [live.workspaceId]);
 });
 
 test('the watcher signs in, accepts the invite, and at start deletes only its own host\'s leftover keys', async () => {
@@ -343,6 +364,143 @@ test("a bot already in a workspace as a plain member is reported, changed to ai-
     (err) => err.code === 'YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER');
     assert.equal(await roleOf(live.ownerId), 'owner');
   });
+
+test("a session's own token reads the projects as a key does, until its sign-out ends it", async () => {
+  const read = async (token) => {
+    const res = await fetch(`${url}/api/project?workspaceId=${live.workspaceId}`,
+      { headers: { authorization: `Bearer ${token}` } });
+    return [res.status, res.ok ? (await res.json()).map((p) => p.id) : null];
+  };
+  const before = sessionsOfBot();
+  const token = await withSession(login(), async (s) => {
+    const [status, ids] = await read(s.token);
+    const all = await live.owner.request('GET', `/project?workspaceId=${live.workspaceId}`);
+    assert.deepEqual([status, ids], [200, all.map((p) => p.id)]);
+    assert.ok(ids.includes(live.projectId));
+    return s.token;
+  });
+  assert.deepEqual(await read(token), [401, null]);
+  assert.equal(sessionsOfBot(), before);
+});
+
+test('a project the bot is not let into answers as one that is not there, so prune can not tell them apart', async () => {
+  const hidden = await createProject(live.owner, { workspaceId: live.otherWorkspaceId, name: 'Hidden', slug: 'HID',
+    github: 'example/hidden' });
+  const answers = await withSession(login(), async ({ token }) => {
+    const bot = createClient({ url, token });
+    const answer = (id) => bot.request('GET', `/project/${id}`).then(() => 'read', (err) => [err.status, err.code, err.message]);
+    return [await answer(hidden.id), await answer('aaaaaaaaaaaaaaaaaaaaaaaa'), await answer(live.projectId)];
+  });
+  assert.deepEqual(answers, [[404, 'NOT_FOUND', 'Project not found'], [404, 'NOT_FOUND', 'Project not found'], 'read']);
+});
+
+test('an email typed with capitals signs in, and comes back in lower case', async () => {
+  const check = await kaneoCheck(vmOf().vm, { ...login(), email: BOT.email.toUpperCase() });
+  assert.deepEqual([check.result, check.account], ['ok', BOT.email]);
+});
+
+test('Ctrl-C and a Kaneo that gets too slow leave no session behind', async () => {
+  const before = sessionsOfBot();
+  for (const late of [false, true]) {
+    const t = vmOf();
+    const { fetch: real } = t.vm;
+    t.vm.fetch = (address, init) => {
+      if (!String(address).endsWith('/api/workspace')) return real(address, init);
+      if (!late) setTimeout(() => t.cancel(), 20);
+      return new Promise((_, reject) => { init.signal.addEventListener('abort', () => reject(init.signal.reason)); });
+    };
+    const checking = kaneoCheck(t.vm, login());
+    if (late) assert.match((await checking).found, /no answer in 8 s$/);
+    else await assert.rejects(checking, { name: 'Cancelled' });
+    assert.equal(sessionsOfBot(), before);
+  }
+});
+
+test('what stops a sign-in is told apart: the password, an unverified email, an address Kaneo does not trust', async () => {
+  const found = async (changes = {}) => {
+    const { vm } = vmOf();
+    const { result, refused, found: said, fix } = await kaneoCheck(vm, { ...login(), ...changes });
+    return { result, refused: refused ?? false, said, fix };
+  };
+  const wrong = `Kaneo refused the sign-in as ${BOT.email}: the email or the password is wrong`;
+  assert.deepEqual(await found({ password: 'not-the-password' }),
+    { result: 'broken', refused: true, said: wrong, fix: undefined });
+  const elsewhere = url.replace('127.0.0.1', 'localhost');
+  const untrusted = await found({ url: elsewhere });
+  assert.equal(untrusted.said, `Kaneo doesn't trust the address ${elsewhere}`);
+  assert.match(untrusted.fix, /KANEO_CLIENT_URL or KANEO_API_URL/);
+
+  // As an admin who asks for verified emails. Kaneo keeps that setting for 5 seconds.
+  psql("insert into instance_settings (id, require_email_verification) values ('instance', true) "
+    + 'on conflict (id) do update set require_email_verification = true');
+  psql(`update "user" set email_verified = false, email_verification_required = true where id = '${live.botId}'`);
+  try {
+    await until('Kaneo to ask for a verified email', async () => (await found()).result === 'broken', 20_000);
+    assert.deepEqual(await found(), { result: 'broken', refused: false,
+      said: `${BOT.email} isn't marked verified in Kaneo, so Kaneo won't sign it in`,
+      fix: "mark it verified in Kaneo's admin panel" });
+    assert.equal((await found({ password: 'not-the-password' })).said, wrong);
+  } finally {
+    psql(`update "user" set email_verified = true where id = '${live.botId}'`);
+  }
+  assert.equal((await found()).result, 'ok');
+});
+
+test('temper install, then rotate with a password changed in Kaneo, against the real thing', async () => {
+  const before = sessionsOfBot();
+  const programs = { gh: knows({ ...GH,
+    'auth token --hostname github.com': '/bin/cat "$HOME/gh-token" 2>/dev/null || exit 1',
+    'auth login --hostname github.com --with-token --insecure-storage': '/bin/cat > "$HOME/gh-token"' }) };
+  const next = `bot-${randomBytes(8).toString('hex')}`;
+  const answers = [url, BOT.email, 'not-the-password', BOT.password, 'github_pat_made_up', next, next];
+  const t = vmOf({ programs, answers });
+  assert.equal(await main(['install'], t.vm), 0, t.output());
+  assert.match(t.output(), /the email or the password is wrong\n[^]*✓ signed in as AI Snr Dev, 1 linked board\n/);
+  assert.equal(readFileSync(botFile(t.home), 'utf8'), `url=${url}\nemail=${BOT.email}\npassword=${BOT.password}\n`);
+
+  assert.equal(await main(['rotate', 'kaneo', '--now'], t.vm), 1, 'before the password is changed in Kaneo');
+  const { token } = await auth('sign-in/email', { body: BOT });
+  await auth('change-password', { token, body: { currentPassword: BOT.password, newPassword: next } });
+  BOT.password = next;
+  assert.equal(await main(['rotate', 'kaneo', '--now'], t.vm), 0, t.output());
+  assert.equal(readFileSync(botFile(t.home), 'utf8'), `url=${url}\nemail=${BOT.email}\npassword=${next}\n`);
+  assert.equal(existsSync(`${botFile(t.home)}.tmp`), false);
+  assert.ok(!t.output().includes('bot-') && !t.output().includes('not-the-password'), t.output());
+  assert.equal(sessionsOfBot(), before + 1, 'only the one this test signed in itself');
+});
+
+test("temper uninstall deletes this host's keys and no others, and leaves no session", async () => {
+  const before = sessionsOfBot();
+  const ours = keyNames(hostname());
+  const theirs = keyNames(`${hostname()}-2`);
+  const gone = [ours.session('LIVE-1', randomUUID()), ours.watcher(Date.now())];
+  const kept = ['my desktop', theirs.watcher(Date.now() - 60_000), theirs.session('LIVE-1', randomUUID())];
+  await withSession(login(), async (s) => { for (const name of [...gone, ...kept]) await s.createKey(name); });
+  const t = vmOf({ answers: [''], programs: { docker: GONE } });
+  installed(t.home);
+  saveBot(t.home, login());
+  assert.equal(await main(['uninstall'], t.vm), 0, t.output());
+  assert.match(t.output(), /^Removed the watcher's service, which was stopped\.\nDeleted the watcher's 2 keys in Kaneo\.\n/);
+  const names = await withSession(login(), async (s) => (await s.listKeys()).map((k) => k.name));
+  assert.deepEqual(names.filter((name) => gone.includes(name)), []);
+  assert.deepEqual(names.filter((name) => kept.includes(name)).sort(), [...kept].sort());
+  assert.equal(sessionsOfBot(), before);
+  assert.ok(existsSync(botFile(t.home)));
+  assert.ok(!t.output().includes(BOT.password));
+});
+
+test('a Kaneo that limits sign-ins takes 3 in 10 seconds, and the check then says it can not tell', async () => {
+  const port = await freePort();
+  const address = `http://127.0.0.1:${port}`;
+  docker('run', '-d', '--name', `${RUN}-cloud`, '--network', RUN, '-p', `127.0.0.1:${port}:5173`, ...kaneoEnv(address),
+    '-e', 'KANEO_CLOUD=true', IMAGE);
+  await until('the limited kaneo', async () => (await fetch(`${address}/api/health`)).ok);
+  const results = [];
+  for (let i = 0; i < 4; i += 1) results.push(await kaneoCheck(vmOf().vm, { ...login(), url: address }));
+  assert.deepEqual(results.map((c) => c.result), ['ok', 'ok', 'ok', 'warning']);
+  assert.equal(results[3].found, "can't tell whether AI Snr Dev can sign in: Kaneo is limiting sign-ins");
+  assert.equal(results[3].refused, undefined);
+});
 
 test('a key gets 100 requests a minute: the 101st is 429 RATE_LIMITED with Retry-After 60', async () => {
   const session = (await auth('sign-in/email', { body: OWNER })).token;

@@ -1,0 +1,82 @@
+// Never holds the Kaneo token.
+import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { botTempOf } from './keyfile.ts';
+import { safetyNetHook } from './safety-net.ts';
+import { nodeCommand, shellWord } from './shell-words.ts';
+
+type SafetyNetPaths = { dir: string; pkgDir: string };
+
+const GUARD_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin', 'temper-guard');
+
+const BASH_DENIES = [
+  'Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
+  'Bash(gh repo delete *)', 'Bash(temper *)',
+];
+
+// Monitor and PowerShell run shell commands too.
+export const HOOK_MATCHER = 'Bash|Monitor|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit';
+
+// Run by Claude Code before each Bash command of a card session.
+export function envFileText({ composeProject }: { composeProject?: string } = {}) {
+  const compose = composeProject ? [`export COMPOSE_PROJECT_NAME=${shellWord(composeProject)}`] : [];
+  return [...compose, ''].join('\n');
+}
+
+// Safety Net runs first, on every tool; temper's guard then adds the rules Safety Net can't express. A leading
+// `/` makes a permission path absolute.
+export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, botFile, nodePath = process.execPath }: {
+  guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
+  nodePath?: string;
+}) {
+  return {
+    // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
+    env: { NODE_USE_ENV_PROXY: '1' },
+    permissions: {
+      deny: [...BASH_DENIES, `Read(/${keyFile})`, ...(botFile ? [botFile, botTempOf(botFile)].map((file) => `Read(/${file})`) : []), `Edit(/${safetyNet.dir}/**)`, `Write(/${safetyNet.dir}/**)`],
+    },
+    hooks: {
+      PreToolUse: [{
+        matcher: '*',
+        hooks: [safetyNetHook({ dir: safetyNet.dir, nodePath, pkgDir: safetyNet.pkgDir })],
+      }, {
+        matcher: HOOK_MATCHER,
+        hooks: [{
+          type: 'command',
+          command: `${nodeCommand(guardScript, nodePath)} --context ${shellWord(contextFile)}`,
+          onFailure: 'block',
+        }],
+      }],
+    },
+  };
+}
+
+// A session's settings file at `out`, with its .context.json and .env.sh beside it. Also makes the cards'
+// worktrees folder in the clone.
+export function writeSessionSettings({
+  out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, trashDir, protectedDirs, safetyNet,
+  keyFile, botFile,
+}: {
+  out: string; clone: string; projectId: string; kaneoUrl: string; composeProject?: string; stateDir: string;
+  mirrorsDir: string; trashDir?: string; protectedDirs?: string[]; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
+}) {
+  if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
+  const clone = realpathSync(givenClone);
+  // The cards' worktrees folder, made only when missing: once there, it is the cards' own to write.
+  const worktrees = path.join(clone, '.claude', 'worktrees');
+  try { lstatSync(worktrees); } catch { mkdirSync(worktrees, { recursive: true }); }
+  const settingsPath = path.resolve(out);
+  const dir = path.dirname(settingsPath);
+  const stem = path.basename(settingsPath, '.json');
+  mkdirSync(dir, { recursive: true });
+  const contextFile = path.join(dir, `${stem}.context.json`);
+  const context = { clone, projectId, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir, ...(trashDir ? { trashDir } : {}),
+    ...(protectedDirs?.length ? { protectedDirs } : {}) };
+  writeFileSync(contextFile, `${JSON.stringify(context, null, 2)}\n`);
+  const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile });
+  writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+  const envFile = path.join(dir, `${stem}.env.sh`);
+  writeFileSync(envFile, envFileText({ composeProject }));
+  return { settingsPath, envFile, contextFile };
+}

@@ -9,9 +9,9 @@ The ask: $ARGUMENTS
 
 This command grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
-(`temper-watch`, an always-on service on the dev VM) builds it once it is in
-Ready and opens a pull request to the default branch on GitHub. This command
-never builds anything, and it runs anywhere, macOS included.
+(an always-on service on the dev VM) builds it once it is in Ready and opens a
+pull request to the default branch on GitHub. This command never builds anything,
+and it runs anywhere, macOS included.
 
 With no ask given, ask what the card is for, then go on.
 
@@ -136,7 +136,7 @@ Tell the user: in Ready, the watcher builds it on its next poll, opens a pull
 request, waits on its CI and moves the card to In Review with the PR link.
 Merging is theirs. A Spike opens no pull request: the watcher writes its
 decision on the card, updates the cards it affects and moves it to Done.
-`temper-watch status` on the VM shows what it is doing; in Backlog, the card
+`temper status` on the VM shows what it is doing; in Backlog, the card
 waits until they move it to Ready.
 
 Done when the card is on the board, in Ready or Backlog as the user chose.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createClient } from '../lib/kaneo.mjs';
+import { createClient } from '../lib/kaneo.ts';
 
 function rig(responses = []) {
   let t = 0;

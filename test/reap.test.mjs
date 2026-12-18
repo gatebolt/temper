@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestors, descendants, parsePs, reapRun } from '../lib/reap.mjs';
+import { ancestors, descendants, parsePs, reapRun } from '../lib/reap.ts';
 
 // The runner is 100 (under 50, under 1); the run's root is 200, with a child 201 and a grandchild 202 that
 // called setsid; 300 is a stranger, 400 a zombie under the root, and 500 an orphan holding the marker.

@@ -1,15 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { findTranscript, keepTranscript, uploadParts } from '../lib/transcripts.mjs';
+import { findTranscript, keepTranscript, uploadParts } from '../lib/transcripts.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ID = '0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9';
-const temp = async () => realpathSync(await mkdtemp(join(tmpdir(), 'temper-transcripts-')));
+const temp = async () => tempDir('temper-transcripts-');
 
 test('uploadParts redacts every known secret as [redacted] and gzips', async () => {
   const dir = await temp();

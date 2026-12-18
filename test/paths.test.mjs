@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { cloneDir, mirrorDir, mirrorsDir } from '../lib/paths.mjs';
+import { cloneDir, mirrorDir, mirrorsDir } from '../lib/paths.ts';
 
 test('a repo\'s mirror is a bare repo under the watcher\'s mirrors folder, apart from its clone', () => {
   const home = '/home/u';

@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+// Must parse and run on an old Node, to say that it is too old: plain CommonJS-safe code, as in bin/temper-preflight.
+var path = require('path');
+var node = require(path.join(__dirname, '..', 'lib', 'preflight.cjs')).checkNode(process.versions.node);
+if (!node.ok) {
+  process.stderr.write(node.message + '\n');
+  process.exit(1);
+}
+// For a temper that ends without saying how, which must not count as 0: systemd wouldn't start the watcher again.
+process.exitCode = 13;
+import('../lib/bin/temper.ts');

@@ -424,13 +424,22 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
   function authRoute(req, segments, body, url) {
     const path = segments.slice(1).join('/');
     const call = `${req.method} ${path}`;
+    // As better-auth 1.7: every POST, a sign-out included, needs a JSON body.
+    if (req.method === 'POST' && req.headers['content-type'] !== 'application/json') {
+      return [415, { message: 'Content-Type is required. Allowed types: application/json', code: 'UNSUPPORTED_MEDIA_TYPE' }];
+    }
+    if (req.method === 'POST' && body === undefined) {
+      return [400, { message: 'Invalid JSON in request body', code: 'BAD_REQUEST' }];
+    }
     // better-auth checks a sign-in's Origin when Fetch Metadata is sent, as Node's fetch does: Kaneo trusts its own.
     if (call === 'POST sign-in/email' && req.headers['sec-fetch-mode']) {
       if (!req.headers.origin) return [403, { message: 'Missing or null Origin', code: 'MISSING_OR_NULL_ORIGIN' }];
       if (req.headers.origin !== baseUrl) return [403, { message: 'Invalid origin', code: 'INVALID_ORIGIN' }];
     }
     if (call === 'POST sign-in/email') {
-      const user = state.users.find((u) => u.email === body?.email && u.password && u.password === body?.password);
+      // Kaneo keeps emails in lower case, and takes any.
+      const email = String(body?.email).toLowerCase();
+      const user = state.users.find((u) => u.email === email && u.password && u.password === body?.password);
       if (!user) return [401, { message: 'Invalid email or password', code: 'INVALID_EMAIL_OR_PASSWORD' }];
       const sessionToken = `sess_${randomBytes(12).toString('hex')}`;
       state.sessions.set(sessionToken, user.id);

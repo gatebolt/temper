@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { COLUMNS } from '../lib/workflow.mjs';
-import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.mjs';
+import { COLUMNS } from '../lib/workflow.ts';
+import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-board');
 const TOKEN = 'tok-SECRET-123';

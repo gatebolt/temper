@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gateCommands, gatesValue } from '../lib/temper-md.mjs';
+import { gateCommands, gatesValue } from '../lib/temper-md.ts';
 
 test('the Gates: value splits on "; " only', () => {
   assert.equal(gatesValue('# t\n\n- Gates: npm ci; npm test\n'), 'npm ci; npm test');

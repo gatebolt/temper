@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { composeProjectFor, removeComposeProject } from '../lib/docker-cleanup.mjs';
+import { composeProjectFor, removeComposeProject } from '../lib/docker-cleanup.ts';
 
 function fakeDocker() {
   const calls = [];

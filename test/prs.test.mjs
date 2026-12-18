@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prStore } from '../lib/prs.mjs';
+import { prStore } from '../lib/prs.ts';
 
 let tmp, file;
 beforeEach(() => {

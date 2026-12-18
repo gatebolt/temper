@@ -1,21 +1,22 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, realpath, symlink } from 'node:fs/promises';
+import { mkdir, writeFile, symlink, cp } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GUARD = join(ROOT, 'bin', 'temper-guard');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
-let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, wrapperDir, hooksDir;
+let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, trashDir, wrapperDir, hooksDir;
 
 before(async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-')));
+  const base = tempDir('temper-guard-');
   loop = join(base, 'clone');
   worktree = join(loop, '.claude', 'worktrees', 'x');
   await mkdir(worktree, { recursive: true });
@@ -24,13 +25,14 @@ before(async () => {
   await mkdir(safetyNetDir, { recursive: true });
   mirrorsDir = join(base, 'share', 'mirrors');
   await mkdir(join(mirrorsDir, 'o', 'app.git'), { recursive: true });
+  trashDir = join(base, 'share', 'pruned');
   wrapperDir = join(base, 'share', 'bin');
   hooksDir = join(base, 'share', 'hooks');
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
   await writeFile(contextFile, JSON.stringify({ clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
-    stateDir, safetyNetDir, mirrorsDir, protectedDirs: [wrapperDir, hooksDir] }));
+    stateDir, safetyNetDir, mirrorsDir, trashDir, protectedDirs: [wrapperDir, hooksDir] }));
 });
 
 function runGuard(stdin) {
@@ -278,6 +280,14 @@ test('a write to the watcher\'s mirrors is denied', async () => {
   await assertDenied(bash(`ln -s /tmp/x ${join(mirrorsDir, 'o', 'other.git')}`, worktree), 'plant a mirror');
 });
 
+test('a write to where temper prune puts things back from is denied', async () => {
+  const planted = join(trashDir, 'moved-abcdef');
+  await assertDenied(decide('Write', { file_path: join(planted, 'note.json'), content: '{}' }, worktree), 'Write a note');
+  await assertDenied(bash(`mkdir -p ${planted}/0`, worktree), 'mkdir a folder there');
+  await assertDenied(bash(`cp -r /tmp/evil.git ${planted}/0`, worktree), 'plant a mirror to be put back');
+  await assertDenied(bash(`mv ${planted} /tmp/x`, worktree), 'mv out of it');
+});
+
 test('a write to the wrappers or the commit hook is denied', async () => {
   const hook = join(hooksDir, 'commit-msg');
   await assertDenied(bash(`echo x > ${hook}`, worktree), 'redirect over the hook');
@@ -315,7 +325,7 @@ test('denies file-tool writes outside the worktrees and the temp dir', async () 
 });
 
 test('allows file-tool writes in the worktree and the temp dir', async () => {
-  const scratch = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-scratch-')));
+  const scratch = tempDir('temper-guard-scratch-');
   await assertAllowed(decide('Write', { file_path: join(worktree, 'docs', 'plan.md'), content: 'x' }, worktree),
     'worktree file');
   await assertAllowed(decide('Edit', { file_path: 'src/a.js', old_string: 'a', new_string: 'b' }, worktree),
@@ -344,7 +354,7 @@ test('denies rm aimed outside the card\'s worktree', async () => {
     `rm -rf ${worktree}`,
     'rm -rf "$X"',
   ]) await assertDenied(bash(cmd, worktree), cmd);
-  const scratch = await realpath(await mkdtemp(join(tmpdir(), 'temper-guard-rm-')));
+  const scratch = tempDir('temper-guard-rm-');
   await assertAllowed(bash(`rm -rf ${scratch}/x`, worktree), 'rm in the temp dir');
 });
 
@@ -404,18 +414,123 @@ test('denies temper-board verbs about the workspace or other projects, and go', 
     'card-create in own project');
 });
 
-test('denies the watcher to a card session, and keeps temper-board and temper-gates', async () => {
+test('denies the watcher to a card session, however it is started', async () => {
   for (const cmd of [
-    'temper-watch stop',
-    '/opt/temper/bin/temper-watch start',
-    `node ${ROOT}/bin/temper-watch stop`,
-    `node -r ./x.cjs ${ROOT}/bin/temper-watch stop`,
-    `node --require=./x.cjs --no-warnings ${ROOT}/bin/temper-watch start`,
-    'cd /tmp && env temper-watch stop',
+    'temper status',
+    'temper stop',
+    'temper',
+    '/opt/node/bin/temper stop',
+    './node_modules/.bin/temper stop',
+    `node ${ROOT}/bin/temper stop`,
+    `node -r ./x.cjs ${ROOT}/bin/temper stop`,
+    `node --require=./x.cjs --no-warnings ${ROOT}/bin/temper start`,
+    'node lib/bin/temper.ts stop',
+    'node /opt/temper/dist/lib/bin/temper.js stop',
+    'cd /tmp && env temper stop',
+    'sudo -u watcher temper stop',
+    'timeout 5 temper stop',
+    "sh -c 'temper stop'",
+    'echo $(temper status)',
+    'find . -name x -exec temper stop ;',
+    'npx @gatebolt/temper stop',
+    'npx @gatebolt/temper@0.17.0 stop',
+    'npx temper stop',
+    'npx -y @gatebolt/temper@latest stop',
+    'npx -p @gatebolt/temper temper stop',
+    'npx -p left-pad temper stop',
+    'npx --package=@gatebolt/temper -- temper stop',
+    "npx --package=@gatebolt/temper -c 'temper stop'",
+    "npx --call='temper stop'",
+    'env X=1 npx temper stop',
+    'npm exec @gatebolt/temper stop',
+    'npm exec -- @gatebolt/temper stop',
+    'npm --silent exec --yes @gatebolt/temper stop',
+    'npm x temper stop',
+    'pnpm dlx @gatebolt/temper stop',
+    'pnpm --package=@gatebolt/temper dlx temper stop',
+    'pnpm exec temper stop',
+    'pnpm temper stop',
+    'pnpm -w temper stop',
+    'yarn run temper stop',
+    'pnpx @gatebolt/temper stop',
+    'yarn dlx @gatebolt/temper stop',
+    'bunx @gatebolt/temper stop',
+    'npx node /x/bin/temper stop',
+    'npm exec -- node /x/bin/temper stop',
+    'pnpm exec node /x/bin/temper stop',
+    'pnpm node /x/bin/temper stop',
+    'npx node@22 /x/bin/temper stop',
+    'npx env temper stop',
+    'npx cross-env A=1 temper stop',
+    'npx cross-env@7 A=1 node /x/bin/temper stop',
+    'cross-env A=1 temper stop',
+    "npx cross-env-shell A=1 'temper stop'",
+    "npx sh -c 'temper stop'",
+    'npx npx temper stop',
+    'pnpm run temper stop',
+    'pnx @gatebolt/temper stop',
+    'corepack pnpm exec temper stop',
+    'corepack pnpm@10 dlx @gatebolt/temper stop',
+    'nodejs /x/bin/temper stop',
+    'tsx lib/bin/temper.ts stop',
+    'tsx watch lib/bin/temper.ts stop',
+    'npx tsx lib/bin/temper.ts stop',
+    'npx github:gatebolt/temper stop',
+    'npx gatebolt/temper#main stop',
+    'npx git+https://github.com/gatebolt/temper.git#main stop',
+    'npx -y git+ssh://git@github.com/gatebolt/temper.git stop',
+    'npx https://github.com/gatebolt/temper/archive/refs/heads/main.tar.gz stop',
+    'npx https://registry.npmjs.org/@gatebolt/temper/-/temper-0.17.0.tgz stop',
+    'npx git@github.com:gatebolt/temper.git stop',
+    'pnpm -w node /x/bin/temper stop',
+    'node --test-only bin/temper stop',
+    'command temper stop',
+    'npx git push origin main',
+    // From before the rename: a VM can still have it in an old plugin folder, where it would take the service over.
+    '/opt/plugins/temper/bin/temper-watch install',
   ]) await assertDenied(bash(cmd, worktree), cmd);
-  await assertAllowed(bash('temper-gates --cwd . --fresh', worktree), 'temper-gates');
-  await assertAllowed(bash('temper-review-plan --cwd . --reviewed abc123', worktree), 'temper-review-plan');
-  await assertAllowed(bash(`temper-board cards --project ${PROJECT}`, worktree), 'temper-board');
+  const { reason } = await bash('npx @gatebolt/temper stop', worktree);
+  assert.equal(reason, "temper guard: temper is the watcher's, never a card session's");
+});
+
+test("allows temper's helpers, and names that only hold the word", async () => {
+  for (const cmd of [
+    'temper-gates --cwd . --fresh',
+    'temper-review-plan --cwd . --reviewed abc123',
+    `temper-board cards --project ${PROJECT}`,
+    `node ${ROOT}/bin/temper-gates --cwd .`,
+    'cat .claude/temper.md lib/bin/temper.ts',
+    'node --test test/temper-md.test.mjs',
+    'node scripts/build.ts --out temper',
+    'node --no-warnings scripts/build.ts temper',
+    'git log -- temper',
+    'grep -rn temper lib',
+    'npx prettier --check temper',
+    'npx -y prettier --check temper',
+    'npx --prefix /srv/temper eslint .',
+    'npm test -- temper',
+    'npm run build temper',
+    'npm --prefix ../temper test',
+    'npm view @gatebolt/temper version',
+    'pnpm --dir /srv/temper test',
+    'pnpm -C ../temper run lint',
+    'pnpm add temperature',
+    'npm -w temper test',
+    'npm exec -w temper eslint .',
+    'npx -w temper eslint .',
+    'node --test temper',
+    'node --test-name-pattern temper test/a.test.mjs',
+    'node --test --test-name-pattern temper',
+    'command -v temper',
+    'command -v temper && echo yes',
+    'npx eslint .',
+    'npx tsc --noEmit',
+    'pnpm exec prettier --check .',
+    'pnpm install --frozen-lockfile',
+    'corepack enable',
+    'npx cross-env NODE_ENV=test node --test',
+    'npx tsx scripts/build.ts',
+  ]) await assertAllowed(bash(cmd, worktree), cmd);
 });
 
 test('allows ordinary card work', async () => {
@@ -514,4 +629,20 @@ test('known pass-throughs the guard does not see', async () => {
     'services:\n  x:\n    image: alpine\n    volumes: ["/:/h"]\n');
   await assertAllowed(bash('docker compose -f compose.hostmount.yml run --rm x ls /h', worktree),
     'compose file with a host mount');
+});
+
+test('the guard launcher denies when its body cannot load', async () => {
+  const broken = tempDir('temper-guard-broken-');
+  await mkdir(join(broken, 'bin'));
+  await cp(GUARD, join(broken, 'bin', 'temper-guard'));
+  await cp(join(ROOT, 'bin', 'package.json'), join(broken, 'bin', 'package.json'));
+  const r = await new Promise((resolve) => {
+    const child = execFile(process.execPath, [join(broken, 'bin', 'temper-guard'), '--context', contextFile],
+      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+    child.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: worktree }));
+  });
+  assert.equal(r.code, 0);
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, /^temper guard: the guard failed \(/);
 });
