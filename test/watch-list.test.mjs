@@ -48,6 +48,16 @@ test('a star workspace says when the board exists but is not linked', () => {
   ]);
 });
 
+test('a board unlinked in one same-named workspace and missing in another is unlinked', () => {
+  const twins = [
+    { id: 'a', name: 'Twin', projects: [{ id: 'a1', name: 'n', slug: 'NOTE', workspaceId: 'a', github: null }] },
+    { id: 'b', name: 'Twin', projects: [{ id: 'b1', name: 'o', slug: 'OTHER', workspaceId: 'b', github: 'o/o' }] },
+  ];
+  assert.deepEqual(resolveWatchList(['Twin/NOTE'], twins).problems, [
+    "Twin/NOTE: board NOTE in Twin isn't linked (no GitHub: line)",
+  ]);
+});
+
 test('each kind of bad entry has its own reason', () => {
   const r = resolveWatchList(['GateBolt/TEMPR', 'Nowhere/X', 'GateBolt/NOTE', '*/NOPE'], seen);
   assert.deepEqual(r.problems, [
