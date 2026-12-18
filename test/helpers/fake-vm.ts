@@ -259,6 +259,9 @@ export function fakeVm(options: Options = {}) {
     get timer() {
       return readService().timer;
     },
+    set timer(timer) {
+      saveService({ ...readService(), timer });
+    },
     get next() {
       return readService().next;
     },

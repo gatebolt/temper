@@ -38,6 +38,7 @@ import {
   whyFailed,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
+import { syncTimer } from './timer-sync.ts';
 import { recorded } from './update-outcome.ts';
 
 const PACKAGE = '@gatebolt/temper';
@@ -397,6 +398,8 @@ async function lastPart(given: Vm): Promise<number> {
     const found = `${NOT_RENEWED}: ${(err as Error).message}`;
     printChecks(vm, [{ name: 'unit', result: 'warning', found, fix: 'temper install' }]);
   }
+  const warning = await syncTimer(vm);
+  if (warning) printChecks(vm, [warning]);
   const outcome = await bringUp(vm, 'start');
   if (outcome.state !== 'down') {
     vm.out(`  ${outcome.state === 'up' ? '✓ The watcher runs' : STOPPED}`);

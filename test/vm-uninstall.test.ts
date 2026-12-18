@@ -21,7 +21,7 @@ import { keyNames } from '../lib/keys.ts';
 import { cloneDir, shareDir, statePaths, trashDir } from '../lib/paths.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
-import { unitPath } from '../lib/vm/service.ts';
+import { timerPath, unitPath, updateUnitPath } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
 import { GONE, fakeVm, installed } from './helpers/fake-vm.ts';
@@ -200,6 +200,20 @@ describe('temper uninstall', { concurrency: 4 }, () => {
     );
     for (const name of ['claude', 'npm']) assert.deepEqual(t.calls(name), []);
     assert.ok(t.calls('gh').every(({ args }) => args.slice(0, 2).join(' ') === 'auth token'));
+  });
+
+  test('uninstall removes the timer whatever the setting', async () => {
+    for (const setting of ['{"autoUpdate": "off"}', '{}']) {
+      const t = vm({ answers: ['n'] });
+      writeFileSync(join(t.config, 'watch.json'), setting);
+      writeFileSync(timerPath(t.home), '[Timer]\n');
+      writeFileSync(updateUnitPath(t.home), '[Service]\n');
+      t.service.timer = 'enabled';
+      assert.equal(await t.uninstall(), 0, t.output());
+      assert.match(t.output(), /^Removed the nightly update timer\.\nStopped the watcher/, setting);
+      assert.ok(!existsSync(timerPath(t.home)) && !existsSync(updateUnitPath(t.home)), setting);
+      assert.equal(t.service.timer, 'disabled', setting);
+    }
   });
 
   test('Enter keeps the files, and says how to go on or delete them later', async () => {

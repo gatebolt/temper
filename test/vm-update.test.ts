@@ -20,7 +20,7 @@ import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { recorded } from '../lib/vm/update-outcome.ts';
-import { incompleteFile, unitPath } from '../lib/vm/service.ts';
+import { incompleteFile, timerPath, unitPath } from '../lib/vm/service.ts';
 import { NOON, ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
 import { saveBot, web } from './helpers/fake-web.ts';
 import {
@@ -989,6 +989,39 @@ describe('temper finish-update', { concurrency: 4 }, () => {
     const unit = readFileSync(unitPath(t.home), 'utf8');
     assert.ok(unit.includes(`"--claude" "${bin}/claude"\n`), unit);
     assert.match(unit, new RegExp(`^Environment="PATH=[^"]*${bin}[:"]`, 'm'));
+  });
+
+  const setting = (t: Running, text: string) => {
+    mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), text);
+  };
+
+  test('finish-update puts the timer back when on', async () => {
+    const t = await running();
+    t.state.active = 'inactive';
+    assert.equal(await main(['finish-update'], t.vm), 0, t.output());
+    assert.equal(t.state.timer, 'enabled');
+    assert.ok(existsSync(timerPath(t.home)));
+  });
+
+  test('finish-update removes a timer when off', async () => {
+    const t = await running();
+    t.state.active = 'inactive';
+    assert.equal(await main(['finish-update'], t.vm), 0, t.output());
+    setting(t, '{"autoUpdate": "off"}');
+    t.state.active = 'inactive';
+    assert.equal(await main(['finish-update'], t.vm), 0, t.output());
+    assert.equal(t.state.timer, 'disabled');
+    assert.ok(!existsSync(timerPath(t.home)));
+  });
+
+  test('off stays off through an update', async () => {
+    const t = await running();
+    setting(t, '{"autoUpdate": "off"}');
+    t.state.active = 'inactive';
+    assert.equal(await main(['finish-update'], t.vm), 0, t.output());
+    assert.ok(!existsSync(timerPath(t.home)));
+    assert.ok(!t.did().some((c) => c.includes('temper-update')));
   });
 
   test("a token in the shell doesn't reach claude", async () => {

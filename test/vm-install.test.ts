@@ -14,7 +14,7 @@ import { describe, test } from 'node:test';
 import { cloneDir, statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, timerPath, unitPath, updateUnitPath, writeUnit } from '../lib/vm/service.ts';
 import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { CLAUDE, GH, GONE, IN_KEYRING, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
@@ -306,6 +306,8 @@ Done. temper status shows how it's doing.`,
     assert.deepEqual(t.did(), [
       `gh ${LOGIN}`,
       'systemctl --user daemon-reload',
+      'systemctl --user daemon-reload',
+      'systemctl --user enable --now temper-update.timer',
       'systemctl --user enable --now temper-watch',
       'systemctl --user start temper-watch',
     ]);
@@ -315,6 +317,23 @@ Done. temper status shows how it's doing.`,
     assert.equal(readPause(t.home), null);
     const unit = readFileSync(t.unit, 'utf8');
     assert.ok(unit.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "run" "--claude" "`), unit);
+  });
+
+  test('install creates and enables the timer', async () => {
+    const t = bare({ answers: [...LOG_IN, TOKEN] });
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(t.state.timer, 'enabled');
+    assert.ok(existsSync(timerPath(t.home)) && existsSync(updateUnitPath(t.home)));
+  });
+
+  test('install with autoUpdate off creates no timer', async () => {
+    const t = bare({ answers: [...LOG_IN, TOKEN] });
+    mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{"autoUpdate": "off"}');
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(t.state.timer, 'disabled');
+    assert.ok(!existsSync(timerPath(t.home)) && !existsSync(updateUnitPath(t.home)));
+    assert.ok(!t.did().some((c) => c.includes('temper-update')));
   });
 
   test('a warning does not stop it, and is shown', async () => {
@@ -1020,7 +1039,12 @@ To not wait, run it again with --now: the card is cut off and built again later.
 Done. temper status shows how it's doing.`,
     );
     assert.ok(readFileSync(t.unit, 'utf8').includes(`"${ROOT}/bin/temper" "run"`));
-    assert.deepEqual(t.did(), ['systemctl --user daemon-reload', 'systemctl --user restart temper-watch']);
+    assert.deepEqual(t.did(), [
+      'systemctl --user daemon-reload',
+      'systemctl --user daemon-reload',
+      'systemctl --user enable --now temper-update.timer',
+      'systemctl --user restart temper-watch',
+    ]);
     assert.deepEqual([readFileSync(clone, 'utf8'), readFileSync(card, 'utf8')], ['kept', 'kept']);
     assert.equal(readFileSync(t.bot, 'utf8'), bot);
     assert.equal(readPause(t.home), null);

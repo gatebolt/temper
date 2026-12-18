@@ -133,6 +133,8 @@ export const FINISHED = [
   PLUGIN('superpowers'),
   PLUGIN('mattpocock-skills'),
   'systemctl --user daemon-reload',
+  'systemctl --user daemon-reload',
+  'systemctl --user enable --now temper-update.timer',
 ];
 
 // Runs `then` before the nth sleep from now.
