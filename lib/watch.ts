@@ -1849,7 +1849,7 @@ export const SANDBOX_NOT_BUILT =
   "the sandbox is set to incus, but the network wall and login proxy (TEMPER-1 step 3) aren't built yet: run temper sandbox off to run cards on the VM";
 export const SANDBOX_UNFINISHED_WARNING = 'watch: warning — TEMPER_SANDBOX_UNFINISHED is set: cards run in containers '
   + 'with no network wall and no login proxy; for the step-2 live check only';
-// Only the exact value 1, from the watcher's own environment: a test-only way past the refusal until step 3.
+// An operator switch for the step-2 live check, past the refusal until the wall and proxy exist.
 const containersOn = (o: Options) => o.sandbox === 'incus' && o.env.TEMPER_SANDBOX_UNFINISHED === '1';
 // In container mode the claude that runs is the container's own.
 const claudeFor = (o: Options, given?: string) => (containersOn(o) ? given : resolveClaude(given, o.env));

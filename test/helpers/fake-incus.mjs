@@ -2,11 +2,9 @@ import { dirname, join } from 'node:path';
 import { INCUS } from './fake-vm.ts';
 import { fakeBin } from './fake-bin.mjs';
 
-// A stand-in for `incus`: every call's argv is one JSON line in <dir>/incus.calls. A verb in <dir>/incus.fail.json
-// (verb -> stderr line) prints that line and exits 1; a test can change the file between calls. A verb in `slow`
-// (verb -> ms) waits that long first. `exec … -- claude <args>`
-// runs the fake claude with only the --env values, the FAKE_* variables and a PATH: nothing else of its own
-// environment, so a test can tell what a card in a container would never see.
+// Each call's argv is a JSON line in <dir>/incus.calls. <dir>/incus.fail.json (verb -> stderr line) fails a verb and
+// can change between calls; `slow` (verb -> ms) delays one. `exec … -- claude` gets only the --env values, FAKE_* and
+// a PATH, so a test sees what a card in a container would.
 export function fakeIncus(dir, { claude, queries = INCUS, fail = {}, slow = {} }) {
   const config = JSON.stringify({ dir, claude, queries, slow, node: dirname(process.execPath) });
   return fakeBin(dir, 'incus', `#!${process.execPath}

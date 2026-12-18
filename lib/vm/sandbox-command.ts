@@ -45,7 +45,7 @@ function readSetting(vm: Vm): SandboxType | Error {
   }
 }
 
-// Shows what was found and what changes, then asks. Nothing is written before it says yes.
+// Nothing is written before a yes.
 async function agreed(
   vm: Vm,
   current: SandboxType,

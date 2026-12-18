@@ -2287,7 +2287,7 @@ const NOT_BUILT = "the sandbox is set to incus, but the network wall and login p
 
 test('SANDBOX_NOT_BUILT names step 3', () => assert.equal(SANDBOX_NOT_BUILT, NOT_BUILT));
 
-// Incus ready: its socket exists and the fake answers the queries a VM ready for sandboxing does.
+// Incus's socket exists and its queries answer as on a ready VM.
 function incusReady(t, extra = {}) {
   const socket = join(t.base, 'incus.socket');
   writeFileSync(socket, '', { mode: 0o600 });
@@ -2368,8 +2368,7 @@ test('runWatcher refuses a sandbox type it doesn\'t know, naming the allowed one
   assert.deepEqual(t.calls(), []);
 });
 
-// A card run in its container: Incus ready, the switch on, and the fake incus running this test's fake claude. No
-// claude given: in container mode the watcher must never start the VM's own.
+// No claude given: in container mode the watcher must never start the VM's own.
 function inContainer(t, extra = {}) {
   const opts = incusReady(t, { claude: t.opts.claude, ...extra });
   delete opts.claude;
