@@ -1,4 +1,3 @@
-// A fake npm global install of temper 0.17.0 with its watcher, shared by the update tests.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { statePaths } from '../../lib/paths.ts';
@@ -70,7 +69,7 @@ export type Options = Parameters<typeof fakeVm>[0] & {
   silent?: boolean;
 };
 
-// temper 0.17.0 as npm's global package, its watcher running and idle as soon as it is asked to pause.
+// The watcher is idle as soon as it is asked to pause.
 export async function running({
   latest = 'echo 0.18.0',
   install = INSTALLS,

@@ -117,7 +117,7 @@ export type ServiceState = 'running' | 'stopped' | 'missing';
 export const firstLine = (text: string) => text.trim().split('\n')[0];
 export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
-// What it printed. Throws when it fails.
+// Throws when it fails.
 async function told(vm: Vm, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   const r = await vm.run('systemctl', ['--user', ...args], env ? { env } : {});
   if (r.status === 0) return r.stdout.trim();
@@ -280,7 +280,6 @@ export function updateUnitText({ node, script, folders }: { node: string; script
   ].join('\n');
 }
 
-// With the watcher's node, script and PATH, so that the update runs exactly as the watcher does.
 export async function writeTimer(vm: Vm): Promise<void> {
   const { node, script, folders } = readUnit(vm.home);
   if (!node || !script || folders === null) throw new Error('no watcher service to run the update as');
@@ -301,7 +300,6 @@ export async function removeTimer(vm: Vm): Promise<void> {
   await systemctl(vm, 'daemon-reload');
 }
 
-// Throws when systemd can't be asked, as `activity` does.
 export async function timerFacts(vm: Vm): Promise<{ installed: boolean; enabled: boolean; next: string | null }> {
   if (!existsSync(timerPath(vm.home))) return { installed: false, enabled: false, next: null };
   const unit = `${TIMER}.timer`;
