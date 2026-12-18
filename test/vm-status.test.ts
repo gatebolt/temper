@@ -150,6 +150,12 @@ describe('the Auto-update line', { concurrency: 4 }, () => {
     );
   });
 
+  test('status shows the installed version as newest once a skipped one is installed by hand', async () => {
+    const t = await healthy();
+    ran(t, { result: 'skipped', to: '0.0.1' });
+    assert.equal(await autoUpdateLine(t), `Auto-update: on — last ran 03:41, ${VERSION} is the newest; ${NEXT}`);
+  });
+
   test('status shows failed with why', async () => {
     const t = await healthy();
     ran(t, { result: 'failed', why: 'npm could not be reached' });

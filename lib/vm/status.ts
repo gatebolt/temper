@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { SANDBOX_OFF } from '../sandbox.ts';
-import { readVersion, versionText } from '../version.ts';
+import { isNewer, readVersion, versionText } from '../version.ts';
 import { readWatchSettings } from '../watch.ts';
 import type { AutoUpdate, CurrentCard, StatusFile } from '../watch.ts';
 import {
@@ -47,12 +47,17 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
 };
 
 function lastRun(vm: Vm, o: UpdateOutcome) {
-  const said = {
-    updated: `updated ${o.from} → ${o.to}`,
-    newest: `${o.to} is the newest`,
-    skipped: `skipped ${o.to}: run temper update`,
-    failed: `failed: ${o.why}`,
-  }[o.result];
+  // A skipped version that is installed since, by hand, is no longer something to run temper update for.
+  const installed = versionText(readVersion(vm.pluginDir));
+  const installedSince = o.result === 'skipped' && o.to !== undefined && !isNewer(o.to, installed);
+  const said = installedSince
+    ? `${installed} is the newest`
+    : {
+        updated: `updated ${o.from} → ${o.to}`,
+        newest: `${o.to} is the newest`,
+        skipped: `skipped ${o.to}: run temper update`,
+        failed: `failed: ${o.why}`,
+      }[o.result];
   return `last ran ${localTime(vm, o.at)}, ${said}`;
 }
 
