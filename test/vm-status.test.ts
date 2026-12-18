@@ -1106,11 +1106,11 @@ test('restarting after a version change is only a warning', async () => {
 
 test('both versions when the watcher runs another one', async () => {
   const t = await healthy();
-  t.report({ ...REPORT, version: '0.16.9' });
+  t.report({ ...REPORT, version: '0.0.0' });
   const { code, text } = await status(t);
-  assert.equal(text.split('\n')[0], `temper ${VERSION} installed, 0.16.9 in use   running since 09:12`);
+  assert.equal(text.split('\n')[0], `temper ${VERSION} installed, 0.0.0 in use   running since 09:12`);
   assert.ok(
-    text.includes(`  ! The watcher still runs 0.16.9, and ${VERSION} is installed\n      Fix: temper update`),
+    text.includes(`  ! The watcher still runs 0.0.0, and ${VERSION} is installed\n      Fix: temper update`),
     text,
   );
   assert.equal(code, 0);
@@ -1119,7 +1119,7 @@ test('both versions when the watcher runs another one', async () => {
 test('after going back to an older version it is said that the watcher restarts on it, not to update', async () => {
   for (const [running, goesBack] of [
     ['99.0.0', true],
-    ['0.16.9', false],
+    ['0.0.0', false],
     [`${VERSION}-rc.1`, false],
     ['something', false],
   ] as const) {

@@ -1374,3 +1374,11 @@ Don't unpublish it: npm never takes the same number again.
    (don't rename it), environment `npm`, and `npm publish` as an allowed action.
 5. Make a release with the button within 2 days, or npm drops the trusted publisher.
    It gets the next number: 0.0.2 after 0.0.1, with patch.
+6. A VM already on 0.19.0, from before the version numbers started again, never
+   updates by itself: `temper update` installs only a higher version, and 0.0.1 is
+   lower. Once, on each such VM, run:
+
+   ```
+   npm install -g @gatebolt/temper@0.0.1
+   temper start
+   ```
