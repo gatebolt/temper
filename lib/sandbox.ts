@@ -1,7 +1,7 @@
 // The checks that a VM is ready to run cards in Incus containers. Nothing from lib/vm is imported, so that lib/watch.ts,
 // which lib/vm imports, can use them too.
 import { execFile } from 'node:child_process';
-import { accessSync, constants, existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 export const SANDBOX_POOL = 'temper-cards';
@@ -26,8 +26,9 @@ const POOL_FIX = `${SANDBOX_DOCS}#the-zfs-pool`;
 
 const ok = (name: string, found: string): SandboxCheck => ({ name, result: 'ok', found });
 const broken = (name: string, found: string, fix: string): SandboxCheck => ({ name, result: 'broken', found, fix });
-const noAnswer = (name: string, stderr: string) =>
-  broken(name, `Incus doesn't answer: ${stderr.trim().split('\n')[0]}`, START_FIX);
+type Answer = { status: number; stdout: string; stderr: string };
+const noAnswer = (name: string, { status, stderr }: Answer) =>
+  broken(name, `Incus doesn't answer: ${stderr.trim().split('\n')[0] || `it ended with ${status}`}`, START_FIX);
 const restricted = broken(
   'sandbox access',
   "The watcher's user has only restricted Incus access, not incus-admin",
@@ -57,11 +58,16 @@ function adminSocket(env: NodeJS.ProcessEnv): string | null {
   return ['/var/lib/incus/unix.socket', '/run/incus/unix.socket'].find((file) => existsSync(file)) ?? null;
 }
 
-function writable(file: string | null): boolean {
+// With `groups`, as a process with those groups finds it: the watcher's service can lack a group that this shell has.
+function writable(file: string | null, groups?: number[]): boolean {
   if (!file) return false;
   try {
-    accessSync(file, constants.W_OK);
-    return true;
+    if (!groups) {
+      accessSync(file, constants.W_OK);
+      return true;
+    }
+    const { uid, gid, mode } = statSync(file);
+    return (uid === process.getuid?.() && !!(mode & 0o200)) || (groups.includes(gid) && !!(mode & 0o020)) || !!(mode & 0o002);
   } catch {
     return false;
   }
@@ -69,9 +75,9 @@ function writable(file: string | null): boolean {
 
 const notFound = (r: { status: number; stderr: string }) => r.status === 1 && /not found/i.test(r.stderr);
 
-function poolCheck(r: { status: number; stdout: string; stderr: string }): SandboxCheck {
+function poolCheck(r: Answer): SandboxCheck {
   if (notFound(r)) return broken('sandbox pool', `There is no Incus storage pool ${SANDBOX_POOL}`, POOL_FIX);
-  if (r.status !== 0) return noAnswer('sandbox pool', r.stderr);
+  if (r.status !== 0) return noAnswer('sandbox pool', r);
   const { driver, config } = parsed(r.stdout) as { driver?: string; config?: Record<string, string> | null };
   if (driver !== 'zfs') return broken('sandbox pool', `The pool ${SANDBOX_POOL} uses ${driver}, not ZFS`, POOL_FIX);
   // Incus hides a pool's config from those who can't change it.
@@ -86,14 +92,15 @@ function poolCheck(r: { status: number; stdout: string; stderr: string }): Sandb
   return ok('sandbox pool', `pool ${SANDBOX_POOL}`);
 }
 
-function imageCheck(r: { status: number; stdout: string; stderr: string }): SandboxCheck {
+function imageCheck(r: Answer): SandboxCheck {
   if (notFound(r)) return broken('sandbox image', `There is no image ${SANDBOX_IMAGE}`, `${SANDBOX_DOCS}#the-image`);
-  if (r.status !== 0) return noAnswer('sandbox image', r.stderr);
+  if (r.status !== 0) return noAnswer('sandbox image', r);
   return ok('sandbox image', `image ${SANDBOX_IMAGE}`);
 }
 
 // One root cause is reported once: what Incus can't be asked, or is too old to ask, leaves out what comes after it.
-export async function sandboxChecks(run: Run, env: NodeJS.ProcessEnv): Promise<SandboxCheck[]> {
+// `groups` are those of the watcher's service, when this process isn't it.
+export async function sandboxChecks(run: Run, env: NodeJS.ProcessEnv, groups?: number[]): Promise<SandboxCheck[]> {
   const [server, docker] = await Promise.all([run('incus', ['query', '/1.0']), run('docker', ['--version'])]);
   const dockerCheck =
     docker.status === 127
@@ -110,7 +117,7 @@ export async function sandboxChecks(run: Run, env: NodeJS.ProcessEnv): Promise<S
     const fix = `${SANDBOX_DOCS}#the-watchers-incus-access`;
     return [broken('sandbox access', "The watcher's user can't use Incus", fix), dockerCheck];
   }
-  if (server.status !== 0) return [noAnswer('sandbox incus', server.stderr), dockerCheck];
+  if (server.status !== 0) return [noAnswer('sandbox incus', server), dockerCheck];
 
   const environment = (parsed(server.stdout).environment ?? {}) as Record<string, unknown>;
   const kernel = version(environment.kernel_version);
@@ -129,14 +136,14 @@ export async function sandboxChecks(run: Run, env: NodeJS.ProcessEnv): Promise<S
     return [kernelCheck, broken('sandbox incus', found, `${SANDBOX_DOCS}#incus`), dockerCheck];
   }
   const incusCheck = ok('sandbox incus', `Incus ${incusText}`);
-  if (!writable(adminSocket(env))) return [kernelCheck, incusCheck, restricted, dockerCheck];
+  if (!writable(adminSocket(env), groups)) return [kernelCheck, incusCheck, restricted, dockerCheck];
 
   const [pool, image] = await Promise.all([
     run('incus', ['query', `/1.0/storage-pools/${SANDBOX_POOL}`]),
     run('incus', ['query', `/1.0/images/aliases/${SANDBOX_IMAGE}`]),
   ]);
   const poolResult = poolCheck(pool);
-  if (poolResult === restricted) return [kernelCheck, incusCheck, restricted, dockerCheck];
+  if (poolResult.name === 'sandbox access') return [kernelCheck, incusCheck, restricted, dockerCheck];
   return [kernelCheck, incusCheck, ok('sandbox access', 'admin access'), poolResult, imageCheck(image), dockerCheck];
 }
 

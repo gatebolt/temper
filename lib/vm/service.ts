@@ -100,6 +100,18 @@ export const incompleteFile = (home: string) => path.join(statePaths(home).state
 export const unfit = (home: string) =>
   existsSync(incompleteFile(home)) ? "temper's files may be incomplete: temper update repairs them." : null;
 
+// The group IDs the watcher's service has: those of the user's own systemd, which can lack one added since it started.
+// Undefined when they can't be told.
+export async function serviceGroups(vm: Vm): Promise<number[] | undefined> {
+  const shell = limited(vm);
+  const manager = await shell.run('systemctl', ['show', `user@${vm.uid}.service`, '-p', 'MainPID', '--value']);
+  const pid = manager.stdout.trim();
+  if (manager.status !== 0 || !/^[1-9]\d*$/.test(pid)) return undefined;
+  const ps = await shell.run('ps', ['-o', 'egid=,supgid=', '-p', pid]);
+  const groups = ps.stdout.match(/\d+/g)?.map(Number);
+  return ps.status === 0 && groups?.length ? groups : undefined;
+}
+
 export type ServiceState = 'running' | 'stopped' | 'missing';
 
 export const firstLine = (text: string) => text.trim().split('\n')[0];

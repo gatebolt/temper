@@ -26,7 +26,7 @@ import { eventText, lastEvents } from './events.ts';
 import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
-import { asService, readStatus } from './service.ts';
+import { asService, readStatus, serviceGroups } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -138,7 +138,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     const [facts, ...groups] = await Promise.all([
       asking,
       toolChecks(vm, { sandbox }),
-      sandbox ? sandboxChecks(asService(vm).run, vm.env) : [SANDBOX_OFF],
+      sandbox ? serviceGroups(vm).then((groups) => sandboxChecks(asService(vm).run, vm.env, groups)) : [SANDBOX_OFF],
       pluginChecks(vm),
       asking.then((known) => serviceChecks(vm, known)),
       web,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SANDBOX_DOCS, runProgram } from '../lib/sandbox.ts';
@@ -17,7 +17,8 @@ const ASKS_ON_ROOT = { skip: process.getuid?.() === 0 };
 // The admin socket, as a file its mode makes writable or not.
 function socket(mode = 0o600) {
   const file = join(tempDir('temper-incus-'), 'unix.socket');
-  writeFileSync(file, '', { mode });
+  writeFileSync(file, '');
+  chmodSync(file, mode);
   return file;
 }
 
@@ -39,14 +40,14 @@ const pool = (changes: object) =>
     ...changes,
   });
 
-type Options = { sandbox?: unknown; mode?: number; programs?: Record<string, string> };
+type Options = { sandbox?: unknown; mode?: number; socketFile?: string; programs?: Record<string, string> };
 
 // A VM with everything in order, and sandboxing on unless told otherwise.
-async function ready({ sandbox = true, mode = 0o600, programs = {} }: Options = {}) {
+async function ready({ sandbox = true, mode = 0o600, socketFile = socket(mode), programs = {} }: Options = {}) {
   const net = web();
   const t = fakeVm({
     fetch: net.fetch,
-    env: { INCUS_SOCKET: socket(mode) },
+    env: { INCUS_SOCKET: socketFile },
     programs: { docker: GONE, ...programs },
   });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
@@ -113,6 +114,11 @@ test('incus missing, old, or not answering', async (t) => {
         'Incus doesn\'t answer: Error: Get "http://unix.socket/1.0": dial unix /var/lib/incus/unix.socket: connect: connection refused',
       fix: 'sudo systemctl start incus',
     },
+    {
+      incus: incus({ 'query /1.0': 'exit 1' }),
+      found: "Incus doesn't answer: it ended with 1",
+      fix: 'sudo systemctl start incus',
+    },
   ];
   for (const c of cases) {
     await t.test(c.found, async () => {
@@ -149,6 +155,26 @@ test('restricted access is broken', async (t) => {
     shows(checks, "The watcher's user can't use Incus", fix);
     assert.doesNotMatch(checks, /pool|image/);
     assert.equal(code, 1);
+  });
+});
+
+test("access is judged by the groups of the watcher's service, not this shell's", ASKS_ON_ROOT, async (t) => {
+  // Only the socket's group can write to it. `ps` tells the groups of the user's systemd, which the service has.
+  const withGroups = async (groups: (gid: number) => string) => {
+    const file = socket(0o460);
+    const { gid } = statSync(file);
+    const ps = knows({ '-o egid=,supgid= -p 4242': `echo '${groups(gid)}'` });
+    return status(await ready({ socketFile: file, programs: { ps } }));
+  };
+  await t.test("the service lacks the socket's group", async () => {
+    const { code, checks } = await withGroups((gid) => ` ${gid + 1} ${gid + 2},${gid + 3}`);
+    shows(checks, "The watcher's user has only restricted Incus access, not incus-admin");
+    assert.equal(code, 1);
+  });
+  await t.test("the service has the socket's group", async () => {
+    const { code, checks } = await withGroups((gid) => ` ${gid + 1} ${gid + 2},${gid}`);
+    assert.ok(checks.includes(', admin access, '), checks);
+    assert.equal(code, 0);
   });
 });
 

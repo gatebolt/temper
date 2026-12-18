@@ -42,6 +42,8 @@ case "$*" in
   # A service that runs goes on when its file is deleted.
   '--user stop temper-watch') [ "$active" = active ] || unit; active=inactive; save ;;
   '--user daemon-reload') ;;
+  # The user's own systemd, whose groups the watcher's service has. A test gives a ps to say what they are.
+  'show user@'*'.service -p MainPID --value') echo 4242 ;;
   '--user show-environment') /bin/cat "$HOME/manager-env" 2>/dev/null || true ;;
   '--user show temper-watch -p ActiveEnterTimestamp --value')
     [ "$TZ" = UTC ] || { echo "fake systemctl: show needs TZ=UTC" >&2; exit 64; }
