@@ -216,6 +216,20 @@ describe('temper uninstall', { concurrency: 4 }, () => {
     }
   });
 
+  test('uninstall removes the timer and update units even when nothing else is left', async () => {
+    const t = vm({ answers: ['', 'y'] });
+    await t.uninstall();
+    await t.uninstall();
+    writeFileSync(timerPath(t.home), '[Timer]\n');
+    writeFileSync(updateUnitPath(t.home), '[Service]\n');
+    t.service.timer = 'enabled';
+    const before = t.output().length;
+    assert.equal(await t.uninstall(), 0, t.output());
+    assert.match(t.output().slice(before), /^\nRemoved the nightly update timer\./);
+    assert.ok(!existsSync(timerPath(t.home)) && !existsSync(updateUnitPath(t.home)));
+    assert.equal(t.service.timer, 'disabled');
+  });
+
   test('Enter keeps the files, and says how to go on or delete them later', async () => {
     const t = vm({ answers: [''] });
     const before = pathsUnder(t.share).length;

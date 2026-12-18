@@ -499,7 +499,8 @@ async function run(vm: Vm): Promise<number> {
   const { state: folder } = statePaths(vm.home);
   let hadState = isThere(folder);
   const hadLogin = existsSync(botFilePath(vm.home));
-  if (!hasUnit && !(await hasFiles(vm, hadState))) {
+  const hasTimer = existsSync(timerPath(vm.home)) || existsSync(updateUnitPath(vm.home));
+  if (!hasUnit && !hasTimer && !(await hasFiles(vm, hadState))) {
     vm.out('Nothing of temper is left to remove on this VM.');
     const signIn = keptSignIn(vm);
     if (signIn) vm.out(signIn);
