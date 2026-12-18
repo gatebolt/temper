@@ -1,4 +1,6 @@
 // One card session at a time, across every linked board.
+import { parseWatchList } from './watch-list.ts';
+import type { WatchList } from './watch-list.ts';
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript } from './session-comment.ts';
 import {
@@ -181,8 +183,10 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
-const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS,
+const DEFAULT_SETTINGS: {
+  cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+} = {
+  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -267,7 +271,8 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
-  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits) };
+  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
+    watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;
   if (typeof limit !== 'number' || !(limit > 0)) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');

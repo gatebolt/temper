@@ -754,12 +754,16 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off',
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off',
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
+  assert.deepEqual(readWatchSettings({ home: base }).watch, ['GateBolt/*']);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": [] }');
+  assert.throws(() => readWatchSettings({ home: base }), /watch must list at least one entry/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
