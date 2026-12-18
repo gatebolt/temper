@@ -4,21 +4,15 @@ import { readVersion, versionText } from '../version.ts';
 import { readWatchSettings } from '../watch.ts';
 import { hide } from './context.ts';
 import type { Vm } from './context.ts';
-import { CommandRunning } from './lock.ts';
 import type { Command } from './main.ts';
 import { readStatus } from './service.ts';
 import { SETTINGS_SHOWN } from './settings-file.ts';
 import { Cancelled } from './terminal.ts';
-import { logOutcome, recorded, saveOutcome } from './update-outcome.ts';
+import { failureText, logOutcome, recorded, saveOutcome } from './update-outcome.ts';
 import type { UpdateOutcome } from './update-outcome.ts';
 import { newest, runUpdate } from './update.ts';
 
 const WHO = 'auto-update';
-const firstLine = (text: string) =>
-  text
-    .split('\n')
-    .find((line) => line.trim())
-    ?.trim() ?? '';
 const firstNumber = (version: string) => Number(version.split('.')[0]);
 
 function settingOn(vm: Vm): boolean | Error {
@@ -63,8 +57,8 @@ What the nightly timer runs: temper update, which waits for the card being built
     };
     const on = settingOn(vm);
     if (on instanceof Error) {
-      const why = hide(vm.secrets, firstLine(on.message) || `${SETTINGS_SHOWN} can't be read`);
-      vm.err(on.message);
+      const why = failureText(vm, on, `${SETTINGS_SHOWN} can't be read`);
+      vm.err(hide(vm.secrets, on.message));
       logOutcome(vm, WHO, end({ at, result: 'failed', why }));
       return 1;
     }
@@ -87,9 +81,8 @@ What the nightly timer runs: temper update, which waits for the card being built
       return code;
     } catch (err) {
       if (err instanceof Cancelled) throw err;
-      const text = err instanceof CommandRunning ? 'another command is at work' : firstLine((err as Error).message);
       vm.err(hide(vm.secrets, (err as Error).message));
-      end({ at, result: 'failed', why: hide(vm.secrets, text || 'it failed') });
+      end({ at, result: 'failed', why: failureText(vm, err) });
       return 1;
     }
   },

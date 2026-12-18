@@ -32,6 +32,12 @@ function lineOf(o: UpdateOutcome) {
   return `failed — ${o.why}`;
 }
 
+// Why a run that threw failed, as it is logged and saved: the first line of the message, with secrets hidden.
+export function failureText(vm: Vm, err: unknown, fallback = 'it failed') {
+  const text = err instanceof CommandRunning ? 'another command is at work' : firstLine((err as Error).message);
+  return hide(vm.secrets, text || fallback);
+}
+
 export function logOutcome(vm: Vm, who: Who, o: UpdateOutcome) {
   appendEvent(`${who}: ${lineOf(o)}`, { home: vm.home, secrets: vm.secrets, now: () => new Date(vm.now()) });
 }
@@ -81,8 +87,7 @@ export async function recorded(
     code = await fn(watched);
   } catch (err) {
     if (err instanceof Cancelled) throw err;
-    const text = err instanceof CommandRunning ? 'another command is at work' : firstLine((err as Error).message);
-    end({ at, result: 'failed', why: why(text || 'it failed') });
+    end({ at, result: 'failed', why: failureText(vm, err) });
     throw err;
   }
   // Ctrl-C ends it with 130: that is a cancel, not a failure.
