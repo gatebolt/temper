@@ -19,6 +19,7 @@ import { serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const SHOWN = '~/.config/temper/watch.json';
+const NOT_RUNNING = "The watcher isn't running: its next start uses it.";
 const settingsFile = (home: string) => path.join(home, '.config', 'temper', 'watch.json');
 
 // Every other key is kept as written. A file that isn't there is made, for the watcher's user alone.
@@ -45,13 +46,19 @@ function readSetting(vm: Vm): SandboxType | Error {
 }
 
 // Shows what was found and what changes, then asks. Nothing is written before it says yes.
-async function agreed(vm: Vm, current: SandboxType, checks: Check[], now: boolean, yes: boolean): Promise<boolean> {
+async function agreed(
+  vm: Vm,
+  current: SandboxType,
+  checks: Check[],
+  o: { running: boolean; now: boolean; yes: boolean },
+) {
   vm.out('Checking the sandbox…');
   printChecks(vm, checks);
   vm.out(`sandbox: ${current} → incus`);
-  if ((await serviceState(vm)) !== 'running') vm.out("The watcher isn't running: its next start uses it.");
-  else vm.out(now ? 'The watcher restarts with it now.' : "The watcher restarts with it after the card it's building.");
-  if (yes) return true;
+  if (!o.running) vm.out(NOT_RUNNING);
+  else
+    vm.out(o.now ? 'The watcher restarts with it now.' : "The watcher restarts with it after the card it's building.");
+  if (o.yes) return true;
   if (!vm.term.isTTY) {
     vm.err("There's no terminal to ask in: run it in a terminal, or pass --yes.");
     return false;
@@ -87,7 +94,12 @@ async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): P
     vm.err(`Nothing was changed. Fix ${these} and run temper sandbox ${type} again.`);
     return 1;
   }
-  if (type === 'incus' && !(await agreed(vm, current, checks, now, yes))) return 1;
+  let saidStopped = false;
+  if (type === 'incus') {
+    const running = (await serviceState(vm)) === 'running';
+    if (!(await agreed(vm, current, checks, { running, now, yes }))) return 1;
+    saidStopped = !running;
+  }
 
   const outcome = await lockedInTurn(vm, 'sandbox', async (own): Promise<Outcome | null> => {
     const write = () => writeSetting(own.home, type);
@@ -116,7 +128,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): P
     if (paused) vm.out(paused);
   } else {
     vm.out(`${done}.`);
-    vm.out("The watcher isn't running: its next start uses it.");
+    if (!saidStopped) vm.out(NOT_RUNNING);
   }
   return vm.signal.aborted ? 130 : 0;
 }

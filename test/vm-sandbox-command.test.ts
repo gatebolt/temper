@@ -297,11 +297,14 @@ test('a watcher that is not running is not started: its next start uses the sett
     assert.deepEqual(v.restarts(), []);
     assert.deepEqual(JSON.parse(v.read()), { sandbox: 'off' });
   });
+  // The preview before the question already said it, so it isn't said again.
   await t.test('not installed', async () => {
     const v = await vm({ settings: OFF, running: false });
     rmSync(unitPath(v.home));
     assert.equal(await v.sandbox('incus'), 0, v.output());
-    assert.ok(v.output().endsWith(`Sandbox set to incus.\n${NOT_RUNNING}`), v.output());
+    assert.ok(v.output().includes(`${NOT_RUNNING}\n`), v.output());
+    assert.ok(v.output().endsWith(`${QUESTION}\nSandbox set to incus.`), v.output());
+    assert.equal(v.output().split(NOT_RUNNING).length, 2, v.output());
     assert.deepEqual(v.restarts(), []);
   });
 });
