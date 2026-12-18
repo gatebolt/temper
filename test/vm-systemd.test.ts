@@ -94,6 +94,18 @@ describe('timer units', () => {
     assert.equal(existsSync(updateUnitPath(t.home)), false);
   });
 
+  test('timerFacts throws when systemd cannot be asked, and asks nothing without a timer file', async () => {
+    const t = fakeVm();
+    t.state.fail = 'Failed to connect to bus';
+    assert.deepEqual(await timerFacts(t.vm), { installed: false, enabled: false, next: null });
+    assert.deepEqual(t.calls('systemctl'), []);
+    t.state.fail = '';
+    await writeUnit(t.vm, CLAUDE);
+    await writeTimer(t.vm);
+    t.state.fail = 'Failed to connect to bus';
+    await assert.rejects(timerFacts(t.vm), /Failed to connect to bus/);
+  });
+
   test('timerFacts reads the next run in UTC', async () => {
     const t = fakeVm();
     assert.deepEqual(await timerFacts(t.vm), { installed: false, enabled: false, next: null });

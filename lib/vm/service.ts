@@ -117,21 +117,30 @@ export type ServiceState = 'running' | 'stopped' | 'missing';
 export const firstLine = (text: string) => text.trim().split('\n')[0];
 export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
-async function systemctl(vm: Vm, ...args: string[]) {
-  const r = await vm.run('systemctl', ['--user', ...args]);
-  if (r.status === 0) return;
+// What it printed. Throws when it fails.
+async function told(vm: Vm, args: string[], env = vm.env): Promise<string> {
+  const r = await vm.run('systemctl', ['--user', ...args], { env });
+  if (r.status === 0) return r.stdout.trim();
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
   const why = firstLine(r.stderr) || `exit code ${r.status}`;
   throw new Error(`systemctl --user ${args.join(' ')} failed: ${why}`);
 }
 
-async function ask(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string> {
-  const r = await vm.run('systemctl', ['--user', question, UNIT]);
+async function systemctl(vm: Vm, ...args: string[]) {
+  await told(vm, args);
+}
+
+async function ask(
+  vm: Vm,
+  question: 'is-active' | 'is-enabled',
+  { unit = UNIT, what = 'the watcher runs' } = {},
+): Promise<string> {
+  const r = await vm.run('systemctl', ['--user', question, unit]);
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
   const said = r.stdout.trim();
   if (/^[a-z-]+$/.test(said)) return said;
   throw new Error(
-    `systemd can't say whether the watcher runs: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
+    `systemd can't say whether ${what}: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
       `Log in as ${vm.user} over ssh or with machinectl shell ${vm.user}@, ` +
       'or under su first run export XDG_RUNTIME_DIR=/run/user/$(id -u)',
   );
@@ -292,17 +301,13 @@ export async function removeTimer(vm: Vm): Promise<void> {
   await systemctl(vm, 'daemon-reload');
 }
 
+// Throws when systemd can't be asked, as `activity` does.
 export async function timerFacts(vm: Vm): Promise<{ installed: boolean; enabled: boolean; next: string | null }> {
-  const timer = `${TIMER}.timer`;
-  const enabled = await vm.run('systemctl', ['--user', 'is-enabled', timer]);
-  const next = await vm.run('systemctl', ['--user', 'show', timer, '-p', 'NextElapseUSecRealtime', '--value'], {
-    env: { ...vm.env, TZ: 'UTC' },
-  });
-  return {
-    installed: existsSync(timerPath(vm.home)),
-    enabled: enabled.stdout.trim() === 'enabled',
-    next: utcTime(next.stdout.trim()),
-  };
+  if (!existsSync(timerPath(vm.home))) return { installed: false, enabled: false, next: null };
+  const unit = `${TIMER}.timer`;
+  const enabled = (await ask(vm, 'is-enabled', { unit, what: 'the nightly update is on' })) === 'enabled';
+  const next = await told(vm, ['show', unit, '-p', 'NextElapseUSecRealtime', '--value'], { ...vm.env, TZ: 'UTC' });
+  return { installed: true, enabled, next: utcTime(next) };
 }
 
 // What the watcher last reported; a stopped watcher's report is old. One from before 0.19.0 has no `version`,
