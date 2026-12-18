@@ -373,19 +373,20 @@ test('the help lists the commands in order, each with what it does', async () =>
   const t = fakeVm();
   await main([], t.vm);
   const listed = `
-  install    Set up this VM, or check and repair that setup. Safe to run twice.
-  status     Show whether everything is OK, and how to fix what isn't.
-  pause      Finish the current card, then start no new ones. Open PRs are still followed.
-  resume     Undo pause: start taking cards again.
-  stop       Switch the watcher off now. A card being built is cut off and picked up again after start.
-  start      Undo stop: switch the watcher back on.
-  update     Install the newest temper, and its plugins with it, after the current card.
-  rotate     Replace the GitHub token or AI Snr Dev's Kaneo password.
-  sandbox    Set the sandbox, off or incus, or say which is set.
-  boards     Set which boards the watcher builds from, or show them.
-  logs       Follow what the watcher is doing.
-  prune      Delete what finished cards and unlinked repos left on this VM.
-  uninstall  Remove the watcher from this VM, and its files if you want.
+  install      Set up this VM, or check and repair that setup. Safe to run twice.
+  status       Show whether everything is OK, and how to fix what isn't.
+  pause        Finish the current card, then start no new ones. Open PRs are still followed.
+  resume       Undo pause: start taking cards again.
+  stop         Switch the watcher off now. A card being built is cut off and picked up again after start.
+  start        Undo stop: switch the watcher back on.
+  update       Install the newest temper, and its plugins with it, after the current card.
+  rotate       Replace the GitHub token or AI Snr Dev's Kaneo password.
+  sandbox      Set the sandbox, off or incus, or say which is set.
+  boards       Set which boards the watcher builds from, or show them.
+  auto-update  Switch the nightly self-update on or off, or say which is set.
+  logs         Follow what the watcher is doing.
+  prune        Delete what finished cards and unlinked repos left on this VM.
+  uninstall    Remove the watcher from this VM, and its files if you want.
 `;
   assert.ok(t.output().includes(listed), t.output());
 });

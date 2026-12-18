@@ -4,6 +4,7 @@ import { boards } from './boards-command.ts';
 import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
+import { autoUpdate } from './auto-update-command.ts';
 import { install } from './install.ts';
 import { CommandRunning } from './lock.ts';
 import { logs } from './logs.ts';
@@ -33,6 +34,7 @@ const COMMANDS: Command[] = [
   rotate,
   sandbox,
   boards,
+  autoUpdate,
   logs,
   prune,
   uninstall,
@@ -42,7 +44,7 @@ const help = () =>
   [
     'Usage: temper <command>',
     '',
-    ...COMMANDS.map((c) => `  ${c.name.padEnd(11)}${c.summary}`),
+    ...COMMANDS.map((c) => `  ${c.name.padEnd(13)}${c.summary}`),
     '',
     'temper <command> --help says more about a command.',
   ].join('\n');
