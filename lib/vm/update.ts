@@ -280,7 +280,7 @@ was cut off is finished by the next one.`,
 // Today's update, under the lock. The scheduled run goes through here too, so each run is recorded once.
 export const runUpdate = (vm: Vm, now: boolean): Promise<number> => locked(vm, 'update', (own) => run(own, now));
 
-export { newest, PLAIN };
+export { newest };
 
 async function run(vm: Vm, now: boolean): Promise<number> {
   const asked = await readNpm(limited(vm), ['prefix', '-g']);
