@@ -43,7 +43,6 @@ export type Space = {
 };
 export type FakeCard = { n: number; column: string };
 
-// The cards of a project, as Kaneo's task list gives them: by column.
 const taskPage = (id: string, cards: FakeCard[]) => ({
   data: {
     columns: [...new Set(cards.map((c) => c.column))].map((name) => ({

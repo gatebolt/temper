@@ -170,7 +170,6 @@ async function askUntilItWorks<T>(
   }
 }
 
-// A watch entry that matches nothing is a watcher that refuses at once.
 const brokenOf = (checks: Check[]) => checks.filter((c) => c.result === 'broken');
 
 async function maySignIn(vm: Vm, token: string, linked: LinkedProject[] | null): Promise<boolean> {

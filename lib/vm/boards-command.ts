@@ -97,7 +97,7 @@ async function show(vm: Vm): Promise<number> {
 const sameSet = (a: WatchList, b: string[]) =>
   a !== null && new Set(a).size === new Set(b).size && b.every((e) => a.includes(e));
 
-// Nothing is written before a yes, and none is asked for when no board dropped has cards at work or an uncounted one.
+// Asks only when there are warnings; nothing is written before a yes.
 async function agreed(vm: Vm, warnings: string[], yes: boolean) {
   for (const line of warnings) vm.out(line);
   if (!warnings.length || yes) return true;
