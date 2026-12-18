@@ -1,5 +1,6 @@
 import { UsageError } from '../cli.ts';
 import { readVersion, versionText } from '../version.ts';
+import { boards } from './boards-command.ts';
 import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
@@ -31,6 +32,7 @@ const COMMANDS: Command[] = [
   update,
   rotate,
   sandbox,
+  boards,
   logs,
   prune,
   uninstall,

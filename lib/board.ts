@@ -588,15 +588,26 @@ export async function listProjects(client: Client, workspaceId: string, { github
   });
 }
 
-export async function listLinkedProjects(client: Client) {
-  const linked = [];
+export type SeenProject = { id: string; name: string; slug: string; workspaceId: string; github: string | null };
+export type SeenWorkspace = { id: string; name: string; projects: SeenProject[] };
+export type LinkedBoard = SeenProject & { github: string };
+
+// Every workspace the caller has joined, with all its projects, linked or not.
+export async function listSeen(client: Client): Promise<SeenWorkspace[]> {
+  const seen = [];
   for (const ws of await listWorkspaces(client)) {
-    for (const p of await client.request('GET', `/project?workspaceId=${encodeURIComponent(ws.id)}`)) {
-      const github = githubOf(p.description);
-      if (github) linked.push({ id: p.id, name: p.name, slug: p.slug, workspaceId: p.workspaceId ?? ws.id, github });
-    }
+    const projects = await client.request('GET', `/project?workspaceId=${encodeURIComponent(ws.id)}`);
+    seen.push({ id: ws.id, name: ws.name, projects: projects.map((p: Project): SeenProject => ({
+      id: p.id, name: p.name, slug: p.slug, workspaceId: p.workspaceId ?? ws.id, github: githubOf(p.description) })) });
   }
-  return linked;
+  return seen;
+}
+
+export const linkedIn = (seen: SeenWorkspace[]): LinkedBoard[] =>
+  seen.flatMap((ws) => ws.projects.flatMap((p) => (p.github ? [{ ...p, github: p.github }] : [])));
+
+export async function listLinkedProjects(client: Client): Promise<LinkedBoard[]> {
+  return linkedIn(await listSeen(client));
 }
 
 export async function findGrilling(client: Client, workspaceId: string) {

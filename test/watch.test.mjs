@@ -754,12 +754,16 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off',
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off',
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
+  assert.deepEqual(readWatchSettings({ home: base }).watch, ['GateBolt/*']);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": [] }');
+  assert.throws(() => readWatchSettings({ home: base }), /watch must list at least one entry/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
@@ -3465,4 +3469,69 @@ test("a move by PR upkeep shows in the section's statuses", async () => {
   blockedPr(t, 'init', 'review');
   await runCycle(t.opts);
   assert.equal(tableOf((await t.card('init')).description)['KAN-1'][2], 'Done');
+});
+
+const watchFile = (t, body) => writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), JSON.stringify(body));
+const badEntry = (problem) => `watch: bad entry — ${problem}\n`;
+
+test('a watch list keeps the watcher off other boards', async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done }, watch: JSON.stringify({ watch: ['Other/app'] }) });
+  t.giveBot('ws2');
+  const from = fake.requests.length;
+  assert.equal(await runCycle(t.opts), 'ran');
+  const mine = fake.requests.slice(from);
+  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.equal(await t.column('k'), 'Ready');
+  const homeId = fake.state.projects.find((p) => p.slug === 'kan').id;
+  assert.ok(mine.some((r) => r.body?.organizationId === 'ws2'), 'ws2 was checked');
+  assert.ok(!mine.some((r) => r.body?.organizationId === 'ws1'), 'a rights check for ws1');
+  for (const r of mine) {
+    assert.ok(!r.path.includes(homeId), `${r.method} ${r.path}`);
+    assert.ok(!r.path.includes('workspaceId=ws1') || r.path.startsWith('/api/project'), `${r.method} ${r.path}`);
+  }
+});
+
+test('no watch key builds every board as today', async () => {
+  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
+    script: { '*': done } });
+  t.giveBot('ws2');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts().sort(), ['/temper:card APP-1 base=main', '/temper:card KAN-1 base=main']);
+});
+
+test('a bad entry stops the watcher at start-up', async () => {
+  const t = await setup({ cards: [{ key: 'k', type: 'story' }], script: { '*': done },
+    watch: JSON.stringify({ watch: ['Home/NOPE', 'Nowhere/*'] }) });
+  await assert.rejects(runWatcher(t.opts), { name: 'WatchRefused' });
+  assert.ok(t.events().includes(badEntry('Home/NOPE: no board NOPE in Home')), t.events());
+  assert.ok(t.events().includes(badEntry("Nowhere/*: the bot hasn't joined a workspace named Nowhere")), t.events());
+  assert.match(t.events(), /^watch: refused — the watch list in ~\/\.config\/temper\/watch\.json has 2 bad entries; fix it with temper boards$/m);
+  assert.deepEqual(t.calls(), []);
+  assert.equal(await t.column('k'), 'Ready');
+});
+
+test('an entry that stops matching mid-run stops the watcher after the current card', async () => {
+  const t = await setup({ cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }], script: { '*': done },
+    watch: JSON.stringify({ watch: ['Home/kan'] }) });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const moved = await t.column('k');
+  assert.notEqual(moved, 'Ready');
+  fake.state.projects.find((p) => p.slug === 'kan').slug = 'renamed';
+  await assert.rejects(runCycle(t.opts), { name: 'WatchRefused' });
+  assert.ok(t.events().includes(badEntry('Home/kan: no board kan in Home')), t.events());
+  assert.equal(await t.column('k'), moved);
+  assert.equal(await t.column('l'), 'Ready');
+  assert.equal(t.prompts().length, 1);
+});
+
+test('a watch list made malformed mid-run stops the watcher', async () => {
+  const t = await setup({ cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }], script: { '*': done },
+    watch: JSON.stringify({ watch: ['Home/kan'] }) });
+  assert.equal(await runCycle(t.opts), 'ran');
+  watchFile(t, { watch: [] });
+  await assert.rejects(runCycle(t.opts), { name: 'WatchRefused', message: /watch must list at least one entry/ });
+  assert.equal(t.prompts().length, 1);
+  assert.equal(await t.column('l'), 'Ready');
 });

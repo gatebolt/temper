@@ -10,6 +10,7 @@ import {
   TOKEN_PERMISSIONS,
   githubChecks,
   kaneoCheck,
+  watchedBoards,
   publicNote,
   repoAccess,
   savedLogin,
@@ -74,7 +75,7 @@ const github: Secret<string> = {
     return askSecret(vm, 'Paste the new GitHub token:');
   },
   async test(vm, token, known) {
-    const projects = known === undefined ? (await kaneoCheck(vm)).projects : known;
+    const projects = known === undefined ? watchedBoards(vm, await kaneoCheck(vm)).boards : known;
     // A project's wrong GitHub: line says nothing about the token.
     const linked = projects && projects.filter((p) => isRepo(p.github));
     const [own, ...others] = await githubChecks(vm, linked, { token });
@@ -193,7 +194,9 @@ const kaneo: Secret<BotLogin> = {
     const { projects, bot } = check;
     if (!projects || !bot) return [check];
     const boards = `, ${projects.length || 'no'} linked board${projects.length === 1 ? '' : 's'}`;
-    return [{ ...ok('kaneo', `signed in as ${bot.name}${bot.isMember ? boards : NO_BOARD}`), projects }];
+    return [
+      { ...ok('kaneo', `signed in as ${bot.name}${bot.isMember ? boards : NO_BOARD}`), projects, seen: check.seen },
+    ];
   },
   async save(vm, { url, email, password }) {
     const file = botFilePath(vm.home);

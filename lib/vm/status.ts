@@ -16,6 +16,7 @@ import {
   serviceFacts,
   storedToken,
   toolChecks,
+  watchedBoards,
   watcherChecks,
 } from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
@@ -43,10 +44,12 @@ async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
   const token = storedToken(vm);
   const keyring = keyringChecks(vm, LOGOUT_FIX.install);
   const kaneo = await kaneoCheck(vm);
+  const watched = watchedBoards(vm, kaneo);
   return [
     kaneo,
+    ...watched.checks,
     ...watcherChecks(vm, await facts, kaneo),
-    ...(await githubChecks(vm, kaneo.projects, await token)),
+    ...(await githubChecks(vm, watched.boards, await token)),
     ...(await keyring),
   ];
 }

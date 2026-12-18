@@ -11,9 +11,12 @@ export function sandboxSetting(vm: Vm): { sandbox: SandboxType; problem: Check[]
     return { sandbox: readWatchSettings({ home: vm.home }).sandbox, problem: [] };
   } catch (err) {
     const found = (err as Error).message;
+    const fix = found.startsWith('~/.config/temper/watch.json: watch')
+      ? 'correct the watch list with temper boards'
+      : 'correct ~/.config/temper/watch.json';
     return {
       sandbox: 'off',
-      problem: [{ name: 'settings', result: 'broken', found, fix: 'correct ~/.config/temper/watch.json' }],
+      problem: [{ name: 'settings', result: 'broken', found, fix }],
     };
   }
 }

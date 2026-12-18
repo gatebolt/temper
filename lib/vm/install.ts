@@ -16,6 +16,7 @@ import {
   serviceFacts,
   storedToken,
   toolChecks,
+  watchedBoards,
 } from './checks.ts';
 import type { BotLogin, Check, LinkedProject, Plugin, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
@@ -162,10 +163,14 @@ async function askUntilItWorks<T>(
     vm.out(`    ✓ ${own.found}`);
     printChecks(vm, lacking);
     if (!lacking.some((c) => c.access) || (await vm.term.confirm('  Use it all the same?'))) {
-      return { value, projects: own.projects };
+      const watched = watchedBoards(vm, own);
+      printChecks(vm, brokenOf(watched.checks));
+      return { value, projects: watched.boards };
     }
   }
 }
+
+const brokenOf = (checks: Check[]) => checks.filter((c) => c.result === 'broken');
 
 async function maySignIn(vm: Vm, token: string, linked: LinkedProject[] | null): Promise<boolean> {
   const [own, ...lacking] = await SECRETS.github.test(vm, token, linked);
@@ -333,7 +338,8 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
     held !== null && isOurs
       ? judge(held, await SECRETS.github.test(vm, held, linked))
       : { value: null, tested: [], why: '' };
-  const known = login.value && (await tokenOf(login.tested[0].projects ?? null));
+  const watched = login.value ? watchedBoards(vm, login.tested[0]) : null;
+  const known = login.value && (await tokenOf(watched!.boards));
 
   const isPaused = !options.paused || readPause(vm.home)?.by === 'user';
   if (
@@ -366,10 +372,11 @@ async function run(vm: Vm, options: { now: boolean; paused: boolean }): Promise<
   vm.out('  ✓ All checks passed');
   printChecks(vm, warnings);
   printStored(vm, 'Kaneo', login);
+  if (watched) printChecks(vm, brokenOf(watched.checks));
   const newLogin = login.value
     ? null
     : await askUntilItWorks(vm, SECRETS.kaneo, { last: login.refused, problem: login.tested[0] });
-  const linked = (newLogin ?? login.tested[0]).projects ?? null;
+  const linked = newLogin ? (newLogin.projects ?? null) : watched!.boards;
   const token = known ?? (await tokenOf(linked));
   printStored(vm, 'GitHub token', token);
   const keeps = token.value !== null || (held !== null && !isOurs && (await maySignIn(vm, held, linked)));

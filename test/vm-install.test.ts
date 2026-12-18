@@ -19,7 +19,7 @@ import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { CLAUDE, GH, GONE, IN_KEYRING, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
 import { BOT, SESSION, SIGN_IN, botFile, botText, json, refusal, saveBot, web } from './helpers/fake-web.ts';
-import type { Route } from './helpers/fake-web.ts';
+import type { Route, Space } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
@@ -76,6 +76,7 @@ type Options = Parameters<typeof fakeVm>[0] &
 function bare(options: Options = {}) {
   const {
     repos = LINKED,
+    spaces,
     refused = [],
     plugins = PLUGINS,
     claudeDoes,
@@ -87,6 +88,7 @@ function bare(options: Options = {}) {
   const isRefused = () => refused.some((secret) => net.asked.at(-1)!.token === `Bearer ${secret}`);
   const net = web({
     repos,
+    spaces,
     kaneo,
     wrong: refused,
     github: (path) => (isRefused() ? json({}, 401) : github?.(path)),
@@ -460,6 +462,29 @@ Done. temper status shows how it's doing.`,
       /\n {4}✓ signed in as AI Snr Dev; no board yet\. Run \/temper:setup in a repo to invite it\n/,
     );
     assert.ok(!t.asked.some((a) => a.url.includes('invitation')));
+  });
+
+  test('a watch entry that matches no board is shown, and the install goes on', async () => {
+    const watch = (t: Bare) => {
+      mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+      writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{"watch": ["*/NOPE"]}');
+    };
+    const bad =
+      /✗ \*\/NOPE: no board NOPE in any workspace the bot has joined\n {6}Fix: correct the watch list with temper boards/;
+    const fresh = bare({ answers: [...LOG_IN, TOKEN] });
+    watch(fresh);
+    assert.equal(await install(fresh), 0, fresh.output());
+    assert.match(fresh.output(), bad);
+
+    const stored = bare({ answers: [TOKEN] });
+    saveBot(stored.home);
+    watch(stored);
+    assert.equal(await install(stored), 0, stored.output());
+    assert.match(stored.output(), bad);
+
+    const fine = bare({ answers: [...LOG_IN, TOKEN] });
+    assert.equal(await install(fine), 0, fine.output());
+    assert.doesNotMatch(fine.output(), /correct the watch list/);
   });
 
   test('it signs in once, leaves no session behind, and hides the one it had', async () => {
@@ -911,6 +936,30 @@ describe('temper install again', { concurrency: 4 }, () => {
     assert.deepEqual(readPause(t.home), before);
     assert.match(t.output(), /Still paused since 11:59/);
   });
+});
+
+test('install checks GitHub only for watched boards', async () => {
+  const spaces: Space[] = [
+    {
+      id: 'ws1',
+      name: 'GateBolt',
+      projects: [
+        { id: 'p1', name: 'Links', slug: 'LINKS', description: 'GitHub: gatebolt/links' },
+        { id: 'p2', name: 'Site', slug: 'SITE', description: 'GitHub: gatebolt/site' },
+      ],
+    },
+  ];
+  const t = await running({ spaces, repos: ['gatebolt/links', 'gatebolt/site'] });
+  const file = join(t.home, '.config', 'temper', 'watch.json');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ watch: ['GateBolt/LINKS'] }));
+  assert.equal(await install(t), 0, t.output());
+  const repos = t.asked.filter((a) => a.url.startsWith('https://api.github.com/repos/'));
+  assert.ok(repos.length > 0);
+  assert.ok(
+    repos.every((a) => a.url.includes('/repos/gatebolt/links')),
+    repos.map((a) => a.url).join('\n'),
+  );
 });
 
 test('variables of this shell that the service lacks are warned about, by name only', async () => {

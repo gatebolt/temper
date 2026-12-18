@@ -11,9 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createBoard, isTemperComment, listLinkedProjects, movedTo, sameColumn, whoSaidGo, workspaceOwner,
+  createBoard, isTemperComment, listSeen, movedTo, sameColumn, whoSaidGo, workspaceOwner,
 } from './board.ts';
-import type { Board, Card, Comment } from './board.ts';
+import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
@@ -57,6 +57,8 @@ import { upkeepPr } from './upkeep.ts';
 import { UPLOAD_LIMIT, findTranscript, keepTranscript, uploadParts } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
+import { parseWatchList, resolveWatchList } from './watch-list.ts';
+import type { WatchList } from './watch-list.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
   treeOf, wrapUpDue,
@@ -95,6 +97,7 @@ export type WatchOptions = {
 type Options = {
   sandbox: SandboxType;
   sandboxLimits: SandboxLimits;
+  watch: WatchList;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
@@ -129,7 +132,6 @@ type Ctx = {
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
-type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
 
 type Memo = {
   waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
@@ -181,8 +183,10 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
-const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS,
+const DEFAULT_SETTINGS: {
+  cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+} = {
+  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -267,7 +271,8 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
-  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits) };
+  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
+    watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;
   if (typeof limit !== 'number' || !(limit > 0)) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
@@ -320,7 +325,13 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const home = opts.home ?? os.homedir();
   const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
   limits.tickMs ??= Math.min(30_000, limits.stallMs / 4);
-  const settings = readWatchSettings({ home });
+  let settings;
+  try {
+    settings = readWatchSettings({ home });
+  } catch (err) {
+    // A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
+    throw new WatchRefused((err as Error).message);
+  }
   limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
@@ -334,6 +345,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   } as Options;
   o.sandbox = opts.sandbox ?? settings.sandbox;
   o.sandboxLimits = settings.sandboxLimits;
+  o.watch = settings.watch;
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
   o.kaneo = { url: m.login?.url as string };
@@ -701,7 +713,7 @@ function hasOwnCommits(clone: string, main: string) {
 // The board's clone, checked, fetched and fast-forwarded: { host, clone, main }, or why not. GitHub is fetched
 // into the host's mirror, and the clone from the mirror once its config is checked: a card session may have put a
 // command there.
-function openClone(o: Options, project: LinkedProject): Opened {
+function openClone(o: Options, project: LinkedBoard): Opened {
   let clone: string;
   let host: GitHost;
   try {
@@ -819,7 +831,14 @@ async function onBoard(o: CycleOptions, m: Memo, ctx: Ctx, fn: () => Promise<voi
 async function openBoards(o: CycleOptions, m: Memo) {
   const ctxs: Ctx[] = [];
   const seen = new Set();
-  for (const project of await listLinkedProjects(o.client)) {
+  const { boards, problems } = resolveWatchList(o.watch, await listSeen(o.client));
+  for (const problem of problems) o.post(`watch: bad entry — ${problem}`);
+  if (problems.length) {
+    const n = problems.length;
+    throw new WatchRefused(`the watch list in ~/.config/temper/watch.json has ${n} bad ${n === 1 ? 'entry' : 'entries'}; `
+      + 'fix it with temper boards');
+  }
+  for (const project of boards) {
     seen.add(project.id);
     const name = `${project.name} (${project.github})`;
     const why = await rightsProblem(o, m, project.workspaceId);

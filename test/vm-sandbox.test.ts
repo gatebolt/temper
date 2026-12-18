@@ -241,6 +241,18 @@ test('Docker on the VM is broken only when the sandbox is incus', async () => {
   assert.doesNotMatch(off.checks, /✗.*Docker/);
 });
 
+test('a bad watch key is fixed with temper boards', async () => {
+  const t = await ready();
+  writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), JSON.stringify({ watch: 'GateBolt/TEMPER' }));
+  const { code, checks } = await status(t);
+  shows(
+    checks,
+    '~/.config/temper/watch.json: watch must be a list of "<workspace>/<board>" strings',
+    'correct the watch list with temper boards',
+  );
+  assert.equal(code, 1);
+});
+
 test('a bad watch.json is a broken check', async () => {
   const t = await ready({ sandbox: true });
   const { code, checks } = await status(t);

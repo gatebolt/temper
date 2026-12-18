@@ -1,5 +1,3 @@
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
-import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';
 import { SANDBOX_TYPES, isSandboxType } from '../sandbox.ts';
@@ -9,7 +7,7 @@ import { printChecks } from './checks.ts';
 import type { Check } from './checks.ts';
 import type { Vm } from './context.ts';
 import { pausedNote } from './control.ts';
-import { isLink, writeWhole } from './disk.ts';
+import { isLink } from './disk.ts';
 import { bringUp, finishesFirst, printDown, whileIdle } from './drain.ts';
 import type { Outcome } from './drain.ts';
 import { lockedInTurn } from './lock.ts';
@@ -17,26 +15,10 @@ import type { Command } from './main.ts';
 import { sandboxSurvey } from './sandbox-setting.ts';
 import { serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
+import { watchFile, writeWatchKey } from './watch-file.ts';
 
 const SHOWN = '~/.config/temper/watch.json';
 const NOT_RUNNING = "The watcher isn't running: its next start uses it.";
-const settingsFile = (home: string) => path.join(home, '.config', 'temper', 'watch.json');
-
-// Every other key is kept as written. A file that isn't there is made, for the watcher's user alone.
-function writeSetting(home: string, sandbox: SandboxType) {
-  const file = settingsFile(home);
-  let given: Record<string, unknown> = {};
-  let mode = 0o600;
-  try {
-    given = JSON.parse(readFileSync(file, 'utf8'));
-    mode = statSync(file).mode & 0o777;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  writeWhole(file, `${JSON.stringify({ ...given, sandbox }, null, 2)}\n`, { mode });
-}
-
 function readSetting(vm: Vm): SandboxType | Error {
   try {
     return readWatchSettings({ home: vm.home }).sandbox;
@@ -80,7 +62,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): P
     return 0;
   }
   // A card session may have left it.
-  if (isLink(settingsFile(vm.home))) {
+  if (isLink(watchFile(vm.home))) {
     vm.err(`${SHOWN} is a link; nothing was changed.`);
     return 1;
   }
@@ -102,7 +84,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): P
   }
 
   const outcome = await lockedInTurn(vm, 'sandbox', async (own): Promise<Outcome | null> => {
-    const write = () => writeSetting(own.home, type);
+    const write = () => writeWatchKey(own.home, 'sandbox', type);
     if ((await serviceState(own)) !== 'running') {
       if (own.signal.aborted) throw new Cancelled();
       write();
