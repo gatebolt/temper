@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import {
@@ -81,6 +81,17 @@ describe('timer units', () => {
     const after = t.order().length;
     await removeTimer(t.vm);
     assert.equal(t.order().length, after);
+  });
+
+  test('removeTimer deletes a service left without its timer, without asking systemd to disable the timer', async () => {
+    const t = fakeVm();
+    await writeUnit(t.vm, CLAUDE);
+    await writeTimer(t.vm);
+    rmSync(timerPath(t.home));
+    const before = t.order().length;
+    await removeTimer(t.vm);
+    assert.deepEqual(t.order().slice(before), ['systemctl --user daemon-reload']);
+    assert.equal(existsSync(updateUnitPath(t.home)), false);
   });
 
   test('timerFacts reads the next run in UTC', async () => {

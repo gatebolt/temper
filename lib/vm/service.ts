@@ -282,9 +282,11 @@ export async function writeTimer(vm: Vm): Promise<void> {
   await systemctl(vm, 'enable', '--now', `${TIMER}.timer`);
 }
 
+// systemd refuses to disable a timer whose file is gone, so a service left on its own is only deleted.
 export async function removeTimer(vm: Vm): Promise<void> {
-  if (!existsSync(timerPath(vm.home)) && !existsSync(updateUnitPath(vm.home))) return;
-  await systemctl(vm, 'disable', '--now', `${TIMER}.timer`);
+  const timer = existsSync(timerPath(vm.home));
+  if (!timer && !existsSync(updateUnitPath(vm.home))) return;
+  if (timer) await systemctl(vm, 'disable', '--now', `${TIMER}.timer`);
   rmSync(timerPath(vm.home), { force: true });
   rmSync(updateUnitPath(vm.home), { force: true });
   await systemctl(vm, 'daemon-reload');
