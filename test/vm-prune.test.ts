@@ -48,7 +48,7 @@ const links = (...cards: Card[]): Board => ({ key: 'link', repo: LINKS, cards })
 
 type Options = Parameters<typeof fakeVm>[0] & { github?: Route; kaneo?: Route };
 
-// A VM whose boards, GitHub and clones the test fills in. Both can change while the command runs.
+// A VM whose boards, GitHub and clones the test fills in. GitHub and Kaneo can change while the command runs.
 function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = {}) {
   // What GitHub has beside its branches: the commits of pull requests.
   const onGithub = new Set<string>();
@@ -106,7 +106,7 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
   const cardFiles = (ticket: string) => {
     const { cards } = statePaths(t.home);
     mkdirSync(cards, { recursive: true });
-    // The names the watcher writes. The test of every file the watcher writes makes them with writeSessionSettings.
+    // The names the watcher writes; see writeSessionSettings.
     for (const end of ['json', 'settings.json', 'settings.context.json', 'settings.env.sh', 'stderr.log']) {
       writeFileSync(join(cards, `${ticket}.${end}`), '{}');
     }

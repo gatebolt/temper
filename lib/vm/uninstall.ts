@@ -173,7 +173,6 @@ async function addDocker(vm: Vm, found: Survey) {
   }
 }
 
-// A piece of work as one line, which names its repo first.
 function workText(vm: Vm, { repo, branch, ...found }: Work & { repo: string }): string {
   const text = oneLine(foundText(vm, found));
   if (branch) return `${repo}: ${branch} ${text}`;
@@ -238,7 +237,6 @@ async function survey(vm: Vm, hasState: boolean): Promise<Survey> {
       found.notes.push(`Files that git ignores, as a .env often is, go as well: there are some in ${where}.`);
     }
   }
-  // Of a link only the link goes.
   if (isFolder(share) || (hasState && isFolder(state))) found.work = await workLines(vm);
   addConfig(vm, found);
   await addDocker(vm, found);
@@ -468,7 +466,6 @@ async function deleteKeys(vm: Vm, hadService: boolean) {
   vm.out(`The watcher's keys in Kaneo couldn't be deleted: ${why}. They end by themselves within a day.`);
 }
 
-// Whether anything of temper's is here but its service.
 const hasFiles = async (vm: Vm, hasState: boolean) => {
   const found: Survey = { parts: [], work: [], notes: [], stays: [] };
   await addDocker(vm, found);

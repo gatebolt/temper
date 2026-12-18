@@ -15,7 +15,6 @@ import { BOT_ROLE } from './rights.ts';
 type BotLogin = { url: string; email: string; password: string };
 type HeldKey = NewKey & { name: string; createdAt: number; deletedAt?: number };
 type WatcherKey = HeldKey & { client: Client };
-// A key as the card's session comment shows it.
 export type KeyRecord = {
   name: string; id: string; start: string; createdAt: string; expiresAt: string; deletedAt: string | null;
 };

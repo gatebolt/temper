@@ -6,7 +6,6 @@ type Reply = Response | Error | 'never';
 export type Route = (path: string, body?: Record<string, unknown>) => Reply | undefined;
 export const json = (body: unknown, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers });
-// A refusal as Kaneo words it.
 export const refusal = (status: number, code: string) => json({ message: code, code }, status);
 
 export const BOT = { url: 'https://kaneo.test', email: 'ai-snr-dev@gatebolt.com', password: 'bot-password-1' };

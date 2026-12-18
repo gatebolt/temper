@@ -135,7 +135,6 @@ async function running({
     dist,
     seen,
     version: onDisk,
-    // What it ran that changes something, in order.
     did: () =>
       t
         .order()

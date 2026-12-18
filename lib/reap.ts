@@ -70,7 +70,6 @@ export function carriesRunId(pid: number, runId: string, { platform = process.pl
   } catch { return false; }
 }
 
-// Whether a process other than this one still carries the run id.
 export const runLeft = (runId: string) =>
   markedPids(runId, { platform: process.platform, exec: defaultExec }).some((p) => p !== process.pid);
 

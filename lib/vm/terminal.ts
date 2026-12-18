@@ -73,7 +73,6 @@ function typed(keys: string): { value: string; done: boolean } {
   return { value, done: false };
 }
 
-// What turns the typed text on the screen from one value into another.
 function redraw(from: string, to: string) {
   const [before, after] = [[...from], [...to]];
   let same = 0;

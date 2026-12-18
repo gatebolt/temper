@@ -20,7 +20,6 @@ export interface Command {
   run(args: string[], vm: Vm): Promise<number>;
 }
 
-// In the order the help lists them.
 const COMMANDS: Command[] = [install, status, pause, resume, stop, start, update, rotate, logs, prune, uninstall];
 
 const help = () =>

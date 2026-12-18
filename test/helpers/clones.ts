@@ -1,4 +1,3 @@
-// The watcher's clones of made-up repos, in a fake VM's home, and what else lies around them there.
 import fs, { mkdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -29,7 +28,6 @@ export const git = (dir: string, ...args: string[]): string => hermeticGit([...I
 
 // `onGithub` takes each commit that GitHub has beside its branches.
 export function cloner(home: string, onGithub: Set<string>) {
-  // A clone and its mirror, as the watcher makes them.
   const clone = (repo: string, temperMd?: string) => {
     const files = { 'README.md': '# a repo\n', ...(temperMd && { '.claude/temper.md': temperMd }) };
     const source = makeRepo(join(home, '..', 'github', repo), { files });

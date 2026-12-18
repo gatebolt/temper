@@ -36,7 +36,7 @@ type Pr = { number: number; url: string };
 type Step = (name: string, what: string) => void;
 type Sg = (dir: string, args: string[]) => string;
 
-// What every step of a land shares. `main` is only known once the card is to be landed.
+// `main` is null until the card is to be landed.
 export type Land = {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
   sessions: string[]; prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];

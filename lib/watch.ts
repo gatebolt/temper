@@ -158,7 +158,6 @@ export type StatusFile = {
   paused: string[];
   watcherPaused: { since: string; idle: true } | null;
   kaneoRequestsLastMinute: number;
-  // Who the watcher is signed in to Kaneo as, null when it isn't.
   actingAs: { name: string; email: string } | null;
   // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything. Not there in one from before 0.19.0.
   // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
@@ -779,8 +778,7 @@ async function onBoard(o: CycleOptions, m: Memo, ctx: Ctx, fn: () => Promise<voi
   }
 }
 
-// Every linked board whose clone is ready, as { projectId, workspaceId, name, board, host, clone, main, cards }. A
-// board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
+// A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
 async function openBoards(o: CycleOptions, m: Memo) {
   const ctxs: Ctx[] = [];
   const seen = new Set();
@@ -1639,7 +1637,6 @@ function newVersion(o: Options, m: Memo) {
   return onDisk === m.version ? null : onDisk;
 }
 
-// What a card's comments say when temper was updated while its session ran.
 function updatedWarning(o: Options, m: Memo) {
   const to = newVersion(o, m);
   return to && `⚠ temper was updated from ${versionText(m.version)} to ${to} while this session was running, so it may `

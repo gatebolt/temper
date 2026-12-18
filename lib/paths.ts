@@ -17,7 +17,6 @@ export function statePaths(home = os.homedir()) {
   };
 }
 
-// All that temper makes in the state folder itself.
 const STATE_FILES =
   /^((events|card)\.(log|gitconfig)|(status|pause|prs|command|install-unfinished)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
 const STATE_FOLDERS = /^(boards|cards|keys|land|safety-net|transcripts|upkeep)$/;

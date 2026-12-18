@@ -51,7 +51,6 @@ function alive(pid: number, isOurs: (commandLine: string) => boolean, { commandL
 
 export const loopAlive = (pid: number, seam: Seam = {}) => pid !== process.pid && alive(pid, isWatcher, seam);
 
-// Whether the pid is still that of `temper <verb>`, for one of these verbs.
 export function commandAlive(pid: number, verbs: string[], seam: Seam = {}) {
   const isCommand = (commandLine: string) => {
     const { script, verb } = scriptAndVerb(commandLine);

@@ -1,10 +1,9 @@
-// Small steps on one file, for all of this folder: it imports none of it.
+// Imports nothing else from lib/vm, so every file here can use it.
 import { lstatSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { WriteFileOptions } from 'node:fs';
 
 export const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 
-// Null for what isn't there.
 export const realOf = (file: string) => {
   try {
     return realpathSync(file);

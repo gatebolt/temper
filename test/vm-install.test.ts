@@ -105,7 +105,6 @@ function bare(options: Options = {}) {
     open: net.open,
     unit: unitPath(t.home),
     token: () => readFileSync(join(t.home, 'gh-token'), 'utf8').trim(),
-    // What it ran that changes something, in order.
     did: () => t.order().filter((call) => !reads.test(call)),
     files: () => readdirSync(t.home, { recursive: true }).map(String).toSorted(),
   };

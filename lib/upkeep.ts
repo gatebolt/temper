@@ -120,7 +120,6 @@ export async function upkeepPr({
   }
   if (Array.isArray(merge)) {
     await board.comment(card.id, `Conflict: merging ${main} into ${rec.branch} conflicts in ${merge.join(', ')}`);
-    // The comment above says why. A card already In Progress stays where it is.
     if (card.column !== COLUMN.inProgress) {
       await board.moveCard(card.id, COLUMN.inProgress, `Merging ${main} into ${rec.branch} conflicts`);
     }

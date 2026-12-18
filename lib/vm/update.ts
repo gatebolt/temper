@@ -74,7 +74,6 @@ async function newest(vm: Vm): Promise<string | Error> {
   return PLAIN.test(version) ? version : new Error('npm gave no version of temper that can be installed');
 }
 
-// Where npm keeps this package.
 const packageIn = (prefix: string) => path.join(prefix, 'lib', 'node_modules', PACKAGE);
 
 // Why npm can't replace this temper, or null.
@@ -106,7 +105,6 @@ const unitText = (vm: Vm) => {
   }
 };
 
-// The version that was there before, and its service file.
 type Before = { version: string; unit: string | null };
 
 // After a new version failed. The service is still enabled, so systemd starts whatever version is on disk.
@@ -186,7 +184,7 @@ async function install(given: Vm, prefix: string, from: string | null, to: strin
   }
 }
 
-// With the watcher off.
+// Only called with the watcher off.
 async function replace(vm: Vm, prefix: string, from: string | null, to: string): Promise<number> {
   const before = from === null || from === to ? null : { version: from, unit: unitText(vm) };
   const repair = repairOf(prefix, to);

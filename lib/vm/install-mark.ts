@@ -29,5 +29,5 @@ export function writeMark(home: string, mark: InstallMark) {
 
 export const clearMark = (home: string) => rmSync(markFile(home), { force: true });
 
-// Whether an install ended before its work was done, and none is at it now.
+// A mark with no install holding the lock: the install was killed.
 export const isInstallCut = (home: string) => readMark(home) !== null && lockHolder(home)?.by !== 'install';

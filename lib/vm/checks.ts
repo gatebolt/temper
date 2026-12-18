@@ -41,14 +41,11 @@ export type Check = {
   fix?: string;
   // A repo's checks only: whether the token was shown to have access. Any token can read a public repo.
   access?: 'confirmed' | 'public' | 'none' | 'unknown';
-  // A sign-in's or token's own check only: it was tested and can't be used. Without this, the test itself failed, or the
-  // fix isn't another one.
+  // Set only on a sign-in's or token's own check: it was tested and refused. Unset means the test itself failed.
   refused?: true;
   // The address is what may be wrong, not the sign-in.
   isAddress?: true;
-  // The account of a token or sign-in that works.
   account?: string;
-  // The linked projects that a sign-in to Kaneo that works can see.
   projects?: LinkedProject[] | null;
 };
 export type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
@@ -76,7 +73,6 @@ const NPM_FOLDER_FIX = 'https://docs.npmjs.com/resolving-eacces-permissions-erro
 export const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
 const LINE_FIX = "correct the GitHub: line in the project's description in Kaneo";
 const IDENTITY_FIX = 'git config --global user.name "Your Name"\ngit config --global user.email "you@example.com"';
-// What the watcher needs of a GitHub token.
 export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
 // The watcher's exit status when it ends to start again on the installed version.
 export const VERSION_CHANGED = '75';
@@ -321,7 +317,7 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
     const listed = JSON.parse(r.stdout);
     if (r.status === 0 && Array.isArray(listed)) all = listed;
   } catch {
-    /* said below */
+    // Leaves `all` null; reported below.
   }
   if (!all) {
     const reason = r.status === 0 ? "its list can't be read" : whyFailed(r);
@@ -492,10 +488,8 @@ const sendable = (secret: string) => /^[!-~]+$/.test(secret);
 
 class Busy extends Error {}
 
-// How AI Snr Dev, the account the watcher acts as, signs in to Kaneo.
 export type BotLogin = ReturnType<typeof readBotLogin>;
 
-// The saved sign-in, or the check that says why there is none to test.
 export function savedLogin(vm: Vm): BotLogin | Check {
   const file = `~/${BOT_FILE_REL}`;
   try {
@@ -875,7 +869,6 @@ function printCheck(vm: Vm, mark: string, { found, fix }: Pick<Check, 'found' | 
   if (fix) vm.out(`      Fix: ${fix.replaceAll('\n', '\n           ')}`);
 }
 
-// What is fine first, then what is broken, then the warnings.
 export function printChecks(vm: Vm, checks: Check[]): void {
   for (const found of fineLines(checks)) printCheck(vm, '✓', { found });
   for (const check of checks.filter((c) => c.result === 'broken')) printCheck(vm, '✗', check);

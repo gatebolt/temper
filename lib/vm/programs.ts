@@ -6,7 +6,6 @@ import { realOf } from './disk.ts';
 // `temper status` has to end within 20 s. A program gets up to 4 s more to end.
 const PROGRAM_MS = 8000;
 
-// The same VM, with a time limit on every program that has none of its own.
 export const limited = (vm: Vm, timeoutMs = PROGRAM_MS): Vm => ({
   ...vm,
   run: (cmd, args, options) => vm.run(cmd, args, { timeoutMs, ...options }),

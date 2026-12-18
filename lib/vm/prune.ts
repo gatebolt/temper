@@ -87,7 +87,6 @@ type Leftover = { name: string; what: string; look: (boards: Board[]) => Promise
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The card's number when the ticket is one of the board's, else null.
 function numberOn({ key }: Board, ticket: string): number | null {
   const number = new RegExp(`^${escaped(key)}-(\\d+)$`, 'i').exec(ticket)?.[1];
   return number === undefined ? null : Number(number);
@@ -320,7 +319,7 @@ function mixedUp(tree: Worktree, linked: Board[], ticket: string): string | null
     : `its folder has ${ofBranch}'s branch checked out`;
 }
 
-// A sentence on what was found, as `it has uncommitted changes`.
+// "has x" becomes "it has x".
 const said = (what: string) => what.replace(/^(has|holds|is|was) /, 'it $1 ');
 
 // Something that is kept after all, though it was to be deleted.
@@ -821,7 +820,6 @@ async function offerAll(vm: Vm): Promise<number> {
   for (const leftover of leftovers) {
     const { reason, found } = await look(vm, leftover, boards);
     if (vm.signal.aborted) throw new Cancelled();
-    // The notes say which board couldn't be read.
     if (!found || 'unread' in found) continue;
     if ('offer' in found) offered.push({ ...leftover, offer: found.offer });
     else {

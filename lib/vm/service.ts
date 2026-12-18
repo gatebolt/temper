@@ -103,7 +103,6 @@ export const unfit = (home: string) =>
 export type ServiceState = 'running' | 'stopped' | 'missing';
 
 export const firstLine = (text: string) => text.trim().split('\n')[0];
-// Why a program that failed did.
 export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
 async function systemctl(vm: Vm, ...args: string[]) {
@@ -136,16 +135,15 @@ export const activityNow = (vm: Vm): Promise<string> => ask(vm, 'is-active');
 // stopped would have files replaced under a live watcher.
 export const activity = (vm: Vm): Promise<string | null> => word(vm, 'is-active');
 
-// Whether the service comes back after a reboot. Throws as `activity` does.
+// Throws as `activity` does.
 export const isEnabled = async (vm: Vm): Promise<boolean> => (await word(vm, 'is-enabled')) === 'enabled';
 
 const property = async (vm: Vm, name: string, env = vm.env) =>
   (await vm.run('systemctl', ['--user', 'show', UNIT, '-p', name, '--value'], { env })).stdout.trim();
 
-// The status the watcher's last run ended with, as text. Empty when systemd doesn't say.
+// Empty when systemd doesn't say.
 export const lastExit = (vm: Vm): Promise<string> => property(vm, 'ExecMainStatus');
 
-// When the service last started, null when systemd doesn't say.
 export async function runningSince(vm: Vm): Promise<string | null> {
   // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
   const printed = await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' });

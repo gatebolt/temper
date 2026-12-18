@@ -178,7 +178,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Sets tagged to the commit the tag is on, or to nothing when there is no such tag.
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           tagged=""
           if grep --quiet --line-regexp --fixed-strings "refs/tags/v$VERSION" <<< "$refs"; then
@@ -218,7 +217,6 @@ jobs:
     steps:
       - name: Tag the commit
         run: |
-          # Sets tagged to the commit the tag is on, or to nothing when there is no such tag.
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           tagged=""
           if grep --quiet --line-regexp --fixed-strings "refs/tags/v$VERSION" <<< "$refs"; then

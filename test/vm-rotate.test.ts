@@ -65,7 +65,6 @@ function onSleep(t: Running, steps: (() => void)[]) {
   return () => n;
 }
 
-// The watcher has seen the pause that is there now.
 const acknowledge = (t: Running) =>
   t.report({ version: '0.17.0', current: null, watcherPaused: { since: readPause(t.home)!.since, idle: true } });
 

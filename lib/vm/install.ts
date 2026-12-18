@@ -66,7 +66,7 @@ function passingPlace({ pluginDir }: Vm): string | null {
   return null;
 }
 
-// systemd, and a watcher started by hand, which would keep the service's own from running.
+// Checks systemd, and for a hand-started watcher that would block the service's own.
 async function serviceProblems(vm: Vm, { state, problem }: ServiceFacts): Promise<Check[]> {
   if (state === null) return [broken('service', problem)];
   if (state === 'missing') {
@@ -82,7 +82,6 @@ async function serviceProblems(vm: Vm, { state, problem }: ServiceFacts): Promis
   return pid ? [broken('service', `A watcher runs outside its service (pid ${pid})`, `kill ${pid}`)] : [];
 }
 
-// The plugins and what systemd has, once nothing is in the way.
 async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; facts: ServiceFacts }> {
   const [tools, plugins, facts, keyring] = await Promise.all([
     toolChecks(vm, INSTALLING),
@@ -127,7 +126,6 @@ async function storedLogin(vm: Vm): Promise<Stored<BotLogin>> {
   return { value: null, tested: [], why: saved && 'result' in saved ? saved.found : '' };
 }
 
-// The token gh holds, or null.
 async function heldToken(vm: Vm): Promise<string | null> {
   const held = await storedToken(vm, INSTALLING);
   if ('token' in held) return held.token;
@@ -166,7 +164,6 @@ async function askUntilItWorks<T>(
   }
 }
 
-// Whether the watcher may use the user's own sign-in in gh.
 async function maySignIn(vm: Vm, token: string, linked: LinkedProject[] | null): Promise<boolean> {
   const [own, ...lacking] = await SECRETS.github.test(vm, token, linked);
   if (own.result !== 'ok') {
@@ -188,7 +185,6 @@ async function maySignIn(vm: Vm, token: string, linked: LinkedProject[] | null):
 // Each is null when the one that is stored stays.
 type Given = { login: BotLogin | null; token: string | null };
 
-// Whether the service is as temper install would leave it.
 function isServiceDone(vm: Vm, claude: string, facts: ServiceFacts) {
   const isOff = facts.state === 'stopped' && !facts.enabled;
   const runsThis = facts.active === 'active' && facts.enabled && otherVersion(vm, facts) === null;
@@ -287,7 +283,6 @@ async function saveLogin(vm: Vm, login: BotLogin) {
   vm.out(`    rm ~/${KEY_FILE_REL}`);
 }
 
-// All that changes anything, under the lock.
 async function change(
   vm: Vm,
   plugins: Plugin[],

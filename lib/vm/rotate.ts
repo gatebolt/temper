@@ -10,7 +10,7 @@ import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
 import { Cancelled } from './terminal.ts';
 
-// What to say once the new secret is saved, or null when the watcher doesn't stay up with it, which is said here.
+// Null when the watcher doesn't stay up. That case is reported here.
 async function restart(vm: Vm): Promise<string | null> {
   // A watcher that is switched on but down is started too: it may have ended because of the old secret.
   const outcome = await bringUp(vm, 'restart');

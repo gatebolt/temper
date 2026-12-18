@@ -36,7 +36,6 @@ async function play(ctx: TestContext, scene: string, steps: Step[]) {
   };
 }
 
-// Paste mode was switched off after the last time it was switched on.
 const pasteIsOff = (shown: string) => shown.lastIndexOf(PASTE_OFF) > shown.lastIndexOf(PASTE_ON);
 
 test('what follows an answer at once is neither shown nor the next answer', { skip }, async (ctx) => {

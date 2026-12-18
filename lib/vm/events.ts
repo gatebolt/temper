@@ -7,7 +7,7 @@ import { localTime } from './control.ts';
 const TAIL_BYTES = 64 * 1024;
 const NEWLINE = 10;
 
-// The log's last lines, oldest first, as they are in the file. None when there is no log.
+// Oldest first. None when there is no log.
 export function lastEvents(home: string): string[] {
   let fd: number;
   try {

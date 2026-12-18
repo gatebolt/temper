@@ -115,7 +115,7 @@ export async function finishesFirst<T>(vm: Vm, fn: () => Promise<T>): Promise<T>
   }
 }
 
-// `off` is how `temper stop` leaves it. `lines` say why it is down.
+// `off` is how `temper stop` leaves it.
 export type Outcome = { state: 'up' | 'off' | 'missing' | 'down'; lines: string[] };
 
 // Starts or restarts the watcher, unless it was switched off, and sees that it stays up. What systemd has now decides, as
@@ -157,7 +157,6 @@ export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<Outc
   return { state: 'down', lines: [...lines, ...logged] };
 }
 
-// Says why the watcher doesn't stay up, after `what` was done.
 export function printDown(vm: Vm, what: string, { lines }: Outcome) {
   vm.err(`${what}, but the watcher doesn't stay up.`);
   for (const line of lines) vm.err(`  ${line}`);

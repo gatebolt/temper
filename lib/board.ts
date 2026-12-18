@@ -14,7 +14,6 @@ export type Card = {
   type: string | null;
   blockedBy: string[];
   parentId: string | null;
-  // The user the card waits on, null for nobody.
   assigneeId: string | null;
 };
 export type Column = { id: string; name: string; slug: string; position: number; isFinal?: boolean };

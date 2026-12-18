@@ -31,7 +31,7 @@ import { strangersIn, trashOf } from './trash.ts';
 export type Copy = { repo: string; clone: string; mirror: string; was?: string };
 // `path` is where git lists it, and `at` where its folder is: elsewhere once that was moved to the trash.
 export type Worktree = { path: string; at: string; branch: string | null; head: string };
-// Something found here: `what`, as in `has uncommitted changes`, then the place `at`, if that says more.
+// `what` reads like `has uncommitted changes`; `at` is the place, when that adds something.
 export type Found = { what: string; at?: string };
 // Work that exists only here, or may. `what` follows the name of its branch, or "it" without one.
 // `unsure` is why GitHub's side of it can't be told, and `isClosed` is for what can't be looked into at all.
@@ -57,7 +57,6 @@ const HASHED_AT_ONCE = 200;
 const EXACT_NAMES = ['-c', 'core.ignorecase=false'];
 const LISTING_MAX = 256 * 1024 * 1024;
 
-// Every repo that has a clone or a mirror here.
 export function copies(home: string): Copy[] {
   const under = (dir: string, end: string) =>
     entries(dir).flatMap((owner) =>
@@ -129,7 +128,6 @@ export function strayFolders(copy: Copy, worktrees: Worktree[]): string[] {
   });
 }
 
-// The path that a file of git's names, or null.
 function pathIn(copy: Copy, file: string, start = '', from = path.dirname(file)): string | null {
   try {
     const text = readFileSync(file, 'utf8').replace(/\n$/, '');
@@ -147,7 +145,6 @@ function entriesOf(copy: Copy, tree: Worktree): string[] {
     .filter((admin) => pathIn(copy, path.join(admin, 'gitdir')) === path.join(tree.path, '.git'));
 }
 
-// The one entry that git has for a worktree that was judged.
 export const entryOf = (copy: Copy, tree: Worktree): string => entriesOf(copy, tree)[0];
 
 // Why this worktree of a clone that is trusted can't be taken for what git lists it as, or null. Follows "its". Only files
@@ -411,7 +408,6 @@ export async function workIn(vm: Vm, copy: Copy, tips: Map<string, string>, work
 export const branchesOf = ({ clone }: Copy) =>
   safeGit(clone, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/']).split('\n').filter(Boolean);
 
-// What in the files of these worktrees exists only here.
 function filesIn(vm: Vm, copy: Copy, worktrees: Worktree[]): Work[] {
   const all = worktreesOf(copy);
   return worktrees.flatMap((tree) => fileWork(vm, copy, tree, all));
@@ -425,7 +421,6 @@ const refsOf = (where: string[]): { rev: string; ref: string }[] =>
     .map((line) => ({ rev: line.slice(0, line.indexOf(' ')), ref: line.slice(line.indexOf(' ') + 1) }))
     .filter(({ ref }) => !ref.startsWith('refs/remotes/'));
 
-// What of a whole clone that is trusted exists only here.
 export async function allWorkIn(vm: Vm, copy: Copy): Promise<Work[]> {
   const look = () => ({ refs: refsOf(['-C', copy.clone]), worktrees: worktreesOf(copy) });
   const before = look();

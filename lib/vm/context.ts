@@ -67,7 +67,6 @@ export const hide = (secrets: string[], text: string) =>
 export const hiding = (secrets: string[], write: (line: string) => void) => (line: string) =>
   write(hide(secrets, plain(line)));
 
-// What a program told to end gets before it is killed.
 const GRACE_MS = 2000;
 // A process that a program leaves behind can hold its output open for ever, so once the program itself has ended, its
 // output is over when nothing has arrived for DRAIN_MS, or after DRAIN_MAX_MS if what it left keeps printing.

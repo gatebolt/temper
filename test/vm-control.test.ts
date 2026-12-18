@@ -22,7 +22,6 @@ const BUILDING = {
 };
 const IDLE = { ...BUILDING, current: null };
 
-// A VM whose watcher is installed and running.
 async function running(options: Parameters<typeof fakeVm>[0] = {}) {
   const t = fakeVm(options);
   await writeUnit(t.vm, CLAUDE);

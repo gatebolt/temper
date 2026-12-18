@@ -632,7 +632,6 @@ test('known pass-throughs the guard does not see', async () => {
 });
 
 test('the guard launcher denies when its body cannot load', async () => {
-  // a copy of bin/ with no lib/ beside it
   const broken = tempDir('temper-guard-broken-');
   await mkdir(join(broken, 'bin'));
   await cp(GUARD, join(broken, 'bin', 'temper-guard'));
