@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { describe, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -61,6 +61,16 @@ describe('temper scheduled-update', { concurrency: 4 }, () => {
     assert.match(events(t), /auto-update: skipped — 1\.0\.0 is out; run temper update to install it\n$/);
     assert.deepEqual(installs(t), []);
     assert.equal(t.version(), '0.17.0');
+  });
+
+  test("an unreadable installed version records failed and doesn't update", async () => {
+    const t = await nightly();
+    rmSync(`${t.vm.pluginDir}/.claude-plugin/plugin.json`);
+    assert.equal(await scheduled(t), 1);
+    assert.equal(readOutcome(t.home)?.result, 'failed');
+    assert.equal(readOutcome(t.home)?.why, "the installed version can't be read");
+    assert.match(events(t), /auto-update: failed — the installed version can't be read\n$/);
+    assert.deepEqual(installs(t), []);
   });
 
   test('a failed npm view records failed and changes nothing', async () => {

@@ -66,9 +66,13 @@ What the nightly timer runs: temper update, which waits for the card being built
       vm.out('Auto-update is off: nothing done.');
       return 0;
     }
-    const latest = await newest(vm);
     const installed = readVersion(vm.pluginDir);
-    if (typeof latest === 'string' && installed && firstNumber(latest) > firstNumber(installed)) {
+    if (!installed) {
+      logOutcome(vm, WHO, end({ at, result: 'failed', why: "the installed version can't be read" }));
+      return 1;
+    }
+    const latest = await newest(vm);
+    if (typeof latest === 'string' && firstNumber(latest) > firstNumber(installed)) {
       const o: UpdateOutcome = { at, result: 'skipped', from: versionText(installed), to: latest };
       logOutcome(vm, WHO, end(o));
       vm.out(`temper ${latest} is out, and this is ${installed}: run temper update to install it.`);
