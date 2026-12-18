@@ -3,21 +3,23 @@ import { INCUS } from './fake-vm.ts';
 import { fakeBin } from './fake-bin.mjs';
 
 // A stand-in for `incus`: every call's argv is one JSON line in <dir>/incus.calls. A verb in <dir>/incus.fail.json
-// (verb -> stderr line) prints that line and exits 1; a test can change the file between calls. `exec … -- claude <args>`
+// (verb -> stderr line) prints that line and exits 1; a test can change the file between calls. A verb in `slow`
+// (verb -> ms) waits that long first. `exec … -- claude <args>`
 // runs the fake claude with only the --env values, the FAKE_* variables and a PATH: nothing else of its own
 // environment, so a test can tell what a card in a container would never see.
-export function fakeIncus(dir, { claude, queries = INCUS, fail = {} }) {
-  const config = JSON.stringify({ dir, claude, queries, node: dirname(process.execPath) });
+export function fakeIncus(dir, { claude, queries = INCUS, fail = {}, slow = {} }) {
+  const config = JSON.stringify({ dir, claude, queries, slow, node: dirname(process.execPath) });
   return fakeBin(dir, 'incus', `#!${process.execPath}
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-const { dir, claude, queries, node } = ${config};
+const { dir, claude, queries, slow, node } = ${config};
 const argv = process.argv.slice(2);
 appendFileSync(join(dir, 'incus.calls'), JSON.stringify(argv) + '\\n');
 const file = join(dir, 'incus.fail.json');
 const fail = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : ${JSON.stringify(fail)};
 const [verb, ...rest] = argv;
+if (Object.hasOwn(slow, verb)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow[verb]);
 if (Object.hasOwn(fail, verb)) { console.error(fail[verb]); process.exit(1); }
 if (verb === 'query') {
   const body = queries[argv.slice(0, 2).join(' ')];

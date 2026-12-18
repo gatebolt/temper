@@ -1565,9 +1565,11 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       try {
         how = await inContainer(o, ctx, card, prompt, run, { name: container, base: base as string, branch: branches[0] });
       } catch (err) {
-        await block(o, ctx, card, firstLine(err), false);
+        // A stop kills the incus client too: the card is left for the next watcher, as after any stop.
+        if (!o.signal?.aborted) await block(o, ctx, card, firstLine(err), false);
         return null;
       }
+      if (o.signal?.aborted) return null;
     } else {
       const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId,
         projectId: ctx.projectId });

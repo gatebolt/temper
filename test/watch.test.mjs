@@ -2490,6 +2490,41 @@ test('a card container is deleted when the watcher stops mid-session', async () 
   const calls = incusCalls(opts.bin);
   assert.deepEqual(calls.at(-1), ['delete', '--force', containerOf(calls)]);
   assert.equal(alive(t.calls()[0].pid), false);
+  assert.equal(await t.column('s'), 'In Progress');
+});
+
+test('a watcher stop while a card container launches leaves the card for the next watcher and deletes it', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: emitOnly });
+  const controller = new AbortController();
+  const opts = { ...inContainer(t, { slow: { launch: 1_000 } }), sleep: undefined, signal: controller.signal };
+  const running = runCycle(opts);
+  await waitFor(() => existsSync(join(opts.bin, 'incus.calls')) && incusCalls(opts.bin).some((c) => c[0] === 'launch'),
+    'the launch');
+  controller.abort();
+  await running;
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.equal(t.events().includes('watch: blocked'), false, t.events());
+  const calls = incusCalls(opts.bin);
+  assert.deepEqual(calls.at(-1), ['delete', '--force', containerOf(calls)]);
+  // No session was started, so none was stopped and commented on.
+  assert.equal(t.comments('s').some((c) => c.startsWith('🔧 temper: Session ')), false, t.comments('s').join('\n'));
+});
+
+test('a watcher stop that kills a card container\'s launch leaves the card for the next watcher', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: emitOnly });
+  const controller = new AbortController();
+  // The launch fails as it would with its incus client killed by the stop.
+  const opts = { ...inContainer(t, { slow: { launch: 1_000 }, fail: { launch: 'Error: interrupted' } }), sleep: undefined,
+    signal: controller.signal };
+  const running = runCycle(opts);
+  await waitFor(() => existsSync(join(opts.bin, 'incus.calls')) && incusCalls(opts.bin).some((c) => c[0] === 'launch'),
+    'the launch');
+  controller.abort();
+  await running;
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.equal(t.events().includes('watch: blocked'), false, t.events());
+  const calls = incusCalls(opts.bin);
+  assert.deepEqual(calls.at(-1), ['delete', '--force', containerOf(calls)]);
 });
 
 test('a card container that fails to launch Blocks its card and is still deleted', async () => {
