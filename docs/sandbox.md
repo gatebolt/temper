@@ -286,15 +286,15 @@ the image. temper sets them on each card's container when it launches it.
 
 ## Turn sandboxing on
 
-Add `"sandbox": true` to `~/.config/temper/watch.json`, as the watcher's user. Keep any
-keys already there. If the file doesn't exist yet:
+As the watcher's user, run:
 
 ```sh
-mkdir -p ~/.config/temper
-echo '{"sandbox": true}' > ~/.config/temper/watch.json
+temper sandbox on
 ```
 
-Then run:
+It runs the same sandbox checks as `temper install`, and changes nothing until they pass.
+Then it sets `"sandbox": true` in `~/.config/temper/watch.json`, keeping the other
+settings, and restarts a running watcher. Then run:
 
 ```sh
 temper install
@@ -302,7 +302,7 @@ temper install
 
 It checks Incus, the pool, the watcher's access and the image along with the rest. Today
 the watcher then refuses to start, saying cards in containers aren't built yet. To run
-cards on the VM meanwhile, set `"sandbox": false` again.
+cards on the VM meanwhile, run `temper sandbox off`.
 
 ## After an update
 

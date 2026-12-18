@@ -541,6 +541,9 @@ Run it again at any time to repair the setup.
   first, then run this soon: the old one stops working at once. The watcher restarts
   after the card being built, or at once with `--now`. To change the Kaneo URL or the
   email instead, run `rm ~/.config/temper/kaneo-bot`, then `temper install`.
+- **`temper sandbox on`** or **`off`** turns sandboxing on, after the same checks as
+  `temper install`, or off, and restarts the watcher for it. `temper sandbox` says which it
+  is. See [docs/sandbox.md](docs/sandbox.md).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.
