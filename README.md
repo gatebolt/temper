@@ -1361,11 +1361,11 @@ Don't unpublish it: npm never takes the same number again.
    ```
 
    npm asks for a one-time password if the account uses two-factor sign-in. Then tag
-   the commit with the version in `package.json`. For 0.19.0:
+   the commit with the version in `package.json`. For 0.0.1:
 
    ```
-   git tag v0.19.0
-   git push origin v0.19.0
+   git tag v0.0.1
+   git push origin v0.0.1
    ```
 
 4. On npmjs.com, in the settings of `@gatebolt/temper`, add a
@@ -1373,4 +1373,4 @@ Don't unpublish it: npm never takes the same number again.
    organisation `gatebolt`, repository `temper`, workflow filename `release.yml`
    (don't rename it), environment `npm`, and `npm publish` as an allowed action.
 5. Make a release with the button within 2 days, or npm drops the trusted publisher.
-   It gets the next number: 0.19.1 after 0.19.0, with patch.
+   It gets the next number: 0.0.2 after 0.0.1, with patch.
