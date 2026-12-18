@@ -747,10 +747,12 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off' });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off',
+    sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off' });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off',
+    sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
@@ -770,6 +772,31 @@ test('watch.json: missing gives the defaults, bad values a clear error', async (
     writeFileSync(join(base, '.config', 'temper', 'watch.json'), notObject);
     assert.throws(() => readWatchSettings({ home: base }),
       { message: '~/.config/temper/watch.json must hold a JSON object' }, notObject);
+  }
+});
+
+test('readWatchSettings merges sandboxLimits over the defaults, key by key', () => {
+  const base = tempDir('temper-watch-limits-');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "sandboxLimits": { "memory": "4GiB", "processes": 500 } }');
+  assert.deepEqual(readWatchSettings({ home: base }).sandboxLimits, { memory: '4GiB', cpus: 4, disk: '40GiB', processes: 500 });
+});
+
+test('readWatchSettings refuses a bad sandboxLimits value, naming its key', () => {
+  const base = tempDir('temper-watch-limits-');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  for (const [given, key] of [
+    ['{"sandboxLimits": {"memory": "lots"}}', 'memory'], ['{"sandboxLimits": {"disk": 40}}', 'disk'],
+    ['{"sandboxLimits": {"cpus": 0}}', 'cpus'], ['{"sandboxLimits": {"cpus": 1.5}}', 'cpus'],
+    ['{"sandboxLimits": {"processes": "2000"}}', 'processes'], ['{"sandboxLimits": []}', null],
+    ['{"sandboxLimits": {"gpus": 1}}', 'gpus'],
+  ]) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), given);
+    const message = key === null ? '~/.config/temper/watch.json: sandboxLimits must be an object'
+      : key === 'gpus' ? '~/.config/temper/watch.json: sandboxLimits.gpus isn\'t a limit' : null;
+    assert.throws(() => readWatchSettings({ home: base }), (err) => message !== null
+      ? err.message === message
+      : err.message.startsWith(`~/.config/temper/watch.json: sandboxLimits.${key} must be`), given);
   }
 });
 

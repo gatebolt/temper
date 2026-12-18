@@ -20,6 +20,8 @@ import type { GitHost } from './githost/github.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
+import { DEFAULT_SANDBOX_LIMITS } from './card-container.ts';
+import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
 import type { KeyManager, KeyRecord } from './keys.ts';
@@ -176,8 +178,16 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
-const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off',
+const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits } = {
+  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS,
+};
+const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
+const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
+const LIMIT_CHECKS: Record<keyof SandboxLimits, [(v: unknown) => boolean, string]> = {
+  memory: [(v) => typeof v === 'string' && SIZE.test(v), 'a size such as "8GiB"'],
+  cpus: [positiveInt, 'a positive whole number'],
+  disk: [(v) => typeof v === 'string' && SIZE.test(v), 'a size such as "40GiB"'],
+  processes: [positiveInt, 'a positive whole number'],
 };
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -229,6 +239,19 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
   throw new ClaudeMissing('no claude on PATH');
 }
 
+function sandboxLimitsFrom(given: unknown): SandboxLimits {
+  if (given === undefined) return { ...DEFAULT_SANDBOX_LIMITS };
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error('~/.config/temper/watch.json: sandboxLimits must be an object');
+  }
+  for (const [key, value] of Object.entries(given)) {
+    if (!Object.hasOwn(LIMIT_CHECKS, key)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} isn't a limit`);
+    const [valid, wanted] = LIMIT_CHECKS[key as keyof SandboxLimits];
+    if (!valid(value)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} must be ${wanted}`);
+  }
+  return { ...DEFAULT_SANDBOX_LIMITS, ...given };
+}
+
 export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
   const file = path.join(home, '.config', 'temper', 'watch.json');
   if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
@@ -241,7 +264,7 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
-  const settings = { ...DEFAULT_SETTINGS, ...given };
+  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits) };
   const limit = settings.cardCostLimitUsd;
   if (typeof limit !== 'number' || !(limit > 0)) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
