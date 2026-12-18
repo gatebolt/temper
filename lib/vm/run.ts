@@ -48,14 +48,14 @@ export async function run({
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const controller = new AbortController();
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => controller.abort());
-  // A watch.json that can't be read is left for runWatcher to refuse.
-  let sandboxed = false;
+  // Only "off" runs cards on the VM. Any other sandbox, or a watch.json that can't be read, is runWatcher's to refuse.
+  let unsandboxed = false;
   try {
-    sandboxed = readWatchSettings().sandbox !== 'off';
+    unsandboxed = readWatchSettings().sandbox === 'off';
   } catch {
     // unreadable
   }
-  if (process.platform !== 'darwin' && !sandboxed) {
+  if (process.platform !== 'darwin' && unsandboxed) {
     process.stderr.write(`temper: ${UNSANDBOXED_WARNING.replace(/^watch: /, '')}\n`);
   }
   try {

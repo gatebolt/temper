@@ -43,7 +43,7 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
-import { SANDBOX_TYPES, checksFor, isSandboxType, runProgram } from './sandbox.ts';
+import { SANDBOX_TYPES_TEXT, checksFor, isSandboxType, runProgram, unhandled } from './sandbox.ts';
 import type { SandboxType } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
@@ -89,7 +89,7 @@ export type WatchOptions = {
 };
 
 type Options = {
-  sandbox?: SandboxType;
+  sandbox: SandboxType;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
@@ -251,8 +251,7 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
     throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
   }
   if (!isSandboxType(settings.sandbox)) {
-    const types = SANDBOX_TYPES.map((type) => `"${type}"`).join(', ');
-    throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${types}`);
+    throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${SANDBOX_TYPES_TEXT}`);
   }
   return settings;
 }
@@ -1764,6 +1763,24 @@ export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
 
+// Why no card may run with the sandbox set as it is, or null for "off". Strict: a value given past watch.json's own check
+// is refused too, never taken for "off".
+async function sandboxRefusal(o: Options): Promise<string | null> {
+  const type: unknown = o.sandbox;
+  if (!isSandboxType(type)) return `the sandbox is set to ${JSON.stringify(type)}, which isn't one of ${SANDBOX_TYPES_TEXT}`;
+  switch (type) {
+    case 'off':
+      return null;
+    case 'incus': {
+      const broken = (await checksFor(type, runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
+      if (!broken.length) return SANDBOX_NOT_BUILT;
+      return `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`;
+    }
+    default:
+      return unhandled(type);
+  }
+}
+
 // Waits before stopping, so systemd's restarts don't hammer Kaneo's sign-in.
 async function refuse(o: Options, m: Memo, err: WatchRefused): Promise<void> {
   o.post(`watch: refused — ${err.message}`);
@@ -1801,11 +1818,8 @@ export async function runWatcher(given: WatchOptions) {
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
     o.post(`watch: started — temper ${versionText(m.version)}`);
-    if (o.sandbox && o.sandbox !== 'off') {
-      const broken = (await checksFor(o.sandbox, runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
-      const why = broken.length
-        ? `the sandbox is set to ${o.sandbox} but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
-        : SANDBOX_NOT_BUILT;
+    const why = await sandboxRefusal(o);
+    if (why) {
       await refuse(o, m, new WatchRefused(why));
       return;
     }

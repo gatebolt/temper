@@ -2264,6 +2264,19 @@ test('runWatcher with the sandbox set to incus and Incus ready still refuses: no
   assert.deepEqual(t.calls(), []);
 });
 
+test('runWatcher refuses a sandbox type it doesn\'t know, naming the allowed ones, and builds nothing', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  // Given straight to runWatcher, so watch.json's own check never sees them.
+  for (const sandbox of ['proxmox', true]) {
+    await assert.rejects(runWatcher({ ...t.opts, sleep: async () => {}, sandbox }), { name: 'WatchRefused' });
+  }
+  const said = `watch: refused — the sandbox is set to "proxmox", which isn't one of "off", "incus"`;
+  assert.ok(t.events().includes(said), t.events());
+  assert.ok(t.events().includes('watch: refused — the sandbox is set to true, which isn\'t one of "off", "incus"'), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.deepEqual(t.calls(), []);
+});
+
 // A plugin folder whose version a test can change, or take away with null.
 function pluginOf(t, version) {
   const pluginDir = join(t.base, 'plugin');

@@ -306,6 +306,11 @@ test('temper run warns that cards run unsandboxed only while sandboxing is off',
   writeFileSync(join(on.config, 'watch.json'), '{ "sandbox": "incus" }');
   const quiet = await on.run();
   assert.doesNotMatch(quiet.stderr, /unsandboxed/);
+  // Only "off" runs cards on the VM: anything else is refused, never taken for it.
+  const unknown = await copyOf();
+  writeFileSync(join(unknown.config, 'watch.json'), '{ "sandbox": "proxmox" }');
+  const refused = await unknown.run();
+  assert.doesNotMatch(refused.stderr, /unsandboxed/);
 });
 
 test('temper run exits 75 on a new version, so systemd starts it again', async () => {

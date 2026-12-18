@@ -12,6 +12,12 @@ export const SANDBOX_DOCS = 'https://github.com/gatebolt/temper/blob/main/docs/s
 export const SANDBOX_TYPES = ['off', 'incus'] as const;
 export type SandboxType = (typeof SANDBOX_TYPES)[number];
 export const isSandboxType = (value: unknown): value is SandboxType => SANDBOX_TYPES.some((type) => type === value);
+export const SANDBOX_TYPES_TEXT = SANDBOX_TYPES.map((type) => `"${type}"`).join(', ');
+
+// For a switch over the types: a type with no case of its own doesn't compile.
+export function unhandled(type: never): never {
+  throw new Error(`no case for the sandbox type ${JSON.stringify(type)}`);
+}
 
 // The same shape as lib/vm/checks.ts's Check, so the two mix freely.
 export type SandboxCheck = { name: string; result: 'ok' | 'broken' | 'warning'; found: string; fix?: string };
@@ -115,8 +121,14 @@ export async function checksFor(
   env: NodeJS.ProcessEnv,
   groups?: number[],
 ): Promise<SandboxCheck[]> {
-  if (type === 'incus') return sandboxChecks(run, env, groups);
-  return [];
+  switch (type) {
+    case 'off':
+      return [];
+    case 'incus':
+      return sandboxChecks(run, env, groups);
+    default:
+      return unhandled(type);
+  }
 }
 
 // One root cause is reported once: what Incus can't be asked, or is too old to ask, leaves out what comes after it.
