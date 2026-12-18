@@ -9,7 +9,8 @@ import { statePaths } from '../lib/paths.ts';
 import { githubChecks, kaneoCheck, repoAccess, toolChecks } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { writePause } from '../lib/vm/pause.ts';
-import { enable, incompleteFile, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, writeTimer, writeUnit } from '../lib/vm/service.ts';
+import { writeWatchSetting } from '../lib/vm/settings-file.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import {
   CLAUDE,
@@ -70,6 +71,7 @@ async function healthy({ repos, spaces, kaneo, github, wrong, ...options }: Opti
   const t = fakeVm({ fetch: net.fetch, ...options });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
   await enable(t.vm);
+  await writeTimer(t.vm);
   installed(t.home);
   const bot = saveBot(t.home);
   t.report(REPORT);
@@ -96,6 +98,7 @@ test('a healthy VM with a card building', async () => {
   assert.equal(
     text,
     `temper ${VERSION}   running since 09:12
+Auto-update: on — hasn't run yet; next run 2026-12-18 03:22
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
@@ -117,6 +120,82 @@ Last events
   10:38  LINK-20 build: task 1/4 — passed review`,
   );
   assert.equal(code, 0);
+});
+
+const ran = (t: Awaited<ReturnType<typeof healthy>>, outcome: object) =>
+  writeFileSync(statePaths(t.home).autoUpdate, JSON.stringify({ at: '2026-12-17T03:41:00.000Z', ...outcome }));
+const autoUpdateLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
+  (await status(t)).text.split('\n').find((line) => line.startsWith('Auto-update:'));
+const NEXT = 'next run 2026-12-18 03:22';
+
+describe('the Auto-update line', { concurrency: 4 }, () => {
+  test('status shows the last update and the next run', async () => {
+    const t = await healthy();
+    ran(t, { result: 'updated', from: '0.19.0', to: '0.20.0' });
+    assert.equal(await autoUpdateLine(t), `Auto-update: on — last ran 03:41, updated 0.19.0 → 0.20.0; ${NEXT}`);
+  });
+
+  test('status shows newest', async () => {
+    const t = await healthy();
+    ran(t, { result: 'newest', to: '0.20.0' });
+    assert.equal(await autoUpdateLine(t), `Auto-update: on — last ran 03:41, 0.20.0 is the newest; ${NEXT}`);
+  });
+
+  test('status shows skipped', async () => {
+    const t = await healthy();
+    ran(t, { result: 'skipped', to: '1.0.0' });
+    assert.equal(
+      await autoUpdateLine(t),
+      `Auto-update: on — last ran 03:41, skipped 1.0.0: run temper update; ${NEXT}`,
+    );
+  });
+
+  test('status shows failed with why', async () => {
+    const t = await healthy();
+    ran(t, { result: 'failed', why: 'npm could not be reached' });
+    assert.equal(
+      await autoUpdateLine(t),
+      `Auto-update: on — last ran 03:41, failed: npm could not be reached; ${NEXT}`,
+    );
+  });
+
+  test("status says it hasn't run yet", async () => {
+    assert.equal(await autoUpdateLine(await healthy()), `Auto-update: on — hasn't run yet; ${NEXT}`);
+  });
+
+  test('status leaves the next run out when systemd names none', async () => {
+    const t = await healthy();
+    t.state.next = '';
+    assert.equal(await autoUpdateLine(t), "Auto-update: on — hasn't run yet");
+  });
+
+  test('status says it is off', async () => {
+    const t = await healthy();
+    writeWatchSetting(t.home, 'autoUpdate', 'off');
+    ran(t, { result: 'newest', to: '0.20.0' });
+    assert.equal(await autoUpdateLine(t), 'Auto-update: off — temper auto-update on switches it on');
+  });
+
+  test("status says unknown when watch.json can't be read", async () => {
+    const t = await healthy();
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{ nope');
+    assert.equal(await autoUpdateLine(t), "Auto-update: unknown — ~/.config/temper/watch.json can't be read");
+  });
+
+  test('status warns when on and the timer is missing', async () => {
+    const t = await healthy();
+    t.state.timer = 'disabled';
+    const { code, text } = await status(t);
+    assert.match(text, /! Auto-update is on, but its timer isn't set up\n {6}Fix: temper auto-update on\n/);
+    assert.equal(code, 0);
+  });
+
+  test('no warning with no watcher installed', async () => {
+    const t = fakeVm();
+    const code = await main(['status'], t.vm);
+    assert.doesNotMatch(t.output(), /Auto-update is on/);
+    assert.equal(typeof code, 'number');
+  });
 });
 
 test('what is broken comes after what is fine, with its fix, then the warnings', async () => {
@@ -944,7 +1023,7 @@ test('a command at work is named, with its pause, and what it left is broken onc
   writePause(t.home, 'update', () => NOON - 60_000);
   t.state.active = 'inactive';
   const { code, text } = await status(t);
-  const [first, second] = text.split('\n');
+  const [first, , second] = text.split('\n');
   assert.equal(first, `temper ${VERSION}   stopped, and paused since 11:59 by temper update`);
   assert.equal(second, `At work: temper update (pid ${other.pid})`);
   assert.match(text, /\n {2}! The watcher is off while temper update is at work\n(?! {6}Fix)/);
