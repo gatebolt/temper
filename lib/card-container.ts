@@ -31,11 +31,21 @@ const asRoot = (run: Run, name: string, cmd: string[]) => incus(run, cmd[0], ['e
 const asCard = (run: Run, name: string, cmd: string[]) =>
   incus(run, cmd[0], ['exec', name, ...AS_CARD_USER, '--cwd', HOME, '--env', `HOME=${HOME}`, '--', ...cmd]);
 
-export async function launch(run: Run, o: { name: string; ticket: string; limits: SandboxLimits }) {
+const READY_TRIES = 30;
+const READY_PAUSE_MS = 1000;
+
+export async function launch(run: Run,
+  o: { name: string; ticket: string; limits: SandboxLimits; pause: (ms: number) => Promise<void> }) {
   const { memory, cpus, disk, processes } = o.limits;
   await incus(run, 'launch', ['launch', SANDBOX_IMAGE, o.name, '-s', SANDBOX_POOL, '-c', 'security.nesting=true',
     '-c', `limits.memory=${memory}`, '-c', `limits.cpu=${cpus}`, '-c', `limits.processes=${processes}`,
     '-d', `root,size=${disk}`, '-c', `${CARD_TAG}=${o.ticket}`]);
+  // `incus launch` returns before the container's init can take an exec.
+  for (let i = 0; i < READY_TRIES; i++) {
+    if (i) await o.pause(READY_PAUSE_MS);
+    if ((await run('incus', ['exec', o.name, '--', 'true'])).status === 0) return;
+  }
+  throw new Error('launch failed: the container never became ready');
 }
 
 export async function pushRepo(run: Run,

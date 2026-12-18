@@ -40,18 +40,44 @@ test('repoIn is under the home folder by the clone folder name', () => {
   assert.equal(repoIn('/srv/loop/app'), '/home/ubuntu/app');
 });
 
-test('launch passes the image, pool, limits and tag', async () => {
+// Records each pause instead of waiting.
+function pauses() {
+  const waited = [];
+  return { waited, pause: async (ms) => { waited.push(ms); } };
+}
+
+test('launch passes the image, pool, limits and tag, then checks the container can run a command', async () => {
   const { run, calls } = fake();
-  await launch(run, { name: 'n', ticket: 'TEMPER-12', limits: DEFAULT_SANDBOX_LIMITS });
+  await launch(run, { name: 'n', ticket: 'TEMPER-12', limits: DEFAULT_SANDBOX_LIMITS, ...pauses() });
   assert.deepEqual(calls, [
     ['incus', ['launch', 'temper-card', 'n', '-s', 'temper-cards', '-c', 'security.nesting=true', '-c', 'limits.memory=8GiB',
       '-c', 'limits.cpu=4', '-c', 'limits.processes=2000', '-d', 'root,size=40GiB', '-c', 'user.temper.card=TEMPER-12']],
+    asRoot('n', 'true'),
   ]);
+});
+
+test('launch waits a second between tries until the container can run a command', async () => {
+  let tries = 0;
+  const { run, calls } = fake((cmd, args) => (args[0] === 'exec' && ++tries < 3 ? { status: 1, stderr: 'not yet' } : {}));
+  const { waited, pause } = pauses();
+  await launch(run, { name: 'n', ticket: 'T-1', limits: DEFAULT_SANDBOX_LIMITS, pause });
+  assert.deepEqual(calls.slice(1), [asRoot('n', 'true'), asRoot('n', 'true'), asRoot('n', 'true')]);
+  assert.deepEqual(waited, [1000, 1000]);
+});
+
+test('launch gives up after 30 tries when the container never can run a command', async () => {
+  const { run, calls } = fake((cmd, args) => (args[0] === 'exec' ? { status: 1, stderr: 'not yet' } : {}));
+  const { waited, pause } = pauses();
+  await assert.rejects(launch(run, { name: 'n', ticket: 'T-1', limits: DEFAULT_SANDBOX_LIMITS, pause }),
+    { message: 'launch failed: the container never became ready' });
+  assert.equal(calls.length, 31);
+  assert.equal(waited.length, 29);
 });
 
 test('launch fails with the first stderr line', async () => {
   const { run } = fake(() => ({ status: 1, stderr: 'Error: boom\nmore' }));
-  await assert.rejects(launch(run, { name: 'n', ticket: 'T-1', limits: DEFAULT_SANDBOX_LIMITS }), { message: 'launch failed: Error: boom' });
+  await assert.rejects(launch(run, { name: 'n', ticket: 'T-1', limits: DEFAULT_SANDBOX_LIMITS, ...pauses() }),
+    { message: 'launch failed: Error: boom' });
 });
 
 test('a failure with no stderr names the exit status', async () => {

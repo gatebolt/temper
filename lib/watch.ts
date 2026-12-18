@@ -1332,7 +1332,7 @@ async function inContainer(o: Options, ctx: Ctx, card: Card, prompt: string, run
   const runIncus = runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS);
   const tmpDir = path.join(o.paths.cards, `${card.ticket}.container`);
   mkdirSync(tmpDir, { recursive: true });
-  await launch(runIncus, { name, ticket: card.ticket, limits: o.sandboxLimits });
+  await launch(runIncus, { name, ticket: card.ticket, limits: o.sandboxLimits, pause: o.sleep });
   await pushPlugin(runIncus, { name, pluginDir: o.pluginDir });
   const cwd = await pushRepo(runIncus, { name, clone: ctx.clone, main: ctx.main, base,
     remote: ctx.host.remote, branch, tmpDir });

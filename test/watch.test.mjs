@@ -2393,10 +2393,11 @@ test('a card in container mode runs its session in its own container, and the co
   assert.deepEqual(calls[launchAt], ['launch', 'temper-card', name, '-s', 'temper-cards', '-c', 'security.nesting=true',
     '-c', 'limits.memory=8GiB', '-c', 'limits.cpu=4', '-c', 'limits.processes=2000', '-d', 'root,size=40GiB',
     '-c', 'user.temper.card=KAN-1']);
-  assert.deepEqual(calls[launchAt + 1], ['file', 'push', '-r', ROOT, `${name}/opt/`]);
+  assert.deepEqual(calls[launchAt + 1], ['exec', name, '--', 'true']);
+  assert.deepEqual(calls[launchAt + 2], ['file', 'push', '-r', ROOT, `${name}/opt/`]);
   const bundleAt = calls.findIndex((c) => c[0] === 'file' && c[c.length - 1] === `${name}/tmp/repo.bundle`);
   const execAt = calls.findIndex((c) => c[0] === 'exec' && c.includes('claude'));
-  assert.ok(launchAt + 1 < bundleAt && bundleAt < execAt, JSON.stringify(calls));
+  assert.ok(launchAt + 2 < bundleAt && bundleAt < execAt, JSON.stringify(calls));
   const exec = calls[execAt];
   const claudeArgs = exec.slice(exec.indexOf('--') + 2);
   assert.deepEqual(claudeArgs.slice(0, 2), ['-p', '/temper:card KAN-1 base=main']);
@@ -2539,15 +2540,27 @@ test('a card container that fails to launch Blocks its card and is still deleted
   assert.deepEqual(t.calls(), []);
 });
 
-test('a card container whose push fails part-way Blocks its card and is still deleted', async () => {
+test('a card container whose push fails Blocks its card and is still deleted', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: emitOnly });
-  const opts = inContainer(t, { fail: { exec: 'Error: no git' } });
+  const opts = inContainer(t, { fail: { file: 'Error: no space' } });
   assert.equal(await runCycle(opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
-  // The plugin's first command in the container: mv for a checkout not named temper, else chown.
-  assert.match(t.comments('s').join('\n'), /Needs you: (mv|chown) failed: Error: no git/);
+  assert.ok(blockedNote(t, 's', 'Needs you: file push failed: Error: no space'), t.comments('s').join('\n'));
   const calls = incusCalls(opts.bin);
   assert.deepEqual(calls.at(-1), ['delete', '--force', containerOf(calls)]);
+});
+
+test('a card container that never can run a command Blocks its card and is still deleted', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: emitOnly });
+  const opts = inContainer(t, { fail: { exec: 'Error: not running' } });
+  assert.equal(await runCycle(opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: launch failed: the container never became ready'), t.comments('s').join('\n'));
+  const calls = incusCalls(opts.bin);
+  assert.equal(calls.filter((c) => c[0] === 'exec').length, 30);
+  assert.equal(calls.some((c) => c[0] === 'file'), false);
+  assert.deepEqual(calls.at(-1), ['delete', '--force', containerOf(calls)]);
+  assert.deepEqual(t.calls(), []);
 });
 
 test('a card container that cannot be deleted is noted', async () => {
