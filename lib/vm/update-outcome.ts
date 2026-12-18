@@ -55,11 +55,19 @@ export async function recorded(
   who: Who,
   fn: (vm: Vm) => Promise<number>,
 ): Promise<{ code: number; outcome: UpdateOutcome }> {
+  // The reason is the line under a header that ends in a colon, as npm's is; without a header, the first line.
   let kept = '';
+  let first = '';
+  let afterHeader = false;
   const watched: Vm = {
     ...vm,
     err: (line) => {
-      kept ||= firstLine(line);
+      const text = firstLine(line);
+      if (text) {
+        first ||= text;
+        if (afterHeader) kept ||= text;
+        afterHeader = text.endsWith(':');
+      }
       vm.err(line);
     },
   };
@@ -81,7 +89,8 @@ export async function recorded(
   }
   // Ctrl-C ends it with 130: that is a cancel, not a failure.
   if (code !== 0 && vm.signal.aborted) return { code, outcome: { at, result: 'failed', why: 'cancelled' } };
-  if (code !== 0) return { code, outcome: end({ at, result: 'failed', why: why(kept || `it ended with ${code}`) }) };
+  if (code !== 0)
+    return { code, outcome: end({ at, result: 'failed', why: why(kept || first || `it ended with ${code}`) }) };
   const to = readVersion(vm.pluginDir);
   if (to !== from)
     return { code, outcome: end({ at, result: 'updated', from: versionText(from), to: versionText(to) }) };

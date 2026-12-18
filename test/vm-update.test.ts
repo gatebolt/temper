@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
+import { recorded } from '../lib/vm/update-outcome.ts';
 import { enable, incompleteFile, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { CLAUDE, NOON, NPM, ROOT, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { saveBot, web } from './helpers/fake-web.ts';
@@ -704,10 +705,32 @@ describe('the log of how a hand update ended', { concurrency: 4 }, () => {
     assert.match(events(t), /^\S+ update: nothing to do — 0\.17\.0 is the newest\n$/);
   });
 
-  test("a failed npm install logs update: failed with npm's first line", async () => {
+  test('a failed npm install logs update: failed with the reason npm gave', async () => {
     const t = await running({ install: "echo 'npm error code ENOSPC' >&2; exit 1" });
     assert.equal(await update(t), 1);
-    assert.match(events(t), /\n\S+ update: failed — npm couldn't install temper 0\.18\.0:\n$/);
+    assert.match(events(t), /\n\S+ update: failed — npm error code ENOSPC\n$/);
+  });
+
+  test('a warning before the failure is not taken for its reason', async () => {
+    const t = await running();
+    const { code } = await recorded(t.vm, 'update', async (v) => {
+      v.err('warning: the cache is old');
+      v.err("npm couldn't install temper 0.18.0:");
+      v.err('  npm error code ENOSPC');
+      return 1;
+    });
+    assert.equal(code, 1);
+    assert.match(events(t), /update: failed — npm error code ENOSPC\n$/);
+  });
+
+  test('a code from a Ctrl-C logs nothing', async () => {
+    const t = await running();
+    const { code } = await recorded(t.vm, 'update', async () => {
+      t.cancel();
+      return 130;
+    });
+    assert.equal(code, 130);
+    assert.equal(events(t), '');
   });
 
   test('a cancelled update logs nothing', async () => {
