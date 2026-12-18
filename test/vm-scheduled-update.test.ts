@@ -92,6 +92,14 @@ describe('temper scheduled-update', { concurrency: 4 }, () => {
     assert.deepEqual(t.did(), []);
   });
 
+  test('a saved outcome with an unknown result is not read', async () => {
+    const t = await nightly();
+    const file = statePaths(t.home).autoUpdate;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ at: '2026-12-17T03:41:00.000Z', result: 'exploded' }));
+    assert.equal(readOutcome(t.home), null);
+  });
+
   test('an unreadable watch.json records failed and updates nothing', async () => {
     const t = await nightly();
     settings(t, '{nope');

@@ -49,7 +49,9 @@ export function saveOutcome(home: string, o: UpdateOutcome) {
 export function readOutcome(home: string): UpdateOutcome | null {
   try {
     const value = JSON.parse(readFileSync(statePaths(home).autoUpdate, 'utf8'));
-    return typeof value?.at === 'string' && typeof value?.result === 'string' ? value : null;
+    return typeof value?.at === 'string' && ['updated', 'newest', 'skipped', 'failed'].includes(value?.result)
+      ? value
+      : null;
   } catch {
     return null;
   }
