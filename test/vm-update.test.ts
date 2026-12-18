@@ -249,7 +249,8 @@ Updated to temper 0.18.0.`,
     assert.deepEqual(t.did(), [SWITCH('stop'), INSTALL, ...FINISHED, SWITCH('start')]);
     assert.equal(
       readFileSync(statePaths(t.home).events, 'utf8'),
-      `2026-12-17T12:00:02.000Z update: installing temper 0.18.0; if temper is gone afterwards: ${repair(t)}\n`,
+      `2026-12-17T12:00:02.000Z update: installing temper 0.18.0; if temper is gone afterwards: ${repair(t)}\n` +
+        '2026-12-17T12:00:02.000Z update: updated — 0.17.0 → 0.18.0\n',
     );
     assert.deepEqual([t.state.enabled, t.state.active, t.version()], [true, 'active', '0.18.0']);
     assert.equal(readPause(t.home), null);
@@ -679,6 +680,42 @@ describe("a service that runs another copy of temper than npm's", { concurrency:
     await main(['status'], t.vm);
     assert.match(t.output(), /doesn't run \(inactive\)\n {6}Fix: temper install\n/);
     assert.match(t.output(), /Paused by a temper update that no longer runs, .*\n {6}Fix: temper install\n/);
+  });
+});
+
+const events = (t: Running) => {
+  try {
+    return readFileSync(statePaths(t.home).events, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+describe('the log of how a hand update ended', { concurrency: 4 }, () => {
+  test('a hand update logs updated with both versions', async () => {
+    const t = await running();
+    assert.equal(await update(t), 0, t.output());
+    assert.match(events(t), /\n[^\n]* update: updated — 0\.17\.0 → 0\.18\.0\n$/);
+  });
+
+  test('a hand update with nothing newer logs nothing to do', async () => {
+    const t = await running({ latest: 'echo 0.17.0' });
+    assert.equal(await update(t), 0);
+    assert.match(events(t), /^\S+ update: nothing to do — 0\.17\.0 is the newest\n$/);
+  });
+
+  test("a failed npm install logs update: failed with npm's first line", async () => {
+    const t = await running({ install: "echo 'npm error code ENOSPC' >&2; exit 1" });
+    assert.equal(await update(t), 1);
+    assert.match(events(t), /\n\S+ update: failed — npm couldn't install temper 0\.18\.0:\n$/);
+  });
+
+  test('a cancelled update logs nothing', async () => {
+    const t = await running();
+    t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
+    onSleep(t, [() => t.cancel()]);
+    assert.equal(await update(t), 130);
+    assert.equal(events(t), '');
   });
 });
 
