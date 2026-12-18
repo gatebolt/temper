@@ -28,7 +28,7 @@ import {
   putPrograms,
 } from './helpers/fake-vm.ts';
 import { BOT, SESSION, SIGN_IN, json, refusal, repoBody, saveBot, setUp, web } from './helpers/fake-web.ts';
-import type { Route } from './helpers/fake-web.ts';
+import type { Route, Space } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -65,8 +65,8 @@ const EVENTS = [
 type Options = Parameters<typeof fakeVm>[0] & Parameters<typeof web>[0];
 
 // A VM with everything in order and a card being built.
-async function healthy({ repos, kaneo, github, wrong, ...options }: Options = {}) {
-  const net = web({ repos, kaneo, github, wrong });
+async function healthy({ repos, spaces, kaneo, github, wrong, ...options }: Options = {}) {
+  const net = web({ repos, spaces, kaneo, github, wrong });
   const t = fakeVm({ fetch: net.fetch, ...options });
   await writeUnit(t.vm, join(t.vm.env.PATH!, 'claude'));
   await enable(t.vm);
@@ -102,6 +102,7 @@ Checks
   ✓ Superpowers and Matt's skills installed
   ✓ Service on, and stays on after you log out
   ✓ ${KANEO_OK}
+  ✓ Builds from: all boards
   ✓ ${GITHUB_OK}
   ✓ sandbox — off: cards run on the VM as the watcher's user
 
@@ -133,12 +134,56 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
   ✓ Superpowers and Matt's skills installed
   ✓ Service on, and stays on after you log out
   ✓ ${KANEO_OK}
+  ✓ Builds from: all boards
   ✓ ${GITHUB_OK}
   ✓ sandbox — off: cards run on the VM as the watcher's user
   ✗ gatebolt/new-app: the GitHub token can't read this repo
       Fix: add it to the token at ${TOKENS}, with ${PERMISSIONS}
   ! Docker isn't installed. Only needed for repos whose tests use it.`,
   );
+});
+
+const TWO: Space[] = [
+  {
+    id: 'ws1',
+    name: 'GateBolt',
+    projects: [
+      { id: 'p1', name: 'Links', slug: 'TEMPER', description: 'GitHub: gatebolt/links' },
+      { id: 'p2', name: 'Site', slug: 'SITE', description: 'GitHub: gatebolt/site' },
+    ],
+  },
+];
+
+async function watching(watch: string[] | null) {
+  const t = await healthy({ spaces: TWO, repos: ['gatebolt/links', 'gatebolt/site'] });
+  const file = join(t.home, '.config', 'temper', 'watch.json');
+  mkdirSync(dirname(file), { recursive: true });
+  if (watch) writeFileSync(file, JSON.stringify({ watch }));
+  return t;
+}
+
+test('status says what the watcher builds from', async () => {
+  assert.match((await status(await watching(null))).text, /\n {2}✓ Builds from: all boards\n/);
+  const { text } = await status(await watching(['GateBolt/TEMPER']));
+  assert.match(text, /\n {2}✓ Builds from: GateBolt\/TEMPER\n/);
+});
+
+test('status checks GitHub only for watched boards', async () => {
+  const t = await watching(['GateBolt/TEMPER']);
+  const { text } = await status(t);
+  const repos = t.asked.filter((a) => a.url.startsWith('https://api.github.com/repos/'));
+  assert.ok(repos.length > 0);
+  assert.ok(
+    repos.every((a) => a.url.includes('/repos/gatebolt/links')),
+    repos.map((a) => a.url).join('\n'),
+  );
+  assert.doesNotMatch(text, /gatebolt\/site/);
+});
+
+test('a bad entry is a broken check in status', async () => {
+  const { code, text } = await status(await watching(['GateBolt/NOPE']));
+  assert.equal(code, 1);
+  assert.match(text, /✗ GateBolt\/NOPE: no board NOPE in GateBolt\n {6}Fix: correct the watch list with temper boards/);
 });
 
 // Each: what is wrong, the VM, what it changes once set up, and the lines that must follow each other.

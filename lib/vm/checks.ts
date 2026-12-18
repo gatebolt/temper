@@ -9,6 +9,8 @@ import { KaneoError, createClient } from '../kaneo.ts';
 import { deleteHostKeys } from '../keys.ts';
 import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
+import { resolveWatchList, watchListText } from '../watch-list.ts';
+import { readWatchSettings } from '../watch.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
 import type { SandboxType } from '../sandbox.ts';
 import { boardValue, githubValue } from '../temper-md.ts';
@@ -49,6 +51,8 @@ export type Check = {
   isAddress?: true;
   account?: string;
   projects?: LinkedProject[] | null;
+  // What Kaneo showed, on a sign-in's own check: the watch list is read against it.
+  seen?: SeenWorkspace[] | null;
 };
 export type LinkedProject = LinkedBoard;
 
@@ -558,6 +562,23 @@ export type KaneoCheck = Check & {
   seen: SeenWorkspace[] | null;
   bot?: { name: string; isMember: boolean };
 };
+// The boards the watcher builds from, with the checks that say so. null boards: not known, and a watch.json that can't be
+// read is the `settings` check's to report.
+export function watchedBoards(vm: Vm, kaneo: Check): { boards: LinkedProject[] | null; checks: Check[] } {
+  let list;
+  try {
+    list = readWatchSettings({ home: vm.home }).watch;
+  } catch {
+    return { boards: null, checks: [] };
+  }
+  if (!kaneo.seen) return { boards: null, checks: [] };
+  const { boards, problems } = resolveWatchList(list, kaneo.seen);
+  const wrong = problems.map((problem) =>
+    broken(`watch ${problem.split(': ')[0]}`, problem, 'correct the watch list with temper boards'),
+  );
+  return { boards, checks: [ok('boards', `Builds from: ${watchListText(list)}`), ...wrong] };
+}
+
 export const NO_BOARD = '; no board yet. Run /temper:setup in a repo to invite it';
 
 // Signs in as the watcher does, with the saved sign-in unless one is given, and ends that session again. `whenRead` can
@@ -876,7 +897,7 @@ function fineLines(checks: Check[]): string[] {
     tools && `${tools}${found('claude') && signIn ? ` (${signIn})` : ''}`,
     plugins && `${plugins} installed`,
     found('service') && all(['service', 'linger']).join(', and '),
-    ...all(['kaneo', 'github']),
+    ...all(['kaneo', 'boards', 'github']),
     incus.length === INCUS_NAMES.length ? `Sandbox incus: ${incus.join(', ')}` : found('sandbox'),
   ].filter((line): line is string => Boolean(line));
 }

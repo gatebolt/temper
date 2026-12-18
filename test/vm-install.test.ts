@@ -19,7 +19,7 @@ import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { CLAUDE, GH, GONE, IN_KEYRING, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
 import { BOT, SESSION, SIGN_IN, botFile, botText, json, refusal, saveBot, web } from './helpers/fake-web.ts';
-import type { Route } from './helpers/fake-web.ts';
+import type { Route, Space } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
 process.env.TZ = 'UTC';
@@ -76,6 +76,7 @@ type Options = Parameters<typeof fakeVm>[0] &
 function bare(options: Options = {}) {
   const {
     repos = LINKED,
+    spaces,
     refused = [],
     plugins = PLUGINS,
     claudeDoes,
@@ -87,6 +88,7 @@ function bare(options: Options = {}) {
   const isRefused = () => refused.some((secret) => net.asked.at(-1)!.token === `Bearer ${secret}`);
   const net = web({
     repos,
+    spaces,
     kaneo,
     wrong: refused,
     github: (path) => (isRefused() ? json({}, 401) : github?.(path)),
@@ -911,6 +913,30 @@ describe('temper install again', { concurrency: 4 }, () => {
     assert.deepEqual(readPause(t.home), before);
     assert.match(t.output(), /Still paused since 11:59/);
   });
+});
+
+test('install checks GitHub only for watched boards', async () => {
+  const spaces: Space[] = [
+    {
+      id: 'ws1',
+      name: 'GateBolt',
+      projects: [
+        { id: 'p1', name: 'Links', slug: 'LINKS', description: 'GitHub: gatebolt/links' },
+        { id: 'p2', name: 'Site', slug: 'SITE', description: 'GitHub: gatebolt/site' },
+      ],
+    },
+  ];
+  const t = await running({ spaces, repos: ['gatebolt/links', 'gatebolt/site'] });
+  const file = join(t.home, '.config', 'temper', 'watch.json');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ watch: ['GateBolt/LINKS'] }));
+  assert.equal(await install(t), 0, t.output());
+  const repos = t.asked.filter((a) => a.url.startsWith('https://api.github.com/repos/'));
+  assert.ok(repos.length > 0);
+  assert.ok(
+    repos.every((a) => a.url.includes('/repos/gatebolt/links')),
+    repos.map((a) => a.url).join('\n'),
+  );
 });
 
 test('variables of this shell that the service lacks are warned about, by name only', async () => {
