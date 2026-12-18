@@ -171,8 +171,8 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
-const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT,
+const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: boolean } = {
+  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: false,
 };
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -241,6 +241,9 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
     throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
+  }
+  if (typeof settings.sandbox !== 'boolean') {
+    throw new Error('~/.config/temper/watch.json: sandbox must be true or false');
   }
   return settings;
 }

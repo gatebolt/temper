@@ -744,18 +744,23 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
   assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — cost $2.50 of $2.00'), t.comments('s').join('\n'));
 });
 
-test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
+test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: false });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: false });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
   assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "uploadLimitBytes": 0 }');
   assert.throws(() => readWatchSettings({ home: base }), /uploadLimitBytes must be a positive number/);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "sandbox": true }');
+  assert.equal(readWatchSettings({ home: base }).sandbox, true);
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "sandbox": "yes" }');
+  assert.throws(() => readWatchSettings({ home: base }),
+    /~\/\.config\/temper\/watch\.json: sandbox must be true or false/);
 });
 
 test('moving a Blocked card out of Blocked resets its fix rounds and spend', async () => {
