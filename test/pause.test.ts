@@ -31,7 +31,7 @@ test('a pause is read back as it was written, and is gone once cleared', () => {
 });
 
 test('a pause by a command names its process, so a wait whose command died can be told from a live one', () => {
-  for (const by of ['update', 'rotate', 'prune'] as const) {
+  for (const by of ['update', 'rotate', 'sandbox', 'prune'] as const) {
     const home = newHome();
     assert.deepEqual(
       writePause(home, by, () => NOON),

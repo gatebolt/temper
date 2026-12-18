@@ -103,6 +103,7 @@ Checks
   ✓ Service on, and stays on after you log out
   ✓ ${KANEO_OK}
   ✓ ${GITHUB_OK}
+  ✓ sandbox — off: cards run on the VM as the watcher's user
 
 Now
   Building:  LINK-20 (tests), 12 min
@@ -133,6 +134,7 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
   ✓ Service on, and stays on after you log out
   ✓ ${KANEO_OK}
   ✓ ${GITHUB_OK}
+  ✓ sandbox — off: cards run on the VM as the watcher's user
   ✗ gatebolt/new-app: the GitHub token can't read this repo
       Fix: add it to the token at ${TOKENS}, with ${PERMISSIONS}
   ! Docker isn't installed. Only needed for repos whose tests use it.`,
@@ -544,7 +546,7 @@ const WARNINGS: [string, Options, RegExp][] = [
   [
     'GitHub failing for one repo',
     { github: (path) => (path === '/repos/gatebolt/links' ? json({}, 502) : undefined) },
-    /✓ GitHub token works \(read .*\)\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
+    /✓ GitHub token works \(read .*\)\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
   ],
   [
     'the rate limit reached',
@@ -587,7 +589,7 @@ const WARNINGS: [string, Options, RegExp][] = [
           ? json({}, 200, { 'github-authentication-token-expiration': '2026-12-30 12:00:00 UTC' })
           : undefined,
     },
-    /✓ GitHub token works \(read .*\)\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
+    /✓ GitHub token works \(read .*\)\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
   ],
 ];
 

@@ -16,6 +16,7 @@ import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { fakeClaude } from './helpers/fake-claude.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { INCUS } from './helpers/fake-vm.ts';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { alive } from './helpers/alive.mjs';
 import { unstamp } from './helpers/events.mjs';
@@ -32,7 +33,7 @@ import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
-  FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
+  FIX_LINE, SANDBOX_NOT_BUILT, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { temperProcess } from './helpers/temper-process.ts';
@@ -744,18 +745,32 @@ test('a card already at its cost ceiling is Blocked before a session starts', as
   assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — cost $2.50 of $2.00'), t.comments('s').join('\n'));
 });
 
-test('watch.json: missing gives the defaults, bad JSON a clear error', async () => {
+test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off' });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024 });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off' });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ nope');
   assert.throws(() => readWatchSettings({ home: base }), /~\/\.config\/temper\/watch\.json is not valid JSON/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": -1 }');
   assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number/);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "uploadLimitBytes": 0 }');
   assert.throws(() => readWatchSettings({ home: base }), /uploadLimitBytes must be a positive number/);
+  for (const type of ['off', 'incus']) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), `{ "sandbox": "${type}" }`);
+    assert.equal(readWatchSettings({ home: base }).sandbox, type);
+  }
+  for (const bad of ['true', 'false', '"on"', '"yes"', 'null']) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), `{ "sandbox": ${bad} }`);
+    assert.throws(() => readWatchSettings({ home: base }),
+      { message: '~/.config/temper/watch.json: sandbox must be one of "off", "incus"' }, bad);
+  }
+  for (const notObject of ['[]', '[1]', 'null', '1', '"x"']) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), notObject);
+    assert.throws(() => readWatchSettings({ home: base }),
+      { message: '~/.config/temper/watch.json must hold a JSON object' }, notObject);
+  }
 });
 
 test('moving a Blocked card out of Blocked resets its fix rounds and spend', async () => {
@@ -2217,6 +2232,49 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
   assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'released on the way out');
   assert.equal(count(t.events(), `${UNSANDBOXED_WARNING}\n`), 1);
   assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
+});
+
+// A PATH of only this folder keeps a real docker or incus on the developer's machine out of the run.
+function sandboxedOn(t, incus) {
+  const bin = join(t.base, 'sandbox-bin');
+  fakeBin(bin, 'incus', incus);
+  return { ...t.opts, sandbox: 'incus', sleep: async () => {}, env: { ...t.env, PATH: bin } };
+}
+
+test('runWatcher with the sandbox set to incus and Incus not ready refuses, and builds nothing', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  await assert.rejects(runWatcher(sandboxedOn(t, '#!/bin/sh\nexit 127\n')), { name: 'WatchRefused' });
+  assert.ok(t.events().includes("watch: refused — the sandbox is set to incus but isn't ready: Incus isn't installed. temper status says how to fix it"), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.deepEqual(t.calls(), []);
+});
+
+test('runWatcher with the sandbox set to incus and Incus ready still refuses: not built yet', async () => {
+  assert.equal(SANDBOX_NOT_BUILT,
+    "the sandbox is set to incus, but running cards in containers isn't built yet: run temper sandbox off to run cards on the VM");
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  const socket = join(t.base, 'incus.socket');
+  writeFileSync(socket, '', { mode: 0o600 });
+  const cases = Object.entries(INCUS).map(([args, body]) => `'${args}') ${body} ;;`).join('\n');
+  const opts = sandboxedOn(t, `#!/bin/sh\ncase "$*" in\n${cases}\n*) exit 1 ;;\nesac\n`);
+  opts.env.INCUS_SOCKET = socket;
+  await assert.rejects(runWatcher(opts), { name: 'WatchRefused' });
+  assert.ok(t.events().includes(`watch: refused — ${SANDBOX_NOT_BUILT}`), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.deepEqual(t.calls(), []);
+});
+
+test('runWatcher refuses a sandbox type it doesn\'t know, naming the allowed ones, and builds nothing', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
+  // Given straight to runWatcher, so watch.json's own check never sees them.
+  for (const sandbox of ['proxmox', true]) {
+    await assert.rejects(runWatcher({ ...t.opts, sleep: async () => {}, sandbox }), { name: 'WatchRefused' });
+  }
+  const said = `watch: refused — the sandbox is set to "proxmox", which isn't one of "off", "incus"`;
+  assert.ok(t.events().includes(said), t.events());
+  assert.ok(t.events().includes('watch: refused — the sandbox is set to true, which isn\'t one of "off", "incus"'), t.events());
+  assert.equal(t.events().includes(UNSANDBOXED_WARNING), false);
+  assert.deepEqual(t.calls(), []);
 });
 
 // A plugin folder whose version a test can change, or take away with null.

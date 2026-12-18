@@ -43,6 +43,8 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
+import { SANDBOX_TYPES_TEXT, checksFor, isSandboxType, runProgram, unhandled } from './sandbox.ts';
+import type { SandboxType } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
@@ -82,9 +84,12 @@ export type WatchOptions = {
   npm?: string;
   fetch?: typeof globalThis.fetch;
   perMinute?: number;
+  // Left out, watch.json says.
+  sandbox?: SandboxType;
 };
 
 type Options = {
+  sandbox: SandboxType;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
   keys: KeyManager | null;
@@ -171,8 +176,8 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
-const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT,
+const DEFAULT_SETTINGS: { cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType } = {
+  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off',
 };
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -224,7 +229,7 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
   throw new ClaudeMissing('no claude on PATH');
 }
 
-export function readWatchSettings({ home = os.homedir() } = {}) {
+export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
   const file = path.join(home, '.config', 'temper', 'watch.json');
   if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
   let given;
@@ -232,6 +237,9 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
     given = JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
     throw new Error(`~/.config/temper/watch.json is not valid JSON: ${(err as Error).message}`);
+  }
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
   const settings = { ...DEFAULT_SETTINGS, ...given };
   const limit = settings.cardCostLimitUsd;
@@ -241,6 +249,9 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
     throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
+  }
+  if (!isSandboxType(settings.sandbox)) {
+    throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${SANDBOX_TYPES_TEXT}`);
   }
   return settings;
 }
@@ -283,11 +294,9 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const home = opts.home ?? os.homedir();
   const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
   limits.tickMs ??= Math.min(30_000, limits.stallMs / 4);
-  if (limits.cardCostLimitUsd === undefined || limits.uploadLimitBytes === undefined) {
-    const settings = readWatchSettings({ home });
-    limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
-    limits.uploadLimitBytes ??= settings.uploadLimitBytes;
-  }
+  const settings = readWatchSettings({ home });
+  limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
+  limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
     pluginDir: ROOT, env, home,
     pollMs: () => 30_000 + Math.floor(Math.random() * 30_000),
@@ -297,6 +306,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
     ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     limits,
   } as Options;
+  o.sandbox = opts.sandbox ?? settings.sandbox;
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
   o.kaneo = { url: m.login?.url as string };
@@ -1747,8 +1757,28 @@ async function backOff(o: Options, m: Memo, ms: number) {
 }
 
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
+export const SANDBOX_NOT_BUILT =
+  "the sandbox is set to incus, but running cards in containers isn't built yet: run temper sandbox off to run cards on the VM";
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
+}
+
+// Why no card may run with the sandbox set as it is, or null for "off". Strict: a value given past watch.json's own check
+// is refused too, never taken for "off".
+async function sandboxRefusal(o: Options): Promise<string | null> {
+  const type: unknown = o.sandbox;
+  if (!isSandboxType(type)) return `the sandbox is set to ${JSON.stringify(type)}, which isn't one of ${SANDBOX_TYPES_TEXT}`;
+  switch (type) {
+    case 'off':
+      return null;
+    case 'incus': {
+      const broken = (await checksFor(type, runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
+      if (!broken.length) return SANDBOX_NOT_BUILT;
+      return `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`;
+    }
+    default:
+      return unhandled(type);
+  }
 }
 
 // Waits before stopping, so systemd's restarts don't hammer Kaneo's sign-in.
@@ -1788,6 +1818,11 @@ export async function runWatcher(given: WatchOptions) {
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
     o.post(`watch: started — temper ${versionText(m.version)}`);
+    const why = await sandboxRefusal(o);
+    if (why) {
+      await refuse(o, m, new WatchRefused(why));
+      return;
+    }
     o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
     await deleteLeftovers(o);

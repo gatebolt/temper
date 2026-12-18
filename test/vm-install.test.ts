@@ -884,7 +884,7 @@ describe('temper install again', { concurrency: 4 }, () => {
   });
 
   test('a pause that another command left is lifted, and what it left undone done', async () => {
-    for (const by of ['rotate', 'update', 'prune']) {
+    for (const by of ['rotate', 'sandbox', 'update', 'prune']) {
       const t = await running();
       writeFileSync(statePaths(t.home).pause, JSON.stringify({ since: SINCE, by, pid: 0 }));
       assert.equal(await install(t), 0, t.output());

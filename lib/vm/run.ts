@@ -5,7 +5,7 @@ import { appendEvent, redact } from '../events.ts';
 import { githubHost } from '../githost/github.ts';
 import { readBotLogin, readKaneoKey } from '../keyfile.ts';
 import { checkGh } from '../preflight.cjs';
-import { UNSANDBOXED_WARNING, VersionChanged, runWatcher } from '../watch.ts';
+import { UNSANDBOXED_WARNING, VersionChanged, readWatchSettings, runWatcher } from '../watch.ts';
 
 // The gh the watcher calls is new enough, or an Error saying how to get one.
 export function requireGh(run: (cmd: string, args: string[]) => string) {
@@ -48,7 +48,14 @@ export async function run({
   requireGh((cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   const controller = new AbortController();
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => controller.abort());
-  if (process.platform !== 'darwin') {
+  // Only "off" runs cards on the VM. Any other sandbox, or a watch.json that can't be read, is runWatcher's to refuse.
+  let unsandboxed = false;
+  try {
+    unsandboxed = readWatchSettings().sandbox === 'off';
+  } catch {
+    // unreadable
+  }
+  if (process.platform !== 'darwin' && unsandboxed) {
     process.stderr.write(`temper: ${UNSANDBOXED_WARNING.replace(/^watch: /, '')}\n`);
   }
   try {

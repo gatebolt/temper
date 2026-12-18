@@ -9,6 +9,7 @@ import { deleteHostKeys } from '../keys.ts';
 import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
+import type { SandboxType } from '../sandbox.ts';
 import { boardValue, githubValue } from '../temper-md.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
@@ -254,7 +255,10 @@ function webVarChecks(vm: Vm, r: RunResult): Check[] {
 
 // What the watcher's service finds, or with `installing` what the unit that temper install writes will. What a missing
 // program would also fail is left out: its own check says it.
-export async function toolChecks(given: Vm, { installing = false } = {}): Promise<Check[]> {
+export async function toolChecks(
+  given: Vm,
+  { installing = false, sandbox = 'off' }: { installing?: boolean; sandbox?: SandboxType } = {},
+): Promise<Check[]> {
   // temper update runs npm in the user's shell, and systemd is asked from there.
   const shell = limited(given);
   const service = asService(given, { installing });
@@ -300,7 +304,8 @@ export async function toolChecks(given: Vm, { installing = false } = {}): Promis
     ...installed(git, () => identityCheck([userName, email])),
     lingerCheck(given, linger),
     ...installed(prefix, () => npmFolderCheck(prefix)),
-    dockerCheck(docker),
+    // A sandbox's own checks say whether Docker may be on the VM.
+    ...(sandbox === 'off' ? [dockerCheck(docker)] : []),
     ...webVarChecks(given, env),
   ];
 }
@@ -847,6 +852,8 @@ export async function githubChecks(
   return [...(await tokenChecks(vm, projects && repos, tested)), ...badLines];
 }
 
+const INCUS_NAMES = ['kernel', 'incus', 'access', 'pool', 'image', 'docker'].map((name) => `sandbox ${name}`);
+
 // The lines for what is fine. A check that is fine and isn't named here has no line.
 function fineLines(checks: Check[]): string[] {
   const found = (name: string) => checks.find((c) => c.name === name && c.result === 'ok')?.found;
@@ -854,11 +861,13 @@ function fineLines(checks: Check[]): string[] {
   const signIn = found('sign-in');
   const tools = all(['node', 'npm', 'git', 'gh', 'claude']).join(', ');
   const plugins = all(PLUGINS.map((p) => p.id)).join(' and ');
+  const incus = all(INCUS_NAMES);
   return [
     tools && `${tools}${found('claude') && signIn ? ` (${signIn})` : ''}`,
     plugins && `${plugins} installed`,
     found('service') && all(['service', 'linger']).join(', and '),
     ...all(['kaneo', 'github']),
+    incus.length === INCUS_NAMES.length ? `Sandbox incus: ${incus.join(', ')}` : found('sandbox'),
   ].filter((line): line is string => Boolean(line));
 }
 

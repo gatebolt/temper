@@ -272,7 +272,7 @@ globalThis.setTimeout = (run, ms, ...args) => wait(run, Math.min(ms, 100), ...ar
       await kaneo.close();
     }
   }
-  return { plugin, manifest, bin, saveBot, run };
+  return { plugin, manifest, bin, config, saveBot, run };
 }
 
 test('a temper that fails to load, or ends without an answer, never ends with 0', () => {
@@ -296,6 +296,21 @@ test('temper run exits 0 when it is told to stop', async () => {
   const r = await t.run(['--claude', join(t.bin, 'claude')], (child) => child.kill('SIGTERM'));
   assert.equal(r.code, 0, r.stderr + r.events);
   assert.doesNotMatch(r.events, /watch: stopped/);
+});
+
+test('temper run warns that cards run unsandboxed only while sandboxing is off', async () => {
+  const off = await copyOf();
+  const warned = await off.run([], (child) => child.kill('SIGTERM'));
+  assert.match(warned.stderr, /cards run unsandboxed/);
+  const on = await copyOf();
+  writeFileSync(join(on.config, 'watch.json'), '{ "sandbox": "incus" }');
+  const quiet = await on.run();
+  assert.doesNotMatch(quiet.stderr, /unsandboxed/);
+  // Only "off" runs cards on the VM: anything else is refused, never taken for it.
+  const unknown = await copyOf();
+  writeFileSync(join(unknown.config, 'watch.json'), '{ "sandbox": "proxmox" }');
+  const refused = await unknown.run();
+  assert.doesNotMatch(refused.stderr, /unsandboxed/);
 });
 
 test('temper run exits 75 on a new version, so systemd starts it again', async () => {
@@ -366,6 +381,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   start      Undo stop: switch the watcher back on.
   update     Install the newest temper, and its plugins with it, after the current card.
   rotate     Replace the GitHub token or AI Snr Dev's Kaneo password.
+  sandbox    Set the sandbox, off or incus, or say which is set.
   logs       Follow what the watcher is doing.
   prune      Delete what finished cards and unlinked repos left on this VM.
   uninstall  Remove the watcher from this VM, and its files if you want.
@@ -383,6 +399,7 @@ test("a command's own help works on any platform and does nothing", async () => 
     'start',
     'update',
     'rotate',
+    'sandbox',
     'logs',
     'prune',
     'uninstall',
