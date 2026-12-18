@@ -545,6 +545,8 @@ Run it again at any time to repair the setup.
   the same checks as `temper install`. The watcher restarts for it after the card being
   built, or at once with `--now`. `temper sandbox` says which is set. See
   [docs/sandbox.md](docs/sandbox.md).
+- **`temper boards`** shows the boards the watcher can see and which it builds from.
+  `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.

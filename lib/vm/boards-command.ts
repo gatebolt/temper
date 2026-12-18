@@ -1,6 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { createBoard } from '../board.ts';
-import type { LinkedBoard, SeenWorkspace } from '../board.ts';
+import { createBoard, linkedIn } from '../board.ts';
 import { UsageError } from '../cli.ts';
 import { createClient } from '../kaneo.ts';
 import { readWatchSettings } from '../watch.ts';
@@ -19,9 +19,6 @@ const UNCHANGED = 'Nothing was changed.';
 const PICKED_UP = "A running watcher uses it after the card it's building.";
 const UNFINISHED = new Set<string>([COLUMN.inProgress, COLUMN.inReview]);
 
-const nameOf = (board: LinkedBoard, seen: SeenWorkspace[]) =>
-  `${seen.find((ws) => ws.id === board.workspaceId)?.name}/${board.slug}`;
-
 function readList(vm: Vm): WatchList | Error {
   try {
     return readWatchSettings({ home: vm.home }).watch;
@@ -30,8 +27,26 @@ function readList(vm: Vm): WatchList | Error {
   }
 }
 
-// The list as it is, or undefined when it can't be changed, which is said.
-function changeable(vm: Vm): WatchList | undefined {
+// Whether watch.json is a JSON object whose `watch` key alone is wrong.
+function isWatchWrong(home: string) {
+  let given;
+  try {
+    given = JSON.parse(readFileSync(watchFile(home), 'utf8'));
+  } catch {
+    return false;
+  }
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) return false;
+  try {
+    parseWatchList(given.watch);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+// The list as it is, or undefined when it can't be changed, which is said. `orWrong` takes a wrong `watch` key as an
+// empty one, for --all to remove.
+function changeable(vm: Vm, { orWrong = false } = {}): WatchList | undefined {
   // A card session may have left it.
   if (isLink(watchFile(vm.home))) {
     vm.err('~/.config/temper/watch.json is a link; nothing was changed.');
@@ -39,6 +54,7 @@ function changeable(vm: Vm): WatchList | undefined {
   }
   const current = readList(vm);
   if (!(current instanceof Error)) return current;
+  if (orWrong && isWatchWrong(vm.home)) return [];
   vm.err(current.message);
   vm.err(UNCHANGED);
   return undefined;
@@ -65,7 +81,7 @@ async function show(vm: Vm): Promise<number> {
   vm.out(`Builds from: ${watchListText(list)}`);
   for (const ws of check.seen) {
     vm.out(`${ws.name}:`);
-    const linked = check.projects!.filter((b) => b.workspaceId === ws.id);
+    const linked = linkedIn([ws]);
     if (!linked.length) vm.out('  (no linked boards)');
     for (const b of linked) vm.out(`${watched.has(b.id) ? '  * ' : '    '}${ws.name}/${b.slug}`);
   }
@@ -91,7 +107,7 @@ async function setList(vm: Vm, given: string[], yes: boolean): Promise<number> {
   if (current === undefined) return 1;
   let list: string[];
   try {
-    list = parseWatchList(given) as string[];
+    list = parseWatchList(given, null) as string[];
   } catch (err) {
     vm.err((err as Error).message);
     vm.err(UNCHANGED);
@@ -104,18 +120,20 @@ async function setList(vm: Vm, given: string[], yes: boolean): Promise<number> {
     problems = wanted.problems;
     if (problems.length || sameSet(current, list)) return;
     const kept = new Set(wanted.boards.map((b) => b.id));
-    const dropped = resolveWatchList(current, seen).boards.filter((b) => !kept.has(b.id));
+    const was = new Set(resolveWatchList(current, seen).boards.map((b) => b.id));
     const fetch: typeof vm.fetch = (input, init) =>
       vm.fetch(input, { ...init, signal: AbortSignal.any([vm.signal, ...(init?.signal ? [init.signal] : [])]) });
     const client = createClient({ ...session, fetch, sleep: vm.sleep });
-    for (const board of dropped) {
-      if (vm.signal.aborted) throw new Cancelled();
-      const cards = await createBoard({ client, projectId: board.id, workspaceId: board.workspaceId }).listCards();
-      const n = cards.filter((c) => UNFINISHED.has(c.column)).length;
-      if (n) {
-        warnings.push(
-          `${nameOf(board, seen)} has ${n} unfinished card(s) (In Progress or In Review) that this watcher will stop looking after.`,
-        );
+    for (const ws of seen) {
+      for (const board of linkedIn([ws]).filter((b) => was.has(b.id) && !kept.has(b.id))) {
+        if (vm.signal.aborted) throw new Cancelled();
+        const cards = await createBoard({ client, projectId: board.id, workspaceId: ws.id }).listCards();
+        const n = cards.filter((c) => UNFINISHED.has(c.column)).length;
+        if (n) {
+          warnings.push(
+            `${ws.name}/${board.slug} has ${n} unfinished card(s) (In Progress or In Review) that this watcher will stop looking after.`,
+          );
+        }
       }
     }
   });
@@ -139,7 +157,7 @@ async function setList(vm: Vm, given: string[], yes: boolean): Promise<number> {
 }
 
 async function setAll(vm: Vm): Promise<number> {
-  const current = changeable(vm);
+  const current = changeable(vm, { orWrong: true });
   if (current === undefined) return 1;
   if (current === null) {
     vm.out('It already builds from all boards.');

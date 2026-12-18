@@ -141,10 +141,7 @@ test('a malformed entry is refused', async () => {
   const before = '{"cardCostLimitUsd": 40}';
   const t = await vm({ settings: before });
   assert.equal(await t.boards('GateBolt'), 1);
-  assert.equal(
-    t.output(),
-    ['~/.config/temper/watch.json: watch entry "GateBolt" must be <workspace>/<board>', UNCHANGED].join('\n'),
-  );
+  assert.equal(t.output(), ['entry "GateBolt" must be <workspace>/<board>', UNCHANGED].join('\n'));
   assert.equal(t.read(), before);
   assert.deepEqual(t.net.asked, []);
 });
@@ -237,6 +234,28 @@ test('--all when nothing is set says so', async () => {
   const none = await vm({ settings: null });
   assert.equal(await none.boards('--all'), 0);
   assert.ok(!existsSync(none.file));
+});
+
+test('--all removes a watch key that is wrong', async () => {
+  const t = await vm({ settings: '{"cardCostLimitUsd": 40, "watch": "GateBolt"}' });
+  assert.equal(await t.boards('--all'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { cardCostLimitUsd: 40 });
+  assert.equal(t.output(), "Saved: builds from all boards. A running watcher uses it after the card it's building.");
+});
+
+test('--all refuses a watch.json that is wrong elsewhere', async () => {
+  for (const [settings, said] of [
+    ['{"watch": ', /^~\/\.config\/temper\/watch\.json is not valid JSON: /],
+    ['["watch"]', /^~\/\.config\/temper\/watch\.json must hold a JSON object$/],
+    ['{"watch": ["GateBolt/*"], "cardCostLimitUsd": -1}', /cardCostLimitUsd must be a positive number/],
+  ] as const) {
+    const t = await vm({ settings });
+    assert.equal(await t.boards('--all'), 1, settings);
+    const [first, last] = t.stderr().split('\n');
+    assert.match(first, said);
+    assert.equal(last, UNCHANGED);
+    assert.equal(t.read(), settings);
+  }
 });
 
 test('--all with entries is wrong usage', async () => {
