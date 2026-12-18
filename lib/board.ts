@@ -603,9 +603,11 @@ export async function listSeen(client: Client): Promise<SeenWorkspace[]> {
   return seen;
 }
 
+export const linkedIn = (seen: SeenWorkspace[]): LinkedBoard[] =>
+  seen.flatMap((ws) => ws.projects.flatMap((p) => (p.github ? [{ ...p, github: p.github }] : [])));
+
 export async function listLinkedProjects(client: Client): Promise<LinkedBoard[]> {
-  return (await listSeen(client)).flatMap((ws) =>
-    ws.projects.flatMap((p) => (p.github ? [{ ...p, github: p.github }] : [])));
+  return linkedIn(await listSeen(client));
 }
 
 export async function findGrilling(client: Client, workspaceId: string) {

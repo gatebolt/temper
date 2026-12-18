@@ -382,6 +382,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   update     Install the newest temper, and its plugins with it, after the current card.
   rotate     Replace the GitHub token or AI Snr Dev's Kaneo password.
   sandbox    Set the sandbox, off or incus, or say which is set.
+  boards     Set which boards the watcher builds from, or show them.
   logs       Follow what the watcher is doing.
   prune      Delete what finished cards and unlinked repos left on this VM.
   uninstall  Remove the watcher from this VM, and its files if you want.
@@ -400,6 +401,7 @@ test("a command's own help works on any platform and does nothing", async () => 
     'update',
     'rotate',
     'sandbox',
+    'boards',
     'logs',
     'prune',
     'uninstall',

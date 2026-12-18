@@ -1,0 +1,184 @@
+import { parseArgs } from 'node:util';
+import { createBoard } from '../board.ts';
+import type { LinkedBoard, SeenWorkspace } from '../board.ts';
+import { UsageError } from '../cli.ts';
+import { createClient } from '../kaneo.ts';
+import { readWatchSettings } from '../watch.ts';
+import { parseWatchList, resolveWatchList, watchListText } from '../watch-list.ts';
+import type { WatchList } from '../watch-list.ts';
+import { COLUMN } from '../workflow.ts';
+import { kaneoCheck, printChecks } from './checks.ts';
+import type { Vm } from './context.ts';
+import { isLink } from './disk.ts';
+import { lockedInTurn } from './lock.ts';
+import type { Command } from './main.ts';
+import { Cancelled } from './terminal.ts';
+import { watchFile, writeWatchKey } from './watch-file.ts';
+
+const UNCHANGED = 'Nothing was changed.';
+const PICKED_UP = "A running watcher uses it after the card it's building.";
+const UNFINISHED = new Set<string>([COLUMN.inProgress, COLUMN.inReview]);
+
+const nameOf = (board: LinkedBoard, seen: SeenWorkspace[]) =>
+  `${seen.find((ws) => ws.id === board.workspaceId)?.name}/${board.slug}`;
+
+function readList(vm: Vm): WatchList | Error {
+  try {
+    return readWatchSettings({ home: vm.home }).watch;
+  } catch (err) {
+    return err as Error;
+  }
+}
+
+// The list as it is, or undefined when it can't be changed, which is said.
+function changeable(vm: Vm): WatchList | undefined {
+  // A card session may have left it.
+  if (isLink(watchFile(vm.home))) {
+    vm.err('~/.config/temper/watch.json is a link; nothing was changed.');
+    return undefined;
+  }
+  const current = readList(vm);
+  if (!(current instanceof Error)) return current;
+  vm.err(current.message);
+  vm.err(UNCHANGED);
+  return undefined;
+}
+
+async function save(vm: Vm, list: WatchList) {
+  await lockedInTurn(vm, 'boards', async (own) => writeWatchKey(own.home, 'watch', list ?? undefined));
+  vm.out(`Saved: builds from ${watchListText(list)}. ${PICKED_UP}`);
+  return 0;
+}
+
+async function show(vm: Vm): Promise<number> {
+  const list = readList(vm);
+  if (list instanceof Error) {
+    vm.err(list.message);
+    return 1;
+  }
+  const check = await kaneoCheck(vm);
+  if (!check.seen) {
+    printChecks(vm, [check]);
+    return 1;
+  }
+  const watched = new Set(resolveWatchList(list, check.seen).boards.map((b) => b.id));
+  vm.out(`Builds from: ${watchListText(list)}`);
+  for (const ws of check.seen) {
+    vm.out(`${ws.name}:`);
+    const linked = check.projects!.filter((b) => b.workspaceId === ws.id);
+    if (!linked.length) vm.out('  (no linked boards)');
+    for (const b of linked) vm.out(`${watched.has(b.id) ? '  * ' : '    '}${ws.name}/${b.slug}`);
+  }
+  return 0;
+}
+
+const sameSet = (a: WatchList, b: string[]) =>
+  a !== null && new Set(a).size === new Set(b).size && b.every((e) => a.includes(e));
+
+// Nothing is written before a yes, and none is asked for when no board dropped has cards at work.
+async function agreed(vm: Vm, warnings: string[], yes: boolean) {
+  for (const line of warnings) vm.out(line);
+  if (!warnings.length || yes) return true;
+  if (!vm.term.isTTY) {
+    vm.err("There's no terminal to ask in: run it in a terminal, or pass --yes.");
+  } else if (await vm.term.confirm('Save the new list?')) return true;
+  vm.err(UNCHANGED);
+  return false;
+}
+
+async function setList(vm: Vm, given: string[], yes: boolean): Promise<number> {
+  const current = changeable(vm);
+  if (current === undefined) return 1;
+  let list: string[];
+  try {
+    list = parseWatchList(given) as string[];
+  } catch (err) {
+    vm.err((err as Error).message);
+    vm.err(UNCHANGED);
+    return 1;
+  }
+  let problems: string[] = [];
+  const warnings: string[] = [];
+  const check = await kaneoCheck(vm, undefined, async (session, _projects, seen) => {
+    const wanted = resolveWatchList(list, seen);
+    problems = wanted.problems;
+    if (problems.length || sameSet(current, list)) return;
+    const kept = new Set(wanted.boards.map((b) => b.id));
+    const dropped = resolveWatchList(current, seen).boards.filter((b) => !kept.has(b.id));
+    const fetch: typeof vm.fetch = (input, init) =>
+      vm.fetch(input, { ...init, signal: AbortSignal.any([vm.signal, ...(init?.signal ? [init.signal] : [])]) });
+    const client = createClient({ ...session, fetch, sleep: vm.sleep });
+    for (const board of dropped) {
+      if (vm.signal.aborted) throw new Cancelled();
+      const cards = await createBoard({ client, projectId: board.id, workspaceId: board.workspaceId }).listCards();
+      const n = cards.filter((c) => UNFINISHED.has(c.column)).length;
+      if (n) {
+        warnings.push(
+          `${nameOf(board, seen)} has ${n} unfinished card(s) (In Progress or In Review) that this watcher will stop looking after.`,
+        );
+      }
+    }
+  });
+  if (vm.signal.aborted) throw new Cancelled();
+  if (!check.seen) {
+    printChecks(vm, [check]);
+    vm.err(UNCHANGED);
+    return 1;
+  }
+  if (problems.length) {
+    for (const line of problems) vm.err(line);
+    vm.err(UNCHANGED);
+    return 1;
+  }
+  if (sameSet(current, list)) {
+    vm.out('The watch list is already that.');
+    return 0;
+  }
+  if (!(await agreed(vm, warnings, yes))) return 1;
+  return save(vm, list);
+}
+
+async function setAll(vm: Vm): Promise<number> {
+  const current = changeable(vm);
+  if (current === undefined) return 1;
+  if (current === null) {
+    vm.out('It already builds from all boards.');
+    return 0;
+  }
+  return save(vm, null);
+}
+
+export const boards: Command = {
+  name: 'boards',
+  summary: 'Set which boards the watcher builds from, or show them.',
+  help: `Usage: temper boards [<workspace>/<board>...] [--all] [--yes]
+
+Show the boards the bot can see, starred where the watcher builds from them,
+or set the boards it builds from.
+
+  <workspace>/<board>  A workspace's name and a board's key, written
+                       as Kaneo shows them on cards: GateBolt/TEMPER.
+                       Both are case-sensitive. * as a whole side means
+                       every one, as in GateBolt/* or */TEMPER.
+  --all                Build from every linked board again.
+
+Each entry has to match a linked board, or nothing is changed. When a board
+left out has cards In Progress or In Review, it says so and asks first. --yes
+answers that, for when there is no terminal.
+
+The other settings in ~/.config/temper/watch.json are kept. A running watcher
+uses the new list after the card it's building, without a restart.`,
+  async run(args, vm) {
+    const { values, positionals } = parseArgs({
+      args,
+      options: { all: { type: 'boolean', default: false }, yes: { type: 'boolean', default: false } },
+      allowPositionals: true,
+    });
+    if (values.all && positionals.length) {
+      throw new UsageError('give boards or --all, not both');
+    }
+    if (values.all) return setAll(vm);
+    if (positionals.length) return setList(vm, positionals, values.yes);
+    return show(vm);
+  },
+};

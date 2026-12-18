@@ -36,16 +36,55 @@ export const repoBody = (repo: string, changes = {}) => ({
   ...changes,
 });
 
+export type Space = {
+  id: string;
+  name: string;
+  projects: { id: string; name: string; slug: string; description: string | null }[];
+};
+export type FakeCard = { n: number; column: string };
+
+// The cards of a project, as Kaneo's task list gives them: by column.
+const taskPage = (id: string, cards: FakeCard[]) => ({
+  data: {
+    columns: [...new Set(cards.map((c) => c.column))].map((name) => ({
+      name,
+      tasks: cards.filter((c) => c.column === name).map((c) => ({ id: `${id}-${c.n}`, number: c.n, title: 'a card' })),
+    })),
+  },
+});
+
 // Kaneo and GitHub in memory: every repo in `repos` is linked, readable and set up, and Kaneo takes any sign-in but one
-// with a password in `wrong`, unless a route answers first.
+// with a password in `wrong`, unless a route answers first. `spaces`, when given, are the workspaces the bot has joined in
+// place of the one that holds `repos`, and `cards` the cards of their projects, by project id.
 export function web({
   repos = ['gatebolt/links'],
+  spaces,
+  cards = {},
   kaneo,
   github,
   wrong = [],
-}: { repos?: string[]; kaneo?: Route; github?: Route; wrong?: string[] } = {}) {
+}: {
+  repos?: string[];
+  spaces?: Space[];
+  cards?: Record<string, FakeCard[]>;
+  kaneo?: Route;
+  github?: Route;
+  wrong?: string[];
+} = {}) {
   const asked: { url: string; token: string | null; body?: Record<string, unknown> }[] = [];
   let sessions = 0;
+  const inSpaces = (spaces: Space[], path: string) => {
+    if (path === '/api/workspace') return json(spaces.map(({ id, name }) => ({ id, name })));
+    const wsId = /^\/api\/project\?workspaceId=(.+)$/.exec(path)?.[1];
+    if (wsId) return json(spaces.find((ws) => ws.id === decodeURIComponent(wsId))?.projects ?? []);
+    const [, what, id] =
+      /^\/api\/(project|task\/tasks|task-relation\/project)\/([^/?]+)(?:\?page=1&relatedPage=1)?$/.exec(path) ?? [];
+    const ws = spaces.find((w) => w.projects.some((p) => p.id === id));
+    if (!ws) return undefined;
+    if (what === 'project') return json({ ...ws.projects.find((p) => p.id === id), workspaceId: ws.id });
+    if (what === 'task-relation/project') return json([]);
+    return json(taskPage(id, cards[id] ?? []));
+  };
   const onKaneo: Route = (path, body) => {
     if (path === SIGN_IN) {
       if (wrong.includes(String(body?.password))) return refusal(401, 'INVALID_EMAIL_OR_PASSWORD');
@@ -59,6 +98,7 @@ export function web({
       sessions -= 1;
       return json({ success: true });
     }
+    if (spaces) return inSpaces(spaces, path);
     if (path === '/api/workspace') return json([{ id: 'ws1' }]);
     if (path === '/api/project?workspaceId=ws1') {
       return json([

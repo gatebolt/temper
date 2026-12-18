@@ -2,7 +2,8 @@
 import { accessSync, constants, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { listLinkedProjects, listWorkspaces } from '../board.ts';
+import { linkedIn, listSeen } from '../board.ts';
+import type { LinkedBoard, SeenWorkspace } from '../board.ts';
 import { BotLoginError, withSession } from '../kaneo-auth.ts';
 import { KaneoError, createClient } from '../kaneo.ts';
 import { deleteHostKeys } from '../keys.ts';
@@ -49,7 +50,7 @@ export type Check = {
   account?: string;
   projects?: LinkedProject[] | null;
 };
-export type LinkedProject = Awaited<ReturnType<typeof listLinkedProjects>>[number];
+export type LinkedProject = LinkedBoard;
 
 const ok = (name: string, found: string): Check => ({ name, result: 'ok', found });
 const broken = (name: string, found: string, fix?: string): Check => ({ name, result: 'broken', found, fix });
@@ -551,8 +552,12 @@ function kaneoProblem({ url, email }: BotLogin, err: Error, saved: boolean): Che
   return refused(`Kaneo refused the sign-in as ${email}: ${why}`, fix);
 }
 
-// `projects` is null when Kaneo couldn't be read, and `bot` is there once it was signed in.
-export type KaneoCheck = Check & { projects: LinkedProject[] | null; bot?: { name: string; isMember: boolean } };
+// `projects` and `seen` are null when Kaneo couldn't be read, and `bot` is there once it was signed in.
+export type KaneoCheck = Check & {
+  projects: LinkedProject[] | null;
+  seen: SeenWorkspace[] | null;
+  bot?: { name: string; isMember: boolean };
+};
 export const NO_BOARD = '; no board yet. Run /temper:setup in a repo to invite it';
 
 // Signs in as the watcher does, with the saved sign-in unless one is given, and ends that session again. `whenRead` can
@@ -560,9 +565,13 @@ export const NO_BOARD = '; no board yet. Run /temper:setup in a repo to invite i
 export async function kaneoCheck(
   vm: Vm,
   given?: BotLogin,
-  whenRead?: (session: { url: string; token: string }, projects: LinkedProject[]) => Promise<void>,
+  whenRead?: (
+    session: { url: string; token: string },
+    projects: LinkedProject[],
+    seen: SeenWorkspace[],
+  ) => Promise<void>,
 ): Promise<KaneoCheck> {
-  const unread = (check: Check): KaneoCheck => ({ ...check, projects: null });
+  const unread = (check: Check): KaneoCheck => ({ ...check, projects: null, seen: null });
   const login = given ?? savedLogin(vm);
   if ('result' in login) return unread(login);
   const { url, password } = login;
@@ -580,15 +589,16 @@ export async function kaneoCheck(
     stop.signal.throwIfAborted();
     const sleep = (ms: number) => (ms > KANEO_WAIT_MS ? Promise.reject(new Busy()) : vm.sleep(ms));
     const client = createClient({ url, token, fetch, sleep });
-    const projects = await listLinkedProjects(client);
-    const isMember = projects.length > 0 || (await listWorkspaces(client)).length > 0;
+    const seen = await listSeen(client);
+    const projects = linkedIn(seen);
+    const isMember = seen.length > 0;
     const name = oneLine(String(user.name));
     // As Kaneo has it, whatever its case was when it was typed.
     const account = oneLine(String(user.email));
     const found = `Kaneo reachable, acting as ${name} (${account})${isMember ? '' : NO_BOARD}`;
-    answer = { ...ok('kaneo', found), account, projects, bot: { name, isMember } };
+    answer = { ...ok('kaneo', found), account, projects, seen, bot: { name, isMember } };
     answered();
-    await whenRead?.({ url, token }, projects);
+    await whenRead?.({ url, token }, projects, seen);
   });
   try {
     await within(vm, KANEO_MS, Promise.race([reading, session]));
