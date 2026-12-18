@@ -1515,11 +1515,7 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
 async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   { base, resume }: { base?: string; resume?: boolean } = {}): Promise<{ warning: string | null } | null> {
   const contained = containersOn(o);
-  if (contained) {
-    const why = await incusNotReady(o);
-    if (why) throw new WatchRefused(why);
-    o.post(`${given.ticket} ${SANDBOX_UNFINISHED_WARNING}`);
-  }
+  if (contained) o.post(`${given.ticket} ${SANDBOX_UNFINISHED_WARNING}`);
   let card = given;
   const isInitiative = card.type === 'initiative';
   const branches = isInitiative ? [] : ticketBranches(ctx.clone, card.ticket);
@@ -1690,8 +1686,12 @@ async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   const prs = prStore(o.paths.prs);
   const startable = (c: Card) => c.column === COLUMN.inProgress && !c.labels.includes(LABEL.paused)
     && !c.labels.includes(LABEL.readyToLand);
-  // Before the claim: a project branch that can't be made or pushed leaves the card where it was.
-  const baseFor = (ctx: Ctx, card: Card) => {
+  // Before the claim: Incus not ready, or a project branch that can't be made or pushed, leaves the card where it was.
+  const baseFor = async (ctx: Ctx, card: Card) => {
+    if (containersOn(o)) {
+      const why = await incusNotReady(o);
+      if (why) throw new WatchRefused(why);
+    }
     try { return baseOf(o, ctx, card); } catch (err) {
       o.post(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);
       return null;
@@ -1705,19 +1705,19 @@ async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   for (const ctx of ctxs) {
     const due = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && !c.labels.includes(LABEL.wrapped)
       && wrapUpDue(ctx.cards, c));
-    const base = due && baseFor(ctx, due);
+    const base = due && await baseFor(ctx, due);
     if (base) return run(ctx, due, () => wrapUp(o, m, ctx, due, base));
   }
   for (const ctx of ctxs) {
     const fixing = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && prs.get(c.id)?.phase === 'fixing');
-    const base = fixing && baseFor(ctx, fixing);
+    const base = fixing && await baseFor(ctx, fixing);
     if (base) return run(ctx, fixing, () => runCard(o, m, ctx, fixing, { base, resume: true }));
   }
   const picked = pickAcross(ctxs.map((c) => ({ projectId: c.projectId, cards: asPicked(o, c.cards) })), m.lastBoard);
   if (!picked) return false;
   m.lastBoard = picked.projectId;
   const ctx = ctxs.find((c) => c.projectId === picked.projectId) as Ctx;
-  const base = baseFor(ctx, picked.card);
+  const base = await baseFor(ctx, picked.card);
   if (!base) return false;
   return run(ctx, picked.card, async () => {
     await rollUpStart(ctx, picked.card);

@@ -2456,6 +2456,16 @@ test('a card in container mode is not started when Incus is no longer ready', as
   assert.deepEqual(t.calls(), []);
 });
 
+test('a project card in container mode with Incus no longer ready leaves its epic and project branch alone', async () => {
+  const t = await setup({ cards: project(), script: emitOnly });
+  const opts = inContainer(t, { queries: { ...INCUS, 'query /1.0': 'exit 127' } });
+  await assert.rejects(runCycle(opts), { name: 'WatchRefused' });
+  assert.equal(await t.column('epic'), 'Ready');
+  assert.equal(await t.column('a'), 'Ready');
+  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), null);
+  assert.equal(incusCalls(opts.bin).some((c) => c[0] === 'launch'), false);
+});
+
 test('a card container is deleted after its session crashes', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ exit: 3 }] } });
   const opts = inContainer(t);
