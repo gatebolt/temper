@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { BOT_FILE_REL, KEY_FILE_REL, botFilePath, keyFilePath } from '../keyfile.ts';
+import { sandboxChecks } from '../sandbox.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
@@ -26,6 +27,7 @@ import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
 import { findClaude, limited } from './programs.ts';
+import { sandboxSetting } from './sandbox-setting.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
 import {
@@ -33,6 +35,7 @@ import {
   asService,
   enable,
   isUnitCurrent,
+  serviceGroups,
   strayWatcher,
   unfit,
   unitPath,
@@ -83,13 +86,15 @@ async function serviceProblems(vm: Vm, { state, problem }: ServiceFacts): Promis
 }
 
 async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; facts: ServiceFacts }> {
-  const [tools, plugins, facts, keyring] = await Promise.all([
-    toolChecks(vm, INSTALLING),
+  const { sandbox, problem } = sandboxSetting(vm);
+  const [tools, plugins, facts, keyring, isolation] = await Promise.all([
+    toolChecks(vm, { ...INSTALLING, sandbox }),
     readPlugins(vm, INSTALLING),
     serviceFacts(vm),
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
+    sandbox ? serviceGroups(vm).then((groups) => sandboxChecks(asService(vm, INSTALLING).run, vm.env, groups)) : [],
   ]);
-  const checks = [...tools, ...keyring, ...(await serviceProblems(vm, facts))];
+  const checks = [...problem, ...tools, ...isolation, ...keyring, ...(await serviceProblems(vm, facts))];
   if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))

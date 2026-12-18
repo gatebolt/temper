@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SANDBOX_DOCS, runProgram, writableBy } from '../lib/sandbox.ts';
 import { main } from '../lib/vm/main.ts';
-import { enable, writeUnit } from '../lib/vm/service.ts';
+import { enable, unitPath, writeUnit } from '../lib/vm/service.ts';
 import { GONE, INCUS, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { saveBot, web } from './helpers/fake-web.ts';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -256,4 +256,23 @@ test("runProgram gives a program's output, and 127 for one that is missing", asy
   const run = runProgram({ PATH: bin });
   assert.deepEqual(await run('says', ['a', 'b']), { status: 3, stdout: 'out a b\n', stderr: 'err\n' });
   assert.equal((await run('nothing-here', [])).status, 127);
+});
+
+test('install changes nothing while a sandbox check is broken', async () => {
+  const missing = fails('Image alias not found');
+  const t = await ready({ programs: { incus: incus({ 'query /1.0/images/aliases/temper-card': missing }) } });
+  const unit = unitPath(t.home);
+  rmSync(unit);
+  const code = await main(['install'], t.vm);
+  assert.equal(code, 1);
+  assert.ok(t.output().includes('✗ There is no image temper-card'), t.output());
+  assert.ok(t.output().includes('Nothing was changed. Fix this and run temper install again.'), t.output());
+  assert.equal(existsSync(unit), false);
+});
+
+test('install with sandboxing off runs no incus', async () => {
+  const t = await ready({ sandbox: false });
+  rmSync(unitPath(t.home));
+  await main(['install'], t.vm);
+  assert.deepEqual(t.calls('incus'), []);
 });

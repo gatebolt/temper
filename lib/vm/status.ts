@@ -1,7 +1,6 @@
 import { parseArgs } from 'node:util';
 import { SANDBOX_OFF, sandboxChecks } from '../sandbox.ts';
 import { readVersion, versionText } from '../version.ts';
-import { readWatchSettings } from '../watch.ts';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import {
   LOGOUT_FIX,
@@ -19,13 +18,14 @@ import {
   toolChecks,
   watcherChecks,
 } from './checks.ts';
-import type { Check, ServiceFacts } from './checks.ts';
+import type { ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
 import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
+import { sandboxSetting } from './sandbox-setting.ts';
 import { asService, readStatus, serviceGroups } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
@@ -49,19 +49,6 @@ async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
     ...(await githubChecks(vm, kaneo.projects, await token)),
     ...(await keyring),
   ];
-}
-
-// A watch.json that can't be read is a broken check, and sandboxing is taken as off.
-function sandboxSetting(vm: Vm): { sandbox: boolean; problem: Check[] } {
-  try {
-    return { sandbox: readWatchSettings({ home: vm.home }).sandbox, problem: [] };
-  } catch (err) {
-    const found = (err as Error).message;
-    return {
-      sandbox: false,
-      problem: [{ name: 'settings', result: 'broken', found, fix: 'correct ~/.config/temper/watch.json' }],
-    };
-  }
 }
 
 function stateText(vm: Vm, { state, active, exit, since }: ServiceFacts) {
