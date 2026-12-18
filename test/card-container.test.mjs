@@ -59,17 +59,19 @@ test('a failure with no stderr names the exit status', async () => {
   await assert.rejects(remove(run, 'n'), { message: 'delete failed: exit status 3' });
 });
 
-function clone(name = 'app') {
+function clone(name = 'app', main = 'main') {
   const dir = join(tempDir('temper-cc-'), name);
   makeRepo(dir);
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://u:tok-SECRET@github.com/o/app.git']);
-  for (const ref of ['main', 'dev']) execFileSync('git', ['-C', dir, 'update-ref', `refs/remotes/origin/${ref}`, 'HEAD']);
+  for (const ref of [main, 'dev']) execFileSync('git', ['-C', dir, 'update-ref', `refs/remotes/origin/${ref}`, 'HEAD']);
   execFileSync('git', ['-C', dir, 'branch', 'feat/temper-12-x']);
   return dir;
 }
 
-async function pushed(opts) {
-  const dir = clone();
+const REMOTE = 'https://github.com/o/app.git';
+
+async function pushed(opts, main = 'main') {
+  const dir = clone('app', main);
   const tmpDir = tempDir('temper-cc-tmp-');
   const bundle = join(tmpDir, 'repo.bundle');
   let heads = '';
@@ -77,7 +79,7 @@ async function pushed(opts) {
     if (args[0] === 'file') heads = execFileSync('git', ['bundle', 'list-heads', bundle], { encoding: 'utf8' });
     return {};
   });
-  const path = await pushRepo(run, { name: 'n', clone: dir, base: 'main', tmpDir, ...opts });
+  const path = await pushRepo(run, { name: 'n', clone: dir, main, base: main, remote: REMOTE, tmpDir, ...opts });
   return { path, calls, heads, bundle };
 }
 
@@ -99,18 +101,26 @@ test('pushRepo bundles the refs, fills the repo from it and keeps the secret out
   assert.equal(existsSync(bundle), false);
 });
 
+test('pushRepo uses the default branch it is given, for a repo whose default is master', async () => {
+  const { calls, heads } = await pushed({}, 'master');
+  assert.deepEqual(heads.trim().split('\n').map((l) => l.split(' ')[1]), ['refs/remotes/origin/master']);
+  assert.deepEqual(calls[2], inside('n', 'git', 'init', '-q', '-b', 'master', '/home/ubuntu/app'));
+  assert.deepEqual(calls[5], inside('n', 'git', '-C', '/home/ubuntu/app', 'checkout', '-q', 'master'));
+  assert.ok(!JSON.stringify(calls).includes('"main"'), JSON.stringify(calls));
+});
+
 test('pushRepo without a branch bundles only origin/main, and adds a different base', async () => {
   assert.deepEqual((await pushed({})).heads.trim().split('\n').map((l) => l.split(' ')[1]), ['refs/remotes/origin/main']);
   const dev = await pushed({ base: 'dev' });
   assert.deepEqual(dev.heads.trim().split('\n').map((l) => l.split(' ')[1]).sort(), ['refs/remotes/origin/dev', 'refs/remotes/origin/main']);
 });
 
-test('pushRepo passes a remote that is a path through unchanged and still deletes the bundle when a call fails', async () => {
+test('pushRepo still deletes the bundle when a call fails', async () => {
   const dir = clone();
-  execFileSync('git', ['-C', dir, 'remote', 'set-url', 'origin', '/srv/git/app.git']);
   const tmpDir = tempDir('temper-cc-tmp-');
   const { run, calls } = fake((cmd, args) => (args.includes('chown') ? { status: 1, stderr: 'nope' } : {}));
-  await assert.rejects(pushRepo(run, { name: 'n', clone: dir, base: 'main', tmpDir }), { message: 'chown failed: nope' });
+  await assert.rejects(pushRepo(run, { name: 'n', clone: dir, main: 'main', base: 'main', remote: REMOTE, tmpDir }),
+    { message: 'chown failed: nope' });
   assert.equal(existsSync(join(tmpDir, 'repo.bundle')), false);
   assert.equal(calls.length, 2);
 });
