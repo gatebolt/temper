@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { describe, test } from 'node:test';
+import { statePaths } from '../lib/paths.ts';
+import { main } from '../lib/vm/main.ts';
+import { readOutcome } from '../lib/vm/update-outcome.ts';
+import { CARD, INSTALL, SWITCH, onSleep, running } from './helpers/update-rig.ts';
+import type { Options, Running } from './helpers/update-rig.ts';
+import { holdLock, temperProcess } from './helpers/temper-process.ts';
+
+process.env.TZ = 'UTC';
+
+const scheduled = (t: Running) => main(['scheduled-update'], t.vm);
+const events = (t: Running) => {
+  try {
+    return readFileSync(statePaths(t.home).events, 'utf8');
+  } catch {
+    return '';
+  }
+};
+const settings = (t: Running, text: string) => {
+  const file = `${t.home}/.config/temper/watch.json`;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+const nightly = async (options?: Options) => {
+  const t = await running(options);
+  return t;
+};
+const installs = (t: Running) => t.all().filter((c) => c.startsWith('npm install'));
+
+describe('temper scheduled-update', { concurrency: 4 }, () => {
+  test('a newer version with the same first number is installed and recorded as updated', async () => {
+    const t = await nightly();
+    assert.equal(await scheduled(t), 0, t.output());
+    assert.equal(t.version(), '0.18.0');
+    assert.deepEqual(readOutcome(t.home), {
+      at: '2026-12-17T12:00:00.000Z',
+      result: 'updated',
+      from: '0.17.0',
+      to: '0.18.0',
+    });
+    assert.match(events(t), /\n\S+ auto-update: updated — 0\.17\.0 → 0\.18\.0\n$/);
+    assert.doesNotMatch(events(t), / update: updated/);
+  });
+
+  test('with nothing newer it records newest', async () => {
+    const t = await nightly({ latest: 'echo 0.17.0' });
+    assert.equal(await scheduled(t), 0, t.output());
+    assert.equal(readOutcome(t.home)?.result, 'newest');
+    assert.equal(readOutcome(t.home)?.to, '0.17.0');
+    assert.match(events(t), /auto-update: nothing to do — 0\.17\.0 is the newest\n$/);
+  });
+
+  test('a new first number is skipped and recorded, and npm install never runs', async () => {
+    const t = await nightly({ latest: 'echo 1.0.0' });
+    assert.equal(await scheduled(t), 0, t.output());
+    assert.equal(readOutcome(t.home)?.result, 'skipped');
+    assert.equal(readOutcome(t.home)?.to, '1.0.0');
+    assert.match(events(t), /auto-update: skipped — 1\.0\.0 is out; run temper update to install it\n$/);
+    assert.deepEqual(installs(t), []);
+    assert.equal(t.version(), '0.17.0');
+  });
+
+  test('a failed npm view records failed and changes nothing', async () => {
+    const t = await nightly({ latest: "echo 'npm error code ENETDOWN' >&2; exit 1" });
+    assert.equal(await scheduled(t), 1);
+    assert.equal(readOutcome(t.home)?.result, 'failed');
+    assert.match(events(t), /auto-update: failed — .*ENETDOWN[^\n]*\n$/);
+    assert.deepEqual(installs(t), []);
+    assert.equal(t.version(), '0.17.0');
+  });
+
+  test('a failed npm install records failed, and the old version runs again', async () => {
+    const t = await nightly({ install: "echo 'npm error code ENOSPC' >&2; exit 1" });
+    assert.equal(await scheduled(t), 1);
+    assert.equal(readOutcome(t.home)?.result, 'failed');
+    assert.equal(readOutcome(t.home)?.why, 'npm error code ENOSPC');
+    assert.match(events(t), /\n\S+ auto-update: failed — npm error code ENOSPC\n$/);
+    assert.equal(t.version(), '0.17.0');
+    assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
+  });
+
+  test('with the setting off it does nothing and records nothing', async () => {
+    const t = await nightly();
+    settings(t, '{"autoUpdate": "off"}');
+    assert.equal(await scheduled(t), 0);
+    assert.equal(t.output(), 'Auto-update is off: nothing done.');
+    assert.equal(readOutcome(t.home), null);
+    assert.equal(events(t), '');
+    assert.deepEqual(t.did(), []);
+  });
+
+  test('an unreadable watch.json records failed and updates nothing', async () => {
+    const t = await nightly();
+    settings(t, '{nope');
+    assert.equal(await scheduled(t), 1);
+    assert.equal(readOutcome(t.home)?.result, 'failed');
+    assert.match(readOutcome(t.home)?.why ?? '', /watch\.json is not valid JSON/);
+    assert.match(events(t), /auto-update: failed — ~\/\.config\/temper\/watch\.json is not valid JSON/);
+    assert.deepEqual(installs(t), []);
+    assert.equal(t.version(), '0.17.0');
+  });
+
+  test('another command at work records failed: another command is at work', async (ctx) => {
+    const other = await temperProcess(ctx, 'update');
+    try {
+      const t = await nightly();
+      holdLock(t.home, 'update', other.pid);
+      assert.equal(await scheduled(t), 1);
+      assert.equal(readOutcome(t.home)?.why, 'another command is at work');
+      assert.match(events(t), /auto-update: failed — another command is at work\n$/);
+      assert.deepEqual(installs(t), []);
+    } finally {
+      await other.end();
+    }
+  });
+
+  test('it waits for the card, logs the wait once, then updates', async () => {
+    const t = await nightly();
+    t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
+    onSleep(t, [() => {}, () => t.seen()]);
+    assert.equal(await scheduled(t), 0, t.output());
+    const waits = events(t).match(/auto-update: waiting — LINK-20 is being built/g) ?? [];
+    assert.equal(waits.length, 1);
+    assert.match(events(t), /auto-update: updated — 0\.17\.0 → 0\.18\.0\n$/);
+    assert.equal(t.version(), '0.18.0');
+  });
+
+  test('it never cuts the card off', async () => {
+    const t = await nightly();
+    t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
+    let ended = -1;
+    onSleep(t, [
+      () => {
+        ended = t.all().length;
+        t.seen();
+      },
+    ]);
+    assert.equal(await scheduled(t), 0, t.output());
+    assert.ok(ended >= 0);
+    assert.ok(t.all().indexOf(SWITCH('stop')) >= ended);
+    assert.ok(t.all().indexOf(INSTALL) > t.all().indexOf(SWITCH('stop')));
+  });
+
+  test('scheduled-update is not listed in temper --help', async () => {
+    const t = await nightly();
+    assert.equal(await main(['--help'], t.vm), 0);
+    assert.doesNotMatch(t.output(), /scheduled-update/);
+  });
+});
