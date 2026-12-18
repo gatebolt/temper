@@ -178,7 +178,7 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      a number (`LINK-12`), so a key is letters and digits in runs joined by single
      dashes (`APP2`, `LINK-SHORTENER`); `project-create` refuses anything else,
      and `project-link` refuses a project whose key is anything else. Then run
-     `temper-board project-create --workspace <workspace id> --json '{"name":"<name>","slug":"<key>","github":"<owner>/<repo>"}'`.
+     `temper-board project-create --workspace <workspace id> --json '{"name":"<name>","slug":"<key, lowercase>","github":"<owner>/<repo>"}'`.
      It adds temper's columns and the workspace labels too; report them as for
      an existing project (`renamedColumns`, `addedColumns`, `reordered`,
      `addedLabels`, `bot`), then follow the column notes below.
