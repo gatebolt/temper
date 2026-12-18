@@ -36,9 +36,16 @@ test('star on either side', () => {
 test('matching is case-sensitive', () => {
   const a = resolveWatchList(['GateBolt/ROW'], seen);
   assert.deepEqual(a.boards, []);
-  assert.deepEqual(a.problems, ['GateBolt/ROW: no board ROW in GateBolt']);
+  assert.deepEqual(a.problems, ['GateBolt/ROW: no board ROW in GateBolt (did you mean row?)']);
   const b = resolveWatchList(['gatebolt/*'], seen);
   assert.deepEqual(b.problems, ["gatebolt/*: the bot hasn't joined a workspace named gatebolt"]);
+});
+
+test('a star workspace says when the board exists but is not linked', () => {
+  assert.deepEqual(resolveWatchList(['*/NOTE', '*/ROW'], seen).problems, [
+    "*/NOTE: board NOTE isn't linked (no GitHub: line)",
+    '*/ROW: no board ROW in any workspace the bot has joined (did you mean row?)',
+  ]);
 });
 
 test('each kind of bad entry has its own reason', () => {

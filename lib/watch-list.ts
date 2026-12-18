@@ -46,12 +46,21 @@ export function resolveWatchList(list: WatchList, seen: SeenWorkspace[]): { boar
 }
 
 function whyNone(wsSide: string, boardSide: string, spaces: SeenWorkspace[]) {
+  const slugs = spaces.flatMap((w) => w.projects.map((p) => p.slug));
+  const unlinked = slugs.includes(boardSide);
   if (wsSide === '*') {
-    return boardSide === '*' ? 'no linked board in any workspace the bot has joined'
-      : `no board ${boardSide} in any workspace the bot has joined`;
+    if (boardSide === '*') return 'no linked board in any workspace the bot has joined';
+    return unlinked ? `board ${boardSide} isn't linked (no GitHub: line)`
+      : `no board ${boardSide} in any workspace the bot has joined${hint(boardSide, slugs)}`;
   }
   if (!spaces.length) return `the bot hasn't joined a workspace named ${wsSide}`;
   if (boardSide === '*') return `no linked board in ${wsSide}`;
-  const unlinked = spaces.some((w) => w.projects.some((p) => p.slug === boardSide));
-  return unlinked ? `board ${boardSide} in ${wsSide} isn't linked (no GitHub: line)` : `no board ${boardSide} in ${wsSide}`;
+  return unlinked ? `board ${boardSide} in ${wsSide} isn't linked (no GitHub: line)`
+    : `no board ${boardSide} in ${wsSide}${hint(boardSide, slugs)}`;
+}
+
+// Matching stays case-sensitive; this only says what was probably meant.
+function hint(boardSide: string, slugs: string[]) {
+  const near = slugs.find((s) => s.toLowerCase() === boardSide.toLowerCase());
+  return near ? ` (did you mean ${near}?)` : '';
 }
