@@ -6,6 +6,7 @@ import { SANDBOX_TYPES, isSandboxType } from '../sandbox.ts';
 import type { SandboxType } from '../sandbox.ts';
 import { readWatchSettings } from '../watch.ts';
 import { printChecks } from './checks.ts';
+import type { Check } from './checks.ts';
 import type { Vm } from './context.ts';
 import { pausedNote } from './control.ts';
 import { isLink, writeWhole } from './disk.ts';
@@ -43,7 +44,27 @@ function readSetting(vm: Vm): SandboxType | Error {
   }
 }
 
-async function setType(vm: Vm, type: SandboxType, now: boolean): Promise<number> {
+// Shows what was found and what changes, then asks. Nothing is written before it says yes.
+async function agreed(vm: Vm, current: SandboxType, checks: Check[], yes: boolean): Promise<boolean> {
+  vm.out('Checking the sandbox…');
+  printChecks(vm, checks);
+  vm.out(`sandbox: ${current} → incus`);
+  vm.out(
+    (await serviceState(vm)) === 'running'
+      ? "The watcher restarts with it after the card it's building (now with --now)."
+      : "The watcher isn't running: its next start uses it.",
+  );
+  if (yes) return true;
+  if (!vm.term.isTTY) {
+    vm.err("There's no terminal to ask in: run it in a terminal, or pass --yes.");
+    return false;
+  }
+  if (await vm.term.confirm('Use Incus sandboxing?')) return true;
+  vm.err('Nothing was changed.');
+  return false;
+}
+
+async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): Promise<number> {
   const current = readSetting(vm);
   if (current instanceof Error) {
     vm.err(current.message);
@@ -69,6 +90,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean): Promise<number>
     vm.err(`Nothing was changed. Fix ${these} and run temper sandbox ${type} again.`);
     return 1;
   }
+  if (type === 'incus' && !(await agreed(vm, current, checks, yes))) return 1;
 
   const outcome = await lockedInTurn(vm, 'sandbox', async (own): Promise<Outcome | null> => {
     const write = () => writeSetting(own.home, type);
@@ -92,7 +114,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean): Promise<number>
   if (outcome?.state === 'up') {
     vm.out(`${done}. The watcher restarted with it.`);
     if (type !== 'off')
-      vm.out('Until cards can run in containers, the watcher refuses to start; temper logs says why.');
+      vm.out('Until the network wall and login proxy are built, the watcher refuses to start; temper logs says why.');
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
   } else {
@@ -107,29 +129,32 @@ const TYPES = SANDBOX_TYPES.join(' or ');
 export const sandbox: Command = {
   name: 'sandbox',
   summary: `Set the sandbox, ${TYPES}, or say which is set.`,
-  help: `Usage: temper sandbox [${SANDBOX_TYPES.join('|')}] [--now]
+  help: `Usage: temper sandbox [${SANDBOX_TYPES.join('|')}] [--now] [--yes]
 
 Set the sandbox cards run in, or with no argument say which is set.
 
   off    Cards run on the VM as the watcher's user. No checks.
   incus  Cards run in Incus containers. It first runs the same Incus checks
-         as temper install, and changes nothing until they pass.
+         as temper install, changes nothing until they pass, and then asks
+         before switching.
 
 The other settings in ~/.config/temper/watch.json are kept.
 
 A running watcher has to restart for it, after the card being built. --now
-restarts it at once: the card is cut off and built again later.`,
+restarts it at once: the card is cut off and built again later.
+
+--yes answers the question for incus, for when there is no terminal.`,
   async run(args, vm) {
     const { values, positionals } = parseArgs({
       args,
-      options: { now: { type: 'boolean', default: false } },
+      options: { now: { type: 'boolean', default: false }, yes: { type: 'boolean', default: false } },
       allowPositionals: true,
     });
     const [which, ...more] = positionals;
     if (more.length || (which !== undefined && !isSandboxType(which))) {
       throw new UsageError(`say which: ${SANDBOX_TYPES.map((type) => `temper sandbox ${type}`).join(' or ')}`);
     }
-    if (which !== undefined) return setType(vm, which, values.now);
+    if (which !== undefined) return setType(vm, which, values.now, values.yes);
     const current = readSetting(vm);
     if (current instanceof Error) {
       vm.err(current.message);

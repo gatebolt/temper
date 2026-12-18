@@ -21,11 +21,19 @@ function socket() {
   return file;
 }
 
-type Options = { settings?: string | null; running?: boolean; programs?: Record<string, string> };
+type Options = {
+  settings?: string | null;
+  running?: boolean;
+  programs?: Record<string, string>;
+  answers?: string[];
+  tty?: boolean;
+};
 
 // A watcher that runs, on a VM ready for sandboxing. `settings` is watch.json's text, null for none.
-async function vm({ settings = '{}', running = true, programs = {} }: Options = {}) {
+async function vm({ settings = '{}', running = true, programs = {}, answers = ['y'], tty = true }: Options = {}) {
   const t = fakeVm({
+    answers,
+    tty,
     env: { INCUS_SOCKET: socket() },
     // Missing, as a shell says it: the checks also look in /usr/bin, where a CI runner has a real docker.
     programs: { docker: 'echo "docker: not found" >&2; exit 127', ...programs },
@@ -56,7 +64,8 @@ const imageMissing = {
 
 const ON = '{"sandbox": "incus"}';
 const OFF = '{"sandbox": "off"}';
-const REFUSES = 'Until cards can run in containers, the watcher refuses to start; temper logs says why.';
+const REFUSES = 'Until the network wall and login proxy are built, the watcher refuses to start; temper logs says why.';
+const QUESTION = 'Use Incus sandboxing?';
 
 test('no argument says which sandbox is set', async () => {
   for (const [settings, said] of [
@@ -87,6 +96,8 @@ test('incus, with a check broken, shows it and changes nothing', async () => {
   assert.ok(t.output().endsWith('Nothing was changed. Fix this and run temper sandbox incus again.'), t.output());
   assert.equal(t.read(), before);
   assert.deepEqual(t.restarts(), []);
+  assert.ok(!t.output().includes(QUESTION), t.output());
+  assert.equal(t.answers.length, 1);
 });
 
 test('incus, with two checks broken, counts them', async () => {
@@ -102,6 +113,57 @@ test('incus, with every check passing, sets the sandbox and keeps the other sett
   assert.equal(t.read(), '{\n  "cardCostLimitUsd": 40,\n  "sandbox": "incus"\n}\n');
   assert.equal(statSync(t.file).mode & 0o777, 0o640);
   assert.ok(t.calls('incus').length > 0);
+});
+
+test('incus asks first, and a yes switches', async () => {
+  for (const [running, said] of [
+    [true, "The watcher restarts with it after the card it's building (now with --now)."],
+    [false, "The watcher isn't running: its next start uses it."],
+  ] as const) {
+    const t = await vm({ settings: OFF, running });
+    assert.equal(await t.sandbox('incus', '--now'), 0, t.output());
+    const out = t.output();
+    const at = (text: string) => out.indexOf(text);
+    assert.ok(at('Checking the sandbox…') >= 0, out);
+    assert.ok(at('Checking the sandbox…') < at('sandbox: off → incus'), out);
+    assert.ok(at('sandbox: off → incus') < at(said), out);
+    assert.ok(at(said) < at(QUESTION), out);
+    assert.ok(at(QUESTION) < at('Sandbox set to incus'), out);
+    assert.deepEqual(JSON.parse(t.read()), { sandbox: 'incus' });
+  }
+});
+
+test('incus, with anything but a yes, changes nothing', async () => {
+  for (const answer of ['', 'n', 'nah']) {
+    const t = await vm({ settings: OFF, answers: [answer] });
+    assert.equal(await t.sandbox('incus'), 1);
+    assert.ok(t.output().includes(QUESTION), t.output());
+    assert.equal(t.stderr(), 'Nothing was changed.');
+    assert.equal(t.read(), OFF);
+    assert.deepEqual(t.restarts(), []);
+  }
+});
+
+test('incus, with no terminal, says to pass --yes and asks nothing', async () => {
+  const t = await vm({ settings: OFF, tty: false });
+  assert.equal(await t.sandbox('incus'), 1);
+  assert.equal(t.stderr(), "There's no terminal to ask in: run it in a terminal, or pass --yes.");
+  assert.ok(!t.output().includes(QUESTION), t.output());
+  assert.equal(t.read(), OFF);
+  assert.deepEqual(t.restarts(), []);
+});
+
+test('incus --yes switches without asking, even with no terminal', async () => {
+  const t = await vm({ settings: OFF, tty: false, running: false });
+  assert.equal(await t.sandbox('incus', '--yes'), 0, t.output());
+  assert.ok(!t.output().includes(QUESTION), t.output());
+  assert.deepEqual(JSON.parse(t.read()), { sandbox: 'incus' });
+});
+
+test('off asks nothing', async () => {
+  const t = await vm({ settings: ON, tty: false, running: false });
+  assert.equal(await t.sandbox('off'), 0, t.output());
+  assert.ok(!t.output().includes(QUESTION), t.output());
 });
 
 test('incus, with no watch.json, creates it', async () => {
@@ -166,7 +228,7 @@ test('a running watcher restarts with the new setting', async () => {
   assert.equal(await on.sandbox('incus', '--now'), 0, on.output());
   assert.deepEqual(JSON.parse(on.read()), { sandbox: 'incus' });
   assert.deepEqual(on.restarts(), [RESTART]);
-  assert.equal(on.output(), `Sandbox set to incus. The watcher restarted with it.\n${REFUSES}`);
+  assert.ok(on.output().endsWith(`Sandbox set to incus. The watcher restarted with it.\n${REFUSES}`), on.output());
   assert.equal(readPause(on.home), null);
 
   const off = await vm({ settings: ON });
@@ -232,7 +294,7 @@ test('a watcher that is not running is not started: its next start uses the sett
     const v = await vm({ settings: OFF, running: false });
     rmSync(unitPath(v.home));
     assert.equal(await v.sandbox('incus'), 0, v.output());
-    assert.equal(v.output(), `Sandbox set to incus.\n${NOT_RUNNING}`);
+    assert.ok(v.output().endsWith(`Sandbox set to incus.\n${NOT_RUNNING}`), v.output());
     assert.deepEqual(v.restarts(), []);
   });
 });
