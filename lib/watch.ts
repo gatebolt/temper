@@ -1214,7 +1214,7 @@ const runIncus = (o: Options) => runProgram(withoutSecrets(o.env), CONTAINER_RUN
 
 async function deleteContainers(o: Options) {
   try {
-    const { deleted, failed } = await removeLeftovers(runProgram(o.env, CONTAINER_RUN_MS));
+    const { deleted, failed } = await removeLeftovers(runIncus(o));
     if (deleted.length) {
       o.post(`watch: deleted ${deleted.length} card container${deleted.length === 1 ? '' : 's'} that a killed watcher left`);
     }
