@@ -42,7 +42,9 @@ rolling back with `npm install -g`) are untouched.
 
 ## Implementation Decisions
 
-- Both manifests go from 0.19.0 to 0.0.1. Nothing in the code compares version numbers, so a lower number breaks nothing. The release script raises whatever is in the manifests and needs no change.
+- Both manifests go from 0.19.0 to 0.0.1. The release script raises whatever is in the manifests and needs no change.
+- `temper update` installs only a higher version (`isNewer`, used by the update command and by the status check that tells a watcher on a higher version it restarts by itself). So a VM already on 0.19.0 (temper-rig is one) treats 0.0.x as older and never updates, and the nightly auto-update being built in TEMPER-69 won't move it either. The update code is not changed for this. Instead the README's release guide gets a one-time step, also in the pull request description: any VM on 0.19.0 runs `npm install -g @gatebolt/temper@0.0.1`, then `temper start`.
+- Tests whose sample "older" watcher version is now higher than 0.0.1 (`0.16.9` in the status tests) get a sample that is still older than the installed version.
 - Claude Code updates a plugin when its version differs, not only when it is higher (see `research/plugin-version-downgrade.md`), so the lower plugin version installs.
 - The README's release guide: the hand-publish step's example becomes 0.0.1 / `v0.0.1`, and the button step's example becomes "0.0.2 after 0.0.1, with patch".
 - The README loses the "Upgrade a VM from before 0.19.0" section and every "coming from before 0.17.0" note. Links pointing at that section are removed or redirected.
@@ -64,10 +66,11 @@ rolling back with `npm install -g`) are untouched.
 ## Out of Scope
 
 - Publishing to npm, tagging, or pressing the release button.
-- Any change to `temper update`, roll-back, the release workflow or the release script.
+- Any change to `temper update` (including its higher-version-only rule), roll-back, the release workflow or the release script.
 - Renaming the `temper-watch` service or its state folders.
-- Changing sample version numbers in test fixtures.
+- Changing sample version numbers in test fixtures, except where one stops being older than 0.0.1.
 
 ## Further Notes
 
+- After merging, any VM on 0.19.0 runs `npm install -g @gatebolt/temper@0.0.1`, then `temper start`: `temper update` won't go to a lower version.
 - After merging, the maintainer runs `claude plugin update temper@temper` once on their own machine: local marketplaces don't auto-update.

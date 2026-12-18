@@ -34,6 +34,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 
 - Commits: subject line only, no body, no trailer (not even Co-Authored-By); lowercase, at most 80 characters, saying what changed; one logical change per commit.
 - No new tests. Tests that exist only for a pre-0.19.0 watcher or a pre-0.17.0 VM are deleted; every other test passes unchanged except for wording that names an old version or "the old command".
+- `temper update` installs only a higher version (`isNewer` in `lib/version.ts`); `lib/vm/update.ts` is not changed. A sample version used as "older than installed" must be older than 0.0.1 (use `0.0.0`).
 - After the work, `grep -rnE 'before 0\.1[0-9]|0\.19\.0|0\.17\.0' lib README.md` finds nothing. Test fixtures' sample versions (`0.17.0` in `test/release.test.ts`, `version: '0.19.0'` in fake reports, `0.17.0`/`0.16.9` in `test/vm-update.test.ts`, the plugin cache path in `test/vm-install.test.ts`) stay.
 - The systemd service stays named `temper-watch`. Tests where an old plugin-folder script is just one example of "another copy of temper" (`test/vm-control.test.ts`, `test/vm-uninstall.test.ts`) stay.
 - Defensive reading of the status file (missing, not JSON, not an object) stays.
@@ -57,6 +58,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 **Interfaces:** none.
 
 - [ ] **Step 1:** Set `"version": "0.0.1"` in both manifests. Leave `pnpm-lock.yaml` alone unless `pnpm install --frozen-lockfile` says it's out of date (the root project's version isn't in it).
+- [ ] **Step 2a:** In the README release guide, add a one-time step: any VM on 0.19.0 runs `npm install -g @gatebolt/temper@0.0.1`, then `temper start`, because `temper update` installs only a higher version.
 - [ ] **Step 2:** In the README release guide, the hand-publish example becomes "For 0.0.1:" with `git tag v0.0.1` / `git push origin v0.0.1`, and step 5 becomes "It gets the next number: 0.0.2 after 0.0.1, with patch."
 - [ ] **Step 3:** Run `node --test test/package.test.ts test/release.test.ts` and `claude plugin validate .`. Expected: pass.
 - [ ] **Step 4:** Commit: `reset the version to 0.0.1`
