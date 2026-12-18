@@ -545,7 +545,7 @@ Run it again at any time to repair the setup.
   the same checks as `temper install`. The watcher restarts for it after the card being
   built, or at once with `--now`. `temper sandbox` says which is set. See
   [docs/sandbox.md](docs/sandbox.md).
-- **`temper boards`** shows the boards the watcher can see and which it builds from.
+- **`temper boards`** ([limit a watcher](#limit-a-watcher-to-some-boards)) shows the boards the watcher can see and which it builds from.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
@@ -707,6 +707,21 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 The VM's GitHub token needs push and pull request rights only (see
 [Before you run the watcher](#before-you-run-the-watcher)), so the watcher can
 never merge to a protected main or change the repo's settings.
+
+### Limit a watcher to some boards
+
+By default a watcher builds from every linked board the bot can see. To limit it, add
+a `watch` list to `~/.config/temper/watch.json`, as
+`{"watch": ["GateBolt/*", "temper-rig/rig"]}`. Each entry is `<workspace>/<board>`,
+written as Kaneo shows them on cards and case-sensitive. A `*` as a whole side means
+every one. With no `watch` key, it builds from all boards. An entry that matches
+nothing, or a malformed list, stops the watcher, at start-up or later, and
+`temper status` shows it as broken.
+
+`temper boards` shows what it builds from. `temper boards <entry>...` checks each
+entry, warns about In Progress or In Review cards on boards being dropped, and asks
+before it saves. `temper boards --all` goes back to every board. A running watcher
+picks up the change after its current card, with no restart.
 
 ### Budgets
 
@@ -1161,7 +1176,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)), and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |

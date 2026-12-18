@@ -817,3 +817,10 @@ test('a board command that fails outright stops the run', () => {
   assert.match(text, /exits non-zero or times out[^.]*show its message[^.]*stop/i);
   assert.match(text, /don't say any board was fixed[^.]*safe[^.]*finishes what is left/i);
 });
+
+test('setup creates a new project with the key as typed', () => {
+  const line = command('setup').split('\n').find((l) => l.includes('temper-board project-create'));
+  assert.ok(line);
+  assert.doesNotMatch(line, /lowercase/);
+  assert.match(line, /"slug":"<key>"/);
+});
