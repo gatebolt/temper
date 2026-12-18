@@ -7,6 +7,7 @@ import type { SandboxType } from '../sandbox.ts';
 import { readWatchSettings } from '../watch.ts';
 import { printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
+import { pausedNote } from './control.ts';
 import { isLink, writeWhole } from './disk.ts';
 import { bringUp, finishesFirst, printDown, whileIdle } from './drain.ts';
 import type { Outcome } from './drain.ts';
@@ -72,6 +73,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean): Promise<number>
   const outcome = await lockedInTurn(vm, 'sandbox', async (own): Promise<Outcome | null> => {
     const write = () => writeSetting(own.home, type);
     if ((await serviceState(own)) !== 'running') {
+      if (own.signal.aborted) throw new Cancelled();
       write();
       return null;
     }
@@ -91,6 +93,8 @@ async function setType(vm: Vm, type: SandboxType, now: boolean): Promise<number>
     vm.out(`${done}. The watcher restarted with it.`);
     if (type !== 'off')
       vm.out('Until cards can run in containers, the watcher refuses to start; temper logs says why.');
+    const paused = pausedNote(vm);
+    if (paused) vm.out(paused);
   } else {
     vm.out(`${done}.`);
     vm.out("The watcher isn't running: its next start uses it.");

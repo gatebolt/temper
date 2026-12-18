@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SANDBOX_DOCS } from '../lib/sandbox.ts';
 import { main } from '../lib/vm/main.ts';
-import { readPause } from '../lib/vm/pause.ts';
+import { readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, unitPath, writeUnit } from '../lib/vm/service.ts';
-import { INCUS, fakeVm, knows } from './helpers/fake-vm.ts';
+import { INCUS, NOON, fakeVm, knows } from './helpers/fake-vm.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 process.env.TZ = 'UTC';
@@ -257,6 +257,31 @@ test('a watch.json that is a link is refused', async () => {
   assert.equal(await t.sandbox('off'), 1);
   assert.equal(t.stderr(), '~/.config/temper/watch.json is a link; nothing was changed.');
   assert.equal(readFileSync(elsewhere, 'utf8'), ON);
-  assert.ok(existsSync(t.file));
+  assert.ok(lstatSync(t.file).isSymbolicLink());
   assert.deepEqual(t.restarts(), []);
+});
+
+test('a watcher paused by the user is restarted, and said to be still paused', async () => {
+  const t = await vm({ settings: ON });
+  writePause(t.home, 'user', () => NOON);
+  assert.equal(await t.sandbox('off', '--now'), 0, t.output());
+  assert.equal(
+    t.output(),
+    'Sandbox set to off. The watcher restarted with it.\n' +
+      'Still paused since 12:00: no new card starts until temper resume.',
+  );
+  assert.deepEqual(readPause(t.home), { since: '2026-12-17T12:00:00.000Z', by: 'user' });
+});
+
+test('Ctrl-C before the setting is written leaves it as it was', async () => {
+  const t = await vm({ settings: ON, running: false });
+  const { run } = t.vm;
+  // Just after the watcher is found stopped.
+  t.vm.run = async (cmd, args, options) => {
+    const result = await run(cmd, args, options);
+    if (cmd === 'systemctl' && args.includes('is-active')) t.cancel();
+    return result;
+  };
+  assert.equal(await t.sandbox('off'), 130);
+  assert.equal(t.read(), ON);
 });
