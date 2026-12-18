@@ -1817,8 +1817,8 @@ async function cycle(o: CycleOptions, m: Memo) {
 export async function runCycle(opts: WatchOptions) {
   const m = memoOf(opts);
   const o = resolveOptions(opts, m) as CycleOptions;
-  // In container mode the claude that runs is the container's own.
-  if (!containersOn(o)) o.claude = resolveClaude(opts.claude, o.env);
+  const claude = claudeFor(o, opts.claude);
+  if (claude) o.claude = claude;
   await startKeys(o, m);
   // A role changed since a check passed shows no 403 until the bot tries what it lost or gained: each new key asks
   // again.
@@ -1851,6 +1851,8 @@ export const SANDBOX_UNFINISHED_WARNING = 'watch: warning — TEMPER_SANDBOX_UNF
   + 'with no network wall and no login proxy; for the step-2 live check only';
 // Only the exact value 1, from the watcher's own environment: a test-only way past the refusal until step 3.
 const containersOn = (o: Options) => o.sandbox === 'incus' && o.env.TEMPER_SANDBOX_UNFINISHED === '1';
+// In container mode the claude that runs is the container's own.
+const claudeFor = (o: Options, given?: string) => (containersOn(o) ? given : resolveClaude(given, o.env));
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
@@ -1909,8 +1911,7 @@ export async function runWatcher(given: WatchOptions) {
   const opts = { ...given };
   const m = memoOf(opts);
   const o = resolveOptions(opts, m);
-  // In container mode the claude that runs is the container's own.
-  if (!containersOn(o)) opts.claude = resolveClaude(given.claude, o.env);
+  opts.claude = claudeFor(o, given.claude);
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
