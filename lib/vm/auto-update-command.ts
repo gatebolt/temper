@@ -9,7 +9,7 @@ import { isLink } from './disk.ts';
 import { locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { removeTimer, timerFacts, unitPath, writeTimer } from './service.ts';
-import { SETTINGS_SHOWN, settingsFile, writeWatchSetting } from './settings-file.ts';
+import { WATCH_SHOWN, watchFile, writeWatchKey } from './watch-file.ts';
 
 function readSetting(vm: Vm): AutoUpdate | Error {
   try {
@@ -33,8 +33,8 @@ async function setAutoUpdate(vm: Vm, which: AutoUpdate): Promise<number> {
     vm.err('Nothing was changed.');
     return 1;
   }
-  if (isLink(settingsFile(vm.home))) {
-    vm.err(`${SETTINGS_SHOWN} is a link; nothing was changed.`);
+  if (isLink(watchFile(vm.home))) {
+    vm.err(`${WATCH_SHOWN} is a link; nothing was changed.`);
     return 1;
   }
   if (current === which && (await timerMatches(vm, which))) {
@@ -42,7 +42,7 @@ async function setAutoUpdate(vm: Vm, which: AutoUpdate): Promise<number> {
     return 0;
   }
   await locked(vm, 'auto-update', async (own) => {
-    writeWatchSetting(own.home, 'autoUpdate', which);
+    writeWatchKey(own.home, 'autoUpdate', which);
     if (which === 'off') await removeTimer(own);
     else if (existsSync(unitPath(own.home))) await writeTimer(own);
     else own.out('No watcher is installed: temper install sets up the timer.');

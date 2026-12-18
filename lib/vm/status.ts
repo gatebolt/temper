@@ -32,7 +32,7 @@ import { limited } from './programs.ts';
 import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
 import { readStatus, timerFacts } from './service.ts';
 import type { ServiceState } from './service.ts';
-import { SETTINGS_SHOWN } from './settings-file.ts';
+import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
 import { readOutcome } from './update-outcome.ts';
 import type { UpdateOutcome } from './update-outcome.ts';
@@ -63,7 +63,7 @@ function lastRun(vm: Vm, o: UpdateOutcome) {
 
 // `setting` is null when watch.json can't be read.
 export function autoUpdateLine(vm: Vm, setting: AutoUpdate | null, outcome: UpdateOutcome | null, next: string | null) {
-  if (setting === null) return `Auto-update: unknown — ${SETTINGS_SHOWN} can't be read`;
+  if (setting === null) return `Auto-update: unknown — ${WATCH_SHOWN} can't be read`;
   if (setting === 'off') return 'Auto-update: off — temper auto-update on switches it on';
   const last = outcome ? lastRun(vm, outcome) : "hasn't run yet";
   return `Auto-update: on — ${last}${next ? `; next run ${localTime(vm, next)}` : ''}`;

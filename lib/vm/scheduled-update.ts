@@ -6,7 +6,7 @@ import { hide } from './context.ts';
 import type { Vm } from './context.ts';
 import type { Command } from './main.ts';
 import { readStatus } from './service.ts';
-import { SETTINGS_SHOWN } from './settings-file.ts';
+import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
 import { failureText, logOutcome, recorded, saveOutcome } from './update-outcome.ts';
 import type { UpdateOutcome } from './update-outcome.ts';
@@ -57,7 +57,7 @@ What the nightly timer runs: temper update, which waits for the card being built
     };
     const on = settingOn(vm);
     if (on instanceof Error) {
-      const why = failureText(vm, on, `${SETTINGS_SHOWN} can't be read`);
+      const why = failureText(vm, on, `${WATCH_SHOWN} can't be read`);
       vm.err(hide(vm.secrets, on.message));
       logOutcome(vm, WHO, end({ at, result: 'failed', why }));
       return 1;

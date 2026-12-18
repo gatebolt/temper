@@ -10,7 +10,7 @@ import { githubChecks, kaneoCheck, repoAccess, toolChecks } from '../lib/vm/chec
 import { main } from '../lib/vm/main.ts';
 import { writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, writeTimer, writeUnit } from '../lib/vm/service.ts';
-import { writeWatchSetting } from '../lib/vm/settings-file.ts';
+import { writeWatchKey } from '../lib/vm/watch-file.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import {
   CLAUDE,
@@ -177,7 +177,7 @@ describe('the Auto-update line', { concurrency: 4 }, () => {
 
   test('status says it is off', async () => {
     const t = await healthy();
-    writeWatchSetting(t.home, 'autoUpdate', 'off');
+    writeWatchKey(t.home, 'autoUpdate', 'off');
     ran(t, { result: 'newest', to: '0.20.0' });
     assert.equal(await autoUpdateLine(t), 'Auto-update: off — temper auto-update on switches it on');
   });
