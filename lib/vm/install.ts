@@ -3,7 +3,6 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { BOT_FILE_REL, KEY_FILE_REL, botFilePath, keyFilePath } from '../keyfile.ts';
-import { sandboxChecks } from '../sandbox.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
@@ -27,7 +26,7 @@ import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
 import { findClaude, limited } from './programs.ts';
-import { sandboxSetting } from './sandbox-setting.ts';
+import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
 import {
@@ -35,7 +34,6 @@ import {
   asService,
   enable,
   isUnitCurrent,
-  serviceGroups,
   strayWatcher,
   unfit,
   unitPath,
@@ -92,7 +90,7 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
     readPlugins(vm, INSTALLING),
     serviceFacts(vm),
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
-    sandbox ? serviceGroups(vm).then((groups) => sandboxChecks(asService(vm, INSTALLING).run, vm.env, groups)) : [],
+    sandbox ? sandboxSurvey(vm, INSTALLING) : [],
   ]);
   const checks = [...problem, ...tools, ...isolation, ...keyring, ...(await serviceProblems(vm, facts))];
   if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));

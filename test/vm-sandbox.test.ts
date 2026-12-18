@@ -245,6 +245,7 @@ test('a bad watch.json is a broken check', async () => {
   const t = await ready({ sandbox: 'yes' });
   const { code, checks } = await status(t);
   shows(checks, '~/.config/temper/watch.json: sandbox must be true or false', 'correct ~/.config/temper/watch.json');
+  assert.doesNotMatch(checks, /sandbox — off/);
   assert.deepEqual(t.calls('incus'), []);
   assert.equal(code, 1);
 });
