@@ -2324,6 +2324,8 @@ const incusCalls = (bin) => readFileSync(join(bin, 'incus.calls'), 'utf8').trim(
 test('runWatcher with incus and the switch deletes tagged leftovers, warns, and never warns unsandboxed', async () => {
   const t = await setup();
   const opts = incusReady(t);
+  // No claude on the VM: the watcher must not stop for it.
+  delete opts.claude;
   writeFileSync(join(opts.bin, 'incus.list.json'), JSON.stringify(LISTED));
   await startedInContainerMode(t, opts);
   assert.equal(count(t.events(), `${SANDBOX_UNFINISHED_WARNING}\n`), 1);

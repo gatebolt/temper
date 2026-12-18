@@ -1765,7 +1765,8 @@ async function cycle(o: CycleOptions, m: Memo) {
 export async function runCycle(opts: WatchOptions) {
   const m = memoOf(opts);
   const o = resolveOptions(opts, m) as CycleOptions;
-  o.claude = resolveClaude(opts.claude, o.env);
+  // In container mode the claude that runs is the container's own.
+  if (!containersOn(o)) o.claude = resolveClaude(opts.claude, o.env);
   await startKeys(o, m);
   // A role changed since a check passed shows no 403 until the bot tries what it lost or gained: each new key asks
   // again.
@@ -1852,7 +1853,7 @@ export async function runWatcher(given: WatchOptions) {
   const opts = { ...given };
   const m = memoOf(opts);
   const o = resolveOptions(opts, m);
-  // Cards in containers run the container's own claude.
+  // In container mode the claude that runs is the container's own.
   if (!containersOn(o)) opts.claude = resolveClaude(given.claude, o.env);
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
