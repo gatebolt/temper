@@ -180,10 +180,10 @@ export async function sandboxChecks(run: Run, env: NodeJS.ProcessEnv, groups?: n
 }
 
 // For the watcher, which has no Vm. A missing program is status 127, as in a shell, and one cut off by the limit 124.
-export function runProgram(env: NodeJS.ProcessEnv): Run {
+export function runProgram(env: NodeJS.ProcessEnv, timeoutMs = RUN_MS): Run {
   return (cmd, args) =>
     new Promise((resolve) => {
-      execFile(cmd, args, { env, timeout: RUN_MS, encoding: 'utf8' }, (err, stdout, stderr) => {
+      execFile(cmd, args, { env, timeout: timeoutMs, encoding: 'utf8' }, (err, stdout, stderr) => {
         if (!err) return resolve({ status: 0, stdout, stderr });
         const failure = err as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
         if (failure.code === 'ENOENT') return resolve({ status: 127, stdout, stderr: stderr || `${cmd}: not found` });
