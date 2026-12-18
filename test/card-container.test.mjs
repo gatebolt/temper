@@ -42,7 +42,7 @@ function clone(name = 'app', main = 'main') {
 // The host's own credential-free remote; the clone's origin carries a token that must never be used.
 const REMOTE = 'https://github.com/o/app-from-host.git';
 
-// Runs prepare with `answer` behind the fake; `heads` is the bundle's refs when it was pushed.
+// `heads` is the bundle's refs when it was pushed.
 async function prepared(opts = {}, { main = 'main', answer = () => ({}), pause = pauses().pause } = {}) {
   const dir = clone('app', main);
   const tmpDir = tempDir('temper-cc-tmp-');

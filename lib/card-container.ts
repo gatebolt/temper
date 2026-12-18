@@ -91,8 +91,7 @@ function sessionCommand(o: { name: string; cwd: string; ticket: string; sessionI
   };
 }
 
-// Launches the card's container, fills it with the plugin and the card's repo, and returns the session to run on the
-// VM. `claudeArgs` leaves out the plugin dir.
+// `claudeArgs` leaves out the plugin dir: prepare adds it.
 export async function prepare(run: Run, o: {
   name: string; ticket: string; limits: SandboxLimits; pause: (ms: number) => Promise<void>; pluginDir: string;
   clone: string; main: string; base: string; branch?: string; remote: string; tmpDir: string; sessionId: string;
