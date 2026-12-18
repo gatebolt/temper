@@ -504,7 +504,8 @@ sessions run on the same machine. Limit what that token can reach:
 - **Card sessions share the watcher's Linux user** until sandboxing (TEMPER-1)
   lands. The guards below keep a card from the token and from the watcher's own
   files by matching commands, which a script can get past: give the VM nothing
-  that user shouldn't have.
+  that user shouldn't have. Sandboxing has a setting and a setup, in
+  [docs/sandbox.md](docs/sandbox.md), but cards can't run in it yet.
 
 ### The `temper` command
 
@@ -721,7 +722,9 @@ Moving a card out of Blocked resets its budgets.
 
 **Run the watcher only on a dedicated Linux VM.** Card sessions run unsandboxed,
 with your rights, so a card can do anything your user can. The watcher refuses
-macOS. Sandboxing is out of scope for now. What temper does about it:
+macOS. Sandboxing (TEMPER-1) is being built: [docs/sandbox.md](docs/sandbox.md)
+sets up the VM and the image, but cards can't run in it yet, and the watcher refuses
+to start while it's on. What temper does about it:
 
 - **CC Safety Net** ([kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net),
   pinned at 2.9.6, in strict mode) guards every card session's commands. The
@@ -1152,7 +1155,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, and `sandbox` (default `false`, see [docs/sandbox.md](docs/sandbox.md)) |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
@@ -1217,6 +1220,8 @@ not run. These can only be settled by a real run:
 5. `EnterWorktree` works when called from inside a plugin command.
 6. A run posts its progress lines unprompted. `/temper:review` on any branch is
    the cheapest check.
+7. The sandbox setup in `docs/sandbox.md` works. Its steps haven't been run end to
+   end.
 
 ## Not supported
 
@@ -1262,6 +1267,8 @@ temper/
 ├── agents/
 │   ├── architecture-reviewer.md
 │   └── comments-reviewer.md
+├── docs/
+│   └── sandbox.md           the sandbox VM and the image cards' containers start from
 ├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
 │   └── vm/                  the temper command: install, status, update and the rest
 ├── bin/                     temper, and the helpers temper-board, temper-gates and others
