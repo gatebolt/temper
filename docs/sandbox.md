@@ -145,26 +145,6 @@ sudo systemctl restart user@$(id -u <watcher user>)
 
 Or reboot the VM.
 
-## Turn sandboxing on
-
-Add `"sandbox": true` to `~/.config/temper/watch.json`, as the watcher's user. Keep any
-keys already there. If the file doesn't exist yet:
-
-```sh
-mkdir -p ~/.config/temper
-echo '{"sandbox": true}' > ~/.config/temper/watch.json
-```
-
-Then run:
-
-```sh
-temper install
-```
-
-It checks Incus, the pool, the watcher's access and the image along with the rest. Today
-the watcher then refuses to start, saying cards in containers aren't built yet. To run
-cards on the VM meanwhile, set `"sandbox": false` again.
-
 ## The image
 
 Each card's container starts from one local image, `temper-card`. The name is fixed. You
@@ -303,6 +283,26 @@ build it from a container, then publish it.
 
 `incus publish` doesn't carry `security.nesting`, or any other instance setting, into
 the image. temper sets them on each card's container when it launches it.
+
+## Turn sandboxing on
+
+Add `"sandbox": true` to `~/.config/temper/watch.json`, as the watcher's user. Keep any
+keys already there. If the file doesn't exist yet:
+
+```sh
+mkdir -p ~/.config/temper
+echo '{"sandbox": true}' > ~/.config/temper/watch.json
+```
+
+Then run:
+
+```sh
+temper install
+```
+
+It checks Incus, the pool, the watcher's access and the image along with the rest. Today
+the watcher then refuses to start, saying cards in containers aren't built yet. To run
+cards on the VM meanwhile, set `"sandbox": false` again.
 
 ## After an update
 
