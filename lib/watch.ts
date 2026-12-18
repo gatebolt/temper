@@ -237,6 +237,9 @@ export function readWatchSettings({ home = os.homedir() } = {}) {
   } catch (err) {
     throw new Error(`~/.config/temper/watch.json is not valid JSON: ${(err as Error).message}`);
   }
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error('~/.config/temper/watch.json must hold a JSON object');
+  }
   const settings = { ...DEFAULT_SETTINGS, ...given };
   const limit = settings.cardCostLimitUsd;
   if (typeof limit !== 'number' || !(limit > 0)) {

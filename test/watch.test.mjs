@@ -762,6 +762,11 @@ test('watch.json: missing gives the defaults, bad values a clear error', async (
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "sandbox": "yes" }');
   assert.throws(() => readWatchSettings({ home: base }),
     /~\/\.config\/temper\/watch\.json: sandbox must be true or false/);
+  for (const notObject of ['[]', '[1]', 'null', '1', '"x"']) {
+    writeFileSync(join(base, '.config', 'temper', 'watch.json'), notObject);
+    assert.throws(() => readWatchSettings({ home: base }),
+      { message: '~/.config/temper/watch.json must hold a JSON object' }, notObject);
+  }
 });
 
 test('moving a Blocked card out of Blocked resets its fix rounds and spend', async () => {

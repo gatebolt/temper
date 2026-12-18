@@ -133,6 +133,15 @@ test('on or off, with a watch.json that cannot be read, says what is wrong and c
   }
 });
 
+test('on, with a watch.json that is not a JSON object, changes nothing', async () => {
+  const t = await vm({ settings: '[1]', running: false });
+  assert.equal(await t.sandbox('on'), 1);
+  assert.equal(t.stderr(), '~/.config/temper/watch.json must hold a JSON object\nNothing was changed.');
+  assert.equal(t.read(), '[1]');
+  assert.deepEqual(t.calls('incus'), []);
+  assert.deepEqual(t.restarts(), []);
+});
+
 test('already on, or already off, just says so', async () => {
   for (const [which, settings] of [
     ['on', '{"sandbox": true}'],
