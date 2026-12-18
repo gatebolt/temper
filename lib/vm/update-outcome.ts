@@ -1,4 +1,4 @@
-// How the last update ended, for the events log and for temper status. Written by the hand update and the nightly one.
+// How the last update ended, for the events log and for temper status. Only the nightly run saves it; both it and the hand update log theirs.
 import { readFileSync } from 'node:fs';
 import { appendEvent } from '../events.ts';
 import { statePaths } from '../paths.ts';
