@@ -302,8 +302,8 @@ temper install
 ```
 
 It checks Incus, the pool, the watcher's access and the image along with the rest. Today
-the watcher then refuses to start, saying cards in containers aren't built yet. To run
-cards on the VM meanwhile, run `temper sandbox off` to go back.
+the watcher then refuses to start, saying cards in containers aren't built yet. To go back to
+running cards on the VM, run `temper sandbox off`.
 
 ## After an update
 
