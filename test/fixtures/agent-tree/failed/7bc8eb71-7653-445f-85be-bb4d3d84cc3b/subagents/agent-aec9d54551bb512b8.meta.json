@@ -1,0 +1,10 @@
+{
+  "agentType": "claude-code-guide",
+  "launchedWithDefaults": true,
+  "description": "claude-code-guide 4",
+  "toolUseId": "toolu_01KQoyVEh84WDHT7U2KBpiPU",
+  "spawnDepth": 1,
+  "requestShape": "background",
+  "requestNonInteractive": true,
+  "stoppedByUser": true
+}

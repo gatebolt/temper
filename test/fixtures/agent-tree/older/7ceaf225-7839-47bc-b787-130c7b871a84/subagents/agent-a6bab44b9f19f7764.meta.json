@@ -1,0 +1,9 @@
+{
+  "agentType": "general-purpose",
+  "description": "general-purpose 1",
+  "toolUseId": "toolu_01CJbss8yrwiYos2ygXfPKXu",
+  "spawnDepth": 1,
+  "requestShape": "background",
+  "requestNonInteractive": true,
+  "model": "opus"
+}

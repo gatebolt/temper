@@ -1,0 +1,8 @@
+{
+  "agentType": "temper:comments-reviewer",
+  "description": "comments-reviewer 2",
+  "toolUseId": "toolu_017txh48aPZ4KakLbTrhpKmq",
+  "spawnDepth": 1,
+  "requestShape": "background",
+  "requestNonInteractive": true
+}

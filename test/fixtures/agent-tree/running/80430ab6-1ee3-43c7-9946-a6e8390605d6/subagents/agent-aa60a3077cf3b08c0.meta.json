@@ -1,0 +1,14 @@
+{
+  "agentType": "general-purpose",
+  "isBuiltIn": true,
+  "description": "Review code changes",
+  "toolUseId": "toolu_018vLjRHzHNfPE5QhYHKzNWv",
+  "parentAgentId": "a0ec12ae7cdee4f86",
+  "spawnDepth": 2,
+  "requestShape": "foreground",
+  "requestNonInteractive": true,
+  "model": "claude-opus-5-5",
+  "modelNotNamed": true,
+  "pickedEffortModel": "claude-opus-5-5",
+  "finished": true
+}
