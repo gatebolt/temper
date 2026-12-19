@@ -2,7 +2,7 @@
 // at a question leaves the VM as it was.
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { BOT_FILE_REL, KEY_FILE_REL, botFilePath, keyFilePath } from '../keyfile.ts';
+import { BOT_FILE_REL, botFilePath } from '../keyfile.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
@@ -285,13 +285,8 @@ async function setUpService(vm: Vm, claude: string): Promise<number> {
   return 0;
 }
 
-// The first time, the user's own key file is named: it is theirs, and other temper commands may use it.
 async function saveLogin(vm: Vm, login: BotLogin) {
-  const isFirst = !existsSync(botFilePath(vm.home));
   await SECRETS.kaneo.save(vm, login);
-  if (!isFirst || !existsSync(keyFilePath(vm.home))) return;
-  vm.out('  The watcher no longer uses your own Kaneo key. If nothing else on this VM does:');
-  vm.out(`    rm ~/${KEY_FILE_REL}`);
 }
 
 async function change(
@@ -301,7 +296,7 @@ async function change(
   { claude, now, paused }: { claude: string; now: boolean; paused: boolean },
 ): Promise<number> {
   const wasCut = isCut(vm);
-  // Before the wait for the card: a watcher from before 0.19.0 can't be kept from taking another one meanwhile.
+  // The mark comes before the wait for the card.
   if (plugins.some((p) => p.state !== 'ok')) await mark(vm, paused);
   if (!(await addPlugins(vm, plugins))) return 1;
   if (token !== null) {

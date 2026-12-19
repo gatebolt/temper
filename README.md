@@ -595,27 +595,6 @@ temper start
 If `temper status` then doesn't show the watcher running on the old version, run
 `temper stop`, then `temper start`. The two plugins aren't rolled back.
 
-### Upgrade a VM from before 0.19.0
-
-The watcher used to come with the plugin. Now it is an npm package. On the VM:
-
-1. Coming from before 0.17.0, first make
-   [the AI Snr Dev account](#the-ai-snr-dev-account).
-2. Run `npm install -g @gatebolt/temper`, then `temper install`. It waits for the
-   card being built, then moves the service to the new version. It keeps your clones,
-   unfinished cards, the GitHub token and AI Snr Dev's sign-in, and asks only for
-   what is missing or doesn't work.
-3. Delete your own Kaneo key, unless you run `/temper:ticket`, `/temper:project` or
-   `/temper:board` on the VM: `rm ~/.config/temper/kaneo`.
-4. If nobody uses Claude Code by hand there, remove the plugin too:
-   `claude plugin uninstall temper@temper`. Leave out `--prune`: the watcher needs
-   Superpowers and Matt's skills.
-
-Coming from before 0.17.0, also update the plugin on your own machine and run
-`/temper:setup` once in one repo of each workspace. It asks for the bot's email,
-creates the `ai-snr-dev` role and invites the account. The watcher accepts the
-invite within a few minutes and starts on that workspace's boards.
-
 ### How the watcher works
 
 Every 30 to 60 seconds the watcher reads every linked board and fetches each repo
@@ -1376,7 +1355,8 @@ Don't unpublish it: npm never takes the same number again.
    It gets the next number: 0.0.2 after 0.0.1, with patch.
 6. A VM already on 0.19.0, from before the version numbers started again, never
    updates by itself: `temper update` installs only a higher version, and 0.0.1 is
-   lower. Once, on each such VM, run:
+   lower. The nightly auto-update (`temper scheduled-update`) won't fix it either: on
+   a VM at 0.19.0 it sees 0.0.x as older and does nothing. Once, on each such VM, run:
 
    ```
    npm install -g @gatebolt/temper@0.0.1
