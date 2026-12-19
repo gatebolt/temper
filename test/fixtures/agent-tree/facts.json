@@ -179,7 +179,7 @@
         "status": "done",
         "stoppedByUser": false,
         "model": "inherit",
-        "calls": 6,
+        "calls": 1,
         "startedAt": "2026-09-26T07:00:12.475Z",
         "openedAt": "2026-09-26T06:59:41.308Z",
         "now": null
