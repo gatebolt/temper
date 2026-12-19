@@ -58,6 +58,13 @@ test('cost 40 and cost 12.5 write cardCostLimitUsd', async () => {
   assert.equal(JSON.parse(t.read()).cardCostLimitUsd, 12.5);
 });
 
+test('stall 040 is 40 and cost 12.50 is 12.5', async () => {
+  const t = vm();
+  assert.equal(await t.limits('stall', '040'), 0, t.output());
+  assert.equal(await t.limits('cost', '12.50'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { stallMinutes: 40, cardCostLimitUsd: 12.5 });
+});
+
 test('stall off and cost off remove the key', async () => {
   const t = vm({ settings: '{"stallMinutes": 30, "cardCostLimitUsd": 40}' });
   assert.equal(await t.limits('stall', 'off'), 0, t.output());
@@ -94,6 +101,7 @@ test('0 is refused with a pointer to off, for stall and cost, and nothing is wri
     ['stall', '0'],
     ['cost', '0'],
     ['cost', '0.0'],
+    ['cost', '0.00'],
   ]) {
     assert.equal(await t.limits(which, zero), 1);
   }
@@ -109,6 +117,11 @@ test('bad values are refused and nothing is written', async () => {
     ['stall', '2.5', 'stall must be a positive whole number of minutes, or off'],
     ['stall', 'abc', 'stall must be a positive whole number of minutes, or off'],
     ['cost', 'abc', 'cost must be a positive number of US dollars, or off'],
+    ['stall', '99999999999999999999', 'stall must be a positive whole number of minutes, or off'],
+    ['cost', '1e3', 'cost must be a positive number of US dollars, or off'],
+    ['cost', '0.001', 'cost must be a positive number of US dollars, or off'],
+    ['cost', '1000000000', 'cost must be a positive number of US dollars, or off'],
+    ['cost', `1${'0'.repeat(400)}`, 'cost must be a positive number of US dollars, or off'],
     ['cost', '-1', 'cost must be a positive number of US dollars, or off'],
   ]) {
     const t = vm({ settings: text });

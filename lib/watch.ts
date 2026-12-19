@@ -278,10 +278,10 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
     watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;
-  if (limit !== null && (typeof limit !== 'number' || !(limit > 0))) {
+  if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
   }
-  if (settings.stallMinutes !== null && !positiveInt(settings.stallMinutes)) {
+  if (settings.stallMinutes !== null && !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))) {
     throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
   }
   const upload = settings.uploadLimitBytes;

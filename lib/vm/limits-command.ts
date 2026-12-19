@@ -11,11 +11,12 @@ type Which = 'stall' | 'cost';
 type Settings = { stallMinutes: number | null; cardCostLimitUsd: number | null };
 
 const KEYS = { stall: 'stallMinutes', cost: 'cardCostLimitUsd' } as const;
-const SHAPE = { stall: /^\d+$/, cost: /^\d+(\.\d+)?$/ } as const;
+const SHAPE = { stall: /^\d+$/, cost: /^\d+(\.\d{1,2})?$/ } as const;
 const BAD = {
   stall: 'stall must be a positive whole number of minutes, or off',
   cost: 'cost must be a positive number of US dollars, or off',
 } as const;
+const MAX_DOLLARS = 1e9;
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
 const LATER = 'A running watcher uses it from its next card.';
 
@@ -35,7 +36,10 @@ function readSettings(vm: Vm): Settings | Error {
 // null is off; undefined is text that isn't a value.
 function parseValue(which: Which, text: string): number | null | undefined {
   if (text === 'off') return null;
-  return SHAPE[which].test(text) ? Number(text) : undefined;
+  if (!SHAPE[which].test(text)) return undefined;
+  const value = Number(text);
+  const fits = which === 'stall' ? Number.isSafeInteger(value) : Number.isFinite(value) && value < MAX_DOLLARS;
+  return fits ? value : undefined;
 }
 
 async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {

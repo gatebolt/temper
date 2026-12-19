@@ -762,11 +762,11 @@ test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad v
   write('{"stallMinutes": null, "cardCostLimitUsd": null}');
   assert.equal(readWatchSettings({ home: base }).stallMinutes, null);
   assert.equal(readWatchSettings({ home: base }).cardCostLimitUsd, null);
-  for (const bad of ['0', '-5', '2.5', '"30"']) {
+  for (const bad of ['0', '-5', '2.5', '"30"', '1e20']) {
     write(`{"stallMinutes": ${bad}}`);
     assert.throws(() => readWatchSettings({ home: base }), /stallMinutes must be a positive whole number of minutes/, bad);
   }
-  for (const bad of ['0', '-1', '"abc"']) {
+  for (const bad of ['0', '-1', '"abc"', '1e999']) {
     write(`{"cardCostLimitUsd": ${bad}}`);
     assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number of US dollars/, bad);
   }

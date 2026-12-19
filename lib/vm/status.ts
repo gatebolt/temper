@@ -90,17 +90,10 @@ export function limitsLine(settings: LimitSettings | null): string {
   return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;
 }
 
-function readLimits(vm: Vm): LimitSettings | null {
+// Null when watch.json can't be read.
+function readSettings(vm: Vm) {
   try {
     return readWatchSettings({ home: vm.home });
-  } catch {
-    return null;
-  }
-}
-
-function readAutoUpdate(vm: Vm): AutoUpdate | null {
-  try {
-    return readWatchSettings({ home: vm.home }).autoUpdate;
   } catch {
     return null;
   }
@@ -205,7 +198,8 @@ is 1 when something is broken; warnings alone leave it 0.`,
     ]).finally(() => web.catch(() => {})); // it may have a session in Kaneo to end
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
-    const setting = readAutoUpdate(vm);
+    const settings = readSettings(vm);
+    const setting = settings?.autoUpdate ?? null;
     const { state } = facts;
     const timerOff = setting === 'on' && state !== 'missing' && timer && !(timer.installed && timer.enabled);
     const checks = [
@@ -222,7 +216,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     const versions = other ? `${installed} installed, ${other} in use` : installed;
     vm.out(`temper ${versions}   ${stateText(vm, facts)}`);
     vm.out(autoUpdateLine(vm, setting, readOutcome(vm.home), timer?.next ?? null));
-    vm.out(limitsLine(readLimits(vm)));
+    vm.out(limitsLine(settings));
     const holder = lockHolder(vm.home);
     if (holder) vm.out(`At work: ${holderName(holder)} (pid ${holder.pid})`);
     vm.out('');
