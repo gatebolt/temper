@@ -101,25 +101,31 @@ jobs:
             if [ -n "$head" ]; then git push --quiet origin --delete "refs/heads/$branch"; fi
           }
 
-          # main requires CI's checks on the pull request, but GitHub starts no workflow for a pull request the
-          # GITHUB_TOKEN made. It does run one dispatched with it, and the checks count by name, so CI is run that way.
+          # main requires CI's checks on the pull request. GitHub runs CI on it, but holds a run the GITHUB_TOKEN caused
+          # for approval, and main refuses the merge while it waits; the token may approve it.
           test_head() {
-            passed=$(gh run list --workflow ci.yml --commit "$head" --status success --json databaseId --jq length)
-            if [ "$passed" != 0 ]; then return; fi
-            # This API version answers the dispatch with the id of the run it started.
-            run=$(gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
-              --header "X-GitHub-Api-Version: 2026-03-10" --raw-field "ref=$branch" --jq .workflow_run_id)
-            if [ -z "$run" ] || [ "$run" = null ]; then
-              echo "::error::GitHub did not say which CI run it started on $pr, so v$VERSION is not published. Choose Re-run failed jobs."
+            for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              run=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --limit 1 \
+                --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"')
+              if [ -n "$run" ]; then break; fi
+              sleep 5
+            done
+            if [ -z "$run" ]; then
+              echo "::error::No CI run started on $pr, so v$VERSION is not published. Choose Re-run failed jobs."
               exit 1
             fi
-            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
-            ran=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.event, .head_branch, .head_sha] | join(" ")')
-            if [ "$ran" != "workflow_dispatch $branch $head" ]; then
-              echo "::error::The CI run $url is not on the commit of $pr, so v$VERSION is not published. Choose Re-run failed jobs."
-              exit 1
+            read -r id status conclusion <<< "$run"
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            if [ "$conclusion" = success ]; then return; fi
+            if [ "$conclusion" = action_required ]; then
+              if ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve"; then
+                echo "::error::GitHub refused to approve CI on $pr (its reason is above). Approve $url by hand, then choose Re-run failed jobs."
+                exit 1
+              fi
+            elif [ "$status" = completed ]; then
+              gh run rerun "$id" --failed
             fi
-            if ! gh run watch "$run" --exit-status --compact --interval 15; then
+            if ! gh run watch "$id" --exit-status --compact --interval 15; then
               echo "::error::CI failed on $pr: $url. If that was by chance, choose Re-run failed jobs; if not, fix main and press Run workflow again."
               exit 1
             fi
