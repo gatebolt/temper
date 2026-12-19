@@ -1616,8 +1616,12 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     if (!run.result) {
-      const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
-      run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
+      try {
+        const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+        run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
+      } catch (err) {
+        o.post(`${card.ticket} watch: note — tokens not read: ${firstLine(err)}`);
+      }
     }
     m.session = null;
     readGithubTokens(o, m);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
@@ -127,4 +127,27 @@ test('transcriptUsage skips lines that are not JSON or lack usage or model, and 
   assert.equal(transcriptUsage(file), null);
   appendFileSync(file, message('c', 'm', { input_tokens: 1, output_tokens: 2 }) + '\n');
   assert.deepEqual(transcriptUsage(file)?.models, { m: { in: 1, out: 2 } });
+});
+
+test('transcriptUsage skips a subagent entry it cannot read, and any file that is not agent-*.jsonl', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  writeFileSync(file, message('msg_1', 'm', { input_tokens: 1, output_tokens: 2 }) + '\n');
+  const subs = join(dir, ID, 'subagents');
+  mkdirSync(join(subs, 'agent-x.jsonl'), { recursive: true });
+  writeFileSync(join(subs, 'notes.jsonl'), message('msg_2', 'm', { input_tokens: 100, output_tokens: 100 }) + '\n');
+  writeFileSync(join(subs, 'agent-a.jsonl'), message('msg_3', 'm', { input_tokens: 10, output_tokens: 20 }) + '\n');
+  assert.deepEqual(transcriptUsage(file)?.models, { m: { in: 11, out: 22 } });
+});
+
+test('keepTranscript copies only agent-*.jsonl from the subagents folder', async () => {
+  const dir = await temp();
+  const from = join(dir, `${ID}.jsonl`);
+  writeFileSync(from, 'main\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), 'sub\n');
+  writeFileSync(join(dir, ID, 'subagents', 'notes.jsonl'), 'other\n');
+  keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  const kept = join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents');
+  assert.deepEqual(readdirSync(kept), ['agent-a.jsonl']);
 });

@@ -40,7 +40,7 @@ export function keepTranscript({ from, stateDir, ticket, sessionId }: {
 function subagentFiles(file: string) {
   const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((name) => name.endsWith('.jsonl')).sort().map((name) => path.join(dir, name));
+  return readdirSync(dir).filter((name) => /^agent-.*\.jsonl$/.test(name)).sort().map((name) => path.join(dir, name));
 }
 
 type Counts = { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number };
@@ -51,7 +51,12 @@ export function transcriptUsage(file: string): Usage | null {
   if (!existsSync(file)) return null;
   const last = new Map<string, { model: string; usage: Counts }>();
   for (const name of [file, ...subagentFiles(file)]) {
-    for (const line of readFileSync(name, 'utf8').split('\n')) {
+    let text: string;
+    try { text = readFileSync(name, 'utf8'); } catch (err) {
+      if (name === file) throw err;
+      continue;
+    }
+    for (const line of text.split('\n')) {
       let event: { type?: string; message?: { id?: unknown; model?: unknown; usage?: Counts } } | null;
       try { event = JSON.parse(line); } catch { continue; }
       const message = event?.type === 'assistant' ? event.message : undefined;

@@ -708,6 +708,28 @@ test('a stopped session records its tokens from its transcript, with cost unknow
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
   assert.ok(t.comments('s').some((c) => /tokens in 100 \/ out 50 · cost unknown/.test(c)), t.comments('s').join('\n'));
+  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens in 100 / out 50, cost unknown']);
+});
+
+test('a transcript that cannot be read leaves the tokens unknown and the card going', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
+  });
+  // Once the session has written its transcript, swap the file for a directory, so reading it fails.
+  const projects = join(t.opts.home, '.claude', 'projects');
+  const spoil = () => {
+    if (!existsSync(projects)) return;
+    for (const d of readdirSync(projects)) for (const f of readdirSync(join(projects, d))) {
+      const file = join(projects, d, f);
+      if (f.endsWith('.jsonl') && statSync(file).isFile() && statSync(file).size > 0) { rmSync(file); mkdirSync(file); }
+    }
+  };
+  assert.equal(await runCycle({ ...t.opts, sleep: (ms) => { spoil(); return sleep(ms); } }), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.match(t.events(), /^KAN-1 watch: note — tokens not read: /m);
+  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens unknown, cost unknown']);
 });
 
 test('with no stall time, hours of silence do not stop the session', async () => {
