@@ -122,7 +122,7 @@ function minutesSince(vm: Vm, startedAt: string | undefined) {
   return minutes < 60 ? `, ${minutes} min` : `, ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-// Read as it is found, so any of its fields may be missing.
+// The report is read from disk unchecked, so any field may be missing.
 function building(vm: Vm, current: Partial<CurrentCard> | null | undefined, state: ServiceState | null) {
   if (!current?.ticket) return 'nothing';
   if (state === 'stopped') return `nothing; ${current.ticket} is picked up again after temper start`;
