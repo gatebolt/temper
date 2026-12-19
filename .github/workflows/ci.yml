@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
   workflow_call:
+  # The release dispatches CI on its version pull request, since GitHub starts no workflow for a pull request the
+  # GITHUB_TOKEN made.
+  workflow_dispatch:
 
 permissions:
   contents: read
