@@ -714,8 +714,8 @@ card, with no restart.
 
 ### Budgets
 
-There is no total time limit. A card goes to Blocked when it runs past any of
-these:
+There is no total time limit. A card goes to Blocked when it runs past a limit
+you set, or its fix rounds:
 
 - **No stall limit unless one is set.** `temper limits stall 30` stops a session
   that goes 30 minutes without any event it streams (a command, a result or a

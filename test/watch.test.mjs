@@ -712,6 +712,18 @@ test('the supervise tick is 30 s with no stall time and a quarter of it otherwis
   assert.equal(supervisionTick(60_000), 15_000);
 });
 
+test('a running session is supervised every 30 s when no stall time is set', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { stallMs: undefined, tickMs: undefined },
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, ...ready] },
+  });
+  const asked = [];
+  // Ask for the real tick, wait only a moment, so the loop is seen without waiting 30 s.
+  const sleepFast = (ms) => { asked.push(ms); return sleep(Math.min(ms, 20)); };
+  assert.equal(await runCycle({ ...t.opts, sleep: sleepFast }), 'ran');
+  assert.ok(asked.includes(30_000), `asked for ${[...new Set(asked)].join(', ')}`);
+});
+
 test('a watch.json that already sets cardCostLimitUsd keeps that limit', async () => {
   const t = await setup({
     cards: [{ key: 'epic', type: 'epic', column: 'Testing' }], watch: '{ "cardCostLimitUsd": 25 }',
