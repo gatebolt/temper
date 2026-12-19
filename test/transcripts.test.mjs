@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
@@ -150,4 +151,42 @@ test('keepTranscript copies only agent-*.jsonl from the subagents folder', async
   keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
   const kept = join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents');
   assert.deepEqual(readdirSync(kept), ['agent-a.jsonl']);
+});
+
+const fifoOk = process.platform !== 'win32';
+const sessionWithOddSubagents = async () => {
+  const dir = await temp();
+  const main = join(dir, `${ID}.jsonl`);
+  const line = (id, n) => `${JSON.stringify({ type: 'assistant', message: { id, model: 'm', usage: { input_tokens: n, output_tokens: 1 } } })}\n`;
+  writeFileSync(main, line('a', 5));
+  const subs = join(dir, ID, 'subagents');
+  mkdirSync(subs, { recursive: true });
+  writeFileSync(join(dir, 'real.txt'), line('b', 7));
+  symlinkSync(join(dir, 'real.txt'), join(subs, 'agent-x.jsonl'));
+  if (fifoOk) execFileSync('mkfifo', [join(subs, 'agent-y.jsonl')]);
+  writeFileSync(join(subs, 'agent-z.jsonl'), line('c', 11));
+  return { dir, main, subs };
+};
+
+test('transcriptUsage skips a symlink or FIFO named like a subagent file, without hanging', async () => {
+  const { main } = await sessionWithOddSubagents();
+  const usage = transcriptUsage(main);
+  assert.equal(usage?.input_tokens, 16);
+});
+
+test('keepTranscript copies only regular subagent files', async () => {
+  const { main, dir } = await sessionWithOddSubagents();
+  const to = keepTranscript({ from: main, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  assert.ok(existsSync(to));
+  assert.deepEqual(readdirSync(join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents')), ['agent-z.jsonl']);
+});
+
+test('a main transcript that is a symlink is refused by both functions', async () => {
+  const dir = await temp();
+  const real = join(dir, 'real.jsonl');
+  writeFileSync(real, '{}\n');
+  const main = join(dir, `${ID}.jsonl`);
+  symlinkSync(real, main);
+  assert.throws(() => transcriptUsage(main), /not a regular file/);
+  assert.throws(() => keepTranscript({ from: main, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID }), /not a regular file/);
 });

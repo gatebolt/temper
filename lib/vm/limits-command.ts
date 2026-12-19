@@ -82,7 +82,7 @@ async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
 export const limits: Command = {
   name: 'limits',
   summary: 'Show or set the stall time and the cost limit per card.',
-  help: `Usage: temper limits [stall <minutes>|off] [cost <dollars>|off]
+  help: `Usage: temper limits [stall <minutes>|off | cost <dollars>|off]
 
 Show the stall time and the cost limit per card, or set one.
 

@@ -349,7 +349,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   }
   limits.stallMs = opts.limits?.stallMs !== undefined ? opts.limits.stallMs
     : settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
-  limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
+  limits.cardCostLimitUsd = opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
   limits.tickMs ??= supervisionTick(limits.stallMs);
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
@@ -1635,7 +1635,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
         const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
         run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
       } catch (err) {
-        o.post(`${card.ticket} watch: note — tokens not read: ${firstLine(err)}`);
+        o.post(`${card.ticket} watch: note — tokens not read: ${redact(firstLine(err), o.secrets())}`);
       }
     }
     m.session = null;

@@ -855,6 +855,19 @@ test('no total time limit', async () => {
   assert.doesNotMatch(t.events(), /watch: blocked/);
 });
 
+test('a caller passing null for the cost limit overrides watch.json', async () => {
+  const session = [{ label: 'ready-to-land' }, { resultEvent: { total_cost_usd: 5, usage: {} } }];
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': session }, land: failingLand,
+    limits: { cardCostLimitUsd: null }, watch: '{ "cardCostLimitUsd": 1 }',
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-1').costUsd, 10);
+  assert.doesNotMatch(t.events(), /budget exceeded/);
+  assert.notEqual(await t.column('s'), 'Blocked');
+});
+
 test('the cost ceiling blocks after summed sessions', async () => {
   const session = [{ label: 'ready-to-land' }, { resultEvent: { total_cost_usd: 0.6, usage: {} } }];
   const t = await setup({

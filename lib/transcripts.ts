@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { redact } from './events.ts';
@@ -26,6 +26,7 @@ export function keepTranscript({ from, stateDir, ticket, sessionId }: {
   const dir = path.join(stateDir, 'transcripts', ticket);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const to = path.join(dir, `${sessionId}.jsonl`);
+  requireRegular(from);
   copyFileSync(from, to);
   const subagents = subagentFiles(from);
   if (subagents.length) {
@@ -36,11 +37,19 @@ export function keepTranscript({ from, stateDir, ticket, sessionId }: {
   return to;
 }
 
+// A card session runs as the same user, so a transcript could be a FIFO or a link to /dev/zero: only regular files are read.
+function isRegular(file: string) {
+  try { return lstatSync(file).isFile(); } catch { return false; }
+}
+function requireRegular(file: string) {
+  if (!isRegular(file)) throw new Error(`${file} is not a regular file`);
+}
+
 // The subagents' transcripts sit beside the main one, in <session id>/subagents/.
 function subagentFiles(file: string) {
   const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((name) => /^agent-.*\.jsonl$/.test(name)).sort().map((name) => path.join(dir, name));
+  return readdirSync(dir).filter((name) => /^agent-.*\.jsonl$/.test(name)).sort().map((name) => path.join(dir, name)).filter(isRegular);
 }
 
 type Counts = { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number };
@@ -49,6 +58,7 @@ type Counts = { input_tokens?: number; cache_read_input_tokens?: number; cache_c
 // so each message id counts once, by its last copy. Null when nothing counted.
 export function transcriptUsage(file: string): Usage | null {
   if (!existsSync(file)) return null;
+  requireRegular(file);
   const last = new Map<string, { model: string; usage: Counts }>();
   for (const name of [file, ...subagentFiles(file)]) {
     let text: string;
