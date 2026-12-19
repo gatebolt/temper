@@ -7,7 +7,8 @@ import { statePaths } from '../paths.ts';
 import type { Vm } from './context.ts';
 import { writeWhole } from './disk.ts';
 
-export type LockedBy = 'update' | 'rotate' | 'sandbox' | 'boards' | 'auto-update' | 'prune' | 'install' | 'uninstall';
+export type LockedBy =
+  'update' | 'rotate' | 'sandbox' | 'boards' | 'auto-update' | 'limits' | 'prune' | 'install' | 'uninstall';
 // `by` is null when the command hasn't written its name yet.
 export type Holder = { by: LockedBy | null; pid: number };
 

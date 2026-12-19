@@ -549,6 +549,11 @@ Run it again at any time to repair the setup.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
+- **`temper limits`** shows the stall time and the cost limit per card, both off by default.
+  `temper limits stall 30` stops a session after 30 minutes with no activity;
+  `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
+  without a `$`); `off` removes either. A running watcher uses a change from its next
+  card. See [Budgets](#budgets).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.

@@ -99,6 +99,7 @@ test('a healthy VM with a card building', async () => {
     text,
     `temper ${VERSION}   running since 09:12
 Auto-update: on — hasn't run yet; next run tomorrow 03:22
+Limits: stall off, cost off — temper limits sets them
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
@@ -127,6 +128,28 @@ const ran = (t: Awaited<ReturnType<typeof healthy>>, outcome: object) =>
 const autoUpdateLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
   (await status(t)).text.split('\n').find((line) => line.startsWith('Auto-update:'));
 const NEXT = 'next run tomorrow 03:22';
+
+describe('the Limits line', { concurrency: 4 }, () => {
+  const limitsLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
+    (await status(t)).text.split('\n').find((line) => line.startsWith('Limits:'));
+
+  test('status says both are off when nothing is set', async () => {
+    assert.equal(await limitsLine(await healthy()), 'Limits: stall off, cost off — temper limits sets them');
+  });
+
+  test('status shows the values when set', async () => {
+    const t = await healthy();
+    writeWatchKey(t.home, 'stallMinutes', 30);
+    writeWatchKey(t.home, 'cardCostLimitUsd', 40);
+    assert.equal(await limitsLine(t), 'Limits: stall 30 min, cost $40.00 — temper limits changes them');
+  });
+
+  test("status says unknown when watch.json can't be read", async () => {
+    const t = await healthy();
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{ nope');
+    assert.equal(await limitsLine(t), "Limits: unknown — ~/.config/temper/watch.json can't be read");
+  });
+});
 
 describe('the Auto-update line', { concurrency: 4 }, () => {
   test('status shows the last update and the next run', async () => {
@@ -1029,7 +1052,7 @@ test('a command at work is named, with its pause, and what it left is broken onc
   writePause(t.home, 'update', () => NOON - 60_000);
   t.state.active = 'inactive';
   const { code, text } = await status(t);
-  const [first, , second] = text.split('\n');
+  const [first, , , second] = text.split('\n');
   assert.equal(first, `temper ${VERSION}   stopped, and paused since 11:59 by temper update`);
   assert.equal(second, `At work: temper update (pid ${other.pid})`);
   assert.match(text, /\n {2}! The watcher is off while temper update is at work\n(?! {6}Fix)/);

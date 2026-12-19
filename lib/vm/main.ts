@@ -5,6 +5,7 @@ import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
 import { autoUpdate } from './auto-update-command.ts';
+import { limits } from './limits-command.ts';
 import { install } from './install.ts';
 import { CommandRunning } from './lock.ts';
 import { logs } from './logs.ts';
@@ -36,6 +37,7 @@ const COMMANDS: Command[] = [
   sandbox,
   boards,
   autoUpdate,
+  limits,
   logs,
   prune,
   uninstall,
