@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { findTranscript, keepTranscript, uploadParts } from '../lib/transcripts.ts';
+import { findTranscript, keepTranscript, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ID = '0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9';
@@ -67,4 +67,64 @@ test('keepTranscript copies it to transcripts/<ticket>/<session id>.jsonl', asyn
   const kept = keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
   assert.equal(kept, join(dir, 'state', 'transcripts', 'KAN-1', `${ID}.jsonl`));
   assert.equal(readFileSync(kept, 'utf8'), 'kept\n');
+});
+
+test('keepTranscript also copies the subagents\' transcripts, and is fine with none', async () => {
+  const dir = await temp();
+  const from = join(dir, `${ID}.jsonl`);
+  writeFileSync(from, 'main\n');
+  const alone = keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  assert.equal(existsSync(join(dir, 'state', 'transcripts', 'KAN-1', ID)), false);
+  assert.equal(readFileSync(alone, 'utf8'), 'main\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), 'sub\n');
+  keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  assert.equal(readFileSync(join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents', 'agent-a.jsonl'), 'utf8'), 'sub\n');
+});
+
+const message = (id, model, usage) => JSON.stringify({
+  type: 'assistant',
+  message: { id, model, usage: { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0, ...usage } },
+});
+
+test('transcriptUsage counts each message once, by its last copy', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  writeFileSync(file, [
+    message('msg_1', 'claude-opus-5-5', { input_tokens: 2, cache_read_input_tokens: 10, output_tokens: 4 }),
+    message('msg_1', 'claude-opus-5-5', { input_tokens: 2, cache_read_input_tokens: 10, output_tokens: 197 }),
+    message('msg_2', 'claude-opus-5-5', { input_tokens: 1, cache_creation_input_tokens: 5, output_tokens: 27 }),
+  ].join('\n') + '\n');
+  assert.deepEqual(transcriptUsage(file), {
+    input_tokens: 18, output_tokens: 224, cost_usd: null, models: { 'claude-opus-5-5': { in: 18, out: 224 } },
+  });
+});
+
+test('transcriptUsage adds the subagents\' transcripts, per model', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  writeFileSync(file, message('msg_1', 'claude-opus-5-5', { input_tokens: 10, output_tokens: 50 }) + '\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), [
+    message('msg_9', 'claude-haiku-5-5', { input_tokens: 3, cache_read_input_tokens: 7, output_tokens: 4 }),
+    message('msg_10', 'claude-haiku-5-5', { input_tokens: 1, output_tokens: 2 }),
+  ].join('\n') + '\n');
+  assert.deepEqual(transcriptUsage(file), {
+    input_tokens: 21, output_tokens: 56, cost_usd: null,
+    models: { 'claude-opus-5-5': { in: 10, out: 50 }, 'claude-haiku-5-5': { in: 11, out: 6 } },
+  });
+});
+
+test('transcriptUsage skips lines that are not JSON or lack usage or model, and is null with nothing to count', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  assert.equal(transcriptUsage(file), null);
+  writeFileSync(file, [
+    'not json', '{"type":"user"}',
+    JSON.stringify({ type: 'assistant', message: { id: 'a', model: 'm' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'b', usage: { output_tokens: 9 } } }),
+  ].join('\n') + '\n');
+  assert.equal(transcriptUsage(file), null);
+  appendFileSync(file, message('c', 'm', { input_tokens: 1, output_tokens: 2 }) + '\n');
+  assert.deepEqual(transcriptUsage(file)?.models, { m: { in: 1, out: 2 } });
 });

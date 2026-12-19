@@ -41,12 +41,12 @@ test('a version the init event does not say is null, whatever is there instead',
 
 test('a result event gives usage and done', () => {
   const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, usage: { input_tokens: 1200, output_tokens: 340 } });
-  assert.deepEqual(parseStreamLine(result, 4), { lines: [], activity: true, usage: { input_tokens: 1200, output_tokens: 340, cost_usd: null }, done: { exitOk: true } });
+  assert.deepEqual(parseStreamLine(result, 4), { lines: [], activity: true, usage: { input_tokens: 1200, output_tokens: 340, cost_usd: null, models: {} }, done: { exitOk: true } });
 });
 
 test('usage counts cached input tokens as input', () => {
   const result = JSON.stringify({ type: 'result', is_error: false, usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 5 } });
-  assert.deepEqual(parseStreamLine(result, 4).usage, { input_tokens: 1110, output_tokens: 5, cost_usd: null });
+  assert.deepEqual(parseStreamLine(result, 4).usage, { input_tokens: 1110, output_tokens: 5, cost_usd: null, models: {} });
 });
 
 // Fields from a real claude -p result event.
@@ -59,12 +59,22 @@ test('a result counts every model in modelUsage, subagents included, and the tot
       'claude-haiku-5-5': { inputTokens: 100, outputTokens: 40, cacheReadInputTokens: 1000, cacheCreationInputTokens: 0, costUSD: 0.0321 },
     },
   });
-  assert.deepEqual(parseStreamLine(result, 4).usage, { input_tokens: 1152, output_tokens: 45, cost_usd: 0.4321 });
+  assert.deepEqual(parseStreamLine(result, 4).usage, {
+    input_tokens: 1152, output_tokens: 45, cost_usd: 0.4321,
+    models: { 'claude-opus-5-5': { in: 52, out: 5 }, 'claude-haiku-5-5': { in: 1100, out: 40 } },
+  });
+});
+
+test('a result with no modelUsage has no models', () => {
+  const result = JSON.stringify({ type: 'result', is_error: false, usage: { input_tokens: 1, output_tokens: 2 } });
+  assert.deepEqual(parseStreamLine(result, 4).usage?.models, {});
 });
 
 test('without total_cost_usd the cost is the sum of the models\' costs', () => {
   const result = JSON.stringify({ type: 'result', is_error: false, modelUsage: { a: { inputTokens: 1, outputTokens: 1, costUSD: 0.25 }, b: { costUSD: 0.5 } } });
-  assert.deepEqual(parseStreamLine(result, 4).usage, { input_tokens: 1, output_tokens: 1, cost_usd: 0.75 });
+  assert.deepEqual(parseStreamLine(result, 4).usage, {
+    input_tokens: 1, output_tokens: 1, cost_usd: 0.75, models: { a: { in: 1, out: 1 }, b: { in: 0, out: 0 } },
+  });
 });
 
 test('an error result is done but not ok', () => {

@@ -54,7 +54,7 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
-import { UPLOAD_LIMIT, findTranscript, keepTranscript, uploadParts } from './transcripts.ts';
+import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { parseWatchList, resolveWatchList } from './watch-list.ts';
@@ -1615,6 +1615,10 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${how.command}: ${failed.code}`);
     let over = await supervise(o, ctx, job, head);
     await session.reap();
+    if (!run.result) {
+      const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+      run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
+    }
     m.session = null;
     readGithubTokens(o, m);
     const ms = o.now() - (run.started as number);

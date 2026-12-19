@@ -696,6 +696,20 @@ test('with a stall time set, silence past it stops the session', async () => {
   assert.equal(alive(t.calls()[0].pid), false);
 });
 
+test('a stopped session records its tokens from its transcript, with cost unknown', async () => {
+  const msg = (output) => JSON.stringify({ type: 'assistant', message: {
+    id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 0, output_tokens: output } } });
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ transcript: `${msg(4)}\n${msg(50)}\n` }, { emit: 'build: task 1/1 — start' }, { sleep: 300 },
+      { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(t.comments('s').some((c) => /tokens in 100 \/ out 50 · cost unknown/.test(c)), t.comments('s').join('\n'));
+});
+
 test('with no stall time, hours of silence do not stop the session', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }], limits: { stallMs: undefined },
