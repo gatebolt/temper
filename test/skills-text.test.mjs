@@ -696,7 +696,8 @@ test('the four old commands are gone and live on as internal skills', () => {
   for (const name of ['work-feature', 'work-bug', 'work-refactor', 'work-kaneo']) {
     const s = skill(name);
     assert.match(s, new RegExp(`^name: ${name}$`, 'm'), name);
-    assert.match(s, /Load when \/temper:work( or \/temper:project)? tells you to\./, name);
+    const tail = name === 'work-kaneo' ? /Load when \/temper:work or \/temper:project tells you to\./ : /Load when \/temper:work tells you to\./;
+    assert.match(s, tail, name);
     assert.doesNotMatch(s, /\$ARGUMENTS|^argument-hint:/m, name);
   }
   assert.match(skill('work-kaneo'), /Load `temper:kinds`/);

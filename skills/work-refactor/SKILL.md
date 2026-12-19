@@ -47,7 +47,8 @@ The grill can end the run:
   it as Chores on one project branch and ends in one pull request.
 - **Not a refactor** — the cleanup turns up a bug or a missing feature. Stop, and
   recommend `/temper:work local` first, as a bug or a feature, so the refactor lands
-  against behaviour that's settled.
+  against behaviour that's settled: tell them to run `/temper:work local <ask>`
+  again.
 
 Each time, tell the user the worktree holds only the baseline, and that you'll
 remove it if they ask.

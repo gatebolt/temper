@@ -19,7 +19,8 @@ and let the user confirm it:
    ➡️ <the kind you propose, and why, in one line>
 ```
 
-On `/temper:work`'s local route this question is asked alone, before the worktree exists; the kind's own questions come in the skill the kind loads.
+On `/temper:work`'s local route this question is asked alone, before the
+worktree exists; the kind's own questions come in the skill the kind loads.
 
 The rest of round 1 holds the questions that need no kind yet. The kind's own
 questions start in round 2, once the user has confirmed it.
