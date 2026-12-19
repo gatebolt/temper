@@ -43,7 +43,7 @@ rolling back with `npm install -g`) are untouched.
 ## Implementation Decisions
 
 - Both manifests go from 0.19.0 to 0.0.1. The release script raises whatever is in the manifests and needs no change.
-- `temper update` installs only a higher version (`isNewer`, used by the update command and by the status check that tells a watcher on a higher version it restarts by itself). So a VM already on 0.19.0 (temper-rig is one) treats 0.0.x as older and never updates, and the nightly auto-update being built in TEMPER-69 won't move it either. The update code is not changed for this. Instead the README's release guide gets a one-time step, also in the pull request description: any VM on 0.19.0 runs `npm install -g @gatebolt/temper@0.0.1`, then `temper start`.
+- `temper update` installs only a higher version (`isNewer`, used by the update command and by the status check that tells a watcher on a higher version it restarts by itself). So a VM already on 0.19.0 (temper-rig is one) treats 0.0.x as older and never updates, and the nightly auto-update, which shipped in TEMPER-69 (PR #31), won't move it either. The README names it by its user-facing switch, `temper auto-update on`; the hidden `temper scheduled-update` command is kept out of the README by the docs check. The update code is not changed for this. Instead the README's release guide gets a one-time step, also in the pull request description: any VM on 0.19.0 runs `npm install -g @gatebolt/temper@0.0.1`, then `temper start`.
 - Tests whose sample "older" watcher version is now higher than 0.0.1 (`0.16.9` in the status tests) get a sample that is still older than the installed version.
 - Claude Code updates a plugin when its version differs, not only when it is higher (see `research/plugin-version-downgrade.md`), so the lower plugin version installs.
 - The README's release guide: the hand-publish step's example becomes 0.0.1 / `v0.0.1`, and the button step's example becomes "0.0.2 after 0.0.1, with patch".
@@ -51,7 +51,7 @@ rolling back with `npm install -g`) are untouched.
 - The drain module loses its old-watcher check (the function that treats a report with no `version`, or a service running the old `temper-watch` script, as old) and the name of that old script. Where it skipped the pause for an old watcher, it now always expects the pause to be honoured.
 - `temper prune` loses its refusal for an old watcher.
 - The board check reads the watcher's `passes` field and drops the fallback that guessed from the watcher's words.
-- Comments that explain pre-0.19.0 cases go: in status, service, install, watch and checks. Where a comment also explains something still true (the install step marking before it waits for the card; the status code tolerating missing fields), the implementer keeps the still-true part, reworded without a version, or removes the code too if the old watcher was its only reason.
+- Comments that explain pre-0.19.0 cases go: in status, service, install, watch and checks. Where a comment also explains something still true (the install step marking before it waits for the card; the status code tolerating missing fields), the implementer keeps the still-true part, reworded without a version, or removes the code too if the old watcher was its only reason. Install's early mark (before the wait for the card) is kept where it was and its comment dropped, because the comment's stated reason was only the old watcher and moving the call would change when a cut-off install is marked.
 - Defensive reading of the watcher's status file (a missing file, or one that isn't valid JSON) stays: that guards against a crash or a first run, not an old version.
 - The systemd service is still named `temper-watch`; only the old script's name check goes.
 - One pull request. If the removal passes about 400 lines, it splits into a second.
@@ -61,6 +61,7 @@ rolling back with `npm install -g`) are untouched.
 - A good test here checks what a command prints and does, through the existing command-level test harnesses, not internals.
 - The pre-0.19.0 cases go: the prune test that an old watcher knows no pause, and the status test that an old report has no version, start time or paused list, plus any others found that exist only for an old watcher.
 - Every other test passes unchanged. That shows the drain, prune, status and board-check behaviour didn't move.
+- Intended test edits, where "every other test passes unchanged" does not hold: the status tests' "older" sample goes from 0.16.9 to 0.0.0; the skipped-board status test sets `passes: true`; tests that faked an old watcher to test still-live behaviour keep their meaning with a current watcher (vm-install's `old()` fixture now reports `version` and `watcherPaused`, and `idle(t)` replaces `report({current:null})`); old-watcher-only tests in prune, status, rotate and install are deleted.
 - No new tests. The version reset is covered by the existing gates: `claude plugin validate .` and the package test read the manifests, and the release tests use their own sample versions (0.17.0), which stay as they are, as do the sample `version: '0.19.0'` values in fake watcher reports.
 
 ## Out of Scope
