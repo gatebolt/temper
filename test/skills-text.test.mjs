@@ -865,3 +865,20 @@ test('work hands the kaneo route to the work-kaneo skill', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
   assert.match(w.slice(w.indexOf('## 3. Kaneo')), /Load `temper:work-kaneo` with the ask/);
 });
+
+test('project refuses local before any board call, whatever the Build line, and drops kaneo', () => {
+  const p = command('project').replace(/\n\s*/g, ' ');
+  const refusal = p.indexOf('If the first word of the ask is `local`');
+  assert.ok(refusal > -1 && refusal < p.indexOf('temper-preflight node'));
+  assert.match(p, /say \*A project needs a board: it's built by the watcher\. For local work, use `\/temper:work local`\.\* and stop, whatever the `- Build:` line says/);
+  assert.match(p, /A first word of `kaneo` is dropped/);
+  assert.doesNotMatch(p, /\/temper:ticket/);
+});
+
+test('setup always writes the Build line, suggesting local', () => {
+  const s = command('setup').replace(/\n\s*/g, ' ');
+  assert.match(command('setup'), /^- Build: <local or kaneo>$/m);
+  assert.match(s, /\*\*Build\*\* — where `\/temper:work` builds[^.]*suggest `local`/);
+  assert.match(s, /`\.claude\/temper\.md` is written with every field, the `Build:` line,/);
+  assert.doesNotMatch(s, /\/temper:ticket/);
+});

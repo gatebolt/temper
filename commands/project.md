@@ -26,12 +26,16 @@ these it runs `git`.
 
 ## 0. Startup
 
-1. Read `.claude/temper.md`. Take the project id from its
+1. If the first word of the ask is `local`, say *A project needs a board: it's built
+   by the watcher. For local work, use `/temper:work local`.* and stop, whatever the
+   `- Build:` line says. A first word of `kaneo` is dropped. This command never
+   reads the `- Build:` line.
+2. Read `.claude/temper.md`. Take the project id from its
    `- Board: kaneo project <id>` line and the repo from its
    `- GitHub: <owner>/<repo>` line. With either line missing, say
    *This repo isn't linked to a board yet: run /temper:setup first.* and stop.
    Linking happens only in `/temper:setup`.
-2. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
+3. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
    show its message and stop. `temper-board` reads the Kaneo URL and key from
    `~/.config/temper/kaneo` itself. The key never goes into chat, a command, a
    file, a card, a comment or a log. When `creds` says the file is missing or too
