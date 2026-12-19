@@ -669,6 +669,19 @@ test('progress lines keep a card alive past the stall limit', async () => {
   assert.doesNotMatch(t.events(), /watch: blocked/);
 });
 
+test('tool events alone keep a card alive past the stall limit', async () => {
+  const toolEvent = { raw: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } }) };
+  const tools = Array.from({ length: 8 }, () => [toolEvent, { sleep: 40 }, { advanceClock: 5 * MIN }]).flat();
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': [...tools, ...ready] },
+    limits: { stallMs: 20 * MIN },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(Number(readFileSync(t.clockFile, 'utf8')) >= 40 * MIN);
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
 test('silence past 20 minutes stops it', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],

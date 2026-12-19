@@ -5,7 +5,7 @@ import { parseStreamLine } from '../lib/relay.ts';
 const assistant = (text) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
 
 test('a progress line gets the ticket prefix', () => {
-  assert.deepEqual(parseStreamLine(assistant('check: gates — pass (41s)'), 'KAN-12'), { lines: ['KAN-12 check: gates — pass (41s)'] });
+  assert.deepEqual(parseStreamLine(assistant('check: gates — pass (41s)'), 'KAN-12'), { lines: ['KAN-12 check: gates — pass (41s)'], activity: true });
 });
 
 test('prose mixed with two progress lines gives only the two', () => {
@@ -15,9 +15,9 @@ test('prose mixed with two progress lines gives only the two', () => {
 
 test('tool use and other events give no lines', () => {
   const toolUse = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'echo "check: gates — pass (1s)"' } }] } });
-  assert.deepEqual(parseStreamLine(toolUse, 3), { lines: [] });
+  assert.deepEqual(parseStreamLine(toolUse, 3), { lines: [], activity: true });
   const hook = { type: 'system', subtype: 'hook_started', claude_code_version: '2.1.351' };
-  assert.deepEqual(parseStreamLine(JSON.stringify(hook), 3), { lines: [] });
+  assert.deepEqual(parseStreamLine(JSON.stringify(hook), 3), { lines: [], activity: true });
 });
 
 const init = (fields) => parseStreamLine(JSON.stringify({ type: 'system', subtype: 'init', ...fields }), 3);
@@ -28,12 +28,12 @@ test('the init event gives the versions of Claude Code and the two plugins', () 
     { name: 'superpowers', path: '/p/superpowers/7.0.2', source: 'superpowers@claude-plugins-official', version: '7.0.2' },
     { name: 'mattpocock-skills', version: '1.3.1' }, { name: 'temper', version: '0.17.0' }];
   assert.deepEqual(init({ claude_code_version: '2.1.351', plugins }),
-    { lines: [], versions: { claude: '2.1.351', superpowers: '7.0.2', skills: '1.3.1' } });
+    { lines: [], activity: true, versions: { claude: '2.1.351', superpowers: '7.0.2', skills: '1.3.1' } });
 });
 
 test('a version the init event does not say is null, whatever is there instead', () => {
   const none = { claude: null, superpowers: null, skills: null };
-  assert.deepEqual(init({}), { lines: [], versions: none });
+  assert.deepEqual(init({}), { lines: [], activity: true, versions: none });
   assert.deepEqual(init({ claude_code_version: 2, plugins: {} }).versions, none);
   assert.deepEqual(init({ plugins: [null, 'superpowers', { name: 'superpowers' }, { name: 'mattpocock-skills', version: 1 }] })
     .versions, none);
@@ -41,7 +41,7 @@ test('a version the init event does not say is null, whatever is there instead',
 
 test('a result event gives usage and done', () => {
   const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, usage: { input_tokens: 1200, output_tokens: 340 } });
-  assert.deepEqual(parseStreamLine(result, 4), { lines: [], usage: { input_tokens: 1200, output_tokens: 340, cost_usd: null }, done: { exitOk: true } });
+  assert.deepEqual(parseStreamLine(result, 4), { lines: [], activity: true, usage: { input_tokens: 1200, output_tokens: 340, cost_usd: null }, done: { exitOk: true } });
 });
 
 test('usage counts cached input tokens as input', () => {
@@ -73,7 +73,15 @@ test('an error result is done but not ok', () => {
 });
 
 test('malformed JSON gives no lines', () => {
-  assert.deepEqual(parseStreamLine('{not json', 1), { lines: [] });
-  assert.deepEqual(parseStreamLine('', 1), { lines: [] });
-  assert.deepEqual(parseStreamLine('null', 1), { lines: [] });
+  assert.deepEqual(parseStreamLine('{not json', 1), { lines: [], activity: false });
+  assert.deepEqual(parseStreamLine('', 1), { lines: [], activity: false });
+  assert.deepEqual(parseStreamLine('null', 1), { lines: [], activity: false });
+});
+
+test('any JSON event is activity, and garbage is not', () => {
+  const toolUse = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } });
+  const toolResult = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } });
+  const system = JSON.stringify({ type: 'system', subtype: 'hook_started' });
+  for (const event of [toolUse, toolResult, system]) assert.equal(parseStreamLine(event, 1).activity, true);
+  for (const text of ['not json', '"a string"']) assert.equal(parseStreamLine(text, 1).activity, false);
 });

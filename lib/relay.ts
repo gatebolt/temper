@@ -49,21 +49,21 @@ function initVersions(event: StreamEvent): Versions {
 
 // `ticket` starts each relayed line, as in `KAN-3 build: task 1/3 — add the table`.
 export function parseStreamLine(jsonText: string, ticket: string): {
-  lines: string[]; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
+  lines: string[]; activity: boolean; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
 } {
   let event: StreamEvent | null;
-  try { event = JSON.parse(jsonText); } catch { return { lines: [] }; }
-  if (!event || typeof event !== 'object') return { lines: [] };
+  try { event = JSON.parse(jsonText); } catch { return { lines: [], activity: false }; }
+  if (!event || typeof event !== 'object') return { lines: [], activity: false };
 
   if (event.type === 'assistant') {
     const texts = (event.message?.content ?? []).filter((c) => c?.type === 'text').map((c) => String(c.text));
     const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
-    return { lines: lines.map((l) => `${ticket} ${l}`) };
+    return { lines: lines.map((l) => `${ticket} ${l}`), activity: true };
   }
 
-  if (event.type === 'system' && event.subtype === 'init') return { lines: [], versions: initVersions(event) };
+  if (event.type === 'system' && event.subtype === 'init') return { lines: [], activity: true, versions: initVersions(event) };
 
-  if (event.type === 'result') return { lines: [], usage: resultUsage(event), done: { exitOk: !event.is_error } };
+  if (event.type === 'result') return { lines: [], activity: true, usage: resultUsage(event), done: { exitOk: !event.is_error } };
 
-  return { lines: [] };
+  return { lines: [], activity: true };
 }

@@ -1370,6 +1370,7 @@ function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: Ca
     killGraceMs: o.limits.killGraceMs,
     onLine: (text: string) => {
       const parsed = parseStreamLine(text, card.ticket);
+      if (parsed.activity) run.lastProgress = o.now();
       for (const line of parsed.lines) {
         o.post(line);
         run.lastLine = redact(line, o.secrets());
