@@ -296,7 +296,6 @@ async function change(
   { claude, now, paused }: { claude: string; now: boolean; paused: boolean },
 ): Promise<number> {
   const wasCut = isCut(vm);
-  // The mark comes before the wait for the card.
   if (plugins.some((p) => p.state !== 'ok')) await mark(vm, paused);
   if (!(await addPlugins(vm, plugins))) return 1;
   if (token !== null) {
