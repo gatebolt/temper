@@ -711,6 +711,34 @@ test('a stopped session records its tokens from its transcript, with cost unknow
   assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens in 100 / out 50, cost unknown']);
 });
 
+test('each session adds one line to sessions.jsonl', async () => {
+  const resultEvent = { total_cost_usd: 0.6, modelUsage: { 'claude-opus-5-5': { inputTokens: 10, cacheReadInputTokens: 90, outputTokens: 50 } } };
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [initEvent, { label: 'ready-to-land' }, { resultEvent }] } });
+  const { pluginDir } = pluginOf(t, '0.17.0');
+  assert.equal(await runCycle({ ...t.opts, pluginDir }), 'ran');
+  const lines = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);
+  assert.equal(lines.length, 1);
+  const [line] = lines;
+  assert.match(line.session, /^[0-9a-f-]{36}$/);
+  assert.equal(typeof line.minutes, 'number');
+  assert.match(line.at, /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual({ ...line, session: null, minutes: null, at: null }, { at: null, repo: 'o/app', ticket: 'KAN-1', type: 'story',
+    session: null, temper: '0.17.0', minutes: null, outcome: 'ready to land', tokens: { 'claude-opus-5-5': { in: 100, out: 50 } }, costUsd: 0.6 });
+});
+
+test('a stalled session adds its line with the outcome stalled and no cost', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [line, ...rest] = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);
+  assert.equal(rest.length, 0);
+  assert.equal(line.outcome, 'stalled');
+  assert.equal(line.costUsd, null);
+});
+
 test('a transcript that cannot be read leaves the tokens unknown and the card going', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],

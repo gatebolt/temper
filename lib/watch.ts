@@ -33,6 +33,7 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
 import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
+import { appendSession } from './session-log.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage, Versions } from './relay.ts';
@@ -1527,14 +1528,22 @@ async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept): P
 
 // The commented verdict wins over the progress line.
 async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
-  transcript, versions, warning }: Outcome & {
+  transcript, versions, temper, warning }: Outcome & {
   card: Card; run: CardRun; checked: Promise<string | null>; state: CardState; base?: string; ms: number; transcript: Transcript | null;
-  versions: string; warning: string | null;
+  versions: string; temper: string | null; warning: string | null;
 }) {
   const { commits, files } = sessionChanges(o, ctx, card.ticket, run.startHead, base);
   const commented = await checked;
+  const outcome = sessionOutcome({ last, why, over, exit, stopped });
+  try {
+    appendSession({ at: new Date(o.now()).toISOString(), repo: ctx.host.repo, ticket: card.ticket, type: card.type ?? null,
+      session: run.sessionId, temper, minutes: Math.round(ms / 60_000), outcome, tokens: run.usage?.models ?? {},
+      costUsd: run.usage?.cost_usd ?? null }, { home: o.home, secrets: o.secrets() });
+  } catch (err) {
+    o.post(`${card.ticket} watch: note — session log not written: ${redact(firstLine(err), o.secrets())}`);
+  }
   const text = sessionComment({
-    sessionId: run.sessionId, outcome: sessionOutcome({ last, why, over, exit, stopped }), ms, usage: run.usage,
+    sessionId: run.sessionId, outcome, ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
     verdictLine: commented ? redact(commented, o.secrets()) : run.verdictLine,
     keys: run.keys ?? [], transcript,
@@ -1636,7 +1645,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     const sayStopped = async () => {
       const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept as Transcript | null;
       await postSessionComment(o, ctx, { card, run, checked, state, stopped: true, base, ms, transcript,
-        versions: versionsLine(m, run.versions), warning: commentWarning })
+        versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning })
         .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
     };
     over ??= run.over ?? moves.over;
@@ -1683,7 +1692,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     }
     const transcript = await uploadTranscript(o, ctx, card, kept);
     await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript,
-      versions: versionsLine(m, run.versions), warning: commentWarning });
+      versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning });
     return { warning };
   } finally {
     // Still there only when something above threw: no cycle may leave a session running behind it.
