@@ -148,8 +148,7 @@ async function sessions(vm: Vm, ticket: string | undefined, isFollowing: boolean
       return null;
     }
     if (ticket && record.ticket.toLowerCase() !== ticket.toLowerCase()) return null;
-    const at = Date.parse(record.at);
-    return Number.isNaN(at) ? null : { at, text: sessionRow(record), isService: false };
+    return { at: Date.parse(record.at), text: sessionRow(record), isService: false };
   };
   const { lines, end } = recentLines(file, LINES, (line) => {
     const record = readSession(line);

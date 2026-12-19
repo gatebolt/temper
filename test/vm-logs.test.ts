@@ -498,7 +498,7 @@ describe('temper logs --sessions', { concurrency: 4 }, () => {
     assert.match(t.output(), /^19:00 {2}ROW-45 {2}/);
   });
 
-  test("notes a line it can't read, once, and shows the rest", async () => {
+  test("notes a line it can't read, such as a half-written one, once, and shows the rest", async () => {
     const t = setUp({
       sessions: `${session('10:00:00.000', 'ROW-1')}{"at":"x"\n${session('10:01:00.000', 'ROW-2')}{"at":`,
     });
@@ -510,6 +510,39 @@ describe('temper logs --sessions', { concurrency: 4 }, () => {
         .filter((l) => l.includes(' min ')).length,
       2,
     );
+    assert.equal(t.stderr(), "temper: skipped a line of sessions.jsonl it can't read");
+  });
+
+  test('a row of the wrong shape is noted once and skipped, and the rest show', async () => {
+    const t = setUp({
+      sessions:
+        session('10:00:00.000', 'ROW-1') +
+        session('10:01:00.000', 'ROW-2', { at: 'not a date' }) +
+        session('10:02:00.000', 'ROW-3', { tokens: { m: null } }) +
+        session('10:03:00.000', 'ROW-4', { minutes: 'x' }) +
+        session('10:04:00.000', 'ROW-5'),
+    });
+    assert.equal(await t.print('--sessions'), 0);
+    assert.deepEqual(
+      t
+        .stdout()
+        .split('\n')
+        .map((l) => l.split('  ')[1]),
+      ['ROW-1', 'ROW-5'],
+    );
+    assert.equal(t.stderr(), "temper: skipped a line of sessions.jsonl it can't read");
+  });
+
+  test('a bad row that comes while following is noted once, and it goes on', async () => {
+    const t = setUp();
+    const ended = main(['logs', '--sessions'], t.vm);
+    await waitFor(() => t.pids().length === 1, 'tail');
+    appendFileSync(t.sessionLog, session('11:00:00.000', 'ROW-2', { tokens: { m: null } }));
+    appendFileSync(t.sessionLog, session('11:01:00.000', 'ROW-3', { at: 'nope' }));
+    appendFileSync(t.sessionLog, session('11:02:00.000', 'ROW-4'));
+    await t.shows('20:02  ROW-4');
+    await ends(t, ended);
+    assert.equal(count(t.output(), 'ROW-2') + count(t.output(), 'ROW-3'), 0);
     assert.equal(t.stderr(), "temper: skipped a line of sessions.jsonl it can't read");
   });
 

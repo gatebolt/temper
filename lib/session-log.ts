@@ -22,11 +22,31 @@ export function appendSession(record: SessionRecord, { home = os.homedir(), secr
   appendFileSync(file, `${JSON.stringify(clean(record))}\n`);
 }
 
+const isText = (v: unknown) => v === undefined || v === null || typeof v === 'string';
+const isCount = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+// Null unless the line is a record the rows can be made from.
 export function readSession(line: string): SessionRecord | null {
   try {
-    const value = JSON.parse(line);
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-    return typeof value.ticket === 'string' && typeof value.at === 'string' ? value : null;
+    const v = JSON.parse(line);
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return null;
+    const { tokens } = v;
+    const isTokens =
+      tokens === undefined ||
+      (tokens !== null &&
+        typeof tokens === 'object' &&
+        !Array.isArray(tokens) &&
+        (Object.values(tokens) as ({ in?: unknown; out?: unknown } | null)[]).every((t) => t && isCount(t.in) && isCount(t.out)));
+    const isValid =
+      typeof v.at === 'string' &&
+      !Number.isNaN(Date.parse(v.at)) &&
+      typeof v.ticket === 'string' &&
+      typeof v.outcome === 'string' &&
+      isCount(v.minutes) &&
+      (v.costUsd === undefined || v.costUsd === null || isCount(v.costUsd)) &&
+      isTokens &&
+      [v.type, v.repo, v.session, v.temper].every(isText);
+    return isValid ? v : null;
   } catch {
     return null;
   }
