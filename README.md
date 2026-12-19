@@ -1307,8 +1307,8 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 On GitHub: **Actions > Release > Run workflow**, on `main`, with patch, minor or major.
 It runs CI, raises the version in `package.json` and `.claude-plugin/plugin.json`
-through a pull request that it merges itself, publishes `@gatebolt/temper` to npm,
-then tags the commit and creates the GitHub release.
+through a pull request, runs CI on that pull request and merges it itself, publishes
+`@gatebolt/temper` to npm, then tags the commit and creates the GitHub release.
 
 If a run fails, read its error, then choose **Re-run failed jobs**: it carries on
 where it stopped. Pressing the button again makes the next version instead. Do that
@@ -1321,8 +1321,9 @@ Don't unpublish it: npm never takes the same number again.
 ### Set it up once
 
 1. On GitHub, in Settings > Actions > General > Workflow permissions, turn on "Allow
-   GitHub Actions to create and approve pull requests". If it is greyed out, turn it
-   on for the organisation first.
+   GitHub Actions to create and approve pull requests". For a repository in an
+   organisation, it is usually greyed out until you turn on the same setting in the
+   organisation's Settings > Actions > General first.
 2. In Settings > Environments, create an environment named `npm`. Under "Deployment
    branches and tags", choose "Selected branches and tags" and add a rule for the
    branch `main` only. Do this before the first press of the button, as GitHub makes a
@@ -1336,11 +1337,18 @@ Don't unpublish it: npm never takes the same number again.
 
    ```
    pnpm install --frozen-lockfile
+   pnpm build
    npm publish
    ```
 
-   npm asks for a one-time password if the account uses two-factor sign-in. Then tag
-   the commit with the version in `package.json`. For 0.0.1:
+   Build first: npm checks the `bin` file before its own build step runs, so without
+   `dist/` it warns "No bin file found at dist/bin/temper". npm asks for a one-time
+   password if the account uses two-factor sign-in.
+
+   After this first publish, npmjs.com may show a "0.0.0-stage" placeholder version
+   and a "Validating" status for a while. Both are normal.
+
+   Then tag the commit with the version in `package.json`. For 0.0.1:
 
    ```
    git tag v0.0.1
