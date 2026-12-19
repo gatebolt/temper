@@ -739,6 +739,14 @@ test('a stalled session adds its line with the outcome stalled and no cost', asy
   assert.equal(line.costUsd, null);
 });
 
+test('a session log that cannot be written is only a note, and the session comment is still posted', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ label: 'ready-to-land' }, result()] } });
+  mkdirSync(join(t.state, 'sessions.jsonl'), { recursive: true });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^KAN-1 watch: note — session log not written: /m);
+  assert.equal(t.comments('s').filter((c) => /^🔧 temper: Session /.test(c)).length, 1, t.comments('s').join('\n'));
+});
+
 test('a transcript that cannot be read leaves the tokens unknown and the card going', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
@@ -1525,6 +1533,8 @@ test('a card deleted from the board during its session is noted, and the cycle g
     assert.equal(count(t.events(), 'KAN-1 watch: note — deleted from the board during its session; nothing to Block or '
       + 'comment on\n'), 1, t.events());
     assert.doesNotMatch(t.events(), /failed/);
+    const logged = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);
+    assert.deepEqual(logged.map((l) => [l.ticket, l.outcome]), [['KAN-1', 'deleted']], how);
     assert.equal(t.status().current, null);
     assert.equal(await runCycle(t.opts), 'ran');
     assert.deepEqual(t.prompts().slice(1), ['/temper:card APP-1 base=main']);

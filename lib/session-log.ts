@@ -14,7 +14,12 @@ export type SessionRecord = {
 export function appendSession(record: SessionRecord, { home = os.homedir(), secrets = [] }: { home?: string; secrets?: string[] } = {}) {
   const file = statePaths(home).sessions;
   mkdirSync(path.dirname(file), { recursive: true });
-  appendFileSync(file, `${redact(JSON.stringify(record), secrets)}\n`);
+  // Each string is redacted before it is quoted, so a secret holding a quote or backslash is still found.
+  const clean = (value: unknown): unknown => (typeof value === 'string' ? redact(value, secrets)
+    : Array.isArray(value) ? value.map(clean)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [redact(k, secrets), clean(v)]))
+    : value);
+  appendFileSync(file, `${JSON.stringify(clean(record))}\n`);
 }
 
 export function readSession(line: string): SessionRecord | null {

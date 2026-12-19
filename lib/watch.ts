@@ -1526,6 +1526,18 @@ async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept): P
   }
 }
 
+// One line in sessions.jsonl. A failure is only noted: the log never holds up a card.
+function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
+  { temper, ms, outcome }: { temper: string | null; ms: number; outcome: string }) {
+  try {
+    appendSession({ at: new Date(o.now()).toISOString(), repo: ctx.host.repo, ticket: card.ticket, type: card.type ?? null,
+      session: run.sessionId, temper, minutes: Math.round(ms / 60_000), outcome, tokens: run.usage?.models ?? {},
+      costUsd: run.usage?.cost_usd ?? null }, { home: o.home, secrets: o.secrets() });
+  } catch (err) {
+    o.post(`${card.ticket} watch: note — session log not written: ${redact(firstLine(err), o.secrets())}`);
+  }
+}
+
 // The commented verdict wins over the progress line.
 async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
   transcript, versions, temper, warning }: Outcome & {
@@ -1535,13 +1547,7 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
   const { commits, files } = sessionChanges(o, ctx, card.ticket, run.startHead, base);
   const commented = await checked;
   const outcome = sessionOutcome({ last, why, over, exit, stopped });
-  try {
-    appendSession({ at: new Date(o.now()).toISOString(), repo: ctx.host.repo, ticket: card.ticket, type: card.type ?? null,
-      session: run.sessionId, temper, minutes: Math.round(ms / 60_000), outcome, tokens: run.usage?.models ?? {},
-      costUsd: run.usage?.cost_usd ?? null }, { home: o.home, secrets: o.secrets() });
-  } catch (err) {
-    o.post(`${card.ticket} watch: note — session log not written: ${redact(firstLine(err), o.secrets())}`);
-  }
+  logSession(o, ctx, card, run, { temper, ms, outcome });
   const text = sessionComment({
     sessionId: run.sessionId, outcome, ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
@@ -1665,6 +1671,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     over ??= run.over ?? moves.over;
     if (deleted) {
       o.post(`${card.ticket} watch: note — deleted from the board during its session; nothing to Block or comment on`);
+      logSession(o, ctx, card, run, { temper: m.version, ms, outcome: 'deleted' });
       return null;
     }
     // Logged before anything below can fail or return: a session that was stopped or Blocked took its time too.

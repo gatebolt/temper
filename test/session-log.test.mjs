@@ -28,3 +28,12 @@ test('a secret in a record is redacted', () => {
 test('readSession is null for a line that is not a record', () => {
   for (const line of ['{"at":', '[]', '', '{"at":"x"}', '{"ticket":"K"}', 'null']) assert.equal(readSession(line), null, line);
 });
+
+test('a secret with a quote or a backslash is redacted too', () => {
+  const home = mkdtempSync(join(tmpdir(), 'sl-'));
+  const secret = 'pa"ss\\word';
+  appendSession(record({ outcome: `Blocked — ${secret} refused` }), { home, secrets: [secret] });
+  const text = readFileSync(statePaths(home).sessions, 'utf8');
+  assert.doesNotMatch(text, /pa/);
+  assert.equal(readSession(text.trim()).outcome, 'Blocked — *** refused');
+});
