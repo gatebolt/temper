@@ -1,6 +1,6 @@
 ---
 name: kinds
-description: "Settles the kind of an ask — bug, improvement, feature, refactor, new app or research — and the grill questions, card types and design step that kind needs. Load when /temper:ticket or /temper:project tells you to."
+description: "Settles the kind of an ask — bug, improvement, feature, refactor, new app or research — and the grill questions, card types and design step that kind needs. Load when /temper:work or /temper:project tells you to."
 ---
 
 # Kinds
@@ -19,6 +19,8 @@ and let the user confirm it:
    ➡️ <the kind you propose, and why, in one line>
 ```
 
+On `/temper:work`'s local route this question is asked alone, before the worktree exists; the kind's own questions come in the skill the kind loads.
+
 The rest of round 1 holds the questions that need no kind yet. The kind's own
 questions start in round 2, once the user has confirmed it.
 
@@ -26,7 +28,7 @@ Done when the user has confirmed a kind.
 
 ## 2. The kinds table
 
-| Kind | `/temper:ticket` | `/temper:project` |
+| Kind | `/temper:work kaneo` | `/temper:project` |
 |---|---|---|
 | bug | Bug card | — |
 | improvement | Improvement card | — |
@@ -36,21 +38,21 @@ Done when the user has confirmed a kind.
 | research | Spike card | — |
 
 A dash means that command never gets the kind: a bug, an improvement or a piece
-of research is one card, made with `/temper:ticket`. Inside a project tree, single
+of research is one card, made with `/temper:work kaneo`. Inside a project tree, single
 cards of these types still appear wherever the work needs them.
 
 ## 3. Each kind's questions
 
-Each kind's questions live in the command that builds that kind alone. Read the
+Each kind's questions live in the skill that builds that kind locally. Read the
 section at grill time, and ask its questions in your rounds. Ask only the
 questions: the worktree, `spec.md`, the skills it loads and its other stops belong
 to that command's run, not to this grill. Two of its stops carry over: a stop
 that shows the ask needs no card (working as designed, not worth doing) ends the
 grill with no card, and a stop that names another kind is a switch (§4).
 
-- **bug:** `${CLAUDE_PLUGIN_ROOT}/commands/bug.md`, section `## 2. The grill`.
-- **feature** and **improvement:** `${CLAUDE_PLUGIN_ROOT}/commands/feature.md`, section `### A2. The grill`.
-- **refactor:** `${CLAUDE_PLUGIN_ROOT}/commands/refactor.md`, section `## 3. The grill`.
+- **bug:** `${CLAUDE_PLUGIN_ROOT}/skills/work-bug/SKILL.md`, section `## 2. The grill`.
+- **feature** and **improvement:** `${CLAUDE_PLUGIN_ROOT}/skills/work-feature/SKILL.md`, section `### A2. The grill`.
+- **refactor:** `${CLAUDE_PLUGIN_ROOT}/skills/work-refactor/SKILL.md`, section `## 3. The grill`.
   A refactor too wide for one card is a wide refactor, planned in
   `/temper:project`; it is no longer a separate command.
 - **new app:** the feature questions, for the app as a whole, then the design step.
@@ -68,7 +70,7 @@ grill record, and ask the new kind's questions in the next round.
 From `/temper:project`, a switch to a kind with a dash in §2's `/temper:project`
 column follows `/temper:project`'s section 2, step 2.
 
-From `/temper:ticket`, a switch to a kind that needs a project (§2's table) or to
+From `/temper:work kaneo`, a switch to a kind that needs a project (§2's table) or to
 a feature that needs the design step (§5) goes through the ticket's existing
 switch to `/temper:project`.
 

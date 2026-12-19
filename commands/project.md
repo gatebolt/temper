@@ -69,7 +69,7 @@ said so.
    grill (step 2, with its record) or start a new Initiative for this ask. For a
    new one, create the Initiative in Grilling, with its ask recorded:
    `card-create --json '{"type":"initiative","title":"…","description":"<ask>","column":"Grilling"}'`.
-   Arriving from `/temper:ticket`'s switch, the Initiative already exists, with
+   Arriving from `/temper:work kaneo`'s switch, the Initiative already exists, with
    the grill record so far: start at step 2 with that record.
 2. Load `temper:kinds` first. It settles the ask's kind as question 1 of round
    1, says which questions that kind asks, and says whether the design step
@@ -83,9 +83,9 @@ said so.
    A kind with a "—" in `temper:kinds`' `/temper:project` column (a bug, an
    improvement or research) has no tree. Say so, then switch to the ticket flow:
    move the Initiative to Done with the note *Became a single card via
-   /temper:ticket* (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`;
-   the watcher skips a Done Initiative, and it has no cards under it). Then read
-   `${CLAUDE_PLUGIN_ROOT}/commands/ticket.md` and follow it from its section 2,
+   /temper:work kaneo* (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`;
+   the watcher skips a Done Initiative, and it has no cards under it). Then load
+   `temper:work-kaneo` and follow it from its section 2,
    with the grill record, so the kind isn't asked again. This command ends there.
 
    Grill the ask in rounds. Ask the questions yourself, in this shape, rather
