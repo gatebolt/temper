@@ -1,13 +1,13 @@
 ---
-description: "Grill one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request."
-argument-hint: "<ask>"
+name: work-kaneo
+description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work or /temper:project tells you to."
 ---
 
-# temper ticket
+# Work: kaneo
 
-The ask: $ARGUMENTS
+The ask: what `/temper:work` passed.
 
-This command grills the ask into one card on the Kaneo board this repo is linked
+This skill grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
 (an always-on service on the dev VM) builds it once it is in Ready and opens a
 pull request to the default branch on GitHub. This command never builds anything,

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const FILES = ['commands/ticket.md', 'commands/project.md', 'commands/setup.md', 'skills/card/SKILL.md'];
+const FILES = ['skills/work-kaneo/SKILL.md', 'commands/project.md', 'commands/setup.md', 'skills/card/SKILL.md'];
 
 const NEGATED = /\b(never|not|don't|doesn't|no)\b/i;
 const RULES = [

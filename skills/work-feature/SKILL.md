@@ -1,11 +1,11 @@
 ---
-description: "Build something new: grill it, you write the spec with /to-spec, Superpowers plans and builds it, temper checks it and opens a pull request."
-argument-hint: "<what you want to build> | build"
+name: work-feature
+description: "Builds something new locally: grill it, you write the spec with /to-spec, Superpowers plans and builds it, temper checks it and opens a pull request. Load when /temper:work tells you to."
 ---
 
-# temper feature
+# Work: feature
 
-$ARGUMENTS
+`/temper:work` passes either an ask or `build`.
 
 This command runs in two halves, split by `/to-spec`, which only a person can run.
 
@@ -41,9 +41,10 @@ Settle what existing behaviour this replaces. Where it replaces some, the old
 behaviour's tests go when the new ones arrive.
 
 The grill can end the run. When the work isn't worth doing, say so and stop. When
-it's really a bug, stop and recommend `/temper:bug`. When it's two pieces of work,
-name the seam between them and stop. Each time, tell the user the worktree is
-still empty and that you'll remove it if they ask.
+it's really a bug, stop and recommend `/temper:work local` again, as a bug: tell
+them to run `/temper:work local <ask>` again. When it's two pieces of work, name
+the seam between them and stop. Each time, tell the user the worktree is still
+empty and that you'll remove it if they ask.
 
 Done when the user confirms you share an understanding, or the run has ended.
 
@@ -54,7 +55,7 @@ Tell the user, then stop:
 1. Type **`/to-spec`**. In a temper run the issue tracker is local markdown, so
    it writes the spec to `.scratch/<slug>/spec.md` and nowhere else — give the
    real slug and path, so it lands where part B looks.
-2. Then type **`/temper:feature build`**.
+2. Then type **`/temper:work build`**.
 
 Done when the user has those two instructions.
 
@@ -100,8 +101,9 @@ the Commits field:
 
 This plan runs inside a temper run. When every task is complete and the final
 whole-branch review is clean, end with your list of rulings and hand control back
-to `/temper:feature`, which checks the branch and opens the pull request. temper's
-finish takes the place of `superpowers:finishing-a-development-branch` here.
+to `/temper:work`'s `temper:work-feature` skill, at B6, which checks the branch
+and opens the pull request. temper's finish takes the place of
+`superpowers:finishing-a-development-branch` here.
 
 Before writing code, every implementer loads `temper:stack-skills`' Writing section.
 
@@ -153,7 +155,7 @@ finishes, so that message is the only copy.
 When it stops for one of its own reasons — something irreversible,
 security-sensitive or outside this worktree, or a plan broken beyond a ruling —
 this run stops with it. Report why, which tasks are complete, and that running
-`/temper:feature build` again picks up from the first unfinished task.
+`/temper:work build` again picks up from the first unfinished task.
 
 Done when every task is complete and its final review is clean, or the run has
 stopped with its report.

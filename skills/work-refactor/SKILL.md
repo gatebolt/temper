@@ -1,11 +1,11 @@
 ---
-description: "Reshape existing code without changing what it does: baseline first, a grill about the seam, a small move with the tests green throughout, then a pull request."
-argument-hint: "<what should change shape>"
+name: work-refactor
+description: "Reshapes existing code locally without changing what it does: baseline first, a grill about the seam, a small move with the tests green throughout, then a pull request. Load when /temper:work tells you to."
 ---
 
-# temper refactor
+# Work: refactor
 
-The same behaviour in a different shape: $ARGUMENTS
+The same behaviour in a different shape: the ask `/temper:work` passed.
 
 Narrow refactors only — one seam, with callers you can count. Each step names the
 skill that does the work; what's written here is only what temper adds. With no
@@ -46,8 +46,9 @@ The grill can end the run:
   land it with the tests green. Stop, and recommend `/temper:project`, which plans
   it as Chores on one project branch and ends in one pull request.
 - **Not a refactor** — the cleanup turns up a bug or a missing feature. Stop, and
-  recommend `/temper:bug` or `/temper:feature` first, so the refactor lands
-  against behaviour that's settled.
+  recommend `/temper:work local` first, as a bug or a feature, so the refactor lands
+  against behaviour that's settled: tell them to run `/temper:work local <ask>`
+  again.
 
 Each time, tell the user the worktree holds only the baseline, and that you'll
 remove it if they ask.
