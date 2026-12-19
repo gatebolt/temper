@@ -83,7 +83,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 ### Task 3: Drop install's pre-0.17.0 key note and the README upgrade section
 
 **Files:**
-- Modify: `lib/vm/install.ts` (`saveLogin`: delete the "no longer uses your own Kaneo key" lines and the comment above, so it only saves; drop unused imports such as `KEY_FILE_REL` / `keyFilePath` if nothing else uses them. Line 296 comment: keep the `mark` call where it is, reword the comment to say only that the mark comes before the wait for the card, or delete it)
+- Modify: `lib/vm/install.ts` (`saveLogin`: delete the "no longer uses your own Kaneo key" lines and the comment above, so it only saves; drop unused imports such as `KEY_FILE_REL` / `keyFilePath` if nothing else uses them. The comment above the `mark` call (about line 304, "a watcher from before 0.19.0 can't be kept..."): keep the `mark` call where it is, reword the comment to say only that the mark comes before the wait for the card, or delete it)
 - Modify: `test/vm-install.test.ts`
 - Modify: `README.md` (delete the "Upgrade a VM from before 0.19.0" section, its 0.17.0 notes, and any link to it; grep the README for `0.17` and `0.19`)
 
@@ -94,4 +94,5 @@ every gate command in `.claude/temper.md` once; not an implementer.
 - [ ] **Step 3:** Change `lib/vm/install.ts` as listed.
 - [ ] **Step 4:** Run `node --test test/vm-install.test.ts`. Expected: pass. Run `pnpm typecheck` and `pnpm lint`.
 - [ ] **Step 5:** Edit the README as listed. Then run `grep -rnE 'before 0\.1[0-9]|0\.19\.0|0\.17\.0' lib README.md`. Expected: no output.
+- [ ] **Step 5b:** In the README release guide's one-time step for a VM already on 0.19.0, add that the nightly auto-update (`temper scheduled-update`) won't fix it either: on a VM at 0.19.0 it sees 0.0.x as older and does nothing, so `npm install -g @gatebolt/temper@0.0.1`, then `temper start`, is still needed. Don't change the version comparison. Keep the step's mention of 0.19.0: it names a real installed version, so it is the one exception to the grep below (which should then show only that step).
 - [ ] **Step 6:** Commit: `drop the pre-0.19.0 upgrade notes and the own-key note`
