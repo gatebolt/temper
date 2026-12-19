@@ -8,7 +8,6 @@ import { fakeVm } from './helpers/fake-vm.ts';
 
 process.env.TZ = 'UTC';
 
-// null: no watch.json.
 function vm({ settings = '{}' }: { settings?: string | null } = {}) {
   const t = fakeVm();
   const file = join(t.home, '.config', 'temper', 'watch.json');

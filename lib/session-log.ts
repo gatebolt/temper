@@ -25,7 +25,6 @@ export function appendSession(record: SessionRecord, { home = os.homedir(), secr
 const isText = (v: unknown) => v === undefined || v === null || typeof v === 'string';
 const isCount = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
-// Null for a line that isn't a session record.
 export function readSession(line: string): SessionRecord | null {
   try {
     const v = JSON.parse(line);
