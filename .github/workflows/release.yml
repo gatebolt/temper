@@ -125,6 +125,17 @@ jobs:
             elif [ "$status" = completed ]; then
               gh run rerun "$id" --failed
             fi
+            # Just after the approval or re-run, GitHub can still show the run as it was, and watching that would end
+            # at once with the old conclusion.
+            for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              status=$(gh run view "$id" --json status --jq .status)
+              if [ "$status" != completed ]; then break; fi
+              sleep 5
+            done
+            if [ "$status" = completed ]; then
+              echo "::error::CI on $pr did not start again: $url. Choose Re-run failed jobs."
+              exit 1
+            fi
             if ! gh run watch "$id" --exit-status --compact --interval 15; then
               echo "::error::CI failed on $pr: $url. If that was by chance, choose Re-run failed jobs; if not, fix main and press Run workflow again."
               exit 1

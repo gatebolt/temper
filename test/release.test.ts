@@ -221,8 +221,11 @@ const runs = has('runs.json') ? JSON.parse(fs.readFileSync(S + '/runs.json')) : 
 const open = pr && pr.state === 'open';
 const save = (p) => fs.writeFileSync(file, JSON.stringify(p));
 const saveRuns = () => fs.writeFileSync(S + '/runs.json', JSON.stringify(runs));
-// A run that is approved or re-run finishes at once.
+// The fake finishes a run as soon as it is watched.
 const finish = (run) => { run.status = 'completed'; run.conclusion = has('ci-fails') ? 'failure' : 'success'; saveRuns(); };
+// GitHub shows a run it was just told to start again as it was, completed with its old conclusion, for a moment. Here
+// that lasts one look, or for good with run-stuck.
+const restart = (run) => { run.restarted = true; saveRuns(); };
 const runOf = (id) => runs.find((r) => String(r.id) === id) || die('HTTP 404');
 fs.appendFileSync(S + '/gh.log', args.join(' ') + '\\n');
 const cmd = args.slice(0, 2).join(' ');
@@ -262,10 +265,17 @@ if (cmd === 'pr list') {
   if (has('approve-refused')) die('HTTP 403: Resource not accessible by integration');
   const run = runOf(args[3].split('/')[5]);
   if (run.conclusion !== 'action_required') die('HTTP 403: not waiting for approval');
-  finish(run);
+  restart(run);
 } else if (cmd === 'run rerun') {
   if (!args.includes('--failed')) die('unexpected: gh ' + args.join(' '));
-  finish(runOf(args[2]));
+  restart(runOf(args[2]));
+} else if (cmd === 'run view') {
+  if (flag('--json') !== 'status' || flag('--jq') !== '.status') die('unexpected: gh ' + args.join(' '));
+  const run = runOf(args[2]);
+  if (run.restarted && run.seen && !has('run-stuck')) Object.assign(run, { status: 'in_progress', conclusion: '', restarted: false });
+  run.seen = run.restarted;
+  saveRuns();
+  console.log(run.status);
 } else if (cmd === 'run watch') {
   const run = runOf(args[2]);
   if (run.status !== 'completed') finish(run);
@@ -471,7 +481,10 @@ test('the version job approves CI on its pull request and merges once it passes'
   const log = g.gh();
   const approved = log.search(/^api --method POST repos\/gatebolt\/temper\/actions\/runs\/500\/approve$/m);
   assert.ok(approved >= 0, log);
-  assert.ok(log.search(/^run watch 500 /m) > approved, log);
+  // GitHub can show the run as it was for a moment after the approval, so the job waits until it has started.
+  const viewed = log.search(/^run view 500 /m);
+  assert.ok(viewed > approved, log);
+  assert.ok(log.search(/^run watch 500 /m) > viewed, log);
   assert.ok(log.search(/^pr merge/m) > log.search(/^run watch 500 /m), log);
   assert.doesNotMatch(log, /dispatches/);
   const merged = /^pr merge .*--match-head-commit (\w+)/m.exec(log)?.[1];
@@ -516,6 +529,15 @@ test('CI failing on the version pull request stops the release, and running agai
   assertReleased(g, g.version());
   assert.match(g.gh(), /^run rerun 500 --failed/m);
   assert.equal(g.runs().length, 1);
+});
+
+test('a CI run GitHub never shows starting again stops the release with a link to it', () => {
+  const g = github();
+  g.set('run-stuck');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /::error::.*https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/500.*Re-run failed jobs/);
+  assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
 });
 
 test('no CI run on the version pull request stops the release before the merge', () => {
