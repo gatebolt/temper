@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { readTree, TreeFormatError, type AgentNode, type Tree } from '../lib/agent-tree.ts';
+import { clearTreeCache, readTree, TreeFormatError, type AgentNode, type Tree } from '../lib/agent-tree.ts';
 import {
   FIXTURE_FACTS,
   addDepth3,
@@ -365,4 +374,82 @@ test('never writes', () => {
   readTree(sessionFile);
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(readdirSync(join(dir, 'subagents')).length, files.length - 1);
+});
+
+// What a first read of the files gives, with nothing kept from earlier reads.
+function coldRead(sessionFile: string): Tree {
+  clearTreeCache();
+  return readTree(sessionFile);
+}
+
+function bashLine(id: string, command: string, timestamp: string) {
+  return `${JSON.stringify({
+    type: 'assistant',
+    timestamp,
+    message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] },
+  })}\n`;
+}
+
+test('a second readTree after an append reads the new lines', () => {
+  const { sessionFile, dir } = install('nested');
+  const id = FIXTURE_FACTS.nested.agents[0].id;
+  const before = readTree(sessionFile);
+  appendFileSync(agentLog(dir, id), bashLine('toolu_appended', 'echo more', '2026-12-16T12:10:00.000Z'));
+  appendFileSync(sessionFile, bashLine('toolu_root_appended', 'echo root', '2026-12-16T12:10:01.000Z'));
+  const warm = readTree(sessionFile);
+  assert.equal(byId(warm).get(id)!.node.calls, byId(before).get(id)!.node.calls + 1);
+  assert.equal(warm.root.calls, before.root.calls + 1);
+  assert.deepEqual(warm.root.now, { call: 'echo root', since: Date.parse('2026-12-16T12:10:01.000Z') });
+  assert.deepEqual(warm, coldRead(sessionFile));
+});
+
+test('a file rewritten shorter is read again from the start', () => {
+  const { sessionFile } = install('nested');
+  const before = readTree(sessionFile);
+  // Drops one line that holds a tool call other than an Agent call, so every agent still links.
+  const lines = readFileSync(sessionFile, 'utf8').split('\n');
+  const drop = lines.findIndex((line) => line.includes('"type":"tool_use"') && !line.includes('"name":"Agent"'));
+  writeFileSync(sessionFile, lines.filter((_, i) => i !== drop).join('\n'));
+  const warm = readTree(sessionFile);
+  assert.ok(warm.root.calls < before.root.calls);
+  assert.deepEqual(warm, coldRead(sessionFile));
+});
+
+test('a file rewritten at the same length is read again from the start', () => {
+  const { sessionFile } = install('nested');
+  readTree(sessionFile);
+  const text = readFileSync(sessionFile, 'utf8');
+  const at = text.lastIndexOf('"model":"claude-opus-5-5"');
+  const changed = `${text.slice(0, at)}"model":"claude-opus-5-6"${text.slice(at + '"model":"claude-opus-5-5"'.length)}`;
+  assert.equal(changed.length, text.length);
+  writeFileSync(sessionFile, changed);
+  utimesSync(sessionFile, new Date(), new Date(Date.now() + 5000));
+  const warm = readTree(sessionFile);
+  assert.equal(warm.root.model, 'claude-opus-5-6');
+  assert.deepEqual(warm, coldRead(sessionFile));
+});
+
+test('an incomplete last line is read whole once completed, through the cache', () => {
+  const { sessionFile } = install('nested');
+  const before = readTree(sessionFile);
+  const original = readFileSync(sessionFile, 'utf8');
+  appendHalfLine(sessionFile);
+  const half = readTree(sessionFile);
+  assert.deepEqual(half.root, before.root);
+  const written = readFileSync(sessionFile, 'utf8').slice(original.length);
+  const whole = bashLine('toolu_whole', 'echo whole', '2026-12-16T12:09:00.000Z');
+  assert.ok(whole.startsWith(written));
+  appendFileSync(sessionFile, whole.slice(written.length));
+  const after = readTree(sessionFile);
+  assert.equal(after.root.calls, before.root.calls + 1);
+  assert.deepEqual(after, coldRead(sessionFile));
+});
+
+test('a broken last line that more lines follow stops the tree, through the cache', () => {
+  const { sessionFile } = install('nested');
+  appendFileSync(sessionFile, '{"type":"assist\n');
+  const ignored = readTree(sessionFile);
+  assert.equal(ignored.root.calls, FIXTURE_FACTS.nested.root.calls);
+  appendFileSync(sessionFile, bashLine('toolu_after', 'echo after', '2026-12-16T12:10:00.000Z'));
+  throwsFormat(() => readTree(sessionFile), sessionFile);
 });

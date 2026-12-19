@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, type Stats } from 'node:fs';
 import path from 'node:path';
 
 // Reads a Claude Code session log and its agents' logs into a tree, read only. The rules for linking agents are in
@@ -49,8 +49,23 @@ type Line = {
   content?: unknown;
   message?: { model?: unknown; content?: unknown };
 };
-type Stamped = { line: Line; at: number | null };
-type Log = { file: string; lines: Stamped[]; version: string | null; mtime: number };
+type End = { at: number | null; status: 'done' | 'failed' };
+type Result = { at: number | null; isError: boolean; launched: boolean };
+
+// What the tree needs from one log's own lines, gathered in one pass so each lookup after it is a map read.
+type Summary = {
+  started: boolean; // false while a fork's replayed lines are still being skipped
+  firstAt: number | null;
+  lastAt: number | null;
+  lastModel: string | null;
+  callIds: Set<string>;
+  answered: Set<string>;
+  toolUses: { id: string; call: string; at: number }[];
+  agentCalls: Map<string, number | null>; // Agent tool_use id → its line's time
+  results: Map<string, Result>; // tool_use id → its first tool_result
+  notes: Map<string, End>; // tool-use-id → its first task-notification
+};
+type Log = { summary: Summary; mtime: number };
 type Meta = {
   toolUseId: string;
   description: string;
@@ -58,36 +73,33 @@ type Meta = {
   model: string | null;
   isFork: boolean;
   stoppedByUser: boolean;
+  mtime: number;
 };
-type Agent = { id: string; meta: Meta; metaFile: string; log: Log; own: Stamped[] };
-type End = { at: number | null; status: 'done' | 'failed' };
+type Agent = { id: string; meta: Meta; metaFile: string; log: Log };
 
 const ROOT = 'session';
 const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 
 export function readTree(sessionFile: string): Tree {
-  const session = readLog(sessionFile);
+  const session = readLog(sessionFile, null);
   const agents = readAgents(sessionFile);
-  const owners = new Map<string, Stamped[]>([[ROOT, session.lines]]);
-  for (const agent of agents) owners.set(agent.id, agent.own);
+  const owners = new Map<string, Summary>([[ROOT, session.summary]]);
+  for (const agent of agents) owners.set(agent.id, agent.log.summary);
 
   // Every Agent call, by id, with the logs that hold it: a fork's replayed lines are left out, so a duplicate here
   // is never a fork copying its parent.
   const calls = new Map<string, { owner: string; at: number | null }[]>();
-  for (const [owner, lines] of owners) {
-    for (const { line, at } of lines) {
-      for (const block of blocks(line)) {
-        if (block.type !== 'tool_use' || block.name !== 'Agent' || typeof block.id !== 'string') continue;
-        const held = calls.get(block.id) ?? [];
-        if (!held.some((h) => h.owner === owner)) held.push({ owner, at });
-        calls.set(block.id, held);
-      }
+  for (const [owner, summary] of owners) {
+    for (const [id, at] of summary.agentCalls) {
+      const held = calls.get(id) ?? [];
+      held.push({ owner, at });
+      calls.set(id, held);
     }
   }
 
-  const root = node(ROOT, path.basename(sessionFile, '.jsonl'), session.lines);
-  root.startedAt = session.lines.find((s) => s.at !== null)?.at ?? null;
-  root.model = lastModel(session.lines);
+  const root = node(ROOT, path.basename(sessionFile, '.jsonl'), session.summary);
+  root.startedAt = session.summary.firstAt;
+  root.model = session.summary.lastModel;
   const nodes = new Map<string, AgentNode>([[ROOT, root]]);
   const parents = new Map<string, string>();
   for (const agent of agents) {
@@ -107,15 +119,15 @@ export function readTree(sessionFile: string): Tree {
       );
     }
     parents.set(agent.id, call.owner);
-    const n = node(agent.id, meta.description, agent.own);
+    const n = node(agent.id, meta.description, agent.log.summary);
     n.startedAt = call.at;
     n.model = meta.model;
-    const end = findEnd(meta.toolUseId, owners.get(call.owner)!, session.lines);
+    const end = findEnd(meta.toolUseId, owners.get(call.owner)!, session.summary);
     n.endedAt = end?.at ?? null;
     n.status = end?.status ?? 'running';
     if (meta.stoppedByUser) {
       n.status = 'failed';
-      n.endedAt ??= [...agent.own].reverse().find((s) => s.at !== null)?.at ?? null;
+      n.endedAt ??= agent.log.summary.lastAt;
     }
     nodes.set(agent.id, n);
   }
@@ -126,8 +138,7 @@ export function readTree(sessionFile: string): Tree {
   if (lost) throw new TreeFormatError(lost.metaFile, 'is an agent the session never reaches', null);
   for (const n of nodes.values()) n.children.sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
 
-  const logs = [session, ...agents.map((agent) => agent.log)];
-  const mtimes = [...logs.map((log) => log.mtime), ...agents.map((agent) => lstatSync(agent.metaFile).mtimeMs)];
+  const mtimes = [session.mtime, ...agents.flatMap((agent) => [agent.log.mtime, agent.meta.mtime])];
   return {
     root,
     agents: agents.length,
@@ -136,7 +147,7 @@ export function readTree(sessionFile: string): Tree {
   };
 }
 
-function node(id: string, name: string, lines: Stamped[]): AgentNode {
+function node(id: string, name: string, summary: Summary): AgentNode {
   return {
     id,
     name,
@@ -145,8 +156,8 @@ function node(id: string, name: string, lines: Stamped[]): AgentNode {
     endedAt: null,
     status: null,
     model: null,
-    calls: countCalls(lines),
-    now: openCall(lines),
+    calls: summary.callIds.size,
+    now: openCall(summary),
     children: [],
   };
 }
@@ -175,19 +186,13 @@ function readAgents(sessionFile: string): Agent[] {
     const metaFile = path.join(dir, name);
     const meta = readMeta(metaFile);
     const logFile = path.join(dir, `agent-${id}.jsonl`);
-    const log = present(logFile) ? readLog(logFile) : { file: logFile, lines: [], version: null, mtime: 0 };
-    agents.push({ id, meta, metaFile, log, own: meta.isFork ? forkOwnLines(log.lines, meta.toolUseId) : log.lines });
+    // A fork's log starts by replaying its parent's lines, so it is read from its own start.
+    const log = present(logFile)
+      ? readLog(logFile, meta.isFork ? meta.toolUseId : null)
+      : { summary: emptySummary(true), mtime: 0 };
+    agents.push({ id, meta, metaFile, log });
   }
   return agents;
-}
-
-// A fork's log starts by replaying its parent's lines, up to and including the Agent call that started it. Its own
-// work begins after the line holding that call's tool_result, which carries the fork's directive.
-function forkOwnLines(lines: Stamped[], toolUseId: string): Stamped[] {
-  const start = lines.findIndex(({ line }) =>
-    blocks(line).some((block) => block.type === 'tool_result' && block.tool_use_id === toolUseId),
-  );
-  return start === -1 ? [] : lines.slice(start + 1);
 }
 
 // lstat, so a link that leads nowhere is still found, and then refused as not a regular file.
@@ -200,18 +205,19 @@ function present(file: string): boolean {
   }
 }
 
-function requireRegular(file: string, version: () => string | null) {
-  let regular: boolean;
+function regularStat(file: string): Stats {
+  let stat: Stats | null;
   try {
-    regular = lstatSync(file).isFile();
+    stat = lstatSync(file);
   } catch {
-    regular = false;
+    stat = null;
   }
-  if (!regular) throw new TreeFormatError(file, "isn't a regular file", version());
+  if (!stat?.isFile()) throw new TreeFormatError(file, "isn't a regular file", null);
+  return stat;
 }
 
 function readMeta(file: string): Meta {
-  requireRegular(file, () => null);
+  const { mtimeMs } = regularStat(file);
   let meta: unknown;
   try {
     meta = JSON.parse(readFileSync(file, 'utf8'));
@@ -233,45 +239,213 @@ function readMeta(file: string): Meta {
     model: typeof meta.model === 'string' ? meta.model : null,
     isFork: meta.isFork === true,
     stoppedByUser: meta.stoppedByUser === true,
+    mtime: mtimeMs,
   };
 }
 
-// An unparseable last line is a line still being written, so it is left out.
-function readLog(file: string): Log {
-  requireRegular(file, () => null);
-  const mtime = lstatSync(file).mtimeMs;
-  const raw = readFileSync(file, 'utf8').split('\n');
-  const numbered = raw.map((text, i) => ({ text, number: i + 1 })).filter(({ text }) => text.trim() !== '');
-  const parsed: { value: unknown; number: number; ok: boolean }[] = numbered.map(({ text, number }) => {
+// Logs only grow by appending, and the tree is redrawn every 2 s, so each log's summary is kept with the bytes read
+// so far. A longer file whose last read bytes are unchanged is read from there on; anything else is read again whole.
+type Entry = {
+  ino: number;
+  size: number;
+  mtime: number;
+  offset: number; // bytes read into `summary`: whole lines only
+  lines: number; // lines read into `summary`, counted for error messages
+  check: Buffer; // the last bytes before `offset`, to tell an append from a rewrite
+  summary: Summary;
+  view: Summary; // `summary` plus a whole last line that has no newline yet
+};
+const CHECK_BYTES = 4096;
+const CACHE_LIMIT = 2000;
+const cache = new Map<string, Entry>();
+
+export function clearTreeCache(): void {
+  cache.clear();
+}
+
+// An unparseable last line is a line still being written, so it is left out until it is whole.
+function readLog(file: string, forkId: string | null): Log {
+  const stat = regularStat(file);
+  const key = `${forkId ?? ''}\0${file}`;
+  let entry = cache.get(key);
+  if (!entry || entry.ino !== stat.ino || entry.size !== stat.size || entry.mtime !== stat.mtimeMs) {
+    const fd = openSync(file, 'r');
     try {
-      return { value: JSON.parse(text), number, ok: true };
-    } catch {
-      return { value: undefined, number, ok: false };
+      let chunk: Buffer | null = null;
+      if (entry && entry.ino === stat.ino && stat.size > entry.size) {
+        const from = entry.offset - entry.check.length;
+        const bytes = readRange(fd, from, stat.size);
+        if (bytes.subarray(0, entry.check.length).equals(entry.check)) chunk = bytes.subarray(entry.check.length);
+      }
+      if (!chunk) {
+        entry = freshEntry(forkId);
+        chunk = readRange(fd, 0, stat.size);
+      }
+      entry = extend(file, entry!, chunk, forkId);
+    } finally {
+      closeSync(fd);
     }
+    Object.assign(entry, { ino: stat.ino, size: stat.size, mtime: stat.mtimeMs });
+  }
+  cache.delete(key);
+  cache.set(key, entry);
+  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  return { summary: entry.view, mtime: stat.mtimeMs };
+}
+
+function freshEntry(forkId: string | null): Entry {
+  const summary = emptySummary(forkId === null);
+  return { ino: 0, size: 0, mtime: 0, offset: 0, lines: 0, check: Buffer.alloc(0), summary, view: summary };
+}
+
+function readRange(fd: number, start: number, end: number): Buffer {
+  const buffer = Buffer.alloc(end - start);
+  let done = 0;
+  while (done < buffer.length) {
+    const read = readSync(fd, buffer, done, buffer.length - done, start + done);
+    if (read === 0) break;
+    done += read;
+  }
+  return buffer.subarray(0, done);
+}
+
+// Reads `chunk`, the bytes after `entry.offset`, into a new entry. The old one is left as it was if a line is broken.
+function extend(file: string, entry: Entry, chunk: Buffer, forkId: string | null): Entry {
+  const end = chunk.lastIndexOf(0x0a) + 1;
+  const segments = chunk.toString('utf8', 0, end).split('\n');
+  segments.pop();
+  const tail = chunk.toString('utf8', end);
+  const tailEmpty = tail.trim() === '';
+  let lastFull = -1;
+  segments.forEach((segment, i) => {
+    if (segment.trim() !== '') lastFull = i;
   });
-  const version = () => {
-    for (let i = parsed.length - 1; i >= 0; i--) {
-      const value = parsed[i].value;
-      if (isObject(value) && typeof value.version === 'string') return value.version;
+
+  const parsed: Line[] = [];
+  let used = 0;
+  let count = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    if (segment.trim() !== '') {
+      const value = parseLine(segment);
+      if (value === 'bad' || value === 'not object') {
+        if (tailEmpty && i === lastFull) break;
+        const what = value === 'bad' ? "isn't JSON" : "isn't a JSON object";
+        throw new TreeFormatError(file, `line ${entry.lines + i + 1} ${what}`, fileVersion(file));
+      }
+      parsed.push(value);
     }
-    return null;
+    used += Buffer.byteLength(segment) + 1;
+    count++;
+  }
+
+  for (const line of parsed) addLine(entry.summary, line, forkId);
+  const seen = Buffer.concat([entry.check, chunk.subarray(0, used)]);
+  const next: Entry = {
+    ...entry,
+    offset: entry.offset + used,
+    lines: entry.lines + count,
+    check: Buffer.from(seen.subarray(Math.max(0, seen.length - CHECK_BYTES))),
+    view: entry.summary,
   };
-  const lines: Stamped[] = [];
-  parsed.forEach(({ value, number, ok }, i) => {
-    const last = i === parsed.length - 1;
-    if (!ok) {
-      if (last) return;
-      throw new TreeFormatError(file, `line ${number} isn't JSON`, version());
+  // A last line with no newline yet is read only if it is whole; the next read takes it again from `offset`.
+  if (!tailEmpty) {
+    const value = parseLine(tail);
+    if (value !== 'bad' && value !== 'not object') {
+      next.view = copySummary(entry.summary);
+      addLine(next.view, value, forkId);
     }
-    if (!isObject(value)) {
-      if (last) return;
-      throw new TreeFormatError(file, `line ${number} isn't a JSON object`, version());
+  }
+  return next;
+}
+
+function parseLine(text: string): Line | 'bad' | 'not object' {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return 'bad';
+  }
+  return isObject(value) ? (value as Line) : 'not object';
+}
+
+// The `version` of the last line in the file that has one: read again whole, only when there is an error to report.
+function fileVersion(file: string): string | null {
+  const lines = readFileSync(file, 'utf8').split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const value = parseLine(lines[i]);
+    if (value !== 'bad' && value !== 'not object' && typeof value.version === 'string') return value.version;
+  }
+  return null;
+}
+
+function emptySummary(started: boolean): Summary {
+  return {
+    started,
+    firstAt: null,
+    lastAt: null,
+    lastModel: null,
+    callIds: new Set(),
+    answered: new Set(),
+    toolUses: [],
+    agentCalls: new Map(),
+    results: new Map(),
+    notes: new Map(),
+  };
+}
+
+function copySummary(summary: Summary): Summary {
+  return {
+    ...summary,
+    callIds: new Set(summary.callIds),
+    answered: new Set(summary.answered),
+    toolUses: [...summary.toolUses],
+    agentCalls: new Map(summary.agentCalls),
+    results: new Map(summary.results),
+    notes: new Map(summary.notes),
+  };
+}
+
+function addLine(summary: Summary, line: Line, forkId: string | null): void {
+  const lineBlocks = blocks(line);
+  if (!summary.started) {
+    // A fork's own work begins after the line holding the tool_result of the Agent call that started it, which
+    // carries the fork's directive. Every line before it is replayed from its parent.
+    if (lineBlocks.some((block) => block.type === 'tool_result' && block.tool_use_id === forkId)) {
+      summary.started = true;
     }
-    const line = value as Line;
-    const at = typeof line.timestamp === 'string' ? Date.parse(line.timestamp) : NaN;
-    lines.push({ line, at: Number.isNaN(at) ? null : at });
-  });
-  return { file, lines, version: version(), mtime };
+    return;
+  }
+  const stamp = typeof line.timestamp === 'string' ? Date.parse(line.timestamp) : NaN;
+  const at = Number.isNaN(stamp) ? null : stamp;
+  if (at !== null) {
+    summary.firstAt ??= at;
+    summary.lastAt = at;
+  }
+  const model = line.message?.model;
+  if (line.type === 'assistant' && typeof model === 'string' && model !== '<synthetic>') summary.lastModel = model;
+  for (const block of lineBlocks) {
+    if (block.type === 'tool_use' && typeof block.id === 'string') {
+      summary.callIds.add(block.id);
+      if (block.name === 'Agent' && !summary.agentCalls.has(block.id)) summary.agentCalls.set(block.id, at);
+      if (at !== null) summary.toolUses.push({ id: block.id, call: describeCall(block), at });
+    } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+      summary.answered.add(block.tool_use_id);
+      if (!summary.results.has(block.tool_use_id)) {
+        const launched = resultText(block.content).startsWith('Async agent launched');
+        summary.results.set(block.tool_use_id, { at, isError: block.is_error === true, launched });
+      }
+    }
+  }
+  for (const text of lineTexts(line)) {
+    if (!text.includes('<task-notification>')) continue;
+    for (const [, body] of text.matchAll(NOTIFICATION)) {
+      const id = /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(body)?.[1].trim();
+      if (id === undefined || summary.notes.has(id)) continue;
+      const status = /<status>([^<]*)<\/status>/.exec(body)?.[1].trim();
+      summary.notes.set(id, { at, status: status === 'completed' ? 'done' : 'failed' });
+    }
+  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -283,27 +457,10 @@ function blocks(line: Line): Block[] {
   return Array.isArray(content) ? content.filter(isObject) : [];
 }
 
-function countCalls(lines: Stamped[]): number {
-  const ids = new Set<string>();
-  for (const { line } of lines) {
-    for (const block of blocks(line)) if (block.type === 'tool_use' && typeof block.id === 'string') ids.add(block.id);
-  }
-  return ids.size;
-}
-
-function openCall(lines: Stamped[]): NowCall | null {
-  const answered = new Set<string>();
-  for (const { line } of lines) {
-    for (const block of blocks(line)) {
-      if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') answered.add(block.tool_use_id);
-    }
-  }
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const { line, at } = lines[i];
-    const open = blocks(line)
-      .filter((block) => block.type === 'tool_use' && typeof block.id === 'string' && !answered.has(block.id))
-      .pop();
-    if (open && at !== null) return { call: describeCall(open), since: at };
+function openCall(summary: Summary): NowCall | null {
+  for (let i = summary.toolUses.length - 1; i >= 0; i--) {
+    const { id, call, at } = summary.toolUses[i];
+    if (!summary.answered.has(id)) return { call, since: at };
   }
   return null;
 }
@@ -315,15 +472,6 @@ function describeCall(block: Block): string {
   if (name === 'Bash' && typeof input.command === 'string') return input.command;
   const first = Object.values(input).find((value): value is string => typeof value === 'string');
   return first === undefined ? name : `${name} ${first}`;
-}
-
-function lastModel(lines: Stamped[]): string | null {
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const { line } = lines[i];
-    const model = line.message?.model;
-    if (line.type === 'assistant' && typeof model === 'string' && model !== '<synthetic>') return model;
-  }
-  return null;
 }
 
 function resultText(content: unknown): string {
@@ -338,29 +486,12 @@ function resultText(content: unknown): string {
 // A foreground agent ends at its parent's tool_result. A background one's result only says it launched; it ends at
 // the first task-notification naming its call, looked for in its parent's log and then the session's (a background
 // agent started by another agent is announced to the session).
-function findEnd(toolUseId: string, parentLines: Stamped[], sessionLines: Stamped[]): End | null {
-  for (const { line, at } of parentLines) {
-    for (const block of blocks(line)) {
-      if (block.type !== 'tool_result' || block.tool_use_id !== toolUseId) continue;
-      if (block.is_error === true) return { at, status: 'failed' };
-      if (!resultText(block.content).startsWith('Async agent launched')) return { at, status: 'done' };
-      return notification(toolUseId, parentLines) ?? notification(toolUseId, sessionLines);
-    }
-  }
-  return null;
-}
-
-function notification(toolUseId: string, lines: Stamped[]): End | null {
-  for (const { line, at } of lines) {
-    for (const text of lineTexts(line)) {
-      for (const [, body] of text.matchAll(NOTIFICATION)) {
-        if (/<tool-use-id>([^<]*)<\/tool-use-id>/.exec(body)?.[1].trim() !== toolUseId) continue;
-        const status = /<status>([^<]*)<\/status>/.exec(body)?.[1].trim();
-        return { at, status: status === 'completed' ? 'done' : 'failed' };
-      }
-    }
-  }
-  return null;
+function findEnd(toolUseId: string, parent: Summary, session: Summary): End | null {
+  const result = parent.results.get(toolUseId);
+  if (!result) return null;
+  if (result.isError) return { at: result.at, status: 'failed' };
+  if (!result.launched) return { at: result.at, status: 'done' };
+  return parent.notes.get(toolUseId) ?? session.notes.get(toolUseId) ?? null;
 }
 
 // Notifications arrive as a queue-operation's content or as a user message's text.
