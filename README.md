@@ -534,6 +534,8 @@ Run it again at any time to repair the setup.
   when something is broken.
 - **`temper logs`** shows the last 50 lines, then new ones until Ctrl-C.
   `temper logs LINK-20` shows only that card. `--no-follow` ends after the last line.
+  `temper logs --sessions` shows one row per card session instead (ticket, type, minutes,
+  outcome, tokens per model and cost), and takes a ticket and `--no-follow` the same way.
 - **`temper rotate github`** asks for a new GitHub token, with
   [the same permissions](#before-you-run-the-watcher). The watcher uses it at once.
   Then delete the old token on GitHub, as it tells you.
@@ -1177,6 +1179,7 @@ It never merges.
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
+| Watcher session log | `~/.local/state/temper-watch/sessions.jsonl` | the same as the event log; one JSON line per card session; `temper logs --sessions` shows it |
 | Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | until `temper prune` (an unlinked repo) or `temper uninstall`; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
 | Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its work lands or its PR closes |
 

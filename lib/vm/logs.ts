@@ -3,7 +3,9 @@ import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';
 import { statePaths } from '../paths.ts';
 import type { RunResult, Vm } from './context.ts';
-import { recentEvents } from './events.ts';
+import { readSession } from '../session-log.ts';
+import type { SessionRecord } from '../session-log.ts';
+import { recentEvents, recentLines } from './events.ts';
 import type { Command } from './main.ts';
 import { SECRETS } from './secrets.ts';
 import { UNIT, firstLine, unitPath } from './service.ts';
@@ -110,31 +112,82 @@ function journalProblem({ status, stderr }: RunResult): string | null {
   return firstLine(stderr) || `journalctl ended with ${status}`;
 }
 
+const count = (n: number) => n.toLocaleString('en-US');
+
+export function sessionRow(r: SessionRecord): string {
+  const models = Object.entries(r.tokens ?? {});
+  const tokens = models.length
+    ? models.map(([model, t]) => `${model} in ${count(t.in)} / out ${count(t.out)}`).join(' · ')
+    : 'tokens unknown';
+  const cost = typeof r.costUsd === 'number' ? `$${r.costUsd.toFixed(2)}` : 'cost unknown';
+  return `${r.ticket}  ${r.type ?? '—'}  ${r.minutes} min  ${r.outcome}  ${tokens}  ${cost}`;
+}
+
 function parse(args: string[]) {
   const { values, positionals } = parseArgs({
     args,
-    options: { 'no-follow': { type: 'boolean' } },
+    options: { 'no-follow': { type: 'boolean' }, sessions: { type: 'boolean' } },
     allowPositionals: true,
   });
   const [ticket, ...more] = positionals;
   if (more.length) throw new UsageError('one ticket at a time');
   if (ticket !== undefined && !TICKET.test(ticket)) throw new UsageError(`${ticket} isn't a ticket, such as LINK-20`);
-  return { ticket, isFollowing: !values['no-follow'] };
+  return { ticket, isFollowing: !values['no-follow'], isSessions: !!values.sessions };
+}
+
+// The session log's rows, then the new ones: no journal.
+async function sessions(vm: Vm, ticket: string | undefined, isFollowing: boolean): Promise<number> {
+  const file = statePaths(vm.home).sessions;
+  let isNoted = false;
+  // A row, or null for what isn't wanted; a line that can't be read is noted once.
+  const row = (line: string): Line | null => {
+    const record = readSession(line);
+    if (!record) {
+      if (!isNoted) vm.err("temper: skipped a line of sessions.jsonl it can't read");
+      isNoted = true;
+      return null;
+    }
+    if (ticket && record.ticket.toLowerCase() !== ticket.toLowerCase()) return null;
+    const at = Date.parse(record.at);
+    return Number.isNaN(at) ? null : { at, text: sessionRow(record), isService: false };
+  };
+  const { lines, end } = recentLines(file, LINES, (line) => {
+    const record = readSession(line);
+    return !record || !ticket || record.ticket.toLowerCase() === ticket.toLowerCase();
+  });
+  const rows = lines.map(row).filter((r): r is Line => r !== null);
+  if (!rows.length) vm.out(`no sessions logged yet${ticket ? ` about ${ticket}` : ''}`);
+  const print = printer(vm);
+  rows.forEach(print);
+  if (!isFollowing) return 0;
+  const { status, stderr } = await vm.spawn('tail', ['-c', `+${end + 1}`, '-F', file], (text) => {
+    const line = text && row(text);
+    if (line) print(line);
+  });
+  if (vm.signal.aborted) return 0;
+  const why = status === 126 || status === 127 ? firstLine(stderr) : `tail ended with ${status}`;
+  vm.err(`temper: can't follow the sessions log any longer: ${why}`);
+  return 1;
 }
 
 export const logs: Command = {
   name: 'logs',
   summary: 'Follow what the watcher is doing.',
-  help: `Usage: temper logs [<ticket>] [--no-follow]
+  help: `Usage: temper logs [--sessions] [<ticket>] [--no-follow]
 
 Follow what the watcher is doing.
 
 It prints the last ${LINES} lines of the watcher's events log and of its service's
 journal, whose lines are marked [service], then each new one until Ctrl-C.
 With a ticket, such as LINK-20, only the lines that name it. --no-follow ends
-after the last line there is.`,
+after the last line there is.
+
+--sessions shows the watcher's session log instead, one row per card session:
+ticket, type, minutes, outcome, tokens per model and cost. It takes a ticket
+and --no-follow the same way, and leaves out the service's journal.`,
   async run(args, vm) {
-    const { ticket, isFollowing } = parse(args);
+    const { ticket, isFollowing, isSessions } = parse(args);
+    if (isSessions) return sessions(vm, ticket, isFollowing);
     const pattern = ticket && ticketPattern(ticket);
     const matcher = pattern ? new RegExp(pattern, 'i') : null;
     const isWanted = (text: string) => !matcher || matcher.test(text);
