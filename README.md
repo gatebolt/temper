@@ -717,11 +717,14 @@ card, with no restart.
 There is no total time limit. A card goes to Blocked when it runs past any of
 these:
 
-- **20 minutes without progress.** Progress is a commit, a card move, a fix line
-  or any progress line.
-- **A cost ceiling**, summed over all the card's sessions: $25, unless
-  `~/.config/temper/watch.json` sets another, as `{"cardCostLimitUsd": 40}`. It is
-  checked before each session starts, so one session can run past it.
+- **No stall limit unless one is set.** `temper limits stall 30` stops a session
+  that goes 30 minutes without any event it streams (a command, a result or a
+  message), a commit or a card move. A running watcher picks the change up from
+  its next card.
+- **No cost limit unless one is set.** `temper limits cost 40` caps a card at $40,
+  summed over all its sessions. It is checked before each session starts, so one
+  session can run past it. A running watcher picks the change up from its next
+  card.
 - **3 fix rounds.** A fix the session starts itself (an unclean check, a red gate)
   is a round, and so is each time the watcher sends the card back: a failed land,
   red CI or a conflict with main.
@@ -1165,7 +1168,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)), and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)), and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |

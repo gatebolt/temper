@@ -828,3 +828,12 @@ test('a board command that fails outright stops the run', () => {
   assert.match(text, /exits non-zero or times out[^.]*show its message[^.]*stop/i);
   assert.match(text, /don't say any board was fixed[^.]*safe[^.]*finishes what is left/i);
 });
+
+test('the card skill budgets name no fixed stall or cost, and count any streamed event', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  const budgets = card.slice(card.indexOf('**Budgets.**'), card.indexOf('A **fix round**'));
+  assert.ok(budgets.length > 20);
+  assert.doesNotMatch(budgets, /20\s+minutes|\$25/);
+  assert.match(budgets, /any event the session streams/);
+  assert.match(budgets, /temper limits/);
+});

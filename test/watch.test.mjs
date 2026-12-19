@@ -34,7 +34,7 @@ import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
-  FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
+  FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { temperProcess } from './helpers/temper-process.ts';
@@ -682,11 +682,11 @@ test('tool events alone keep a card alive past the stall limit', async () => {
   assert.doesNotMatch(t.events(), /watch: blocked/);
 });
 
-test('silence past 20 minutes stops it', async () => {
+test('with a stall time set, silence past it stops the session', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
     script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
-    limits: { stallMs: 20 * MIN },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
@@ -694,6 +694,70 @@ test('silence past 20 minutes stops it', async () => {
     t.comments('s').join('\n'));
   assert.match(t.events(), /^KAN-1 watch: blocked — budget exceeded — stall 20 min$/m);
   assert.equal(alive(t.calls()[0].pid), false);
+});
+
+test('with no stall time, hours of silence do not stop the session', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { stallMs: undefined },
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { advanceClock: 5 * 60 * MIN }, { sleep: 300 }, ...ready] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
+test('the supervise tick is 30 s with no stall time and a quarter of it otherwise', () => {
+  assert.equal(supervisionTick(null), 30_000);
+  assert.equal(supervisionTick(20 * MIN), 30_000);
+  assert.equal(supervisionTick(60_000), 15_000);
+});
+
+test('a watch.json that already sets cardCostLimitUsd keeps that limit', async () => {
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Testing' }], watch: '{ "cardCostLimitUsd": 25 }',
+    script: { 'KAN-1': [
+      { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
+      { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
+      { move: 'In Progress' }, { resultEvent: { total_cost_usd: 30, usage: {} } }] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('epic'), 'Blocked');
+  assert.ok(blockedNote(t, 'epic', 'Needs you: budget exceeded — cost $30.00 of $25.00'), t.comments('epic').join('\n'));
+});
+
+test('with no cost limit a card is never blocked for cost', async () => {
+  const session = [{ label: 'ready-to-land' }, { resultEvent: { total_cost_usd: 1000, usage: {} } }];
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': session }, land: failingLand });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-1').costUsd, 2000);
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 0, costUsd: 5000,
+    tokens: { input: 0, output: 0 } }));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 3);
+  assert.doesNotMatch(t.events(), /budget exceeded/);
+  assert.notEqual(await t.column('s'), 'Blocked');
+});
+
+test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad values are refused', () => {
+  const base = tempDir('temper-watch-settings-');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  const write = (text) => writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
+  write('{"stallMinutes": 30, "cardCostLimitUsd": 40}');
+  const read = readWatchSettings({ home: base });
+  assert.equal(read.stallMinutes, 30);
+  assert.equal(read.cardCostLimitUsd, 40);
+  write('{"stallMinutes": null, "cardCostLimitUsd": null}');
+  assert.equal(readWatchSettings({ home: base }).stallMinutes, null);
+  assert.equal(readWatchSettings({ home: base }).cardCostLimitUsd, null);
+  for (const bad of ['0', '-5', '2.5', '"30"']) {
+    write(`{"stallMinutes": ${bad}}`);
+    assert.throws(() => readWatchSettings({ home: base }), /stallMinutes must be a positive whole number of minutes/, bad);
+  }
+  for (const bad of ['0', '-1', '"abc"']) {
+    write(`{"cardCostLimitUsd": ${bad}}`);
+    assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number of US dollars/, bad);
+  }
 });
 
 test('no total time limit', async () => {
@@ -767,11 +831,11 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on',
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');

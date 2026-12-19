@@ -86,10 +86,11 @@ Load `temper:progress` before the first step.
   An extra never adds a dependency, a service, a deployment or infrastructure file
   (Dockerfile, compose, CI), or a user-visible feature. A card's Constraint beats
   an extra. An extra is never a breach.
-- **Budgets.** The watcher sets no total time limit. It stops a session after 20
-  minutes without progress, where progress is a commit, a card move or any
-  progress line. Each card has a cost ceiling, summed over all its sessions ($25
-  unless `~/.config/temper/watch.json` sets `cardCostLimitUsd`), and 3 fix rounds.
+- **Budgets.** The watcher sets no total time limit. It stops a session only
+  when the VM sets a stall time with `temper limits stall`, after that long
+  without any event the session streams (a command, a result or a message), a
+  commit or a card move. A card's cost, summed over its sessions, is capped only
+  when the VM sets `temper limits cost`. Each card has 3 fix rounds.
   A **fix round** is either of two things, and each counts once:
   - **A send-back:** the watcher sends the card back (`Land failed:`,
     `CI failed:` or `Conflict:`). The send-back is the round: the watcher has

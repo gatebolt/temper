@@ -65,8 +65,8 @@ import {
 } from './workflow.ts';
 
 type Limits = {
-  stallMs: number; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
-  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number;
+  stallMs: number | null; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
+  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number | null;
   refusalWaitMs: number; uploadLimitBytes: number; stopMs: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
@@ -180,16 +180,16 @@ const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 const STOP_MS = 60_000;
 const DEFAULT_LIMITS = {
-  stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
+  fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
 const DEFAULT_SETTINGS: {
-  cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+  cardCostLimitUsd: number | null; stallMinutes: number | null; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
   autoUpdate: AutoUpdate;
 } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
+  cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
   autoUpdate: 'on',
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
@@ -278,8 +278,11 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
     watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;
-  if (typeof limit !== 'number' || !(limit > 0)) {
+  if (limit !== null && (typeof limit !== 'number' || !(limit > 0))) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
+  }
+  if (settings.stallMinutes !== null && !positiveInt(settings.stallMinutes)) {
+    throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
   }
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
@@ -327,11 +330,15 @@ function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeo
   };
 }
 
+/** How often supervise looks: every 30 s, or sooner when a stall time is set. */
+export function supervisionTick(stallMs: number | null): number {
+  return stallMs === null ? 30_000 : Math.min(30_000, stallMs / 4);
+}
+
 function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
   const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
-  limits.tickMs ??= Math.min(30_000, limits.stallMs / 4);
   let settings;
   try {
     settings = readWatchSettings({ home });
@@ -339,7 +346,10 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
     // A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
     throw new WatchRefused((err as Error).message);
   }
+  limits.stallMs = opts.limits?.stallMs !== undefined ? opts.limits.stallMs
+    : settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
   limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
+  limits.tickMs ??= supervisionTick(limits.stallMs);
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
     pluginDir: ROOT, env, home,
@@ -536,7 +546,8 @@ async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: str
   }
 }
 
-const costOver = (o: Options, state: CardState) => ((state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
+const costOver = (o: Options, state: CardState) => (o.limits.cardCostLimitUsd !== null
+  && (state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
   ? `cost ${dollars(state.costUsd ?? 0)} of ${dollars(o.limits.cardCostLimitUsd)}` : null);
 
 // A landed ticket stays In Progress while its PR waits on CI (or a human): only a fix brings it back to a session,
@@ -1410,7 +1421,7 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
     if (await moves.read().catch(() => false)) run.lastProgress = o.now();
     const t = o.now();
     const over = run.over ?? moves.over
-      ?? (t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
+      ?? (o.limits.stallMs !== null && t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
     if (over) { await session.stop(); return over; }
     if (card.type === 'initiative') continue;
     // A session kept open after its card's end state (a background agent it never stopped) is stopped.
