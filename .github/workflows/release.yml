@@ -106,7 +106,7 @@ jobs:
           test_head() {
             for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
               run=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --limit 1 \
-                --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"')
+                --json databaseId,status,conclusion --jq '.[] | "\(.databaseId) \(.status) \(.conclusion)"')
               if [ -n "$run" ]; then break; fi
               sleep 5
             done
