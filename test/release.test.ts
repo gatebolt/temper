@@ -249,12 +249,14 @@ if (cmd === 'pr list') {
   if (run.conclusion !== 'success') die('X ' + run.id + ' failed');
 } else if (args[0] === 'api' && args.includes('repos/gatebolt/temper/actions/workflows/ci.yml/dispatches')) {
   // The run starts on the branch as it is then, unless a test has the branch move first.
-  const head = has('ci-elsewhere') ? git('rev-parse', 'main') : git('rev-parse', flag('--raw-field').slice(4));
+  const ref = flag('--raw-field').replace(/^ref=/, '');
+  const head = has('ci-elsewhere') ? git('rev-parse', 'main') : git('rev-parse', ref);
   const id = 900 + runs.length;
   const conclusion = has('ci-fails') ? 'failure' : 'success';
-  runs.push({ id, event: 'workflow_dispatch', branch: flag('--raw-field').slice(4), head, conclusion });
+  runs.push({ id, event: 'workflow_dispatch', branch: ref, head, conclusion });
   fs.writeFileSync(S + '/runs.json', JSON.stringify(runs));
-  console.log(id);
+  // GitHub may answer 204 with no body, so no run id.
+  if (!has('no-run-id')) console.log(id);
 } else if (args[0] === 'api' && args[1].startsWith('repos/gatebolt/temper/actions/runs/')) {
   const run = runs.find((r) => String(r.id) === args[1].split('/').pop());
   if (!run) die('HTTP 404');
@@ -487,6 +489,15 @@ test("a CI run that is not on the pull request's commit does not let it merge", 
   const r = g.version();
   assert.ok(r.failed);
   assert.match(r.log, /::error::.*not on the commit/);
+  assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
+});
+
+test('GitHub not naming the CI run it started stops the release before the merge', () => {
+  const g = github();
+  g.set('no-run-id');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /::error::.*did not say which CI run/);
   assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
 });
 

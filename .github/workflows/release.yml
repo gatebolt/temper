@@ -106,8 +106,13 @@ jobs:
           test_head() {
             passed=$(gh run list --workflow ci.yml --commit "$head" --status success --json databaseId --jq length)
             if [ "$passed" != 0 ]; then return; fi
+            # This API version answers the dispatch with the id of the run it started.
             run=$(gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
               --header "X-GitHub-Api-Version: 2026-03-10" --raw-field "ref=$branch" --jq .workflow_run_id)
+            if [ -z "$run" ] || [ "$run" = null ]; then
+              echo "::error::GitHub did not say which CI run it started on $pr, so v$VERSION is not published. Choose Re-run failed jobs."
+              exit 1
+            fi
             url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
             ran=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.event, .head_branch, .head_sha] | join(" ")')
             if [ "$ran" != "workflow_dispatch $branch $head" ]; then
