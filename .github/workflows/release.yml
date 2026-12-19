@@ -41,10 +41,12 @@ jobs:
   version:
     needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Long enough to wait for CI on the pull request.
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     outputs:
       version: ${{ steps.bump.outputs.version }}
       sha: ${{ steps.merge.outputs.sha }}
@@ -99,6 +101,25 @@ jobs:
             if [ -n "$head" ]; then git push --quiet origin --delete "refs/heads/$branch"; fi
           }
 
+          # main requires CI's checks on the pull request, but GitHub starts no workflow for a pull request the
+          # GITHUB_TOKEN made. It does run one dispatched with it, and the checks count by name, so CI is run that way.
+          test_head() {
+            passed=$(gh run list --workflow ci.yml --commit "$head" --status success --json databaseId --jq length)
+            if [ "$passed" != 0 ]; then return; fi
+            run=$(gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
+              --header "X-GitHub-Api-Version: 2026-03-10" --raw-field "ref=$branch" --jq .workflow_run_id)
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            ran=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.event, .head_branch, .head_sha] | join(" ")')
+            if [ "$ran" != "workflow_dispatch $branch $head" ]; then
+              echo "::error::The CI run $url is not on the commit of $pr, so v$VERSION is not published. Choose Re-run failed jobs."
+              exit 1
+            fi
+            if ! gh run watch "$run" --exit-status --compact --interval 15; then
+              echo "::error::CI failed on $pr: $url. If that was by chance, choose Re-run failed jobs; if not, fix main and press Run workflow again."
+              exit 1
+            fi
+          }
+
           find_release
           if [ -z "$sha" ]; then
             pr=$(gh pr list --head "$branch" --base main --state open --json url,isCrossRepository \
@@ -128,8 +149,9 @@ jobs:
               fi
             fi
 
+            test_head
             if ! gh pr merge "$pr" --squash --match-head-commit "$head" --subject "$title" --body ""; then
-              echo "::error::GitHub refused to merge $pr (its reason is above). If it wants an approval, approve and merge it by hand before anything else reaches main, then choose Re-run failed jobs."
+              echo "::error::GitHub refused to merge $pr (its reason is above). Once it has what it asks for, merge it by hand before anything else reaches main, then choose Re-run failed jobs."
               exit 1
             fi
             # Before the check below, which ends the job when main changed during the merge.

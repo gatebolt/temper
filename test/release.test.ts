@@ -138,7 +138,7 @@ test('each job gets only the permissions it needs', () => {
     [
       ['main-only', undefined],
       ['ci', undefined],
-      ['version', { contents: 'write', 'pull-requests': 'write' }],
+      ['version', { contents: 'write', 'pull-requests': 'write', actions: 'write' }],
       ['publish', { contents: 'read', 'id-token': 'write' }],
       ['release', { contents: 'write' }],
     ],
@@ -152,6 +152,11 @@ test('only the publish job runs in the environment that npm trusts', () => {
     Object.entries(jobs).flatMap(([name, j]) => (j.environment === undefined ? [] : [[name, j.environment]])),
     [['publish', 'npm']],
   );
+});
+
+test('CI can be dispatched, so the release can run it on its version pull request', () => {
+  const ci = yaml.load(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  assert.ok('workflow_dispatch' in ci.on);
 });
 
 test('CI can only read the repository', () => {
@@ -212,6 +217,7 @@ const flag = (n) => args[args.indexOf(n) + 1];
 const has = (n) => fs.existsSync(S + '/' + n);
 const die = (m) => { console.error(m); process.exit(1); };
 const pr = has('pr.json') ? JSON.parse(fs.readFileSync(file)) : null;
+const runs = has('runs.json') ? JSON.parse(fs.readFileSync(S + '/runs.json')) : [];
 const open = pr && pr.state === 'open';
 const save = (p) => fs.writeFileSync(file, JSON.stringify(p));
 fs.appendFileSync(S + '/gh.log', args.join(' ') + '\\n');
@@ -234,6 +240,25 @@ if (cmd === 'pr list') {
   const tree = git('merge-tree', '--write-tree', 'main', pr.head);
   git('update-ref', 'refs/heads/main', git('-c', 'user.name=x', '-c', 'user.email=x@x', 'commit-tree', tree, '-p', 'main', '-m', flag('--subject')));
   save({ ...pr, state: 'merged' });
+} else if (cmd === 'run list') {
+  if (flag('--workflow') !== 'ci.yml' || flag('--status') !== 'success') die('unexpected: gh ' + args.join(' '));
+  console.log(runs.filter((r) => r.head === flag('--commit') && r.conclusion === 'success').length);
+} else if (cmd === 'run watch') {
+  const run = runs.find((r) => String(r.id) === args[2]);
+  if (!run) die('no such run');
+  if (run.conclusion !== 'success') die('X ' + run.id + ' failed');
+} else if (args[0] === 'api' && args.includes('repos/gatebolt/temper/actions/workflows/ci.yml/dispatches')) {
+  // The run starts on the branch as it is then, unless a test has the branch move first.
+  const head = has('ci-elsewhere') ? git('rev-parse', 'main') : git('rev-parse', flag('--raw-field').slice(4));
+  const id = 900 + runs.length;
+  const conclusion = has('ci-fails') ? 'failure' : 'success';
+  runs.push({ id, event: 'workflow_dispatch', branch: flag('--raw-field').slice(4), head, conclusion });
+  fs.writeFileSync(S + '/runs.json', JSON.stringify(runs));
+  console.log(id);
+} else if (args[0] === 'api' && args[1].startsWith('repos/gatebolt/temper/actions/runs/')) {
+  const run = runs.find((r) => String(r.id) === args[1].split('/').pop());
+  if (!run) die('HTTP 404');
+  console.log([run.event, run.branch, run.head].join(' '));
 } else if (cmd === 'release view') {
   if (!has('release')) die('release not found');
 } else if (cmd === 'release create') {
@@ -404,6 +429,8 @@ case "$1 $2" in refs/heads/release/*\\ 0000*) [ ! -e '${state}/refuse-push' ]; e
     unset: (name: string) => rmSync(join(state, name)),
     has: (name: string) => existsSync(join(state, name)),
     pr: () => JSON.parse(readFileSync(join(state, 'pr.json'), 'utf8')),
+    runs: (): { id: number; head: string }[] =>
+      existsSync(join(state, 'runs.json')) ? JSON.parse(readFileSync(join(state, 'runs.json'), 'utf8')) : [],
   };
 }
 type Fake = ReturnType<typeof github>;
@@ -423,6 +450,44 @@ test('the version reaches main through a pull request', () => {
   assert.equal(g.pr().title, 'chore(release): v0.17.1');
   assert.equal(g.pr().head, 'release/v0.17.1');
   assert.equal(g.origin('log', '-1', '--format=%s', 'main'), 'chore(release): v0.17.1');
+});
+
+test('CI runs on the version pull request, and only a pass lets it merge', () => {
+  const g = github();
+  const r = g.version();
+  assertReleased(g, r);
+  const log = g.gh();
+  const dispatched = log.search(/^api .*ci\.yml\/dispatches .*ref=release\/v0\.17\.1/m);
+  assert.ok(dispatched >= 0, log);
+  assert.ok(log.search(/^run watch 900 /m) > dispatched, log);
+  assert.ok(log.search(/^pr merge/m) > log.search(/^run watch 900 /m), log);
+  const merged = /^pr merge .*--match-head-commit (\w+)/m.exec(log)?.[1];
+  assert.deepEqual(
+    g.runs().map((x) => x.head),
+    [merged],
+  );
+});
+
+test('CI failing on the version pull request stops the release, and running again carries on', () => {
+  const g = github();
+  g.set('ci-fails');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /::error::.*CI failed.*https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/900/);
+  assert.doesNotMatch(g.gh(), /^pr merge/m);
+  assert.equal(g.pr().state, 'open');
+  g.unset('ci-fails');
+  assertReleased(g, g.version());
+  assert.equal(g.runs().length, 2);
+});
+
+test("a CI run that is not on the pull request's commit does not let it merge", () => {
+  const g = github();
+  g.set('ci-elsewhere');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /::error::.*not on the commit/);
+  assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
 });
 
 test('a version job run again after it merged gives the same commit', () => {
@@ -469,13 +534,15 @@ test('a refused merge says to merge by hand, and running again then carries on',
   g.set('refuse-merge');
   const r = g.version();
   assert.ok(r.failed);
-  assert.match(r.log, /::error::.*https:\/\/example\.test\/pull\/1.*approve.*merge.*by hand.*[Rr]e-run failed jobs/);
+  assert.match(r.log, /::error::.*https:\/\/example\.test\/pull\/1.*merge it by hand.*[Rr]e-run failed jobs/);
+  assert.doesNotMatch(r.log, /approve/);
   const head = g.origin('rev-parse', 'release/v0.17.1');
 
   const still = g.version();
   assert.ok(still.failed);
   assert.equal(g.origin('rev-parse', 'release/v0.17.1'), head, 'the approved commit must stay');
   assert.equal(g.gh().match(/^pr create/gm)?.length, 1);
+  assert.equal(g.runs().length, 1, 'CI passed on this commit already');
 
   // By hand, as a merge commit: the ruleset allows any method.
   const tree = g.origin('rev-parse', `${head}^{tree}`);
