@@ -372,7 +372,7 @@ async function printClosing(vm: Vm, hadLogin: boolean) {
   const projects = path.join(vm.home, '.claude', 'projects');
   if (isThere(projects)) vm.out(`  Claude keeps its own copies of the cards' transcripts, in ${shown(vm, projects)}`);
   if (existsSync(keyFilePath(vm.home))) {
-    vm.out(`  Your own Kaneo key, which /temper:ticket may use here: rm ${shown(vm, keyFilePath(vm.home))}`);
+    vm.out(`  Your own Kaneo key, which /temper:work kaneo may use here: rm ${shown(vm, keyFilePath(vm.home))}`);
   }
   const linger = await limited(vm).run('loginctl', ['show-user', vm.user, '-p', 'Linger']);
   if (linger.stdout.trim() === 'Linger=yes') {
