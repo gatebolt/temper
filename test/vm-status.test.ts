@@ -1106,11 +1106,11 @@ test('restarting after a version change is only a warning', async () => {
 
 test('both versions when the watcher runs another one', async () => {
   const t = await healthy();
-  t.report({ ...REPORT, version: '0.16.9' });
+  t.report({ ...REPORT, version: '0.0.0' });
   const { code, text } = await status(t);
-  assert.equal(text.split('\n')[0], `temper ${VERSION} installed, 0.16.9 in use   running since 09:12`);
+  assert.equal(text.split('\n')[0], `temper ${VERSION} installed, 0.0.0 in use   running since 09:12`);
   assert.ok(
-    text.includes(`  ! The watcher still runs 0.16.9, and ${VERSION} is installed\n      Fix: temper update`),
+    text.includes(`  ! The watcher still runs 0.0.0, and ${VERSION} is installed\n      Fix: temper update`),
     text,
   );
   assert.equal(code, 0);
@@ -1119,7 +1119,7 @@ test('both versions when the watcher runs another one', async () => {
 test('after going back to an older version it is said that the watcher restarts on it, not to update', async () => {
   for (const [running, goesBack] of [
     ['99.0.0', true],
-    ['0.16.9', false],
+    ['0.0.0', false],
     [`${VERSION}-rc.1`, false],
     ['something', false],
   ] as const) {
@@ -1181,8 +1181,12 @@ test('who the running watcher acts as, when that is not who would sign in now', 
 
 test('a board that is skipped for a cycle only is a warning, and a stopped watcher skips none', async () => {
   const skipped = [
-    { name: 'LINK', reason: "Kaneo refused a request (403); checking AI Snr Dev's rights again next cycle" },
-    { name: 'OPS', reason: "could not check AI Snr Dev's rights (timeout); trying again next cycle" },
+    {
+      name: 'LINK',
+      reason: "Kaneo refused a request (403); checking AI Snr Dev's rights again next cycle",
+      passes: true,
+    },
+    { name: 'OPS', reason: "could not check AI Snr Dev's rights (timeout); trying again next cycle", passes: true },
   ];
   const t = await healthy();
   t.report({ ...REPORT, skipped });
@@ -1241,14 +1245,6 @@ test('it signs in once, and out again', async () => {
   await status(t);
   assert.equal(t.asked.filter((a) => a.url.endsWith(SIGN_IN)).length, 1);
   assert.equal(t.open(), 0);
-});
-
-test('a report from before 0.19.0 has no version, start time or paused list', async () => {
-  const t = await healthy();
-  t.report({ current: { ticket: 'LINK-20' }, queue: [] });
-  const { text } = await status(t);
-  assert.match(text, new RegExp(`! The watcher still runs an older version, and ${VERSION} is installed`));
-  assert.equal(nowOf(text), 'Now\n  Building:  LINK-20\n  Next:      nothing\n  Open PRs:  none\n  Blocked:   none');
 });
 
 test('no report and one cut short both say so', async () => {

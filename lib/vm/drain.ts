@@ -1,25 +1,12 @@
-import path from 'node:path';
 import type { CurrentCard, StatusFile } from '../watch.ts';
 import type { Vm } from './context.ts';
 import { atWork } from './control.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import {
-  UNIT,
-  activity,
-  isEnabled,
-  readStatus,
-  readUnit,
-  serviceState,
-  stateOf,
-  switchService,
-  unfit,
-} from './service.ts';
+import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
-// What the service ran before 0.19.0.
-const OLD_SCRIPT = 'temper-watch';
 const POLL_MS = 2000;
 // A stop alone can take the 90 s systemd gives a service to end.
 const FINISH_MS = 120_000;
@@ -43,12 +30,6 @@ function hold(vm: Vm, by: Pause['by']): Pause {
   return takePause(vm.home, by, vm.now);
 }
 
-// Whether the watcher is from before 0.19.0, which writes no version and knows no pause.
-export function isOld(vm: Vm): boolean {
-  const report: Partial<StatusFile> | null = readStatus(vm);
-  return report ? report.version === undefined : path.basename(readUnit(vm.home).script ?? '') === OLD_SCRIPT;
-}
-
 // What the watcher is still at, or null when it is idle and, because of this pause, stays so.
 async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCard: boolean } | null> {
   const active = await activity(limited(vm));
@@ -60,7 +41,7 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCar
     const text = card.phase === 'land' ? `Waiting: ${atWork(card)}.` : `Waiting for ${card.ticket} to finish.`;
     return { text, isCard: true };
   }
-  if (isOld(vm) || report?.watcherPaused?.since === since) return null;
+  if (report?.watcherPaused?.since === since) return null;
   return { text: 'Waiting for the watcher to finish its round (up to a minute).', isCard: false };
 }
 

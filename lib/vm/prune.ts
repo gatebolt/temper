@@ -17,7 +17,7 @@ import { kaneoCheck, oneLine, printChecks, repoOf, sameName } from './checks.ts'
 import type { LinkedProject } from './checks.ts';
 import type { Vm } from './context.ts';
 import { currentCard } from './control.ts';
-import { isOld, whileIdle } from './drain.ts';
+import { whileIdle } from './drain.ts';
 import { deleteAt, isThere, measure, pathProblem, reasonOf, shown, sizeText } from './files.ts';
 import type { Tally } from './files.ts';
 import {
@@ -798,11 +798,6 @@ function whyKept(vm: Vm, found: Exclude<Finding, { offer: Offer }>): string {
 }
 
 async function offerAll(vm: Vm): Promise<number> {
-  if (isOld(vm)) {
-    vm.err("The watcher is from before 0.19.0 and can't be paused while files are deleted.");
-    vm.err('Fix: temper install');
-    return 1;
-  }
   vm.out('Checking Kaneo for finished cards…');
   const boards = await readBoards(vm);
   if (!boards) {

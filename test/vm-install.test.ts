@@ -132,14 +132,14 @@ const idle = (t: Bare) =>
     watcherPaused: { since: readPause(t.home)?.since ?? SINCE, idle: true },
   });
 
-// A watcher that the old command set up from a plugin folder, with a card at work.
+// A watcher whose unit runs another copy of temper, from a plugin folder, with a card at work.
 async function old(options: Options = {}) {
   const t = await running(options);
   writeFileSync(
     t.unit,
     `[Service]\nExecStart="${process.execPath}" "/plugins/temper/bin/temper-watch" "run" "--claude" "/c/claude"\nEnvironment="PATH=/c:/usr/bin"\n`,
   );
-  t.report({ current: CARD });
+  t.report({ version: VERSION, current: CARD, watcherPaused: null });
   return t;
 }
 
@@ -192,7 +192,7 @@ Nothing was changed. Fix these 2 and run temper install again.`),
 
   test('it checks what the new unit will find, not what the old one does', async () => {
     const t = await old();
-    t.report({ current: null });
+    idle(t);
     assert.equal(await install(t), 0, t.output());
   });
 
@@ -1007,7 +1007,7 @@ test('variables of this shell that the service lacks are warned about, by name o
   assert.doesNotMatch(t.output(), /other\.test|proxy\.test/);
 });
 
-describe('a watcher that the old command set up', { concurrency: 4 }, () => {
+describe('a watcher whose unit runs another copy of temper', { concurrency: 4 }, () => {
   test('is waited for, then rewritten and restarted, with its state, clones and sign-in untouched', async () => {
     const t = await old();
     const clone = join(cloneDir(t.home, 'gatebolt/links'), 'README.md');
@@ -1022,7 +1022,7 @@ describe('a watcher that the old command set up', { concurrency: 4 }, () => {
         assert.match(readFileSync(t.unit, 'utf8'), /temper-watch" "run"/);
         assert.equal(readPause(t.home)?.by, 'install');
       },
-      () => t.report({ current: null }),
+      () => idle(t),
     ]);
     assert.equal(await install(t), 0, t.output());
     assert.equal(
@@ -1057,13 +1057,6 @@ Done. temper status shows how it's doing.`,
     assert.equal(t.did().at(-1), 'systemctl --user restart temper-watch');
   });
 
-  test('one that never wrote a report has no card to wait for', async () => {
-    const t = await old();
-    rmSync(statePaths(t.home).status);
-    assert.equal(await install(t), 0, t.output());
-    assert.doesNotMatch(t.output(), /Waiting/);
-  });
-
   test('one that is switched off is rewritten and stays off', async () => {
     const t = await old();
     Object.assign(t.state, { enabled: false, active: 'inactive' });
@@ -1086,14 +1079,14 @@ Done. temper status shows how it's doing.`,
   });
 });
 
-describe("a VM whose watcher used the user's own Kaneo key", { concurrency: 4 }, () => {
+describe("a VM with the user's own Kaneo key file", { concurrency: 4 }, () => {
   const KEY_TEXT = `url=${KANEO}\nkey=kaneo-key-1\n`;
   const upgraded = async (options: Options) => {
     const t = await old(options);
     rmSync(t.bot);
     const key = join(dirname(t.bot), 'kaneo');
     writeFileSync(key, KEY_TEXT, { mode: 0o600 });
-    t.report({ current: null });
+    idle(t);
     return { ...t, key };
   };
 
@@ -1103,17 +1096,7 @@ describe("a VM whose watcher used the user's own Kaneo key", { concurrency: 4 },
     assert.match(t.output(), /\n {2}Kaneo URL \[https:\/\/kaneo\.test\]:\n {2}AI Snr Dev's email:\n/);
     assert.equal(readFileSync(t.bot, 'utf8'), botText());
     assert.equal(readFileSync(t.key, 'utf8'), KEY_TEXT);
-    assert.ok(
-      t.output().includes(`
-  The watcher no longer uses your own Kaneo key. If nothing else on this VM does:
-    rm ~/.config/temper/kaneo
-`),
-      t.output(),
-    );
-    const before = t.output().length;
-    idle(t);
-    assert.equal(await install(t), 0);
-    assert.doesNotMatch(t.output().slice(before), /your own Kaneo key/);
+    assert.doesNotMatch(t.output(), /your own Kaneo key/);
   });
 
   test('without a terminal it says what is missing', async () => {
@@ -1147,7 +1130,7 @@ describe('without a terminal', { concurrency: 4 }, () => {
 
   test('with both secrets there it needs none', async () => {
     const t = await old({ tty: false });
-    t.report({ current: null });
+    idle(t);
     assert.equal(await install(t), 0, t.output());
     assert.ok(readFileSync(t.unit, 'utf8').includes(`"${ROOT}/bin/temper" "run"`));
   });
