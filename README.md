@@ -727,7 +727,8 @@ you set, or its fix rounds:
 - **No stall limit unless one is set.** `temper limits stall 30` stops a session
   that goes 30 minutes without any event it streams (a command, a result or a
   message), a commit or a card move. A running watcher picks the change up from
-  its next card.
+  its next card. With no stall time, a session that truly hangs holds the watcher
+  until `temper stop`.
 - **No cost limit unless one is set.** `temper limits cost 40` caps a card at $40,
   summed over all its sessions. It is checked before each session starts, so one
   session can run past it. A running watcher picks the change up from its next

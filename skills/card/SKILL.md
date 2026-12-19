@@ -90,7 +90,8 @@ Load `temper:progress` before the first step.
   when the VM sets a stall time with `temper limits stall`, after that long
   without any event the session streams (a command, a result or a message), a
   commit or a card move. A card's cost, summed over its sessions, is capped only
-  when the VM sets `temper limits cost`. Each card has 3 fix rounds.
+  when the VM sets `temper limits cost`, checked before each session starts, so
+  one session can run past it. Each card has 3 fix rounds.
   A **fix round** is either of two things, and each counts once:
   - **A send-back:** the watcher sends the card back (`Land failed:`,
     `CI failed:` or `Conflict:`). The send-back is the round: the watcher has

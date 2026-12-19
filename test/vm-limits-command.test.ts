@@ -8,7 +8,7 @@ import { fakeVm } from './helpers/fake-vm.ts';
 
 process.env.TZ = 'UTC';
 
-// `settings` is watch.json's text, null for none.
+// null: no watch.json.
 function vm({ settings = '{}' }: { settings?: string | null } = {}) {
   const t = fakeVm();
   const file = join(t.home, '.config', 'temper', 'watch.json');
@@ -116,13 +116,13 @@ test('bad values are refused and nothing is written', async () => {
     ['stall', '-5', 'stall must be a positive whole number of minutes, or off'],
     ['stall', '2.5', 'stall must be a positive whole number of minutes, or off'],
     ['stall', 'abc', 'stall must be a positive whole number of minutes, or off'],
-    ['cost', 'abc', 'cost must be a positive number of US dollars, or off'],
+    ['cost', 'abc', 'cost must be a positive number of US dollars, in whole cents, or off'],
     ['stall', '99999999999999999999', 'stall must be a positive whole number of minutes, or off'],
-    ['cost', '1e3', 'cost must be a positive number of US dollars, or off'],
-    ['cost', '0.001', 'cost must be a positive number of US dollars, or off'],
-    ['cost', '1000000000', 'cost must be a positive number of US dollars, or off'],
-    ['cost', `1${'0'.repeat(400)}`, 'cost must be a positive number of US dollars, or off'],
-    ['cost', '-1', 'cost must be a positive number of US dollars, or off'],
+    ['cost', '1e3', 'cost must be a positive number of US dollars, in whole cents, or off'],
+    ['cost', '0.001', 'cost must be a positive number of US dollars, in whole cents, or off'],
+    ['cost', '1000000000', 'cost must be a positive number of US dollars, in whole cents, or off'],
+    ['cost', `1${'0'.repeat(400)}`, 'cost must be a positive number of US dollars, in whole cents, or off'],
+    ['cost', '-1', 'cost must be a positive number of US dollars, in whole cents, or off'],
   ]) {
     const t = vm({ settings: text });
     assert.equal(await t.limits(which, value), 1, `${which} ${value}`);

@@ -14,7 +14,7 @@ const KEYS = { stall: 'stallMinutes', cost: 'cardCostLimitUsd' } as const;
 const SHAPE = { stall: /^\d+$/, cost: /^\d+(\.\d{1,2})?$/ } as const;
 const BAD = {
   stall: 'stall must be a positive whole number of minutes, or off',
-  cost: 'cost must be a positive number of US dollars, or off',
+  cost: 'cost must be a positive number of US dollars, in whole cents, or off',
 } as const;
 const MAX_DOLLARS = 1e9;
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
@@ -87,6 +87,7 @@ export const limits: Command = {
 Show the stall time and the cost limit per card, or set one.
 
   stall <minutes>  Stops a session after that many minutes with no activity.
+                   With no stall time, a hung session holds the watcher until \`temper stop\`.
   cost <dollars>   Stops building a card once its sessions have cost that much.
   off              Removes the limit. Both are off by default.
 
