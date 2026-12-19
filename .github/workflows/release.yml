@@ -123,7 +123,10 @@ jobs:
                 exit 1
               fi
             elif [ "$status" = completed ]; then
-              gh run rerun "$id" --failed
+              if ! gh run rerun "$id" --failed; then
+                echo "::error::GitHub refused to re-run CI on $pr (its reason is above). Re-run $url by hand, then choose Re-run failed jobs."
+                exit 1
+              fi
             fi
             # Just after the approval or re-run, GitHub can still show the run as it was, and watching that would end
             # at once with the old conclusion.

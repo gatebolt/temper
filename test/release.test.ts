@@ -268,6 +268,7 @@ if (cmd === 'pr list') {
   restart(run);
 } else if (cmd === 'run rerun') {
   if (!args.includes('--failed')) die('unexpected: gh ' + args.join(' '));
+  if (has('rerun-refused')) die('HTTP 403: Resource not accessible by integration');
   restart(runOf(args[2]));
 } else if (cmd === 'run view') {
   if (flag('--json') !== 'status' || flag('--jq') !== '.status') die('unexpected: gh ' + args.join(' '));
@@ -561,6 +562,23 @@ test('a refused approval says to approve the run by hand, and running again carr
   );
   assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
   g.unset('approve-refused');
+  assertReleased(g, g.version());
+});
+
+test('a refused re-run says to re-run CI by hand, and running again carries on', () => {
+  const g = github();
+  g.set('ci-fails');
+  assert.ok(g.version().failed);
+  g.unset('ci-fails');
+  g.set('rerun-refused');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /Resource not accessible/);
+  assert.match(
+    r.log,
+    /::error::.*refused to re-run.*Re-run https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/500 by hand.*Re-run failed jobs/,
+  );
+  g.unset('rerun-refused');
   assertReleased(g, g.version());
 });
 
