@@ -77,9 +77,23 @@ export function autoUpdateLine(vm: Vm, setting: AutoUpdate | null, outcome: Upda
   return `Auto-update: on — ${last}${next ? `; next run ${nextTime(vm, next)}` : ''}`;
 }
 
-function readAutoUpdate(vm: Vm): AutoUpdate | null {
+type LimitSettings = { stallMinutes: number | null; cardCostLimitUsd: number | null };
+
+// `settings` is null when watch.json can't be read.
+export function limitsLine(settings: LimitSettings | null): string {
+  if (settings === null) return `Limits: unknown — ${WATCH_SHOWN} can't be read`;
+  const { stallMinutes, cardCostLimitUsd } = settings;
+  if (stallMinutes === null && cardCostLimitUsd === null)
+    return 'Limits: stall off, cost off — temper limits sets them';
+  const stall = stallMinutes === null ? 'off' : `${stallMinutes} min`;
+  const cost = cardCostLimitUsd === null ? 'off' : `$${cardCostLimitUsd.toFixed(2)}`;
+  return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;
+}
+
+// Null when watch.json can't be read.
+function readSettings(vm: Vm) {
   try {
-    return readWatchSettings({ home: vm.home }).autoUpdate;
+    return readWatchSettings({ home: vm.home });
   } catch {
     return null;
   }
@@ -184,7 +198,8 @@ is 1 when something is broken; warnings alone leave it 0.`,
     ]).finally(() => web.catch(() => {})); // it may have a session in Kaneo to end
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
-    const setting = readAutoUpdate(vm);
+    const settings = readSettings(vm);
+    const setting = settings?.autoUpdate ?? null;
     const { state } = facts;
     const timerOff = setting === 'on' && state !== 'missing' && timer && !(timer.installed && timer.enabled);
     const checks = [
@@ -201,6 +216,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     const versions = other ? `${installed} installed, ${other} in use` : installed;
     vm.out(`temper ${versions}   ${stateText(vm, facts)}`);
     vm.out(autoUpdateLine(vm, setting, readOutcome(vm.home), timer?.next ?? null));
+    vm.out(limitsLine(settings));
     const holder = lockHolder(vm.home);
     if (holder) vm.out(`At work: ${holderName(holder)} (pid ${holder.pid})`);
     vm.out('');

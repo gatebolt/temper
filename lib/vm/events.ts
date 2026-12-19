@@ -28,16 +28,16 @@ export function lastEvents(home: string): string[] {
   }
 }
 
-// The last `count` lines that are wanted, oldest first, however far back they are, and where in the file the reading ended:
+// The last `count` lines of the file that are wanted, oldest first, however far back they are, and where in the file the reading ended:
 // after its last whole line. It reads from the end and stops once it has them, as the log can be huge.
-export function recentEvents(
-  home: string,
+export function recentLines(
+  file: string,
   count: number,
   isWanted: (line: string) => boolean,
 ): { lines: string[]; end: number } {
   let fd: number;
   try {
-    fd = openSync(statePaths(home).events, 'r');
+    fd = openSync(file, 'r');
   } catch {
     return { lines: [], end: 0 };
   }
@@ -72,3 +72,6 @@ export function eventText(vm: Vm, line: string): string {
   const [, at, text] = /^(\S+) (.*)$/.exec(line) ?? [];
   return at ? `${localTime(vm, at)}  ${text}` : line;
 }
+
+export const recentEvents = (home: string, count: number, isWanted: (line: string) => boolean) =>
+  recentLines(statePaths(home).events, count, isWanted);

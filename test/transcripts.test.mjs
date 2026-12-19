@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { findTranscript, keepTranscript, uploadParts } from '../lib/transcripts.ts';
+import { findTranscript, keepTranscript, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ID = '0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9';
@@ -67,4 +68,125 @@ test('keepTranscript copies it to transcripts/<ticket>/<session id>.jsonl', asyn
   const kept = keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
   assert.equal(kept, join(dir, 'state', 'transcripts', 'KAN-1', `${ID}.jsonl`));
   assert.equal(readFileSync(kept, 'utf8'), 'kept\n');
+});
+
+test('keepTranscript also copies the subagents\' transcripts, and is fine with none', async () => {
+  const dir = await temp();
+  const from = join(dir, `${ID}.jsonl`);
+  writeFileSync(from, 'main\n');
+  const alone = keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  assert.equal(existsSync(join(dir, 'state', 'transcripts', 'KAN-1', ID)), false);
+  assert.equal(readFileSync(alone, 'utf8'), 'main\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), 'sub\n');
+  keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  assert.equal(readFileSync(join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents', 'agent-a.jsonl'), 'utf8'), 'sub\n');
+});
+
+const message = (id, model, usage) => JSON.stringify({
+  type: 'assistant',
+  message: { id, model, usage: { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0, ...usage } },
+});
+
+test('transcriptUsage counts each message once, by its last copy', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  writeFileSync(file, [
+    message('msg_1', 'claude-opus-5-5', { input_tokens: 2, cache_read_input_tokens: 10, output_tokens: 4 }),
+    message('msg_1', 'claude-opus-5-5', { input_tokens: 2, cache_read_input_tokens: 10, output_tokens: 197 }),
+    message('msg_2', 'claude-opus-5-5', { input_tokens: 1, cache_creation_input_tokens: 5, output_tokens: 27 }),
+  ].join('\n') + '\n');
+  assert.deepEqual(transcriptUsage(file), {
+    input_tokens: 18, output_tokens: 224, cost_usd: null, models: { 'claude-opus-5-5': { in: 18, out: 224 } },
+  });
+});
+
+test('transcriptUsage adds the subagents\' transcripts, per model', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  writeFileSync(file, message('msg_1', 'claude-opus-5-5', { input_tokens: 10, output_tokens: 50 }) + '\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), [
+    message('msg_9', 'claude-haiku-5-5', { input_tokens: 3, cache_read_input_tokens: 7, output_tokens: 4 }),
+    message('msg_10', 'claude-haiku-5-5', { input_tokens: 1, output_tokens: 2 }),
+  ].join('\n') + '\n');
+  assert.deepEqual(transcriptUsage(file), {
+    input_tokens: 21, output_tokens: 56, cost_usd: null,
+    models: { 'claude-opus-5-5': { in: 10, out: 50 }, 'claude-haiku-5-5': { in: 11, out: 6 } },
+  });
+});
+
+test('transcriptUsage skips lines that are not JSON or lack usage or model, and is null with nothing to count', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  assert.equal(transcriptUsage(file), null);
+  writeFileSync(file, [
+    'not json', '{"type":"user"}',
+    JSON.stringify({ type: 'assistant', message: { id: 'a', model: 'm' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'b', usage: { output_tokens: 9 } } }),
+  ].join('\n') + '\n');
+  assert.equal(transcriptUsage(file), null);
+  appendFileSync(file, message('c', 'm', { input_tokens: 1, output_tokens: 2 }) + '\n');
+  assert.deepEqual(transcriptUsage(file)?.models, { m: { in: 1, out: 2 } });
+});
+
+test('transcriptUsage skips a subagent entry it cannot read, and any file that is not agent-*.jsonl', async () => {
+  const dir = await temp();
+  const file = join(dir, `${ID}.jsonl`);
+  writeFileSync(file, message('msg_1', 'm', { input_tokens: 1, output_tokens: 2 }) + '\n');
+  const subs = join(dir, ID, 'subagents');
+  mkdirSync(join(subs, 'agent-x.jsonl'), { recursive: true });
+  writeFileSync(join(subs, 'notes.jsonl'), message('msg_2', 'm', { input_tokens: 100, output_tokens: 100 }) + '\n');
+  writeFileSync(join(subs, 'agent-a.jsonl'), message('msg_3', 'm', { input_tokens: 10, output_tokens: 20 }) + '\n');
+  assert.deepEqual(transcriptUsage(file)?.models, { m: { in: 11, out: 22 } });
+});
+
+test('keepTranscript copies only agent-*.jsonl from the subagents folder', async () => {
+  const dir = await temp();
+  const from = join(dir, `${ID}.jsonl`);
+  writeFileSync(from, 'main\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), 'sub\n');
+  writeFileSync(join(dir, ID, 'subagents', 'notes.jsonl'), 'other\n');
+  keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  const kept = join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents');
+  assert.deepEqual(readdirSync(kept), ['agent-a.jsonl']);
+});
+
+const fifoOk = process.platform !== 'win32';
+const sessionWithOddSubagents = async () => {
+  const dir = await temp();
+  const main = join(dir, `${ID}.jsonl`);
+  const line = (id, n) => `${JSON.stringify({ type: 'assistant', message: { id, model: 'm', usage: { input_tokens: n, output_tokens: 1 } } })}\n`;
+  writeFileSync(main, line('a', 5));
+  const subs = join(dir, ID, 'subagents');
+  mkdirSync(subs, { recursive: true });
+  writeFileSync(join(dir, 'real.txt'), line('b', 7));
+  symlinkSync(join(dir, 'real.txt'), join(subs, 'agent-x.jsonl'));
+  if (fifoOk) execFileSync('mkfifo', [join(subs, 'agent-y.jsonl')]);
+  writeFileSync(join(subs, 'agent-z.jsonl'), line('c', 11));
+  return { dir, main, subs };
+};
+
+test('transcriptUsage skips a symlink or FIFO named like a subagent file, without hanging', async () => {
+  const { main } = await sessionWithOddSubagents();
+  const usage = transcriptUsage(main);
+  assert.equal(usage?.input_tokens, 16);
+});
+
+test('keepTranscript copies only regular subagent files', async () => {
+  const { main, dir } = await sessionWithOddSubagents();
+  const to = keepTranscript({ from: main, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  assert.ok(existsSync(to));
+  assert.deepEqual(readdirSync(join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents')), ['agent-z.jsonl']);
+});
+
+test('a main transcript that is a symlink is refused by both functions', async () => {
+  const dir = await temp();
+  const real = join(dir, 'real.jsonl');
+  writeFileSync(real, '{}\n');
+  const main = join(dir, `${ID}.jsonl`);
+  symlinkSync(real, main);
+  assert.throws(() => transcriptUsage(main), /not a regular file/);
+  assert.throws(() => keepTranscript({ from: main, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID }), /not a regular file/);
 });

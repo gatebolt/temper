@@ -34,7 +34,7 @@ import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import {
-  FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher,
+  FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { temperProcess } from './helpers/temper-process.ts';
@@ -669,11 +669,24 @@ test('progress lines keep a card alive past the stall limit', async () => {
   assert.doesNotMatch(t.events(), /watch: blocked/);
 });
 
-test('silence past 20 minutes stops it', async () => {
+test('tool events alone keep a card alive past the stall limit', async () => {
+  const toolEvent = { raw: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } }) };
+  const tools = Array.from({ length: 8 }, () => [toolEvent, { sleep: 40 }, { advanceClock: 5 * MIN }]).flat();
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': [...tools, ...ready] },
+    limits: { stallMs: 20 * MIN },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok(Number(readFileSync(t.clockFile, 'utf8')) >= 40 * MIN);
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
+test('with a stall time set, silence past it stops the session', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }],
     script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
-    limits: { stallMs: 20 * MIN },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
   });
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('s'), 'Blocked');
@@ -681,6 +694,154 @@ test('silence past 20 minutes stops it', async () => {
     t.comments('s').join('\n'));
   assert.match(t.events(), /^KAN-1 watch: blocked — budget exceeded — stall 20 min$/m);
   assert.equal(alive(t.calls()[0].pid), false);
+});
+
+test('a stopped session records its tokens from its transcript, with cost unknown', async () => {
+  const msg = (output) => JSON.stringify({ type: 'assistant', message: {
+    id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 0, output_tokens: output } } });
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ transcript: `${msg(4)}\n${msg(50)}\n` }, { emit: 'build: task 1/1 — start' }, { sleep: 300 },
+      { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(t.comments('s').some((c) => /tokens in 100 \/ out 50 · cost unknown/.test(c)), t.comments('s').join('\n'));
+  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens in 100 / out 50, cost unknown']);
+});
+
+test('each session adds one line to sessions.jsonl', async () => {
+  const resultEvent = { total_cost_usd: 0.6, modelUsage: { 'claude-opus-5-5': { inputTokens: 10, cacheReadInputTokens: 90, outputTokens: 50 } } };
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [initEvent, { label: 'ready-to-land' }, { resultEvent }] } });
+  const { pluginDir } = pluginOf(t, '0.17.0');
+  assert.equal(await runCycle({ ...t.opts, pluginDir }), 'ran');
+  const lines = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);
+  assert.equal(lines.length, 1);
+  const [line] = lines;
+  assert.match(line.session, /^[0-9a-f-]{36}$/);
+  assert.equal(typeof line.minutes, 'number');
+  assert.match(line.at, /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual({ ...line, session: null, minutes: null, at: null }, { at: null, repo: 'o/app', ticket: 'KAN-1', type: 'story',
+    session: null, temper: '0.17.0', minutes: null, outcome: 'ready to land', tokens: { 'claude-opus-5-5': { in: 100, out: 50 } }, costUsd: 0.6 });
+});
+
+test('a stalled session adds its line with the outcome stalled and no cost', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [line, ...rest] = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);
+  assert.equal(rest.length, 0);
+  assert.equal(line.outcome, 'stalled');
+  assert.equal(line.costUsd, null);
+});
+
+test('a session log that cannot be written is only a note, and the session comment is still posted', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ label: 'ready-to-land' }, result()] } });
+  mkdirSync(join(t.state, 'sessions.jsonl'), { recursive: true });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^KAN-1 watch: note — session log not written: /m);
+  assert.equal(t.comments('s').filter((c) => /^🔧 temper: Session /.test(c)).length, 1, t.comments('s').join('\n'));
+});
+
+test('a transcript that cannot be read leaves the tokens unknown and the card going', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, { advanceClock: 21 * MIN }, { sleep: 20_000 }] },
+    limits: { stallMs: undefined }, watch: '{ "stallMinutes": 20 }',
+  });
+  // Once the session has written its transcript, swap the file for a directory, so reading it fails.
+  const projects = join(t.opts.home, '.claude', 'projects');
+  const spoil = () => {
+    if (!existsSync(projects)) return;
+    for (const d of readdirSync(projects)) for (const f of readdirSync(join(projects, d))) {
+      const file = join(projects, d, f);
+      if (f.endsWith('.jsonl') && statSync(file).isFile() && statSync(file).size > 0) { rmSync(file); mkdirSync(file); }
+    }
+  };
+  assert.equal(await runCycle({ ...t.opts, sleep: (ms) => { spoil(); return sleep(ms); } }), 'ran');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.match(t.events(), /^KAN-1 watch: note — tokens not read: /m);
+  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens unknown, cost unknown']);
+});
+
+test('with no stall time, hours of silence do not stop the session', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { stallMs: undefined },
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { advanceClock: 5 * 60 * MIN }, { sleep: 300 }, ...ready] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.ok((await t.card('s')).labels.includes('ready-to-land'));
+  assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
+test('the supervise tick is 30 s with no stall time and a quarter of it otherwise', () => {
+  assert.equal(supervisionTick(null), 30_000);
+  assert.equal(supervisionTick(20 * MIN), 30_000);
+  assert.equal(supervisionTick(60_000), 15_000);
+});
+
+test('a running session is supervised every 30 s when no stall time is set', async () => {
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], limits: { stallMs: undefined, tickMs: undefined },
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 300 }, ...ready] },
+  });
+  const asked = [];
+  // Ask for the real tick, wait only a moment, so the loop is seen without waiting 30 s.
+  const sleepFast = (ms) => { asked.push(ms); return sleep(Math.min(ms, 20)); };
+  assert.equal(await runCycle({ ...t.opts, sleep: sleepFast }), 'ran');
+  assert.ok(asked.includes(30_000), `asked for ${[...new Set(asked)].join(', ')}`);
+});
+
+test('a watch.json that already sets cardCostLimitUsd keeps that limit', async () => {
+  const t = await setup({
+    cards: [{ key: 'epic', type: 'epic', column: 'Testing' }], watch: '{ "cardCostLimitUsd": 25 }',
+    script: { 'KAN-1': [
+      { board: ['card-create', { type: 'bug', title: 'flow breaks', column: 'Backlog' }] },
+      { board: ['card-link', { source: '#2', target: '#1', type: 'blocks' }] },
+      { move: 'In Progress' }, { resultEvent: { total_cost_usd: 30, usage: {} } }] },
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await t.column('epic'), 'Blocked');
+  assert.ok(blockedNote(t, 'epic', 'Needs you: budget exceeded — cost $30.00 of $25.00'), t.comments('epic').join('\n'));
+});
+
+test('with no cost limit a card is never blocked for cost', async () => {
+  const session = [{ label: 'ready-to-land' }, { resultEvent: { total_cost_usd: 1000, usage: {} } }];
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': session }, land: failingLand });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-1').costUsd, 2000);
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 0, costUsd: 5000,
+    tokens: { input: 0, output: 0 } }));
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.calls().length, 3);
+  assert.doesNotMatch(t.events(), /budget exceeded/);
+  assert.notEqual(await t.column('s'), 'Blocked');
+});
+
+test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad values are refused', () => {
+  const base = tempDir('temper-watch-settings-');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  const write = (text) => writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
+  write('{"stallMinutes": 30, "cardCostLimitUsd": 40}');
+  const read = readWatchSettings({ home: base });
+  assert.equal(read.stallMinutes, 30);
+  assert.equal(read.cardCostLimitUsd, 40);
+  write('{"stallMinutes": null, "cardCostLimitUsd": null}');
+  assert.equal(readWatchSettings({ home: base }).stallMinutes, null);
+  assert.equal(readWatchSettings({ home: base }).cardCostLimitUsd, null);
+  for (const bad of ['0', '-5', '2.5', '"30"', '1e20']) {
+    write(`{"stallMinutes": ${bad}}`);
+    assert.throws(() => readWatchSettings({ home: base }), /stallMinutes must be a positive whole number of minutes/, bad);
+  }
+  for (const bad of ['0', '-1', '"abc"', '1e999']) {
+    write(`{"cardCostLimitUsd": ${bad}}`);
+    assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number of US dollars/, bad);
+  }
 });
 
 test('no total time limit', async () => {
@@ -692,6 +853,19 @@ test('no total time limit', async () => {
   assert.ok(Number(readFileSync(t.clockFile, 'utf8')) >= 180 * MIN);
   assert.ok((await t.card('s')).labels.includes('ready-to-land'));
   assert.doesNotMatch(t.events(), /watch: blocked/);
+});
+
+test('a caller passing null for the cost limit overrides watch.json', async () => {
+  const session = [{ label: 'ready-to-land' }, { resultEvent: { total_cost_usd: 5, usage: {} } }];
+  const t = await setup({
+    cards: [{ key: 's', type: 'story' }], script: { '*': session }, land: failingLand,
+    limits: { cardCostLimitUsd: null }, watch: '{ "cardCostLimitUsd": 1 }',
+  });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.cardState('KAN-1').costUsd, 10);
+  assert.doesNotMatch(t.events(), /budget exceeded/);
+  assert.notEqual(await t.column('s'), 'Blocked');
 });
 
 test('the cost ceiling blocks after summed sessions', async () => {
@@ -754,11 +928,11 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on',
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
@@ -1372,6 +1546,8 @@ test('a card deleted from the board during its session is noted, and the cycle g
     assert.equal(count(t.events(), 'KAN-1 watch: note — deleted from the board during its session; nothing to Block or '
       + 'comment on\n'), 1, t.events());
     assert.doesNotMatch(t.events(), /failed/);
+    const logged = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);
+    assert.deepEqual(logged.map((l) => [l.ticket, l.outcome]), [['KAN-1', 'deleted']], how);
     assert.equal(t.status().current, null);
     assert.equal(await runCycle(t.opts), 'ran');
     assert.deepEqual(t.prompts().slice(1), ['/temper:card APP-1 base=main']);

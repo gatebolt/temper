@@ -147,7 +147,7 @@ export function projectBlockMove(cards: Card[], blockedByRule = new Set<string>(
 const BEFORE_GO = new Set<string>([COLUMN.grilling, COLUMN.backlog, COLUMN.ready]);
 
 // The Initiative's tree, and every card of temper's that blocks one in it: a Chore made without a parent (an
-// attached repo's gates Chore, say) left in Backlog would hold up the tree for ever.
+// attached repo's gates Story, say) left in Backlog would hold up the tree for ever.
 export function goMoves(cards: Card[], initiative: Card) {
   const tree: Card[] = [];
   const byId = new Map(cards.map((c) => [c.id, c]));

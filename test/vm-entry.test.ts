@@ -384,6 +384,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   sandbox      Set the sandbox, off or incus, or say which is set.
   boards       Set which boards the watcher builds from, or show them.
   auto-update  Switch the nightly self-update on or off, or say which is set.
+  limits       Show or set the stall time and the cost limit per card.
   logs         Follow what the watcher is doing.
   prune        Delete what finished cards and unlinked repos left on this VM.
   uninstall    Remove the watcher from this VM, and its files if you want.

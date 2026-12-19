@@ -94,7 +94,7 @@ test('the grill settles whether the app runs or needs a service, and docker foll
   assert.match(a, /runs a service[^.]*or needs one to run against/);
   assert.match(a, /`No Docker: <reason>` is a Constraint on every card/);
   assert.doesNotMatch(a, /Every project needs a working `docker compose` setup/);
-  assert.match(a, /Docker Chore[^.]*only when the app runs a service or needs one/);
+  assert.match(a, /Docker Story[^.]*only when the app runs a service or needs one/);
 });
 
 test('the grill can rule out a standard, but never test-first or coverage', () => {
@@ -181,7 +181,7 @@ test('the Gates format example is not compose-only, and compose is conditional',
   assert.match(card, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
   assert.doesNotMatch(a, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
   assert.doesNotMatch(card, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
-  assert.match(a, /When the app runs a service or needs one, it needs a working `docker compose` setup\. In that case, the Chore adds an `e2e` service/);
+  assert.match(a, /When the app runs a service or needs one, it needs a working `docker compose` setup\. In that case, the Story adds an `e2e` service/);
   assert.match(a, /In that case, the `Gates:` line runs those tests with `docker compose run --rm e2e`/);
 });
 
@@ -278,6 +278,17 @@ test('no command or skill mentions /temper:auto', () => {
 });
 
 const readme = () => readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');
+
+test('project makes the gates card and the Docker card Stories, and Record the design a Chore', () => {
+  const a = command('project').replace(/\s+/g, ' ');
+  assert.match(a, /its first card is the gates Story/);
+  assert.match(a, /add the gates Story first/);
+  assert.match(a, /a Docker Story, only when the app runs a service or needs one/);
+  assert.doesNotMatch(a, /gates Chore|Docker Chore/);
+  assert.match(a, /a Chore titled `Record the design`/);
+  const r = readme().replace(/\s+/g, ' ');
+  assert.match(r, /An existing repo gets that Story too/);
+});
 
 const DOCS = [
   'README.md',
@@ -829,6 +840,15 @@ test('a board command that fails outright stops the run', () => {
   const text = flat(boardParts().all);
   assert.match(text, /exits non-zero or times out[^.]*show its message[^.]*stop/i);
   assert.match(text, /don't say any board was fixed[^.]*safe[^.]*finishes what is left/i);
+});
+
+test('the card skill budgets name no fixed stall or cost, and count any streamed event', () => {
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  const budgets = card.slice(card.indexOf('**Budgets.**'), card.indexOf('A **fix round**'));
+  assert.ok(budgets.length > 20);
+  assert.doesNotMatch(budgets, /20\s+minutes|\$25/);
+  assert.match(budgets, /any event the session streams/);
+  assert.match(budgets, /temper limits/);
 });
 
 test('work picks its route: a typed word, then the Build line, then local', () => {

@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { redact } from './events.ts';
+import type { ModelTokens, Usage } from './relay.ts';
 
 export const UPLOAD_LIMIT = 10 * 1024 * 1024;
 // Room under Kaneo's limit for anything it counts beyond the bytes themselves; a limit too small for that room
@@ -25,8 +26,69 @@ export function keepTranscript({ from, stateDir, ticket, sessionId }: {
   const dir = path.join(stateDir, 'transcripts', ticket);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const to = path.join(dir, `${sessionId}.jsonl`);
+  requireRegular(from);
   copyFileSync(from, to);
+  const subagents = subagentFiles(from);
+  if (subagents.length) {
+    const subDir = path.join(dir, sessionId, 'subagents');
+    mkdirSync(subDir, { recursive: true, mode: 0o700 });
+    for (const file of subagents) copyFileSync(file, path.join(subDir, path.basename(file)));
+  }
   return to;
+}
+
+// A card session runs as the same user, so a transcript could be a FIFO or a link to /dev/zero: only regular files are read.
+function isRegular(file: string) {
+  try { return lstatSync(file).isFile(); } catch { return false; }
+}
+function requireRegular(file: string) {
+  if (!isRegular(file)) throw new Error(`${file} is not a regular file`);
+}
+
+// The subagents' transcripts sit beside the main one, in <session id>/subagents/.
+function subagentFiles(file: string) {
+  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((name) => /^agent-.*\.jsonl$/.test(name)).sort().map((name) => path.join(dir, name)).filter(isRegular);
+}
+
+type Counts = { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number };
+
+// Tokens per model from a session's transcripts, subagents included. A message is written once per content block,
+// so each message id counts once, by its last copy. Null when nothing counted.
+export function transcriptUsage(file: string): Usage | null {
+  if (!existsSync(file)) return null;
+  requireRegular(file);
+  const last = new Map<string, { model: string; usage: Counts }>();
+  for (const name of [file, ...subagentFiles(file)]) {
+    let text: string;
+    try { text = readFileSync(name, 'utf8'); } catch (err) {
+      if (name === file) throw err;
+      continue;
+    }
+    for (const line of text.split('\n')) {
+      let event: { type?: string; message?: { id?: unknown; model?: unknown; usage?: Counts } } | null;
+      try { event = JSON.parse(line); } catch { continue; }
+      const message = event?.type === 'assistant' ? event.message : undefined;
+      if (typeof message?.id !== 'string' || typeof message.model !== 'string' || !message.usage || typeof message.usage !== 'object') continue;
+      last.set(message.id, { model: message.model, usage: message.usage });
+    }
+  }
+  if (!last.size) return null;
+  const models: ModelTokens = {};
+  let input = 0;
+  let output = 0;
+  const n = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
+  for (const { model, usage: u } of last.values()) {
+    const tokensIn = n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens);
+    const tokensOut = n(u.output_tokens);
+    const entry = (models[model] ??= { in: 0, out: 0 });
+    entry.in += tokensIn;
+    entry.out += tokensOut;
+    input += tokensIn;
+    output += tokensOut;
+  }
+  return { input_tokens: input, output_tokens: output, cost_usd: null, models };
 }
 
 // A transcript is JSONL: a secret holding a quote, a backslash or a control character is stored escaped.

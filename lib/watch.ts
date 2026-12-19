@@ -33,6 +33,7 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
 import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
+import { appendSession } from './session-log.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage, Versions } from './relay.ts';
@@ -54,7 +55,7 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
-import { UPLOAD_LIMIT, findTranscript, keepTranscript, uploadParts } from './transcripts.ts';
+import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { parseWatchList, resolveWatchList } from './watch-list.ts';
@@ -65,8 +66,8 @@ import {
 } from './workflow.ts';
 
 type Limits = {
-  stallMs: number; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
-  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number;
+  stallMs: number | null; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
+  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number | null;
   refusalWaitMs: number; uploadLimitBytes: number; stopMs: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
@@ -180,16 +181,16 @@ const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 const STOP_MS = 60_000;
 const DEFAULT_LIMITS = {
-  stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
+  fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
 const DEFAULT_SETTINGS: {
-  cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+  cardCostLimitUsd: number | null; stallMinutes: number | null; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
   autoUpdate: AutoUpdate;
 } = {
-  cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
+  cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
   autoUpdate: 'on',
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
@@ -278,8 +279,11 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
     watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;
-  if (typeof limit !== 'number' || !(limit > 0)) {
+  if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
+  }
+  if (settings.stallMinutes !== null && !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))) {
+    throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
   }
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
@@ -327,11 +331,15 @@ function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeo
   };
 }
 
+/** How often supervise looks: every 30 s, or sooner when a stall time is set. */
+export function supervisionTick(stallMs: number | null): number {
+  return stallMs === null ? 30_000 : Math.min(30_000, stallMs / 4);
+}
+
 function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
   const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
-  limits.tickMs ??= Math.min(30_000, limits.stallMs / 4);
   let settings;
   try {
     settings = readWatchSettings({ home });
@@ -339,7 +347,10 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
     // A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
     throw new WatchRefused((err as Error).message);
   }
-  limits.cardCostLimitUsd ??= settings.cardCostLimitUsd;
+  limits.stallMs = opts.limits?.stallMs !== undefined ? opts.limits.stallMs
+    : settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
+  limits.cardCostLimitUsd = opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
+  limits.tickMs ??= supervisionTick(limits.stallMs);
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
     pluginDir: ROOT, env, home,
@@ -536,7 +547,8 @@ async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: str
   }
 }
 
-const costOver = (o: Options, state: CardState) => ((state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
+const costOver = (o: Options, state: CardState) => (o.limits.cardCostLimitUsd !== null
+  && (state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
   ? `cost ${dollars(state.costUsd ?? 0)} of ${dollars(o.limits.cardCostLimitUsd)}` : null);
 
 // A landed ticket stays In Progress while its PR waits on CI (or a human): only a fix brings it back to a session,
@@ -1370,6 +1382,7 @@ function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: Ca
     killGraceMs: o.limits.killGraceMs,
     onLine: (text: string) => {
       const parsed = parseStreamLine(text, card.ticket);
+      if (parsed.activity) run.lastProgress = o.now();
       for (const line of parsed.lines) {
         o.post(line);
         run.lastLine = redact(line, o.secrets());
@@ -1409,7 +1422,7 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
     if (await moves.read().catch(() => false)) run.lastProgress = o.now();
     const t = o.now();
     const over = run.over ?? moves.over
-      ?? (t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
+      ?? (o.limits.stallMs !== null && t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
     if (over) { await session.stop(); return over; }
     if (card.type === 'initiative') continue;
     // A session kept open after its card's end state (a background agent it never stopped) is stopped.
@@ -1513,16 +1526,30 @@ async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept): P
   }
 }
 
+// One line in sessions.jsonl. A failure is only noted: the log never holds up a card.
+function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
+  { temper, ms, outcome }: { temper: string | null; ms: number; outcome: string }) {
+  try {
+    appendSession({ at: new Date(o.now()).toISOString(), repo: ctx.host.repo, ticket: card.ticket, type: card.type ?? null,
+      session: run.sessionId, temper, minutes: Math.round(ms / 60_000), outcome, tokens: run.usage?.models ?? {},
+      costUsd: run.usage?.cost_usd ?? null }, { home: o.home, secrets: o.secrets() });
+  } catch (err) {
+    o.post(`${card.ticket} watch: note — session log not written: ${redact(firstLine(err), o.secrets())}`);
+  }
+}
+
 // The commented verdict wins over the progress line.
 async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
-  transcript, versions, warning }: Outcome & {
+  transcript, versions, temper, warning }: Outcome & {
   card: Card; run: CardRun; checked: Promise<string | null>; state: CardState; base?: string; ms: number; transcript: Transcript | null;
-  versions: string; warning: string | null;
+  versions: string; temper: string | null; warning: string | null;
 }) {
   const { commits, files } = sessionChanges(o, ctx, card.ticket, run.startHead, base);
   const commented = await checked;
+  const outcome = sessionOutcome({ last, why, over, exit, stopped });
+  logSession(o, ctx, card, run, { temper, ms, outcome });
   const text = sessionComment({
-    sessionId: run.sessionId, outcome: sessionOutcome({ last, why, over, exit, stopped }), ms, usage: run.usage,
+    sessionId: run.sessionId, outcome, ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
     verdictLine: commented ? redact(commented, o.secrets()) : run.verdictLine,
     keys: run.keys ?? [], transcript,
@@ -1603,6 +1630,14 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${how.command}: ${failed.code}`);
     let over = await supervise(o, ctx, job, head);
     await session.reap();
+    if (!run.result) {
+      try {
+        const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+        run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
+      } catch (err) {
+        o.post(`${card.ticket} watch: note — tokens not read: ${redact(firstLine(err), o.secrets())}`);
+      }
+    }
     m.session = null;
     readGithubTokens(o, m);
     const ms = o.now() - (run.started as number);
@@ -1616,7 +1651,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     const sayStopped = async () => {
       const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept as Transcript | null;
       await postSessionComment(o, ctx, { card, run, checked, state, stopped: true, base, ms, transcript,
-        versions: versionsLine(m, run.versions), warning: commentWarning })
+        versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning })
         .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
     };
     over ??= run.over ?? moves.over;
@@ -1636,6 +1671,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     over ??= run.over ?? moves.over;
     if (deleted) {
       o.post(`${card.ticket} watch: note — deleted from the board during its session; nothing to Block or comment on`);
+      logSession(o, ctx, card, run, { temper: m.version, ms, outcome: 'deleted' });
       return null;
     }
     // Logged before anything below can fail or return: a session that was stopped or Blocked took its time too.
@@ -1663,7 +1699,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     }
     const transcript = await uploadTranscript(o, ctx, card, kept);
     await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript,
-      versions: versionsLine(m, run.versions), warning: commentWarning });
+      versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning });
     return { warning };
   } finally {
     // Still there only when something above threw: no cycle may leave a session running behind it.

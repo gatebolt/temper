@@ -6,6 +6,7 @@ export function statePaths(home = os.homedir()) {
   return {
     state,
     events: path.join(state, 'events.log'),
+    sessions: path.join(state, 'sessions.jsonl'),
     status: path.join(state, 'status.json'),
     pause: path.join(state, 'pause.json'),
     prs: path.join(state, 'prs.json'),
@@ -19,7 +20,7 @@ export function statePaths(home = os.homedir()) {
 }
 
 const STATE_FILES =
-  /^((events|card)\.(log|gitconfig)|(status|pause|prs|command|install-unfinished|auto-update)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
+  /^((events|card)\.(log|gitconfig)|sessions\.jsonl|(status|pause|prs|command|install-unfinished|auto-update)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
 const STATE_FOLDERS = /^(boards|cards|keys|land|safety-net|transcripts|upkeep)$/;
 export const isStateName = (name: string) => STATE_FILES.test(name) || STATE_FOLDERS.test(name);
 

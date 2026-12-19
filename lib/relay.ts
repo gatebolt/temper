@@ -2,7 +2,9 @@ const PROGRESS = /^[a-z][\w-]*: .+ — .+$/;
 
 // Null for a version the session didn't say.
 export type Versions = { claude: string | null; superpowers: string | null; skills: string | null };
-export type Usage = { input_tokens: number | null; output_tokens: number | null; cost_usd: number | null };
+// Per model: input counts cached input too.
+export type ModelTokens = Record<string, { in: number; out: number }>;
+export type Usage = { input_tokens: number | null; output_tokens: number | null; cost_usd: number | null; models?: ModelTokens };
 
 const num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
 // Null when none of the figures is there: unknown, not zero.
@@ -33,7 +35,11 @@ function resultUsage(event: StreamEvent): Usage {
     : [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens]);
   const output = total(models.length ? models.map((m) => m?.outputTokens) : [u.output_tokens]);
   const cost = num(event.total_cost_usd) || total([event.total_cost_usd, ...models.map((m) => m?.costUSD)]);
-  return { input_tokens: input, output_tokens: output, cost_usd: cost };
+  const perModel: ModelTokens = {};
+  for (const [name, m] of Object.entries(event.modelUsage && typeof event.modelUsage === 'object' ? event.modelUsage : {})) {
+    perModel[name] = { in: num(m?.inputTokens) + num(m?.cacheReadInputTokens) + num(m?.cacheCreationInputTokens), out: num(m?.outputTokens) };
+  }
+  return { input_tokens: input, output_tokens: output, cost_usd: cost, models: perModel };
 }
 
 const versionOf = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -49,21 +55,21 @@ function initVersions(event: StreamEvent): Versions {
 
 // `ticket` starts each relayed line, as in `KAN-3 build: task 1/3 — add the table`.
 export function parseStreamLine(jsonText: string, ticket: string): {
-  lines: string[]; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
+  lines: string[]; activity: boolean; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
 } {
   let event: StreamEvent | null;
-  try { event = JSON.parse(jsonText); } catch { return { lines: [] }; }
-  if (!event || typeof event !== 'object') return { lines: [] };
+  try { event = JSON.parse(jsonText); } catch { return { lines: [], activity: false }; }
+  if (!event || typeof event !== 'object') return { lines: [], activity: false };
 
   if (event.type === 'assistant') {
     const texts = (event.message?.content ?? []).filter((c) => c?.type === 'text').map((c) => String(c.text));
     const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
-    return { lines: lines.map((l) => `${ticket} ${l}`) };
+    return { lines: lines.map((l) => `${ticket} ${l}`), activity: true };
   }
 
-  if (event.type === 'system' && event.subtype === 'init') return { lines: [], versions: initVersions(event) };
+  if (event.type === 'system' && event.subtype === 'init') return { lines: [], activity: true, versions: initVersions(event) };
 
-  if (event.type === 'result') return { lines: [], usage: resultUsage(event), done: { exitOk: !event.is_error } };
+  if (event.type === 'result') return { lines: [], activity: true, usage: resultUsage(event), done: { exitOk: !event.is_error } };
 
-  return { lines: [] };
+  return { lines: [], activity: true };
 }

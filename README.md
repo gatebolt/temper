@@ -472,7 +472,7 @@ request.
 
 With no argument it resumes a grill still in Grilling. A new app's first epic is
 Foundations, whose first card brings the `Gates:` line up to standard. An existing
-repo gets that Chore too when its `Gates:` line falls short.
+repo gets that Story too when its `Gates:` line falls short.
 
 ### `/temper:board`
 
@@ -549,6 +549,8 @@ Run it again at any time to repair the setup.
   when something is broken.
 - **`temper logs`** shows the last 50 lines, then new ones until Ctrl-C.
   `temper logs LINK-20` shows only that card. `--no-follow` ends after the last line.
+  `temper logs --sessions` shows one row per card session instead (ticket, type, minutes,
+  outcome, tokens per model and cost), and takes a ticket and `--no-follow` the same way.
 - **`temper rotate github`** asks for a new GitHub token, with
   [the same permissions](#before-you-run-the-watcher). The watcher uses it at once.
   Then delete the old token on GitHub, as it tells you.
@@ -564,6 +566,11 @@ Run it again at any time to repair the setup.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
+- **`temper limits`** shows the stall time and the cost limit per card, both off by default.
+  `temper limits stall 30` stops a session after 30 minutes with no activity;
+  `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
+  without a `$`); `off` removes either. A running watcher uses a change from its next
+  card. See [Budgets](#budgets).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.
@@ -729,14 +736,18 @@ card, with no restart.
 
 ### Budgets
 
-There is no total time limit. A card goes to Blocked when it runs past any of
-these:
+There is no total time limit. A card goes to Blocked when it runs past a limit
+you set, or its fix rounds:
 
-- **20 minutes without progress.** Progress is a commit, a card move, a fix line
-  or any progress line.
-- **A cost ceiling**, summed over all the card's sessions: $25, unless
-  `~/.config/temper/watch.json` sets another, as `{"cardCostLimitUsd": 40}`. It is
-  checked before each session starts, so one session can run past it.
+- **No stall limit unless one is set.** `temper limits stall 30` stops a session
+  that goes 30 minutes without any event it streams (a command, a result or a
+  message), a commit or a card move. A running watcher picks the change up from
+  its next card. With no stall time, a session that truly hangs holds the watcher
+  until `temper stop`.
+- **No cost limit unless one is set.** `temper limits cost 40` caps a card at $40,
+  summed over all its sessions. It is checked before each session starts, so one
+  session can run past it. A running watcher picks the change up from its next
+  card.
 - **3 fix rounds.** A fix the session starts itself (an unclean check, a red gate)
   is a round, and so is each time the watcher sends the card back: a failed land,
   red CI or a conflict with main.
@@ -1180,10 +1191,11 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `cardCostLimitUsd`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)), and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)), and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
+| Watcher session log | `~/.local/state/temper-watch/sessions.jsonl` | the same as the event log; one JSON line per card session; `temper logs --sessions` shows it |
 | Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | until `temper prune` (an unlinked repo) or `temper uninstall`; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
 | Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its work lands or its PR closes |
 

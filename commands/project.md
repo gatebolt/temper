@@ -190,12 +190,12 @@ said so.
    over the network) or needs one to run against (a database, queue or cache). If
    it does either, the compose text below applies. If it does neither, it
    records it in the grill record as `No Docker: <reason>`, the exact form copied
-   onto cards, and `No Docker: <reason>` is a Constraint on every card, the gates Chore adds no
+   onto cards, and `No Docker: <reason>` is a Constraint on every card, the gates Story adds no
    compose file and no `e2e` service, and the `Gates:` line runs the integration
    and e2e tests directly.
 
    For a new app, the first epic is Foundations, and its first card is the gates
-   Chore. It brings the repo's `Gates:` line up to standard: the install step
+   Story. It brings the repo's `Gates:` line up to standard (type `story`, with the Story contents of step 5): the install step
    first (such as `npm ci`), then build, lint, typecheck, committed test layers
    (against `docker compose` when the app runs a service or needs one), and
    coverage. The gates run in a fresh clone of the branch, both in the card and at
@@ -205,7 +205,7 @@ said so.
    for keeps that tool.
 
    When the app runs a service or needs one, it needs a working `docker compose`
-   setup. In that case, the Chore adds an `e2e` service to the compose file that
+   setup. In that case, the Story adds an `e2e` service to the compose file that
    runs the committed integration and e2e tests against the app by its compose
    service name (`http://app:<port>`), on the compose network. In that case, the
    `Gates:` line runs those tests with `docker compose run --rm e2e`, never
@@ -224,11 +224,11 @@ Done when the user has no more answers and the tree sits in Backlog.
 
 ## 3. The "go"
 
-For an existing repo, add the gates Chore first if the `Gates:` line falls short
-of the standard (a `- Gates: none` line always does), and a Docker Chore, only
+For an existing repo, add the gates Story first if the `Gates:` line falls short
+of the standard (a `- Gates: none` line always does), and a Docker Story, only
 when the app runs a service or needs one and there is no compose file, each with
-the Initiative as its `parent` (`"parent":"#1"`). Link each of them as a blocker
-of every feature epic (`card-link`, `"type":"blocks"`, from the Chore to the
+the Initiative as its `parent` (`"parent":"#1"`), the Story contents of step 5 and type `story`. Link each of them as a blocker
+of every feature epic (`card-link`, `"type":"blocks"`, from the Story to the
 epic), so no feature card starts before they are Done.
 
 When the tree has a `Record the design` Chore, new app or existing repo, link it

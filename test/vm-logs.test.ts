@@ -41,15 +41,31 @@ const entry = (at: string, message: unknown) =>
   })}\n`;
 const event = (at: string, text: string) => `${at} ${text}\n`;
 const at = (time: string, day = 17) => `2026-12-${day}T${time}Z`;
+const session = (time: string, ticket: string, extra: object = {}) =>
+  `${JSON.stringify({
+    at: at(time),
+    repo: 'o/links',
+    ticket,
+    type: 'Feature',
+    session: 's1',
+    temper: '1.0.0',
+    minutes: 12,
+    outcome: 'built',
+    tokens: { 'claude-sonnet-5-5': { in: 12345, out: 678 } },
+    costUsd: 0.6,
+    ...extra,
+  })}\n`;
 
-type Options = Parameters<typeof fakeVm>[0] & { events?: string; journal?: string };
-function setUp({ events, journal = '', programs, ...options }: Options = {}) {
+type Options = Parameters<typeof fakeVm>[0] & { events?: string; journal?: string; sessions?: string };
+function setUp({ events, journal = '', sessions, programs, ...options }: Options = {}) {
   const t = fakeVm({ ...options, programs: { journalctl: JOURNALCTL, tail: TAIL, ...programs } });
   installed(t.home);
   const bin = t.vm.env.PATH!;
   const log = statePaths(t.home).events;
   mkdirSync(dirname(log), { recursive: true });
   if (events !== undefined) writeFileSync(log, events);
+  const sessionLog = statePaths(t.home).sessions;
+  if (sessions !== undefined) writeFileSync(sessionLog, sessions);
   // Newest first, as journalctl -r prints it.
   writeFileSync(join(bin, 'journal'), journal.split('\n').filter(Boolean).toReversed().join('\n'));
   writeFileSync(join(bin, 'journal.live'), '');
@@ -63,6 +79,7 @@ function setUp({ events, journal = '', programs, ...options }: Options = {}) {
   return {
     ...t,
     log,
+    sessionLog,
     pids,
     append: (text: string) => appendFileSync(log, text),
     live: (text: string) => appendFileSync(join(bin, 'journal.live'), text),
@@ -445,6 +462,109 @@ describe('temper logs', { concurrency: 4 }, () => {
       assert.deepEqual(await closed, [0, '']);
       for (const pid of t.pids()) assert.equal(alive(pid), false);
     }
+  });
+});
+
+describe('temper logs --sessions', { concurrency: 4 }, () => {
+  test('--no-follow shows one readable row per session', async () => {
+    const t = setUp({
+      sessions:
+        session('10:38:00.000', 'ROW-45') +
+        session('10:40:00.000', 'ROW-46', { type: null, tokens: {}, costUsd: null, outcome: 'deleted' }),
+      events: event(at('10:39:00.000'), 'ROW-45 build: not shown'),
+    });
+    assert.equal(await t.print('--sessions'), 0);
+    assert.equal(
+      t.output(),
+      `19:38  ROW-45  Feature  12 min  built  claude-sonnet-5-5 in 12,345 / out 678  $0.60
+19:40  ROW-46  —  12 min  deleted  tokens unknown  cost unknown`,
+    );
+    assert.deepEqual(t.calls('journalctl'), []);
+  });
+
+  test('a day header comes where the day changes', async () => {
+    const t = setUp({ sessions: session('14:00:00.000', 'ROW-1', {}).replace('2026-12-17', '2026-12-15') });
+    assert.equal(await t.print('--sessions'), 0);
+    assert.match(t.output(), /^— 15 December —\n/);
+  });
+
+  test('a ticket shows only that card, as a whole', async () => {
+    const t = setUp({
+      sessions:
+        session('10:00:00.000', 'ROW-45') + session('10:01:00.000', 'ROW-450') + session('10:02:00.000', 'XROW-45'),
+    });
+    assert.equal(await t.print('--sessions', 'row-45'), 0);
+    assert.equal(count(t.output(), '\n'), 0);
+    assert.match(t.output(), /^19:00 {2}ROW-45 {2}/);
+  });
+
+  test("notes a line it can't read, such as a half-written one, once, and shows the rest", async () => {
+    const t = setUp({
+      sessions: `${session('10:00:00.000', 'ROW-1')}{"at":"x"\n${session('10:01:00.000', 'ROW-2')}{"at":`,
+    });
+    assert.equal(await t.print('--sessions'), 0);
+    assert.equal(
+      t
+        .output()
+        .split('\n')
+        .filter((l) => l.includes(' min ')).length,
+      2,
+    );
+    assert.equal(t.stderr(), "temper: skipped a line of sessions.jsonl it can't read");
+  });
+
+  test('a row of the wrong shape is noted once and skipped, and the rest show', async () => {
+    const t = setUp({
+      sessions:
+        session('10:00:00.000', 'ROW-1') +
+        session('10:01:00.000', 'ROW-2', { at: 'not a date' }) +
+        session('10:02:00.000', 'ROW-3', { tokens: { m: null } }) +
+        session('10:03:00.000', 'ROW-4', { minutes: 'x' }) +
+        session('10:04:00.000', 'ROW-5'),
+    });
+    assert.equal(await t.print('--sessions'), 0);
+    assert.deepEqual(
+      t
+        .stdout()
+        .split('\n')
+        .map((l) => l.split('  ')[1]),
+      ['ROW-1', 'ROW-5'],
+    );
+    assert.equal(t.stderr(), "temper: skipped a line of sessions.jsonl it can't read");
+  });
+
+  test('a bad row that comes while following is noted once, and it goes on', async () => {
+    const t = setUp();
+    const ended = main(['logs', '--sessions'], t.vm);
+    await waitFor(() => t.pids().length === 1, 'tail');
+    appendFileSync(t.sessionLog, session('11:00:00.000', 'ROW-2', { tokens: { m: null } }));
+    appendFileSync(t.sessionLog, session('11:01:00.000', 'ROW-3', { at: 'nope' }));
+    appendFileSync(t.sessionLog, session('11:02:00.000', 'ROW-4'));
+    await t.shows('20:02  ROW-4');
+    await ends(t, ended);
+    assert.equal(count(t.output(), 'ROW-2') + count(t.output(), 'ROW-3'), 0);
+    assert.equal(t.stderr(), "temper: skipped a line of sessions.jsonl it can't read");
+  });
+
+  test('says so when nothing is logged yet', async () => {
+    const t = setUp();
+    assert.equal(await t.print('--sessions'), 0);
+    assert.equal(t.output(), 'no sessions logged yet');
+    const one = setUp({ sessions: session('10:00:00.000', 'ROW-1') });
+    assert.equal(await one.print('--sessions', 'ROW-45'), 0);
+    assert.equal(one.output(), 'no sessions logged yet about ROW-45');
+  });
+
+  test('follows new rows, without the journal, and ends with 0 on Ctrl-C with nothing left running', async () => {
+    const t = setUp({ sessions: session('10:00:00.000', 'ROW-1') });
+    const ended = main(['logs', '--sessions'], t.vm);
+    await waitFor(() => t.pids().length === 1, 'tail');
+    appendFileSync(t.sessionLog, session('11:00:00.000', 'ROW-2'));
+    await t.shows('20:00  ROW-2');
+    await ends(t, ended);
+    assert.equal(count(t.output(), 'ROW-1'), 1);
+    assert.deepEqual(t.calls('journalctl'), []);
+    assert.equal(t.pids().length, 1);
   });
 });
 
