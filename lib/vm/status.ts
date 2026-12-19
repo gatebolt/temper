@@ -1,7 +1,8 @@
 import { parseArgs } from 'node:util';
 import { SANDBOX_OFF } from '../sandbox.ts';
-import { readVersion, versionText } from '../version.ts';
-import type { CurrentCard, StatusFile } from '../watch.ts';
+import { isNewer, readVersion, versionText } from '../version.ts';
+import { readWatchSettings } from '../watch.ts';
+import type { AutoUpdate, CurrentCard, StatusFile } from '../watch.ts';
 import {
   LOGOUT_FIX,
   VERSION_CHANGED,
@@ -16,6 +17,7 @@ import {
   serviceFacts,
   storedToken,
   toolChecks,
+  warning,
   watchedBoards,
   watcherChecks,
 } from './checks.ts';
@@ -26,10 +28,14 @@ import { eventText, lastEvents } from './events.ts';
 import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
+import { limited } from './programs.ts';
 import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
-import { readStatus } from './service.ts';
+import { readStatus, timerFacts } from './service.ts';
 import type { ServiceState } from './service.ts';
+import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
+import { readOutcome } from './update-outcome.ts';
+import type { UpdateOutcome } from './update-outcome.ts';
 
 const EVENTS = 10;
 
@@ -39,6 +45,47 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
   fixing: 'being fixed',
   blocked: 'needs you: its card is Blocked',
 };
+
+function lastRun(vm: Vm, o: UpdateOutcome) {
+  // A skipped version that is installed since, by hand, is no longer something to run temper update for.
+  const installed = versionText(readVersion(vm.pluginDir));
+  const installedSince = o.result === 'skipped' && o.to !== undefined && !isNewer(o.to, installed);
+  const said = installedSince
+    ? `${installed} is the newest`
+    : {
+        updated: `updated ${o.from} → ${o.to}`,
+        newest: `${o.to} is the newest`,
+        skipped: `skipped ${o.to}: run temper update`,
+        failed: `failed: ${o.why}`,
+      }[o.result];
+  return `last ran ${localTime(vm, o.at)}, ${said}`;
+}
+
+function nextTime(vm: Vm, iso: string) {
+  const when = localTime(vm, iso);
+  const tomorrow = new Date(vm.now());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const date = localTime({ ...vm, now: () => tomorrow.getTime() }, iso);
+  return date !== when && !date.includes('-') ? `tomorrow ${when.slice(-5)}` : when;
+}
+
+// `setting` is null when watch.json can't be read.
+export function autoUpdateLine(vm: Vm, setting: AutoUpdate | null, outcome: UpdateOutcome | null, next: string | null) {
+  if (setting === null) return `Auto-update: unknown — ${WATCH_SHOWN} can't be read`;
+  if (setting === 'off') return 'Auto-update: off — temper auto-update on switches it on';
+  const last = outcome ? lastRun(vm, outcome) : "hasn't run yet";
+  return `Auto-update: on — ${last}${next ? `; next run ${nextTime(vm, next)}` : ''}`;
+}
+
+function readAutoUpdate(vm: Vm): AutoUpdate | null {
+  try {
+    return readWatchSettings({ home: vm.home }).autoUpdate;
+  } catch {
+    return null;
+  }
+}
+
+const askTimer = (vm: Vm) => timerFacts(limited(vm)).catch(() => null);
 
 async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
   const token = storedToken(vm);
@@ -124,9 +171,11 @@ is 1 when something is broken; warnings alone leave it 0.`,
     parseArgs({ args, options: {} });
     const { sandbox, problem } = sandboxSetting(vm);
     const asking = serviceFacts(vm);
+    const asksTimer = askTimer(vm);
     const web = webChecks(vm, asking);
-    const [facts, ...groups] = await Promise.all([
+    const [facts, timer, ...groups] = await Promise.all([
       asking,
+      asksTimer,
       toolChecks(vm, { sandbox }),
       sandbox !== 'off' ? sandboxSurvey(vm, sandbox) : problem.length ? [] : [SANDBOX_OFF],
       pluginChecks(vm),
@@ -135,13 +184,23 @@ is 1 when something is broken; warnings alone leave it 0.`,
     ]).finally(() => web.catch(() => {})); // it may have a session in Kaneo to end
     // What was asked after Ctrl-C has no answer, and would be told as broken.
     if (vm.signal.aborted) throw new Cancelled();
-    const checks = [...incompleteChecks(vm), ...problem, ...groups.flat()];
+    const setting = readAutoUpdate(vm);
     const { state } = facts;
+    const timerOff = setting === 'on' && state !== 'missing' && timer && !(timer.installed && timer.enabled);
+    const checks = [
+      ...incompleteChecks(vm),
+      ...problem,
+      ...groups.flat(),
+      ...(timerOff
+        ? [warning('auto-update', "Auto-update is on, but its timer isn't set up", 'temper auto-update on')]
+        : []),
+    ];
 
     const installed = versionText(readVersion(vm.pluginDir));
     const other = otherVersion(vm, facts);
     const versions = other ? `${installed} installed, ${other} in use` : installed;
     vm.out(`temper ${versions}   ${stateText(vm, facts)}`);
+    vm.out(autoUpdateLine(vm, setting, readOutcome(vm.home), timer?.next ?? null));
     const holder = lockHolder(vm.home);
     if (holder) vm.out(`At work: ${holderName(holder)} (pid ${holder.pid})`);
     vm.out('');

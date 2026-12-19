@@ -294,7 +294,7 @@ test('no command, skill or the README names temper-watch but as the service and 
 });
 
 const temperHelp = (...args) => spawnSync(process.execPath, [join(ROOT, 'bin', 'temper'), ...args, '--help'], { encoding: 'utf8' }).stdout;
-const temperCommands = () => new Map([...temperHelp().matchAll(/^  (\w+) {2,}/gm)].map(([, name]) => [name, temperHelp(name)]));
+const temperCommands = () => new Map([...temperHelp().matchAll(/^  ([\w-]+) {2,}/gm)].map(([, name]) => [name, temperHelp(name)]));
 
 // A fence can be indented, in a list or in a quote.
 const FENCE = /^([> \t]*)```[^\n]*\n([\s\S]*?)^\1```/gm;

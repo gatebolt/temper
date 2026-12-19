@@ -547,6 +547,8 @@ Run it again at any time to repair the setup.
   [docs/sandbox.md](docs/sandbox.md).
 - **`temper boards`** ([limit a watcher](#limit-a-watcher-to-some-boards)) shows the boards the watcher can see and which it builds from.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
+- **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
+  night, as [Update it](#update-it) says. `temper auto-update` says which is set.
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.
@@ -572,6 +574,12 @@ skills, and starts the watcher again. When temper is the newest already, it leav
 two plugins as they are. `--now` cuts the card off instead, and it is
 built again later. Plain `npm install -g` updates neither plugin, and a card being
 built then may use files from both versions.
+
+Each VM also runs `temper update` by itself each night after 03:00, waiting for the
+card being built. A version with a new first number (1.0.0) is left for you to
+install with `temper update`. `temper status` shows the last run and the next, and
+`temper logs` the history (`auto-update:` lines). `temper auto-update off` stops it,
+and `temper auto-update on` starts it again.
 
 If you install temper again under another Node (as with nvm or fnm) or in another
 global npm folder, run `temper install` after it. The service runs the old copy until

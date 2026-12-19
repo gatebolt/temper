@@ -14,11 +14,12 @@ export function statePaths(home = os.homedir()) {
     safetyNet: path.join(state, 'safety-net'),
     land: path.join(state, 'land'),
     upkeep: path.join(state, 'upkeep'),
+    autoUpdate: path.join(state, 'auto-update.json'),
   };
 }
 
 const STATE_FILES =
-  /^((events|card)\.(log|gitconfig)|(status|pause|prs|command|install-unfinished)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
+  /^((events|card)\.(log|gitconfig)|(status|pause|prs|command|install-unfinished|auto-update)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
 const STATE_FOLDERS = /^(boards|cards|keys|land|safety-net|transcripts|upkeep)$/;
 export const isStateName = (name: string) => STATE_FILES.test(name) || STATE_FOLDERS.test(name);
 

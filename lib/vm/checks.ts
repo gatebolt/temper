@@ -58,7 +58,7 @@ export type LinkedProject = LinkedBoard;
 
 const ok = (name: string, found: string): Check => ({ name, result: 'ok', found });
 const broken = (name: string, found: string, fix?: string): Check => ({ name, result: 'broken', found, fix });
-const warning = (name: string, found: string, fix?: string): Check => ({ name, result: 'warning', found, fix });
+export const warning = (name: string, found: string, fix?: string): Check => ({ name, result: 'warning', found, fix });
 
 // Together they end `temper status` in 20 s: the token is read while Kaneo is asked, and GitHub is asked after both.
 const TOKEN_MS = 4000;

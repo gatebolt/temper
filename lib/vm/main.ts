@@ -4,6 +4,7 @@ import { boards } from './boards-command.ts';
 import { OutputClosed, hide, refusal } from './context.ts';
 import type { Vm } from './context.ts';
 import { pause, resume, start, stop } from './control.ts';
+import { autoUpdate } from './auto-update-command.ts';
 import { install } from './install.ts';
 import { CommandRunning } from './lock.ts';
 import { logs } from './logs.ts';
@@ -13,6 +14,7 @@ import { sandbox } from './sandbox-command.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
 import { uninstall } from './uninstall.ts';
+import { scheduledUpdate } from './scheduled-update.ts';
 import { finishUpdate, update } from './update.ts';
 
 export interface Command {
@@ -33,6 +35,7 @@ const COMMANDS: Command[] = [
   rotate,
   sandbox,
   boards,
+  autoUpdate,
   logs,
   prune,
   uninstall,
@@ -42,7 +45,7 @@ const help = () =>
   [
     'Usage: temper <command>',
     '',
-    ...COMMANDS.map((c) => `  ${c.name.padEnd(11)}${c.summary}`),
+    ...COMMANDS.map((c) => `  ${c.name.padEnd(13)}${c.summary}`),
     '',
     'temper <command> --help says more about a command.',
   ].join('\n');
@@ -72,7 +75,7 @@ async function dispatch(argv: string[], vm: Vm): Promise<number> {
     vm.out(versionText(readVersion(vm.pluginDir)));
     return 0;
   }
-  const command = [...COMMANDS, finishUpdate].find((c) => c.name === name);
+  const command = [...COMMANDS, finishUpdate, scheduledUpdate].find((c) => c.name === name);
   if (!command) {
     vm.err(`temper: there is no ${name.startsWith('-') ? 'option' : 'command'} ${name}. temper --help lists them.`);
     return 2;

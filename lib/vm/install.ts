@@ -42,6 +42,7 @@ import {
   writeUnit,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
+import { syncTimer } from './timer-sync.ts';
 
 const INSTALLING = { installing: true };
 const MARKETPLACE = 'claude-plugins-official';
@@ -259,6 +260,8 @@ async function setUpService(vm: Vm, claude: string): Promise<number> {
   const before = await serviceFacts(vm);
   if (before.state === null) throw new Error(before.problem);
   await writeUnit(vm, claude);
+  const warning = await syncTimer(vm);
+  if (warning) printChecks(vm, [warning]);
   // Read now: temper stop can have changed it since.
   const switchesOn = !before.enabled && readMark(vm.home)?.on;
   if (switchesOn) {

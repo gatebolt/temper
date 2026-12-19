@@ -15,9 +15,8 @@ import type { Command } from './main.ts';
 import { sandboxSurvey } from './sandbox-setting.ts';
 import { serviceState } from './service.ts';
 import { Cancelled } from './terminal.ts';
-import { watchFile, writeWatchKey } from './watch-file.ts';
+import { WATCH_SHOWN, watchFile, writeWatchKey } from './watch-file.ts';
 
-const SHOWN = '~/.config/temper/watch.json';
 const NOT_RUNNING = "The watcher isn't running: its next start uses it.";
 function readSetting(vm: Vm): SandboxType | Error {
   try {
@@ -63,7 +62,7 @@ async function setType(vm: Vm, type: SandboxType, now: boolean, yes: boolean): P
   }
   // A card session may have left it.
   if (isLink(watchFile(vm.home))) {
-    vm.err(`${SHOWN} is a link; nothing was changed.`);
+    vm.err(`${WATCH_SHOWN} is a link; nothing was changed.`);
     return 1;
   }
   const checks = await sandboxSurvey(vm, type);

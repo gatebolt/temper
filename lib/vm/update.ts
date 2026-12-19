@@ -38,6 +38,8 @@ import {
   whyFailed,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
+import { syncTimer } from './timer-sync.ts';
+import { recorded } from './update-outcome.ts';
 
 const PACKAGE = '@gatebolt/temper';
 const VIEW_MS = 30_000;
@@ -271,9 +273,14 @@ the plugins are left as they are.
 was cut off is finished by the next one.`,
   async run(args, vm) {
     const { now } = parseArgs({ args, options: { now: { type: 'boolean', default: false } } }).values;
-    return locked(vm, 'update', (own) => run(own, now));
+    return (await recorded(vm, 'update', (v) => runUpdate(v, now))).code;
   },
 };
+
+// Today's update, under the lock. The scheduled run goes through here too, so each run is recorded once.
+export const runUpdate = (vm: Vm, now: boolean): Promise<number> => locked(vm, 'update', (own) => run(own, now));
+
+export { newest };
 
 async function run(vm: Vm, now: boolean): Promise<number> {
   const asked = await readNpm(limited(vm), ['prefix', '-g']);
@@ -391,6 +398,8 @@ async function lastPart(given: Vm): Promise<number> {
     const found = `${NOT_RENEWED}: ${(err as Error).message}`;
     printChecks(vm, [{ name: 'unit', result: 'warning', found, fix: 'temper install' }]);
   }
+  const warning = await syncTimer(vm);
+  if (warning) printChecks(vm, [warning]);
   const outcome = await bringUp(vm, 'start');
   if (outcome.state !== 'down') {
     vm.out(`  ${outcome.state === 'up' ? '✓ The watcher runs' : STOPPED}`);

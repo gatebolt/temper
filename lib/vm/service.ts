@@ -117,21 +117,30 @@ export type ServiceState = 'running' | 'stopped' | 'missing';
 export const firstLine = (text: string) => text.trim().split('\n')[0];
 export const whyFailed = (r: RunResult) => firstLine(r.stderr) || `it ended with ${r.status}`;
 
-async function systemctl(vm: Vm, ...args: string[]) {
-  const r = await vm.run('systemctl', ['--user', ...args]);
-  if (r.status === 0) return;
+// Throws when it fails.
+async function told(vm: Vm, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+  const r = await vm.run('systemctl', ['--user', ...args], env ? { env } : {});
+  if (r.status === 0) return r.stdout.trim();
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
   const why = firstLine(r.stderr) || `exit code ${r.status}`;
   throw new Error(`systemctl --user ${args.join(' ')} failed: ${why}`);
 }
 
-async function ask(vm: Vm, question: 'is-active' | 'is-enabled'): Promise<string> {
-  const r = await vm.run('systemctl', ['--user', question, UNIT]);
+async function systemctl(vm: Vm, ...args: string[]) {
+  await told(vm, args);
+}
+
+async function ask(
+  vm: Vm,
+  question: 'is-active' | 'is-enabled',
+  { unit = UNIT, what = 'the watcher runs' } = {},
+): Promise<string> {
+  const r = await vm.run('systemctl', ['--user', question, unit]);
   if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
   const said = r.stdout.trim();
   if (/^[a-z-]+$/.test(said)) return said;
   throw new Error(
-    `systemd can't say whether the watcher runs: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
+    `systemd can't say whether ${what}: ${firstLine(r.stderr) || `systemctl ended with ${r.status}`}. ` +
       `Log in as ${vm.user} over ssh or with machinectl shell ${vm.user}@, ` +
       'or under su first run export XDG_RUNTIME_DIR=/run/user/$(id -u)',
   );
@@ -156,12 +165,15 @@ const property = async (vm: Vm, name: string, env = vm.env) =>
 // Empty when systemd doesn't say.
 export const lastExit = (vm: Vm): Promise<string> => property(vm, 'ExecMainStatus');
 
-export async function runningSince(vm: Vm): Promise<string | null> {
-  // systemd prints it in its own time zone, by a name Date can't always read: `Thu 2026-12-17 09:12:00 UTC`.
-  const printed = await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' });
+// A time systemd printed with TZ=UTC, as an ISO string, or null. It prints a time in its own time zone, by a name Date
+// can't always read: `Thu 2026-12-17 09:12:00 UTC`.
+function utcTime(printed: string): string | null {
   const at = new Date(printed.replace(/^\w+ /, ''));
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
+
+export const runningSince = async (vm: Vm): Promise<string | null> =>
+  utcTime(await property(vm, 'ActiveEnterTimestamp', { ...vm.env, TZ: 'UTC' }));
 
 // Between its automatic restarts the service is `activating`: still switched on.
 export function stateOf(active: string | null): ServiceState {
@@ -230,6 +242,70 @@ export async function removeUnit(vm: Vm): Promise<void> {
   await disable(vm);
   rmSync(unitPath(vm.home), { force: true });
   await systemctl(vm, 'daemon-reload');
+}
+
+// The nightly update: a timer that starts a oneshot service, which runs temper as the watcher's own unit does.
+export const TIMER = 'temper-update';
+export const timerPath = (home: string) => path.join(path.dirname(unitPath(home)), `${TIMER}.timer`);
+export const updateUnitPath = (home: string) => path.join(path.dirname(unitPath(home)), `${TIMER}.service`);
+
+export const timerText = () =>
+  [
+    '[Unit]',
+    'Description=temper nightly update',
+    '',
+    '[Timer]',
+    'OnCalendar=*-*-* 03:00:00',
+    'RandomizedDelaySec=1h',
+    'Persistent=true',
+    '',
+    '[Install]',
+    'WantedBy=timers.target',
+    '',
+  ].join('\n');
+
+// `folders` is the PATH, as `readUnit` gives it.
+export function updateUnitText({ node, script, folders }: { node: string; script: string; folders: string }) {
+  const exec = [node, script, 'scheduled-update'].map(quoteArg).join(' ');
+  return [
+    '[Unit]',
+    'Description=temper update, started by its timer',
+    '',
+    '[Service]',
+    'Type=oneshot',
+    `ExecStart=${exec}`,
+    'TimeoutStartSec=infinity',
+    `Environment=${quoteEnv(`PATH=${folders}`)}`,
+    '',
+  ].join('\n');
+}
+
+export async function writeTimer(vm: Vm): Promise<void> {
+  const { node, script, folders } = readUnit(vm.home);
+  if (!node || !script || folders === null) throw new Error('no watcher service to run the update as');
+  mkdirSync(path.dirname(timerPath(vm.home)), { recursive: true });
+  writeFileSync(updateUnitPath(vm.home), updateUnitText({ node, script, folders }));
+  writeFileSync(timerPath(vm.home), timerText());
+  await systemctl(vm, 'daemon-reload');
+  await systemctl(vm, 'enable', '--now', `${TIMER}.timer`);
+}
+
+// systemd refuses to disable a timer whose file is gone, so a service left on its own is only deleted.
+export async function removeTimer(vm: Vm): Promise<void> {
+  const timer = existsSync(timerPath(vm.home));
+  if (!timer && !existsSync(updateUnitPath(vm.home))) return;
+  if (timer) await systemctl(vm, 'disable', '--now', `${TIMER}.timer`);
+  rmSync(timerPath(vm.home), { force: true });
+  rmSync(updateUnitPath(vm.home), { force: true });
+  await systemctl(vm, 'daemon-reload');
+}
+
+export async function timerFacts(vm: Vm): Promise<{ installed: boolean; enabled: boolean; next: string | null }> {
+  if (!existsSync(timerPath(vm.home))) return { installed: false, enabled: false, next: null };
+  const unit = `${TIMER}.timer`;
+  const enabled = (await ask(vm, 'is-enabled', { unit, what: 'the nightly update is on' })) === 'enabled';
+  const next = await told(vm, ['show', unit, '-p', 'NextElapseUSecRealtime', '--value'], { ...vm.env, TZ: 'UTC' });
+  return { installed: true, enabled, next: utcTime(next) };
 }
 
 // What the watcher last reported; a stopped watcher's report is old. One from before 0.19.0 has no `version`,

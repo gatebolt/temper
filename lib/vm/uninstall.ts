@@ -18,7 +18,18 @@ import type { Work } from './leftovers.ts';
 import { CommandRunning, NoLock, commandByProcess, lockFiles, lockHolder, locked, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { limited, locate } from './programs.ts';
-import { activityNow, otherCopy, removeUnit, stateOf, strayWatcher, switchService, unitPath } from './service.ts';
+import {
+  activityNow,
+  otherCopy,
+  removeUnit,
+  stateOf,
+  strayWatcher,
+  switchService,
+  timerPath,
+  unitPath,
+  updateUnitPath,
+  removeTimer,
+} from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const REMOVE_TEMPER = 'To remove temper itself: npm uninstall -g @gatebolt/temper';
@@ -376,6 +387,14 @@ async function removeService(vm: Vm, { hasUnit, isRunning, card }: Found) {
   // Once begun it is finished, also after Ctrl-C.
   const own = finishing(vm);
   const other = otherCopy(vm);
+  if (existsSync(timerPath(vm.home)) || existsSync(updateUnitPath(vm.home))) {
+    try {
+      await removeTimer(own);
+      vm.out('Removed the nightly update timer.');
+    } catch (err) {
+      vm.err(`The nightly update timer could not be removed: ${(err as Error).message}`);
+    }
+  }
   if (hasUnit) {
     await removeUnit(own);
     vm.out(
@@ -480,7 +499,8 @@ async function run(vm: Vm): Promise<number> {
   const { state: folder } = statePaths(vm.home);
   let hadState = isThere(folder);
   const hadLogin = existsSync(botFilePath(vm.home));
-  if (!hasUnit && !(await hasFiles(vm, hadState))) {
+  const hasTimer = existsSync(timerPath(vm.home)) || existsSync(updateUnitPath(vm.home));
+  if (!hasUnit && !hasTimer && !(await hasFiles(vm, hadState))) {
     vm.out('Nothing of temper is left to remove on this VM.');
     const signIn = keptSignIn(vm);
     if (signIn) vm.out(signIn);

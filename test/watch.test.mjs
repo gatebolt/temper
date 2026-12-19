@@ -755,10 +755,11 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 25, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
-    sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
+    autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+    autoUpdate: 'on',
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
   assert.deepEqual(readWatchSettings({ home: base }).watch, ['GateBolt/*']);
@@ -783,6 +784,22 @@ test('watch.json: missing gives the defaults, bad values a clear error', async (
     writeFileSync(join(base, '.config', 'temper', 'watch.json'), notObject);
     assert.throws(() => readWatchSettings({ home: base }),
       { message: '~/.config/temper/watch.json must hold a JSON object' }, notObject);
+  }
+});
+
+test('readWatchSettings reads autoUpdate: on unless set off, and takes only on or off', () => {
+  const base = tempDir('temper-watch-autoupdate-');
+  const file = join(base, '.config', 'temper', 'watch.json');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  assert.equal(readWatchSettings({ home: base }).autoUpdate, 'on');
+  writeFileSync(file, '{}');
+  assert.equal(readWatchSettings({ home: base }).autoUpdate, 'on');
+  writeFileSync(file, '{"autoUpdate":"off"}');
+  assert.equal(readWatchSettings({ home: base }).autoUpdate, 'off');
+  for (const bad of ['"yes"', 'true', '1']) {
+    writeFileSync(file, `{ "autoUpdate": ${bad} }`);
+    assert.throws(() => readWatchSettings({ home: base }),
+      { message: '~/.config/temper/watch.json: autoUpdate must be on or off' }, bad);
   }
 });
 

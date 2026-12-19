@@ -183,10 +183,14 @@ const DEFAULT_LIMITS = {
   stallMs: 1_200_000, fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
 };
+export type AutoUpdate = 'on' | 'off';
+export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
 const DEFAULT_SETTINGS: {
   cardCostLimitUsd: number; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+  autoUpdate: AutoUpdate;
 } = {
   cardCostLimitUsd: 25, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
+  autoUpdate: 'on',
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -283,6 +287,9 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   }
   if (!isSandboxType(settings.sandbox)) {
     throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${SANDBOX_TYPES_TEXT}`);
+  }
+  if (!isAutoUpdate(settings.autoUpdate)) {
+    throw new Error('~/.config/temper/watch.json: autoUpdate must be on or off');
   }
   return settings;
 }
