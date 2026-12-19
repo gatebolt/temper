@@ -124,14 +124,6 @@ describe('waiting until the watcher is idle', { concurrency: 4 }, () => {
     }
   });
 
-  test('a watcher from before pauses is idle without a card', async () => {
-    const t = await running();
-    t.report({ current: CARD });
-    const sleeps = onSleep(t, [() => t.report({ current: null })]);
-    await wait(t);
-    assert.equal(sleeps(), 1);
-  });
-
   test('a running watcher without a report is waited for', async () => {
     const t = await running();
     writeFileSync(statePaths(t.home).status, '');
