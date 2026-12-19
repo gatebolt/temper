@@ -385,7 +385,7 @@ test('the README says tests skip compose under a No Docker constraint', () => {
 
 test('the README documents ticket, project and the temper command, and how to make the key file', () => {
   const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
-  for (const section of ['`/temper:ticket`', '`/temper:project`', 'The `temper` command']) {
+  for (const section of ['`/temper:work`', '`/temper:project`', 'The `temper` command']) {
     assert.match(raw, new RegExp(`^#{2,3} ${section.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'), section);
   }
   const r = readme();
@@ -881,4 +881,19 @@ test('setup always writes the Build line, suggesting local', () => {
   assert.match(s, /\*\*Build\*\* — where `\/temper:work` builds[^.]*suggest `local`/);
   assert.match(s, /`\.claude\/temper\.md` is written with every field, the `Build:` line,/);
   assert.doesNotMatch(s, /\/temper:ticket/);
+});
+
+test('no shipped file names a removed command', () => {
+  const files = [...DOCS, 'lib/vm/uninstall.ts'];
+  for (const file of files) {
+    assert.doesNotMatch(readFileSync(join(ROOT, file), 'utf8'), /\/temper:(feature|bug|refactor|ticket)\b|`\/(feature|bug|refactor|ticket)`/, file);
+  }
+});
+
+test('the README explains the work routes and the Build line', () => {
+  const r = readme();
+  assert.match(r, /`\/temper:work local`/);
+  assert.match(r, /`\/temper:work kaneo`/);
+  assert.match(r, /`- Build: local`/);
+  assert.match(r, /`\/temper:work build`/);
 });
