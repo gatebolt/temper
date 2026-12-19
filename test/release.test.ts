@@ -222,7 +222,7 @@ const open = pr && pr.state === 'open';
 const save = (p) => fs.writeFileSync(file, JSON.stringify(p));
 const saveRuns = () => fs.writeFileSync(S + '/runs.json', JSON.stringify(runs));
 // A run that is approved or re-run finishes at once.
-const finish = (run) => { run.conclusion = has('ci-fails') ? 'failure' : 'success'; saveRuns(); };
+const finish = (run) => { run.status = 'completed'; run.conclusion = has('ci-fails') ? 'failure' : 'success'; saveRuns(); };
 const runOf = (id) => runs.find((r) => String(r.id) === id) || die('HTTP 404');
 fs.appendFileSync(S + '/gh.log', args.join(' ') + '\\n');
 const cmd = args.slice(0, 2).join(' ');
@@ -234,8 +234,9 @@ if (cmd === 'pr list') {
   save({ url: 'https://example.test/pull/1', state: 'open', head: flag('--head'), title: flag('--title') });
   // GitHub runs CI on the pull request, but holds a run the GITHUB_TOKEN caused until someone approves it.
   if (!has('no-pr-run')) {
-    const conclusion = has('approved') ? 'success' : 'action_required';
-    runs.push({ id: 500 + runs.length, event: 'pull_request', head: git('rev-parse', flag('--head')), conclusion });
+    // A run someone approved by hand may still be under way.
+    const [status, conclusion] = has('ci-running') ? ['in_progress', ''] : ['completed', has('approved') ? 'success' : 'action_required'];
+    runs.push({ id: 500 + runs.length, event: 'pull_request', head: git('rev-parse', flag('--head')), status, conclusion });
     saveRuns();
   }
   console.log('https://example.test/pull/1');
@@ -255,7 +256,7 @@ if (cmd === 'pr list') {
   // GitHub can take a moment to show a new run.
   if (has('pr-run-late') && !has('listed')) { fs.writeFileSync(S + '/listed', ''); process.exit(0); }
   const run = runs.filter((r) => r.head === flag('--commit')).pop();
-  if (run) console.log([run.id, 'completed', run.conclusion].join(' '));
+  if (run) console.log([run.id, run.status, run.conclusion].join(' '));
 } else if (args[0] === 'api' && args[3]?.startsWith('repos/gatebolt/temper/actions/runs/') && args[3].endsWith('/approve')) {
   if (args[2] !== 'POST') die('unexpected: gh ' + args.join(' '));
   if (has('approve-refused')) die('HTTP 403: Resource not accessible by integration');
@@ -267,6 +268,7 @@ if (cmd === 'pr list') {
   finish(runOf(args[2]));
 } else if (cmd === 'run watch') {
   const run = runOf(args[2]);
+  if (run.status !== 'completed') finish(run);
   if (run.conclusion !== 'success') die('X ' + run.id + ' ' + run.conclusion);
 } else if (cmd === 'release view') {
   if (!has('release')) die('release not found');
@@ -484,6 +486,15 @@ test('a CI run someone already approved and passed goes straight to the merge', 
   g.set('approved');
   assertReleased(g, g.version());
   assert.doesNotMatch(g.gh(), /\/approve$|^run (watch|rerun)/m);
+});
+
+test('a CI run already under way is watched, not approved or re-run', () => {
+  const g = github();
+  g.set('ci-running');
+  assertReleased(g, g.version());
+  const log = g.gh();
+  assert.doesNotMatch(log, /\/approve$|^run rerun/m);
+  assert.match(log, /^run watch 500 /m);
 });
 
 test('a CI run that shows up late is still found', () => {
