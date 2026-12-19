@@ -503,3 +503,48 @@ function lineTexts(line: Line): string[] {
   for (const block of blocks(line)) if (typeof block.text === 'string') texts.push(block.text);
   return texts;
 }
+
+const CALL_WIDTH = 60;
+
+function minutesBetween(from: number | null, to: number): string {
+  return from === null ? '?' : String(Math.round((to - from) / 60000));
+}
+
+function nowLine(now: NowCall, at: number, pad: string): string | null {
+  if (now.call.startsWith('Agent ')) return null; // the running child agent already shows below
+  let call = now.call.split('\n')[0] ?? '';
+  if (call.length > CALL_WIDTH) call = `${call.slice(0, CALL_WIDTH - 1)}…`;
+  return `${pad}   now: ${call} (${minutesBetween(now.since, at)} min)`;
+}
+
+// Draws the tree as terminal lines. The root has no line of its own: only the header and its `now:` line.
+export function drawTree(
+  tree: Tree,
+  opts: { now: number; header?: string; finished?: boolean; maxLines?: number },
+): string[] {
+  const lines: { text: string; agent: boolean }[] = [];
+  const rootNow = tree.root.now && nowLine(tree.root.now, opts.now, '');
+  if (rootNow) lines.push({ text: rootNow, agent: false });
+  const walk = (n: AgentNode): void => {
+    const pad = '  '.repeat(n.depth - 1);
+    const status = n.status === 'running' && opts.finished ? 'failed' : n.status;
+    const mark = status === 'done' ? '✓' : status === 'running' ? '⏳' : status === 'failed' ? '✗' : '?';
+    const model = n.model === null ? '?' : n.model.replace(/^claude-/, '');
+    const mins = minutesBetween(n.startedAt, n.endedAt ?? opts.now);
+    lines.push({ text: `${pad}${mark} ${n.name} · ${mins} min · ${model} · ${n.calls} calls`, agent: true });
+    const now = n.now && nowLine(n.now, opts.now, pad);
+    if (now) lines.push({ text: now, agent: false });
+    n.children.forEach(walk);
+  };
+  tree.root.children.forEach(walk);
+
+  let shown = lines;
+  const max = opts.maxLines;
+  if (max !== undefined && lines.length > max) {
+    shown = lines.slice(0, max - 1);
+    const hidden = lines.slice(max - 1).filter((l) => l.agent).length;
+    shown.push({ text: `… ${hidden} more agents`, agent: false });
+  }
+  const out = shown.map((l) => l.text);
+  return opts.header === undefined ? out : [opts.header, ...out];
+}
