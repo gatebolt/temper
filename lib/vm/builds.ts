@@ -72,10 +72,10 @@ function readJson(file: string): unknown {
   }
 }
 
-export function cardBuilds({ home, env }: { home: string; env: NodeJS.ProcessEnv }): Build[] {
-  const state = statePaths(home);
+type CardState = { current: unknown; finished: Set<string> };
+
+function readCardState(state: ReturnType<typeof statePaths>): CardState {
   const status = readJson(state.status) as { current?: { ticket?: unknown } | null } | null;
-  const current = status?.current?.ticket;
   const finished = new Set<string>();
   try {
     for (const line of readFileSync(state.sessions, 'utf8').split('\n')) {
@@ -85,26 +85,47 @@ export function cardBuilds({ home, env }: { home: string; env: NodeJS.ProcessEnv
   } catch {
     // No sessions.jsonl yet.
   }
+  return { current: status?.current?.ticket, finished };
+}
+
+const cardRunning = ({ current, finished }: CardState, ticket: string, ids: string[], id: string) =>
+  current === ticket && ids[ids.length - 1] === id && !finished.has(id);
+
+function cardSessionIds(cards: string, ticket: string) {
+  const card = readJson(path.join(cards, `${ticket}.json`)) as { sessions?: unknown } | null;
+  if (!card || !Array.isArray(card.sessions)) return null;
+  return card.sessions.filter((id): id is string => typeof id === 'string');
+}
+
+// One card session's running state, from the watcher's files alone: for a redraw that re-checks only the build it shows.
+export function isCardRunning({ home, ticket, session }: { home: string; ticket: string; session: string }): boolean {
+  const state = statePaths(home);
+  const ids = cardSessionIds(state.cards, ticket);
+  return ids !== null && cardRunning(readCardState(state), ticket, ids, session);
+}
+
+export function cardBuilds({ home, env }: { home: string; env: NodeJS.ProcessEnv }): Build[] {
+  const state = statePaths(home);
+  const watcher = readCardState(state);
 
   const builds: Build[] = [];
   for (const name of ticketFiles(state.cards)) {
     const ticket = name.slice(0, -'.json'.length);
-    const card = readJson(path.join(state.cards, name)) as { sessions?: unknown } | null;
-    if (!card || !Array.isArray(card.sessions)) continue;
-    const ids = card.sessions.filter((id): id is string => typeof id === 'string');
-    ids.forEach((id, i) => {
+    const ids = cardSessionIds(state.cards, ticket);
+    if (!ids) continue;
+    for (const id of ids) {
       const found = findTranscript(home, id, env);
       const sessionFile =
         found && regularStat(found) ? found : path.join(state.state, 'transcripts', ticket, `${id}.jsonl`);
-      if (!regularStat(sessionFile)) return;
+      if (!regularStat(sessionFile)) continue;
       builds.push({
         label: ticket,
         ticket,
         sessionFile,
         startedAt: startedAt(sessionFile, readLines(sessionFile)),
-        running: current === ticket && i === ids.length - 1 && !finished.has(id),
+        running: cardRunning(watcher, ticket, ids, id),
       });
-    });
+    }
   }
   return builds;
 }
@@ -123,7 +144,8 @@ function lastChange(sessionFile: string) {
   return newest;
 }
 
-function isRunning(sessionFile: string, now: number) {
+// One local session's running state: its files' mtimes, then an open tool call. Reads no other session.
+export function isLocalRunning({ sessionFile, now }: { sessionFile: string; now: number }): boolean {
   const age = now - lastChange(sessionFile);
   if (age <= RECENT_WRITE) return true;
   if (age > OPEN_CALL_WINDOW) return false;
@@ -177,7 +199,7 @@ export function localBuilds({
         ticket: null,
         sessionFile,
         startedAt: startedAt(sessionFile, lines),
-        running: isRunning(sessionFile, now),
+        running: isLocalRunning({ sessionFile, now }),
       });
     }
   }

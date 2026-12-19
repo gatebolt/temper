@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cardBuilds, encodeFolder, localBuilds, recentBuilds, type Build } from '../lib/vm/builds.ts';
+import {
+  cardBuilds,
+  encodeFolder,
+  isCardRunning,
+  isLocalRunning,
+  localBuilds,
+  recentBuilds,
+  type Build,
+} from '../lib/vm/builds.ts';
 import { statePaths } from '../lib/paths.ts';
 import { FIXTURE_FACTS, installFixture, type FixtureName } from './helpers/agent-tree-fixtures.ts';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -33,9 +41,9 @@ const sessionId = (name: FixtureName) => FIXTURE_FACTS[name].session;
 
 test('card builds come from card state, running from status and sessions.jsonl', () => {
   const { home, configDir, env, state } = setup();
-  installFixture('nested', { configDir });
+  installFixture('older', { configDir });
   installFixture('running', { configDir });
-  writeCard(state, 'TEMPER-1', [sessionId('nested'), sessionId('running')]);
+  writeCard(state, 'TEMPER-1', [sessionId('older'), sessionId('running')]);
   writeCard(state, 'TEMPER-2', ['nope']);
   writeFileSync(join(state.cards, 'TEMPER-3.json'), 'not json');
   mkdirSync(state.state, { recursive: true });
@@ -158,4 +166,40 @@ test('recent builds are the 20 newest first', () => {
   assert.equal(recent.length, 20);
   assert.equal(recent[0].label, 'b24');
   assert.equal(recent[19].label, 'b5');
+});
+
+test('isLocalRunning matches the listing for one session', () => {
+  const { home, configDir, env } = setup();
+  const repoTop = '/r';
+  const nested = installFixture('nested', { configDir, folder: encodeFolder(repoTop) });
+  const open = installFixture('running', { configDir, folder: encodeFolder(repoTop) });
+  const check = () =>
+    localBuilds({ home, env, repoTop, now: NOW }).every(
+      (b) => isLocalRunning({ sessionFile: b.sessionFile, now: NOW }) === b.running,
+    );
+  touchAll(nested.sessionFile, nested.dir, NOW - 14 * MIN);
+  touchAll(open.sessionFile, open.dir, NOW - 2 * 60 * MIN);
+  assert.equal(isLocalRunning({ sessionFile: nested.sessionFile, now: NOW }), true);
+  assert.equal(isLocalRunning({ sessionFile: open.sessionFile, now: NOW }), true);
+  assert.ok(check());
+  touchAll(nested.sessionFile, nested.dir, NOW - 16 * MIN);
+  touchAll(open.sessionFile, open.dir, NOW - 25 * 60 * MIN);
+  assert.equal(isLocalRunning({ sessionFile: nested.sessionFile, now: NOW }), false);
+  assert.equal(isLocalRunning({ sessionFile: open.sessionFile, now: NOW }), false);
+  assert.ok(check());
+});
+
+test('isCardRunning turns false once sessions.jsonl has the session line', () => {
+  const { home, state } = setup();
+  writeCard(state, 'TEMPER-1', ['s1', 's2']);
+  mkdirSync(state.state, { recursive: true });
+  writeFileSync(state.status, JSON.stringify({ current: { ticket: 'TEMPER-1', phase: 'build', startedAt: 'x' } }));
+  assert.equal(isCardRunning({ home, ticket: 'TEMPER-1', session: 's2' }), true);
+  assert.equal(isCardRunning({ home, ticket: 'TEMPER-1', session: 's1' }), false);
+  assert.equal(isCardRunning({ home, ticket: 'TEMPER-9', session: 's2' }), false);
+  appendFileSync(
+    state.sessions,
+    `${JSON.stringify({ at: '2026-12-19T11:00:00.000Z', ticket: 'TEMPER-1', session: 's2', outcome: 'done', minutes: 3 })}\n`,
+  );
+  assert.equal(isCardRunning({ home, ticket: 'TEMPER-1', session: 's2' }), false);
 });
