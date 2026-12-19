@@ -1354,9 +1354,9 @@ Don't unpublish it: npm never takes the same number again.
 5. Make a release with the button within 2 days, or npm drops the trusted publisher.
    It gets the next number: 0.0.2 after 0.0.1, with patch.
 6. A VM already on 0.19.0, from before the version numbers started again, never
-   updates by itself: `temper update` installs only a higher version, and 0.0.1 is
-   lower. The nightly auto-update (`temper scheduled-update`) won't fix it either: on
-   a VM at 0.19.0 it sees 0.0.x as older and does nothing. Once, on each such VM, run:
+   moves to 0.0.1 by itself: `temper update` installs only a higher version, and
+   the nightly update that `temper auto-update on` sets up sees 0.0.x as older and
+   does nothing. Once, on each such VM, run:
 
    ```
    npm install -g @gatebolt/temper@0.0.1
