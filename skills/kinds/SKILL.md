@@ -47,7 +47,7 @@ cards of these types still appear wherever the work needs them.
 Each kind's questions live in the skill that builds that kind locally. Read the
 section at grill time, and ask its questions in your rounds. Ask only the
 questions: the worktree, `spec.md`, the skills it loads and its other stops belong
-to that command's run, not to this grill. Two of its stops carry over: a stop
+to that skill's run, not to this grill. Two of its stops carry over: a stop
 that shows the ask needs no card (working as designed, not worth doing) ends the
 grill with no card, and a stop that names another kind is a switch (§4).
 
@@ -72,8 +72,8 @@ From `/temper:project`, a switch to a kind with a dash in §2's `/temper:project
 column follows `/temper:project`'s section 2, step 2.
 
 From `/temper:work kaneo`, a switch to a kind that needs a project (§2's table) or to
-a feature that needs the design step (§5) goes through the ticket's existing
-switch to `/temper:project`.
+a feature that needs the design step (§5) goes through `temper:work-kaneo`'s
+existing switch to `/temper:project`.
 
 Done when the grill asks the questions of the kind the work really is.
 

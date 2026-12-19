@@ -86,7 +86,9 @@ Work out each field from the repo itself:
   works end to end, beyond its tests.
 - **Commits** — the repo's documented commit message rules, or the convention
   `git log` shows consistently.
-- **Build** — where `/temper:work` builds when neither `local` nor `kaneo` is typed: `local` on this machine or `kaneo` as a card for the watcher; ask once, and suggest `local`, offering an existing `- Build:` line's value first.
+- **Build** — where `/temper:work` builds when neither `local` nor `kaneo` is
+  typed: `local` on this machine or `kaneo` as a card for the watcher; ask once,
+  and suggest `local`, offering an existing `- Build:` line's value first.
 
 Propose the fields in exactly this shape, and for each value say where it came
 from, so the user can accept it in a word:
@@ -206,18 +208,19 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
 
    Leave it uncommitted. Unless pass 5 puts it in the tools pull request, tell
    the user to commit it through their usual process: temper commands start
-   only from a clean tree, and every worktree reads the committed copy. The watcher builds from what is on GitHub, so the
-   file must reach the default branch there.
+   only from a clean tree, and every worktree reads the committed copy. The
+   watcher builds from what is on GitHub, so the file must reach the default
+   branch there.
 6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
    installed there once: `npm install -g @gatebolt/temper`, then `temper install`,
-   which checks the VM and asks for what it needs. It finds every linked board from
-   Kaneo, so for a new repo the user only adds it to the VM's GitHub token, when that is
-   limited to chosen repos. `temper status` on
-   the VM shows whether the watcher can reach this repo.
+   which checks the VM and asks for what it needs. It finds every linked board
+   from Kaneo, so for a new repo the user only adds it to the VM's GitHub token,
+   when that is limited to chosen repos. `temper status` on the VM shows whether
+   the watcher can reach this repo.
 
 Done when the project is linked, `.claude/temper.md` is written with every field,
-the `Build:` line, the `Board:` line and the `GitHub:` line, and the user knows about
-`npm install -g @gatebolt/temper` and `temper install`.
+the `Build:` line, the `Board:` line and the `GitHub:` line, and the user knows
+about `npm install -g @gatebolt/temper` and `temper install`.
 
 ## 5. Standard tools
 

@@ -22,7 +22,8 @@ line. Only the whole argument resumes: `/temper:work build a CSV export` is a ne
 ask, routed like any other.
 
 Otherwise, if the first word is exactly `local` or `kaneo`, that word is the route
-and the rest is the ask.
+and the rest is the ask. After a typed route, a lone `build` is no ask: ask what
+the work is.
 
 Otherwise the route is the `- Build:` line's value in `.claude/temper.md`; with no
 such line, it is `local`. Read the value trimmed, in lower case. When it is

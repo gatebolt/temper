@@ -845,6 +845,7 @@ test('work resumes only when the whole argument is build', () => {
   assert.match(w, /When the whole argument is exactly `build`, load `temper:work-feature` with `build`/);
   assert.match(w, /`\/temper:work build a CSV export` is a new ask, routed like any other/);
   assert.match(w, /ignores the `- Build:` line/);
+  assert.match(w, /After a typed route, a lone `build` is no ask: ask what the work is\./);
 });
 
 test('work asks the kind first on the local route and loads its skill, refusing research and new apps', () => {

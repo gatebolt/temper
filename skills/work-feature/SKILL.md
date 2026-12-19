@@ -101,8 +101,9 @@ the Commits field:
 
 This plan runs inside a temper run. When every task is complete and the final
 whole-branch review is clean, end with your list of rulings and hand control back
-to `/temper:work`, which checks the branch and opens the pull request. temper's
-finish takes the place of `superpowers:finishing-a-development-branch` here.
+to `/temper:work`'s `temper:work-feature` skill, at B6, which checks the branch
+and opens the pull request. temper's finish takes the place of
+`superpowers:finishing-a-development-branch` here.
 
 Before writing code, every implementer loads `temper:stack-skills`' Writing section.
 
