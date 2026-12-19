@@ -457,7 +457,7 @@ request.
 
 With no argument it resumes a grill still in Grilling. A new app's first epic is
 Foundations, whose first card brings the `Gates:` line up to standard. An existing
-repo gets that Chore too when its `Gates:` line falls short.
+repo gets that Story too when its `Gates:` line falls short.
 
 ### `/temper:board`
 
