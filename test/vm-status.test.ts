@@ -1181,8 +1181,12 @@ test('who the running watcher acts as, when that is not who would sign in now', 
 
 test('a board that is skipped for a cycle only is a warning, and a stopped watcher skips none', async () => {
   const skipped = [
-    { name: 'LINK', reason: "Kaneo refused a request (403); checking AI Snr Dev's rights again next cycle" },
-    { name: 'OPS', reason: "could not check AI Snr Dev's rights (timeout); trying again next cycle" },
+    {
+      name: 'LINK',
+      reason: "Kaneo refused a request (403); checking AI Snr Dev's rights again next cycle",
+      passes: true,
+    },
+    { name: 'OPS', reason: "could not check AI Snr Dev's rights (timeout); trying again next cycle", passes: true },
   ];
   const t = await healthy();
   t.report({ ...REPORT, skipped });
@@ -1241,14 +1245,6 @@ test('it signs in once, and out again', async () => {
   await status(t);
   assert.equal(t.asked.filter((a) => a.url.endsWith(SIGN_IN)).length, 1);
   assert.equal(t.open(), 0);
-});
-
-test('a report from before 0.19.0 has no version, start time or paused list', async () => {
-  const t = await healthy();
-  t.report({ current: { ticket: 'LINK-20' }, queue: [] });
-  const { text } = await status(t);
-  assert.match(text, new RegExp(`! The watcher still runs an older version, and ${VERSION} is installed`));
-  assert.equal(nowOf(text), 'Now\n  Building:  LINK-20\n  Next:      nothing\n  Open PRs:  none\n  Blocked:   none');
 });
 
 test('no report and one cut short both say so', async () => {

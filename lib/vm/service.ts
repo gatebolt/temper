@@ -308,8 +308,7 @@ export async function timerFacts(vm: Vm): Promise<{ installed: boolean; enabled:
   return { installed: true, enabled, next: utcTime(next) };
 }
 
-// What the watcher last reported; a stopped watcher's report is old. One from before 0.19.0 has no `version`,
-// `watcherPaused` or `current.startedAt`.
+// What the watcher last reported; a stopped watcher's report is old.
 export function readStatus(vm: Vm): StatusFile | null {
   try {
     const value = JSON.parse(readFileSync(statePaths(vm.home).status, 'utf8'));

@@ -486,9 +486,9 @@ export function watcherChecks(vm: Vm, { state, active }: ServiceFacts, kaneo: Ch
   }
   for (const { name, reason, passes, fix = 'run /temper:setup in one repo of that workspace' } of skipped) {
     const found = oneLine(`The watcher skips ${name}: ${reason}`);
-    // Before 0.19.0 only the watcher's words said so.
-    const isPassing = passes ?? /next cycle$/.test(found);
-    checks.push(isPassing ? warning('board', found) : broken('board', found, fix === null ? undefined : oneLine(fix)));
+    checks.push(
+      passes === true ? warning('board', found) : broken('board', found, fix === null ? undefined : oneLine(fix)),
+    );
   }
   return checks;
 }
