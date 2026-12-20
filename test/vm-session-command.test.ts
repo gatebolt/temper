@@ -9,7 +9,13 @@ import { buildRecord, recordText } from '../lib/session-record.ts';
 import { encodeFolder } from '../lib/vm/builds.ts';
 import { main } from '../lib/vm/main.ts';
 import { sessionCommand } from '../lib/vm/session-command.ts';
-import { FIXTURE_FACTS, installFixture, touchAll, type FixtureName } from './helpers/agent-tree-fixtures.ts';
+import {
+  breakLineMidFile,
+  FIXTURE_FACTS,
+  installFixture,
+  touchAll,
+  type FixtureName,
+} from './helpers/agent-tree-fixtures.ts';
 import { fakeVm, GIT, knows } from './helpers/fake-vm.ts';
 import { json, saveBot, SESSION, web } from './helpers/fake-web.ts';
 import type { Route } from './helpers/fake-web.ts';
@@ -205,6 +211,17 @@ test('live, a half-written line waits until it is whole', async () => {
   assert.equal(await t.session('TEMPER-7'), 0, t.output());
   assert.ok(!before.includes('quality looks fine'), before);
   assert.equal(count(t.stdout(), 'quality looks fine'), 1);
+});
+
+test("a broken line in Claude Code's files is a clear message naming the file, exit 1", async () => {
+  const t = vm();
+  const { sessionFile, dir } = t.card('TEMPER-3', ['older']);
+  const log = join(dir, 'subagents', `agent-${agents(sessionFile)[0].id}.jsonl`);
+  breakLineMidFile(log, 1);
+  assert.equal(await t.session('TEMPER-3'), 1, t.output());
+  assert.match(t.stderr(), /^can't read Claude Code's files: /);
+  assert.ok(t.stderr().includes(`${log} line 2 isn't JSON`), t.stderr());
+  assert.equal(t.stdout(), '');
 });
 
 test('live, it stops when the build ends', async () => {

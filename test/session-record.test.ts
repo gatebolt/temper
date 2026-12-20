@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { agentLine, drawTree, readEvents, readTree, type AgentNode } from '../lib/agent-tree.ts';
+import { agentLine, drawTree, readEvents, readTree, TreeFormatError, type AgentNode } from '../lib/agent-tree.ts';
 import { buildRecord, recordParts, recordText, summaryLines, type Summary } from '../lib/session-record.ts';
-import { FIXTURE_FACTS, installFixture } from './helpers/agent-tree-fixtures.ts';
+import { breakLineMidFile, FIXTURE_FACTS, installFixture } from './helpers/agent-tree-fixtures.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const SESSION = FIXTURE_FACTS.nested.session;
@@ -377,4 +377,14 @@ test('recordParts: a record under the limit is one part', () => {
     [`${SESSION}.log.md`],
   );
   assert.equal(parts[0].bytes.toString('utf8'), `${recordText(record, UTC).join('\n')}\n`);
+});
+
+test('buildRecord: a broken line mid-file is a format error naming the file', () => {
+  const { sessionFile, dir } = install();
+  const log = join(dir, 'subagents', `agent-${FIXTURE_FACTS.nested.agents[0].id}.jsonl`);
+  breakLineMidFile(log, 1);
+  assert.throws(
+    () => buildRecord(sessionFile, { now: NOW }),
+    (err) => err instanceof TreeFormatError && err.file === log && err.message.includes(`${log} line 2 isn't JSON`),
+  );
 });
