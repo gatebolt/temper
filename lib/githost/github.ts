@@ -247,7 +247,8 @@ export function githubHost({
     const failed = (err: unknown, permission: Permission) => {
       if (!(err instanceof HostError)) throw err;
       if (err.kind === 'transient') found.unsure ??= err.message;
-      else lacks(permission, err.message);
+      // GitHub names the file, whose name differs each check.
+      else lacks(permission, err.message.replace(/`\.github\/workflows\/[^`]*`/g, 'a workflow file'));
     };
     ensureMirror();
     try {

@@ -16,7 +16,7 @@ import {
 import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
-import type { GitHost, PermissionCheck } from './githost/github.ts';
+import type { GitHost, Permission, PermissionCheck } from './githost/github.ts';
 import { clearTreeCache, drawTree, readTree } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
@@ -131,7 +131,7 @@ type Ctx = {
   projectId: string; workspaceId: string; name: string; board: Board; host: GitHost; clone: string; main: string;
   cards: Card[]; dirty?: boolean; refused?: boolean;
 };
-type Skipped = { reason: string; passes: boolean; fix?: string | null; permissions?: true };
+type Skipped = { reason: string; passes: boolean; fix?: string | null; permissions?: true; missing?: Permission[] };
 type KnownPermissions = { check: PermissionCheck; at: number };
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
@@ -848,7 +848,7 @@ function permissionsReason(repo: string, { missing, unsure }: PermissionCheck): 
     const names = missing.map((x) => x.permission);
     return {
       reason: `the GitHub token is missing ${listed(names)} on ${repo} (${missing.map((x) => x.why).join('; ')})`,
-      passes: false, permissions: true,
+      passes: false, permissions: true, missing: names,
       fix: `give the token ${listed(names.map((n) => `${n}: Read and write`))} for ${repo} at ${TOKEN_SETTINGS} `
         + '(a classic token needs the matching scopes); the watcher carries on by itself once it can',
     };
@@ -876,8 +876,9 @@ function permissionProblem(o: Options, m: Memo, host: GitHost, fresh: boolean): 
 
 // Said once on the card the watcher would have started, which stays where it is.
 async function notStarted(m: Memo, board: Board, card: Card | undefined, why: Skipped) {
-  if (!card || why.passes || m.permissionNotes.has(`${card.id} ${why.reason}`)) return;
-  m.permissionNotes.add(`${card.id} ${why.reason}`);
+  const key = `${card?.id} ${why.missing?.join(', ')}`;
+  if (!card || why.passes || m.permissionNotes.has(key)) return;
+  m.permissionNotes.add(key);
   await board.comment(card.id, `Not started: ${why.reason}.\n\nFix: ${why.fix}.`);
 }
 

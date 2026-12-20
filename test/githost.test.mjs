@@ -410,7 +410,7 @@ test('github host: a token without Workflows is found missing it, with GitHub\'s
   const { missing, unsure } = host.checkPermissions();
   assert.equal(unsure, null);
   assert.deepEqual(missing.map((m) => m.permission), ['Workflows']);
-  assert.match(missing[0].why, /without `workflow` scope/);
+  assert.match(missing[0].why, /update workflow a workflow file without `workflow` scope/);
 });
 
 test('github host: a token that can\'t push at all is missing Contents', () => {

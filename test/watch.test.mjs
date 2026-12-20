@@ -3579,6 +3579,19 @@ test('a token missing a permission: the repo claims nothing, says so once, and c
     assert.deepEqual(t.status().permissions.find((p) => p.repo === 'o/app').missing, []);
   });
 
+test('a refusal naming the file each check pushes is still said once', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
+  writeFileSync(join(t.repos['o/app'].remote, 'hooks', 'pre-receive'), '#!/bin/sh\nwhile read old new ref; do\n'
+    + '  case "$ref" in refs/temper/*) echo "refusing to allow a Personal Access Token to create or update workflow '
+    + '\\`.github/workflows/temper-permission-check-$new.yml\\` without \\`workflow\\` scope" >&2; exit 1;; esac\n'
+    + 'done\n', { mode: 0o755 });
+  await runCycle(t.opts);
+  await runCycle(t.opts);
+  const skips = t.events().split('\n').filter((l) => l.startsWith('watch: skipped — KAN (o/app): '));
+  assert.equal(skips.length, 1, t.events());
+  assert.equal(t.comments('a').filter((c) => c.includes('Not started: ')).length, 1);
+});
+
 test('a permission lost while the watcher runs is caught before the next claim', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'c', type: 'story' }], script: { '*': done } });
   await runCycle(t.opts);
