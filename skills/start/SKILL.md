@@ -11,7 +11,7 @@ and the user's ask.
 ## The slug
 
 The **slug** names one piece of work everywhere: the worktree folder
-`.claude/worktrees/<slug>`, the branch `<kind>/<slug>`, and the folder
+`.claude/worktrees/<slug>`, the branch `<kind>/<slug>` (`<kind>/<TICKET>-<slug>` with a ticket), and the folder
 `.scratch/<slug>/`. Inside a run, read it from the worktree folder with
 `basename "$(git rev-parse --show-toplevel)"`. The folder name is fixed for the
 life of the run; the branch name is not.
@@ -82,7 +82,7 @@ branch `<kind>/<TICKET>-<slug>`, the one step 3 creates, in `git branch --list -
 or `git ls-remote --heads origin`, compared ignoring case, as macOS refs are. If
 something does, propose another.
 
-Ask once, leading with the proposal: *Working in `<kind>/<slug>`. Change it?*
+Ask once, leading with the proposal: *Working in `<kind>/<slug>`, or `<kind>/<TICKET>-<slug>` with a ticket. Change it?*
 When the ask names a card and it's unclear whether the ask is that card's build,
 ask in the same question whether it is: that settles the ticket. This comes
 before the start line, so asking here is part of the job.

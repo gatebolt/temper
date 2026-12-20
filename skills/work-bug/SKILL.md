@@ -17,7 +17,8 @@ whole run.
 
 Load `temper:start` with the kind `fix`.
 
-Done when the session is in `.claude/worktrees/<slug>` on the branch `fix/<slug>`.
+Done when the session is in `.claude/worktrees/<slug>` on the branch `fix/<slug>`, or
+`fix/<TICKET>-<slug>` with a ticket.
 
 ## 2. The grill
 

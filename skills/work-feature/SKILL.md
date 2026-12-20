@@ -25,7 +25,8 @@ whole run.
 
 Load `temper:start` with the kind `feat`.
 
-Done when the session is in `.claude/worktrees/<slug>` on the branch `feat/<slug>`.
+Done when the session is in `.claude/worktrees/<slug>` on the branch `feat/<slug>`, or
+`feat/<TICKET>-<slug>` with a ticket.
 
 ### A2. The grill
 
@@ -64,8 +65,8 @@ Done when the user has those two instructions.
 ### B1. Pick up the run
 
 Check you're in a worktree (`git rev-parse --git-dir` and
-`git rev-parse --git-common-dir` differ) on the branch `feat/<slug>`, with the slug
-as the `start` skill defines it. If not, tell the user to go back to the worktree
+`git rev-parse --git-common-dir` differ) on the branch `start` named: `feat/<slug>`, or
+`feat/<TICKET>-<slug>` with a ticket, with the slug as the `start` skill defines it. If not, tell the user to go back to the worktree
 part A created, and stop.
 
 Find the spec at `.scratch/<slug>/spec.md`. If `/to-spec` wrote it into another
@@ -85,7 +86,7 @@ repo's `.claude/temper.md`.
 
 If `.scratch/<slug>/plan.md` already exists, this is a resumed build: go to B4.
 
-Done when the spec is committed on `feat/<slug>` and the tree is clean.
+Done when the spec is committed on that branch (`feat/<slug>` or `feat/<TICKET>-<slug>`) and the tree is clean.
 
 ### B2. Write the plan
 

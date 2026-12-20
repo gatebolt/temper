@@ -19,7 +19,7 @@ whole run.
 Load `temper:start` with the kind `refactor`.
 
 Done when the session is in `.claude/worktrees/<slug>` on the branch
-`refactor/<slug>`.
+`refactor/<slug>`, or `refactor/<TICKET>-<slug>` with a ticket.
 
 ## 2. The baseline
 

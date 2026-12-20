@@ -977,6 +977,20 @@ test('the ticket keeps its exact case in subjects, titles and branches, local an
   assert.doesNotMatch(card, /ticket, lowercase/);
   assert.match(card, /git branch --list -i/);
 });
+test('the route skills and start name the ticketed branch as well as the plain one', () => {
+  for (const [name, plain] of [['work-feature', 'feat'], ['work-bug', 'fix'], ['work-refactor', 'refactor']]) {
+    const t = skill(name).replace(/\n\s*/g, ' ');
+    assert.ok(t.includes(`${plain}/<slug>`), `${name} plain`);
+    assert.ok(t.includes(`${plain}/<TICKET>-<slug>`), `${name} ticketed`);
+  }
+  const s = skill('start').replace(/\n\s*/g, ' ');
+  const two = s.slice(s.indexOf('## 2. Name the work'), s.indexOf('## 3.'));
+  assert.match(two, /\*Working in `<kind>\/<slug>`, or `<kind>\/<TICKET>-<slug>` with a ticket\. Change it\?\*/);
+});
+test("finish's description ends with the template's last section when there is no ticket", () => {
+  const f = skill('finish').replace(/\n\s*/g, ' ');
+  assert.match(f, /with none, it ends with the template's last section/);
+});
 test('no Claude Code attribution anywhere', () => {
   const s = skill('start').replace(/\n\s*/g, ' ');
   assert.match(s, /No Claude Code attribution/);
@@ -992,6 +1006,6 @@ test('the bug and refactor routes commit the whole scratch folder', () => {
 test("the README's Titles and trailers covers both routes", () => {
   const r = readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');
   const t = r.slice(r.indexOf('**Titles and trailers.**'), r.indexOf('- **A ticket**'));
-  for (const s of ['local', 'exact case', 'Temper-Card', 'Co-Authored-By', 'Generated with Claude Code']) assert.ok(t.includes(s), s);
+  for (const s of ['local commits carry no trailers', 'exact case', 'Temper-Card', 'Co-Authored-By', 'Generated with Claude Code']) assert.ok(t.includes(s), s);
   assert.match(r, /`feat\/KAN-12-health-endpoint`/);
 });
