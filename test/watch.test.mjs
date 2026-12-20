@@ -3543,6 +3543,41 @@ const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
 const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
 const landing = (land) => setup({ cards: [landingCard], script: { '*': ready }, land });
 
+test('a land that keeps waiting goes to Blocked after five tries over 15 minutes, naming the last error', async () => {
+  const tries = [];
+  let reason = 'HTTP 502: Bad Gateway';
+  const t = await landing(async ({ card }) => { tries.push(card.ticket); return { ok: false, skip: true, waiting: true, reason }; });
+  const at = (min) => runCycle({ ...t.opts, now: () => Date.UTC(2026, 0, 1) + min * 60_000 });
+  for (const min of [0, 1, 2, 3, 4]) await at(min);
+  assert.equal(await t.column('s'), 'In Progress', 'five tries in under 15 minutes is not enough');
+  reason = "fatal: unable to access 'https://github.com/o/app.git/': Could not resolve host: github.com";
+  await at(16);
+  assert.equal(await t.column('s'), 'Blocked');
+  const card = await t.card('s');
+  assert.ok(!card.labels.includes('ready-to-land'));
+  assert.ok(t.comments('s').some((c) => c.includes('Needs you: landing waited 6 times over 16 minutes; the last try: '
+    + "fatal: unable to access 'https://github.com/o/app.git/': Could not resolve host: github.com.")),
+  t.comments('s').join('\n'));
+  assert.match(t.events(), /^KAN-1 watch: blocked — landing waited 6 times over 16 minutes$/m);
+  await at(17);
+  assert.equal(tries.length, 6, 'no more tries once Blocked');
+});
+
+test('a land that stops waiting starts the count again', async () => {
+  let waiting = true;
+  const t = await landing(async ({ card, board }) => {
+    if (waiting) return { ok: false, skip: true, waiting: true, reason: 'HTTP 502' };
+    await board.unlabel(card.id, 'ready-to-land');
+    return { ok: true };
+  });
+  const at = (min) => runCycle({ ...t.opts, now: () => Date.UTC(2026, 0, 1) + min * 60_000 });
+  for (const min of [0, 1, 2, 3]) await at(min);
+  assert.equal(t.cardState('KAN-1').landWaits.count, 4);
+  waiting = false;
+  await at(20);
+  assert.equal(t.cardState('KAN-1').landWaits, undefined);
+});
+
 test('a card session logs one time entry with its tokens and cost', async () => {
   const resultEvent = { total_cost_usd: 1.25, modelUsage: { a: { inputTokens: 1010, outputTokens: 205 } } };
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });

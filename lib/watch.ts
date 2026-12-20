@@ -29,7 +29,7 @@ import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
 import type { KeyManager, KeyRecord } from './keys.ts';
 import { KeyFileError, botFilePath, keyFilePath, readBotLogin, readKaneoKey } from './keyfile.ts';
-import { landCard, openProjectPr } from './land.ts';
+import { type LandResult, landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
 import { PLATFORM_REFUSAL } from './preflight.cjs';
@@ -148,6 +148,8 @@ type Memo = {
 type CardState = {
   fixRounds: number; startedAt: string; elapsedMs: number; tokens: { input: number; output: number };
   costUsd?: number; blocked?: boolean; sessions: string[];
+  // A land left waiting on GitHub or the network: how many tries in a row, since when.
+  landWaits?: { count: number; since: number };
 };
 type BoardState = {
   blockedByRule?: string[]; handledComments?: string[]; doneCards?: string[]; scanCursor?: number;
@@ -1036,6 +1038,27 @@ async function resumeAfterFailures(o: Options, ctx: Ctx, prs: PrStore, rec: PrRe
   return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
 }
 
+// A land left waiting this many times in a row, over at least this long, Blocks the card, as upkeep does: a refusal
+// temper didn't know for one is never fixed by trying again, and an outage this long is worth a look anyway.
+async function landWaited(o: Options, ctx: Ctx, card: Card, result: LandResult | null) {
+  const file = cardFile(o, card.ticket);
+  const state = loadCardState(o, card);
+  if (!result || result.ok || !result.waiting) {
+    if (state.landWaits) writeJson(file, { ...state, landWaits: undefined });
+    return;
+  }
+  const waits = { count: (state.landWaits?.count ?? 0) + 1, since: state.landWaits?.since ?? o.now() };
+  writeJson(file, { ...state, landWaits: waits });
+  if (waits.count < UPKEEP_TRIES || o.now() - waits.since < UPKEEP_FAILING_MS) return;
+  const over = `landing waited ${waits.count} times over ${Math.round((o.now() - waits.since) / 60_000)} minutes`;
+  // landAll marks the Blocked card and hands it back.
+  await ctx.board.moveCard(card.id, COLUMN.blocked, redact(`Needs you: ${over}; the last try: ${result.reason}. `
+    + 'Fix the cause, then move the card to Ready.', o.secrets()));
+  await ctx.board.unlabel(card.id, LABEL.readyToLand);
+  writeJson(file, { ...state, landWaits: undefined });
+  o.post(`${card.ticket} watch: blocked — ${over}`);
+}
+
 // What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
 function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean; aborted?: boolean } | null) {
   if (!result || result.skip) return null;
@@ -1068,6 +1091,7 @@ async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
       const how = landingOutcome(result);
       if (how) await log(landStart, how);
       if (o.signal?.aborted) return;
+      if (!result || result.ok || !result.aborted) await landWaited(o, ctx, card, result);
       const after = await ctx.board.getCard(card.id);
       // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
       if (after.column === COLUMN.blocked) {
