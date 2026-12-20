@@ -697,6 +697,73 @@ test('with a stall time set, silence past it stops the session', async () => {
   assert.equal(alive(t.calls()[0].pid), false);
 });
 
+test('a quiet session gets a still running line naming the deepest running command, every 5 minutes', async () => {
+  const fixture = installFixture('running', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: null, quietMs: 5 * MIN },
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } },
+      { emit: 'build: task 2/5 — email sign-in' }, { sleep: 200 },
+      { advanceClock: 6 * MIN }, { sleep: 200 }, { advanceClock: 5 * MIN }, { sleep: 200 }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const quiet = t.events().split('\n').filter((l) => / — still running: /.test(l));
+  assert.equal(quiet.length, 2, t.events());
+  for (const l of quiet) assert.match(l, /^KAN-1 build: task 2\/5 — still running: pnpm test \(\d+ min\)$/);
+});
+
+test('a session that keeps posting gets no watcher line', async () => {
+  const fixture = installFixture('running', { configDir: tempDir('temper-tree-') });
+  const steps = Array.from({ length: 4 }, (_, i) => [{ emit: `build: task ${i + 1}/4 — go` }, { sleep: 100 }, { advanceClock: 4 * MIN }]).flat();
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: null, quietMs: 5 * MIN },
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...steps, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.doesNotMatch(t.events(), /still (running|working)/);
+});
+
+test('a quiet session with no transcript gets a still working line', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: null, quietMs: 5 * MIN },
+    script: { '*': [{ advanceClock: 6 * MIN }, { sleep: 200 }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^KAN-1 card: session — still working \(\d+ min since last line\)$/m);
+});
+
+test('a quiet session too large to read gets a still working line', async () => {
+  const fixture = installFixture('running', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    limits: { stallMs: null, quietMs: 5 * MIN, treeLimitBytes: 1000 },
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, { advanceClock: 6 * MIN }, { sleep: 200 }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^KAN-1 card: session — still working \(\d+ min since last line\)$/m);
+  assert.doesNotMatch(t.events(), /still running/);
+});
+
+test('a quiet session whose only open call is an Agent call gets a still working line', async () => {
+  const folder = tempDir('temper-tree-');
+  const file = join(folder, 'root.jsonl');
+  const dir = join(folder, 'root');
+  mkdirSync(dir);
+  writeFileSync(file, [
+    { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { content: 'go' } },
+    { type: 'assistant', timestamp: '2026-12-16T12:01:00.000Z', message: { model: 'claude-opus-5-5',
+      content: [{ type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'build it', prompt: 'go' } }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: null, quietMs: 5 * MIN },
+    script: { '*': [{ tree: { file, dir } }, { advanceClock: 6 * MIN }, { sleep: 200 }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^KAN-1 card: session — still working \(\d+ min since last line\)$/m);
+  assert.doesNotMatch(t.events(), /still running/);
+});
+
+test('watcher lines don\'t keep a stalled session alive', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    limits: { stallMs: undefined, quietMs: 5 * MIN }, watch: '{ "stallMinutes": 20 }',
+    script: { '*': [{ emit: 'build: task 1/1 — start' }, { sleep: 200 },
+      ...Array.from({ length: 5 }, () => [{ advanceClock: 5 * MIN }, { sleep: 200 }]).flat(), { sleep: 20_000 }] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /still working/);
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — stall 20 min. Got to: KAN-1 build: task 1/1 — start'),
+    t.comments('s').join('\n'));
+});
+
 test('a stopped session records its tokens from its transcript, with cost unknown', async () => {
   const msg = (output) => JSON.stringify({ type: 'assistant', message: {
     id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 0, output_tokens: output } } });
