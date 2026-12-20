@@ -44,7 +44,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 
   **GLOBAL-LINE** (added as a line of the plan's `## Global Constraints`):
 
-  > - Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
+  > - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
 
 - The watcher's line shape, exactly: `<TICKET> <phase>: <step> — still running: <command> (<N> min)` or `<TICKET> <phase>: <step> — still working (<N> min since last line)`. `<phase>: <step>` is the part of the session's last progress line before ` — `, without the ticket. With no progress line yet it is `card: session`. The interval is 5 minutes (`5 * 60_000` ms), with no user setting.
 
@@ -78,7 +78,7 @@ test('the card tells the plan writer the Gates line runs once, after the last ta
   const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
   assert.match(story, /the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e/);
   assert.match(story, /a test that does the setup twice, never a rerun of the stack/);
-  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite\./);
+  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite\./);
   assert.match(story, /may run the compose e2e once, to see them pass, never twice/);
   assert.match(story, /This overrides "run the full suite once before committing"/);
   assert.match(story, /`## Global Constraints`/);
@@ -153,7 +153,7 @@ test('the local build and the card give the plan writer the same check rule, wor
   for (const phrase of [
     'the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e',
     'a test that does the setup twice, never a rerun of the stack',
-    '- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite.',
+    '- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite.',
     'may run the compose e2e once, to see them pass, never twice',
   ]) {
     assert.ok(b2b3.includes(phrase), `work-feature: ${phrase}`);

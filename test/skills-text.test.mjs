@@ -478,7 +478,7 @@ test('the local build and the card give the plan writer the same check rule, wor
   for (const phrase of [
     'the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e',
     'a test that does the setup twice, never a rerun of the stack',
-    '- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite.',
+    '- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it\'s known by; when none do, run no tests; never a gate command or the full suite.',
     'may run the compose e2e once, to see them pass, never twice',
   ]) {
     assert.ok(b2b3.includes(phrase), `work-feature: ${phrase}`);
@@ -978,7 +978,7 @@ test('the card tells the plan writer the Gates line runs once, after the last ta
   const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
   assert.match(story, /the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e/);
   assert.match(story, /a test that does the setup twice, never a rerun of the stack/);
-  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite\./);
+  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite\./);
   assert.match(story, /may run the compose e2e once, to see them pass, never twice/);
   assert.match(story, /This overrides "run the full suite once before committing"/);
   assert.match(story, /`## Global Constraints`/);
@@ -989,6 +989,7 @@ test('the card controller runs every gate once after the last task, and check re
   const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
   assert.match(story, /run every gate command once yourself/);
   assert.match(story, /before the final whole-branch review/);
+  assert.match(story, /`temper:check`'s first gate run reuses it while `HEAD` hasn't moved/);
 });
 
 test('every card writer checks narrowly; a reshape step keeps its gates', () => {

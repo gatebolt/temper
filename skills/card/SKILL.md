@@ -27,8 +27,9 @@ Load `temper:progress` before the first step.
   agent or the Bug path) checks each file it changes: run only the test files that
   mention it, never a gate command or the full suite. It runs the compose e2e at
   most once, only when it adds or changes integration or e2e tests, to see them
-  pass. The full gates run once after the last task, at `temper:check`, and at the
-  finish-equivalent's fresh clone. A reshape step keeps its own rule: the Gates
+  pass. The full gates run once after the last task; `temper:check` reuses that run
+  while `HEAD` hasn't moved, and the finish-equivalent runs them again in a fresh
+  clone. A reshape step keeps its own rule: the Gates
   once on each step's commit.
 - **The watcher lands the work.** Your work ends at commits on the card's branch
   and the `ready-to-land` label. The watcher pushes the branch, opens the pull
@@ -250,7 +251,7 @@ step it resumes at.
    `## Global Constraints`:
 
    ```markdown
-   - Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
+   - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
    ```
 
    Add this section directly after the plan's header, then commit the spec and plan

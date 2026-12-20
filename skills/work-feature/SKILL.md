@@ -132,7 +132,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 Add this line to the plan's `## Global Constraints`:
 
 ```markdown
-- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
+- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
 ```
 
 When a long session compacts, instructions in the conversation get summarised,
