@@ -13,7 +13,6 @@ export type AgentNode = {
   model: string | null; // meta.model; root: the last assistant message's model
   calls: number; // distinct tool_use ids in its own log
   now: NowCall | null; // last tool_use in its own log with no tool_result yet
-  isFork: boolean; // meta.isFork: its log starts by replaying its parent's lines
   children: AgentNode[]; // ordered by startedAt
 };
 export type Tree = { root: AgentNode; agents: number; lastWrite: number; waiting: boolean };
@@ -144,7 +143,6 @@ export function readTree(sessionFile: string): Tree {
     const n = node(agent.id, meta.description, agent.log.summary);
     n.startedAt = call.at;
     n.model = meta.model;
-    n.isFork = meta.isFork;
     const end = findEnd(meta.toolUseId, owners.get(call.owner)!, session.summary);
     n.endedAt = end?.at ?? null;
     n.status = end?.status ?? 'running';
@@ -181,7 +179,6 @@ function node(id: string, name: string, summary: Summary): AgentNode {
     model: null,
     calls: summary.callIds.size,
     now: openCall(summary),
-    isFork: false,
     children: [],
   };
 }

@@ -577,7 +577,6 @@ test('readEvents: thinking shows only when not blank, results keep string conten
 test("readEvents: a fork's replayed parent lines are left out", () => {
   const fork = FIXTURE_FACTS.older.agents.find((agent) => agent.forked)!;
   const { sessionFile } = install('older');
-  assert.equal(byId(readTree(sessionFile)).get(fork.id)!.node.isFork, true);
   const events = readEvents(sessionFile, fork.id);
   const calls = kinds(events, 'call');
   assert.equal(calls.length, fork.calls);
@@ -589,7 +588,6 @@ test("readEvents: a fork's replayed parent lines are left out", () => {
 test('readEvents: an agent that is not a fork reads its whole log', () => {
   const agent = FIXTURE_FACTS.nested.agents[0];
   const { sessionFile } = install('nested');
-  assert.equal(byId(readTree(sessionFile)).get(agent.id)!.node.isFork, false);
   assert.equal(kinds(readEvents(sessionFile, agent.id), 'call').length, agent.calls);
 });
 

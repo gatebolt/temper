@@ -17,7 +17,6 @@ function node(over: Partial<AgentNode> & { name: string }): AgentNode {
     model: 'claude-opus-5-5',
     calls: 48,
     now: null,
-    isFork: false,
     children: [],
     ...over,
   };

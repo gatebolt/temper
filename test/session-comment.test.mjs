@@ -72,7 +72,7 @@ test('no tree, or one with no lines, adds nothing', () => {
 
 const START = Date.UTC(2026, 11, 16, 12, 0, 0);
 const agentNode = (i, name) => ({ id: `a${i}`, name, depth: 1, startedAt: START, endedAt: START + 60_000, status: 'done',
-  model: 'claude-opus-5-5', calls: 12, now: null, isFork: false, children: [] });
+  model: 'claude-opus-5-5', calls: 12, now: null, children: [] });
 const treeOf = (names) => {
   const root = { ...agentNode(0, 'sid-1'), id: 'session', depth: 0, children: names.map((n, i) => agentNode(i + 1, n)) };
   return { root, agents: names.length, lastWrite: START + 60_000, waiting: false };
