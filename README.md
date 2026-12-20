@@ -188,7 +188,7 @@ writes the file. It asks once where `/temper:work` builds by default, suggests
 - Gates: pnpm install --frozen-lockfile; pnpm typecheck; pnpm lint; pnpm test
 - Risky paths: packages/auth/** (the ledger skill); packages/db/drizzle/** (none)
 - Verify: pnpm test:live
-- Commits: lowercase subject only, at most 80 characters
+- Commits: lowercase description only, at most 80 characters
 - Build: local
 - Board: kaneo project <id>
 - GitHub: <owner>/<repo>
@@ -686,9 +686,10 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   `feat(TEMPER-6): add the health endpoint`. The ticket keeps its exact case, as
   the board writes it, in titles and branches; only the words after the colon are
   lowercase. A run with a ticket works on `<kind>/<ticket>-<slug>`, one without on
-  `<kind>/<slug>`. Every PR for a ticket ends with a `Temper-Card` trailer. The
-  watcher's commits carry it too, and a `Temper-Sessions` trailer once the card
-  has a recorded session; local commits carry no trailers. Nothing carries Claude
+  `<kind>/<slug>`. Every PR for a ticket ends with temper's trailers: `Temper-Card`,
+  plus `Temper-Sessions` on the watcher's. The watcher's commits carry them too,
+  the second once the card has a recorded session; local commits carry no
+  trailers. Nothing carries Claude
   Code attribution: no `Co-Authored-By: Claude` and no "Generated with Claude
   Code" line. On the watcher, a commit-msg hook refuses a title with no valid
   type, adds the scope and trailers, and strips a `Co-Authored-By: Claude` line
@@ -701,8 +702,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   pushes the branch and opens a pull request to the default branch.
 - **A project** gets one branch, `project/<initiative ticket>-<slug>` (such as
   `project/KAN-1-billing`), from `origin/main` when its first card starts; one
-  made before with a lowercase ticket is still found and reused. Each card branches from it, and each
-  finished card is gated and squash-merged onto it, then moves to Done: no pull
+  made before with a lowercase ticket is still found and reused. Each card branches from it, and each finished
+  card is gated and squash-merged onto it, then moves to Done: no pull
   request per card. Once every epic is Done, a wrap-up session writes the
   Initiative's wrap-up, which becomes the pull request's body, and puts any gaps
   in Backlog. Then the watcher opens one pull request from the project branch.
