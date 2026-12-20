@@ -102,10 +102,12 @@ test('an empty summary adds nothing', () => {
   assert.doesNotMatch(sessionComment({ ...base, summary: { slowest: [], silences: [], timeline: [] } }), /Summary/);
 });
 
+const READABLE_LINKS = [{ name: 'sid-1.jsonl.gz', url: 'http://x/y' }, { name: 'sid-1.log.md', url: 'http://x/z' }];
+
 test('over the limit, the timeline gives way first and the whole tree stays', () => {
   const names = Array.from({ length: 30 }, (_, i) => `agent ${i} with a fairly long description of its task`);
   const summary = summaryOf({ timeline: 400 });
-  const text = sessionComment({ ...base, tree: drawn(treeOf(names)), summary });
+  const text = sessionComment({ ...base, transcript: { links: READABLE_LINKS }, tree: drawn(treeOf(names)), summary });
   assert.ok((`${MARKER} ${text}`).length <= COMMENT_MAX, `${text.length}`);
   for (const name of names) assert.ok(text.includes(name), name);
   assert.match(text, /^- … \d+ earlier$/m);
@@ -124,6 +126,9 @@ test('a 60+ agent build keeps the end-of-session comment under 10,000 characters
   assert.match(text, /^Summary:$/m);
   assert.match(text, /^- 10 min 00 s · Bash npm run gate-0/m);
   assert.ok(!text.includes('[… cut to fit]'));
+  assert.ok(names.filter((name) => text.includes(name)).length >= 5, 'some agent lines survive');
+  assert.ok(/^- \d\d:\d\d:\d\d (?:build: step|· )/m.test(text) || /^- … \d+ shorter$/m.test(text)
+    || /^\((?:more in the readable record|cut to fit)\)$/m.test(text), 'a timeline or silence line, or the cut note');
 });
 
 test('the Transcript line links the readable record after the raw parts, or says why it is not attached', () => {
@@ -132,6 +137,19 @@ test('the Transcript line links the readable record after the raw parts, or says
     /^Transcript: \[sid-1\.jsonl\.gz\]\(http:\/\/x\/y\), \[sid-1\.log\.md\]\(http:\/\/x\/z\)$/m);
   assert.match(sessionComment({ ...base, transcript: { links: links.slice(0, 1), readable: 'it broke' } }),
     /^Transcript: \[sid-1\.jsonl\.gz\]\(http:\/\/x\/y\); readable record not attached — it broke$/m);
+});
+
+test('a cut summary points to the readable record only when it is attached', () => {
+  const summary = summaryOf({ timeline: 400 });
+  const attached = sessionComment({ ...base, transcript: { links: READABLE_LINKS }, summary });
+  assert.match(attached, /^\(more in the readable record\)$/m);
+  assert.doesNotMatch(attached, /^\(cut to fit\)$/m);
+  for (const transcript of [{ links: READABLE_LINKS.slice(0, 1), readable: 'it broke' }, { links: READABLE_LINKS.slice(0, 1) },
+    { note: 'not kept' }, undefined]) {
+    const text = sessionComment({ ...base, transcript, summary });
+    assert.match(text, /^\(cut to fit\)$/m, JSON.stringify(transcript));
+    assert.doesNotMatch(text, /readable record\)$/m);
+  }
 });
 
 test('a tree that throws while it is drawn is a note, and the comment is still made', () => {

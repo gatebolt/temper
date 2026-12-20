@@ -15,6 +15,8 @@ const TREE_LINES = 100;
 // Kaneo counts the marker and the space after it.
 const ROOM = COMMENT_MAX - MARKER.length - 1;
 const MORE = '(more in the readable record)';
+const CUT_TO_FIT = '(cut to fit)';
+const READABLE_NAME = /\.log\.(?:part\d+of\d+\.)?md$/;
 const iso = (ms: number | string) => new Date(ms).toISOString();
 
 function filesLine(files: string[]) {
@@ -41,11 +43,12 @@ function treeLines(tree: TreeText | null | undefined, maxLines: number) {
 
 type Cut = { maxTimeline?: number; maxSilences?: number };
 
-function summaryBlock(summary: Summary | null | undefined, cut: Cut) {
+// `attached`: the readable record is linked, so what the summary leaves out can be found there.
+function summaryBlock(summary: Summary | null | undefined, cut: Cut, attached: boolean) {
   if (!summary || !(summary.slowest.length || summary.silences.length || summary.timeline.length)) return [];
   const lines = summaryLines(summary, { timeZone: 'UTC', ...cut }).filter((l) => l !== '## Summary');
   const cutShort = (cut.maxTimeline ?? Infinity) < summary.timeline.length || (cut.maxSilences ?? Infinity) < summary.silences.length;
-  return ['Summary:', '```', ...lines, '```', ...(cutShort ? [MORE] : [])];
+  return ['Summary:', '```', ...lines, '```', ...(cutShort ? [attached ? MORE : CUT_TO_FIT] : [])];
 }
 
 function transcriptLine(transcript?: Transcript | null) {
@@ -72,11 +75,12 @@ export function sessionComment({ sessionId, outcome, ms, usage, fixRound, fixRou
   transcript?: Transcript | null; tree?: TreeText | null; summary?: Summary | null;
 }) {
   const { tokens, cost } = sessionFigures(usage);
+  const attached = !transcript?.readable && !!transcript?.links?.some((l) => READABLE_NAME.test(l.name));
   const render = ({ treeMax = TREE_LINES, commitsShown = commits.length, ...cut }: Cut & { treeMax?: number; commitsShown?: number }) => [
     `Session ${sessionId} — ${outcome}`,
     `Time ${Math.round(ms / 60_000)} min · ${tokens} · cost ${cost} · fix round ${fixRound} of ${fixRounds}`,
     ...treeLines(tree, treeMax),
-    ...summaryBlock(summary, cut),
+    ...summaryBlock(summary, cut, attached),
     ...(versions ? [versions] : []),
     ...(warning ? [warning] : []),
     ...(commits.length ? ['Commits:', ...commits.slice(0, commitsShown).map((c) => `${c.sha} ${c.title}`),
