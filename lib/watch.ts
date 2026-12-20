@@ -1563,15 +1563,15 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
-// Null when the session is small enough to read whole, else why not, said for `what` it would be read for.
+// Why a session is too large to `what`, or null.
 function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
   const bytes = sessionBytes(file);
   return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
 }
 
 // The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
-// read is a note, and so is one that can't be drawn, when sessionComment draws it. The long-running watcher keeps no
-// tree cache.
+// read is a note, and so is one that can't be drawn, when sessionComment draws it. The tree cache is cleared, as in
+// the long-running watcher it would otherwise hold every log's parsed lines.
 function sessionTree(o: Options, run: CardRun): TreeText | null {
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);

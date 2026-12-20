@@ -91,7 +91,7 @@ export function sessionComment({ sessionId, outcome, ms, usage, fixRound, fixRou
     transcriptLine(transcript),
   ].join('\n');
 
-  // Each step shrinks one thing a line at a time, keeping what the steps before it settled on.
+  // A line at a time, so no more is cut than the limit needs.
   const fits = (text: string) => text.length <= ROOM;
   let cut: Cut & { treeMax?: number; commitsShown?: number } = {};
   let text = render(cut);

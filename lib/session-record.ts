@@ -84,7 +84,7 @@ function depthFirst(node: AgentNode): AgentNode[] {
   return [node, ...node.children.flatMap(depthFirst)];
 }
 
-// The first word of an agent's name, at most 12 characters; `main` for the session itself.
+// `main` for the session itself.
 function shortName(node: AgentNode): string {
   if (node.depth === 0) return 'main';
   return [...(node.name.trim().split(/\s+/)[0] || '?')].slice(0, 12).join('');
@@ -287,7 +287,7 @@ function byteChunks(text: string, max: number): string[] {
   return chunks;
 }
 
-// The record with `clean` applied to every text in it, before any of it is cut.
+// Applied before any text is cut.
 export function redactRecord(record: SessionRecord, clean: (text: string) => string): SessionRecord {
   const { slowest, silences, timeline } = record.summary;
   return {
@@ -309,7 +309,6 @@ function oneLine(text: string): string {
   return text.replace(/\s*\n\s*/g, ' ').trim();
 }
 
-// At most `max` characters, the last an ellipsis when anything was cut.
 function cut(text: string, max: number): string {
   const chars = [...text];
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : text;

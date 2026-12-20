@@ -96,7 +96,7 @@ export function githubOf(description: unknown) {
 
 const sameRepo = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
-// `session` is the Kaneo sign-in the client uses, which a download sends as Kaneo asks.
+// `session`: the client's Kaneo sign-in, which downloads send.
 export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch, session }: {
   client: Client;
   projectId: string;

@@ -213,7 +213,7 @@ export function recentBuilds(builds: Build[]): Build[] {
   return [...sorted.slice(0, LIST_LIMIT), ...sorted.slice(LIST_LIMIT).filter((b) => b.running)];
 }
 
-// How a command that shows one build is told which: `temper tree` and `temper session` choose alike.
+// Which build to show, shared by `temper tree` and `temper session`.
 export type Ask =
   { kind: 'running' } | { kind: 'list' } | { kind: 'ticket'; ticket: string } | { kind: 'number'; n: number };
 
@@ -235,7 +235,6 @@ export function parseAsk(args: string[], command: string): Ask {
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-// The time a build began, with its date when that wasn't today.
 export function startedText(at: number, now: number) {
   const date = new Date(at);
   const time = `${two(date.getHours())}:${two(date.getMinutes())}`;
@@ -300,7 +299,6 @@ export async function chooseBuild(vm: Vm, ask: Ask, all: Build[], command: strin
   return 0;
 }
 
-// A card's builds, newest first.
 export function ticketBuilds(all: Build[], ticket: string): Build[] {
   const wanted = ticket.toUpperCase();
   return recentBuilds(all.filter((b) => b.ticket?.toUpperCase() === wanted));

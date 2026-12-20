@@ -85,15 +85,22 @@ function unprinted(record: SessionRecord, printed: Map<string, number>): Session
   };
 }
 
+// Why the session is too large to read, or null.
+function tooLarge(build: Build, limitBytes: number): string | null {
+  const bytes = sessionBytes(build.sessionFile);
+  if (bytes <= limitBytes) return null;
+  return `session too large to read (${Math.round(bytes / 1024 / 1024)} MB): its raw transcript is ${build.sessionFile}`;
+}
+
+const agentAt = (record: SessionRecord, n: number) => record.sections[n]?.agent.id;
+
 // Prints the record once, or on a terminal while the build runs, then every 2 s the lines written since, until it
-// ends or Ctrl-C. A running build is shown interleaved, a finished one as the card's file lays it out. `ref` is how
-// temper tree is told the build. A session past `limitBytes` is refused before each read, as the watcher refuses it;
-// --agent too, as numbering the agents reads every file.
+// ends or Ctrl-C.
 async function show(
   vm: Vm,
   build: Build,
   agentN: number | null,
-  ref: string,
+  treeArg: string,
   clean: Clean,
   limitBytes: number,
 ): Promise<number> {
@@ -107,11 +114,9 @@ async function show(
   let failed = 0;
   for (;;) {
     let record: SessionRecord | null = null;
-    const bytes = sessionBytes(build.sessionFile);
-    if (bytes > limitBytes) {
-      vm.err(
-        `session too large to read (${Math.round(bytes / 1024 / 1024)} MB): its raw transcript is ${build.sessionFile}`,
-      );
+    const large = tooLarge(build, limitBytes);
+    if (large) {
+      vm.err(large);
       return 1;
     }
     try {
@@ -128,10 +133,9 @@ async function show(
     }
     if (record) {
       if (first && agentN !== null) {
-        // Sections are the main session, then the agents in temper tree's order.
-        agent = record.sections[agentN]?.agent.id;
+        agent = agentAt(record, agentN);
         if (agent === undefined) {
-          vm.err(`there is no agent ${agentN}: temper tree ${ref} numbers them`);
+          vm.err(`there is no agent ${agentN}: temper tree ${treeArg} numbers them`);
           return 1;
         }
       }
@@ -153,7 +157,6 @@ async function show(
 
 const sessionOf = (build: Build) => path.basename(build.sessionFile, '.jsonl');
 
-// The card's other sessions, by their numbers in --list.
 function otherSessions(vm: Vm, all: Build[], ticket: string) {
   const recent = recentBuilds(all);
   const others = ticketBuilds(all, ticket)
@@ -173,7 +176,7 @@ type Attached = { id: string; links: { name: string; url: string }[]; why: strin
 const NOT_YET = 'it ended before temper attached readable records';
 const CUT_NOTE = /^\(lines \d+–\d+ were cut /;
 
-// Every session's comment on the card, oldest first.
+// Oldest first.
 function cardSessions(comments: Comment[]): Attached[] {
   return comments
     .filter((c) => isTemperComment(c.content))
@@ -271,7 +274,6 @@ async function fromCard(vm: Vm, ticket: string, agentN: number | null, clean: Cl
   return code;
 }
 
-// `treeLimitBytes`: the size past which a session is not read, the watcher's.
 export function sessionCommand({ treeLimitBytes = TREE_LIMIT_BYTES } = {}): Command {
   return {
     name: 'session',

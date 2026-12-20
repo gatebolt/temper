@@ -19,7 +19,7 @@ export type Tree = { root: AgentNode; agents: number; lastWrite: number; waiting
 export type SessionEvent =
   | { kind: 'say'; at: number | null; text: string }
   | { kind: 'think'; at: number | null; text: string }
-  | { kind: 'call'; at: number | null; id: string; name: string; text: string } // text: describeCall's output
+  | { kind: 'call'; at: number | null; id: string; name: string; text: string }
   | { kind: 'result'; at: number | null; id: string; text: string; isError: boolean };
 
 export class TreeFormatError extends Error {
@@ -83,8 +83,7 @@ type Agent = { id: string; meta: Meta; metaFile: string; log: Log };
 const ROOT = 'session';
 const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 
-// A session whose log and agent files add up to more than this is not read whole: not for its tree, its readable
-// record or temper session.
+// A session larger than this is not read whole: every reader checks it.
 export const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
 
 // The bytes of a session's log and its agents' files. Regular files only, by lstat.
@@ -220,7 +219,6 @@ function subagentsDir(sessionFile: string): string {
   return path.join(path.dirname(sessionFile), path.basename(sessionFile, '.jsonl'), 'subagents');
 }
 
-// The log an agent's own lines are in: the session's own log for the root.
 export function agentLogFile(sessionFile: string, agentId: string): string {
   return agentId === ROOT ? sessionFile : path.join(subagentsDir(sessionFile), `agent-${agentId}.jsonl`);
 }
@@ -626,7 +624,7 @@ function nowLine(now: NowCall, at: number, pad: string): string | null {
   return `${pad}   now: ${call} (${minutesBetween(now.since, at)} min)`;
 }
 
-// An agent's line in the tree: indent, mark, name, minutes, model and calls. A running agent in a finished build failed.
+// A running agent in a finished build failed.
 export function agentLine(node: AgentNode, opts: { now: number; finished?: boolean }): string {
   const pad = '  '.repeat(Math.max(0, node.depth - 1));
   const status = node.status === 'running' && opts.finished ? 'failed' : node.status;
