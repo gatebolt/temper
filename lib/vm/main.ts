@@ -17,6 +17,7 @@ import { Cancelled } from './terminal.ts';
 import { tree } from './tree-command.ts';
 import { uninstall } from './uninstall.ts';
 import { scheduledUpdate } from './scheduled-update.ts';
+import { session } from './session-command.ts';
 import { finishUpdate, update } from './update.ts';
 
 export interface Command {
@@ -43,6 +44,7 @@ const COMMANDS: Command[] = [
   limits,
   logs,
   tree,
+  session,
   prune,
   uninstall,
 ];

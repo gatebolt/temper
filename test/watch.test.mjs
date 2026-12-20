@@ -1683,7 +1683,7 @@ test('each session leaves one session comment with its commits, files, check, fi
   assert.match(text, /\nFiles changed: 1: feat-one\.txt\n/);
   assert.match(text, /\nCheck: clean\n/);
   assert.match(text, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
-  assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\)$`));
+  assert.match(text, new RegExp(`\\nTranscript: \\[${id}\\.jsonl\\.gz\\]\\(\\S+\\), \\[${id}\\.log\\.md\\]\\(\\S+\\)$`));
 });
 
 test("the session comment's check comes from the verdict the session commented, with no progress line", async () => {
@@ -1733,26 +1733,77 @@ test("a clone with its own core.hooksPath still gets the card's title and traile
     assert.equal(readFileSync(log, 'utf8'), 'pre-commit\nfeat(KAN-1): one\n');
   });
 
+const sessionComments = (t) => t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
 const keptTranscript = (t, id) => join(t.state, 'transcripts', 'KAN-1', `${id}.jsonl`);
 const sessionLine = (t) => t.comments('s').find((c) => /^🔧 temper: Session /.test(c))?.split('\n').at(-1);
-const gunzipped = (uploads) => gunzipSync(Buffer.concat(uploads.map((u) => u.bytes))).toString('utf8');
+const gunzipped = (uploads) => gunzipSync(Buffer.concat(uploads.filter((u) => u.contentType === 'application/gzip')
+  .map((u) => u.bytes))).toString('utf8');
+const redactedKept = (kept) => kept.replaceAll(BOT_PASSWORD, '[redacted]');
+
+// A session that says a progress line holding a secret, then runs a command.
+const scriptedSession = () => [
+  { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { role: 'user', content: 'go' } },
+  { type: 'assistant', timestamp: '2026-12-16T12:00:01.000Z', message: { role: 'assistant', model: 'claude-opus-5-5',
+    content: [{ type: 'text', text: `build: one — hello, found ${BOT_PASSWORD}` }] } },
+  { type: 'assistant', timestamp: '2026-12-16T12:00:02.000Z', message: { role: 'assistant', model: 'claude-opus-5-5',
+    content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }] } },
+  { type: 'user', timestamp: '2026-12-16T12:00:09.000Z', message: { role: 'user',
+    content: [{ type: 'tool_result', tool_use_id: 't1', content: 'all pass' }] } },
+].map((line) => `${JSON.stringify(line)}\n`).join('');
+const rawUploads = () => fake.state.uploads.filter((u) => u.contentType === 'application/gzip');
 
 test('a session\'s transcript is kept on the VM and linked from its comment', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ emit: 'build: one — hello' }, ...done] } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ transcript: scriptedSession() }, ...done] } });
   assert.equal(await runCycle(t.opts), 'ran');
   const id = t.cardState('KAN-1').sessions[0];
   const kept = readFileSync(keptTranscript(t, id), 'utf8');
   assert.match(kept, /build: one — hello/);
   const uploads = fake.state.uploads;
   assert.deepEqual(uploads.map((u) => [u.taskId, u.filename, u.contentType]),
-    [[t.tasks.s.id, `${id}.jsonl.gz`, 'application/gzip']]);
+    [[t.tasks.s.id, `${id}.jsonl.gz`, 'application/gzip'], [t.tasks.s.id, `${id}.log.md`, 'text/markdown']]);
   assert.equal(uploads[0].headers.authorization, undefined, 'no Kaneo key went to S3');
-  assert.equal(gunzipped(uploads), kept);
-  assert.equal(sessionLine(t), `Transcript: [${id}.jsonl.gz](${uploads[0].url})`);
+  assert.equal(gunzipped(uploads.slice(0, 1)), redactedKept(kept));
+  const readable = uploads[1].bytes.toString('utf8');
+  assert.match(readable, /^\d\d:\d\d:\d\d 💬 build: one — hello, found \[redacted\]$/m);
+  assert.match(readable, /^\d\d:\d\d:\d\d ▶ .*npm test/m);
+  assert.ok(!readable.includes(BOT_PASSWORD));
+  assert.equal(sessionLine(t), `Transcript: [${id}.jsonl.gz](${uploads[0].url}), [${id}.log.md](${uploads[1].url})`);
+  assert.match(sessionComments(t)[0], /^Summary:\n```\nSlowest commands:\n- 7 s · .*npm test/m);
   assert.equal(await t.column('s'), 'Done');
 });
 
-const sessionComments = (t) => t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+test('a secret cut short in the summary leaves none of itself in the comment', async () => {
+  // The secret starts 66 characters in, so the summary's 80-character cut goes through it.
+  const command = `${'echo padding '.repeat(5)}x`.padEnd(66, ' ') + `${BOT_PASSWORD} && sleep 600`;
+  const lines = [
+    { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { role: 'user', content: 'go' } },
+    { type: 'assistant', timestamp: '2026-12-16T12:00:02.000Z', message: { role: 'assistant', model: 'claude-opus-5-5',
+      content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command } }] } },
+    { type: 'user', timestamp: '2026-12-16T12:10:02.000Z', message: { role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join('');
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ transcript: lines }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^- 10 min 00 s · echo padding .*\[redacted\]/m);
+  for (let n = 8; n <= BOT_PASSWORD.length; n++) {
+    assert.ok(!comment.includes(BOT_PASSWORD.slice(0, n)), `the comment holds ${BOT_PASSWORD.slice(0, n)}`);
+  }
+});
+
+test('a readable record that can\'t be built leaves the raw upload and the comment intact', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { treeLimitBytes: 10 },
+    script: { '*': [{ transcript: scriptedSession() }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const id = t.cardState('KAN-1').sessions[0];
+  const uploads = fake.state.uploads;
+  assert.deepEqual(uploads.map((u) => u.filename), [`${id}.jsonl.gz`]);
+  assert.equal(sessionLine(t),
+    `Transcript: [${id}.jsonl.gz](${uploads[0].url}); readable record not attached — session too large to read (0 MB)`);
+  assert.match(t.events(), /^KAN-1 watch: note — readable record not attached: session too large to read \(0 MB\)$/m);
+  assert.doesNotMatch(sessionComments(t)[0], /Summary/);
+  assert.equal(await t.column('s'), 'Done');
+});
 
 test('the end-of-session comment carries the session\'s agent tree', async () => {
   const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
@@ -1761,7 +1812,7 @@ test('the end-of-session comment carries the session\'s agent tree', async () =>
   assert.equal(await runCycle(t.opts), 'ran');
   const [comment] = sessionComments(t);
   assert.match(comment, /^Agents:\n```\n.*[✓✗⏳?] .+ · \d+ min · .+ · \d+ calls/m);
-  assert.match(comment, /\n```\n(?:.*\n)?Commits: /);
+  assert.match(comment, /\n```\nSummary:\n```\n[^`]*\n```\n(?:.*\n)?Commits: /);
   assert.ok(comment.includes(FIXTURE_FACTS.nested.agents[0].name), 'a known agent is drawn');
 });
 
@@ -1813,12 +1864,12 @@ test('a large transcript is uploaded in parts', async () => {
   fake.state.uploadLimit = limit;
   assert.equal(await runCycle(t.opts), 'ran');
   const id = t.cardState('KAN-1').sessions[0];
-  const uploads = fake.state.uploads;
+  const uploads = rawUploads();
   assert.ok(uploads.length > 1, `${uploads.length} parts`);
   const names = uploads.map((u, i) => `${id}.jsonl.part${i + 1}of${uploads.length}.gz`);
   assert.deepEqual(uploads.map((u) => u.filename), names);
   assert.equal(gunzipped(uploads), text);
-  assert.equal(sessionLine(t), `Transcript: ${uploads.map((u) => `[${u.filename}](${u.url})`).join(', ')}`);
+  assert.ok(sessionLine(t).startsWith(`Transcript: ${uploads.map((u) => `[${u.filename}](${u.url})`).join(', ')}`), sessionLine(t));
 });
 
 test('a failed upload is noted and the card still lands', async () => {

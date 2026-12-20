@@ -1,6 +1,6 @@
 {
   "name": "@gatebolt/temper",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Takes rough work from an idea to a reviewed pull request, with Claude Code.",
   "type": "module",
   "license": "MIT",

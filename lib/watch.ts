@@ -3,7 +3,7 @@ import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
 import {
   accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync,
-  lstatSync, statSync, writeFileSync,
+  statSync, writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +17,9 @@ import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
-import { type AgentNode, type NowCall, clearTreeCache, drawTree, readTree } from './agent-tree.ts';
+import {
+  type AgentNode, type NowCall, clearTreeCache, drawTree, readTree, sessionBytes, TREE_LIMIT_BYTES,
+} from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
@@ -56,7 +58,9 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
-import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts } from './transcripts.ts';
+import { buildRecord, recordParts, redactRecord } from './session-record.ts';
+import type { SessionRecord, Summary } from './session-record.ts';
+import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { parseWatchList, resolveWatchList } from './watch-list.ts';
@@ -181,8 +185,7 @@ export type StatusFile = {
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 const STOP_MS = 60_000;
-// A session whose log and agent files add up to more than this is not read for the end-of-session tree.
-const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
+const READABLE_TYPE = 'text/markdown';
 const DEFAULT_LIMITS = {
   fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
@@ -1523,18 +1526,38 @@ function keepSessionTranscript(o: Options, card: Card, run: CardRun): Kept {
   }
 }
 
-// Uploaded redacted to the card, in parts if need be. A failure is only noted: the transcript never holds up a card.
-async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept): Promise<Transcript | null> {
+// Uploaded redacted to the card, in parts if need be, then the readable record beside it. A failure is only noted:
+// the transcript never holds up a card, and the readable record never holds up the raw one.
+async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept, readable: Readable): Promise<Transcript | null> {
   if (!kept?.file) return kept as Transcript | null;
+  const links: { name: string; url: string }[] = [];
   try {
     const parts = uploadParts({ file: kept.file, secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
-    const links: { name: string; url: string }[] = [];
     for (const part of parts) links.push({ name: part.name, url: (await ctx.board.upload(card.id, part)).url });
-    return { links };
   } catch (err) {
     const reason = redact(firstLine(err), o.secrets());
     o.post(`${card.ticket} watch: note — transcript not uploaded: ${reason}`);
     return { note: `not uploaded — ${reason}; kept on the VM at ${kept.file}` };
+  }
+  const why = await uploadReadable(o, ctx, card, readable, links);
+  if (!why) return { links };
+  o.post(`${card.ticket} watch: note — readable record not attached: ${why}`);
+  return { links, readable: why };
+}
+
+// Adds the readable parts' links to `links`; returns why they are not all there, or null.
+async function uploadReadable(o: Options, ctx: Ctx, card: Card, readable: Readable,
+  links: { name: string; url: string }[]): Promise<string | null> {
+  if (!readable) return null;
+  if ('note' in readable) return readable.note;
+  try {
+    const parts = recordParts(readable.record, { secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
+    for (const part of parts) {
+      links.push({ name: part.name, url: (await ctx.board.upload(card.id, { ...part, contentType: READABLE_TYPE })).url });
+    }
+    return null;
+  } catch (err) {
+    return redact(firstLine(err), o.secrets());
   }
 }
 
@@ -1550,29 +1573,43 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
-// Regular files only, by lstat.
-function treeBytes(file: string): number {
-  const regular = (f: string) => {
-    const st = lstatSync(f, { throwIfNoEntry: false });
-    return st?.isFile() ? st.size : 0;
-  };
-  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
-  let total = regular(file);
-  if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) for (const name of readdirSync(dir)) total += regular(path.join(dir, name));
-  return total;
+// Why a session is too large to `what`, or null.
+function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
+  const bytes = sessionBytes(file);
+  return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
 }
 
 // The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
-// read or drawn is a note. The long-running watcher keeps no tree cache.
+// read is a note, and so is one that can't be drawn, when sessionComment draws it. The tree cache is cleared, as in
+// the long-running watcher it would otherwise hold every log's parsed lines.
 function sessionTree(o: Options, run: CardRun): TreeText | null {
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
     if (!file) return null;
-    const bytes = treeBytes(file);
-    if (bytes > o.limits.treeLimitBytes) return { note: `session too large to draw (${Math.round(bytes / 1024 / 1024)} MB)` };
+    const large = tooLarge(o, file, 'draw');
+    if (large) return { note: large };
     const tree = readTree(file);
     if (tree.agents === 0) return null; // the root's own `now:` line alone is no tree
-    return { lines: drawTree(tree, { now: o.now(), finished: true, maxLines: 100 }) };
+    const now = o.now();
+    return { draw: (maxLines) => drawTree(tree, { now, finished: true, maxLines }) };
+  } catch (err) {
+    return { note: redact(firstLine(err), o.secrets()) };
+  } finally {
+    clearTreeCache();
+  }
+}
+
+type Readable = { record: SessionRecord } | { note: string } | null;
+
+// The readable record of the kept copy, redacted before its summary is cut for the comment, or null with none kept.
+// Never throws: a record that can't be built is a note.
+function sessionRecord(o: Options, kept: Kept): Readable {
+  if (!kept?.file) return null;
+  try {
+    const large = tooLarge(o, kept.file, 'read');
+    if (large) return { note: large };
+    const forms = withJsonForms(o.secrets());
+    return { record: redactRecord(buildRecord(kept.file, { now: o.now() }), (text) => redact(text, forms, '[redacted]')) };
   } catch (err) {
     return { note: redact(firstLine(err), o.secrets()) };
   } finally {
@@ -1588,7 +1625,7 @@ function quietLine(o: Options, card: Card, run: CardRun): string {
   const working = `${card.ticket} ${step} — still working (${minutes(run.lastLineAt as number)} min since last line)`;
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
-    if (!file || treeBytes(file) > o.limits.treeLimitBytes) return working;
+    if (!file || sessionBytes(file) > o.limits.treeLimitBytes) return working;
     const now = deepestCall(readTree(file).root)?.now;
     if (!now) return working;
     let call = now.call.split('\n')[0] ?? '';
@@ -1614,9 +1651,9 @@ function deepestCall(node: AgentNode): { now: NowCall; depth: number } | null {
 
 // The commented verdict wins over the progress line.
 async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
-  transcript, versions, temper, warning }: Outcome & {
+  transcript, summary, versions, temper, warning }: Outcome & {
   card: Card; run: CardRun; checked: Promise<string | null>; state: CardState; base?: string; ms: number; transcript: Transcript | null;
-  versions: string; temper: string | null; warning: string | null;
+  summary?: Summary | null; versions: string; temper: string | null; warning: string | null;
 }) {
   const { commits, files } = sessionChanges(o, ctx, card.ticket, run.startHead, base);
   const commented = await checked;
@@ -1626,7 +1663,7 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
     sessionId: run.sessionId, outcome, ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
     verdictLine: commented ? redact(commented, o.secrets()) : run.verdictLine,
-    keys: run.keys ?? [], transcript, tree: sessionTree(o, run),
+    keys: run.keys ?? [], transcript, tree: sessionTree(o, run), summary,
   });
   await ctx.board.comment(card.id, redact(text, o.secrets()));
 }
@@ -1772,8 +1809,10 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
         await block(o, ctx, card, `budget exceeded — ${cost}`, false, warning);
       }
     }
-    const transcript = await uploadTranscript(o, ctx, card, kept);
-    await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript,
+    const readable = sessionRecord(o, kept);
+    const transcript = await uploadTranscript(o, ctx, card, kept, readable);
+    const summary = readable && 'record' in readable ? readable.record.summary : null;
+    await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript, summary,
       versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning });
     return { warning };
   } finally {

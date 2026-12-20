@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearTreeCache, drawTree, readTree, type AgentNode, type Tree } from '../lib/agent-tree.ts';
+import { agentLine, clearTreeCache, drawTree, readTree, type AgentNode, type Tree } from '../lib/agent-tree.ts';
 import { installFixture } from './helpers/agent-tree-fixtures.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -144,4 +144,15 @@ test('a finished tree ends open agents at its last write, not the clock', () => 
     '✗ A · 20 min · opus-5-5 · 48 calls',
     '   now: ls (5 min)',
   ]);
+});
+
+test('agentLine is the tree line of one agent', () => {
+  const grand = node({ name: 'Grand', depth: 2, status: 'running', endedAt: null });
+  assert.equal(agentLine(grand, { now: NOW }), '  ⏳ Grand · 12 min · opus-5-5 · 48 calls');
+  assert.equal(agentLine(grand, { now: NOW, finished: true }), '  ✗ Grand · 12 min · opus-5-5 · 48 calls');
+});
+
+test('agentLine for the root has no indent', () => {
+  const root = node({ name: 'sess', depth: 0, status: null });
+  assert.equal(agentLine(root, { now: NOW }), '? sess · 12 min · opus-5-5 · 48 calls');
 });

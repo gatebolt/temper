@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
+import { readTree } from '../lib/agent-tree.ts';
+import { installFixture } from './helpers/agent-tree-fixtures.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ID = '0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9';
@@ -81,6 +83,31 @@ test('keepTranscript also copies the subagents\' transcripts, and is fine with n
   writeFileSync(join(dir, ID, 'subagents', 'agent-a.jsonl'), 'sub\n');
   keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
   assert.equal(readFileSync(join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents', 'agent-a.jsonl'), 'utf8'), 'sub\n');
+});
+
+test('keepTranscript copies the agents\' meta files, so the kept copy reads as the same tree', async () => {
+  const dir = await temp();
+  const { sessionFile } = installFixture('nested', { configDir: join(dir, 'config') });
+  const sessionId = basename(sessionFile, '.jsonl');
+  const kept = keepTranscript({ from: sessionFile, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId });
+  assert.deepEqual(readTree(kept).agents, readTree(sessionFile).agents);
+  const subDir = join(dirname(kept), sessionId, 'subagents');
+  const logs = readdirSync(subDir).filter((n) => /^agent-.*\.jsonl$/.test(n));
+  assert.ok(logs.length > 0);
+  for (const log of logs) assert.ok(existsSync(join(subDir, log.replace(/\.jsonl$/, '.meta.json'))));
+});
+
+test('keepTranscript does not copy a meta file that is a symlink', async () => {
+  const dir = await temp();
+  const from = join(dir, `${ID}.jsonl`);
+  writeFileSync(from, 'main\n');
+  mkdirSync(join(dir, ID, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, 'secret.json'), '{}');
+  symlinkSync(join(dir, 'secret.json'), join(dir, ID, 'subagents', 'agent-a.meta.json'));
+  writeFileSync(join(dir, ID, 'subagents', 'agent-b.meta.json'), '{}');
+  keepTranscript({ from, stateDir: join(dir, 'state'), ticket: 'KAN-1', sessionId: ID });
+  const subDir = join(dir, 'state', 'transcripts', 'KAN-1', ID, 'subagents');
+  assert.deepEqual(readdirSync(subDir), ['agent-b.meta.json']);
 });
 
 const message = (id, model, usage) => JSON.stringify({
