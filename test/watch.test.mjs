@@ -3639,6 +3639,15 @@ test('a land that stops waiting starts the count again', async () => {
   assert.equal(t.cardState('KAN-1').landWaits, undefined);
 });
 
+test('a wait long after the last one starts the count again', async () => {
+  const t = await landing(async () => ({ ok: false, skip: true, waiting: true, reason: 'HTTP 502' }));
+  const at = (min) => runCycle({ ...t.opts, now: () => Date.UTC(2026, 0, 1) + min * 60_000 });
+  for (const min of [0, 1, 2, 3, 4]) await at(min);
+  await at(3 * 24 * 60);
+  assert.equal(await t.column('s'), 'In Progress', 'days-old waits are not counted');
+  assert.equal(t.cardState('KAN-1').landWaits.count, 1);
+});
+
 test('a card session logs one time entry with its tokens and cost', async () => {
   const resultEvent = { total_cost_usd: 1.25, modelUsage: { a: { inputTokens: 1010, outputTokens: 205 } } };
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Done' }, { resultEvent }] } });

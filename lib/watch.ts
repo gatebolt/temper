@@ -151,7 +151,7 @@ type CardState = {
   fixRounds: number; startedAt: string; elapsedMs: number; tokens: { input: number; output: number };
   costUsd?: number; blocked?: boolean; sessions: string[];
   // A land left waiting on GitHub or the network: how many tries in a row, since when.
-  landWaits?: { count: number; since: number };
+  landWaits?: { count: number; since: number; last?: number };
 };
 type BoardState = {
   blockedByRule?: string[]; handledComments?: string[]; doneCards?: string[]; scanCursor?: number;
@@ -1106,7 +1106,10 @@ async function landWaited(o: Options, ctx: Ctx, card: Card, result: LandResult |
     if (state.landWaits) writeJson(file, { ...state, landWaits: undefined });
     return;
   }
-  const waits = { count: (state.landWaits?.count ?? 0) + 1, since: state.landWaits?.since ?? o.now() };
+  // Waits too far apart, say across days the watcher was stopped, are counted afresh.
+  const earlier = state.landWaits && o.now() - (state.landWaits.last ?? state.landWaits.since) <= UPKEEP_FAILING_MS
+    ? state.landWaits : undefined;
+  const waits = { count: (earlier?.count ?? 0) + 1, since: earlier?.since ?? o.now(), last: o.now() };
   writeJson(file, { ...state, landWaits: waits });
   if (waits.count < UPKEEP_TRIES || o.now() - waits.since < UPKEEP_FAILING_MS) return;
   const over = `landing waited ${waits.count} times over ${Math.round((o.now() - waits.since) / 60_000)} minutes`;
