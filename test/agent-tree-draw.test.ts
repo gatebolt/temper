@@ -129,3 +129,19 @@ test('the real nested fixture draws without ?', () => {
   assert.ok(lines.length > t.agents);
   for (const l of lines) assert.ok(!l.includes('?'), l);
 });
+
+test('a finished tree ends open agents at its last write, not the clock', () => {
+  const t = tree([
+    node({
+      name: 'A',
+      status: 'running',
+      endedAt: null,
+      startedAt: NOW - 20 * MIN,
+      now: { call: 'ls', since: NOW - 5 * MIN },
+    }),
+  ]);
+  assert.deepEqual(drawTree(t, { now: NOW + 3 * 24 * 60 * MIN, finished: true }), [
+    '✗ A · 20 min · opus-5-5 · 48 calls',
+    '   now: ls (5 min)',
+  ]);
+});

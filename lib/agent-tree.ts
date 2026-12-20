@@ -523,16 +523,17 @@ export function drawTree(
   opts: { now: number; header?: string; finished?: boolean; maxLines?: number },
 ): string[] {
   const lines: { text: string; agent: boolean }[] = [];
-  const rootNow = tree.root.now && nowLine(tree.root.now, opts.now, '');
+  const end = opts.finished ? tree.lastWrite : opts.now; // a finished build stopped at its last write
+  const rootNow = tree.root.now && nowLine(tree.root.now, end, '');
   if (rootNow) lines.push({ text: rootNow, agent: false });
   const walk = (n: AgentNode): void => {
     const pad = '  '.repeat(n.depth - 1);
     const status = n.status === 'running' && opts.finished ? 'failed' : n.status;
     const mark = status === 'done' ? '✓' : status === 'running' ? '⏳' : status === 'failed' ? '✗' : '?';
     const model = n.model === null ? '?' : n.model.replace(/^claude-/, '');
-    const mins = minutesBetween(n.startedAt, n.endedAt ?? opts.now);
+    const mins = minutesBetween(n.startedAt, n.endedAt ?? end);
     lines.push({ text: `${pad}${mark} ${n.name} · ${mins} min · ${model} · ${n.calls} calls`, agent: true });
-    const now = n.now && nowLine(n.now, opts.now, pad);
+    const now = n.now && nowLine(n.now, end, pad);
     if (now) lines.push({ text: now, agent: false });
     n.children.forEach(walk);
   };
