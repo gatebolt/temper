@@ -270,7 +270,7 @@ export function clearTreeCache(): void {
   cache.clear();
 }
 
-// An unparseable last line is a line still being written, so it is left out until it is whole.
+// A last line with no newline yet is still being written, so it is left out until it is whole.
 function readLog(file: string, forkId: string | null): Log {
   const stat = regularStat(file);
   const key = `${forkId ?? ''}\0${file}`;
@@ -323,10 +323,6 @@ function extend(file: string, entry: Entry, chunk: Buffer, forkId: string | null
   segments.pop();
   const tail = chunk.toString('utf8', end);
   const tailEmpty = tail.trim() === '';
-  let lastFull = -1;
-  segments.forEach((segment, i) => {
-    if (segment.trim() !== '') lastFull = i;
-  });
 
   const parsed: Line[] = [];
   let used = 0;
@@ -336,7 +332,6 @@ function extend(file: string, entry: Entry, chunk: Buffer, forkId: string | null
     if (segment.trim() !== '') {
       const value = parseLine(segment);
       if (value === 'bad' || value === 'not object') {
-        if (tailEmpty && i === lastFull) break;
         const what = value === 'bad' ? "isn't JSON" : "isn't a JSON object";
         throw new TreeFormatError(file, `line ${entry.lines + i + 1} ${what}`, fileVersion(file));
       }

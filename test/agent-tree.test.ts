@@ -471,9 +471,15 @@ test('an incomplete last line is read whole once completed, through the cache', 
 
 test('a broken last line that more lines follow stops the tree, through the cache', () => {
   const { sessionFile } = install('nested');
-  appendFileSync(sessionFile, '{"type":"assist\n');
+  appendFileSync(sessionFile, '{"type":"assist');
   const ignored = readTree(sessionFile);
   assert.equal(ignored.root.calls, FIXTURE_FACTS.nested.root.calls);
-  appendFileSync(sessionFile, bashLine('toolu_after', 'echo after', '2026-12-16T12:10:00.000Z'));
+  appendFileSync(sessionFile, `\n${bashLine('toolu_after', 'echo after', '2026-12-16T12:10:00.000Z')}`);
+  throwsFormat(() => readTree(sessionFile), sessionFile);
+});
+
+test('a broken last line that ends in a newline stops the tree', () => {
+  const { sessionFile } = install('nested');
+  appendFileSync(sessionFile, '{"type":"assist\n');
   throwsFormat(() => readTree(sessionFile), sessionFile);
 });
