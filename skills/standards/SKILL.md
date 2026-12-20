@@ -10,7 +10,8 @@ main checkout. You offer the recognised tools the repo lacks, once, and add the
 ones the user accepts in their own pull request. The repo's own tool config always
 wins: you never override or extend it.
 
-The **default branch** is as `temper:start` defines it in `## The default branch`.
+The **default branch** is as `temper:start` defines it in `## The default branch`,
+and commit subjects and the pull request title as its `## Commits and titles` does.
 
 ## 1. The stack
 
@@ -168,8 +169,10 @@ runs.
      Gates line. One pull request brings settings and tools together, so no Gates
      line names a script before it exists.
 5. **The pull request.** Commit following the Commits field, push the branch, run
-   `gh pr create`, and report the pull request's URL. If any of these fails,
-   report it and keep the main checkout's copy of `.claude/temper.md` as it is.
+   `gh pr create`, and report the pull request's URL. The commit subjects and the
+   title follow start's **Commits and titles** with the type `chore` and no
+   ticket. If any of these fails, report it and keep the main checkout's copy of
+   `.claude/temper.md` as it is.
 6. **Only once the URL is reported**, and only for a new `.claude/temper.md`:
    delete the uncommitted copy from the main checkout, and tell the user: don't
    commit `.claude/temper.md` after all — it's in the tools pull request; merge

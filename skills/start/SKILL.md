@@ -21,6 +21,33 @@ life of the run; the branch name is not.
 `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, or `main` if
 that fails. Every step below that says "default branch" means this.
 
+## Commits and titles
+
+A local run's commits and pull request title take the same shape as the watcher's,
+so the history reads alike whichever route built the work.
+
+- The **ticket** is a board card, such as `TEMPER-86`, only when the ask is the
+  build of that card; an ask that mentions a card in passing ("follow-up to
+  TEMPER-86") has none, and most asks have none. A wrong ticket can make the
+  watcher treat that card as merged, so when it's unclear, ask at the slug
+  question in step 2. Step 3 writes it to `.scratch/<slug>/ticket`, one line; from
+  then on the ticket is read from that file, and with no file there is none.
+- **Commit subjects are `<type>: <what>`**, or `<type>(<ticket>): <what>` when
+  there is a ticket, the type one of feat, fix, refactor, chore, docs, test, perf,
+  build, ci, style, revert, and `<what>` lowercase. A commit that changes what the
+  code does takes the run's kind as its type; a spec or scratch commit is `chore`.
+  The Commits field of `.claude/temper.md` still rules everything else about a
+  commit. Whenever a skill in this run says to commit following the Commits
+  field, this subject is part of it.
+- **Local commits carry no trailers**: no `Temper-Card:` or `Temper-Sessions:`
+  (the watcher's hook adds those to its own commits, and a local run has no hook)
+  and no `Co-Authored-By`. The one trailer a local run writes is the
+  `Temper-Card:` line that finish puts at the end of the pull request description.
+- **The pull request title** is `<kind>: <what>`, or `<kind>(<ticket>): <what>`,
+  the first letter of `<what>` lowered unless it opens an acronym: the same as the
+  watcher's. The kind already is the conventional type, so a title is never
+  `feature:` or `bug:`.
+
 ## 1. Check the repo is ready
 
 Check all four. Report every one that fails, each with its fix, then stop.
@@ -43,7 +70,9 @@ branch `<kind>/<slug>` in `git branch --list` or `git ls-remote --heads origin`,
 and no folder `.claude/worktrees/<slug>`. If something does, propose another.
 
 Ask once, leading with the proposal: *Working in `<kind>/<slug>`. Change it?*
-This comes before the start line, so asking here is part of the job.
+When the ask names a card and it's unclear whether the ask is that card's build,
+ask in the same question whether it is: that settles the ticket. This comes
+before the start line, so asking here is part of the job.
 
 Done when the user has accepted a slug nothing else uses.
 
@@ -57,6 +86,10 @@ Done when the user has accepted a slug nothing else uses.
 3. Rename the branch it created: `git branch -m <kind>/<slug>`. Claude Code names
    worktree branches `worktree-<name>`; the pull request should carry a name that
    says what the work is.
+4. When there is a ticket, write it to `.scratch/<slug>/ticket`, one line. It
+   goes in with the run's first commit, which in every local route commits
+   `.scratch/<slug>/`; if a commit outside `.scratch/` would come first, commit it
+   on its own first, as `chore`.
 
 Done when `git branch --show-current` prints `<kind>/<slug>`, the slug read from
 the worktree folder matches, and `git merge-base --is-ancestor HEAD
