@@ -750,6 +750,27 @@ test('a quiet session too large to read gets a still working line', async () => 
   assert.doesNotMatch(t.events(), /still running/);
 });
 
+test('a quiet session with a long, multi-line open command shows its first line cut to 60 characters', async () => {
+  const folder = tempDir('temper-tree-');
+  const file = join(folder, 'root.jsonl');
+  const dir = join(folder, 'root');
+  mkdirSync(dir);
+  const first = `pnpm test ${'x'.repeat(80)}`;
+  writeFileSync(file, [
+    { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { content: 'go' } },
+    { type: 'assistant', timestamp: '2026-12-16T12:01:00.000Z', message: { model: 'claude-opus-5-5',
+      content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: `${first}\necho second line` } }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: null, quietMs: 5 * MIN },
+    script: { '*': [{ tree: { file, dir } }, { advanceClock: 6 * MIN }, { sleep: 200 }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const line = t.events().split('\n').find((l) => / — still running: /.test(l)) ?? '';
+  const shown = /still running: (.*) \(\d+ min\)$/.exec(line)?.[1] ?? '';
+  assert.match(shown, /^pnpm test x+…$/, line);
+  assert.equal(shown.length, 60, line);
+  assert.doesNotMatch(line, /second line/);
+});
+
 test('a quiet session whose only open call is an Agent call gets a still working line', async () => {
   const folder = tempDir('temper-tree-');
   const file = join(folder, 'root.jsonl');
