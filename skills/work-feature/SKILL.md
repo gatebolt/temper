@@ -139,7 +139,8 @@ When a long session compacts, instructions in the conversation get summarised,
 but the build loop's ledger names this plan file as the one it's running. Putting
 the rule in the plan keeps it where a recovering session is pointed.
 
-Done when the section is in `plan.md` and the plan is committed.
+Done when the section is in `plan.md`, the Global Constraints line is in the plan, and
+the plan is committed.
 
 ### B4. The start line
 

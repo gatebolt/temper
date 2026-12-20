@@ -995,7 +995,7 @@ test('every card writer checks narrowly; a reshape step keeps its gates', () => 
   const c = skill('card').replace(/\n\s*/g, ' ');
   const rules = c.slice(c.indexOf('## The rules of an unattended card'), c.indexOf('## 1. Read the card'));
   assert.match(rules, /\*\*Checks while working\.\*\*/);
-  assert.match(rules, /an implementer, a fix agent or the Bug path/);
+  assert.match(rules, /you, an implementer, a fix agent or the Bug path/);
   assert.match(rules, /run only the test files that mention it/);
   assert.match(rules, /the compose e2e at most once/);
   assert.match(rules, /A reshape step keeps its own rule/);

@@ -23,8 +23,8 @@ Load `temper:progress` before the first step.
 - **Stack skills.** Whoever writes code here (you, an implementer, a fix agent)
   loads `temper:stack-skills`' Writing section first (carried into each
   implementer's brief).
-- **Checks while working.** Whoever writes code here (an implementer, a fix agent
-  or the Bug path) checks each file it changes: run only the test files that
+- **Checks while working.** Whoever writes code here (you, an implementer, a fix
+  agent or the Bug path) checks each file it changes: run only the test files that
   mention it, never a gate command or the full suite. It runs the compose e2e at
   most once, only when it adds or changes integration or e2e tests, to see them
   pass. The full gates run once after the last task, at `temper:check`, and at the
@@ -253,8 +253,8 @@ step it resumes at.
    - Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
    ```
 
-   Add this section directly after the plan's header, then commit the spec and plan following the Commits field of
-   `.claude/temper.md`:
+   Add this section directly after the plan's header, then commit the spec and plan
+   following the Commits field of `.claude/temper.md`:
 
    ```markdown
    ## Handing back to temper
@@ -274,9 +274,9 @@ step it resumes at.
    `superpowers:executing-plans` on it, test-first, with a commit per task. A plan
    of 4 or more loads `superpowers:subagent-driven-development`. Either way, after
    each task's commit, tick it on the card: `- [x] Add reset_tokens table (a1b2c3d)`.
-   Keep the rulings from its final message. After the last task, before the final
-   whole-branch review, run every gate command once yourself; `temper:check`'s
-   first gate run reuses it while `HEAD` hasn't moved.
+   After the last task, before the final whole-branch review, run every gate
+   command once yourself; `temper:check`'s first gate run reuses it while `HEAD`
+   hasn't moved. Keep the rulings from each task's final message.
 6. Go through **Choosing the review**, with `--whole-branch-reviewed`: both build
    paths end with a whole-branch review. Load `temper:check` with mode `build`,
    the review plan's fixed point, panel and quality seat, intent
