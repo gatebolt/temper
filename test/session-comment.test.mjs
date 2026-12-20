@@ -133,3 +133,10 @@ test('the Transcript line links the readable record after the raw parts, or says
   assert.match(sessionComment({ ...base, transcript: { links: links.slice(0, 1), readable: 'it broke' } }),
     /^Transcript: \[sid-1\.jsonl\.gz\]\(http:\/\/x\/y\); readable record not attached — it broke$/m);
 });
+
+test('a tree that throws while it is drawn is a note, and the comment is still made', () => {
+  const tree = { draw: () => { throw new Error('bad node\nsecond line'); } };
+  const lines = sessionComment({ ...base, tree }).split('\n');
+  assert.equal(lines[2], 'Agents: tree not drawn — bad node');
+  assert.match(lines[3], /^Commits:/);
+});

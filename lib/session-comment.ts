@@ -30,7 +30,12 @@ function keyLine(k: KeyRecord) {
 function treeLines(tree: TreeText | null | undefined, maxLines: number) {
   if (!tree) return [];
   if ('note' in tree) return [`Agents: tree not drawn — ${tree.note}`];
-  const lines = 'lines' in tree ? tree.lines : tree.draw(maxLines);
+  let lines: string[];
+  try {
+    lines = 'lines' in tree ? tree.lines : tree.draw(maxLines);
+  } catch (err) {
+    return [`Agents: tree not drawn — ${String((err as Error)?.message ?? err).split('\n')[0]}`];
+  }
   return lines.length ? ['Agents:', '```', ...lines, '```'] : [];
 }
 

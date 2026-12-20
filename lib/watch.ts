@@ -1584,7 +1584,8 @@ function tooLarge(o: Options, file: string): string | null {
 }
 
 // The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
-// read or drawn is a note. The long-running watcher keeps no tree cache.
+// read is a note, and so is one that can't be drawn, when sessionComment draws it. The long-running watcher keeps no
+// tree cache.
 function sessionTree(o: Options, run: CardRun): TreeText | null {
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
