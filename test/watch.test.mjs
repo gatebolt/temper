@@ -1686,8 +1686,8 @@ test('a readable record that can\'t be built leaves the raw upload and the comme
   const uploads = fake.state.uploads;
   assert.deepEqual(uploads.map((u) => u.filename), [`${id}.jsonl.gz`]);
   assert.equal(sessionLine(t),
-    `Transcript: [${id}.jsonl.gz](${uploads[0].url}); readable record not attached — session too large to draw (0 MB)`);
-  assert.match(t.events(), /^KAN-1 watch: note — readable record not attached: session too large to draw \(0 MB\)$/m);
+    `Transcript: [${id}.jsonl.gz](${uploads[0].url}); readable record not attached — session too large to read (0 MB)`);
+  assert.match(t.events(), /^KAN-1 watch: note — readable record not attached: session too large to read \(0 MB\)$/m);
   assert.doesNotMatch(sessionComments(t)[0], /Summary/);
   assert.equal(await t.column('s'), 'Done');
 });

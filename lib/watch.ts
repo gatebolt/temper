@@ -1577,10 +1577,10 @@ function treeBytes(file: string): number {
   return total;
 }
 
-// Null when the session is small enough to read whole, else why not.
-function tooLarge(o: Options, file: string): string | null {
+// Null when the session is small enough to read whole, else why not, in the words of what it is `for`.
+function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
   const bytes = treeBytes(file);
-  return bytes > o.limits.treeLimitBytes ? `session too large to draw (${Math.round(bytes / 1024 / 1024)} MB)` : null;
+  return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
 }
 
 // The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
@@ -1590,7 +1590,7 @@ function sessionTree(o: Options, run: CardRun): TreeText | null {
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
     if (!file) return null;
-    const large = tooLarge(o, file);
+    const large = tooLarge(o, file, 'draw');
     if (large) return { note: large };
     const tree = readTree(file);
     if (tree.agents === 0) return null; // the root's own `now:` line alone is no tree
@@ -1610,7 +1610,7 @@ type Readable = { record: SessionRecord } | { note: string } | null;
 function sessionRecord(o: Options, kept: Kept): Readable {
   if (!kept?.file) return null;
   try {
-    const large = tooLarge(o, kept.file);
+    const large = tooLarge(o, kept.file, 'read');
     if (large) return { note: large };
     const forms = withJsonForms(o.secrets());
     return { record: redactRecord(buildRecord(kept.file, { now: o.now() }), (text) => redact(text, forms, '[redacted]')) };
