@@ -70,7 +70,7 @@ function markResultError(file: string, toolUseId: string) {
   writeFileSync(file, out.join('\n'));
 }
 
-function throwsFormat(fn: () => unknown, file: string): TreeFormatError {
+function throwsFormat(fn: () => unknown, file: string, version: 'known' | 'unknown' = 'known'): TreeFormatError {
   let caught: unknown;
   try {
     fn();
@@ -81,7 +81,9 @@ function throwsFormat(fn: () => unknown, file: string): TreeFormatError {
   assert.equal(caught.file, file);
   assert.match(caught.message, /^can't read Claude Code's files: /);
   assert.ok(caught.message.includes(file), caught.message);
-  assert.match(caught.message, /\(written by (Claude Code \S+|an unknown Claude Code version)\)$/);
+  const by =
+    version === 'known' ? /\(written by Claude Code 2\.1\.\S+\)$/ : /\(written by an unknown Claude Code version\)$/;
+  assert.match(caught.message, by);
   return caught;
 }
 
@@ -317,13 +319,24 @@ test('a line that is JSON but not an object stops the tree', () => {
   throwsFormat(() => readTree(sessionFile), sessionFile);
 });
 
-test('a meta that is not a JSON object stops the tree', () => {
+test("a meta that is not a JSON object stops the tree, with its agent log's version", () => {
   const { sessionFile, dir } = install('nested');
-  const meta = agentMeta(dir, FIXTURE_FACTS.nested.agents[0].id);
+  const id = FIXTURE_FACTS.nested.agents[0].id;
+  const log = agentLog(dir, id);
+  writeFileSync(log, readFileSync(log, 'utf8').replace(/"version":"[^"]*"/g, '"version":"2.1.999"'));
+  const meta = agentMeta(dir, id);
   writeFileSync(meta, '"just a string"\n');
   const err = throwsFormat(() => readTree(sessionFile), meta);
-  assert.equal(err.version, null);
-  assert.ok(err.message.endsWith('(written by an unknown Claude Code version)'), err.message);
+  assert.equal(err.version, '2.1.999');
+});
+
+test("a meta error falls back to the session log's version when the agent has no log", () => {
+  const { sessionFile, dir } = install('nested');
+  const id = FIXTURE_FACTS.nested.agents[0].id;
+  rmSync(agentLog(dir, id));
+  const meta = agentMeta(dir, id);
+  writeFileSync(meta, 'not json\n');
+  throwsFormat(() => readTree(sessionFile), meta);
 });
 
 test('a meta without toolUseId stops the tree', () => {
@@ -363,7 +376,7 @@ test('a path that is not a regular file stops the tree', () => {
   const log = agentLog(dir, FIXTURE_FACTS.nested.agents[0].id);
   rmSync(log);
   symlinkSync(sessionFile, log);
-  throwsFormat(() => readTree(sessionFile), log);
+  throwsFormat(() => readTree(sessionFile), log, 'unknown');
 });
 
 test('a subagents folder that is a link is not followed', () => {

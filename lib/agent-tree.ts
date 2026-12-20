@@ -103,16 +103,16 @@ export function readTree(sessionFile: string): Tree {
     const { meta } = agent;
     const held = calls.get(meta.toolUseId) ?? [];
     if (!held.length) {
-      throw new TreeFormatError(agent.metaFile, `names toolUseId ${meta.toolUseId}, which matches no Agent call`, null);
+      throw metaError(agent.metaFile, `names toolUseId ${meta.toolUseId}, which matches no Agent call`, sessionFile);
     }
     const call = meta.parentAgentId
       ? held.find((h) => h.owner === meta.parentAgentId)
       : (held.find((h) => h.owner === ROOT) ?? held[0]);
     if (!call) {
-      throw new TreeFormatError(
+      throw metaError(
         agent.metaFile,
         `names parentAgentId ${meta.parentAgentId}, but its Agent call is in ${held.map((h) => h.owner).join(', ')}`,
-        null,
+        sessionFile,
       );
     }
     parents.set(agent.id, call.owner);
@@ -132,7 +132,7 @@ export function readTree(sessionFile: string): Tree {
   for (const [id, parent] of parents) nodes.get(parent)!.children.push(nodes.get(id)!);
   const reached = setDepths(root);
   const lost = agents.find((agent) => !reached.has(agent.id));
-  if (lost) throw new TreeFormatError(lost.metaFile, 'is an agent the session never reaches', null);
+  if (lost) throw metaError(lost.metaFile, 'is an agent the session never reaches', sessionFile);
   for (const n of nodes.values()) n.children.sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
 
   const mtimes = [session.mtime, ...agents.flatMap((agent) => [agent.log.mtime, agent.meta.mtime])];
@@ -181,7 +181,7 @@ function readAgents(sessionFile: string): Agent[] {
     if (!match) continue;
     const id = match[1];
     const metaFile = path.join(dir, name);
-    const meta = readMeta(metaFile);
+    const meta = readMeta(metaFile, sessionFile);
     const logFile = path.join(dir, `agent-${id}.jsonl`);
     // A fork's log starts by replaying its parent's lines, so it is read from its own start.
     const log = present(logFile)
@@ -213,21 +213,31 @@ function regularStat(file: string): Stats {
   return stat;
 }
 
-function readMeta(file: string): Meta {
+// A meta carries no version: its agent's log says which Claude Code wrote it, else the session's log does.
+function metaError(metaFile: string, what: string, sessionFile: string): TreeFormatError {
+  const log = metaFile.replace(/\.meta\.json$/, '.jsonl');
+  return new TreeFormatError(metaFile, what, regularVersion(log) ?? regularVersion(sessionFile));
+}
+
+function regularVersion(file: string): string | null {
+  return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? fileVersion(file) : null;
+}
+
+function readMeta(file: string, sessionFile: string): Meta {
   const { mtimeMs } = regularStat(file);
   let meta: unknown;
   try {
     meta = JSON.parse(readFileSync(file, 'utf8'));
   } catch {
-    throw new TreeFormatError(file, "isn't JSON", null);
+    throw metaError(file, "isn't JSON", sessionFile);
   }
-  if (!isObject(meta)) throw new TreeFormatError(file, "isn't a JSON object", null);
+  if (!isObject(meta)) throw metaError(file, "isn't a JSON object", sessionFile);
   for (const [key, type] of [
     ['toolUseId', 'string'],
     ['description', 'string'],
     ['spawnDepth', 'number'],
   ] as const) {
-    if (typeof meta[key] !== type) throw new TreeFormatError(file, `has no ${key}`, null);
+    if (typeof meta[key] !== type) throw metaError(file, `has no ${key}`, sessionFile);
   }
   return {
     toolUseId: meta.toolUseId as string,

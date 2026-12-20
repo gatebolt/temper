@@ -395,10 +395,7 @@ test('a live view stops after three failed reads in a row', async () => {
   assert.equal(await t.tree(), 1, t.output());
   assert.equal(sleeps, 3);
   assert.equal(count(t.stdout(), '<clear>'), 1);
-  assert.equal(
-    t.stderr(),
-    `can't read Claude Code's files: ${meta} isn't JSON (written by an unknown Claude Code version)`,
-  );
+  assert.equal(t.stderr(), `can't read Claude Code's files: ${meta} isn't JSON (written by Claude Code 2.1.348)`);
 });
 
 test('an unreadable tree is a clear error', async () => {
