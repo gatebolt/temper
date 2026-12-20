@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { githubRepoOf } from '../board.ts';
 import { mirrorDir } from '../paths.ts';
-import { type FailureKind, failureKind, reasonLine } from './refusals.ts';
+import { type FailureKind, WORKFLOW_REFUSAL, failureKind, reasonLine } from './refusals.ts';
 import { UPLOAD_PACK, runGit, safeGitEnv } from '../safe-git.ts';
 
 const CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'];
@@ -254,7 +254,7 @@ export function githubHost({
       netGit(['push', '-q', '--no-verify', remote, `+${checkCommit()}:${CHECK_REF}`]);
       try { netGit(['push', '-q', '--no-verify', remote, `:${CHECK_REF}`]); } catch { /* the next check deletes it */ }
     } catch (err) {
-      failed(err, /workflow/i.test(String((err as Failure)?.stderr ?? '')) ? 'Workflows' : 'Contents');
+      failed(err, WORKFLOW_REFUSAL.test(String((err as Failure)?.stderr ?? '')) ? 'Workflows' : 'Contents');
     }
     // A classic token, or gh's own login, says its scopes; a fine-grained token says none.
     try {

@@ -417,6 +417,8 @@ test('github host: a token that can\'t push at all is missing Contents', () => {
   const { host, remote } = ghFixture();
   hookOn(remote, 'true', 'Permission to o/r.git denied to bot.');
   assert.deepEqual(host.checkPermissions().missing.map((m) => m.permission), ['Contents']);
+  hookOn(remote, 'true', 'Permission to o/workflows.git denied to bot.');
+  assert.deepEqual(host.checkPermissions().missing.map((m) => m.permission), ['Contents'], 'a repo named workflows');
 });
 
 test('github host: a test ref whose delete failed is cleaned up by the next check', () => {

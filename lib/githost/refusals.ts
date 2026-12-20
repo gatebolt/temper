@@ -6,6 +6,8 @@ import { redact } from '../events.ts';
 // fast-forward. 'refused': anything else, which a retry won't change.
 export type FailureKind = 'transient' | 'rejected' | 'refused';
 
+// GitHub refusing a workflow file for want of the Workflows permission or the workflow scope.
+export const WORKFLOW_REFUSAL = /refusing to allow .* workflow|`workflow` scope|workflows? permission/i;
 const NOT_FAST_FORWARD = /non-fast-forward|\(fetch first\)/;
 // Rate limits and cut-off transfers, whatever status code GitHub gives them.
 const BAD_MOMENT = new RegExp([
@@ -46,7 +48,7 @@ export function fixFor(stderr: string) {
   const text = String(stderr);
   const give = (permission: string) => `give the token **${permission}: Read and write** for this repo at ${SETTINGS}`
     + ' (a classic token needs the matching scope), then move the card to Ready';
-  if (/workflow/i.test(text) && /scope|permission|refusing to allow/i.test(text)) return give('Workflows');
+  if (WORKFLOW_REFUSAL.test(text)) return give('Workflows');
   if (/protected branch|GH006|GH013/i.test(text)) {
     return 'the branch is protected on GitHub: let the token\'s user push to it, or change the rule, then move the '
       + 'card to Ready';

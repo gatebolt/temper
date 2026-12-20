@@ -69,6 +69,9 @@ test('a known refusal comes with its fix in plain words', () => {
     /\*\*Pull requests: Read and write\*\*/);
   assert.match(fixFor(' ! [remote rejected] main -> main (protected branch hook declined)'), /protected/);
   assert.match(fixFor('remote: Repository not found.'), /can't see the repo/);
+  assert.match(fixFor('remote: Permission to o/workflows.git denied to bot.'), /\*\*Contents: Read and write\*\*/);
+  assert.match(fixFor('refusing to allow a GitHub App to create or update workflow `.github/workflows/a.yml` without '
+    + '`workflows` permission'), /\*\*Workflows: Read and write\*\*/);
   assert.equal(fixFor('something nobody foresaw'), null);
 });
 
