@@ -293,7 +293,7 @@ describe('a first temper install', { concurrency: 4 }, () => {
   AI Snr Dev's password:
     ✓ signed in as AI Snr Dev, 3 linked boards
   Make a token at https://github.com/settings/personal-access-tokens
-  with Contents and Pull requests (read and write), Actions and Commit statuses (read) on each linked repo.
+  with Contents, Pull requests and Workflows (read and write), Actions and Commit statuses (read) on each linked repo.
   Only reading can be tested, so check that it may write.
   GitHub token:
     ✓ can read all 3 linked repos

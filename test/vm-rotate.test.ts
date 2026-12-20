@@ -208,7 +208,7 @@ describe('temper rotate github', { concurrency: 4 }, () => {
     assert.equal(await main(['rotate', 'github'], t.vm), 0);
     assert.equal(
       t.output(),
-      `The token needs Contents and Pull requests (read and write), Actions and Commit statuses (read) on each linked repo.
+      `The token needs Contents, Pull requests and Workflows (read and write), Actions and Commit statuses (read) on each linked repo.
 Only reading can be tested, so check that it may write.
 Paste the new GitHub token:
 Testing it… can read all 3 linked repos.

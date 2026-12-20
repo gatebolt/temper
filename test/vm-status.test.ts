@@ -41,7 +41,7 @@ const NODE = process.versions.node.split('.').slice(0, 2).join('.');
 const { password: PASSWORD, email: EMAIL } = BOT;
 const KANEO_OK = `Kaneo reachable, acting as AI Snr Dev (${EMAIL})`;
 const TOKENS = 'https://github.com/settings/personal-access-tokens';
-const PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
+const PERMISSIONS = 'Contents, Pull requests and Workflows (read and write), Actions and Commit statuses (read)';
 const GITHUB_OK = 'GitHub token works';
 const DAY = 86_400_000;
 

@@ -507,10 +507,17 @@ sessions run on the same machine. Limit what that token can reach:
 
 - **Make a fine-grained GitHub token, limited to the watched repos**, at
   [github.com/settings/personal-access-tokens](https://github.com/settings/personal-access-tokens).
-  Give it Contents and Pull requests, read and write, and nothing else with write.
-  Add Actions and Commit statuses, read-only: the watcher reads CI from them, since
-  a fine-grained token can't be given the Checks permission. `temper install` asks
+  Give it Contents, Pull requests and Workflows, read and write, and nothing else
+  with write: Workflows lets a card add or change `.github/workflows/`. Add Actions
+  and Commit statuses, read-only: the watcher reads CI from them, since a
+  fine-grained token can't be given the Checks permission. `temper install` asks
   for the token.
+- **The watcher checks the token before it builds.** When it starts, and before
+  each card, it pushes a commit adding a workflow file to the hidden ref
+  `refs/temper/permission-check` and deletes it, and asks GitHub whether it may
+  open a pull request. A repo whose token lacks a permission gets no new card and
+  no land until the permission is added: `temper status` names it, with where to
+  add it, and the watcher carries on by itself once it's there.
 - **Turn on branch protection for main** (or a ruleset) in each watched repo
   where your plan has it, requiring a pull request. It's recommended: the token
   can push branches, so this is what keeps anything but a reviewed pull request
@@ -698,8 +705,14 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
   in Backlog. Then the watcher opens one pull request from the project branch.
   A gap built after the project's pull request merged (its Initiative Done) is
   built as a ticket, with its own pull request to main.
-- **GitHub having a bad moment.** A land that fails on `gh` or the network
-  leaves the card labelled and tries again next cycle.
+- **GitHub having a bad moment.** A land that fails on the network or a GitHub
+  5xx leaves the card labelled and tries again next cycle. Five tries over at
+  least 15 minutes move it to Blocked, naming the last error.
+- **GitHub refusing.** A push or pull request GitHub refuses (a missing
+  permission, a protected branch, anything but the network) moves the card to
+  Blocked at once. The `Needs you:` comment gives GitHub's reason, the fix when
+  temper knows it, and all GitHub printed. Fix the cause and move the card to
+  Ready.
 - **CI.** Green moves the card (or the Initiative) to In Review with the PR link.
   Red sends it back with the failed log, for up to two fix tries; still red after
   that, it goes to Blocked. With no CI at all, it moves to In Review once two

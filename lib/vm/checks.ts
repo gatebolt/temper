@@ -82,7 +82,8 @@ const NPM_FOLDER_FIX = 'https://docs.npmjs.com/resolving-eacces-permissions-erro
 export const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
 const LINE_FIX = "correct the GitHub: line in the project's description in Kaneo";
 const IDENTITY_FIX = 'git config --global user.name "Your Name"\ngit config --global user.email "you@example.com"';
-export const TOKEN_PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
+export const TOKEN_PERMISSIONS =
+  'Contents, Pull requests and Workflows (read and write), Actions and Commit statuses (read)';
 // The watcher's exit status when it ends to start again on the installed version.
 export const VERSION_CHANGED = '75';
 
