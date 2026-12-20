@@ -4,7 +4,7 @@
 // fetched into from the mirror, never handed the credential. Before each git in the mirror its config is checked
 // to hold only what the watcher wrote, so a mirror a card session planted or changed is refused.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { githubRepoOf } from '../board.ts';
@@ -31,6 +31,17 @@ const MIRROR_REDIRECTS = ['objects/info/alternates', 'commondir', 'gitdir', 'inf
 // A config bigger than this is not one `git init` wrote.
 const MIRROR_CONFIG_MAX = 4096;
 const RUNS_SEARCHED = 20;
+// The permission check's test push goes here, a ref no Actions workflow runs on, and is deleted at once.
+const CHECK_REF = 'refs/temper/permission-check';
+// The PR probe's head: no such branch, so a token that may open PRs is refused as invalid (422), never helped.
+const PROBE_HEAD = 'temper-permission-check-no-such-branch';
+// Valid, and run only by hand, should it ever reach a branch.
+const CHECK_WORKFLOW = 'name: temper permission check\non: workflow_dispatch\njobs:\n  check:\n'
+  + '    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n';
+
+export type Permission = 'Contents' | 'Workflows' | 'Pull requests';
+// What a token lacks for one repo, each with GitHub's words; `unsure` when GitHub or the network couldn't say.
+export type PermissionCheck = { missing: { permission: Permission; why: string }[]; unsure: string | null };
 
 // A run's outcome as one of the buckets ciOutcome reads; a run superseded by a newer one on the same commit is left out.
 const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
@@ -136,6 +147,7 @@ export type GitHost = {
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(number: number | string): 'red' | 'pending' | 'green' | 'none';
   failedLog(branch: string, headSha?: string): string;
+  checkPermissions(): PermissionCheck;
 };
 
 export function githubHost({
@@ -205,10 +217,72 @@ export function githubHost({
     netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
   };
 
+  // A commit, made in the mirror, adding a workflow file no branch has: GitHub lets a token push a workflow file
+  // another branch already has without the Workflows permission.
+  const checkCommit = () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'temper-permission-'));
+    try {
+      const file = path.join(dir, 'workflow.yml');
+      writeFileSync(file, CHECK_WORKFLOW);
+      const blob = inMirror(['hash-object', '-w', file]);
+      const stamp = `${Date.now()}-${process.pid}`;
+      const indexEnv = { ...gitEnv, GIT_INDEX_FILE: path.join(dir, 'index') };
+      runGit(['--git-dir', mirror, 'update-index', '--add', '--cacheinfo',
+        `100644,${blob},.github/workflows/temper-permission-check-${stamp}.yml`], { env: indexEnv });
+      const tree = runGit(['--git-dir', mirror, 'write-tree'], { env: indexEnv }).trim();
+      return git(['-c', 'user.name=temper', '-c', 'user.email=temper@localhost', '--git-dir', mirror, 'commit-tree',
+        tree, '-m', 'temper permission check']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  // Whether the token can push, push a workflow file and open a PR here, found by trying: a fine-grained token
+  // can't be asked what it may do. A force push, so a test ref a failed delete left is replaced, then deleted.
+  const checkPermissions = (): PermissionCheck => {
+    const found: PermissionCheck = { missing: [], unsure: null };
+    const lacks = (permission: Permission, why: string) => {
+      if (!found.missing.some((m) => m.permission === permission)) found.missing.push({ permission, why });
+    };
+    const failed = (err: unknown, permission: Permission) => {
+      if (!(err instanceof HostError)) throw err;
+      if (err.kind === 'transient') found.unsure ??= err.message;
+      else lacks(permission, err.message);
+    };
+    ensureMirror();
+    try {
+      netGit(['push', '-q', '--no-verify', remote, `+${checkCommit()}:${CHECK_REF}`]);
+      try { netGit(['push', '-q', '--no-verify', remote, `:${CHECK_REF}`]); } catch { /* the next check deletes it */ }
+    } catch (err) {
+      failed(err, /workflow/i.test(String((err as Failure)?.stderr ?? '')) ? 'Workflows' : 'Contents');
+    }
+    // A classic token, or gh's own login, says its scopes; a fine-grained token says none.
+    try {
+      const scopes = run(['api', 'user', '--include']).match(/^x-oauth-scopes:(.*)$/im)?.[1];
+      if (scopes !== undefined) {
+        const have = scopes.split(',').map((x) => x.trim());
+        const said = `the token's scopes are ${scopes.trim() || 'none'}`;
+        if (!have.includes('repo') && !have.includes('public_repo')) lacks('Contents', `${said}: no repo scope`);
+        if (!have.includes('workflow')) lacks('Workflows', `${said}: no workflow scope`);
+      }
+    } catch (err) {
+      // Anything but a bad moment is the test push's to say.
+      if (err instanceof HostError && err.kind === 'transient') found.unsure ??= err.message;
+    }
+    try {
+      run(['api', `repos/${repo}/pulls`, '-X', 'POST', '-f', 'title=temper permission check', '-f', `head=${PROBE_HEAD}`,
+        '-f', 'base=main']);
+    } catch (err) {
+      if (!/\b422\b/.test(String((err as Failure)?.stderr ?? ''))) failed(err, 'Pull requests');
+    }
+    return found;
+  };
+
   return {
     repo,
     remote,
     mirror,
+    checkPermissions,
     defaultBranch: () => run(['repo', 'view', repo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']).trim(),
     fetch,
     fetchInto,

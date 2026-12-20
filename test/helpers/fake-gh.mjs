@@ -30,14 +30,23 @@ else if (a === 'pr' && b === 'list') {
   save();
   out(url + '\\n');
 } else if (a === 'pr' && b === 'view') out({ state: pr().state });
-else if (a === 'api') {
+else if (a === 'api' && b === 'user') {
+  // state.scopes: a classic token's scopes, sent as GitHub sends them; a fine-grained token sends none.
+  const scopes = state.scopes === undefined ? '' : 'X-Oauth-Scopes: ' + state.scopes + '\\r\\n';
+  out('HTTP/2.0 200 OK\\r\\n' + scopes + 'Content-Type: application/json\\r\\n\\r\\n{"login":"bot"}');
+} else if (a === 'api') {
   // CI as GitHub's REST API gives it: a pr's checks (buckets) become one Actions run each, its statuses as given.
   const RUN = { pass: ['completed', 'success'], fail: ['completed', 'failure'], cancel: ['completed', 'cancelled'],
     skipping: ['completed', 'skipped'], pending: ['in_progress', null] };
   const shaOf = (p) => p.headSha ?? String(p.number).padStart(40, '0');
   const route = b.split('?')[0].split('/').slice(3);
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
-  if (route[0] === 'pulls') {
+  // The permission check's probe: opening a PR from a head that doesn't exist is refused as invalid (422) by a token
+  // that may open PRs. state.fail['api repos/<repo>/pulls'] stands in for one that may not.
+  if (route[0] === 'pulls' && opt('-X') === 'POST') {
+    process.stderr.write('gh: Validation Failed (HTTP 422)\\n');
+    process.exit(1);
+  } else if (route[0] === 'pulls') {
     const p = state.prs.find((x) => x.number === Number(route[1]));
     out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
   } else if (route[0] === 'actions') {

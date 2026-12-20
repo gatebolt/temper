@@ -371,6 +371,88 @@ test('github host: a refused gh pr create is refused, not left waiting', () => {
     { name: 'HostError', kind: 'refused', message: /not accessible/ });
 });
 
+// ---- the permission check: a test push of a workflow file to a hidden ref, the scopes header and a PR probe ----
+const CHECK_REF = 'refs/temper/permission-check';
+const onRemote = (remote, ref) => {
+  try { return git('--git-dir', remote, 'rev-parse', '--verify', '-q', ref); } catch { return null; }
+};
+// A pre-receive hook on the stand-in for GitHub. `when` is shell run per pushed ref, with $old $new $ref set.
+function hookOn(remote, when, message) {
+  writeFileSync(join(remote, 'hooks', 'pre-receive'), `#!/bin/sh\nwhile read old new ref; do\n  if ${when}; then\n`
+    + `    echo "${message}" >&2\n    exit 1\n  fi\ndone\nexit 0\n`, { mode: 0o755 });
+}
+const WORKFLOW_REFUSAL = 'refusing to allow a Personal Access Token to create or update workflow '
+  + '\\`.github/workflows/temper-permission-check.yml\\` without \\`workflow\\` scope';
+
+test('github host: the permission check pushes a workflow file to a hidden ref, deletes it, and finds nothing missing', () => {
+  const { host, remote, gitLog, calls } = ghFixture();
+  hookOn(remote, '[ "$ref" = "refs/heads/never" ]', 'unused');
+  assert.deepEqual(host.checkPermissions(), { missing: [], unsure: null });
+  assert.equal(onRemote(remote, CHECK_REF), null, 'the test ref is gone');
+  const pushes = gitLog().filter((a) => a.includes('push'));
+  assert.ok(pushes.some((a) => a.some((x) => x.endsWith(`:${CHECK_REF}`))), JSON.stringify(pushes));
+  assert.ok(pushes.some((a) => a.includes(`:${CHECK_REF}`)), 'then deleted');
+  assert.ok(!pushes.some((a) => a.some((x) => /refs\/heads\//.test(x))), 'no branch is touched');
+  const probe = calls().find((c) => c[0] === 'api' && c[1] === 'repos/o/r/pulls');
+  assert.ok(probe && probe.includes('POST'), JSON.stringify(calls()));
+});
+
+test('github host: the test commit adds a file under .github/workflows/', () => {
+  const { host, remote } = ghFixture();
+  hookOn(remote, '[ "$new" != "0000000000000000000000000000000000000000" ] && '
+    + '! git diff-tree --no-commit-id --name-only -r --root "$new" | grep -q "^.github/workflows/"', 'no workflow file');
+  assert.deepEqual(host.checkPermissions(), { missing: [], unsure: null });
+});
+
+test('github host: a token without Workflows is found missing it, with GitHub\'s words', () => {
+  const { host, remote } = ghFixture();
+  hookOn(remote, '[ "$ref" = "refs/temper/permission-check" ]', WORKFLOW_REFUSAL);
+  const { missing, unsure } = host.checkPermissions();
+  assert.equal(unsure, null);
+  assert.deepEqual(missing.map((m) => m.permission), ['Workflows']);
+  assert.match(missing[0].why, /without `workflow` scope/);
+});
+
+test('github host: a token that can\'t push at all is missing Contents', () => {
+  const { host, remote } = ghFixture();
+  hookOn(remote, 'true', 'Permission to o/r.git denied to bot.');
+  assert.deepEqual(host.checkPermissions().missing.map((m) => m.permission), ['Contents']);
+});
+
+test('github host: a test ref whose delete failed is cleaned up by the next check', () => {
+  const { host, remote } = ghFixture();
+  hookOn(remote, '[ "$new" = "0000000000000000000000000000000000000000" ]', 'deletes refused for now');
+  assert.deepEqual(host.checkPermissions(), { missing: [], unsure: null }, 'a failed delete is no missing permission');
+  assert.ok(onRemote(remote, CHECK_REF), 'left behind');
+  rmSync(join(remote, 'hooks', 'pre-receive'));
+  host.checkPermissions();
+  assert.equal(onRemote(remote, CHECK_REF), null);
+});
+
+test('github host: a token that may not open PRs is missing Pull requests', () => {
+  const { host, setState } = ghFixture();
+  setState({ fail: { 'api repos/o/r/pulls': 'gh: Resource not accessible by personal access token (HTTP 403)' } });
+  const { missing } = host.checkPermissions();
+  assert.deepEqual(missing.map((m) => m.permission), ['Pull requests']);
+  assert.match(missing[0].why, /HTTP 403/);
+});
+
+test('github host: a classic token without the workflow scope is missing Workflows', () => {
+  const { host, setState } = ghFixture();
+  setState({ scopes: 'repo, read:org' });
+  assert.deepEqual(host.checkPermissions().missing.map((m) => m.permission), ['Workflows']);
+  setState({ scopes: 'repo, workflow' });
+  assert.deepEqual(host.checkPermissions().missing, []);
+});
+
+test('github host: GitHub having a bad moment makes the check unsure, never missing', () => {
+  const { host, setState } = ghFixture();
+  setState({ fail: { 'api repos/o/r/pulls': 'HTTP 502: Bad Gateway' } });
+  const { missing, unsure } = host.checkPermissions();
+  assert.deepEqual(missing, []);
+  assert.match(unsure, /502/);
+});
+
 test('github host: checks reads actions runs and commit statuses on the head commit, never gh pr checks', () => {
   const { host, setState, calls } = ghFixture();
   const sha = 'c'.repeat(40);
