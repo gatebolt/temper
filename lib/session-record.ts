@@ -58,7 +58,8 @@ export function buildRecord(sessionFile: string, opts: { now: number }): Session
         slowest.push({ call: call.text, ms: event.at - call.at, agent });
       }
       if (call.name !== 'Bash') continue;
-      timeline.push(...progress(event.text, event.at));
+      // Of a command's output, only temper-gates' lines are progress: any other may print code shaped like it.
+      if (/\btemper-gates\b/.test(call.text)) timeline.push(...progress(event.text, event.at));
       const commit = /\bgit\b[\s\S]*\bcommit\b/.test(call.text) ? COMMIT.exec(event.text) : null;
       if (commit && event.at !== null) timeline.push({ at: event.at, text: `commit ${commit[1]} ${commit[2]}` });
     }

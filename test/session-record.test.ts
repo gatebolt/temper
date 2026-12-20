@@ -179,16 +179,30 @@ test('summary: a gap while an Agent call is open is not a silence', () => {
 test('summary: progress lines and commits make the timeline', () => {
   const sessionFile = withLines(
     say('12:40:00', 'Starting.\nbuild: task 1/3 — write the reader'),
-    bash('12:41:00', 'toolu_echo', 'echo "check: gates — running"'),
-    result('12:41:01', 'toolu_echo', 'check: gates — running'),
+    bash('12:41:00', 'toolu_gates', 'temper-gates --cwd . --fresh'),
+    result('12:41:01', 'toolu_gates', 'check: gates — pnpm test: pass (12s)'),
     bash('12:42:00', 'toolu_commit', 'git commit -m "add thing"'),
     result('12:42:02', 'toolu_commit', '[feat/x a1b2c3d] add thing\n 1 file changed'),
   );
   const { timeline } = buildRecord(sessionFile, { now: NOW }).summary;
   const lines = summaryLines({ slowest: [], silences: [], timeline }, UTC);
   assert.ok(lines.includes('- 12:40:00 build: task 1/3 — write the reader'));
-  assert.ok(lines.includes('- 12:41:01 check: gates — running'));
+  assert.ok(lines.includes('- 12:41:01 check: gates — pnpm test: pass (12s)'));
   assert.ok(lines.includes('- 12:42:02 commit a1b2c3d add thing'));
+});
+
+test("summary: a command's output is not progress unless temper-gates printed it", () => {
+  const sessionFile = withLines(
+    bash('12:41:00', 'toolu_cat', 'cat test/watch.test.mjs'),
+    result(
+      '12:41:01',
+      'toolu_cat',
+      "    script: { emit: 'build: one — hello' },\nmodel: [MODEL — REQUIRED]\nbuild: x — y",
+    ),
+    bash('12:41:02', 'toolu_echo', 'echo "check: gates — running"'),
+    result('12:41:03', 'toolu_echo', 'check: gates — running'),
+  );
+  assert.deepEqual(buildRecord(sessionFile, { now: NOW }).summary.timeline, []);
 });
 
 test('summaryLines: none under an empty heading, durations in minutes and seconds', () => {
