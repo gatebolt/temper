@@ -1,12 +1,20 @@
-import { MARKER } from './board.ts';
+import { COMMENT_MAX, MARKER } from './board.ts';
 import type { KeyRecord } from './keys.ts';
 import type { Usage } from './relay.ts';
+import { summaryLines } from './session-record.ts';
+import type { Summary } from './session-record.ts';
 import { sessionFigures } from './time-cost.ts';
 
-export type TreeText = { lines: string[] } | { note: string };
-export type Transcript = { links?: { name: string; url: string }[]; note?: string };
+// `draw` lets the comment redraw the tree in fewer lines to fit.
+export type TreeText = { lines: string[] } | { note: string } | { draw: (maxLines: number) => string[] };
+// `readable`: why the readable record is not attached.
+export type Transcript = { links?: { name: string; url: string }[]; note?: string; readable?: string };
 
 const FILES_SHOWN = 20;
+const TREE_LINES = 100;
+// Kaneo counts the marker and the space after it.
+const ROOM = COMMENT_MAX - MARKER.length - 1;
+const MORE = '(more in the readable record)';
 const iso = (ms: number | string) => new Date(ms).toISOString();
 
 function filesLine(files: string[]) {
@@ -19,15 +27,25 @@ function keyLine(k: KeyRecord) {
   return `Keys: ${k.name} (id ${k.id}, starts ${k.start}) ${iso(k.createdAt)} → ${k.deletedAt == null ? 'not deleted' : iso(k.deletedAt)}`;
 }
 
-function treeLines(tree?: TreeText | null) {
+function treeLines(tree: TreeText | null | undefined, maxLines: number) {
   if (!tree) return [];
-  if ('lines' in tree && !tree.lines.length) return [];
   if ('note' in tree) return [`Agents: tree not drawn — ${tree.note}`];
-  return ['Agents:', '```', ...tree.lines, '```'];
+  const lines = 'lines' in tree ? tree.lines : tree.draw(maxLines);
+  return lines.length ? ['Agents:', '```', ...lines, '```'] : [];
+}
+
+type Cut = { maxTimeline?: number; maxSilences?: number };
+
+function summaryBlock(summary: Summary | null | undefined, cut: Cut) {
+  if (!summary || !(summary.slowest.length || summary.silences.length || summary.timeline.length)) return [];
+  const lines = summaryLines(summary, { timeZone: 'UTC', ...cut }).filter((l) => l !== '## Summary');
+  const cutShort = (cut.maxTimeline ?? Infinity) < summary.timeline.length || (cut.maxSilences ?? Infinity) < summary.silences.length;
+  return ['Summary:', '```', ...lines, '```', ...(cutShort ? [MORE] : [])];
 }
 
 function transcriptLine(transcript?: Transcript | null) {
-  if (transcript?.links?.length) return `Transcript: ${transcript.links.map((l) => `[${l.name}](${l.url})`).join(', ')}`;
+  const readable = transcript?.readable ? `; readable record not attached — ${transcript.readable}` : '';
+  if (transcript?.links?.length) return `Transcript: ${transcript.links.map((l) => `[${l.name}](${l.url})`).join(', ')}${readable}`;
   return `Transcript: ${transcript?.note ?? 'none found'}`;
 }
 
@@ -40,23 +58,40 @@ export function checkResult(content: unknown) {
   return verdict ? /^\s*- Result: *(.+?)\s*$/m.exec(verdict[1])?.[1] ?? null : null;
 }
 
+// Fitted under Kaneo's comment limit, so `postComment` never has to cut it: the summary's timeline gives way first,
+// then its silences, then the tree is redrawn in fewer lines, and last the commits list is cut short.
 export function sessionComment({ sessionId, outcome, ms, usage, fixRound, fixRounds, versions, warning, commits = [], files = [],
-  verdictLine, keys = [], transcript, tree }: {
+  verdictLine, keys = [], transcript, tree, summary }: {
   sessionId: string; outcome: string; ms: number; usage?: Usage | null; fixRound: number; fixRounds: number;
   versions?: string; warning?: string | null; commits?: { sha: string; title: string }[]; files?: string[]; verdictLine?: string | null; keys?: KeyRecord[];
-  transcript?: Transcript | null; tree?: TreeText | null;
+  transcript?: Transcript | null; tree?: TreeText | null; summary?: Summary | null;
 }) {
   const { tokens, cost } = sessionFigures(usage);
-  return [
+  const render = ({ treeMax = TREE_LINES, commitsShown = commits.length, ...cut }: Cut & { treeMax?: number; commitsShown?: number }) => [
     `Session ${sessionId} — ${outcome}`,
     `Time ${Math.round(ms / 60_000)} min · ${tokens} · cost ${cost} · fix round ${fixRound} of ${fixRounds}`,
-    ...treeLines(tree),
+    ...treeLines(tree, treeMax),
+    ...summaryBlock(summary, cut),
     ...(versions ? [versions] : []),
     ...(warning ? [warning] : []),
-    ...(commits.length ? ['Commits:', ...commits.map((c) => `${c.sha} ${c.title}`)] : ['Commits: none']),
+    ...(commits.length ? ['Commits:', ...commits.slice(0, commitsShown).map((c) => `${c.sha} ${c.title}`),
+      ...(commitsShown < commits.length ? [`… ${commits.length - commitsShown} more`] : [])] : ['Commits: none']),
     filesLine(files),
     `Check: ${verdictLine || 'not run'}`,
     ...(keys.length ? keys.map(keyLine) : ['Keys: none']),
     transcriptLine(transcript),
   ].join('\n');
+
+  // Each step shrinks one thing a line at a time, keeping what the steps before it settled on.
+  const fits = (text: string) => text.length <= ROOM;
+  let cut: Cut & { treeMax?: number; commitsShown?: number } = {};
+  let text = render(cut);
+  const shrink = (key: keyof typeof cut, from: number, to: number) => {
+    for (let n = from - 1; n >= to && !fits(text); n--) text = render(cut = { ...cut, [key]: n });
+  };
+  shrink('maxTimeline', summary?.timeline.length ?? 0, 0);
+  shrink('maxSilences', summary?.silences.length ?? 0, 0);
+  shrink('treeMax', TREE_LINES, 1);
+  shrink('commitsShown', commits.length, 0);
+  return text;
 }

@@ -50,7 +50,7 @@ export const MOVE_MARKER = '🔀 temper:';
 const MOVED = `${MOVE_MARKER} Moved to `;
 
 const TYPES = LABELS.filter((l: string) => l.startsWith('type:')).map((l: string) => l.slice(5));
-const COMMENT_MAX = 10_000;
+export const COMMENT_MAX = 10_000;
 const LABEL_COLOR = '#6366f1';
 const PROJECT_ICON = 'Layout';
 const UPLOAD_TYPE = 'application/gzip';
@@ -414,9 +414,10 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   // Kaneo's three-step upload: a presigned S3 PUT, made without the Kaneo key, between Kaneo's two calls.
-  async function upload(ref: string, { name, bytes }: { name: string; bytes: Buffer }): Promise<{ url: string }> {
+  async function upload(ref: string, { name, bytes, contentType = UPLOAD_TYPE }: { name: string; bytes: Buffer; contentType?: string }):
+    Promise<{ url: string }> {
     const card = await target(ref);
-    const file = { filename: name, contentType: UPLOAD_TYPE, size: bytes.length, surface: 'comment' };
+    const file = { filename: name, contentType, size: bytes.length, surface: 'comment' };
     const { key, uploadUrl, headers } = await client.request('PUT', `/task/image-upload/${card.id}`, file);
     const res = await fetch(uploadUrl, { method: 'PUT', headers: headers ?? {}, body: bytes as Uint8Array<ArrayBuffer>,
       signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
