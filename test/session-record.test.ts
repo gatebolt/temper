@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { agentLine, drawTree, readEvents, readTree, type AgentNode } from '../lib/agent-tree.ts';
 import { buildRecord, recordParts, recordText, summaryLines, type Summary } from '../lib/session-record.ts';
@@ -126,6 +127,31 @@ test('summary: a silence over 3 minutes is found, one of 2 minutes is not', () =
   for (const s of two.summary.silences) assert.ok(s.ms > 180000);
 });
 
+test('summary: a gap while a command runs is not a silence', () => {
+  const record = buildRecord(
+    withLines(bash('12:30:00', 'toolu_slow', 'sleep 240'), result('12:34:00', 'toolu_slow', 'done')),
+    { now: NOW },
+  );
+  const from = Date.parse('2026-12-16T12:30:00.000Z');
+  assert.ok(!record.summary.silences.some((s) => s.from === from));
+  assert.ok(record.summary.slowest.some((s) => s.call === 'sleep 240' && s.ms === 240000));
+});
+
+test('summary: a gap while an Agent call is open is not a silence', () => {
+  const record = buildRecord(
+    withLines(
+      line('assistant', '12:30:00', [
+        { type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { description: 'x' } },
+      ]),
+      say('12:34:00', 'still waiting'),
+      result('12:40:00', 'toolu_agent', 'done'),
+    ),
+    { now: NOW },
+  );
+  const after = Date.parse('2026-12-16T12:30:00.000Z');
+  assert.ok(!record.summary.silences.some((s) => s.from >= after));
+});
+
 test('summary: progress lines and commits make the timeline', () => {
   const sessionFile = withLines(
     say('12:40:00', 'Starting.\nbuild: task 1/3 — write the reader'),
@@ -231,30 +257,91 @@ test('recordParts: split at event boundaries into named parts that join back who
   for (const p of parts) assert.ok(p.bytes.length <= limit / 2);
 });
 
+const FRESH = '0f0e0d0c-0b0a-4908-8706-050403020100';
+
+// A session of the main log alone, made of `lines`.
+function freshRecord(lines: string[]) {
+  const file = join(tempDir('temper-record-'), `${FRESH}.jsonl`);
+  writeFileSync(file, lines.join(''));
+  return buildRecord(file, { now: NOW });
+}
+
+const clockAt = (i: number) => `12:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}`;
+// `count` say events whose rendered lines all have the same length.
+const steps = (count: number, from = 0) =>
+  Array.from({ length: count }, (_, i) =>
+    say(clockAt(from + i), `step ${String(i).padStart(3, '0')} ${'x'.repeat(60)}`),
+  );
+
+const CUT_NOTE = /^\(lines (\d+)–(\d+) were cut to fit Kaneo's upload limit; the raw transcript has everything\)$/;
+
 test('recordParts: past 5 parts only the first and last are kept, and part 1 names the cut lines', () => {
-  const record = bigRecord();
+  const record = freshRecord(steps(22));
   const fullLines = recordText(record, UTC);
-  const full = `${fullLines.join('\n')}\n`;
-  const limit = 2 * Math.ceil(Buffer.byteLength(full) / 6.5);
-  const parts = recordParts(record, { secrets: [], limit });
+  const unit = Buffer.byteLength(fullLines.find((l) => l.includes('step 001'))!) + 1;
+  const size = 4 * unit + 10; // four steps to a part
+  const parts = recordParts(record, { secrets: [], limit: 2 * size });
   assert.deepEqual(
     parts.map((p) => p.name),
-    [`${SESSION}.log.part1of2.md`, `${SESSION}.log.part2of2.md`],
+    [`${FRESH}.log.part1of2.md`, `${FRESH}.log.part2of2.md`],
   );
+  for (const p of parts) assert.ok(p.bytes.length <= size);
   const first = parts[0].bytes.toString('utf8').split('\n').slice(0, -1);
   const last = parts[1].bytes.toString('utf8').split('\n').slice(0, -1);
   const note = first.find((l) => l.includes('were cut'))!;
-  const match = /^\(lines (\d+)–(\d+) were cut to fit Kaneo's upload limit; the raw transcript has everything\)$/.exec(
-    note,
-  );
+  const match = CUT_NOTE.exec(note);
   assert.ok(match, note);
   const [a, b] = [Number(match[1]), Number(match[2])];
-  const summaryEnd = fullLines.indexOf(`## main session ${SESSION}`) - 1;
+  const summaryEnd = fullLines.indexOf(`## main session ${FRESH}`) - 1;
   assert.equal(first.indexOf(note), summaryEnd, 'the note follows the summary');
   const kept = first.filter((l) => l !== note);
   assert.deepEqual([...kept, ...fullLines.slice(a - 1, b), ...last], fullLines);
-  assert.equal(kept.length, a - 1);
-  assert.ok(b - a + 1 > 0);
+  // Every dropped part held four whole steps, so the cut lines say how many parts there were before the drop.
+  const dropped = b - a + 1;
+  assert.equal(dropped % 4, 0);
+  assert.equal(2 + dropped / 4, 7);
+});
+
+test('recordParts: part 1 holds the cut note within the part size when the summary nearly fills it', () => {
+  const progress = Array.from({ length: 30 }, (_, i) =>
+    say(clockAt(i), `build: step ${String(i).padStart(2, '0')} — ${'y'.repeat(40)}`),
+  );
+  const record = freshRecord([...progress, ...steps(100, 30)]);
+  const fullLines = recordText(record, UTC);
+  const head = fullLines.slice(0, fullLines.indexOf(`## main session ${FRESH}`) - 1);
+  const size = Buffer.byteLength(`${head.join('\n')}\n`) + 30;
+  const parts = recordParts(record, { secrets: [], limit: 2 * size });
+  assert.equal(parts.length, 2);
+  for (const p of parts) assert.ok(p.bytes.length <= size, `${p.name} is ${p.bytes.length} bytes, over ${size}`);
+  const first = parts[0].bytes.toString('utf8');
+  assert.ok(first.startsWith(`# Session ${FRESH}\n## Summary\n`));
+  assert.ok(first.split('\n').some((l) => CUT_NOTE.test(l)));
+});
+
+test('recordParts: a line longer than a part is cut into parts that each fit and join back whole', () => {
+  const record = buildRecord(withLines(say('12:30:00', 'a'.repeat(6000))), { now: NOW });
+  const full = `${recordText(record, UTC).join('\n')}\n`;
+  const size = Math.ceil(Buffer.byteLength(full) / 3.5);
+  const parts = recordParts(record, { secrets: [], limit: 2 * size });
+  assert.ok(parts.length > 1 && parts.length <= 5, `${parts.length} parts`);
+  for (const p of parts) assert.ok(p.bytes.length <= size);
+  assert.equal(Buffer.concat(parts.map((p) => p.bytes)).toString('utf8'), full);
+});
+
+test('recordParts: a cut through a long line never splits a multi-byte character', () => {
+  const record = buildRecord(withLines(say('12:30:00', '€'.repeat(2000))), { now: NOW });
+  const full = `${recordText(record, UTC).join('\n')}\n`;
+  // Three sizes a byte apart: at least one puts a cut inside a three-byte character.
+  for (const extra of [0, 1, 2]) {
+    const size = Math.ceil(Buffer.byteLength(full) / 3.5) + extra;
+    const parts = recordParts(record, { secrets: [], limit: 2 * size });
+    assert.ok(parts.length > 1 && parts.length <= 5, `${parts.length} parts`);
+    for (const p of parts) {
+      assert.ok(p.bytes.length <= size);
+      assert.ok(Buffer.from(p.bytes.toString('utf8')).equals(p.bytes), `${p.name} splits a character`);
+    }
+    assert.equal(parts.map((p) => p.bytes.toString('utf8')).join(''), full);
+  }
 });
 
 test('recordParts: a record under the limit is one part', () => {

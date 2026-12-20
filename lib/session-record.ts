@@ -16,7 +16,6 @@ const SUMMARY_CALL = 80;
 const SLOWEST = 5;
 const SILENCE_MS = 3 * 60 * 1000;
 const MAX_PARTS = 5;
-const NOTE_ROOM = 200; // bytes kept free in part 1 for the note naming the lines cut
 const PROGRESS = /^[a-z][a-z-]*: .+ — .+$/;
 const COMMIT = /^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] (.+)$/m;
 // Longest first, so an error result is told from a plain one.
@@ -36,7 +35,10 @@ export function buildRecord(sessionFile: string, opts: { now: number }): Session
     let last: number | null = null;
     for (const event of events) {
       if (event.at !== null) {
-        if (last !== null && event.at - last > SILENCE_MS) silences.push({ from: last, ms: event.at - last, agent });
+        // A gap with a call open is time spent on that call, which the slowest commands show.
+        if (calls.size === 0 && last !== null && event.at - last > SILENCE_MS) {
+          silences.push({ from: last, ms: event.at - last, agent });
+        }
         last = event.at;
       }
       if (event.kind === 'say') timeline.push(...progress(event.text, event.at));
@@ -185,8 +187,10 @@ function eventLines(line: RecordLine, zone: string, name: string): string[] {
   return [start + first, ...rest.map((l) => `  ${l}`)];
 }
 
-// The record as Kaneo uploads: redacted, split at event boundaries into parts that each fit under `limit`. Past
-// MAX_PARTS only the first and last parts are kept, and the first says which lines were cut.
+// The record as Kaneo uploads: redacted, split into parts of at most `partSize(limit)` bytes. A split falls between
+// events; only an event bigger than a part is split between its lines, and only a line bigger than a part is cut
+// inside it, at a character boundary. Past MAX_PARTS only the first and last parts are kept, and the first says
+// which lines were cut.
 export function recordParts(
   record: SessionRecord,
   opts: { secrets: string[]; limit: number; timeZone?: string },
@@ -195,24 +199,30 @@ export function recordParts(
   const clean = (text: string) => redact(text, forms, '[redacted]');
   // Raw texts are redacted before a cut can leave part of a secret behind, the rendered lines once more after.
   const { head, body } = textBlocks(redactRecord(record, clean), { timeZone: opts.timeZone });
-  const blocks = [head, ...body].map((block) => block.map(clean));
+  const blocks = [head, ...body].map((block) => block.map((line) => `${clean(line)}\n`));
+  const all = blocks.flat().join('');
   const size = partSize(opts.limit);
   const id = record.sessionId;
-  const all = blocks.flat();
-  if (bytesOf(all) <= size) return [{ name: `${id}.log.md`, bytes: toBuffer(all) }];
+  if (Buffer.byteLength(all) <= size) return [{ name: `${id}.log.md`, bytes: Buffer.from(all) }];
 
-  const parts: string[][] = [];
-  let part: string[] = [];
+  // Part 1 keeps room for the cut note, whatever line numbers it ends up naming; so no piece is bigger than that.
+  const lineCount = blocks.reduce((n, block) => n + block.length, 0);
+  const room = Math.max(1, size - Buffer.byteLength(cutNote(lineCount, lineCount)));
+  const pieces = blocks.flatMap((block) => {
+    const text = block.join('');
+    return Buffer.byteLength(text) <= room ? [text] : block.flatMap((line) => byteChunks(line, room));
+  });
+  const parts: string[] = [];
+  let part = '';
   let used = 0;
-  let room = size - NOTE_ROOM;
-  // A block too big for any part goes line by line.
-  for (const block of blocks.flatMap((b) => (bytesOf(b) > size ? b.map((l) => [l]) : [b]))) {
-    const bytes = bytesOf(block);
-    if (part.length && used + bytes > room) {
+  let cap = room;
+  for (const piece of pieces) {
+    const bytes = Buffer.byteLength(piece);
+    if (part && used + bytes > cap) {
       parts.push(part);
-      [part, used, room] = [[], 0, size];
+      [part, used, cap] = ['', 0, size];
     }
-    part.push(...block);
+    part += piece;
     used += bytes;
   }
   parts.push(part);
@@ -220,13 +230,42 @@ export function recordParts(
   let kept = parts;
   if (parts.length > MAX_PARTS) {
     const [first, last] = [parts[0], parts[parts.length - 1]];
-    const from = first.length + 1;
-    const to = all.length - last.length;
-    const note = `(lines ${from}–${to} were cut to fit Kaneo's upload limit; the raw transcript has everything)`;
-    const at = Math.min(head.length, first.length);
-    kept = [[...first.slice(0, at), note, ...first.slice(at)], last];
+    // The lines the dropped bytes touch, counted in the whole text, 1-based.
+    const from = newlines(first) + 1;
+    const to = newlines(all.slice(0, all.length - last.length - 1)) + 1;
+    const headText = blocks[0].join('');
+    const at = first.startsWith(headText) ? headText.length : first.lastIndexOf('\n') + 1;
+    kept = [first.slice(0, at) + cutNote(from, to) + first.slice(at), last];
   }
-  return kept.map((lines, i) => ({ name: `${id}.log.part${i + 1}of${kept.length}.md`, bytes: toBuffer(lines) }));
+  return kept.map((text, i) => ({ name: `${id}.log.part${i + 1}of${kept.length}.md`, bytes: Buffer.from(text) }));
+}
+
+function cutNote(from: number, to: number): string {
+  return `(lines ${from}–${to} were cut to fit Kaneo's upload limit; the raw transcript has everything)\n`;
+}
+
+function newlines(text: string): number {
+  let n = 0;
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) n++;
+  return n;
+}
+
+// `text` in pieces of at most `max` bytes, each cut before a UTF-8 continuation byte so no character is split.
+function byteChunks(text: string, max: number): string[] {
+  const bytes = Buffer.from(text);
+  const chunks: string[] = [];
+  for (let start = 0; start < bytes.length; ) {
+    let end = Math.min(start + max, bytes.length);
+    while (end > start && end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
+    if (end === start) {
+      // A character wider than `max`: it goes whole.
+      end = start + 1;
+      while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end++;
+    }
+    chunks.push(bytes.toString('utf8', start, end));
+    start = end;
+  }
+  return chunks;
 }
 
 function redactRecord(record: SessionRecord, clean: (text: string) => string): SessionRecord {
@@ -244,14 +283,6 @@ function redactRecord(record: SessionRecord, clean: (text: string) => string): S
       lines: s.lines.map((l) => ({ ...l, text: clean(l.text) })),
     })),
   };
-}
-
-function bytesOf(lines: string[]): number {
-  return lines.reduce((n, line) => n + Buffer.byteLength(line) + 1, 0);
-}
-
-function toBuffer(lines: string[]): Buffer {
-  return Buffer.from(lines.map((line) => `${line}\n`).join(''));
 }
 
 function oneLine(text: string): string {
