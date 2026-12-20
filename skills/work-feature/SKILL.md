@@ -72,12 +72,16 @@ Find the spec at `.scratch/<slug>/spec.md`. If `/to-spec` wrote it into another
 folder under `.scratch/`, move it there. If there's no spec, tell the user to run
 `/to-spec` and stop.
 
-If the tree has uncommitted changes that aren't the spec or research notes, a
-previous build stopped partway through. Ask whether to keep them — committed,
+Read start's **Commits and titles** in the `temper:start` skill before the first
+commit: part B may be a new session, and that section shapes every commit subject
+and the title from here, with the ticket read from `.scratch/<slug>/ticket`.
+
+If the tree has uncommitted changes that aren't the spec, research notes or
+ticket, a previous build stopped partway through. Ask whether to keep them — committed,
 following the Commits field — or discard them.
 
-Commit the spec and research notes following the Commits field of the repo's
-`.claude/temper.md`.
+Commit the spec, research notes and ticket following the Commits field of the
+repo's `.claude/temper.md`.
 
 If `.scratch/<slug>/plan.md` already exists, this is a resumed build: go to B4.
 

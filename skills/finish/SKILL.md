@@ -69,10 +69,11 @@ the rulings that went against what was asked, or that cost the most if wrong.
 Checks that weren't run, things left as they are, and how the branch got here all
 belong in Details. Skip Heads up when there's nothing for it.
 
-The title follows start's **Commits and titles**, and names the change. When the
-run has a ticket, the description's last line is `Temper-Card: <ticket>`, after a
-blank line, as on a watcher's pull request. Write the file outside the repo:
-`mktemp`.
+The title follows start's **Commits and titles**, and names the change. Read the
+ticket from `.scratch/<slug>/ticket` now, while it exists; keep it for every commit
+and the title. When the run has a ticket, the description's last line is
+`Temper-Card: <ticket>`, after a blank line, as on a watcher's pull request. Write
+the file outside the repo: `mktemp`.
 
 Done when the file holds every part that applies.
 

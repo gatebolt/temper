@@ -436,6 +436,28 @@ test("a local run's commits and PR title follow the watcher's conventional forma
   assert.match(d, /start's \*\*Commits and titles\*\*/);
   assert.match(d, /`Temper-Card: <ticket>`/);
   assert.doesNotMatch(d, /The title is short, plain/);
+  // Local commits carry no trailers; only the PR description ends with Temper-Card.
+  assert.match(s, /Local commits carry no trailers/);
+  assert.match(s, /no `Co-Authored-By`/);
+  // The kind already is the conventional type.
+  assert.match(s, /never `feature:` or `bug:`/);
+  // The ticket is the card only when the ask is that card's build, asked at the slug question.
+  assert.match(s, /only when the ask is the build of that card/);
+  const two = start.slice(start.indexOf('## 2. Name the work'), start.indexOf('## 3.'));
+  assert.match(two, /ticket/);
+  // The ticket is durable: written to .scratch/<slug>/ticket and read from there.
+  assert.match(s, /`\.scratch\/<slug>\/ticket`/);
+  const three = start.slice(start.indexOf('## 3. Create the worktree'), start.indexOf('## 4.'));
+  assert.match(three, /`\.scratch\/<slug>\/ticket`/);
+  assert.match(d, /`\.scratch\/<slug>\/ticket`/);
+  const feature = skill('work-feature').replace(/\n\s*/g, ' ');
+  const b1 = feature.slice(feature.indexOf('### B1.'), feature.indexOf('### B2.'));
+  assert.match(b1, /start's \*\*Commits and titles\*\*/);
+  // The standards PR follows the same format, as chore.
+  const standards = skill('standards').replace(/\n\s*/g, ' ');
+  const pr = standards.slice(standards.indexOf('5. **The pull request.**'), standards.indexOf('6. **Only once'));
+  assert.match(pr, /start's \*\*Commits and titles\*\*/);
+  assert.match(pr, /`chore`/);
 });
 
 test('finish skips its re-gate only when git shows nothing but .scratch deletions', () => {
