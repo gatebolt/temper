@@ -14,6 +14,7 @@ import { rotate } from './rotate.ts';
 import { sandbox } from './sandbox-command.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
+import { tree } from './tree-command.ts';
 import { uninstall } from './uninstall.ts';
 import { scheduledUpdate } from './scheduled-update.ts';
 import { finishUpdate, update } from './update.ts';
@@ -22,6 +23,8 @@ export interface Command {
   name: string;
   summary: string;
   help: string;
+  // Also runs on a Mac, where every other command is refused.
+  runsOnMac?: true;
   run(args: string[], vm: Vm): Promise<number>;
 }
 
@@ -39,6 +42,7 @@ const COMMANDS: Command[] = [
   autoUpdate,
   limits,
   logs,
+  tree,
   prune,
   uninstall,
 ];
@@ -86,7 +90,7 @@ async function dispatch(argv: string[], vm: Vm): Promise<number> {
     vm.out(command.help);
     return 0;
   }
-  const refused = refusal(vm);
+  const refused = command.runsOnMac && vm.platform === 'darwin' ? null : refusal(vm);
   if (refused) {
     vm.err(refused);
     return 1;

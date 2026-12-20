@@ -23,6 +23,9 @@ type Service = {
 type Answer = string | Error;
 type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fetch'>> & {
   tty?: boolean;
+  // Whether stdout is a terminal, which a live view redraws. clear() records the line <clear>.
+  screen?: boolean;
+  cwd?: string;
   answers?: Answer[];
   env?: NodeJS.ProcessEnv;
   now?: number;
@@ -296,12 +299,20 @@ export function fakeVm(options: Options = {}) {
   const vm: Vm = {
     home,
     env,
+    cwd: options.cwd ?? home,
     platform: options.platform ?? 'linux',
     uid: options.uid ?? 1000,
     user: options.user ?? 'watcher',
     pluginDir: options.pluginDir ?? ROOT,
     out: print('out'),
     err: print('err'),
+    screen: {
+      isTTY: options.screen ?? false,
+      clear: () => {
+        lines.push('<clear>');
+        printed.out.push('<clear>');
+      },
+    },
     secrets,
     term: {
       isTTY: options.tty !== false,

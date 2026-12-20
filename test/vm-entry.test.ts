@@ -386,6 +386,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   auto-update  Switch the nightly self-update on or off, or say which is set.
   limits       Show or set the stall time and the cost limit per card.
   logs         Follow what the watcher is doing.
+  tree         Show a build's agents as a live tree.
   prune        Delete what finished cards and unlinked repos left on this VM.
   uninstall    Remove the watcher from this VM, and its files if you want.
 `;
