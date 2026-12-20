@@ -1659,6 +1659,25 @@ test('a session\'s transcript is kept on the VM and linked from its comment', as
   assert.equal(await t.column('s'), 'Done');
 });
 
+test('a secret cut short in the summary leaves none of itself in the comment', async () => {
+  // The secret starts 66 characters in, so the summary's 80-character cut goes through it.
+  const command = `${'echo padding '.repeat(5)}x`.padEnd(66, ' ') + `${BOT_PASSWORD} && sleep 600`;
+  const lines = [
+    { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { role: 'user', content: 'go' } },
+    { type: 'assistant', timestamp: '2026-12-16T12:00:02.000Z', message: { role: 'assistant', model: 'claude-opus-5-5',
+      content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command } }] } },
+    { type: 'user', timestamp: '2026-12-16T12:10:02.000Z', message: { role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join('');
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ transcript: lines }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^- 10 min 00 s · echo padding .*\[redacted\]/m);
+  for (let n = 8; n <= BOT_PASSWORD.length; n++) {
+    assert.ok(!comment.includes(BOT_PASSWORD.slice(0, n)), `the comment holds ${BOT_PASSWORD.slice(0, n)}`);
+  }
+});
+
 test('a readable record that can\'t be built leaves the raw upload and the comment intact', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { treeLimitBytes: 10 },
     script: { '*': [{ transcript: scriptedSession() }, ...done] } });

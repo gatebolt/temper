@@ -56,9 +56,9 @@ import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
-import { buildRecord, recordParts } from './session-record.ts';
+import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
-import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts } from './transcripts.ts';
+import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { parseWatchList, resolveWatchList } from './watch-list.ts';
@@ -1604,12 +1604,15 @@ function sessionTree(o: Options, run: CardRun): TreeText | null {
 
 type Readable = { record: SessionRecord } | { note: string } | null;
 
-// The readable record of the kept copy, or null with none kept. Never throws: a record that can't be built is a note.
+// The readable record of the kept copy, redacted before its summary is cut for the comment, or null with none kept.
+// Never throws: a record that can't be built is a note.
 function sessionRecord(o: Options, kept: Kept): Readable {
   if (!kept?.file) return null;
   try {
     const large = tooLarge(o, kept.file);
-    return large ? { note: large } : { record: buildRecord(kept.file, { now: o.now() }) };
+    if (large) return { note: large };
+    const forms = withJsonForms(o.secrets());
+    return { record: redactRecord(buildRecord(kept.file, { now: o.now() }), (text) => redact(text, forms, '[redacted]')) };
   } catch (err) {
     return { note: redact(firstLine(err), o.secrets()) };
   } finally {
