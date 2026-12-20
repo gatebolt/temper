@@ -276,7 +276,7 @@ step it resumes at.
    each task's commit, tick it on the card: `- [x] Add reset_tokens table (a1b2c3d)`.
    After the last task, before the final whole-branch review, run every gate
    command once yourself; `temper:check`'s first gate run reuses it while `HEAD`
-   hasn't moved. Keep the rulings from each task's final message.
+   hasn't moved. Keep the rulings from the build's final message.
 6. Go through **Choosing the review**, with `--whole-branch-reviewed`: both build
    paths end with a whole-branch review. Load `temper:check` with mode `build`,
    the review plan's fixed point, panel and quality seat, intent
