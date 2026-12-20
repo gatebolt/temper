@@ -101,14 +101,17 @@ export function transcriptUsage(file: string): Usage | null {
 }
 
 // A transcript is JSONL: a secret holding a quote, a backslash or a control character is stored escaped.
-const withJsonForms = (secrets: string[]) => secrets.filter(Boolean)
+export const withJsonForms = (secrets: string[]) => secrets.filter(Boolean)
   .flatMap((s) => [s, JSON.stringify(s).slice(1, -1)]).filter((s, i, all) => all.indexOf(s) === i);
+
+// The most bytes one upload part may hold under `limit`, leaving room for the multipart request around it.
+export const partSize = (limit: number) => Math.max(limit - HEADROOM, Math.ceil(limit / 2));
 
 // The gzipped, redacted transcript in parts that each fit under Kaneo's upload limit; joined, they gunzip whole.
 export function uploadParts({ file, secrets, limit = UPLOAD_LIMIT }: { file: string; secrets: string[]; limit?: number }) {
   const id = path.basename(file, '.jsonl');
   const bytes = gzipSync(redact(readFileSync(file, 'utf8'), withJsonForms(secrets), '[redacted]'));
-  const size = Math.max(limit - HEADROOM, Math.ceil(limit / 2));
+  const size = partSize(limit);
   const chunks: Buffer[] = [];
   for (let at = 0; at < bytes.length; at += size) chunks.push(bytes.subarray(at, at + size));
   if (chunks.length === 1) return [{ name: `${id}.jsonl.gz`, bytes: chunks[0] }];
