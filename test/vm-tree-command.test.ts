@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -13,7 +14,12 @@ import {
   touchAll,
   type FixtureName,
 } from './helpers/agent-tree-fixtures.ts';
-import { fakeVm, GIT, knows } from './helpers/fake-vm.ts';
+import { fakeVm, GIT, knows, ROOT } from './helpers/fake-vm.ts';
+// @ts-expect-error plain JavaScript
+import { makeRepo } from './helpers/git-fixture.mjs';
+// @ts-expect-error plain JavaScript
+import { hermeticEnv } from './helpers/hermetic.mjs';
+import { stopAfter } from './helpers/stop-after.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 process.env.TZ = 'UTC';
@@ -342,6 +348,49 @@ test('Ctrl-C ends the live tree with exit 0', async () => {
   assert.equal(await t.tree(), 0, t.output());
   assert.equal(count(t.stdout(), '<clear>'), 1);
   assert.equal(t.stderr(), '');
+});
+
+const ptySkip =
+  (spawnSync('python3', ['-c', 'import pty, termios']).status !== 0 && 'no python3 with pty') ||
+  (process.platform === 'linux' && process.getuid?.() === 0 && 'temper refuses root') ||
+  (!['linux', 'darwin'].includes(process.platform) && `no temper tree on ${process.platform}`);
+
+// A running build where the real command finds it: a card build on the VM, a build of a git repo on a Mac.
+function realBuild(home: string, configDir: string): string {
+  if (process.platform === 'darwin') {
+    const repo = makeRepo(join(home, 'repo'));
+    const { sessionFile, dir } = installFixture('running', { configDir, folder: encodeFolder(realpathSync(repo)) });
+    touchAll(sessionFile, dir, Date.now());
+    return repo;
+  }
+  installFixture('running', { configDir });
+  const state = statePaths(home);
+  mkdirSync(state.cards, { recursive: true });
+  writeFileSync(join(state.cards, 'TEMPER-7.json'), JSON.stringify({ sessions: [FIXTURE_FACTS.running.session] }));
+  writeFileSync(state.status, JSON.stringify({ current: { ticket: 'TEMPER-7', phase: 'build', startedAt: 'x' } }));
+  return home;
+}
+
+test('Ctrl-C in a real terminal ends the live tree with exit 0', { skip: ptySkip }, async (ctx) => {
+  const home = tempDir('temper-tree-pty-');
+  const configDir = join(home, '.claude');
+  const cwd = realBuild(home, configDir);
+  const env = { ...hermeticEnv(home), HOME: home, CLAUDE_CONFIG_DIR: configDir };
+  const child = spawn('python3', [join(ROOT, 'test', 'helpers', 'in-terminal.py')], {
+    cwd,
+    env,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  stopAfter(ctx, child);
+  const argv = [process.execPath, join(ROOT, 'bin', 'temper'), 'tree'];
+  child.stdin.end(JSON.stringify({ argv, steps: [{ wait: ' agents', after: 0.5, send: '\x03' }] }));
+  let printed = '';
+  for await (const chunk of child.stdout) printed += chunk;
+  const { shown, code, restored } = JSON.parse(printed) as { shown: string; code: number; restored: boolean };
+  assert.match(shown, /· 6 agents/);
+  assert.equal(code, 0, shown);
+  assert.doesNotMatch(shown, /Cancelled\./);
+  assert.equal(restored, true, 'the terminal is as it was');
 });
 
 // The first meta of a session, which Claude Code may be caught rewriting.
