@@ -529,6 +529,7 @@ test('a gh failure while landing leaves the card labelled for the next land, whi
   const first = await t.land();
   assert.equal(first.ok, false);
   assert.equal(first.skip, true);
+  assert.equal(first.waiting, true, 'a 502 is GitHub having a bad moment');
   assert.match(first.reason, /502/);
   let card = await t.getCard();
   assert.equal(card.column, 'In Progress');
@@ -543,6 +544,46 @@ test('a gh failure while landing leaves the card labelled for the next land, whi
   assert.match(card.description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1$/m);
   assert.ok(!card.labels.includes('ready-to-land'));
   assert.equal(t.scratchLeft(), false);
+});
+
+// GitHub's refusal of ROW-45's push (2026-12-20), from a hook on the bare repo standing in for GitHub.
+function refuseWorkflowPushes(remote) {
+  writeFileSync(join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho "refusing to allow a Personal Access Token to '
+    + 'create or update workflow \\`.github/workflows/ci.yml\\` without \\`workflow\\` scope" >&2\nexit 1\n',
+  { mode: 0o755 });
+}
+
+test('a push GitHub refuses goes to Blocked at once, with the line that says why, the fix and git\'s whole output',
+  async () => {
+    const t = await setup();
+    refuseWorkflowPushes(t.remote);
+    const result = await t.land();
+    assert.equal(result.ok, false);
+    assert.ok(!result.skip && !result.waiting, 'not left to try again');
+    const card = await t.getCard();
+    assert.equal(card.column, 'Blocked');
+    assert.ok(!card.labels.includes('ready-to-land'));
+    const line = t.lines.find((l) => / land: blocked — /.test(l));
+    assert.match(line, /without `workflow` scope/, t.lines.join('\n'));
+    assert.doesNotMatch(line, /— land error: To /);
+    const note = t.comments().find((c) => /Needs you:/.test(c));
+    assert.match(note, /Needs you: land error: remote: refusing to allow .* without `workflow` scope/);
+    assert.match(note, /give the token \*\*Workflows: Read and write\*\*/);
+    assert.match(note, /```\n[^]*\[remote rejected\][^]*\n```/, 'git\'s whole output, the To line included');
+    assert.deepEqual(t.prs.all(), []);
+  });
+
+test('a refused gh pr create goes to Blocked with the Pull requests fix, not left waiting', async () => {
+  const t = await setup();
+  writeFileSync(t.stateFile, JSON.stringify({ ...t.ghState(),
+    fail: { 'pr create': 'GraphQL: Resource not accessible by personal access token (createPullRequest)' } }));
+  const result = await t.land();
+  assert.ok(!result.ok && !result.skip && !result.waiting);
+  const card = await t.getCard();
+  assert.equal(card.column, 'Blocked');
+  const note = t.comments().find((c) => /Needs you:/.test(c));
+  assert.match(note, /not accessible by personal access token/);
+  assert.match(note, /\*\*Pull requests: Read and write\*\*/);
 });
 
 test('a mirror a card session changed leaves the card labelled, and nothing is pushed', async () => {

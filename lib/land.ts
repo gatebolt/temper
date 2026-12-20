@@ -24,6 +24,7 @@ import { COLUMN, LABEL, LANDABLE, epicRollUp } from './workflow.ts';
 import type { ColumnName } from './workflow.ts';
 import { prTitle, withTrailers } from './conventional.ts';
 import { HostError, MirrorRefusal } from './githost/github.ts';
+import { errorBlock, fixFor } from './githost/refusals.ts';
 import type { GitHost } from './githost/github.ts';
 
 const GATES_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin', 'temper-gates');
@@ -48,17 +49,32 @@ export type Land = {
 // land, `aborted` when the watcher was stopping.
 export type LandResult =
   | { ok: true; pr?: Pr; merged?: string }
-  | { ok: false; reason: string; skip?: boolean; aborted?: boolean };
+  | { ok: false; reason: string; skip?: boolean; aborted?: boolean; waiting?: boolean };
 
 const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Failure).message).trim().split('\n')[0];
 
 class Refusal extends Error {
   declare column: ColumnName;
-  constructor(reason: string, column: ColumnName = COLUMN.inProgress) {
+  declare detail: string | undefined;
+  // `detail` goes on the card's note only: the fix, and what GitHub printed.
+  constructor(reason: string, column: ColumnName = COLUMN.inProgress, detail?: string) {
     super(reason);
     this.name = 'Refusal';
     this.column = column;
+    this.detail = detail;
   }
+}
+
+const GITHUB_TOKEN_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN'];
+
+// A refusal GitHub won't change its mind about: the line that says why, then on the card the fix, when temper knows
+// it, and all GitHub printed.
+function hostRefusal(err: HostError, env: NodeJS.ProcessEnv) {
+  const printed = String(err.stderr || err.message);
+  const fix = fixFor(printed);
+  const secrets = GITHUB_TOKEN_ENV.map((name) => env[name]).filter(Boolean) as string[];
+  const detail = `${fix ? `Fix: ${fix}.\n\n` : ''}What GitHub said:\n\n${errorBlock(printed, secrets)}`;
+  return new Refusal(`land error: ${err.message}`, COLUMN.blocked, detail);
 }
 
 function configRefusal(cwd: string, host: GitHost) {
@@ -566,7 +582,10 @@ async function finishInitiativeFix({ card, board, prs, target, step }: Land): Pr
 }
 
 async function sendBack({ board, card, step }: Land, refusal: Refusal): Promise<LandResult> {
-  if (refusal.column === COLUMN.blocked) await board.moveCard(card.id, COLUMN.blocked, `Needs you: ${refusal.message}`);
+  if (refusal.column === COLUMN.blocked) {
+    await board.moveCard(card.id, COLUMN.blocked,
+      `Needs you: ${refusal.message}${refusal.detail ? `\n\n${refusal.detail}` : ''}`);
+  }
   else await board.moveCard(card.id, COLUMN.inProgress, `Land failed: ${refusal.message}`);
   await board.unlabel(card.id, LABEL.readyToLand);
   step(refusal.column === COLUMN.blocked ? 'blocked' : 'failed', refusal.message);
@@ -574,15 +593,16 @@ async function sendBack({ board, card, step }: Land, refusal: Refusal): Promise<
 }
 
 // GitHub or the network having a bad moment, or a mirror the watcher must rebuild: the card stays labelled and the
-// next cycle tries again. A push GitHub
-// refuses as not a fast-forward won't go through on a retry, and any other error would recur every cycle and hold
-// up the whole board, so both go to the user.
-function landFailure(err: unknown, kind: string | null, branch: string | null):
+// next cycle tries again (the watcher caps how long). A push GitHub refuses, as not a fast-forward or for a
+// permission, won't go through on a retry, and any other error would recur every cycle and hold up the whole board,
+// so all of them go to the user.
+function landFailure(err: unknown, kind: string | null, branch: string | null, env: NodeJS.ProcessEnv):
   { waiting: string; refusal?: undefined } | { refusal: Refusal; waiting?: undefined } {
   // The next cycle's fetch says it on the board too, and lands nothing until the mirror is rebuilt.
   if (err instanceof MirrorRefusal) return { waiting: err.message };
   if (!(err instanceof HostError)) return { refusal: new Refusal(`land error: ${firstLine(err)}`, COLUMN.blocked) };
-  if (err.kind !== 'rejected') return { waiting: firstLine(err) };
+  if (err.kind === 'transient') return { waiting: err.message };
+  if (err.kind === 'refused') return { refusal: hostRefusal(err, env) };
   if (kind === 'ticket') {
     return { refusal: new Refusal(`${branch} already exists on GitHub from an earlier PR; delete it on GitHub or `
       + 'rename, then move the card to Ready', COLUMN.blocked) };
@@ -676,14 +696,14 @@ export async function landCard({
       if (kind === 'project' && branch) {
         try { outcome = alreadyMerged(land, branch); } catch { outcome = null; }
       }
-      if (!outcome) ({ refusal, waiting } = landFailure(err, kind, branch));
+      if (!outcome) ({ refusal, waiting } = landFailure(err, kind, branch, env));
     }
   } finally {
     cleanUp();
   }
   if (waiting) {
     step('waiting', waiting);
-    return { ok: false, skip: true, reason: waiting };
+    return { ok: false, skip: true, waiting: true, reason: waiting };
   }
   if (aborted) {
     step('stopped', 'the watcher is stopping; the card stays labelled for the next land');
