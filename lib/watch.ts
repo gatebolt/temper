@@ -1562,7 +1562,9 @@ function sessionTree(o: Options, run: CardRun): TreeText | null {
     if (!file) return null;
     const bytes = treeBytes(file);
     if (bytes > o.limits.treeLimitBytes) return { note: `session too large to draw (${Math.round(bytes / 1024 / 1024)} MB)` };
-    return { lines: drawTree(readTree(file), { now: o.now(), finished: true, maxLines: 100 }) };
+    const tree = readTree(file);
+    if (tree.agents === 0) return null; // the root's own `now:` line alone is no tree
+    return { lines: drawTree(tree, { now: o.now(), finished: true, maxLines: 100 }) };
   } catch (err) {
     return { note: redact(firstLine(err), o.secrets()) };
   } finally {

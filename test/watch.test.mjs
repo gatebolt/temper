@@ -1652,6 +1652,23 @@ test('the end-of-session comment carries the session\'s agent tree', async () =>
   assert.ok(comment.includes(FIXTURE_FACTS.nested.agents[0].name), 'a known agent is drawn');
 });
 
+test('a session with no agents gets no Agents block, even with an open call', async () => {
+  const folder = tempDir('temper-tree-');
+  const file = join(folder, 'root.jsonl');
+  const dir = join(folder, 'root');
+  mkdirSync(dir);
+  writeFileSync(file, [
+    { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { content: 'go' } },
+    { type: 'assistant', timestamp: '2026-12-16T12:01:00.000Z', message: { model: 'claude-opus-5-5',
+      content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'sleep 100' } }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ tree: { file, dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.doesNotMatch(comment, /Agents|now: /);
+  assert.match(comment, /^Commits: /m);
+});
+
 test('a session too large to draw is a note, and the comment is still posted', async () => {
   const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
   const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { treeLimitBytes: 1000 },
