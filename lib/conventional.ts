@@ -34,7 +34,7 @@ export function withTrailers(message: string, { card, sessions }: { card: string
 
 // Drops Claude's Co-Authored-By lines, so a card's commits carry no Claude attribution; a person's stay.
 export function withoutClaudeCoAuthor(message: string) {
-  return message.split('\n').filter((l) => !/^co-authored-by:\s*claude(\s|<)/i.test(l)).join('\n');
+  return message.split('\n').filter((l) => !/^co-authored-by:\s*claude(\s|<|$)/i.test(l)).join('\n');
 }
 
 // Whether the message's last paragraph, below the title, is all trailers (a person's Co-Authored-By, say): git
