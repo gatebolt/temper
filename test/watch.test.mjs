@@ -1159,7 +1159,8 @@ test('a gap card under a Done Initiative is built and landed as a ticket, with i
   assert.equal(prs.length, 1);
   assert.equal(prs[0].base, 'main');
   assert.match(prs[0].head, /kan-3/);
-  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), null, 'no project branch is made again');
+  const heads = git(['--git-dir', t.repos['o/app'].remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/project/']);
+  assert.equal(heads, '', 'no project branch is made again');
 });
 
 test('a Paused initiative\'s tree is skipped; another project still builds', async () => {
