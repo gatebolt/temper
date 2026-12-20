@@ -37,6 +37,7 @@ import {
   FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
+import { breakLineMidFile, installFixture } from './helpers/agent-tree-fixtures.ts';
 import { temperProcess } from './helpers/temper-process.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -1635,6 +1636,30 @@ test('a session\'s transcript is kept on the VM and linked from its comment', as
   assert.equal(uploads[0].headers.authorization, undefined, 'no Kaneo key went to S3');
   assert.equal(gunzipped(uploads), kept);
   assert.equal(sessionLine(t), `Transcript: [${id}.jsonl.gz](${uploads[0].url})`);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+const sessionComments = (t) => t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+
+test('the end-of-session comment carries the session\'s agent tree', async () => {
+  const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^Agents:\n```\n.*[✓✗⏳?] .+ · \d+ min · .+ · \d+ calls/m);
+  assert.match(comment, /\n```\n(?:.*\n)?Commits: /);
+});
+
+test('an unreadable tree is a note, and the comment is still posted', async () => {
+  const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
+  breakLineMidFile(fixture.sessionFile, 1);
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^Agents: tree not drawn — .+$/m);
+  assert.match(comment, /^Commits: /m);
   assert.equal(await t.column('s'), 'Done');
 });
 

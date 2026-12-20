@@ -1,6 +1,6 @@
 // One card session at a time, across every linked board.
 import { checkResult, sessionComment } from './session-comment.ts';
-import type { Transcript } from './session-comment.ts';
+import type { Transcript, TreeText } from './session-comment.ts';
 import {
   accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync,
   statSync, writeFileSync,
@@ -17,6 +17,7 @@ import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
+import { clearTreeCache, drawTree, readTree } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
@@ -1538,6 +1539,20 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
+// The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
+// read or drawn is a note. The long-running watcher keeps no tree cache.
+function sessionTree(o: Options, run: CardRun): TreeText | null {
+  try {
+    const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+    if (!file) return null;
+    return { lines: drawTree(readTree(file), { now: o.now(), finished: true, maxLines: 100 }) };
+  } catch (err) {
+    return { note: redact(firstLine(err), o.secrets()) };
+  } finally {
+    clearTreeCache();
+  }
+}
+
 // The commented verdict wins over the progress line.
 async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
   transcript, versions, temper, warning }: Outcome & {
@@ -1552,7 +1567,7 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
     sessionId: run.sessionId, outcome, ms, usage: run.usage,
     fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
     verdictLine: commented ? redact(commented, o.secrets()) : run.verdictLine,
-    keys: run.keys ?? [], transcript,
+    keys: run.keys ?? [], transcript, tree: sessionTree(o, run),
   });
   await ctx.board.comment(card.id, redact(text, o.secrets()));
 }
