@@ -135,9 +135,10 @@ export function summaryLines(
 
 // The record as lines: by default the file's layout, the summary and then each section under its heading.
 // `interleaved` merges every section's lines by time, each named by its agent; `agent` keeps one node's lines alone.
+// `head: false` leaves out the title and summary, for lines that follow ones already shown.
 export function recordText(
   record: SessionRecord,
-  opts: { timeZone?: string; agent?: string; interleaved?: boolean },
+  opts: { timeZone?: string; agent?: string; interleaved?: boolean; head?: boolean },
 ): string[] {
   const { head, body } = textBlocks(record, opts);
   return [...head, ...body.flat()];
@@ -147,11 +148,13 @@ export function recordText(
 // a split never parts.
 function textBlocks(
   record: SessionRecord,
-  opts: { timeZone?: string; agent?: string; interleaved?: boolean },
+  opts: { timeZone?: string; agent?: string; interleaved?: boolean; head?: boolean },
 ): { head: string[]; body: string[][] } {
   const zone = opts.timeZone ?? 'UTC';
   const head =
-    opts.agent === undefined ? [`# Session ${record.sessionId}`, ...summaryLines(record.summary, { timeZone: zone })] : [];
+    opts.agent === undefined && opts.head !== false
+      ? [`# Session ${record.sessionId}`, ...summaryLines(record.summary, { timeZone: zone })]
+      : [];
   const sections = record.sections.filter((s) => opts.agent === undefined || s.agent.id === opts.agent);
   const body: string[][] = [];
   if (opts.interleaved) {
@@ -268,7 +271,8 @@ function byteChunks(text: string, max: number): string[] {
   return chunks;
 }
 
-function redactRecord(record: SessionRecord, clean: (text: string) => string): SessionRecord {
+// The record with `clean` applied to every text in it, before any of it is cut.
+export function redactRecord(record: SessionRecord, clean: (text: string) => string): SessionRecord {
   const { slowest, silences, timeline } = record.summary;
   return {
     sessionId: record.sessionId,

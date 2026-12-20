@@ -96,12 +96,14 @@ export function githubOf(description: unknown) {
 
 const sameRepo = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
-export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch }: {
+// `session` is the Kaneo sign-in the client uses, which a download sends as Kaneo asks.
+export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch, session }: {
   client: Client;
   projectId: string;
   workspaceId?: string;
   events?: (line: string) => void;
   fetch?: typeof globalThis.fetch;
+  session?: { url: string; token: string };
 }) {
   let project: Project | undefined;
   const getProject = async () => (project ??= await client.request('GET', `/project/${projectId}`));
@@ -427,6 +429,16 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     return { url };
   }
 
+  // An attachment's bytes. Kaneo serves them only with the token, which goes to Kaneo alone: a link on a card can
+  // point anywhere.
+  async function download(url: string): Promise<Buffer> {
+    if (!session) throw new Error('a download needs the Kaneo sign-in');
+    if (!URL.canParse(url) || new URL(url).origin !== new URL(session.url).origin) throw new Error(`${url} is not on Kaneo`);
+    const res = await fetch(url, { headers: { authorization: `Bearer ${session.token}` }, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`the download of ${url} was refused (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   async function nextCard() {
     return pickNext(await listCards());
   }
@@ -456,7 +468,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
 
   return {
     ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
-    rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload,
+    rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }
 export type Board = ReturnType<typeof createBoard>;

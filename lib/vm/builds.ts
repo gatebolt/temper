@@ -312,3 +312,9 @@ export function stillRunning(vm: Vm, build: Build) {
   const session = path.basename(build.sessionFile, '.jsonl');
   return isCardRunning({ home: vm.home, ticket: build.ticket, session });
 }
+
+// A read that may only have met a file Claude Code was rewriting: a meta caught empty or partial, an Agent line not yet
+// flushed, or a file gone between lstat and open. A live view tries again, until READS_IN_A_ROW fail.
+export const mayPass = (err: unknown) =>
+  err instanceof TreeFormatError || (err instanceof Error && 'code' in err && err.code === 'ENOENT');
+export const READS_IN_A_ROW = 3;

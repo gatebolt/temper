@@ -1,7 +1,7 @@
 import { drawTree, readTree, TreeFormatError } from '../agent-tree.ts';
 import type { Tree } from '../agent-tree.ts';
 import { readWatchSettings } from '../watch.ts';
-import { chooseBuild, parseAsk, placeBuilds, stillRunning } from './builds.ts';
+import { chooseBuild, mayPass, parseAsk, placeBuilds, READS_IN_A_ROW, stillRunning } from './builds.ts';
 import type { Build } from './builds.ts';
 import type { Vm } from './context.ts';
 import { said } from './limits-command.ts';
@@ -26,12 +26,6 @@ function header(vm: Vm, build: Build, tree: Tree, running: boolean) {
   const top = `${build.label} · ${minutes} min · ${tree.agents} agents`;
   return build.ticket === null ? top : top + limitsText(vm);
 }
-
-// A read that may only have met a file Claude Code was rewriting: a meta caught empty or partial, an Agent line not yet
-// flushed, or a file gone between lstat and open.
-const mayPass = (err: unknown) =>
-  err instanceof TreeFormatError || (err instanceof Error && 'code' in err && err.code === 'ENOENT');
-const READS_IN_A_ROW = 3;
 
 // Draws the build once, or on a terminal again every 2 s while it runs, and once more when it ends. Once a live view
 // has drawn a frame, a failed read keeps that frame up and tries again, until three fail in a row.

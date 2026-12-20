@@ -558,6 +558,17 @@ Run it again at any time to repair the setup.
   `temper tree <number>` opens one of them. It also runs on
   your Mac, from inside a repo, for the builds of that repo and its worktrees. The
   comment the watcher leaves when a card's session ends carries the final tree.
+- **`temper session`** prints a build's readable record: what each agent said, the
+  tool calls it made and the first line of each result, one timed line each. A running
+  build shows every agent's lines in time order, each named by its agent, and in a
+  terminal prints new lines every 2 s until the build ends or you press Ctrl-C. A
+  finished build is printed once, summary first, as the file the watcher attaches to
+  the card. It chooses the build as `temper tree` does (`LINK-20`, `--list`,
+  `<number>`); a card with several sessions shows the latest and lists the others.
+  `--agent <n>` shows only agent `<n>`, counted as `temper tree` draws them. On the VM
+  the watcher's secrets are redacted, and once a card's session files are gone it
+  prints the card's attachment instead. It also runs on your Mac, unredacted, for the
+  builds of the repo you're in.
 - **`temper rotate github`** asks for a new GitHub token, with
   [the same permissions](#before-you-run-the-watcher). The watcher uses it at once.
   Then delete the old token on GitHub, as it tells you.

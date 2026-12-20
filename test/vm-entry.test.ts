@@ -387,6 +387,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   limits       Show or set the stall time and the cost limit per card.
   logs         Follow what the watcher is doing.
   tree         Show a build's agents as a live tree.
+  session      Show a build's readable record, live.
   prune        Delete what finished cards and unlinked repos left on this VM.
   uninstall    Remove the watcher from this VM, and its files if you want.
 `;
@@ -406,6 +407,7 @@ test("a command's own help works on any platform and does nothing", async () => 
     'sandbox',
     'boards',
     'logs',
+    'session',
     'prune',
     'uninstall',
   ]) {
