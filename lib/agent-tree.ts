@@ -83,7 +83,7 @@ type Agent = { id: string; meta: Meta; metaFile: string; log: Log };
 const ROOT = 'session';
 const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 
-// A session larger than this is not read whole: every reader checks it.
+// A session larger than this is not read whole.
 export const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
 
 // The bytes of a session's log and its agents' files. Regular files only, by lstat.
@@ -333,7 +333,6 @@ type Entry<T> = {
   state: T;
   view: T; // `state` plus a whole last line that has no newline yet
 };
-// How one kind of reading gathers a log's lines into its state.
 type Fold<T> = { empty: () => T; add: (state: T, line: Line) => void; copy: (state: T) => T };
 const CHECK_BYTES = 4096;
 const CACHE_LIMIT = 2000;
