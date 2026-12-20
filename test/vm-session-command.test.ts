@@ -8,6 +8,7 @@ import { statePaths } from '../lib/paths.ts';
 import { buildRecord, recordText } from '../lib/session-record.ts';
 import { encodeFolder } from '../lib/vm/builds.ts';
 import { main } from '../lib/vm/main.ts';
+import { sessionCommand } from '../lib/vm/session-command.ts';
 import { FIXTURE_FACTS, installFixture, touchAll, type FixtureName } from './helpers/agent-tree-fixtures.ts';
 import { fakeVm, GIT, knows } from './helpers/fake-vm.ts';
 import { json, saveBot, SESSION, web } from './helpers/fake-web.ts';
@@ -126,6 +127,17 @@ test('--agent <n> prints only that agent of the tree, without a prefix', async (
   const want = recordText(buildRecord(sessionFile, { now: NOW }), { timeZone: 'UTC', agent: second.id });
   assert.ok(want.length > 0);
   assert.equal(t.stdout(), want.join('\n'));
+});
+
+test('a session over the size limit is refused, with --agent too, and never read', async () => {
+  const t = vm();
+  t.card('TEMPER-3', ['older']);
+  const small = sessionCommand({ treeLimitBytes: 10 });
+  for (const args of [['TEMPER-3'], ['TEMPER-3', '--agent', '1']]) {
+    assert.equal(await small.run(args, t.vm), 1, args.join(' '));
+    assert.match(t.stderr(), /^session too large to read \(0 MB\)/m);
+    assert.equal(t.stdout(), '');
+  }
 });
 
 test('--agent past the last agent says how to number them', async () => {

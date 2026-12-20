@@ -3,7 +3,7 @@ import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
 import {
   accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync,
-  lstatSync, statSync, writeFileSync,
+  statSync, writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +17,7 @@ import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
-import { clearTreeCache, drawTree, readTree } from './agent-tree.ts';
+import { clearTreeCache, drawTree, readTree, sessionBytes, TREE_LIMIT_BYTES } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
@@ -183,8 +183,6 @@ export type StatusFile = {
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 const STOP_MS = 60_000;
-// A session whose log and agent files add up to more than this is not read for its tree or its readable record.
-const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
 const READABLE_TYPE = 'text/markdown';
 const DEFAULT_LIMITS = {
   fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
@@ -1565,21 +1563,9 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
-// Regular files only, by lstat.
-function treeBytes(file: string): number {
-  const regular = (f: string) => {
-    const st = lstatSync(f, { throwIfNoEntry: false });
-    return st?.isFile() ? st.size : 0;
-  };
-  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
-  let total = regular(file);
-  if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) for (const name of readdirSync(dir)) total += regular(path.join(dir, name));
-  return total;
-}
-
 // Null when the session is small enough to read whole, else why not, in the words of what it is `for`.
 function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
-  const bytes = treeBytes(file);
+  const bytes = sessionBytes(file);
   return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
 }
 

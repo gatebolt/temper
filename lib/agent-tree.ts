@@ -84,6 +84,24 @@ type Agent = { id: string; meta: Meta; metaFile: string; log: Log };
 const ROOT = 'session';
 const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 
+// A session whose log and agent files add up to more than this is not read whole: not for its tree, its readable
+// record or temper session.
+export const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
+
+// The bytes of a session's log and its agents' files. Regular files only, by lstat.
+export function sessionBytes(sessionFile: string): number {
+  const regular = (f: string) => {
+    const st = lstatSync(f, { throwIfNoEntry: false });
+    return st?.isFile() ? st.size : 0;
+  };
+  const dir = subagentsDir(sessionFile);
+  let total = regular(sessionFile);
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const name of readdirSync(dir)) total += regular(path.join(dir, name));
+  }
+  return total;
+}
+
 export function readTree(sessionFile: string): Tree {
   const session = readLog(sessionFile, null);
   const agents = readAgents(sessionFile);

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { TreeFormatError } from '../agent-tree.ts';
+import { sessionBytes, TREE_LIMIT_BYTES, TreeFormatError } from '../agent-tree.ts';
 import { createBoard, isTemperComment, MARKER } from '../board.ts';
 import type { Comment } from '../board.ts';
 import { UsageError } from '../cli.ts';
@@ -88,7 +88,16 @@ function unprinted(record: SessionRecord, printed: Map<string, number>): Session
 // Prints the record once, or on a terminal while the build runs, then every 2 s the lines written since, until it
 // ends or Ctrl-C. A running build is shown interleaved, a finished one as the card's file lays it out. `ref` is how
 // temper tree is told the build.
-async function show(vm: Vm, build: Build, agentN: number | null, ref: string, clean: Clean): Promise<number> {
+// A session too large to read whole is refused, as the watcher refuses it, before each read: --agent too, as numbering
+// the agents reads every file.
+async function show(
+  vm: Vm,
+  build: Build,
+  agentN: number | null,
+  ref: string,
+  clean: Clean,
+  limitBytes: number,
+): Promise<number> {
   const isLive = vm.screen.isTTY && build.running;
   const interleaved = build.running;
   const timeZone = zoneOf(vm);
@@ -99,6 +108,13 @@ async function show(vm: Vm, build: Build, agentN: number | null, ref: string, cl
   let failed = 0;
   for (;;) {
     let record: SessionRecord | null = null;
+    const bytes = sessionBytes(build.sessionFile);
+    if (bytes > limitBytes) {
+      vm.err(
+        `session too large to read (${Math.round(bytes / 1024 / 1024)} MB): its raw transcript is ${build.sessionFile}`,
+      );
+      return 1;
+    }
     try {
       record = redactRecord(buildRecord(build.sessionFile, { now: vm.now() }), clean);
       failed = 0;
@@ -236,11 +252,13 @@ async function fromCard(vm: Vm, ticket: string, agentN: number | null, clean: Cl
   return code;
 }
 
-export const session: Command = {
-  name: 'session',
-  summary: "Show a build's readable record, live.",
-  runsOnMac: true,
-  help: `Usage: temper session [<ticket> | --list | <number>] [--agent <n>]
+// `treeLimitBytes`: the size past which a session is not read, the watcher's.
+export function sessionCommand({ treeLimitBytes = TREE_LIMIT_BYTES } = {}): Command {
+  return {
+    name: 'session',
+    summary: "Show a build's readable record, live.",
+    runsOnMac: true,
+    help: `Usage: temper session [<ticket> | --list | <number>] [--agent <n>]
 
 Show what a build's agents said and did, one line per message, tool call and
 result, as the readable record the watcher attaches to the card.
@@ -266,24 +284,27 @@ are gone from the VM, it prints the card's attachment, the readable record, inst
 It also runs on a Mac, from inside a git repo: there it shows the builds of that
 repo and its worktrees, unredacted. Card builds run on the watcher VM, so a ticket
 works only there.`,
-  async run(args, vm) {
-    const { ask, agent } = parse(args);
-    if (ask.kind === 'ticket' && vm.platform === 'darwin') {
-      vm.err(`card builds run on the watcher VM: run temper session ${ask.ticket} there`);
-      return 1;
-    }
-    const all = await placeBuilds(vm, 'session');
-    if (typeof all === 'string') {
-      vm.err(all);
-      return 1;
-    }
-    if (ask.kind === 'ticket' && !ticketBuilds(all, ask.ticket).length) {
-      return fromCard(vm, ask.ticket, agent, await cleaner(vm));
-    }
-    const build = await chooseBuild(vm, ask, all, 'session');
-    if (typeof build === 'number') return build;
-    if (ask.kind === 'ticket') otherSessions(vm, all, ask.ticket);
-    const ref = ask.kind === 'ticket' ? ask.ticket : String(recentBuilds(all).indexOf(build) + 1);
-    return show(vm, build, agent, ref, await cleaner(vm));
-  },
-};
+    async run(args, vm) {
+      const { ask, agent } = parse(args);
+      if (ask.kind === 'ticket' && vm.platform === 'darwin') {
+        vm.err(`card builds run on the watcher VM: run temper session ${ask.ticket} there`);
+        return 1;
+      }
+      const all = await placeBuilds(vm, 'session');
+      if (typeof all === 'string') {
+        vm.err(all);
+        return 1;
+      }
+      if (ask.kind === 'ticket' && !ticketBuilds(all, ask.ticket).length) {
+        return fromCard(vm, ask.ticket, agent, await cleaner(vm));
+      }
+      const build = await chooseBuild(vm, ask, all, 'session');
+      if (typeof build === 'number') return build;
+      if (ask.kind === 'ticket') otherSessions(vm, all, ask.ticket);
+      const ref = ask.kind === 'ticket' ? ask.ticket : String(recentBuilds(all).indexOf(build) + 1);
+      return show(vm, build, agent, ref, await cleaner(vm), treeLimitBytes);
+    },
+  };
+}
+
+export const session = sessionCommand();
