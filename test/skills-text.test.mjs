@@ -966,6 +966,11 @@ test('the ticket keeps its exact case in subjects, titles and branches, local an
   assert.match(s, /ticket keeps its exact case/);
   assert.match(s, /`<kind>\/<TICKET>-<slug>`/);
   assert.match(s, /read from the branch name/);
+  assert.match(s, /`TEMPER-95` from `feat\/TEMPER-95-local-conventions-polish`/);
+  assert.match(s, /no such prefix has no ticket/);
+  const two = s.slice(s.indexOf('## 2. Name the work'), s.indexOf('## 3.'));
+  assert.match(two, /`<kind>\/<TICKET>-<slug>`/);
+  assert.match(two, /git branch --list -i/);
   const card = skill('card').replace(/\n\s*/g, ' ');
   assert.match(card, /`feat\/KAN-12-health-endpoint`/);
   assert.match(card, /`project\/<initiative ticket>-<slug>`/);

@@ -31,8 +31,11 @@ so the history reads alike whichever route built the work.
   TEMPER-86") has none, and most asks have none. A wrong ticket can make the
   watcher treat that card as merged, so when it's unclear, ask at the slug
   question in step 2. Step 3 writes it to `.scratch/<slug>/ticket`, one line; from
-  then on the ticket is read from that file, and after finish deletes `.scratch/`,
-  the ticket is read from the branch name. With neither there is none.
+  then on the ticket is read from that file, and with no file there is none. After
+  finish deletes `.scratch/`, the ticket is read from the branch name: its leading
+  `<LETTERS>-<digits>` after `<kind>/`, as the board writes IDs (`TEMPER-95` from
+  `feat/TEMPER-95-local-conventions-polish`). A branch with no such prefix has no
+  ticket.
 - The **ticket keeps its exact case**, as the board writes it (`TEMPER-95`), in
   every subject, title and branch. A run with a ticket has the branch
   `<kind>/<TICKET>-<slug>`, the same as the watcher's; with none, `<kind>/<slug>`.
@@ -74,7 +77,10 @@ Done when all four pass.
 Propose a slug: lowercase words joined by dashes, at most 40 characters, naming
 the change itself (`csv-audit-export`). Confirm nothing already uses it — no
 branch `<kind>/<slug>` in `git branch --list` or `git ls-remote --heads origin`,
-and no folder `.claude/worktrees/<slug>`. If something does, propose another.
+and no folder `.claude/worktrees/<slug>`. When there is a ticket, also confirm no
+branch `<kind>/<TICKET>-<slug>`, the one step 3 creates, in `git branch --list -i`
+or `git ls-remote --heads origin`, compared ignoring case, as macOS refs are. If
+something does, propose another.
 
 Ask once, leading with the proposal: *Working in `<kind>/<slug>`. Change it?*
 When the ask names a card and it's unclear whether the ask is that card's build,
