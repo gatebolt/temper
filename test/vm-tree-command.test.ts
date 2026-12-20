@@ -78,7 +78,7 @@ function touchAll(sessionFile: string, dir: string, at: number) {
 }
 
 function macRepo() {
-  const repo = tempDir('temper-repo-');
+  const repo = tempDir('tree-mac-repo-');
   mkdirSync(join(repo, '.git'));
   return repo;
 }
