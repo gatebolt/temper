@@ -709,6 +709,21 @@ test('a quiet session gets a still running line naming the deepest running comma
   for (const l of quiet) assert.match(l, /^KAN-1 build: task 2\/5 — still running: pnpm test \(\d+ min\)$/);
 });
 
+test('a session that posts its own line between quiet spells gets a fresh watcher line naming the new step', async () => {
+  const fixture = installFixture('running', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: null, quietMs: 5 * MIN },
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } },
+      { emit: 'build: task 1/5 — email sign-in' }, { sleep: 200 },
+      { advanceClock: 6 * MIN }, { sleep: 200 },
+      { emit: 'build: task 2/5 — reset tokens' }, { sleep: 200 },
+      { advanceClock: 6 * MIN }, { sleep: 200 }, ...ready] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const quiet = t.events().split('\n').filter((l) => / — still (running|working)/.test(l));
+  assert.equal(quiet.length, 2, t.events());
+  assert.match(quiet[0], /^KAN-1 build: task 1\/5 — still /);
+  assert.match(quiet[1], /^KAN-1 build: task 2\/5 — still /);
+});
+
 test('a session that keeps posting gets no watcher line', async () => {
   const fixture = installFixture('running', { configDir: tempDir('temper-tree-') });
   const steps = Array.from({ length: 4 }, (_, i) => [{ emit: `build: task ${i + 1}/4 — go` }, { sleep: 100 }, { advanceClock: 4 * MIN }]).flat();

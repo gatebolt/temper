@@ -1432,7 +1432,7 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
       ?? (o.limits.stallMs !== null && t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
     if (over) { await session.stop(); return over; }
     // Only the session's own lines count as progress: this one moves no stall clock and no phase.
-    if (t - Math.max(run.lastLineAt as number, run.quietPostedAt ?? 0) >= o.limits.quietMs) {
+    if (!session.exit && t - Math.max(run.lastLineAt as number, run.quietPostedAt ?? 0) >= o.limits.quietMs) {
       o.post(quietLine(o, card, run));
       run.quietPostedAt = t;
     }
