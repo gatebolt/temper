@@ -554,7 +554,8 @@ Run it again at any time to repair the setup.
 - **`temper tree`** draws the running build's agents as a tree, marked ✓ done, ⏳ running
   or ✗ failed, and draws it again every 2 s until the build ends or you press Ctrl-C.
   `temper tree LINK-20` shows that card's latest build, `temper tree --list` numbers the
-  20 most recent builds, and `temper tree <number>` opens one of them. It also runs on
+  20 most recent builds (and any running build older than those), and
+  `temper tree <number>` opens one of them. It also runs on
   your Mac, from inside a repo, for the builds of that repo and its worktrees. The
   comment the watcher leaves when a card's session ends carries the final tree.
 - **`temper rotate github`** asks for a new GitHub token, with

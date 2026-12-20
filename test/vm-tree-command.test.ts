@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { encodeFolder } from '../lib/vm/builds.ts';
@@ -173,6 +173,49 @@ test('number opens the build from the list', async () => {
   t.card('running', 'TEMPER-7', { current: true });
   assert.equal(await t.tree('2'), 0, t.output());
   assert.match(t.stdout().split('\n')[0], /^TEMPER-3 · /);
+});
+
+// A finished session that began `minutes` after NOW's day began at 12:00, holding one line.
+function plainSession(file: string, minutes: number) {
+  mkdirSync(dirname(file), { recursive: true });
+  const at = Date.parse('2026-12-16T12:00:00.000Z') + minutes * MIN;
+  writeFileSync(file, `${JSON.stringify({ type: 'user', timestamp: new Date(at).toISOString() })}\n`);
+  const old = new Date(NOW - 48 * 60 * MIN);
+  utimesSync(file, old, old);
+}
+
+test('a running build older than the 20th is listed and opens by number', async () => {
+  const t = vm();
+  t.card('running', 'TEMPER-7', { current: true });
+  for (let i = 1; i <= 20; i++) {
+    const session = `s${i}`;
+    writeFileSync(join(t.state.cards, `T-${i}.json`), JSON.stringify({ sessions: [session] }));
+    plainSession(join(t.state.state, 'transcripts', `T-${i}`, `${session}.jsonl`), i);
+  }
+  assert.equal(await t.tree('--list'), 0, t.output());
+  const rows = t.stdout().split('\n');
+  assert.equal(rows.length, 21);
+  assert.equal(rows[0], '1  T-20  12:20  finished');
+  assert.equal(rows[20], '21  TEMPER-7  11:58  running');
+
+  assert.equal(await t.tree('21'), 0, t.output());
+  assert.match(t.stdout().split('\n')[21], /^TEMPER-7 · /);
+});
+
+test('the picker numbers running builds older than the 20th on from 21', async () => {
+  const t = mac();
+  const folder = encodeFolder(t.repo);
+  for (const name of ['running', 'failed'] as const) {
+    const { sessionFile, dir } = installFixture(name, { configDir: t.configDir, folder });
+    touchAll(sessionFile, dir, NOW - MIN);
+  }
+  for (let i = 1; i <= 20; i++) plainSession(join(t.configDir, 'projects', folder, `s${i}.jsonl`), i);
+  assert.equal(await t.tree(), 0, t.output());
+  const lines = t.stdout().split('\n');
+  assert.match(lines[0], /^21 {2}\S+ {2}11:58 {2}running$/);
+  assert.equal(lines[1], '22  main  2026-10-19 19:42  running');
+  assert.equal(lines[2], 'temper tree <number> opens one.');
+  assert.equal(lines.length, 3);
 });
 
 test('number out of range', async () => {

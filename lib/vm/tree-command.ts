@@ -138,7 +138,8 @@ Show a build's agents as a live tree.
 
   temper tree           The build that is running. With several, lists them to pick from.
   temper tree <ticket>  That card's most recent build, such as temper tree LINK-20.
-  temper tree --list    Numbers the 20 most recent builds, newest first.
+  temper tree --list    Numbers the 20 most recent builds, newest first, then
+                        any running build older than those.
   temper tree <number>  Opens that build from the list.
 
 In a terminal, a running build is drawn again every 2 s until it ends; Ctrl-C

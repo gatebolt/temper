@@ -206,6 +206,8 @@ export function localBuilds({
   return builds;
 }
 
+// The numbered list: the 20 most recent builds, then any running build older than those, all newest first.
 export function recentBuilds(builds: Build[]): Build[] {
-  return [...builds].sort((a, b) => b.startedAt - a.startedAt).slice(0, LIST_LIMIT);
+  const sorted = [...builds].sort((a, b) => b.startedAt - a.startedAt);
+  return [...sorted.slice(0, LIST_LIMIT), ...sorted.slice(LIST_LIMIT).filter((b) => b.running)];
 }
