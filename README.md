@@ -551,6 +551,9 @@ Run it again at any time to repair the setup.
   `temper logs LINK-20` shows only that card. `--no-follow` ends after the last line.
   `temper logs --sessions` shows one row per card session instead (ticket, type, minutes,
   outcome, tokens per model and cost), and takes a ticket and `--no-follow` the same way.
+  While a card session posts nothing for 5 minutes, the watcher adds a line every 5
+  minutes, such as `ROW-46 build: task 2/5 — still running: docker compose run --rm e2e (6 min)`,
+  so a busy build doesn't look stuck.
 - **`temper tree`** draws the running build's agents as a tree, marked ✓ done, ⏳ running
   or ✗ failed, and draws it again every 2 s until the build ends or you press Ctrl-C.
   `temper tree LINK-20` shows that card's latest build, `temper tree --list` numbers the
