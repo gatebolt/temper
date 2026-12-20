@@ -50,7 +50,7 @@ export const MOVE_MARKER = '🔀 temper:';
 const MOVED = `${MOVE_MARKER} Moved to `;
 
 const TYPES = LABELS.filter((l: string) => l.startsWith('type:')).map((l: string) => l.slice(5));
-const COMMENT_MAX = 10_000;
+export const COMMENT_MAX = 10_000;
 const LABEL_COLOR = '#6366f1';
 const PROJECT_ICON = 'Layout';
 const UPLOAD_TYPE = 'application/gzip';
@@ -96,12 +96,14 @@ export function githubOf(description: unknown) {
 
 const sameRepo = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
-export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch }: {
+// `session`: the client's Kaneo sign-in, which downloads send.
+export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch, session }: {
   client: Client;
   projectId: string;
   workspaceId?: string;
   events?: (line: string) => void;
   fetch?: typeof globalThis.fetch;
+  session?: { url: string; token: string };
 }) {
   let project: Project | undefined;
   const getProject = async () => (project ??= await client.request('GET', `/project/${projectId}`));
@@ -414,9 +416,10 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   // Kaneo's three-step upload: a presigned S3 PUT, made without the Kaneo key, between Kaneo's two calls.
-  async function upload(ref: string, { name, bytes }: { name: string; bytes: Buffer }): Promise<{ url: string }> {
+  async function upload(ref: string, { name, bytes, contentType = UPLOAD_TYPE }: { name: string; bytes: Buffer; contentType?: string }):
+    Promise<{ url: string }> {
     const card = await target(ref);
-    const file = { filename: name, contentType: UPLOAD_TYPE, size: bytes.length, surface: 'comment' };
+    const file = { filename: name, contentType, size: bytes.length, surface: 'comment' };
     const { key, uploadUrl, headers } = await client.request('PUT', `/task/image-upload/${card.id}`, file);
     const res = await fetch(uploadUrl, { method: 'PUT', headers: headers ?? {}, body: bytes as Uint8Array<ArrayBuffer>,
       signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
@@ -424,6 +427,16 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const { url } = await client.request('POST', `/task/image-upload/${card.id}/finalize`, { key, ...file });
     await log(card.number, `uploaded ${name}`);
     return { url };
+  }
+
+  // An attachment's bytes. Kaneo serves them only with the token, which goes to Kaneo alone: a link on a card can
+  // point anywhere.
+  async function download(url: string): Promise<Buffer> {
+    if (!session) throw new Error('a download needs the Kaneo sign-in');
+    if (!URL.canParse(url) || new URL(url).origin !== new URL(session.url).origin) throw new Error(`${url} is not on Kaneo`);
+    const res = await fetch(url, { headers: { authorization: `Bearer ${session.token}` }, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`the download of ${url} was refused (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   async function nextCard() {
@@ -455,7 +468,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
 
   return {
     ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
-    rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload,
+    rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }
 export type Board = ReturnType<typeof createBoard>;
