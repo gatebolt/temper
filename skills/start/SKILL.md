@@ -21,6 +21,24 @@ life of the run; the branch name is not.
 `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, or `main` if
 that fails. Every step below that says "default branch" means this.
 
+## Commits and titles
+
+A local run's commits and pull request title take the same shape as the watcher's,
+so the history reads alike whichever route built the work.
+
+- The **ticket** is the board card the ask names, such as `TEMPER-86`; most asks
+  name none.
+- **Commit subjects are `<type>: <what>`**, or `<type>(<ticket>): <what>` when
+  there is a ticket, the type one of feat, fix, refactor, chore, docs, test, perf,
+  build, ci, style, revert, and `<what>` lowercase. A commit that changes what the
+  code does takes the run's kind as its type; a spec or scratch commit is `chore`.
+  The Commits field of `.claude/temper.md` still rules everything else about a
+  commit. Whenever a skill in this run says to commit following the Commits
+  field, this subject is part of it.
+- **The pull request title** is `<kind>: <what>`, or `<kind>(<ticket>): <what>`,
+  the first letter of `<what>` lowered unless it opens an acronym: the same as the
+  watcher's.
+
 ## 1. Check the repo is ready
 
 Check all four. Report every one that fails, each with its fix, then stop.

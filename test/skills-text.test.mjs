@@ -423,6 +423,21 @@ test('check skips its first gate run only on the main session\'s own run of HEAD
   assert.match(s, /With a baseline, compare that run's output/);
 });
 
+test("a local run's commits and PR title follow the watcher's conventional format", () => {
+  const start = skill('start').replace(/\n\s*/g, ' ');
+  const s = start.slice(start.indexOf('## Commits and titles'), start.indexOf('## 1.'));
+  assert.match(s, /`<type>: <what>`/);
+  assert.match(s, /`<type>\(<ticket>\): <what>`/);
+  assert.match(s, /feat, fix, refactor, chore, docs, test, perf, build, ci, style, revert/);
+  assert.match(s, /A commit that changes what the code does takes the run's kind/);
+  assert.match(s, /the same as the watcher's/);
+  const finish = skill('finish').replace(/\n\s*/g, ' ');
+  const d = finish.slice(finish.indexOf('## 1. Write the description'), finish.indexOf('## 2.'));
+  assert.match(d, /start's \*\*Commits and titles\*\*/);
+  assert.match(d, /`Temper-Card: <ticket>`/);
+  assert.doesNotMatch(d, /The title is short, plain/);
+});
+
 test('finish skips its re-gate only when git shows nothing but .scratch deletions', () => {
   const finish = skill('finish').replace(/\n\s*/g, ' ');
   const s = finish.slice(finish.indexOf('## 3. Gates, once more'), finish.indexOf('## 4.'));
