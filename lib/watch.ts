@@ -17,7 +17,7 @@ import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
-import { clearTreeCache, drawTree, readTree } from './agent-tree.ts';
+import { type AgentNode, type NowCall, clearTreeCache, drawTree, readTree } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
@@ -69,7 +69,7 @@ import {
 type Limits = {
   stallMs: number | null; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
   backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number | null;
-  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number; treeLimitBytes: number;
+  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number; treeLimitBytes: number; quietMs: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
@@ -155,7 +155,7 @@ type BoardState = {
 
 type CardRun = {
   started: number | null; lastProgress: number | null; lastLine: string | null; usage: Usage | null;
-  versions: Versions | null;
+  lastLineAt: number | null; quietPostedAt: number | null; versions: Versions | null;
   result: { exitOk: boolean } | null; endedAt: number | null; endStopped: boolean; over: string | null;
   sessionId: string; keys: KeyRecord[] | null; startHead: string | null; verdictLine: string | null;
 };
@@ -186,7 +186,7 @@ const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
 const DEFAULT_LIMITS = {
   fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
-  treeLimitBytes: TREE_LIMIT_BYTES,
+  treeLimitBytes: TREE_LIMIT_BYTES, quietMs: 5 * 60_000,
 };
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
@@ -1394,6 +1394,8 @@ function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: Ca
         if (checked) run.verdictLine = redact(checked[1], o.secrets());
         if (!PROGRESS_LINE.test(line)) continue;
         run.lastProgress = o.now();
+        run.lastLineAt = run.lastProgress;
+        run.quietPostedAt = null;
         if (FIX_LINE.test(line)) run.over ??= addFixRound(o, card, state);
         // A line that comes after the session was reaped must not bring `current` back.
         if (m.current?.ticket !== card.ticket) continue;
@@ -1406,6 +1408,7 @@ function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: Ca
   });
   run.started = o.now();
   run.lastProgress = run.started;
+  run.lastLineAt = run.started;
   return session;
 }
 
@@ -1428,6 +1431,11 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
     const over = run.over ?? moves.over
       ?? (o.limits.stallMs !== null && t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
     if (over) { await session.stop(); return over; }
+    // Only the session's own lines count as progress: this one moves no stall clock and no phase.
+    if (!session.exit && t - Math.max(run.lastLineAt as number, run.quietPostedAt ?? 0) >= o.limits.quietMs) {
+      o.post(quietLine(o, card, run));
+      run.quietPostedAt = t;
+    }
     if (card.type === 'initiative') continue;
     // A session kept open after its card's end state (a background agent it never stopped) is stopped.
     const ended = await endState(ctx, card).then((e) => e?.ended, () => undefined) ?? run.endedAt !== null;
@@ -1572,6 +1580,38 @@ function sessionTree(o: Options, run: CardRun): TreeText | null {
   }
 }
 
+// The line the watcher posts while a session is quiet: the deepest running agent's open call, or `still working`.
+// Never throws, and leaves no tree cache behind: it runs inside supervise.
+function quietLine(o: Options, card: Card, run: CardRun): string {
+  const step = run.lastLine?.slice(card.ticket.length + 1).split(' — ')[0] ?? 'card: session';
+  const minutes = (since: number) => Math.max(0, Math.round((o.now() - since) / 60000));
+  const working = `${card.ticket} ${step} — still working (${minutes(run.lastLineAt as number)} min since last line)`;
+  try {
+    const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+    if (!file || treeBytes(file) > o.limits.treeLimitBytes) return working;
+    const now = deepestCall(readTree(file).root)?.now;
+    if (!now) return working;
+    let call = now.call.split('\n')[0] ?? '';
+    if (call.length > 60) call = `${call.slice(0, 59)}…`;
+    return `${card.ticket} ${step} — still running: ${call} (${minutes(now.since)} min)`;
+  } catch {
+    return working;
+  } finally {
+    clearTreeCache();
+  }
+}
+
+// An `Agent …` call only waits on its child, so the child's own call is the one named.
+function deepestCall(node: AgentNode): { now: NowCall; depth: number } | null {
+  if (node.depth > 0 && node.status !== 'running') return null;
+  let best = node.now && !node.now.call.startsWith('Agent ') ? { now: node.now, depth: node.depth } : null;
+  for (const child of node.children) {
+    const found = deepestCall(child);
+    if (found && (!best || found.depth > best.depth)) best = found;
+  }
+  return best;
+}
+
 // The commented verdict wins over the progress line.
 async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
   transcript, versions, temper, warning }: Outcome & {
@@ -1622,7 +1662,8 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   const prompt = `/temper:card ${card.ticket}${resuming ? ' resume' : ''} base=${base}`;
 
   const moves = await watchMoves(o, ctx, card, state);
-  const run: CardRun = { started: null, lastProgress: null, lastLine: null, usage: null, versions: null, result: null,
+  const run: CardRun = { started: null, lastProgress: null, lastLine: null, lastLineAt: null, quietPostedAt: null,
+    usage: null, versions: null, result: null,
     endedAt: null, endStopped: false, over: null, sessionId: randomUUID(), keys: null, startHead: null, verdictLine: null };
   state.sessions = [...(state.sessions ?? []), run.sessionId];
   writeJson(cardFile(o, card.ticket), state);
