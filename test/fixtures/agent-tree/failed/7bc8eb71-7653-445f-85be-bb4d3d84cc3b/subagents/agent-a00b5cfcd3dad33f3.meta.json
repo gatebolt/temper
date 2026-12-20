@@ -1,0 +1,10 @@
+{
+  "agentType": "general-purpose",
+  "launchedWithDefaults": true,
+  "description": "general-purpose 1",
+  "toolUseId": "toolu_019mFAyhzdhnTbNuTg6xGJTw",
+  "spawnDepth": 1,
+  "requestShape": "background",
+  "requestNonInteractive": true,
+  "stoppedByUser": true
+}

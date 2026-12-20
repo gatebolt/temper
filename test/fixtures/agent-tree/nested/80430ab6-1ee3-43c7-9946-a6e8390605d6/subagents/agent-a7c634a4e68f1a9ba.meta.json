@@ -1,0 +1,14 @@
+{
+  "agentType": "general-purpose",
+  "isBuiltIn": true,
+  "description": "Standards axis review",
+  "toolUseId": "toolu_017ajsRRLDgjSjQJ9T5sduBf",
+  "parentAgentId": "a1f033b335966a217",
+  "spawnDepth": 2,
+  "requestShape": "foreground",
+  "requestNonInteractive": true,
+  "model": "claude-opus-5-5",
+  "modelNotNamed": true,
+  "pickedEffortModel": "claude-opus-5-5",
+  "finished": true
+}

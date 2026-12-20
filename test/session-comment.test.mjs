@@ -49,3 +49,20 @@ test("checkResult reads the Result of temper's Check verdict comment, and nothin
   assert.equal(checkResult('🔧 temper: ## Check verdict\n\nno result line'), null);
   assert.equal(checkResult(undefined), null);
 });
+
+test('the tree follows the time line in a code block', () => {
+  const lines = sessionComment({ ...base, tree: { lines: ['✓ a · 1 min · x · 2 calls', '  ✗ b · 1 min · x · 1 calls'] } }).split('\n');
+  assert.deepEqual(lines.slice(1, 7), [lines[1], 'Agents:', '```', '✓ a · 1 min · x · 2 calls', '  ✗ b · 1 min · x · 1 calls', '```']);
+  assert.match(lines[1], /^Time /);
+  assert.match(lines[7], /^Commits:/);
+});
+
+test('a tree note is one line', () => {
+  const lines = sessionComment({ ...base, tree: { note: 'bad line 3' } }).split('\n');
+  assert.equal(lines[2], 'Agents: tree not drawn — bad line 3');
+  assert.match(lines[3], /^Commits:/);
+});
+
+test('no tree, or one with no lines, adds nothing', () => {
+  for (const tree of [null, undefined, { lines: [] }]) assert.doesNotMatch(sessionComment({ ...base, tree }), /Agents/);
+});

@@ -30,6 +30,7 @@ export interface RunOptions {
 export interface Vm {
   home: string;
   env: NodeJS.ProcessEnv;
+  cwd: string;
   platform: NodeJS.Platform;
   uid: number;
   user: string;
@@ -37,6 +38,8 @@ export interface Vm {
   out: (line: string) => void;
   err: (line: string) => void;
   term: Terminal;
+  // stdout, for a view that redraws itself: `out` strips the control characters that clear it.
+  screen: { isTTY: boolean; clear(): void };
   // What no output may hold: a command adds each secret as soon as it has it. `out` and `err` print *** for it.
   secrets: string[];
   // Ends with the program, not with what it leaves running. Never throws. Status 127 is a missing program, 126 one that
@@ -238,12 +241,14 @@ export function realVm(): Vm {
   return {
     home: os.homedir(),
     env,
+    cwd: process.cwd(),
     platform,
     uid,
     user: userName(env, uid),
     pluginDir: join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', '..'),
     out: hiding(secrets, (line) => stdout.write(`${line}\n`)),
     err: hiding(secrets, (line) => stderr.write(`${line}\n`)),
+    screen: { isTTY: Boolean(stdout.isTTY), clear: () => stdout.write('\x1b[H\x1b[2J') },
     term,
     secrets,
     run,

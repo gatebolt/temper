@@ -1,0 +1,10 @@
+{
+  "agentType": "web-fetch",
+  "isBuiltIn": true,
+  "description": "web-fetch 2",
+  "toolUseId": "toolu_01Ef6KZpKZ9dKKiEbJg4eqQm",
+  "spawnDepth": 1,
+  "requestShape": "foreground",
+  "requestNonInteractive": false,
+  "finished": true
+}

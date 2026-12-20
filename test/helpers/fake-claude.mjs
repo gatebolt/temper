@@ -28,12 +28,13 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //                           text as an assistant message once `file` exists
 //   {exit: code}
 //   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
+//   {tree: {file, dir}}     the session's transcript is a copy of `file`, and `dir` is copied beside it as <session id>/
 //   {transcript: text}      the session's transcript is exactly this text, from now on
 // Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
 // every event it prints, and each sh action's output as a tool result.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -97,6 +98,13 @@ for (const a of actions) {
   }
   else if ('transcript' in a) {
     if (hasSession) writeFileSync(transcript, a.transcript);
+    transcriptGiven = true;
+  }
+  else if ('tree' in a) {
+    if (hasSession) {
+      cpSync(a.tree.file, transcript);
+      cpSync(a.tree.dir, join(transcriptDir, sessionId), { recursive: true });
+    }
     transcriptGiven = true;
   }
   else if ('sleep' in a) await new Promise((r) => setTimeout(r, a.sleep));

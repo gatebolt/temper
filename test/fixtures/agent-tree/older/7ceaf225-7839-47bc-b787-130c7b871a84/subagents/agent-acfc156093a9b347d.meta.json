@@ -1,0 +1,11 @@
+{
+  "agentType": "fork",
+  "isFork": true,
+  "description": "fork 3",
+  "toolUseId": "toolu_0149Rga71tjFZVUCvk91aUCu",
+  "parentAgentId": "aeaef87c5a8a0f11e",
+  "spawnDepth": 2,
+  "requestShape": "background",
+  "requestNonInteractive": true,
+  "model": "inherit"
+}

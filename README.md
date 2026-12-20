@@ -551,6 +551,13 @@ Run it again at any time to repair the setup.
   `temper logs LINK-20` shows only that card. `--no-follow` ends after the last line.
   `temper logs --sessions` shows one row per card session instead (ticket, type, minutes,
   outcome, tokens per model and cost), and takes a ticket and `--no-follow` the same way.
+- **`temper tree`** draws the running build's agents as a tree, marked ✓ done, ⏳ running
+  or ✗ failed, and draws it again every 2 s until the build ends or you press Ctrl-C.
+  `temper tree LINK-20` shows that card's latest build, `temper tree --list` numbers the
+  20 most recent builds (and any running build older than those), and
+  `temper tree <number>` opens one of them. It also runs on
+  your Mac, from inside a repo, for the builds of that repo and its worktrees. The
+  comment the watcher leaves when a card's session ends carries the final tree.
 - **`temper rotate github`** asks for a new GitHub token, with
   [the same permissions](#before-you-run-the-watcher). The watcher uses it at once.
   Then delete the old token on GitHub, as it tells you.

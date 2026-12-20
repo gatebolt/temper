@@ -37,6 +37,7 @@ import {
   FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
+import { FIXTURE_FACTS, breakLineMidFile, installFixture } from './helpers/agent-tree-fixtures.ts';
 import { temperProcess } from './helpers/temper-process.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -1635,6 +1636,59 @@ test('a session\'s transcript is kept on the VM and linked from its comment', as
   assert.equal(uploads[0].headers.authorization, undefined, 'no Kaneo key went to S3');
   assert.equal(gunzipped(uploads), kept);
   assert.equal(sessionLine(t), `Transcript: [${id}.jsonl.gz](${uploads[0].url})`);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+const sessionComments = (t) => t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
+
+test('the end-of-session comment carries the session\'s agent tree', async () => {
+  const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^Agents:\n```\n.*[✓✗⏳?] .+ · \d+ min · .+ · \d+ calls/m);
+  assert.match(comment, /\n```\n(?:.*\n)?Commits: /);
+  assert.ok(comment.includes(FIXTURE_FACTS.nested.agents[0].name), 'a known agent is drawn');
+});
+
+test('a session with no agents gets no Agents block, even with an open call', async () => {
+  const folder = tempDir('temper-tree-');
+  const file = join(folder, 'root.jsonl');
+  const dir = join(folder, 'root');
+  mkdirSync(dir);
+  writeFileSync(file, [
+    { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { content: 'go' } },
+    { type: 'assistant', timestamp: '2026-12-16T12:01:00.000Z', message: { model: 'claude-opus-5-5',
+      content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'sleep 100' } }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ tree: { file, dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.doesNotMatch(comment, /Agents|now: /);
+  assert.match(comment, /^Commits: /m);
+});
+
+test('a session too large to draw is a note, and the comment is still posted', async () => {
+  const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { treeLimitBytes: 1000 },
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^Agents: tree not drawn — session too large to draw \(\d+ MB\)$/m);
+  assert.match(comment, /^Commits: /m);
+  assert.equal(await t.column('s'), 'Done');
+});
+
+test('an unreadable tree is a note, and the comment is still posted', async () => {
+  const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
+  breakLineMidFile(fixture.sessionFile, 1);
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^Agents: tree not drawn — .+$/m);
+  assert.match(comment, /^Commits: /m);
   assert.equal(await t.column('s'), 'Done');
 });
 

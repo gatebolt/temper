@@ -20,7 +20,7 @@ const MAX_DOLLARS = 1e9;
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
 const LATER = 'A running watcher uses it from its next card.';
 
-function said(which: Which, value: number | null): string {
+export function said(which: Which, value: number | null): string {
   if (value === null) return 'off';
   return which === 'stall' ? `${value} min` : `$${value.toFixed(2)}`;
 }
