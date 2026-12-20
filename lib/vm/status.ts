@@ -7,6 +7,7 @@ import {
   LOGOUT_FIX,
   VERSION_CHANGED,
   githubChecks,
+  permissionChecks,
   incompleteChecks,
   kaneoCheck,
   keyringChecks,
@@ -31,6 +32,7 @@ import { isLeftBy, readPause } from './pause.ts';
 import { limited } from './programs.ts';
 import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
 import { readStatus, timerFacts } from './service.ts';
+import { isRepo } from '../paths.ts';
 import type { ServiceState } from './service.ts';
 import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
@@ -111,6 +113,7 @@ async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
     ...watched.checks,
     ...watcherChecks(vm, await facts, kaneo),
     ...(await githubChecks(vm, watched.boards, await token)),
+    ...permissionChecks(vm, await facts, watched.boards && watched.boards.map((b) => b.github).filter(isRepo)),
     ...(await keyring),
   ];
 }

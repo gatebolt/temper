@@ -8,7 +8,9 @@ import { BotLoginError, withSession } from '../kaneo-auth.ts';
 import { KaneoError, createClient } from '../kaneo.ts';
 import { deleteHostKeys } from '../keys.ts';
 import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
-import { isRepo } from '../paths.ts';
+import { githubHost } from '../githost/github.ts';
+import type { PermissionCheck } from '../githost/github.ts';
+import { isRepo, mirrorDir } from '../paths.ts';
 import { resolveWatchList, watchListText } from '../watch-list.ts';
 import { readWatchSettings } from '../watch.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
@@ -16,6 +18,7 @@ import type { SandboxType } from '../sandbox.ts';
 import { boardValue, githubValue } from '../temper-md.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
+import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
 import { isInstallCut } from './install-mark.ts';
 import { holderName, lockHolder } from './lock.ts';
@@ -484,13 +487,68 @@ export function watcherChecks(vm: Vm, { state, active }: ServiceFacts, kaneo: Ch
     const who = oneLine(`${actingAs.name} (${actingAs.email})`);
     checks.push(warning('acting as', `The watcher still acts as ${who}`, 'temper stop, then temper start'));
   }
-  for (const { name, reason, passes, fix = 'run /temper:setup in one repo of that workspace' } of skipped) {
+  // A board skipped for the GitHub token's permissions is said by permissionChecks, with when it was checked.
+  for (const { name, reason, passes, fix = 'run /temper:setup in one repo of that workspace' } of skipped.filter(
+    (s) => !s.permissions,
+  )) {
     const found = oneLine(`The watcher skips ${name}: ${reason}`);
     checks.push(
       passes === true ? warning('board', found) : broken('board', found, fix === null ? undefined : oneLine(fix)),
     );
   }
   return checks;
+}
+
+const TOKEN_SETTINGS = 'https://github.com/settings/personal-access-tokens';
+const listed = (words: string[]) =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+
+const checkHere = (vm: Vm, repo: string): PermissionCheck =>
+  (
+    vm.checkPermissions ??
+    ((r) => githubHost({ repo: r, env: vm.env, mirror: mirrorDir(vm.home, r) }).checkPermissions())
+  )(repo);
+
+// Whether the watcher's GitHub token can push, push workflow files and open PRs on each repo: as the running watcher
+// last found, or, while it is stopped, found here by the same test push and PR probe.
+export function permissionChecks(vm: Vm, { state, active }: ServiceFacts, repos: string[] | null): Check[] {
+  const report = readStatus(vm);
+  const running = state === 'running' && active !== 'activating' && report;
+  const known = running
+    ? (report.permissions ?? []).map((p) => ({ ...p, when: localTime(vm, p.checkedAt) }))
+    : (repos ?? []).map((repo) => {
+        try {
+          return { repo, when: 'now', ...checkHere(vm, repo) };
+        } catch (err) {
+          return { repo, when: 'now', missing: [], unsure: firstLine(String((err as Error)?.message ?? err)) };
+        }
+      });
+  return known.map(({ repo, when, missing, unsure }) => {
+    const name = `permissions ${repo}`;
+    if (missing.length) {
+      const names = missing.map((m) => m.permission);
+      const found = oneLine(
+        `The watcher's GitHub token is missing ${listed(names)} on ${repo} (checked ${when}): ` +
+          missing.map((m) => m.why).join('; '),
+      );
+      return broken(
+        name,
+        found,
+        `give the token ${listed(names.map((n) => `${n}: Read and write`))} for ${repo} at ` +
+          `${TOKEN_SETTINGS} (a classic token needs the matching scopes); the watcher carries on by itself once it can`,
+      );
+    }
+    if (unsure) {
+      return warning(
+        name,
+        oneLine(`Can't tell whether the watcher's GitHub token can push to ${repo} (checked ${when}): ${unsure}`),
+      );
+    }
+    return ok(
+      name,
+      `The watcher's GitHub token can push, push workflow files and open PRs on ${repo} (checked ${when})`,
+    );
+  });
 }
 
 // A header takes no other characters. Sending them anyway fails as the network does.
@@ -851,7 +909,7 @@ async function tokenChecks(vm: Vm, repos: string[] | null, { token, note = '', f
     const unsure = warning('github', `can't tell whether the GitHub token works: ${user.why}`);
     return [unsure, ...checks.filter((c) => c.result !== 'warning')];
   }
-  const works = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
+  const works = 'GitHub token works';
   const unchecked = repos ? '' : ". The linked repos weren't checked: Kaneo couldn't be read";
   const found = `${works}${note}${publicNote(checks)}${unchecked}`;
   return [{ ...ok('github', found), account: accountOf(user) }, ...expiryChecks(vm, user.expires, fix), ...checks];
@@ -898,6 +956,7 @@ function fineLines(checks: Check[]): string[] {
     plugins && `${plugins} installed`,
     found('service') && all(['service', 'linger']).join(', and '),
     ...all(['kaneo', 'boards', 'github']),
+    ...checks.filter((c) => c.result === 'ok' && c.name.startsWith('permissions ')).map((c) => c.found),
     incus.length === INCUS_NAMES.length ? `Sandbox incus: ${incus.join(', ')}` : found('sandbox'),
   ].filter((line): line is string => Boolean(line));
 }

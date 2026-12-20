@@ -42,7 +42,7 @@ const { password: PASSWORD, email: EMAIL } = BOT;
 const KANEO_OK = `Kaneo reachable, acting as AI Snr Dev (${EMAIL})`;
 const TOKENS = 'https://github.com/settings/personal-access-tokens';
 const PERMISSIONS = 'Contents and Pull requests (read and write), Actions and Commit statuses (read)';
-const GITHUB_OK = "GitHub token works (read access only tested: pushing can't be tested without pushing)";
+const GITHUB_OK = 'GitHub token works';
 const DAY = 86_400_000;
 
 const REPORT = {
@@ -705,7 +705,7 @@ const WARNINGS: [string, Options, RegExp][] = [
   [
     'GitHub failing for one repo',
     { github: (path) => (path === '/repos/gatebolt/links' ? json({}, 502) : undefined) },
-    /✓ GitHub token works \(read .*\)\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
+    /✓ GitHub token works\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
   ],
   [
     'the rate limit reached',
@@ -748,7 +748,7 @@ const WARNINGS: [string, Options, RegExp][] = [
           ? json({}, 200, { 'github-authentication-token-expiration': '2026-12-30 12:00:00 UTC' })
           : undefined,
     },
-    /✓ GitHub token works \(read .*\)\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
+    /✓ GitHub token works\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
   ],
 ];
 
@@ -783,7 +783,7 @@ test('the stored GitHub token is the one tested, and one in the shell is named',
   const { code, text } = await status(t);
   assert.match(
     text,
-    /✓ GitHub token works \(read .*\)\. GITHUB_TOKEN is set in this shell, where gh uses it in place of the stored one; temper reads the stored one\n/,
+    /✓ GitHub token works\. GITHUB_TOKEN is set in this shell, where gh uses it in place of the stored one; temper reads the stored one\n/,
   );
   assert.equal(code, 0);
   const github = t.asked.filter((a) => a.url.startsWith('https://api.github.com'));
@@ -792,7 +792,7 @@ test('the stored GitHub token is the one tested, and one in the shell is named',
 
 test('without a list of repos the token itself is still tested', async () => {
   const { text } = await status(await healthy({ kaneo: () => json({}, 500) }));
-  assert.match(text, /✓ GitHub token works \(read .*\)\. The linked repos weren't checked: Kaneo couldn't be read\n/);
+  assert.match(text, /✓ GitHub token works\. The linked repos weren't checked: Kaneo couldn't be read\n/);
 });
 
 test('a repo linked to two boards is checked once, whatever its case', async () => {
@@ -1200,6 +1200,84 @@ test('who the running watcher acts as, when that is not who would sign in now', 
     await main(['status'], t.vm);
     assert.doesNotMatch(t.output().split('--\n')[1], /The watcher (isn't signed in|still acts)/);
   }
+});
+
+const WORKFLOW_WHY =
+  'remote: refusing to allow a Personal Access Token to create or update workflow ' +
+  '`.github/workflows/ci.yml` without `workflow` scope';
+
+test("status shows the watcher's last permission check on each repo, and a missing one with its fix", async () => {
+  const t = await healthy({ repos: ['gatebolt/links', 'gatebolt/ops'] });
+  t.report({
+    ...REPORT,
+    skipped: [
+      {
+        name: 'OPS (gatebolt/ops)',
+        reason: 'the GitHub token is missing Workflows on gatebolt/ops',
+        passes: false,
+        fix: 'give the token Workflows',
+        permissions: true,
+      },
+    ],
+    permissions: [
+      { repo: 'gatebolt/links', checkedAt: '2026-12-17T11:50:00.000Z', missing: [], unsure: null },
+      {
+        repo: 'gatebolt/ops',
+        checkedAt: '2026-12-17T11:58:00.000Z',
+        missing: [{ permission: 'Workflows', why: WORKFLOW_WHY }],
+        unsure: null,
+      },
+    ],
+  });
+  const { code, text } = await status(t);
+  assert.match(
+    text,
+    /\n {2}✓ The watcher's GitHub token can push, push workflow files and open PRs on gatebolt\/links \(checked 11:50\)\n/,
+  );
+  assert.ok(
+    text.includes(
+      `\n  ✗ The watcher's GitHub token is missing Workflows on gatebolt/ops (checked 11:58): ${WORKFLOW_WHY}\n` +
+        `      Fix: give the token Workflows: Read and write for gatebolt/ops at ${TOKENS} ` +
+        '(a classic token needs the matching scopes); the watcher carries on by itself once it can\n',
+    ),
+    text,
+  );
+  assert.doesNotMatch(text, /The watcher skips OPS/, 'said once, by the permission line');
+  assert.equal(code, 1);
+});
+
+test('a watcher that could not check says so as a warning', async () => {
+  const t = await healthy();
+  t.report({
+    ...REPORT,
+    permissions: [
+      { repo: 'gatebolt/links', checkedAt: '2026-12-17T11:58:00.000Z', missing: [], unsure: 'HTTP 502: Bad Gateway' },
+    ],
+  });
+  const { text } = await status(t);
+  assert.match(
+    text,
+    /\n {2}! Can't tell whether the watcher's GitHub token can push to gatebolt\/links \(checked 11:58\): HTTP 502: Bad Gateway\n/,
+  );
+});
+
+test('with the watcher stopped, status checks the permissions itself', async () => {
+  const t = await healthy({ repos: ['gatebolt/links', 'gatebolt/ops'] });
+  Object.assign(t.state, { active: 'inactive', enabled: false });
+  const asked: string[] = [];
+  t.vm.checkPermissions = (repo) => {
+    asked.push(repo);
+    return repo === 'gatebolt/ops'
+      ? { missing: [{ permission: 'Pull requests', why: 'gh: Resource not accessible (HTTP 403)' }], unsure: null }
+      : { missing: [], unsure: null };
+  };
+  const { text } = await status(t);
+  assert.deepEqual(asked.toSorted(), ['gatebolt/links', 'gatebolt/ops']);
+  assert.match(
+    text,
+    /✓ The watcher's GitHub token can push, push workflow files and open PRs on gatebolt\/links \(checked now\)/,
+  );
+  assert.match(text, /✗ The watcher's GitHub token is missing Pull requests on gatebolt\/ops \(checked now\): gh: /);
 });
 
 test('a board that is skipped for a cycle only is a warning, and a stopped watcher skips none', async () => {

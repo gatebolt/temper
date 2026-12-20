@@ -7,6 +7,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { redact } from '../events.ts';
+import type { PermissionCheck } from '../githost/github.ts';
 import { checkPlatform } from '../preflight.cjs';
 import { Cancelled, createTerminal, plain } from './terminal.ts';
 import type { Terminal } from './terminal.ts';
@@ -53,6 +54,9 @@ export interface Vm {
   sleep: (ms: number, opts?: { evenCancelled?: boolean }) => Promise<void>;
   // Aborts on the first Ctrl-C, hang-up or request to end; a second one that isn't a hang-up ends the process at once.
   signal: AbortSignal;
+  // What the GitHub token may not do on `repo`, found by a test push and a PR probe; by default through the
+  // watcher's own mirror and login. Status asks it only while the watcher is stopped.
+  checkPermissions?: (repo: string) => PermissionCheck;
 }
 
 // The reader of stdout is gone, as `head` is once it has its lines. The signal's reason, so that nobody is told.
