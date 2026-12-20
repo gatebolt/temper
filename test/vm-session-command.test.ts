@@ -414,7 +414,7 @@ test('a session with only the raw transcript has no readable record', async () =
     {},
   );
   assert.equal(await t.session('TEMPER-7'), 1, t.output());
-  assert.equal(t.stderr(), 's2 has no readable record on the card (it ended before temper 0.0.5)');
+  assert.equal(t.stderr(), 's2 has no readable record on the card (it ended before temper attached readable records)');
 });
 
 test('a ticket on no watched board is no build found', async () => {

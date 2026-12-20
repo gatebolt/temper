@@ -30,8 +30,6 @@ import { SECRETS } from './secrets.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;
-// The first temper whose watcher attached a readable record to the card.
-const READABLE_SINCE = '0.0.5';
 const AGENT_USAGE = "give --agent the agent's line in temper tree, counted from 1";
 const NUMBER = /^[1-9]\d*$/;
 
@@ -213,7 +211,7 @@ async function fromCard(vm: Vm, ticket: string, agentN: number | null, clean: Cl
     const attached = card && latestSession(await kaneo.comments(card));
     if (!attached) return void none();
     if (!attached.links.length) {
-      vm.err(`${attached.id} has no readable record on the card (it ended before temper ${READABLE_SINCE})`);
+      vm.err(`${attached.id} has no readable record on the card (it ended before temper attached readable records)`);
       return;
     }
     const parts: Buffer[] = [];
