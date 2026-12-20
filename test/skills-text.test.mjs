@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { CARD_TYPES } from '../lib/conventional.ts';
+import { CARD_TYPES, TYPES } from '../lib/conventional.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -954,4 +954,39 @@ test('the README explains the work routes and the Build line', () => {
   assert.match(r, /`\/temper:work kaneo`/);
   assert.match(r, /`- Build: local`/);
   assert.match(r, /`\/temper:work build`/);
+});
+
+test("start's and card's type lists equal TYPES", () => {
+  const list = TYPES.join(', ');
+  assert.ok(skill('start').replace(/\n\s*/g, ' ').includes(list), 'start');
+  assert.ok(skill('card').replace(/\n\s*/g, ' ').includes(list), 'card');
+});
+test('the ticket keeps its exact case in subjects, titles and branches, local and watcher alike', () => {
+  const s = skill('start').replace(/\n\s*/g, ' ');
+  assert.match(s, /ticket keeps its exact case/);
+  assert.match(s, /`<kind>\/<TICKET>-<slug>`/);
+  assert.match(s, /read from the branch name/);
+  const card = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(card, /`feat\/KAN-12-health-endpoint`/);
+  assert.match(card, /`project\/<initiative ticket>-<slug>`/);
+  assert.doesNotMatch(card, /ticket, lowercase/);
+  assert.match(card, /git branch --list -i/);
+});
+test('no Claude Code attribution anywhere', () => {
+  const s = skill('start').replace(/\n\s*/g, ' ');
+  assert.match(s, /No Claude Code attribution/);
+  const f = skill('finish').replace(/\n\s*/g, ' ');
+  assert.match(f, /nothing after it/);
+  assert.match(f, /Generated with Claude Code/);
+  assert.match(skill('card').replace(/\n\s*/g, ' '), /no `Co-Authored-By`/);
+});
+test('the bug and refactor routes commit the whole scratch folder', () => {
+  assert.match(skill('work-bug').replace(/\n\s*/g, ' '), /commit `\.scratch\/<slug>\/`/);
+  assert.match(skill('reshape').replace(/\n\s*/g, ' '), /[Cc]ommit `\.scratch\/<slug>\/`/);
+});
+test("the README's Titles and trailers covers both routes", () => {
+  const r = readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');
+  const t = r.slice(r.indexOf('**Titles and trailers.**'), r.indexOf('- **A ticket**'));
+  for (const s of ['local', 'exact case', 'Temper-Card', 'Co-Authored-By', 'Generated with Claude Code']) assert.ok(t.includes(s), s);
+  assert.match(r, /`feat\/KAN-12-health-endpoint`/);
 });

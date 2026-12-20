@@ -680,18 +680,28 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 
 ### The GitHub flow
 
-- **Titles and trailers.** Commit and PR titles are Conventional Commits with the
-  ticket as scope, such as `feat(TEMPER-6): add the health endpoint`. A commit-msg
-  hook refuses a title with no valid type, and the guard denies
-  `git commit --no-verify`. Every commit and PR ends with a `Temper-Card` trailer, and a
-  `Temper-Sessions` trailer once the card has a recorded session. The repo's own git hooks (`.git/hooks`, or husky's
-  or lefthook's `core.hooksPath`) still run, after temper's.
+- **Titles and trailers.** One set of conventions, whether the watcher builds a
+  card or you build the work locally. Commit and PR titles are Conventional
+  Commits, with the ticket as scope when there is one, such as
+  `feat(TEMPER-6): add the health endpoint`. The ticket keeps its exact case, as
+  the board writes it, in titles and branches; only the words after the colon are
+  lowercase. A run with a ticket works on `<kind>/<ticket>-<slug>`, one without on
+  `<kind>/<slug>`. Every PR for a ticket ends with a `Temper-Card` trailer. The
+  watcher's commits carry it too, and a `Temper-Sessions` trailer once the card
+  has a recorded session; local commits carry no trailers. Nothing carries Claude
+  Code attribution: no `Co-Authored-By: Claude` and no "Generated with Claude
+  Code" line. On the watcher, a commit-msg hook refuses a title with no valid
+  type, adds the scope and trailers, and strips a `Co-Authored-By: Claude` line
+  (one naming a person stays); the guard denies `git commit --no-verify`. The
+  repo's own git hooks (`.git/hooks`, or husky's or lefthook's `core.hooksPath`)
+  still run, after temper's.
 - **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
-  `feat/kan-12-health-endpoint`), from `origin/main`. When its session ends ready
+  `feat/KAN-12-health-endpoint`), from `origin/main`. When its session ends ready
   to land, the watcher's own code, never Claude, runs the gates in a fresh clone,
   pushes the branch and opens a pull request to the default branch.
-- **A project** gets one branch, `project/<initiative ticket>-<slug>`, from
-  `origin/main` when its first card starts. Each card branches from it, and each
+- **A project** gets one branch, `project/<initiative ticket>-<slug>` (such as
+  `project/KAN-1-billing`), from `origin/main` when its first card starts; one
+  made before with a lowercase ticket is still found and reused. Each card branches from it, and each
   finished card is gated and squash-merged onto it, then moves to Done: no pull
   request per card. Once every epic is Done, a wrap-up session writes the
   Initiative's wrap-up, which becomes the pull request's body, and puts any gaps
@@ -1122,7 +1132,7 @@ flowchart TD
 
 | | local feature | local bug | local refactor | `/review` | `/cleanup` | kaneo | `/project` |
 |---|---|---|---|---|---|---|---|
-| Branch | `feat/<slug>` | `fix/<slug>` | `refactor/<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `<kind>/<ticket>-<slug>` per card |
+| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `<kind>/<ticket>-<slug>` per card |
 | You type a command | `/to-spec` | — | — | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
 | Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher, unattended | the watcher, a fresh session per card |
@@ -1174,7 +1184,8 @@ In `/review`, `check` never fixes anything and never loops.
 
 Only when `check` comes out clean:
 
-1. Write the description while `.scratch/` still exists. It opens with a plain
+1. Write the description while `.scratch/` still exists. Its title and last line
+   follow [Titles and trailers](#the-github-flow). It opens with a plain
    summary: one sentence, up to four one-line bullets of what changes, and a
    Heads up of up to three lines for what you have to act on or could be caught
    out by. The full record (the spec in brief, every decision Superpowers made
@@ -1192,7 +1203,7 @@ It never merges.
 | What | Where | Lifetime |
 |---|---|---|
 | Worktree | `.claude/worktrees/<slug>` | until `/temper:cleanup` removes it |
-| Branch | `feat/`, `fix/` or `refactor/` + slug (and setup's `chore/standard-tools`) | until `/temper:cleanup` removes it; the remote copy is yours |
+| Branch | `feat/`, `fix/` or `refactor/` + slug, or + `<ticket>-<slug>` with a ticket (and setup's `chore/standard-tools`) | until `/temper:cleanup` removes it; the remote copy is yours |
 | Spec, plan, research notes, baseline | `.scratch/<slug>/` | committed on the branch, deleted before the PR |
 | Build ledger | `.superpowers/sdd/<plan>/` | Superpowers' own, gitignored, deleted when its build finishes |
 | Repo config | `.claude/temper.md` | permanent |

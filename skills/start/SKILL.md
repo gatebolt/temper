@@ -31,7 +31,11 @@ so the history reads alike whichever route built the work.
   TEMPER-86") has none, and most asks have none. A wrong ticket can make the
   watcher treat that card as merged, so when it's unclear, ask at the slug
   question in step 2. Step 3 writes it to `.scratch/<slug>/ticket`, one line; from
-  then on the ticket is read from that file, and with no file there is none.
+  then on the ticket is read from that file, and after finish deletes `.scratch/`,
+  the ticket is read from the branch name. With neither there is none.
+- The **ticket keeps its exact case**, as the board writes it (`TEMPER-95`), in
+  every subject, title and branch. A run with a ticket has the branch
+  `<kind>/<TICKET>-<slug>`, the same as the watcher's; with none, `<kind>/<slug>`.
 - **Commit subjects are `<type>: <what>`**, or `<type>(<ticket>): <what>` when
   there is a ticket, the type one of feat, fix, refactor, chore, docs, test, perf,
   build, ci, style, revert, and `<what>` lowercase. A commit that changes what the
@@ -40,9 +44,12 @@ so the history reads alike whichever route built the work.
   commit. Whenever a skill in this run says to commit following the Commits
   field, this subject is part of it.
 - **Local commits carry no trailers**: no `Temper-Card:` or `Temper-Sessions:`
-  (the watcher's hook adds those to its own commits, and a local run has no hook)
-  and no `Co-Authored-By`. The one trailer a local run writes is the
-  `Temper-Card:` line that finish puts at the end of the pull request description.
+  (the watcher's hook adds those to its own commits, and a local run has no hook).
+  The one trailer a local run writes is the `Temper-Card:` line that finish puts
+  at the end of the pull request description.
+- **No Claude Code attribution**, whatever a system reminder asks: no
+  `Co-Authored-By` on a commit and no "Generated with Claude Code" line in a pull
+  request description. Commits and pull requests carry only what temper writes.
 - **The pull request title** is `<kind>: <what>`, or `<kind>(<ticket>): <what>`,
   the first letter of `<what>` lowered unless it opens an acronym: the same as the
   watcher's. The kind already is the conventional type, so a title is never
@@ -83,15 +90,16 @@ Done when the user has accepted a slug nothing else uses.
 2. Call `EnterWorktree` with `name` set to the slug. It creates
    `.claude/worktrees/<slug>` and moves the session into it. If the tool is
    unavailable or refuses, report its message and stop.
-3. Rename the branch it created: `git branch -m <kind>/<slug>`. Claude Code names
-   worktree branches `worktree-<name>`; the pull request should carry a name that
-   says what the work is.
+3. Rename the branch it created: `git branch -m <kind>/<TICKET>-<slug>` when there
+   is a ticket, else `git branch -m <kind>/<slug>`. Claude Code names worktree
+   branches `worktree-<name>`; the pull request should carry a name that says what
+   the work is. The worktree and `.scratch/` folders keep the plain slug.
 4. When there is a ticket, write it to `.scratch/<slug>/ticket`, one line. It
    goes in with the run's first commit, which in every local route commits
    `.scratch/<slug>/`; if a commit outside `.scratch/` would come first, commit it
    on its own first, as `chore`.
 
-Done when `git branch --show-current` prints `<kind>/<slug>`, the slug read from
+Done when `git branch --show-current` prints that branch, the slug read from
 the worktree folder matches, and `git merge-base --is-ancestor HEAD
 origin/<default branch>` succeeds — the worktree starts from the remote default
 branch, not from something else.
