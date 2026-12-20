@@ -154,9 +154,9 @@ test('only the publish job runs in the environment that npm trusts', () => {
   );
 });
 
-test('CI can be dispatched, so the release can run it on its version pull request', () => {
+test('CI runs on pull requests, as the release waits for it on its version pull request', () => {
   const ci = yaml.load(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'));
-  assert.ok('workflow_dispatch' in ci.on);
+  assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'push', 'workflow_call']);
 });
 
 test('CI can only read the repository', () => {
@@ -220,6 +220,13 @@ const pr = has('pr.json') ? JSON.parse(fs.readFileSync(file)) : null;
 const runs = has('runs.json') ? JSON.parse(fs.readFileSync(S + '/runs.json')) : [];
 const open = pr && pr.state === 'open';
 const save = (p) => fs.writeFileSync(file, JSON.stringify(p));
+const saveRuns = () => fs.writeFileSync(S + '/runs.json', JSON.stringify(runs));
+// The fake finishes a run as soon as it is watched.
+const finish = (run) => { run.status = 'completed'; run.conclusion = has('ci-fails') ? 'failure' : 'success'; saveRuns(); };
+// GitHub shows a run it was just told to start again as it was, completed with its old conclusion, for a moment. Here
+// that lasts one look, or for good with run-stuck.
+const restart = (run) => { run.restarted = true; saveRuns(); };
+const runOf = (id) => runs.find((r) => String(r.id) === id) || die('HTTP 404');
 fs.appendFileSync(S + '/gh.log', args.join(' ') + '\\n');
 const cmd = args.slice(0, 2).join(' ');
 if (cmd === 'pr list') {
@@ -228,6 +235,13 @@ if (cmd === 'pr list') {
   if (has('no-pr')) die('pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)');
   if (open) die('a pull request for this branch already exists');
   save({ url: 'https://example.test/pull/1', state: 'open', head: flag('--head'), title: flag('--title') });
+  // GitHub runs CI on the pull request, but holds a run the GITHUB_TOKEN caused until someone approves it.
+  if (!has('no-pr-run')) {
+    // A run someone approved by hand may still be under way.
+    const [status, conclusion] = has('ci-running') ? ['in_progress', ''] : ['completed', has('approved') ? 'success' : 'action_required'];
+    runs.push({ id: 500 + runs.length, event: 'pull_request', head: git('rev-parse', flag('--head')), status, conclusion });
+    saveRuns();
+  }
   console.log('https://example.test/pull/1');
 } else if (cmd === 'pr close') {
   if (!open || args[2] !== pr.url) die('no such open pull request');
@@ -241,26 +255,32 @@ if (cmd === 'pr list') {
   git('update-ref', 'refs/heads/main', git('-c', 'user.name=x', '-c', 'user.email=x@x', 'commit-tree', tree, '-p', 'main', '-m', flag('--subject')));
   save({ ...pr, state: 'merged' });
 } else if (cmd === 'run list') {
-  if (flag('--workflow') !== 'ci.yml' || flag('--status') !== 'success') die('unexpected: gh ' + args.join(' '));
-  console.log(runs.filter((r) => r.head === flag('--commit') && r.conclusion === 'success').length);
+  if (flag('--workflow') !== 'ci.yml' || flag('--event') !== 'pull_request') die('unexpected: gh ' + args.join(' '));
+  // GitHub can take a moment to show a new run.
+  if (has('pr-run-late') && !has('listed')) { fs.writeFileSync(S + '/listed', ''); process.exit(0); }
+  const run = runs.filter((r) => r.head === flag('--commit')).pop();
+  if (run) console.log([run.id, run.status, run.conclusion].join(' '));
+} else if (args[0] === 'api' && args[3]?.startsWith('repos/gatebolt/temper/actions/runs/') && args[3].endsWith('/approve')) {
+  if (args[2] !== 'POST') die('unexpected: gh ' + args.join(' '));
+  if (has('approve-refused')) die('HTTP 403: Resource not accessible by integration');
+  const run = runOf(args[3].split('/')[5]);
+  if (run.conclusion !== 'action_required') die('HTTP 403: not waiting for approval');
+  restart(run);
+} else if (cmd === 'run rerun') {
+  if (!args.includes('--failed')) die('unexpected: gh ' + args.join(' '));
+  if (has('rerun-refused')) die('HTTP 403: Resource not accessible by integration');
+  restart(runOf(args[2]));
+} else if (cmd === 'run view') {
+  if (flag('--json') !== 'status' || flag('--jq') !== '.status') die('unexpected: gh ' + args.join(' '));
+  const run = runOf(args[2]);
+  if (run.restarted && run.seen && !has('run-stuck')) Object.assign(run, { status: 'in_progress', conclusion: '', restarted: false });
+  run.seen = run.restarted;
+  saveRuns();
+  console.log(run.status);
 } else if (cmd === 'run watch') {
-  const run = runs.find((r) => String(r.id) === args[2]);
-  if (!run) die('no such run');
-  if (run.conclusion !== 'success') die('X ' + run.id + ' failed');
-} else if (args[0] === 'api' && args.includes('repos/gatebolt/temper/actions/workflows/ci.yml/dispatches')) {
-  // The run starts on the branch as it is then, unless a test has the branch move first.
-  const ref = flag('--raw-field').replace(/^ref=/, '');
-  const head = has('ci-elsewhere') ? git('rev-parse', 'main') : git('rev-parse', ref);
-  const id = 900 + runs.length;
-  const conclusion = has('ci-fails') ? 'failure' : 'success';
-  runs.push({ id, event: 'workflow_dispatch', branch: ref, head, conclusion });
-  fs.writeFileSync(S + '/runs.json', JSON.stringify(runs));
-  // GitHub may answer 204 with no body, so no run id.
-  if (!has('no-run-id')) console.log(id);
-} else if (args[0] === 'api' && args[1].startsWith('repos/gatebolt/temper/actions/runs/')) {
-  const run = runs.find((r) => String(r.id) === args[1].split('/').pop());
-  if (!run) die('HTTP 404');
-  console.log([run.event, run.branch, run.head].join(' '));
+  const run = runOf(args[2]);
+  if (run.status !== 'completed') finish(run);
+  if (run.conclusion !== 'success') die('X ' + run.id + ' ' + run.conclusion);
 } else if (cmd === 'release view') {
   if (!has('release')) die('release not found');
 } else if (cmd === 'release create') {
@@ -305,6 +325,8 @@ function github() {
   for (const [name, text] of [
     ['gh', FAKE_GH],
     ['npm', FAKE_NPM],
+    // Waiting for GitHub takes no time here.
+    ['sleep', '#!/bin/sh\n'],
   ]) {
     writeFileSync(join(bin, name), text);
     chmodSync(join(bin, name), 0o755);
@@ -454,15 +476,18 @@ test('the version reaches main through a pull request', () => {
   assert.equal(g.origin('log', '-1', '--format=%s', 'main'), 'chore(release): v0.17.1');
 });
 
-test('CI runs on the version pull request, and only a pass lets it merge', () => {
+test('the version job approves CI on its pull request and merges once it passes', () => {
   const g = github();
-  const r = g.version();
-  assertReleased(g, r);
+  assertReleased(g, g.version());
   const log = g.gh();
-  const dispatched = log.search(/^api .*ci\.yml\/dispatches .*ref=release\/v0\.17\.1/m);
-  assert.ok(dispatched >= 0, log);
-  assert.ok(log.search(/^run watch 900 /m) > dispatched, log);
-  assert.ok(log.search(/^pr merge/m) > log.search(/^run watch 900 /m), log);
+  const approved = log.search(/^api --method POST repos\/gatebolt\/temper\/actions\/runs\/500\/approve$/m);
+  assert.ok(approved >= 0, log);
+  // GitHub can show the run as it was for a moment after the approval, so the job waits until it has started.
+  const viewed = log.search(/^run view 500 /m);
+  assert.ok(viewed > approved, log);
+  assert.ok(log.search(/^run watch 500 /m) > viewed, log);
+  assert.ok(log.search(/^pr merge/m) > log.search(/^run watch 500 /m), log);
+  assert.doesNotMatch(log, /dispatches/);
   const merged = /^pr merge .*--match-head-commit (\w+)/m.exec(log)?.[1];
   assert.deepEqual(
     g.runs().map((x) => x.head),
@@ -470,35 +495,91 @@ test('CI runs on the version pull request, and only a pass lets it merge', () =>
   );
 });
 
-test('CI failing on the version pull request stops the release, and running again carries on', () => {
+test('a CI run someone already approved and passed goes straight to the merge', () => {
+  const g = github();
+  g.set('approved');
+  assertReleased(g, g.version());
+  assert.doesNotMatch(g.gh(), /\/approve$|^run (watch|rerun)/m);
+});
+
+test('a CI run already under way is watched, not approved or re-run', () => {
+  const g = github();
+  g.set('ci-running');
+  assertReleased(g, g.version());
+  const log = g.gh();
+  assert.doesNotMatch(log, /\/approve$|^run rerun/m);
+  assert.match(log, /^run watch 500 /m);
+});
+
+test('a CI run that shows up late is still found', () => {
+  const g = github();
+  g.set('pr-run-late');
+  assertReleased(g, g.version());
+  assert.equal(g.gh().match(/^run list/gm)?.length, 2);
+});
+
+test('CI failing on the version pull request stops the release, and running again re-runs it', () => {
   const g = github();
   g.set('ci-fails');
   const r = g.version();
   assert.ok(r.failed);
-  assert.match(r.log, /::error::.*CI failed.*https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/900/);
+  assert.match(r.log, /::error::.*CI failed.*https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/500/);
   assert.doesNotMatch(g.gh(), /^pr merge/m);
   assert.equal(g.pr().state, 'open');
   g.unset('ci-fails');
   assertReleased(g, g.version());
-  assert.equal(g.runs().length, 2);
+  assert.match(g.gh(), /^run rerun 500 --failed/m);
+  assert.equal(g.runs().length, 1);
 });
 
-test("a CI run that is not on the pull request's commit does not let it merge", () => {
+test('a CI run GitHub never shows starting again stops the release with a link to it', () => {
   const g = github();
-  g.set('ci-elsewhere');
+  g.set('run-stuck');
   const r = g.version();
   assert.ok(r.failed);
-  assert.match(r.log, /::error::.*not on the commit/);
+  assert.match(r.log, /::error::.*https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/500.*Re-run failed jobs/);
   assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
 });
 
-test('GitHub not naming the CI run it started stops the release before the merge', () => {
+test('no CI run on the version pull request stops the release before the merge', () => {
   const g = github();
-  g.set('no-run-id');
+  g.set('no-pr-run');
   const r = g.version();
   assert.ok(r.failed);
-  assert.match(r.log, /::error::.*did not say which CI run/);
+  assert.match(r.log, /::error::.*No CI run.*https:\/\/example\.test\/pull\/1/);
   assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
+});
+
+test('a refused approval says to approve the run by hand, and running again carries on', () => {
+  const g = github();
+  g.set('approve-refused');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /Resource not accessible/);
+  assert.match(
+    r.log,
+    /::error::.*Approve https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/500 by hand.*Re-run failed jobs/,
+  );
+  assert.doesNotMatch(g.gh(), /^run watch|^pr merge/m);
+  g.unset('approve-refused');
+  assertReleased(g, g.version());
+});
+
+test('a refused re-run says to re-run CI by hand, and running again carries on', () => {
+  const g = github();
+  g.set('ci-fails');
+  assert.ok(g.version().failed);
+  g.unset('ci-fails');
+  g.set('rerun-refused');
+  const r = g.version();
+  assert.ok(r.failed);
+  assert.match(r.log, /Resource not accessible/);
+  assert.match(
+    r.log,
+    /::error::.*refused to re-run.*Re-run https:\/\/example\.test\/gatebolt\/temper\/actions\/runs\/500 by hand.*Re-run failed jobs/,
+  );
+  g.unset('rerun-refused');
+  assertReleased(g, g.version());
 });
 
 test('a version job run again after it merged gives the same commit', () => {
@@ -553,7 +634,7 @@ test('a refused merge says to merge by hand, and running again then carries on',
   assert.ok(still.failed);
   assert.equal(g.origin('rev-parse', 'release/v0.17.1'), head, 'the approved commit must stay');
   assert.equal(g.gh().match(/^pr create/gm)?.length, 1);
-  assert.equal(g.runs().length, 1, 'CI passed on this commit already');
+  assert.equal(g.gh().match(/\/approve$/gm)?.length, 1, 'CI passed on this commit already');
 
   // By hand, as a merge commit: the ruleset allows any method.
   const tree = g.origin('rev-parse', `${head}^{tree}`);

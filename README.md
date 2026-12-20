@@ -1335,8 +1335,9 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 On GitHub: **Actions > Release > Run workflow**, on `main`, with patch, minor or major.
 It runs CI, raises the version in `package.json` and `.claude-plugin/plugin.json`
-through a pull request, runs CI on that pull request and merges it itself, publishes
-`@gatebolt/temper` to npm, then tags the commit and creates the GitHub release.
+through a pull request, approves CI on that pull request and merges it itself once it
+passes, publishes `@gatebolt/temper` to npm, then tags the commit and creates the
+GitHub release.
 
 If a run fails, read its error, then choose **Re-run failed jobs**: it carries on
 where it stopped. Pressing the button again makes the next version instead. Do that
