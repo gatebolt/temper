@@ -955,3 +955,37 @@ test('the README explains the work routes and the Build line', () => {
   assert.match(r, /`- Build: local`/);
   assert.match(r, /`\/temper:work build`/);
 });
+
+test('the card tells the plan writer the Gates line runs once, after the last task', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
+  assert.match(story, /the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e/);
+  assert.match(story, /a test that does the setup twice, never a rerun of the stack/);
+  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite\./);
+  assert.match(story, /may run the compose e2e once, to see them pass, never twice/);
+  assert.match(story, /This overrides "run the full suite once before committing"/);
+  assert.match(story, /`## Global Constraints`/);
+});
+
+test('the card controller runs every gate once after the last task, and check reuses it', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
+  assert.match(story, /run every gate command once yourself/);
+  assert.match(story, /before the final whole-branch review/);
+});
+
+test('every card writer checks narrowly; a reshape step keeps its gates', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  const rules = c.slice(c.indexOf('## The rules of an unattended card'), c.indexOf('## 1. Read the card'));
+  assert.match(rules, /\*\*Checks while working\.\*\*/);
+  assert.match(rules, /an implementer, a fix agent or the Bug path/);
+  assert.match(rules, /run only the test files that mention it/);
+  assert.match(rules, /the compose e2e at most once/);
+  assert.match(rules, /A reshape step keeps its own rule/);
+});
+
+test('the watcher\'s still-running lines are not progress', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(c, /`still running:` or `still working`/);
+  assert.match(c, /they are not progress/);
+});

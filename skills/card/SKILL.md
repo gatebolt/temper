@@ -23,6 +23,13 @@ Load `temper:progress` before the first step.
 - **Stack skills.** Whoever writes code here (you, an implementer, a fix agent)
   loads `temper:stack-skills`' Writing section first (carried into each
   implementer's brief).
+- **Checks while working.** Whoever writes code here (an implementer, a fix agent
+  or the Bug path) checks each file it changes: run only the test files that
+  mention it, never a gate command or the full suite. It runs the compose e2e at
+  most once, only when it adds or changes integration or e2e tests, to see them
+  pass. The full gates run once after the last task, at `temper:check`, and at the
+  finish-equivalent's fresh clone. A reshape step keeps its own rule: the Gates
+  once on each step's commit.
 - **The watcher lands the work.** Your work ends at commits on the card's branch
   and the `ready-to-land` label. The watcher pushes the branch, opens the pull
   request and lands the card after you end, so never push, in any form, and never
@@ -91,7 +98,10 @@ Load `temper:progress` before the first step.
   without any event the session streams (a command, a result or a message), a
   commit or a card move. A card's cost, summed over its sessions, is capped only
   when the VM sets `temper limits cost`, checked before each session starts, so
-  one session can run past it. Each card has 3 fix rounds.
+  one session can run past it. Each card has 3 fix rounds. While a session posts no
+  progress line for 5 minutes, the watcher posts `still running:` or `still working`
+  lines for it, every 5 minutes; they are not progress, and they don't reset the
+  stall clock.
   A **fix round** is either of two things, and each counts once:
   - **A send-back:** the watcher sends the card back (`Land failed:`,
     `CI failed:` or `Conflict:`). The send-back is the round: the watcher has
@@ -230,10 +240,20 @@ step it resumes at.
 
 1. **Creating the worktree**, with the kind `feat`.
 2. Write the card's body to `.scratch/<slug>/spec.md`.
-3. Load `superpowers:writing-plans` on it, saving the plan to
+3. Before it writes, tell `superpowers:writing-plans`: the Gates line is checked
+   once, after the last task; it is never a Global Constraint or a task step, and
+   no task step runs the Gates line or the compose e2e. A criterion such as
+   "survives a second run" is a test that does the setup twice, never a rerun of
+   the stack. Load it on the spec, saving the plan to
    `.scratch/<slug>/plan.md`. When it offers a choice of how to execute, take the
-   one step 5 names for the plan's size. Add this section directly after the plan's
-   header, then commit the spec and plan following the Commits field of
+   one step 5 names for the plan's size. Add this line to the plan's
+   `## Global Constraints`:
+
+   ```markdown
+   - Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
+   ```
+
+   Add this section directly after the plan's header, then commit the spec and plan following the Commits field of
    `.claude/temper.md`:
 
    ```markdown
@@ -254,7 +274,9 @@ step it resumes at.
    `superpowers:executing-plans` on it, test-first, with a commit per task. A plan
    of 4 or more loads `superpowers:subagent-driven-development`. Either way, after
    each task's commit, tick it on the card: `- [x] Add reset_tokens table (a1b2c3d)`.
-   Keep the rulings from its final message.
+   Keep the rulings from its final message. After the last task, before the final
+   whole-branch review, run every gate command once yourself; `temper:check`'s
+   first gate run reuses it while `HEAD` hasn't moved.
 6. Go through **Choosing the review**, with `--whole-branch-reviewed`: both build
    paths end with a whole-branch review. Load `temper:check` with mode `build`,
    the review plan's fixed point, panel and quality seat, intent
