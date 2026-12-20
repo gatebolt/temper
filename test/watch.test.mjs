@@ -1171,9 +1171,9 @@ test('a new project branch is made from origin\'s main, never from a local branc
   t.hosts['o/app'].fetch();
   t.hosts['o/app'].ensureClone(clone, 'main');
   const planted = git([...ID, '-C', clone, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'planted']);
-  git(['-C', clone, 'branch', 'project/kan-1-ship-it', planted]);
+  git(['-C', clone, 'branch', 'project/KAN-1-ship-it', planted]);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), t.onRemote('refs/heads/main'));
+  assert.equal(t.onRemote('refs/heads/project/KAN-1-ship-it'), t.onRemote('refs/heads/main'));
 });
 
 test('a clone config planted while the project branch is made is refused before the clone is fetched into',
