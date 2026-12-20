@@ -16,7 +16,7 @@ import {
 import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
-import type { GitHost } from './githost/github.ts';
+import type { GitHost, PermissionCheck } from './githost/github.ts';
 import { clearTreeCache, drawTree, readTree } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
@@ -131,7 +131,8 @@ type Ctx = {
   projectId: string; workspaceId: string; name: string; board: Board; host: GitHost; clone: string; main: string;
   cards: Card[]; dirty?: boolean; refused?: boolean;
 };
-type Skipped = { reason: string; passes: boolean };
+type Skipped = { reason: string; passes: boolean; fix?: string | null; permissions?: true };
+type KnownPermissions = { check: PermissionCheck; at: number };
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
 
@@ -142,6 +143,7 @@ type Memo = {
   version: string | null; watcherPaused: StatusFile['watcherPaused'];
   secrets: string[]; login: ReturnType<typeof readBotLogin> | null; keys: KeyManager | null; started: boolean;
   rights: Map<string, { result: RightsResult; at: number }>; skipped: Map<string, StatusFile['skipped'][number]>;
+  permissions: Map<string, KnownPermissions>; permissionNotes: Set<string>;
   githubStamp: string | null; kaneoUntil: KaneoUntil;
 };
 
@@ -177,7 +179,10 @@ export type StatusFile = {
   actingAs: { name: string; email: string } | null;
   // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything.
   // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
-  skipped: { name: string; reason: string; passes?: boolean; fix?: string | null }[];
+  // `permissions`: skipped for the GitHub token's permissions, which `permissions` below also shows.
+  skipped: { name: string; reason: string; passes?: boolean; fix?: string | null; permissions?: true }[];
+  // The last check of the GitHub token's permissions on each repo, when it was made.
+  permissions: { repo: string; checkedAt: string; missing: PermissionCheck['missing']; unsure: string | null }[];
 };
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
@@ -392,6 +397,7 @@ function memoOf(opts: WatchOptions): Memo {
       safetyNet: null, safetyNetProblem: null, current: null, session: null, ctxs: null, timeEntries: new Map(),
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version, watcherPaused: null,
       secrets: [], login: null, keys: null, started: false, rights: new Map(), skipped: new Map(),
+      permissions: new Map(), permissionNotes: new Set(),
       githubStamp: null,
       kaneoUntil: untilStopped(opts.signal, opts.limits?.stopMs ?? STOP_MS, opts.fetch),
     });
@@ -602,6 +608,8 @@ function writeStatus(o: Options, m: Memo) {
     kaneoRequestsLastMinute: m.keys?.client().recentRequests() ?? 0,
     actingAs: botIdentity(m),
     skipped: [...m.skipped.values()],
+    permissions: [...m.permissions].map(([repo, { check, at }]) => ({ repo, checkedAt: new Date(at).toISOString(),
+      missing: check.missing, unsure: check.unsure })),
   } satisfies StatusFile);
 }
 
@@ -824,9 +832,53 @@ async function rightsProblem(o: CycleOptions, m: Memo, workspaceId: string): Pro
   return reason === null ? null : { reason, passes: false };
 }
 
-function skip(o: Options, m: Memo, projectId: string, name: string, { reason, passes }: Skipped) {
+function skip(o: Options, m: Memo, projectId: string, name: string, { reason, passes, fix, permissions }: Skipped) {
   if (m.skipped.get(projectId)?.reason !== reason) o.post(`watch: skipped — ${name}: ${reason}`);
-  m.skipped.set(projectId, { name, reason, passes });
+  m.skipped.set(projectId, { name, reason, passes, ...(fix === undefined ? {} : { fix }),
+    ...(permissions ? { permissions } : {}) });
+}
+
+const TOKEN_SETTINGS = 'https://github.com/settings/personal-access-tokens';
+const listed = (words: string[]) => (words.length < 2 ? words.join('')
+  : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+// Why the GitHub token can't do the watcher's work on `repo`, or null.
+function permissionsReason(repo: string, { missing, unsure }: PermissionCheck): Skipped | null {
+  if (missing.length) {
+    const names = missing.map((x) => x.permission);
+    return {
+      reason: `the GitHub token is missing ${listed(names)} on ${repo} (${missing.map((x) => x.why).join('; ')})`,
+      passes: false, permissions: true,
+      fix: `give the token ${listed(names.map((n) => `${n}: Read and write`))} for ${repo} at ${TOKEN_SETTINGS} `
+        + '(a classic token needs the matching scopes); the watcher carries on by itself once it can',
+    };
+  }
+  if (unsure) {
+    return { reason: `could not check the GitHub token's permissions on ${repo} (${unsure}); trying again next cycle`,
+      passes: true, permissions: true };
+  }
+  return null;
+}
+
+// Why the token can't do the watcher's work on the host's repo, or null. A check that passed stands until the next
+// claim asks afresh (`fresh`); one that didn't is made again each cycle, so a permission added is seen by itself.
+function permissionProblem(o: Options, m: Memo, host: GitHost, fresh: boolean): Skipped | null {
+  const known = m.permissions.get(host.repo);
+  const before = known && permissionsReason(host.repo, known.check);
+  if (known && !before && !fresh) return null;
+  let check: PermissionCheck;
+  try { check = host.checkPermissions(); } catch (err) { check = { missing: [], unsure: firstLine(err) }; }
+  m.permissions.set(host.repo, { check, at: o.now() });
+  const why = permissionsReason(host.repo, check);
+  if (!why && before) o.post(`watch: GitHub permissions ok — ${host.repo}`);
+  return why;
+}
+
+// Said once on the card the watcher would have started, which stays where it is.
+async function notStarted(m: Memo, board: Board, card: Card | undefined, why: Skipped) {
+  if (!card || why.passes || m.permissionNotes.has(`${card.id} ${why.reason}`)) return;
+  m.permissionNotes.add(`${card.id} ${why.reason}`);
+  await board.comment(card.id, `Not started: ${why.reason}.\n\nFix: ${why.fix}.`);
 }
 
 const isForbidden = (err: unknown) => err instanceof KaneoError && err.status === 403;
@@ -885,6 +937,12 @@ async function openBoards(o: CycleOptions, m: Memo) {
     } catch (err) {
       if (!isForbidden(err)) throw err;
       forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
+      continue;
+    }
+    const denied = permissionProblem(o, m, (opened as Cloned).host, false);
+    if (denied) {
+      skip(o, m, project.id, name, denied);
+      await notStarted(m, board, pickAcross([{ projectId: project.id, cards: asPicked(o, cards) }])?.card, denied);
       continue;
     }
     m.skipped.delete(project.id);
@@ -1806,6 +1864,12 @@ async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
     if (containersOn(o)) {
       const why = await incusNotReady(o);
       if (why) throw new WatchRefused(why);
+    }
+    const denied = permissionProblem(o, m, ctx.host, true);
+    if (denied) {
+      skip(o, m, ctx.projectId, ctx.name, denied);
+      await notStarted(m, ctx.board, card, denied);
+      return null;
     }
     try { return baseOf(o, ctx, card); } catch (err) {
       o.post(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);

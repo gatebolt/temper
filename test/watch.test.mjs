@@ -3543,6 +3543,54 @@ const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
 const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
 const landing = (land) => setup({ cards: [landingCard], script: { '*': ready }, land });
 
+// GitHub refusing the permission check's test push for want of Workflows, from a hook on the stand-in repo.
+function refuseWorkflows(t, repo = 'o/app') {
+  writeFileSync(join(t.repos[repo].remote, 'hooks', 'pre-receive'), '#!/bin/sh\nwhile read old new ref; do\n'
+    + '  case "$ref" in refs/temper/*) echo "refusing to allow a Personal Access Token to create or update workflow '
+    + '\\`.github/workflows/x.yml\\` without \\`workflow\\` scope" >&2; exit 1;; esac\ndone\n', { mode: 0o755 });
+}
+const allowWorkflows = (t, repo = 'o/app') => rmSync(join(t.repos[repo].remote, 'hooks', 'pre-receive'));
+
+test('a token missing a permission: the repo claims nothing, says so once, and carries on by itself once it is added',
+  async () => {
+    const t = await setup({ cards: [{ key: 'a', type: 'story' }], other: [{ key: 'b', type: 'story' }],
+      script: { '*': done } });
+    refuseWorkflows(t);
+    await runCycle(t.opts);
+    await runCycle(t.opts);
+    assert.deepEqual(t.prompts().map((p) => p.match(/APP-\d+|KAN-\d+/)[0]), ['APP-1'], 'the other repo carries on');
+    assert.equal(await t.column('a'), 'Ready');
+    const skips = t.events().split('\n').filter((l) => l.startsWith('watch: skipped — KAN (o/app): '));
+    assert.equal(skips.length, 1, t.events());
+    assert.match(skips[0], /missing Workflows on o\/app/);
+    assert.match(skips[0], /without `workflow` scope/);
+    const notes = t.comments('a').filter((c) => c.includes('Not started: '));
+    assert.equal(notes.length, 1, 'one comment, not one a cycle');
+    assert.match(notes[0], /Workflows: Read and write/);
+    assert.match(notes[0], /https:\/\/github\.com\/settings\/personal-access-tokens/);
+    const [kan] = t.status().permissions.filter((p) => p.repo === 'o/app');
+    assert.deepEqual(kan.missing.map((x) => x.permission), ['Workflows']);
+    assert.ok(t.status().skipped.some((s) => s.permissions && /Workflows/.test(s.fix)));
+
+    allowWorkflows(t);
+    await runCycle(t.opts);
+    assert.match(t.events(), /^watch: GitHub permissions ok — o\/app$/m);
+    assert.ok(t.prompts().some((p) => p.includes('KAN-1')), 'built once the permission is there');
+    assert.deepEqual(t.status().permissions.find((p) => p.repo === 'o/app').missing, []);
+  });
+
+test('a permission lost while the watcher runs is caught before the next claim', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'c', type: 'story' }], script: { '*': done } });
+  await runCycle(t.opts);
+  assert.equal(t.prompts().length, 1);
+  refuseWorkflows(t);
+  await runCycle(t.opts);
+  assert.equal(t.prompts().length, 1, 'nothing more is claimed');
+  const next = (await t.column('a')) === 'Ready' ? 'a' : 'c';
+  assert.equal(await t.column(next), 'Ready');
+  assert.equal(t.comments(next).filter((c) => c.includes('Not started: ')).length, 1);
+});
+
 test('a land that keeps waiting goes to Blocked after five tries over 15 minutes, naming the last error', async () => {
   const tries = [];
   let reason = 'HTTP 502: Bad Gateway';
