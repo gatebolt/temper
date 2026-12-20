@@ -33,7 +33,8 @@ export function reasonLine(stderr: string) {
 }
 
 export function failureKind(stderr: string): FailureKind {
-  const text = String(stderr);
+  // A url or repo name can hold a refusal's words, as `acme/api-404` does.
+  const text = String(stderr).replace(/'?https?:\/\/[^\s']+'?/g, '');
   if (NOT_FAST_FORWARD.test(text)) return 'rejected';
   if (BAD_MOMENT.test(text)) return 'transient';
   if (REFUSAL.test(text)) return 'refused';

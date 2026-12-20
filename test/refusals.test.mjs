@@ -40,6 +40,9 @@ test('only network blips and 5xx are passing; a refusal or anything unforeseen i
     'error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: stream error',
     'Post "https://api.github.com/graphql": unexpected EOF',
     'Get "https://api.github.com/repos/o/r": context deadline exceeded',
+    // A url or repo name holding a refusal's words is no refusal.
+    "fatal: unable to access 'https://github.com/acme/api-404.git/': Could not resolve host: github.com",
+    'fatal: unable to access https://github.com/acme/denied-list.git/: Connection timed out',
   ];
   for (const stderr of passing) assert.equal(failureKind(stderr), 'transient', stderr);
   const refused = [
