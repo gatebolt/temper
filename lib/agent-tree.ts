@@ -248,6 +248,8 @@ function eventFold(forkId: string | null): Fold<Events> {
         state.started = endsReplay(lineBlocks, forkId);
         return;
       }
+      // Claude Code also keeps each request's messages (`api-request-blob`), untimed: they repeat the session's own.
+      if (line.type !== 'assistant' && line.type !== 'user') return;
       const at = lineTime(line);
       for (const block of lineBlocks) {
         if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim() !== '') {

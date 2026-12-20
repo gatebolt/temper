@@ -574,6 +574,28 @@ test('readEvents: thinking shows only when not blank, results keep string conten
   ]);
 });
 
+test("readEvents: Claude Code's untimed request records are not the session's lines", () => {
+  const { sessionFile } = install('nested');
+  const before = readEvents(sessionFile, 'session');
+  // Newer Claude Code versions keep each request's messages beside the session's own lines, with no timestamp.
+  appendFileSync(
+    sessionFile,
+    `${JSON.stringify({
+      type: 'api-request-blob',
+      sessionId: 's',
+      hash: 'h',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'ponder again' },
+          { type: 'tool_use', id: 'toolu_blob', name: 'Bash', input: { command: 'cd /x && ls' } },
+        ],
+      },
+    })}\n`,
+  );
+  assert.deepEqual(readEvents(sessionFile, 'session'), before);
+});
+
 test("readEvents: a fork's replayed parent lines are left out", () => {
   const fork = FIXTURE_FACTS.older.agents.find((agent) => agent.forked)!;
   const { sessionFile } = install('older');
