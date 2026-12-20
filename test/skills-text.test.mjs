@@ -470,6 +470,23 @@ test('finish skips its re-gate only when git shows nothing but .scratch deletion
   assert.match(s, /`finish: gates — skipped/);
 });
 
+test('the local build and the card give the plan writer the same check rule, word for word', () => {
+  const squash = (s) => s.replace(/\n\s*/g, ' ');
+  const f = squash(skill('work-feature'));
+  const b2b3 = f.slice(f.indexOf('### B2. Write the plan'), f.indexOf('### B4.'));
+  const c = squash(skill('card'));
+  for (const phrase of [
+    'the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e',
+    'a test that does the setup twice, never a rerun of the stack',
+    '- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it\'s known by; when none do, run no tests; never a gate command or the full suite.',
+    'may run the compose e2e once, to see them pass, never twice',
+  ]) {
+    assert.ok(b2b3.includes(phrase), `work-feature: ${phrase}`);
+    assert.ok(c.includes(phrase), `card: ${phrase}`);
+  }
+  assert.match(b2b3, /`## Global Constraints`/);
+});
+
 test('feature implementers test by reference; the controller runs the gates once at the end', () => {
   const f = skill('work-feature').replace(/\n\s*/g, ' ');
   const start = f.indexOf('## Handing back to temper');
@@ -954,4 +971,39 @@ test('the README explains the work routes and the Build line', () => {
   assert.match(r, /`\/temper:work kaneo`/);
   assert.match(r, /`- Build: local`/);
   assert.match(r, /`\/temper:work build`/);
+});
+
+test('the card tells the plan writer the Gates line runs once, after the last task', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
+  assert.match(story, /the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e/);
+  assert.match(story, /a test that does the setup twice, never a rerun of the stack/);
+  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite\./);
+  assert.match(story, /may run the compose e2e once, to see them pass, never twice/);
+  assert.match(story, /This overrides "run the full suite once before committing"/);
+  assert.match(story, /`## Global Constraints`/);
+});
+
+test('the card controller runs every gate once after the last task, and check reuses it', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
+  assert.match(story, /run every gate command once yourself/);
+  assert.match(story, /before the final whole-branch review/);
+  assert.match(story, /`temper:check`'s first gate run reuses it while `HEAD` hasn't moved/);
+});
+
+test('every card writer checks narrowly; a reshape step keeps its gates', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  const rules = c.slice(c.indexOf('## The rules of an unattended card'), c.indexOf('## 1. Read the card'));
+  assert.match(rules, /\*\*Checks while working\.\*\*/);
+  assert.match(rules, /you, an implementer, a fix agent or the Bug path/);
+  assert.match(rules, /run only the test files that mention it/);
+  assert.match(rules, /the compose e2e at most once/);
+  assert.match(rules, /A reshape step keeps its own rule/);
+});
+
+test('the watcher\'s still-running lines are not progress', () => {
+  const c = skill('card').replace(/\n\s*/g, ' ');
+  assert.match(c, /`still running:` or `still working`/);
+  assert.match(c, /they are not progress/);
 });
