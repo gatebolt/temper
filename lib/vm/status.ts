@@ -113,7 +113,7 @@ async function webChecks(vm: Vm, facts: Promise<ServiceFacts>) {
     ...watched.checks,
     ...watcherChecks(vm, await facts, kaneo),
     ...(await githubChecks(vm, watched.boards, await token)),
-    ...permissionChecks(vm, await facts, watched.boards && watched.boards.map((b) => b.github).filter(isRepo)),
+    ...(await permissionChecks(vm, await facts, watched.boards && watched.boards.map((b) => b.github).filter(isRepo))),
     ...(await keyring),
   ];
 }

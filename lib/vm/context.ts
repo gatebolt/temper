@@ -56,7 +56,7 @@ export interface Vm {
   signal: AbortSignal;
   // What the GitHub token may not do on `repo`, found by a test push and a PR probe; by default through the
   // watcher's own mirror and login. Status asks it only while the watcher is stopped.
-  checkPermissions?: (repo: string) => PermissionCheck;
+  checkPermissions?: (repo: string) => Promise<PermissionCheck>;
 }
 
 // The reader of stdout is gone, as `head` is once it has its lines. The signal's reason, so that nobody is told.

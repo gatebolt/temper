@@ -9,6 +9,7 @@ import { limits } from './limits-command.ts';
 import { install } from './install.ts';
 import { CommandRunning } from './lock.ts';
 import { logs } from './logs.ts';
+import { checkPermissions } from './permissions-command.ts';
 import { prune } from './prune.ts';
 import { rotate } from './rotate.ts';
 import { sandbox } from './sandbox-command.ts';
@@ -81,7 +82,7 @@ async function dispatch(argv: string[], vm: Vm): Promise<number> {
     vm.out(versionText(readVersion(vm.pluginDir)));
     return 0;
   }
-  const command = [...COMMANDS, finishUpdate, scheduledUpdate].find((c) => c.name === name);
+  const command = [...COMMANDS, finishUpdate, scheduledUpdate, checkPermissions].find((c) => c.name === name);
   if (!command) {
     vm.err(`temper: there is no ${name.startsWith('-') ? 'option' : 'command'} ${name}. temper --help lists them.`);
     return 2;

@@ -1265,7 +1265,7 @@ test('with the watcher stopped, status checks the permissions itself', async () 
   const t = await healthy({ repos: ['gatebolt/links', 'gatebolt/ops'] });
   Object.assign(t.state, { active: 'inactive', enabled: false });
   const asked: string[] = [];
-  t.vm.checkPermissions = (repo) => {
+  t.vm.checkPermissions = async (repo) => {
     asked.push(repo);
     return repo === 'gatebolt/ops'
       ? { missing: [{ permission: 'Pull requests', why: 'gh: Resource not accessible (HTTP 403)' }], unsure: null }
@@ -1515,7 +1515,9 @@ test('programs that never answer are cut off, and each says so', async () => {
     limits.push(options?.timeoutMs);
     return run(cmd, args, { ...options, timeoutMs: 200 });
   };
+  const started = Date.now();
   const { code, text } = await status(t);
+  assert.ok(Date.now() - started < 30_000, `status took ${Date.now() - started} ms`);
   assert.equal(code, 1);
   assert.ok(
     limits.every((ms) => ms !== undefined && ms <= 8000),
@@ -1524,6 +1526,10 @@ test('programs that never answer are cut off, and each says so', async () => {
   assert.match(text, /✗ systemd can't say whether the watcher runs: systemctl gave no answer/);
   assert.match(text, /! can't tell whether the watcher stays on when you log out: loginctl gave no answer/);
   assert.match(text, /! can't read the GitHub token: gh gave no answer/);
+  assert.match(
+    text,
+    /! Can't tell whether the watcher's GitHub token can push to gatebolt\/links \(checked now\): GitHub gave no answer in time\n/,
+  );
 });
 
 test('Ctrl-C ends it without a report', async () => {

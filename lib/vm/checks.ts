@@ -8,9 +8,8 @@ import { BotLoginError, withSession } from '../kaneo-auth.ts';
 import { KaneoError, createClient } from '../kaneo.ts';
 import { deleteHostKeys } from '../keys.ts';
 import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
-import { githubHost } from '../githost/github.ts';
 import type { PermissionCheck } from '../githost/github.ts';
-import { isRepo, mirrorDir } from '../paths.ts';
+import { isRepo } from '../paths.ts';
 import { resolveWatchList, watchListText } from '../watch-list.ts';
 import { readWatchSettings } from '../watch.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
@@ -504,27 +503,36 @@ const TOKEN_SETTINGS = 'https://github.com/settings/personal-access-tokens';
 const listed = (words: string[]) =>
   words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 
-const checkHere = (vm: Vm, repo: string): PermissionCheck =>
-  (
-    vm.checkPermissions ??
-    ((r) => githubHost({ repo: r, env: vm.env, mirror: mirrorDir(vm.home, r) }).checkPermissions())
-  )(repo);
+// Run in its own process: the check's git and gh calls block until they end, and a GitHub that never answers would
+// hold up every other check.
+async function checkHere(vm: Vm, repo: string): Promise<PermissionCheck> {
+  if (vm.checkPermissions) return vm.checkPermissions(repo);
+  const service = asService(vm);
+  const script = path.join(vm.pluginDir, 'bin', 'temper');
+  const r = await service.run(service.node, [script, 'check-permissions', repo]);
+  if (r.status === 0) return JSON.parse(r.stdout) as PermissionCheck;
+  if (r.status === 130 && vm.signal.aborted) throw new Cancelled();
+  return { missing: [], unsure: r.status === 124 ? 'GitHub gave no answer in time' : whyFailed(r) };
+}
 
 // Whether the watcher's GitHub token can push, push workflow files and open PRs on each repo: as the running watcher
 // last found, or, while it is stopped, found here by the same test push and PR probe.
-export function permissionChecks(vm: Vm, { state, active }: ServiceFacts, repos: string[] | null): Check[] {
+export async function permissionChecks(vm: Vm, { state, active }: ServiceFacts, repos: string[] | null) {
   const report = readStatus(vm);
   const running = state === 'running' && active !== 'activating' && report;
   const known = running
     ? (report.permissions ?? []).map((p) => ({ ...p, when: localTime(vm, p.checkedAt) }))
-    : (repos ?? []).map((repo) => {
-        try {
-          return { repo, when: 'now', ...checkHere(vm, repo) };
-        } catch (err) {
-          return { repo, when: 'now', missing: [], unsure: firstLine(String((err as Error)?.message ?? err)) };
-        }
-      });
-  return known.map(({ repo, when, missing, unsure }) => {
+    : await Promise.all(
+        (repos ?? []).map(async (repo) => {
+          try {
+            return { repo, when: 'now', ...(await checkHere(vm, repo)) };
+          } catch (err) {
+            if (err instanceof Cancelled) throw err;
+            return { repo, when: 'now', missing: [], unsure: firstLine(String((err as Error)?.message ?? err)) };
+          }
+        }),
+      );
+  return known.map(({ repo, when, missing, unsure }): Check => {
     const name = `permissions ${repo}`;
     if (missing.length) {
       const names = missing.map((m) => m.permission);
