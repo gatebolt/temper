@@ -16,10 +16,18 @@ process.env.TZ = 'UTC';
 const NOW = Date.parse('2026-12-16T12:10:00.000Z');
 const MIN = 60_000;
 const USAGE = 'say which build: temper tree, temper tree <ticket>, temper tree --list or temper tree <number>';
-const MAC_GIT = knows({
-  ...GIT,
-  'rev-parse --show-toplevel': '[ -d .git ] && pwd || { echo "fatal: not a git repository" >&2; exit 128; }',
-});
+// As the real git: the nearest folder up with a .git, which in a worktree is a file naming the main .git's worktrees/<name>.
+const FIND_REPO = `d=$(pwd); while [ "$d" != / ] && [ ! -e "$d/.git" ]; do d=\${d%/*}; d=\${d:-/}; done
+  [ -e "$d/.git" ] || { echo "fatal: not a git repository" >&2; exit 128; }`;
+const COMMON_DIR = `${FIND_REPO}
+  if [ -d "$d/.git" ]; then echo "$d/.git"; else read -r line < "$d/.git"; g=\${line#gitdir: }; echo "\${g%/worktrees/*}"; fi`;
+const macGit = (commonDir = COMMON_DIR) =>
+  knows({
+    ...GIT,
+    'rev-parse --path-format=absolute --git-common-dir': commonDir,
+    'rev-parse --show-toplevel': `${FIND_REPO}\n  echo "$d"`,
+  });
+const MAC_GIT = macGit();
 
 type Options = Parameters<typeof fakeVm>[0];
 
@@ -195,12 +203,38 @@ test('on macOS tree runs while status still refuses', async () => {
   );
   assert.deepEqual(
     t.calls('git').map((c) => c.args),
-    [['rev-parse', '--show-toplevel']],
+    [['rev-parse', '--path-format=absolute', '--git-common-dir']],
   );
 
   const status = mac();
   assert.equal(await main(['status'], status.vm), 1);
   assert.equal(status.stderr(), PLATFORM_REFUSAL);
+});
+
+test("on macOS, from a worktree, it shows the main checkout's builds and its worktrees'", async () => {
+  const repo = macRepo();
+  const worktree = join(repo, '.claude', 'worktrees', 'x');
+  mkdirSync(join(repo, '.git', 'worktrees', 'x'), { recursive: true });
+  mkdirSync(worktree, { recursive: true });
+  writeFileSync(join(worktree, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'x')}\n`);
+  const t = mac(repo, { cwd: worktree });
+  const own = installFixture('older', { configDir: t.configDir, folder: encodeFolder(repo) });
+  const sibling = installFixture('failed', {
+    configDir: t.configDir,
+    folder: encodeFolder(join(repo, '.claude', 'worktrees', 'y')),
+  });
+  for (const { sessionFile, dir } of [own, sibling]) touchAll(sessionFile, dir, NOW - 60 * MIN * 48);
+  assert.equal(await t.tree('--list'), 0, t.output());
+  assert.equal(t.stdout(), ['1  main  2026-10-19 19:42  finished', '2  main  2026-09-24 15:32  finished'].join('\n'));
+});
+
+test('on macOS, in a submodule, it keeps to the submodule', async () => {
+  const repo = macRepo();
+  const t = mac(repo, { programs: { git: macGit('echo /elsewhere/.git/modules/sub') } });
+  const { sessionFile, dir } = installFixture('older', { configDir: t.configDir, folder: encodeFolder(repo) });
+  touchAll(sessionFile, dir, NOW - 60 * MIN * 48);
+  assert.equal(await t.tree('--list'), 0, t.output());
+  assert.equal(t.stdout(), '1  main  2026-09-24 15:32  finished');
 });
 
 test('on macOS a ticket says to run it on the VM', async () => {

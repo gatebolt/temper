@@ -94,12 +94,21 @@ async function show(vm: Vm, build: Build): Promise<number> {
 // The builds of this place: the watcher's cards on the VM, the repo you're in on a Mac. A string is what went wrong.
 async function builds(vm: Vm): Promise<Build[] | string> {
   if (vm.platform !== 'darwin') return cardBuilds({ home: vm.home, env: vm.env });
-  const top = await vm.run('git', ['rev-parse', '--show-toplevel'], { cwd: vm.cwd });
-  const repoTop = top.stdout.trim();
-  if (top.status !== 0 || !repoTop) {
-    return "temper tree: run it from inside a git repo: it shows the builds of the repo you're in";
-  }
+  const repoTop = await mainCheckout(vm);
+  if (!repoTop) return "temper tree: run it from inside a git repo: it shows the builds of the repo you're in";
   return localBuilds({ home: vm.home, env: vm.env, repoTop, now: vm.now() });
+}
+
+// The main checkout, also from one of its worktrees: the folder that holds the common .git. A submodule's or a bare
+// repo's common dir is no such .git, so there it is the checkout you're in. Null outside a repo.
+async function mainCheckout(vm: Vm): Promise<string | null> {
+  const git = async (args: string[]) => {
+    const { status, stdout } = await vm.run('git', ['rev-parse', ...args], { cwd: vm.cwd });
+    return status === 0 ? stdout.trim() || null : null;
+  };
+  const common = await git(['--path-format=absolute', '--git-common-dir']);
+  if (!common) return null;
+  return path.basename(common) === '.git' ? path.dirname(common) : git(['--show-toplevel']);
 }
 
 export const tree: Command = {
