@@ -28,7 +28,7 @@ export function keepTranscript({ from, stateDir, ticket, sessionId }: {
   const to = path.join(dir, `${sessionId}.jsonl`);
   requireRegular(from);
   copyFileSync(from, to);
-  const subagents = subagentFiles(from);
+  const subagents = [...subagentFiles(from), ...subagentMetaFiles(from)];
   if (subagents.length) {
     const subDir = path.join(dir, sessionId, 'subagents');
     mkdirSync(subDir, { recursive: true, mode: 0o700 });
@@ -47,9 +47,18 @@ function requireRegular(file: string) {
 
 // The subagents' transcripts sit beside the main one, in <session id>/subagents/.
 function subagentFiles(file: string) {
+  return subagentEntries(file, /^agent-.*\.jsonl$/);
+}
+
+// Each agent's .meta.json is what makes it an agent to readTree, so the kept copy carries them too.
+function subagentMetaFiles(file: string) {
+  return subagentEntries(file, /^agent-.*\.meta\.json$/);
+}
+
+function subagentEntries(file: string, pattern: RegExp) {
   const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((name) => /^agent-.*\.jsonl$/.test(name)).sort().map((name) => path.join(dir, name)).filter(isRegular);
+  return readdirSync(dir).filter((name) => pattern.test(name)).sort().map((name) => path.join(dir, name)).filter(isRegular);
 }
 
 type Counts = { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number };
