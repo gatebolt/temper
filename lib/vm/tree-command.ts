@@ -64,23 +64,40 @@ function stillRunning(vm: Vm, build: Build) {
   return isCardRunning({ home: vm.home, ticket: build.ticket, session });
 }
 
-// Draws the build once, or on a terminal again every 2 s while it runs, and once more when it ends.
+// A read that may only have met a file Claude Code was rewriting: a meta caught empty or partial, an Agent line not yet
+// flushed, or a file gone between lstat and open.
+const mayPass = (err: unknown) =>
+  err instanceof TreeFormatError || (err instanceof Error && 'code' in err && err.code === 'ENOENT');
+const READS_IN_A_ROW = 3;
+
+// Draws the build once, or on a terminal again every 2 s while it runs, and once more when it ends. Once a live view
+// has drawn a frame, a failed read keeps that frame up and tries again, until three fail in a row.
 async function show(vm: Vm, build: Build): Promise<number> {
   const isLive = vm.screen.isTTY && build.running;
   let running = build.running;
+  let drawn = false;
+  let failed = 0;
   for (;;) {
-    let tree: Tree;
+    let tree: Tree | null = null;
     try {
       tree = readTree(build.sessionFile);
+      failed = 0;
     } catch (err) {
-      if (!(err instanceof TreeFormatError)) throw err;
-      vm.err(err.message);
-      return 1;
+      const retry = isLive && drawn && mayPass(err);
+      if (!retry && !(err instanceof TreeFormatError)) throw err;
+      failed += 1;
+      if (!retry || failed >= READS_IN_A_ROW) {
+        vm.err((err as Error).message);
+        return 1;
+      }
     }
-    const lines = drawTree(tree, { now: vm.now(), header: header(vm, build, tree, running), finished: !running });
-    if (isLive) vm.screen.clear();
-    lines.forEach((line) => vm.out(line));
-    if (!isLive || !running) return 0;
+    if (tree) {
+      const lines = drawTree(tree, { now: vm.now(), header: header(vm, build, tree, running), finished: !running });
+      if (isLive) vm.screen.clear();
+      lines.forEach((line) => vm.out(line));
+      drawn = true;
+      if (!isLive || !running) return 0;
+    }
     try {
       await vm.sleep(REDRAW_MS);
     } catch (err) {

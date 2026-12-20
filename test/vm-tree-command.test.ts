@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -301,6 +301,63 @@ test('Ctrl-C ends the live tree with exit 0', async () => {
   assert.equal(await t.tree(), 0, t.output());
   assert.equal(count(t.stdout(), '<clear>'), 1);
   assert.equal(t.stderr(), '');
+});
+
+// The first meta of a session, which Claude Code may be caught rewriting.
+function firstMeta(dir: string) {
+  const sub = join(dir, 'subagents');
+  return join(
+    sub,
+    readdirSync(sub).find((name) => name.endsWith('.meta.json'))!,
+  );
+}
+
+test('a live view survives a meta caught mid-rewrite', async () => {
+  const t = vm({ screen: true });
+  const { sessionFile, dir } = t.card('running', 'TEMPER-7', { current: true });
+  const meta = firstMeta(dir);
+  const text = readFileSync(meta, 'utf8');
+  const sleep = t.vm.sleep;
+  let sleeps = 0;
+  t.vm.sleep = async (ms, opts) => {
+    await sleep(ms, opts);
+    sleeps += 1;
+    if (sleeps === 1) {
+      writeFileSync(meta, '');
+      return;
+    }
+    writeFileSync(meta, text);
+    touchAll(sessionFile, dir, NOW);
+    t.finish('TEMPER-7', 'running');
+  };
+  assert.equal(await t.tree(), 0, t.output());
+  assert.equal(sleeps, 2);
+  assert.equal(t.stderr(), '');
+  const out = t.stdout();
+  assert.equal(count(out, '<clear>'), 2, 'the failed read leaves the last frame up');
+  const last = out.slice(out.lastIndexOf('<clear>')).split('\n').slice(1);
+  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall off · cost off');
+  assert.ok(!last.some((line) => line.includes('⏳')), out);
+});
+
+test('a live view stops after three failed reads in a row', async () => {
+  const t = vm({ screen: true });
+  const { dir } = t.card('running', 'TEMPER-7', { current: true });
+  const meta = firstMeta(dir);
+  const sleep = t.vm.sleep;
+  let sleeps = 0;
+  t.vm.sleep = async (ms, opts) => {
+    await sleep(ms, opts);
+    sleeps += 1;
+    writeFileSync(meta, '');
+  };
+  assert.equal(await t.tree(), 1, t.output());
+  assert.equal(sleeps, 3);
+  assert.equal(count(t.stdout(), '<clear>'), 1);
+  assert.equal(
+    t.stderr(),
+    `can't read Claude Code's files: ${meta} isn't JSON (written by an unknown Claude Code version)`,
+  );
 });
 
 test('an unreadable tree is a clear error', async () => {
