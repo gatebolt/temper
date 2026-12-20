@@ -38,18 +38,18 @@ export function failureKind(stderr: string): FailureKind {
 export function fixFor(stderr: string) {
   const text = String(stderr);
   const give = (permission: string) => `give the token **${permission}: Read and write** for this repo at ${SETTINGS}`
-    + ' (a classic token needs the matching scope), then move the card out of Blocked';
+    + ' (a classic token needs the matching scope), then move the card to Ready';
   if (/workflow/i.test(text) && /scope|permission|refusing to allow/i.test(text)) return give('Workflows');
   if (/protected branch|GH006|GH013/i.test(text)) {
     return 'the branch is protected on GitHub: let the token\'s user push to it, or change the rule, then move the '
-      + 'card out of Blocked';
+      + 'card to Ready';
   }
   if (/createPullRequest|pull request/i.test(text) && /not accessible|\b403\b|denied/i.test(text)) {
     return give('Pull requests');
   }
   if (/Repository not found|\b404\b/i.test(text)) {
-    return 'the token can\'t see the repo: give it access to this repo, or check the repo\'s name, then move the card '
-      + 'out of Blocked';
+    return 'the token can\'t see the repo: give it access to this repo, or check the repo\'s name, then move the card to '
+      + 'Ready';
   }
   if (/denied|not accessible|\b403\b/i.test(text)) return give('Contents');
   return null;
