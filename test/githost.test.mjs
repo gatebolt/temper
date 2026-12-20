@@ -337,13 +337,38 @@ test('github host: gh and network git failures are HostErrors; a non-fast-forwar
   setState({ fail: { 'pr create': 'HTTP 502: Bad Gateway' } });
   assert.throws(() => host.openPr({ head: 'h', base: 'main', title: 't', body: '' }),
     { name: 'HostError', kind: 'transient', message: /502/ });
+  // A repo that isn't there won't appear on a retry.
   const lost = githubHost({ repo: 'o/r', remote: join(tmp, 'gone.git'), mirror: join(tmp, 'lost.git') });
-  assert.throws(() => lost.fetch(), { name: 'HostError', kind: 'transient' });
+  assert.throws(() => lost.fetch(), { name: 'HostError', kind: 'refused' });
   const w = clone();
   hermeticGit([...ID, '-C', seed, 'commit', '-q', '--allow-empty', '-m', 'moved']);
   git('-C', seed, 'push', '-q', 'origin', 'main');
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'rejected' });
+});
+
+test('github host: a push GitHub refuses is refused, named by the line that says why, with all of stderr kept', () => {
+  const { host, remote, clone } = ghFixture();
+  const hook = join(remote, 'hooks', 'pre-receive');
+  writeFileSync(hook, '#!/bin/sh\necho "refusing to allow a Personal Access Token to create or update workflow '
+    + '\\`.github/workflows/ci.yml\\` without \\`workflow\\` scope" >&2\nexit 1\n', { mode: 0o755 });
+  const w = clone();
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
+  assert.throws(() => host.pushBranch(w, 'main'), (err) => {
+    assert.equal(err.name, 'HostError');
+    assert.equal(err.kind, 'refused');
+    assert.doesNotMatch(err.message, /^To /);
+    assert.match(err.message, /without `workflow` scope/);
+    assert.match(String(err.stderr), /\[remote rejected\]/);
+    return true;
+  });
+});
+
+test('github host: a refused gh pr create is refused, not left waiting', () => {
+  const { host, setState } = ghFixture();
+  setState({ fail: { 'pr create': 'GraphQL: Resource not accessible by personal access token (createPullRequest)' } });
+  assert.throws(() => host.openPr({ head: 'h', base: 'main', title: 't', body: '' }),
+    { name: 'HostError', kind: 'refused', message: /not accessible/ });
 });
 
 test('github host: checks reads actions runs and commit statuses on the head commit, never gh pr checks', () => {

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { githubRepoOf } from '../board.ts';
 import { mirrorDir } from '../paths.ts';
+import { type FailureKind, failureKind, reasonLine } from './refusals.ts';
 import { UPLOAD_PACK, runGit, safeGitEnv } from '../safe-git.ts';
 
 const CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'];
@@ -58,10 +59,10 @@ const ciOutcome = (buckets: Bucket[]) => {
 
 const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { return p; } };
 
-// A gh call or a git network command (fetch, ls-remote, push) that failed. Most are GitHub or the network having a
-// bad moment, so a land waits and tries again; kind 'rejected' is a push GitHub refused as not a fast-forward, which
-// trying again won't fix.
-export type HostErrorKind = 'transient' | 'rejected';
+// A gh call or a git network command (fetch, ls-remote, push) that failed, named by the line of what it printed that
+// says why (refusals.ts). Kind 'transient' is GitHub or the network having a bad moment, so a land waits and tries
+// again; 'rejected' is a push refused as not a fast-forward; 'refused' is anything else, which trying again won't fix.
+export type HostErrorKind = FailureKind;
 type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown } | undefined;
 
 export class HostError extends Error {
@@ -70,7 +71,7 @@ export class HostError extends Error {
   declare stderr: unknown;
   declare status: unknown;
   constructor(err: unknown, kind: HostErrorKind = 'transient') {
-    super(String((err as Failure)?.stderr || (err as Failure)?.message || err).trim().split('\n')[0] || 'host command failed');
+    super(reasonLine(String((err as Failure)?.stderr || (err as Failure)?.message || err)) || 'host command failed');
     this.name = 'HostError';
     this.kind = kind;
     this.stdout = (err as Failure)?.stdout;
@@ -78,8 +79,6 @@ export class HostError extends Error {
     this.status = (err as Failure)?.status;
   }
 }
-
-const NOT_FAST_FORWARD = /non-fast-forward|\(fetch first\)/;
 
 // A mirror holding what the watcher didn't write: no GitHub call is made until it is removed, and the watcher
 // rebuilds it. Not a HostError, which is GitHub having a bad moment.
@@ -115,7 +114,8 @@ export function mirrorProblem(mirror: string) {
   return null;
 }
 
-const hostCall = <T>(fn: () => T, kindOf: (err: unknown) => HostErrorKind = () => 'transient') => {
+const kindOf = (err: unknown) => failureKind(String((err as Failure)?.stderr || (err as Failure)?.message || err));
+const hostCall = <T>(fn: () => T) => {
   try { return fn(); } catch (err) { throw new HostError(err, kindOf(err)); }
 };
 
@@ -152,9 +152,9 @@ export function githubHost({
   const inMirror = (args: string[]) => { checkMirror(); return git(['--git-dir', mirror, ...args]); };
   // The credential is given here and only here: runGit reads no global or system config, and the mirror's is
   // checked first.
-  const netGit = (args: string[], kindOf?: (err: unknown) => HostErrorKind) => {
+  const netGit = (args: string[]) => {
     checkMirror();
-    return hostCall(() => git([...CREDENTIALS, '--git-dir', mirror, ...args]), kindOf);
+    return hostCall(() => git([...CREDENTIALS, '--git-dir', mirror, ...args]));
   };
   const run = (args: string[], input?: string) => hostCall(() =>
     execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
@@ -202,8 +202,7 @@ export function githubHost({
   };
   // A commit already in the mirror, pushed to GitHub's branch as a fast-forward: never forced.
   const push = (sha: string, branch: string) => {
-    netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`],
-      (err) => (NOT_FAST_FORWARD.test(String((err as Failure)?.stderr ?? '')) ? 'rejected' : 'transient'));
+    netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
   };
 
   return {
