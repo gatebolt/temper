@@ -32,6 +32,14 @@ test('only network blips and 5xx are passing; a refusal or anything unforeseen i
     'HTTP 502: Bad Gateway (https://api.github.com/graphql)',
     'error connecting to api.github.com',
     'Post "https://api.github.com/graphql": dial tcp: i/o timeout',
+    'API rate limit exceeded for user ID 1. (HTTP 403)',
+    'You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)',
+    'HTTP 429: Too Many Requests (https://api.github.com/graphql)',
+    'pull request create failed: GraphQL: was submitted too quickly (createPullRequest)',
+    'error: RPC failed; curl 18 transfer closed with outstanding read data remaining',
+    'error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: stream error',
+    'Post "https://api.github.com/graphql": unexpected EOF',
+    'Get "https://api.github.com/repos/o/r": context deadline exceeded',
   ];
   for (const stderr of passing) assert.equal(failureKind(stderr), 'transient', stderr);
   const refused = [

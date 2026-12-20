@@ -7,6 +7,11 @@ import { redact } from '../events.ts';
 export type FailureKind = 'transient' | 'rejected' | 'refused';
 
 const NOT_FAST_FORWARD = /non-fast-forward|\(fetch first\)/;
+// Rate limits and cut-off transfers, whatever status code GitHub gives them.
+const BAD_MOMENT = new RegExp([
+  'rate limit', '\\b429\\b', 'was submitted too quickly', 'curl 18', 'transfer closed', 'stream error',
+  'unexpected EOF', 'context deadline exceeded',
+].join('|'), 'i');
 // A refusal says so, even when a dropped connection follows it.
 const REFUSAL = /\[remote rejected\]|\b40[134]\b|denied|not found|not accessible|protected branch|GH0\d\d/i;
 const PASSING = new RegExp([
@@ -30,6 +35,7 @@ export function reasonLine(stderr: string) {
 export function failureKind(stderr: string): FailureKind {
   const text = String(stderr);
   if (NOT_FAST_FORWARD.test(text)) return 'rejected';
+  if (BAD_MOMENT.test(text)) return 'transient';
   if (REFUSAL.test(text)) return 'refused';
   return PASSING.test(text) ? 'transient' : 'refused';
 }
