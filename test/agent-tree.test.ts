@@ -346,13 +346,18 @@ test('a meta without toolUseId stops the tree', () => {
   throwsFormat(() => readTree(sessionFile), meta);
 });
 
-test('a meta without description or spawnDepth stops the tree', () => {
-  for (const key of ['description', 'spawnDepth']) {
-    const { sessionFile, dir } = install('nested');
-    const meta = agentMeta(dir, FIXTURE_FACTS.nested.agents[0].id);
-    dropMetaKey(meta, key);
-    throwsFormat(() => readTree(sessionFile), meta);
-  }
+test('a meta without description stops the tree', () => {
+  const { sessionFile, dir } = install('nested');
+  const meta = agentMeta(dir, FIXTURE_FACTS.nested.agents[0].id);
+  dropMetaKey(meta, 'description');
+  throwsFormat(() => readTree(sessionFile), meta);
+});
+
+test('a meta without spawnDepth still reads', () => {
+  const { sessionFile, dir } = install('nested');
+  const agent = FIXTURE_FACTS.nested.agents[0];
+  dropMetaKey(agentMeta(dir, agent.id), 'spawnDepth');
+  assert.equal(byId(readTree(sessionFile)).get(agent.id)?.node.name, agent.name);
 });
 
 test('an agent whose toolUseId matches no call stops the tree', () => {

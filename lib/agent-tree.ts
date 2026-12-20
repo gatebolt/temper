@@ -232,12 +232,8 @@ function readMeta(file: string, sessionFile: string): Meta {
     throw metaError(file, "isn't JSON", sessionFile);
   }
   if (!isObject(meta)) throw metaError(file, "isn't a JSON object", sessionFile);
-  for (const [key, type] of [
-    ['toolUseId', 'string'],
-    ['description', 'string'],
-    ['spawnDepth', 'number'],
-  ] as const) {
-    if (typeof meta[key] !== type) throw metaError(file, `has no ${key}`, sessionFile);
+  for (const key of ['toolUseId', 'description'] as const) {
+    if (typeof meta[key] !== 'string') throw metaError(file, `has no ${key}`, sessionFile);
   }
   return {
     toolUseId: meta.toolUseId as string,
