@@ -37,7 +37,7 @@ import {
   FIX_LINE, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick,
 } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
-import { breakLineMidFile, installFixture } from './helpers/agent-tree-fixtures.ts';
+import { FIXTURE_FACTS, breakLineMidFile, installFixture } from './helpers/agent-tree-fixtures.ts';
 import { temperProcess } from './helpers/temper-process.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -1649,6 +1649,18 @@ test('the end-of-session comment carries the session\'s agent tree', async () =>
   const [comment] = sessionComments(t);
   assert.match(comment, /^Agents:\n```\n.*[✓✗⏳?] .+ · \d+ min · .+ · \d+ calls/m);
   assert.match(comment, /\n```\n(?:.*\n)?Commits: /);
+  assert.ok(comment.includes(FIXTURE_FACTS.nested.agents[0].name), 'a known agent is drawn');
+});
+
+test('a session too large to draw is a note, and the comment is still posted', async () => {
+  const fixture = installFixture('nested', { configDir: tempDir('temper-tree-') });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { treeLimitBytes: 1000 },
+    script: { '*': [{ tree: { file: fixture.sessionFile, dir: fixture.dir } }, ...done] } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const [comment] = sessionComments(t);
+  assert.match(comment, /^Agents: tree not drawn — session too large to draw \(\d+ MB\)$/m);
+  assert.match(comment, /^Commits: /m);
+  assert.equal(await t.column('s'), 'Done');
 });
 
 test('an unreadable tree is a note, and the comment is still posted', async () => {

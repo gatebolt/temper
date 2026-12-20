@@ -3,7 +3,7 @@ import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
 import {
   accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync,
-  statSync, writeFileSync,
+  lstatSync, statSync, writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -69,7 +69,7 @@ import {
 type Limits = {
   stallMs: number | null; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
   backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number | null;
-  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number;
+  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number; treeLimitBytes: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
@@ -181,9 +181,12 @@ export type StatusFile = {
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 const STOP_MS = 60_000;
+// A session whose log and agent files add up to more than this is not read for the end-of-session tree.
+const TREE_LIMIT_BYTES = 200 * 1024 * 1024;
 const DEFAULT_LIMITS = {
   fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
   backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
+  treeLimitBytes: TREE_LIMIT_BYTES,
 };
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
@@ -1539,12 +1542,26 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
+// The size of the session's log plus its agents' files: regular files only, by lstat.
+function treeBytes(file: string): number {
+  const regular = (f: string) => {
+    const st = lstatSync(f, { throwIfNoEntry: false });
+    return st?.isFile() ? st.size : 0;
+  };
+  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+  let total = regular(file);
+  if (existsSync(dir)) for (const name of readdirSync(dir)) total += regular(path.join(dir, name));
+  return total;
+}
+
 // The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
 // read or drawn is a note. The long-running watcher keeps no tree cache.
 function sessionTree(o: Options, run: CardRun): TreeText | null {
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
     if (!file) return null;
+    const bytes = treeBytes(file);
+    if (bytes > o.limits.treeLimitBytes) return { note: `session too large to draw (${Math.round(bytes / 1024 / 1024)} MB)` };
     return { lines: drawTree(readTree(file), { now: o.now(), finished: true, maxLines: 100 }) };
   } catch (err) {
     return { note: redact(firstLine(err), o.secrets()) };
