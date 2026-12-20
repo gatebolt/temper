@@ -87,9 +87,8 @@ function unprinted(record: SessionRecord, printed: Map<string, number>): Session
 
 // Prints the record once, or on a terminal while the build runs, then every 2 s the lines written since, until it
 // ends or Ctrl-C. A running build is shown interleaved, a finished one as the card's file lays it out. `ref` is how
-// temper tree is told the build.
-// A session too large to read whole is refused, as the watcher refuses it, before each read: --agent too, as numbering
-// the agents reads every file.
+// temper tree is told the build. A session past `limitBytes` is refused before each read, as the watcher refuses it;
+// --agent too, as numbering the agents reads every file.
 async function show(
   vm: Vm,
   build: Build,

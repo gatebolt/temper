@@ -1563,7 +1563,7 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
-// Null when the session is small enough to read whole, else why not, in the words of what it is `for`.
+// Null when the session is small enough to read whole, else why not, said for `what` it would be read for.
 function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
   const bytes = sessionBytes(file);
   return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
