@@ -12,7 +12,7 @@ import {
   type Build,
 } from '../lib/vm/builds.ts';
 import { statePaths } from '../lib/paths.ts';
-import { FIXTURE_FACTS, installFixture, type FixtureName } from './helpers/agent-tree-fixtures.ts';
+import { FIXTURE_FACTS, installFixture, touchAll, type FixtureName } from './helpers/agent-tree-fixtures.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const MIN = 60_000;
@@ -22,14 +22,6 @@ function setup() {
   const home = tempDir('temper-builds-');
   const configDir = join(home, '.claude');
   return { home, configDir, env: { CLAUDE_CONFIG_DIR: configDir } as NodeJS.ProcessEnv, state: statePaths(home) };
-}
-
-// Sets the mtime of a session log and every file under its session dir.
-function touchAll(sessionFile: string, dir: string, at: number) {
-  const date = new Date(at);
-  utimesSync(sessionFile, date, date);
-  const sub = join(dir, 'subagents');
-  for (const name of readdirSync(sub)) utimesSync(join(sub, name), date, date);
 }
 
 function writeCard(state: ReturnType<typeof statePaths>, ticket: string, sessions: string[]) {

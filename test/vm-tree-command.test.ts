@@ -6,7 +6,13 @@ import { statePaths } from '../lib/paths.ts';
 import { encodeFolder } from '../lib/vm/builds.ts';
 import { main } from '../lib/vm/main.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
-import { breakLineMidFile, FIXTURE_FACTS, installFixture, type FixtureName } from './helpers/agent-tree-fixtures.ts';
+import {
+  breakLineMidFile,
+  FIXTURE_FACTS,
+  installFixture,
+  touchAll,
+  type FixtureName,
+} from './helpers/agent-tree-fixtures.ts';
 import { fakeVm, GIT, knows } from './helpers/fake-vm.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -67,14 +73,6 @@ function vm(options: Options = {}) {
 function settings(home: string, text: string) {
   mkdirSync(join(home, '.config', 'temper'), { recursive: true });
   writeFileSync(join(home, '.config', 'temper', 'watch.json'), text);
-}
-
-// Sets the mtime of a session log and every file under its session dir.
-function touchAll(sessionFile: string, dir: string, at: number) {
-  const date = new Date(at);
-  utimesSync(sessionFile, date, date);
-  const sub = join(dir, 'subagents');
-  for (const name of readdirSync(sub)) utimesSync(join(sub, name), date, date);
 }
 
 function macRepo() {

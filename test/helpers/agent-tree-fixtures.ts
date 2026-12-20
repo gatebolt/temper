@@ -1,4 +1,4 @@
-import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type FixtureName = 'nested' | 'older' | 'failed' | 'running';
@@ -60,6 +60,13 @@ export function breakLineMidFile(file: string, lineIndex: number): void {
   const lines = readFileSync(file, 'utf8').split('\n');
   lines[lineIndex] = lines[lineIndex].slice(0, Math.floor(lines[lineIndex].length / 2));
   writeFileSync(file, lines.join('\n'));
+}
+
+export function touchAll(sessionFile: string, dir: string, at: number): void {
+  const date = new Date(at);
+  utimesSync(sessionFile, date, date);
+  const sub = join(dir, 'subagents');
+  for (const name of readdirSync(sub)) utimesSync(join(sub, name), date, date);
 }
 
 export function dropMetaKey(metaFile: string, key: string): void {
