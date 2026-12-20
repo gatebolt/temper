@@ -32,7 +32,12 @@ export function withTrailers(message: string, { card, sessions }: { card: string
   return `${rest.join('\n')}${endsInTrailers(rest) ? '\n' : '\n\n'}${trailers.join('\n')}\n`;
 }
 
-// Whether the message's last paragraph, below the title, is all trailers (Claude Code's Co-Authored-By, say): git
+// Drops Claude's Co-Authored-By lines, so a card's commits carry no Claude attribution; a person's stay.
+export function withoutClaudeCoAuthor(message: string) {
+  return message.split('\n').filter((l) => !/^co-authored-by:\s*claude(\s|<)/i.test(l)).join('\n');
+}
+
+// Whether the message's last paragraph, below the title, is all trailers (a person's Co-Authored-By, say): git
 // reads only the last paragraph as trailers, so temper's join it.
 function endsInTrailers(lines: string[]) {
   const blank = lines.lastIndexOf('');
