@@ -614,3 +614,31 @@ test('readEvents: a broken line mid-file throws', () => {
   const err = throwsFormat(() => readEvents(sessionFile, id), log);
   assert.match(err.message, /line 2 isn't JSON/);
 });
+
+test('readEvents: a second read after an append reads only the appended bytes', () => {
+  const { sessionFile } = install('nested');
+  const before = readEvents(sessionFile, 'session');
+  // An early line changed in place, at the same length, is not read again: only the appended bytes are.
+  const text = readFileSync(sessionFile, 'utf8');
+  writeFileSync(sessionFile, text.replace('"skill":"review"', '"skill":"reviev"'));
+  appendFileSync(sessionFile, bashLine('toolu_appended', 'echo more', '2026-12-16T12:10:00.000Z'));
+  const at = Date.parse('2026-12-16T12:10:00.000Z');
+  assert.deepEqual(readEvents(sessionFile, 'session'), [
+    ...before,
+    { kind: 'call', at, id: 'toolu_appended', name: 'Bash', text: 'echo more' },
+  ]);
+  clearTreeCache();
+  assert.ok(readEvents(sessionFile, 'session').some((e) => e.kind === 'call' && e.text === 'Skill reviev'));
+});
+
+test('readEvents: a file rewritten, not appended, is read again whole', () => {
+  const { sessionFile } = install('nested');
+  readEvents(sessionFile, 'session');
+  const text = readFileSync(sessionFile, 'utf8');
+  writeFileSync(sessionFile, text.replace('"skill":"review"', '"skill":"reviev"'));
+  utimesSync(sessionFile, new Date(), new Date(Date.now() + 5000));
+  const warm = readEvents(sessionFile, 'session');
+  assert.ok(warm.some((e) => e.kind === 'call' && e.text === 'Skill reviev'));
+  clearTreeCache();
+  assert.deepEqual(warm, readEvents(sessionFile, 'session'));
+});
