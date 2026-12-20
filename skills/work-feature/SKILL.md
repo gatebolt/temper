@@ -93,6 +93,12 @@ Load `superpowers:writing-plans`, working from `.scratch/<slug>/spec.md` and
 saving the plan to `.scratch/<slug>/plan.md`. When it offers a choice of how to
 execute, the choice is **Subagent-Driven**, starting after step B4.
 
+Before it writes, tell `superpowers:writing-plans`: the Gates line is checked
+once, after the last task; it is never a Global Constraint or a task step, and
+no task step runs the Gates line or the compose e2e. A criterion such as
+"survives a second run" is a test that does the setup twice, never a rerun of
+the stack.
+
 Done when `plan.md` is saved with its tasks.
 
 ### B3. Pin temper's rule into the plan
@@ -121,6 +127,12 @@ repo's test folder for each); when none do, run no tests. A test that reaches it
 only indirectly is left to the gate run. Don't run the full suite inside a task.
 After the last task, and before the final whole-branch review, the controller runs
 every gate command in `.claude/temper.md` once; not an implementer.
+```
+
+Add this line to the plan's `## Global Constraints`:
+
+```markdown
+- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
 ```
 
 When a long session compacts, instructions in the conversation get summarised,

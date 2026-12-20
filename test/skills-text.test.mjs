@@ -470,6 +470,23 @@ test('finish skips its re-gate only when git shows nothing but .scratch deletion
   assert.match(s, /`finish: gates — skipped/);
 });
 
+test('the local build and the card give the plan writer the same check rule, word for word', () => {
+  const squash = (s) => s.replace(/\n\s*/g, ' ');
+  const f = squash(skill('work-feature'));
+  const b2b3 = f.slice(f.indexOf('### B2. Write the plan'), f.indexOf('### B4.'));
+  const c = squash(skill('card'));
+  for (const phrase of [
+    'the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e',
+    'a test that does the setup twice, never a rerun of the stack',
+    '- Checks inside a task: for each file you change, run only the test files that mention it; never a gate command or the full suite.',
+    'may run the compose e2e once, to see them pass, never twice',
+  ]) {
+    assert.ok(b2b3.includes(phrase), `work-feature: ${phrase}`);
+    assert.ok(c.includes(phrase), `card: ${phrase}`);
+  }
+  assert.match(b2b3, /`## Global Constraints`/);
+});
+
 test('feature implementers test by reference; the controller runs the gates once at the end', () => {
   const f = skill('work-feature').replace(/\n\s*/g, ' ');
   const start = f.indexOf('## Handing back to temper');
