@@ -1135,8 +1135,8 @@ test('a project\'s first card creates and pushes the project branch from main an
   async () => {
   const t = await setup({ cards: project(), script: { '*': ready } });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it']);
-  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), t.onRemote('refs/heads/main'));
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/KAN-1-ship-it']);
+  assert.equal(t.onRemote('refs/heads/project/KAN-1-ship-it'), t.onRemote('refs/heads/main'));
   assert.equal(await t.column('epic'), 'In Progress', 'the epic rolls up as its first child starts');
 });
 
@@ -1171,9 +1171,9 @@ test('a new project branch is made from origin\'s main, never from a local branc
   t.hosts['o/app'].fetch();
   t.hosts['o/app'].ensureClone(clone, 'main');
   const planted = git([...ID, '-C', clone, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'planted']);
-  git(['-C', clone, 'branch', 'project/kan-1-ship-it', planted]);
+  git(['-C', clone, 'branch', 'project/KAN-1-ship-it', planted]);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), t.onRemote('refs/heads/main'));
+  assert.equal(t.onRemote('refs/heads/project/KAN-1-ship-it'), t.onRemote('refs/heads/main'));
 });
 
 test('a clone config planted while the project branch is made is refused before the clone is fetched into',
@@ -1209,6 +1209,15 @@ test('a project branch already on GitHub is kept, even after the Initiative is r
   assert.equal(t.onRemote('refs/heads/project/kan-1-new-name'), null);
 });
 
+test('a lowercase project branch made before is found and reused, with no exact-case one created', async () => {
+  const t = await setup({ cards: project(), script: { '*': ready } });
+  git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it']);
+  const heads = git(['--git-dir', t.repos['o/app'].remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/project/']);
+  assert.equal(heads, 'project/kan-1-ship-it', 'only the lowercase branch exists');
+});
+
 test('several project branches for one Initiative are noted once, and the first is used', async () => {
   const t = await setup({ cards: project(), script: { '*': done } });
   const seed = t.repos['o/app'].seed;
@@ -1228,13 +1237,13 @@ test('a project card is landed onto its project branch', async () => {
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('a'), 'Done');
-  assert.equal(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%s', 'project/kan-1-ship-it']),
+  assert.equal(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%s', 'project/KAN-1-ship-it']),
     'feat(KAN-3): a');
   assert.match(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%(trailers:only,unfold)',
-    'project/kan-1-ship-it']), /^Temper-Card: KAN-3\nTemper-Sessions: \S+\nTemper-Branch-Tip: [0-9a-f]+$/);
+    'project/KAN-1-ship-it']), /^Temper-Card: KAN-3\nTemper-Sessions: \S+\nTemper-Branch-Tip: [0-9a-f]+$/);
   assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it',
-    '/temper:card KAN-4 base=project/kan-1-ship-it']);
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/KAN-1-ship-it',
+    '/temper:card KAN-4 base=project/KAN-1-ship-it']);
 });
 
 test('a gap card under a Done Initiative is built and landed as a ticket, with its own PR to main', async () => {
@@ -1253,7 +1262,8 @@ test('a gap card under a Done Initiative is built and landed as a ticket, with i
   assert.equal(prs.length, 1);
   assert.equal(prs[0].base, 'main');
   assert.match(prs[0].head, /kan-3/);
-  assert.equal(t.onRemote('refs/heads/project/kan-1-ship-it'), null, 'no project branch is made again');
+  const heads = git(['--git-dir', t.repos['o/app'].remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/project/']);
+  assert.equal(heads, '', 'no project branch is made again');
 });
 
 test('a Paused initiative\'s tree is skipped; another project still builds', async () => {

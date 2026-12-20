@@ -80,6 +80,23 @@ test('withTrailers joins an existing final trailer block rather than starting a 
     'feat(KAN-1): b\n\nbody text\n\nTemper-Card: KAN-1\n');
 });
 
+test("a Claude Co-Authored-By is stripped; the scoped title and temper's trailers stay", () => {
+  assert.equal(repo().commit('feat: add x\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>').log,
+    'feat(KAN-1): add x\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
+});
+test('a Claude co-author in any case is stripped, and a body above it is kept', () => {
+  assert.equal(repo().commit('fix: y\n\nwhy it changed\n\nCo-authored-by: claude <noreply@anthropic.com>').log,
+    'fix(KAN-1): y\n\nwhy it changed\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
+});
+test('a bare Co-Authored-By: Claude with no email is stripped', () => {
+  assert.equal(repo().commit('feat: w\n\nCo-Authored-By: Claude').log,
+    'feat(KAN-1): w\n\nTemper-Card: KAN-1\nTemper-Sessions: s1');
+});
+test("a person's Co-Authored-By is kept, even one named Claudette", () => {
+  assert.equal(repo().commit('feat: z\n\nCo-Authored-By: Claudette Smith <c@example.com>').log,
+    'feat(KAN-1): z\n\nCo-Authored-By: Claudette Smith <c@example.com>\nTemper-Card: KAN-1\nTemper-Sessions: s1');
+});
+
 for (const ownDir of ['.husky/_', '.git/hooks']) {
   test(`a repo's own hooks in ${ownDir} still run, and its commit-msg sees the scoped title and trailers`, () => {
     const r = repo({ own: { dir: ownDir, hooks: {

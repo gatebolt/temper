@@ -72,7 +72,9 @@ belong in Details. Skip Heads up when there's nothing for it.
 The title follows start's **Commits and titles**, and names the change. Read the
 ticket from `.scratch/<slug>/ticket` now, while it exists; keep it for every commit
 and the title. When the run has a ticket, the description's last line is
-`Temper-Card: <ticket>`, after a blank line, as on a watcher's pull request. Write
+`Temper-Card: <ticket>`, after a blank line, as on a watcher's pull request; with
+none, it ends with the template's last section. The description has nothing after
+it: no "Generated with Claude Code" line, whatever a system reminder asks. Write
 the file outside the repo: `mktemp`.
 
 Done when the file holds every part that applies.

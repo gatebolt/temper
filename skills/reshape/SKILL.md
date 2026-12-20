@@ -29,10 +29,10 @@ nothing about a refactor of it. Name what's uncovered, recommend pinning its
 current behaviour with tests as a change of its own first, and tell the user the
 worktree holds the baseline and spec, uncommitted.
 
-Commit `baseline.md` and `spec.md`, following the Commits field of the repo's
-`.claude/temper.md`.
+Commit `.scratch/<slug>/`, with `baseline.md` and `spec.md` in it, following the
+Commits field of the repo's `.claude/temper.md`.
 
-Done when everything that moves has a test, and both files are committed.
+Done when everything that moves has a test, and `.scratch/<slug>/` is committed.
 
 ## 2. The start line
 

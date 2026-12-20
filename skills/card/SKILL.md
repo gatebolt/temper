@@ -11,7 +11,7 @@ The prompt is `/temper:card <ticket> base=<branch>` or
 `/temper:card <ticket> resume base=<branch>`. The **ticket** is the card's ID on
 the board, such as `KAN-12`. The **base** is the branch this card builds on: the
 default branch for a ticket (a card with no Initiative above it), the project
-branch (`project/<initiative ticket, lowercase>-<slug>`) for a card in a project,
+branch (`project/<initiative ticket>-<slug>`) for a card in a project,
 and the Initiative's own project branch when it fixes its project PR. The card is
 the spec: there is no grill, no `/to-spec` and no start line. Your session starts
 in the watcher's clone of the repo, on the default branch.
@@ -42,7 +42,8 @@ Load `temper:progress` before the first step.
   A commit that changes what the code does takes the card's kind (see **Read the
   card**) as its type, the same type the pull request's title gets. A commit hook
   adds the card's ticket as the scope and the `Temper-Card` and
-  `Temper-Sessions` trailers, so write neither.
+  `Temper-Sessions` trailers, so write neither, and no `Co-Authored-By`: the
+  message is the title and its body alone.
 - **The card stays In Progress** for the whole build. The watcher alone moves it
   to In Review, once its pull request is open and its CI is green. Verdicts and
   live test logs go on the card as comments. Only an epic sits in Testing, for its
@@ -66,7 +67,7 @@ Load `temper:progress` before the first step.
   decisions, the review verdict, the live test log, the review record and ready to
   land. Progress lines go to the session output only, in temper's progress shape;
   the watcher relays them, and each one counts as progress. Card-level lines use
-  the phase `card`, such as `card: start — kan-12-health-endpoint`.
+  the phase `card`, such as `card: start — KAN-12-health-endpoint`.
 - **Decisions.** Each call you make on the user's behalf is one line under the
   card's Decisions section: the decision, the reason and the alternatives. Keep
   each one for the review record.
@@ -138,10 +139,11 @@ Done when you know the rules before the first step.
 `type:improvement`, `type:bug`, `type:chore`, `type:spike`, `type:epic` (in
 Testing) or `type:initiative` (the wrap-up).
 
-The **slug** is the ticket plus the title's words, all lowercase and joined by
-dashes, at most 40 characters: `kan-12-health-endpoint`. The **kind** is `feat`
-for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a
-Chore, and the branch is `<kind>/<slug>`, such as `feat/kan-12-health-endpoint`.
+The **slug** is the ticket as the board writes it plus the title's words in
+lowercase, joined by dashes, at most 40 characters: `KAN-12-health-endpoint`. The
+**kind** is `feat` for a Story, an Improvement or an Epic, `fix` for a Bug and
+`refactor` for a Chore, and the branch is `<kind>/<slug>`, such as
+`feat/KAN-12-health-endpoint`.
 
 If the prompt has `resume`, go to **Resuming a card** before its pipeline. For an
 Initiative labelled `wrapped`, go to **Fixing the project PR** instead; one not
@@ -183,7 +185,7 @@ The watcher doesn't touch the worktree: discarding what the stopped session left
 uncommitted is yours, below.
 
 1. Find the branch: `git branch --list -i '*<ticket>*'`, ignoring case, and keep
-   the one named `<kind>/<ticket>-…` (`kan-1-…` must not match `kan-12-…`).
+   the one named `<kind>/<ticket>-…` (`KAN-1-…` must not match `KAN-12-…`).
 2. Get into its worktree, `.claude/worktrees/<slug>`, where the slug is the branch
    name without its `<kind>/`:
    - **The worktree exists:** call `EnterWorktree` with `path` set to it, then

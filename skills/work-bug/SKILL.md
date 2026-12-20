@@ -17,7 +17,8 @@ whole run.
 
 Load `temper:start` with the kind `fix`.
 
-Done when the session is in `.claude/worktrees/<slug>` on the branch `fix/<slug>`.
+Done when the session is in `.claude/worktrees/<slug>` on the branch `fix/<slug>`, or
+`fix/<TICKET>-<slug>` with a ticket.
 
 ## 2. The grill
 
@@ -37,9 +38,11 @@ recommend `/temper:work local`, as a feature, and tell them to run
 empty and that you'll remove it if they ask.
 
 Write the four answers, and any hypothesis, to `.scratch/<slug>/spec.md`, and
-commit it following the Commits field of the repo's `.claude/temper.md`.
+commit `.scratch/<slug>/` following the Commits field of the repo's
+`.claude/temper.md`.
 
-Done when the user has confirmed the four answers and `spec.md` is committed.
+Done when the user has confirmed the four answers and `.scratch/<slug>/` is
+committed.
 
 ## 3. The start line
 
