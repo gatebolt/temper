@@ -13,7 +13,16 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { clearTreeCache, readTree, TreeFormatError, type AgentNode, type Tree } from '../lib/agent-tree.ts';
+import {
+  agentLogFile,
+  clearTreeCache,
+  readEvents,
+  readTree,
+  TreeFormatError,
+  type AgentNode,
+  type SessionEvent,
+  type Tree,
+} from '../lib/agent-tree.ts';
 import {
   FIXTURE_FACTS,
   addDepth3,
@@ -487,4 +496,121 @@ test('a broken last line that ends in a newline stops the tree', () => {
   const { sessionFile } = install('nested');
   appendFileSync(sessionFile, '{"type":"assist\n');
   throwsFormat(() => readTree(sessionFile), sessionFile);
+});
+
+function kinds(events: SessionEvent[], kind: SessionEvent['kind']) {
+  return events.filter((event) => event.kind === kind);
+}
+
+test('readEvents: the root log in file order, a call per tool use and a result per call', () => {
+  const { sessionFile } = install('nested');
+  const events = readEvents(sessionFile, 'session');
+  const calls = kinds(events, 'call');
+  assert.equal(calls.length, FIXTURE_FACTS.nested.root.calls);
+  assert.equal(kinds(events, 'think').length, 23);
+  assert.equal(kinds(events, 'say').length, 19);
+  const stamps = events.map((event) => event.at).filter((at): at is number => at !== null);
+  assert.deepEqual(
+    stamps,
+    [...stamps].sort((a, b) => a - b),
+  );
+  const seen = new Set<string>();
+  for (const event of events) {
+    if (event.kind === 'call') seen.add(event.id);
+    if (event.kind === 'result') assert.ok(seen.has(event.id), `result ${event.id} before its call`);
+  }
+  assert.equal(kinds(events, 'result').length, calls.length);
+});
+
+test("readEvents: a call carries its tool name and the tree's description of it", () => {
+  const { sessionFile } = install('nested');
+  const bash = readEvents(sessionFile, 'session').find((event) => event.kind === 'call' && event.name === 'Bash');
+  assert.ok(bash && bash.kind === 'call');
+  const line = readFileSync(sessionFile, 'utf8')
+    .split('\n')
+    .find((text) => text.includes(bash.id) && text.includes('"tool_use"'))!;
+  const block = JSON.parse(line).message.content.find((b: { id?: string }) => b.id === bash.id);
+  assert.equal(bash.text, block.input.command);
+});
+
+test('readEvents: thinking shows only when not blank, results keep string content and is_error', () => {
+  const { sessionFile } = install('nested');
+  const before = readEvents(sessionFile, 'session').length;
+  const line = (message: object) =>
+    `${JSON.stringify({ type: 'assistant', timestamp: '2026-12-16T12:09:00.000Z', message })}\n`;
+  appendFileSync(
+    sessionFile,
+    line({ role: 'assistant', content: [{ type: 'thinking', thinking: '  \n' }] }) +
+      line({
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'ponder' },
+          { type: 'text', text: 'hi' },
+        ],
+      }) +
+      line({
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'toolu_x', name: 'Read', input: { file: 'a.ts' } }],
+      }) +
+      `${JSON.stringify({
+        type: 'user',
+        timestamp: '2026-12-16T12:09:01.000Z',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_x', content: 'nope', is_error: true },
+            { type: 'text', text: 'not said' },
+          ],
+        },
+      })}\n`,
+  );
+  const added = readEvents(sessionFile, 'session').slice(before);
+  const at = Date.parse('2026-12-16T12:09:00.000Z');
+  assert.deepEqual(added, [
+    { kind: 'think', at, text: 'ponder' },
+    { kind: 'say', at, text: 'hi' },
+    { kind: 'call', at, id: 'toolu_x', name: 'Read', text: 'Read a.ts' },
+    { kind: 'result', at: at + 1000, id: 'toolu_x', text: 'nope', isError: true },
+  ]);
+});
+
+test("readEvents: a fork's replayed parent lines are left out", () => {
+  const fork = FIXTURE_FACTS.older.agents.find((agent) => agent.forked)!;
+  const { sessionFile } = install('older');
+  assert.equal(byId(readTree(sessionFile)).get(fork.id)!.node.isFork, true);
+  const events = readEvents(sessionFile, fork.id);
+  const calls = kinds(events, 'call');
+  assert.equal(calls.length, fork.calls);
+  const ids = events.flatMap((event) => (event.kind === 'call' || event.kind === 'result' ? [event.id] : []));
+  assert.ok(!ids.includes('toolu_0149Rga71tjFZVUCvk91aUCu'), 'the Agent call that started the fork is replayed');
+  assert.ok(!ids.includes('toolu_016C9XXYv76qvmm9BJvJaJhX'), 'a parent call is replayed');
+});
+
+test('readEvents: an agent that is not a fork reads its whole log', () => {
+  const agent = FIXTURE_FACTS.nested.agents[0];
+  const { sessionFile } = install('nested');
+  assert.equal(byId(readTree(sessionFile)).get(agent.id)!.node.isFork, false);
+  assert.equal(kinds(readEvents(sessionFile, agent.id), 'call').length, agent.calls);
+});
+
+test('agentLogFile names the session log for the root and the agent log otherwise', () => {
+  const { sessionFile, dir } = install('nested');
+  assert.equal(agentLogFile(sessionFile, 'session'), sessionFile);
+  assert.equal(agentLogFile(sessionFile, 'abc'), agentLog(dir, 'abc'));
+});
+
+test('readEvents: a half-written last line is not returned', () => {
+  const { sessionFile } = install('nested');
+  const before = readEvents(sessionFile, 'session');
+  appendHalfLine(sessionFile);
+  assert.deepEqual(readEvents(sessionFile, 'session'), before);
+});
+
+test('readEvents: a broken line mid-file throws', () => {
+  const { sessionFile, dir } = install('nested');
+  const id = FIXTURE_FACTS.nested.agents[0].id;
+  const log = agentLog(dir, id);
+  breakLineMidFile(log, 1);
+  const err = throwsFormat(() => readEvents(sessionFile, id), log);
+  assert.match(err.message, /line 2 isn't JSON/);
 });
