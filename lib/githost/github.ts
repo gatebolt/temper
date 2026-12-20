@@ -35,12 +35,12 @@ const RUNS_SEARCHED = 20;
 const CHECK_REF = 'refs/temper/permission-check';
 // The PR probe's head: no such branch, so a token that may open PRs is refused as invalid (422), never helped.
 const PROBE_HEAD = 'temper-permission-check-no-such-branch';
-// Valid, and run only by hand, should it ever reach a branch.
+// A valid workflow that only runs when started by hand.
 const CHECK_WORKFLOW = 'name: temper permission check\non: workflow_dispatch\njobs:\n  check:\n'
   + '    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n';
 
 export type Permission = 'Contents' | 'Workflows' | 'Pull requests';
-// What a token lacks for one repo, each with GitHub's words; `unsure` when GitHub or the network couldn't say.
+// `unsure`: GitHub or the network couldn't say.
 export type PermissionCheck = { missing: { permission: Permission; why: string }[]; unsure: string | null };
 
 // A run's outcome as one of the buckets ciOutcome reads; a run superseded by a newer one on the same commit is left out.
@@ -70,9 +70,7 @@ const ciOutcome = (buckets: Bucket[]) => {
 
 const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { return p; } };
 
-// A gh call or a git network command (fetch, ls-remote, push) that failed, named by the line of what it printed that
-// says why (refusals.ts). Kind 'transient' is GitHub or the network having a bad moment, so a land waits and tries
-// again; 'rejected' is a push refused as not a fast-forward; 'refused' is anything else, which trying again won't fix.
+// A failed gh call or git network command; refusals.ts says what each kind means.
 export type HostErrorKind = FailureKind;
 type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown } | undefined;
 
@@ -267,7 +265,7 @@ export function githubHost({
         if (!have.includes('workflow')) lacks('Workflows', `${said}: no workflow scope`);
       }
     } catch (err) {
-      // Anything but a bad moment is the test push's to say.
+      // A refused scopes call is left to the test push to report.
       if (err instanceof HostError && err.kind === 'transient') found.unsure ??= err.message;
     }
     try {

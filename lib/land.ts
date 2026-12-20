@@ -67,8 +67,7 @@ class Refusal extends Error {
 
 const GITHUB_TOKEN_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN'];
 
-// A refusal GitHub won't change its mind about: the line that says why, then on the card the fix, when temper knows
-// it, and all GitHub printed.
+// The card gets the fix and GitHub's whole output; the log gets only the reason line.
 function hostRefusal(err: HostError, env: NodeJS.ProcessEnv) {
   const printed = String(err.stderr || err.message);
   const fix = fixFor(printed);

@@ -179,9 +179,8 @@ export type StatusFile = {
   actingAs: { name: string; email: string } | null;
   // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything.
   // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
-  // `permissions`: skipped for the GitHub token's permissions, which `permissions` below also shows.
+  // `permissions`: skipped for the GitHub token's permissions.
   skipped: { name: string; reason: string; passes?: boolean; fix?: string | null; permissions?: true }[];
-  // The last check of the GitHub token's permissions on each repo, when it was made.
   permissions: { repo: string; checkedAt: string; missing: PermissionCheck['missing']; unsure: string | null }[];
 };
 
@@ -842,7 +841,6 @@ const TOKEN_SETTINGS = 'https://github.com/settings/personal-access-tokens';
 const listed = (words: string[]) => (words.length < 2 ? words.join('')
   : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
-// Why the GitHub token can't do the watcher's work on `repo`, or null.
 function permissionsReason(repo: string, { missing, unsure }: PermissionCheck): Skipped | null {
   if (missing.length) {
     const names = missing.map((x) => x.permission);
@@ -1113,7 +1111,6 @@ async function landWaited(o: Options, ctx: Ctx, card: Card, result: LandResult |
   writeJson(file, { ...state, landWaits: waits });
   if (waits.count < UPKEEP_TRIES || o.now() - waits.since < UPKEEP_FAILING_MS) return;
   const over = `landing waited ${waits.count} times over ${Math.round((o.now() - waits.since) / 60_000)} minutes`;
-  // landAll marks the Blocked card and hands it back.
   await ctx.board.moveCard(card.id, COLUMN.blocked, redact(`Needs you: ${over}; the last try: ${result.reason}. `
     + 'Fix the cause, then move the card to Ready.', o.secrets()));
   await ctx.board.unlabel(card.id, LABEL.readyToLand);
@@ -1155,7 +1152,8 @@ async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
       if (o.signal?.aborted) return;
       if (!result || result.ok || !result.aborted) await landWaited(o, ctx, card, result);
       const after = await ctx.board.getCard(card.id);
-      // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
+      // A land that went to Blocked (a Claude config change, say, or landWaited) spends no fix round; leaving Blocked
+      // resets it.
       if (after.column === COLUMN.blocked) {
         markBlocked(o, card);
         await handBack(o, ctx, after);

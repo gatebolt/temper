@@ -371,7 +371,6 @@ test('github host: a refused gh pr create is refused, not left waiting', () => {
     { name: 'HostError', kind: 'refused', message: /not accessible/ });
 });
 
-// ---- the permission check: a test push of a workflow file to a hidden ref, the scopes header and a PR probe ----
 const CHECK_REF = 'refs/temper/permission-check';
 const onRemote = (remote, ref) => {
   try { return git('--git-dir', remote, 'rev-parse', '--verify', '-q', ref); } catch { return null; }

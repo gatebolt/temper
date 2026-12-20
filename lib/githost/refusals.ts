@@ -1,5 +1,3 @@
-// What a failed git push, fetch or gh call printed, read for the watcher: the line that says why, whether trying
-// again could help, and how the user fixes a refusal GitHub won't change its mind about.
 import { redact } from '../events.ts';
 
 // 'transient': the network or GitHub having a bad moment, worth trying again. 'rejected': a push refused as not a
@@ -21,7 +19,6 @@ const PASSING = new RegExp([
   'Failed to connect', 'early EOF', 'i/o timeout', 'TLS handshake timeout', 'error connecting to',
   'returned error: 5\\d\\d', 'HTTP 5\\d\\d', 'remote end hung up unexpectedly',
 ].join('|'), 'i');
-// The lines git and gh start a reason with.
 const REASON = /^(!|error:|fatal:|remote:)/;
 const ERROR_LINES = 40;
 const SETTINGS = 'https://github.com/settings/personal-access-tokens';
@@ -43,7 +40,6 @@ export function failureKind(stderr: string): FailureKind {
   return PASSING.test(text) ? 'transient' : 'refused';
 }
 
-// The fix for a refusal temper knows, in plain words, or null.
 export function fixFor(stderr: string) {
   const text = String(stderr);
   const give = (permission: string) => `give the token **${permission}: Read and write** for this repo at ${SETTINGS}`
