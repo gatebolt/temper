@@ -381,7 +381,7 @@ function hookOn(remote, when, message) {
     + `    echo "${message}" >&2\n    exit 1\n  fi\ndone\nexit 0\n`, { mode: 0o755 });
 }
 const WORKFLOW_REFUSAL = 'refusing to allow a Personal Access Token to create or update workflow '
-  + '\\`.github/workflows/temper-permission-check.yml\\` without \\`workflow\\` scope';
+  + '\\`.github/workflows/temper-permission-check-1797761595-42.yml\\` without \\`workflow\\` scope';
 
 test('github host: the permission check pushes a workflow file to a hidden ref, deletes it, and finds nothing missing', () => {
   const { host, remote, gitLog, calls } = ghFixture();
@@ -409,7 +409,7 @@ test('github host: a token without Workflows is found missing it, with GitHub\'s
   const { missing, unsure } = host.checkPermissions();
   assert.equal(unsure, null);
   assert.deepEqual(missing.map((m) => m.permission), ['Workflows']);
-  assert.match(missing[0].why, /update workflow a workflow file without `workflow` scope/);
+  assert.match(missing[0].why, /update workflow `\.github\/workflows\/temper-permission-check\.yml` without `workflow` scope/);
 });
 
 test('github host: a token that can\'t push at all is missing Contents', () => {
