@@ -168,24 +168,28 @@ function otherSessions(vm: Vm, all: Build[], ticket: string) {
   vm.out('temper session <number> opens one.');
 }
 
-type Attached = { id: string; links: { name: string; url: string }[] };
+// `links`: the readable record's, in part order; `why`: why it is not attached, when it is not.
+type Attached = { id: string; links: { name: string; url: string }[]; why: string | null };
 
-// The latest session's comment, with its readable record's links in part order.
-function latestSession(comments: Comment[]): Attached | null {
-  const sessions = comments
+const NOT_YET = 'it ended before temper attached readable records';
+
+// Every session's comment on the card, oldest first.
+function cardSessions(comments: Comment[]): Attached[] {
+  return comments
     .filter((c) => isTemperComment(c.content))
     .map((c) => ({ text: c.content.slice(MARKER.length).trimStart(), at: Date.parse(c.createdAt ?? '') }))
     .map((c) => ({ ...c, id: /^Session (\S+) — /.exec(c.text)?.[1] }))
     .filter((c): c is typeof c & { id: string } => c.id !== undefined)
-    .sort((a, b) => (a.at || 0) - (b.at || 0));
-  const last = sessions[sessions.length - 1];
-  if (!last) return null;
-  const line = last.text.split('\n').findLast((l) => l.startsWith('Transcript: ')) ?? '';
-  const links = [...line.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)]
-    .map(([, name, url]) => ({ name, url, part: partOf(last.id, name) }))
-    .filter((link) => link.part !== null)
-    .sort((a, b) => a.part! - b.part!);
-  return { id: last.id, links };
+    .sort((a, b) => (a.at || 0) - (b.at || 0))
+    .map(({ id, text }) => {
+      const line = text.split('\n').findLast((l) => l.startsWith('Transcript: ')) ?? '';
+      const links = [...line.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)]
+        .map(([, name, url]) => ({ name, url, part: partOf(id, name) }))
+        .filter((link) => link.part !== null)
+        .sort((a, b) => a.part! - b.part!);
+      const why = links.length ? null : (/; readable record not attached — (.+)$/.exec(line)?.[1] ?? NOT_YET);
+      return { id, links, why };
+    });
 }
 
 // 0 for `<id>.log.md`, i for `<id>.log.part<i>of<n>.md`, else null.
@@ -224,12 +228,23 @@ async function fromCard(vm: Vm, ticket: string, agentN: number | null, clean: Cl
     const client = createClient({ ...session, fetch, sleep: vm.sleep });
     const kaneo = createBoard({ client, projectId: board.id, workspaceId: board.workspaceId, fetch, session });
     const card = await kaneo.getCard(ticket).catch(() => null);
-    const attached = card && latestSession(await kaneo.comments(card));
-    if (!attached) return void none();
-    if (!attached.links.length) {
-      vm.err(`${attached.id} has no readable record on the card (it ended before temper attached readable records)`);
+    const sessions = card ? cardSessions(await kaneo.comments(card)) : [];
+    if (!sessions.length) return void none();
+    const attached = sessions.findLast((s) => s.why === null);
+    const listed = sessions.map(
+      (s) => `${s.id} (${s.why === null ? 'readable record' : `no readable record: ${s.why}`})`,
+    );
+    if (sessions.length > 1) vm.out(clean(`sessions on the card, oldest first: ${listed.join(', ')}`));
+    if (!attached) {
+      const [only] = sessions;
+      vm.err(
+        sessions.length === 1
+          ? `${only.id} has no readable record on the card (${only.why})`
+          : `no session of ${ticket} has a readable record on the card`,
+      );
       return;
     }
+    if (sessions.length > 1) vm.out(`showing ${attached.id}, the latest with a readable record`);
     const parts: Buffer[] = [];
     for (const link of attached.links) parts.push(await kaneo.download(link.url));
     let lines = Buffer.concat(parts).toString('utf8').split('\n');
@@ -279,7 +294,11 @@ On the VM, the watcher's secrets are redacted from every line: AI Snr Dev's
 password, the Kaneo key in ~/.config/temper/kaneo and the GitHub token. The keys
 the watcher makes for each card live only in its memory and are deleted when the
 card's session ends, so they can't be redacted here. When a card's session files
-are gone from the VM, it prints the card's attachment, the readable record, instead.
+are gone from the VM, it prints the readable record the watcher attached to the
+card instead: the latest session's that has one, after listing every session on
+the card and saying which have none.
+
+A session over the watcher's size limit (200 MB of logs) is not read.
 
 It also runs on a Mac, from inside a git repo: there it shows the builds of that
 repo and its worktrees, unredacted. Card builds run on the watcher VM, so a ticket

@@ -567,8 +567,9 @@ Run it again at any time to repair the setup.
   `<number>`); a card with several sessions shows the latest and lists the others.
   `--agent <n>` shows only agent `<n>`, counted as `temper tree` draws them. On the VM
   the watcher's secrets are redacted, and once a card's session files are gone it
-  prints the card's attachment instead. It also runs on your Mac, unredacted, for the
-  builds of the repo you're in.
+  lists the card's sessions, says which have no readable record, and prints the latest
+  one the watcher attached. A session over the watcher's 200 MB size limit is not
+  read. It also runs on your Mac, unredacted, for the builds of the repo you're in.
 - **`temper rotate github`** asks for a new GitHub token, with
   [the same permissions](#before-you-run-the-watcher). The watcher uses it at once.
   Then delete the old token on GitHub, as it tells you.

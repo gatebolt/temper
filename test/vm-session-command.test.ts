@@ -371,7 +371,10 @@ test("with the session's files gone, it prints the card's readable record from K
     { '/api/asset/p1': PART1, '/api/asset/p2': PART2 },
   );
   assert.equal(await t.session('TEMPER-7'), 0, t.output());
-  assert.equal(t.stdout(), `${PART1}${PART2}`.replace(/\n$/, ''));
+  const [listed, showing, ...record] = t.stdout().split('\n');
+  assert.equal(listed, 'sessions on the card, oldest first: s1 (readable record), s2 (readable record)');
+  assert.equal(showing, 'showing s2, the latest with a readable record');
+  assert.equal(record.join('\n'), `${PART1}${PART2}`.replace(/\n$/, ''));
   const downloads = t.net.asked.filter((a) => a.url.includes('/api/asset/'));
   assert.deepEqual(
     downloads.map((a) => [a.url, a.token]),
@@ -415,6 +418,63 @@ test('a link to anywhere but Kaneo is not followed with the token', async () => 
   assert.match(t.stderr(), /elsewhere\.test.* is not on Kaneo/);
 });
 
+test('each session without a readable record is named, and the latest with one is printed', async () => {
+  const t = cardOnly(
+    [
+      {
+        content: sessionComment(
+          's1',
+          '[s1.jsonl.gz](https://kaneo.test/api/asset/raw1), [s1.log.md](https://kaneo.test/api/asset/log1)',
+        ),
+        createdAt: '2026-12-10T10:00:00.000Z',
+      },
+      {
+        content: sessionComment(
+          's2',
+          '[s2.jsonl.gz](https://kaneo.test/api/asset/raw2); readable record not attached — session too large to read (300 MB)',
+        ),
+        createdAt: '2026-12-11T10:00:00.000Z',
+      },
+      {
+        content: sessionComment('s3', '[s3.jsonl.gz](https://kaneo.test/api/asset/raw3)'),
+        createdAt: '2026-12-12T10:00:00.000Z',
+      },
+    ],
+    { '/api/asset/log1': PART1 },
+  );
+  assert.equal(await t.session('TEMPER-7'), 0, t.output());
+  const lines = t.stdout().split('\n');
+  assert.deepEqual(lines.slice(0, 2), [
+    'sessions on the card, oldest first: s1 (readable record), ' +
+      's2 (no readable record: session too large to read (300 MB)), ' +
+      's3 (no readable record: it ended before temper attached readable records)',
+    'showing s1, the latest with a readable record',
+  ]);
+  assert.equal(lines.slice(2).join('\n'), PART1);
+});
+
+test('a card whose sessions all lack a readable record lists them and says so', async () => {
+  const t = cardOnly(
+    [
+      {
+        content: sessionComment('s1', '[s1.jsonl.gz](https://kaneo.test/api/asset/raw1)'),
+        createdAt: '2026-12-10T10:00:00.000Z',
+      },
+      {
+        content: sessionComment('s2', '[s2.jsonl.gz](https://kaneo.test/api/asset/raw2)'),
+        createdAt: '2026-12-11T10:00:00.000Z',
+      },
+    ],
+    {},
+  );
+  assert.equal(await t.session('TEMPER-7'), 1, t.output());
+  assert.match(
+    t.stdout(),
+    /^sessions on the card, oldest first: s1 \(no readable record: .+\), s2 \(no readable record: .+\)$/,
+  );
+  assert.equal(t.stderr(), 'no session of TEMPER-7 has a readable record on the card');
+});
+
 test('a session with only the raw transcript has no readable record', async () => {
   const t = cardOnly(
     [
@@ -450,7 +510,9 @@ test('temper --help lists session, and its help says what it shows', async () =>
     'Ctrl-C',
     'Mac',
     'redact',
-    'attachment',
+    'the watcher attached',
+    'which have none',
+    'size limit',
   ]) {
     assert.ok(h.stdout().includes(part), part);
   }
