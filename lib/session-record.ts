@@ -5,7 +5,8 @@ import { partSize, withJsonForms } from './transcripts.ts';
 export type RecordLine = { at: number | null; agent: string; text: string }; // agent: node id; text: mark and raw text
 export type Section = { agent: AgentNode; heading: string; lines: RecordLine[] }; // heading: the node's tree line
 export type Summary = {
-  slowest: { call: string; ms: number; agent: string }[]; // agent: its short name
+  // agent: its short name; noResult: the call never got one, so ms runs to its log's last event
+  slowest: { call: string; ms: number; agent: string; noResult?: true }[];
   silences: { from: number; ms: number; agent: string }[];
   timeline: { at: number; text: string }[];
 };
@@ -32,6 +33,9 @@ export function buildRecord(sessionFile: string, opts: { now: number }): Session
     const events = readEvents(sessionFile, node.id);
     const agent = shortName(node);
     const calls = new Map<string, Extract<SessionEvent, { kind: 'call' }>>();
+    // A call that never gets a result (hung, or killed) keeps no gap from being a silence.
+    const answered = new Set(events.flatMap((e) => (e.kind === 'result' ? [e.id] : [])));
+    const unanswered: Extract<SessionEvent, { kind: 'call' }>[] = [];
     let last: number | null = null;
     for (const event of events) {
       if (event.at !== null) {
@@ -42,7 +46,10 @@ export function buildRecord(sessionFile: string, opts: { now: number }): Session
         last = event.at;
       }
       if (event.kind === 'say') timeline.push(...progress(event.text, event.at));
-      if (event.kind === 'call') calls.set(event.id, event);
+      if (event.kind === 'call') {
+        if (answered.has(event.id)) calls.set(event.id, event);
+        else unanswered.push(event);
+      }
       if (event.kind !== 'result') continue;
       const call = calls.get(event.id);
       calls.delete(event.id);
@@ -54,6 +61,11 @@ export function buildRecord(sessionFile: string, opts: { now: number }): Session
       timeline.push(...progress(event.text, event.at));
       const commit = /\bgit\b[\s\S]*\bcommit\b/.test(call.text) ? COMMIT.exec(event.text) : null;
       if (commit && event.at !== null) timeline.push({ at: event.at, text: `commit ${commit[1]} ${commit[2]}` });
+    }
+    for (const call of unanswered) {
+      if (call.name !== 'Agent' && call.at !== null && last !== null) {
+        slowest.push({ call: call.text, ms: last - call.at, agent, noResult: true });
+      }
     }
     const heading = node === tree.root ? `main session ${node.name}` : agentLine(node, { now: opts.now });
     const lines = events.flatMap((event) => {
@@ -122,7 +134,11 @@ export function summaryLines(
   return [
     '## Summary',
     'Slowest commands:',
-    ...list(summary.slowest.map((s) => `${duration(s.ms)} · ${cut(oneLine(s.call), SUMMARY_CALL)} · ${s.agent}`)),
+    ...list(
+      summary.slowest.map(
+        (s) => `${duration(s.ms)}${s.noResult ? ' (no result)' : ''} · ${cut(oneLine(s.call), SUMMARY_CALL)} · ${s.agent}`,
+      ),
+    ),
     'Silences over 3 min:',
     ...list([
       ...silences.map((s) => `${clock(s.from, zone)} · ${duration(s.ms)} · ${s.agent}`),

@@ -137,6 +137,30 @@ test('summary: a gap while a command runs is not a silence', () => {
   assert.ok(record.summary.slowest.some((s) => s.call === 'sleep 240' && s.ms === 240000));
 });
 
+test("summary: a command with no result is listed as (no result), timed to the log's last event", () => {
+  const sessionFile = withLines(bash('12:50:00', 'toolu_hung', 'sleep 9999'), say('12:59:00', 'still here'));
+  const { summary } = buildRecord(sessionFile, { now: NOW });
+  const hung = summary.slowest.find((s) => s.call === 'sleep 9999');
+  assert.ok(hung, 'the unanswered command is in the slowest');
+  assert.equal(hung.ms, 9 * 60_000);
+  const lines = summaryLines(summary, UTC);
+  assert.ok(
+    lines.some((l) => l.includes('sleep 9999') && l.includes('(no result)')),
+    lines.join('\n'),
+  );
+  assert.ok(!lines.some((l) => !l.includes('sleep 9999') && l.includes('(no result)')));
+});
+
+test('summary: a gap after a command with no result is still a silence', () => {
+  const sessionFile = withLines(bash('12:50:00', 'toolu_hung', 'sleep 9999'), say('12:54:00', 'back'));
+  const { silences } = buildRecord(sessionFile, { now: NOW }).summary;
+  const from = Date.parse('2026-12-16T12:50:00.000Z');
+  assert.ok(
+    silences.some((s) => s.from === from && s.ms === 240000),
+    JSON.stringify(silences),
+  );
+});
+
 test('summary: a gap while an Agent call is open is not a silence', () => {
   const record = buildRecord(
     withLines(
