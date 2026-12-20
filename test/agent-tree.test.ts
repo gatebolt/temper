@@ -4,6 +4,7 @@ import {
   appendFileSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -363,6 +364,17 @@ test('a path that is not a regular file stops the tree', () => {
   rmSync(log);
   symlinkSync(sessionFile, log);
   throwsFormat(() => readTree(sessionFile), log);
+});
+
+test('a subagents folder that is a link is not followed', () => {
+  const { sessionFile, dir } = install('nested');
+  const subagents = join(dir, 'subagents');
+  const moved = `${dir}-moved`;
+  renameSync(subagents, moved);
+  symlinkSync(moved, subagents);
+  const tree = readTree(sessionFile);
+  assert.equal(tree.agents, 0);
+  assert.deepEqual(tree.root.children, []);
 });
 
 test('never writes', () => {

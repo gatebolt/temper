@@ -1,4 +1,4 @@
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, type Stats } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, type Stats } from 'node:fs';
 import path from 'node:path';
 
 export type AgentStatus = 'done' | 'running' | 'failed' | null; // null: the files don't say
@@ -174,7 +174,7 @@ function setDepths(root: AgentNode): Set<string> {
 // (such as a compaction's) is not one.
 function readAgents(sessionFile: string): Agent[] {
   const dir = path.join(path.dirname(sessionFile), path.basename(sessionFile, '.jsonl'), 'subagents');
-  if (!existsSync(dir)) return [];
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
   const agents: Agent[] = [];
   for (const name of readdirSync(dir).sort()) {
     const match = /^agent-(.+)\.meta\.json$/.exec(name);

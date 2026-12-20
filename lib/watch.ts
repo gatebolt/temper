@@ -1550,7 +1550,7 @@ function treeBytes(file: string): number {
   };
   const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
   let total = regular(file);
-  if (existsSync(dir)) for (const name of readdirSync(dir)) total += regular(path.join(dir, name));
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) for (const name of readdirSync(dir)) total += regular(path.join(dir, name));
   return total;
 }
 
