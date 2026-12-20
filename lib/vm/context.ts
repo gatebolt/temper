@@ -30,7 +30,6 @@ export interface RunOptions {
 export interface Vm {
   home: string;
   env: NodeJS.ProcessEnv;
-  // Where the command was run from.
   cwd: string;
   platform: NodeJS.Platform;
   uid: number;

@@ -83,7 +83,7 @@ function readCardState(state: ReturnType<typeof statePaths>): CardState {
       if (record?.session) finished.add(record.session);
     }
   } catch {
-    // No sessions.jsonl yet.
+    // sessions.jsonl not yet written is not an error.
   }
   return { current: status?.current?.ticket, finished };
 }
@@ -130,15 +130,14 @@ export function cardBuilds({ home, env }: { home: string; env: NodeJS.ProcessEnv
   return builds;
 }
 
-// The newest mtime among the session log and every regular file in <session>/subagents/.
 function lastChange(sessionFile: string) {
   let newest = regularStat(sessionFile)?.mtimeMs ?? 0;
   const dir = path.join(path.dirname(sessionFile), path.basename(sessionFile, '.jsonl'), 'subagents');
-  let names: string[] = [];
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
-    // No subagents.
+    names = [];
   }
   for (const name of names) newest = Math.max(newest, regularStat(path.join(dir, name))?.mtimeMs ?? 0);
   return newest;

@@ -27,13 +27,13 @@ export type CaseFacts = {
 
 const ROOT = join(import.meta.dirname, '..', 'fixtures', 'agent-tree');
 
-// Computed from the real files by .scratch/agent-tree/trim-fixtures.mjs, which wrote this JSON beside the fixtures.
+// Generated from recorded Claude Code logs.
 export const FIXTURE_FACTS = JSON.parse(readFileSync(join(ROOT, 'facts.json'), 'utf8')) as Record<
   FixtureName,
   CaseFacts
 >;
 
-// Copies a case into <configDir>/projects/<folder>/. `folder` is the encoded project folder name.
+// `folder` is the encoded project folder name.
 export function installFixture(
   name: FixtureName,
   { configDir, folder = `-home-u-repo-${name}` }: { configDir: string; folder?: string },

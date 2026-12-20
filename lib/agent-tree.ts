@@ -1,9 +1,6 @@
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, type Stats } from 'node:fs';
 import path from 'node:path';
 
-// Reads a Claude Code session log and its agents' logs into a tree, read only. The rules for linking agents are in
-// .scratch/agent-tree/research/nested-agents.md.
-
 export type AgentStatus = 'done' | 'running' | 'failed' | null; // null: the files don't say
 export type NowCall = { call: string; since: number }; // since: ms epoch of the waiting tool call
 export type AgentNode = {
@@ -465,7 +462,6 @@ function openCall(summary: Summary): NowCall | null {
   return null;
 }
 
-// A Bash call shows its command; any other shows its tool name and its first string input.
 function describeCall(block: Block): string {
   const name = typeof block.name === 'string' ? block.name : '?';
   const input = isObject(block.input) ? block.input : {};
@@ -517,7 +513,7 @@ function nowLine(now: NowCall, at: number, pad: string): string | null {
   return `${pad}   now: ${call} (${minutesBetween(now.since, at)} min)`;
 }
 
-// Draws the tree as terminal lines. The root has no line of its own: only the header and its `now:` line.
+// The root has no line of its own: only the header and its `now:` line.
 export function drawTree(
   tree: Tree,
   opts: { now: number; header?: string; finished?: boolean; maxLines?: number },

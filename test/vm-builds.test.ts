@@ -128,7 +128,6 @@ test('local build running by recent write', () => {
   assert.equal(localBuilds({ home, env, repoTop, now: NOW })[0].running, true);
   touchAll(sessionFile, dir, NOW - 16 * MIN);
   assert.equal(localBuilds({ home, env, repoTop, now: NOW })[0].running, false);
-  // A subagent file written recently counts too.
   const sub = join(dir, 'subagents');
   const file = readdirSync(sub).find((n) => n.endsWith('.jsonl'))!;
   const recent = new Date(NOW - 5 * MIN);

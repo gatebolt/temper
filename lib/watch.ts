@@ -1542,7 +1542,7 @@ function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
   }
 }
 
-// The size of the session's log plus its agents' files: regular files only, by lstat.
+// Regular files only, by lstat.
 function treeBytes(file: string): number {
   const regular = (f: string) => {
     const st = lstatSync(f, { throwIfNoEntry: false });

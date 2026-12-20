@@ -29,7 +29,6 @@ function parse(args: string[]): Ask {
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-// Local time; the date too when it isn't today.
 function startedText(at: number, now: number) {
   const date = new Date(at);
   const time = `${two(date.getHours())}:${two(date.getMinutes())}`;
@@ -40,7 +39,7 @@ function startedText(at: number, now: number) {
 const row = (build: Build, n: number, now: number) =>
   `${n}  ${build.label}  ${startedText(build.startedAt, now)}  ${build.running ? 'running' : 'finished'}`;
 
-// The limits from watch.json, or none when it can't be read.
+// Never throws: limits that can't be read are left out.
 function limitsText(vm: Vm) {
   try {
     const { stallMinutes, cardCostLimitUsd } = readWatchSettings({ home: vm.home });

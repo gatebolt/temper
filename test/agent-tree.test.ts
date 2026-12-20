@@ -376,7 +376,6 @@ test('never writes', () => {
   assert.deepEqual(readdirSync(join(dir, 'subagents')).length, files.length - 1);
 });
 
-// What a first read of the files gives, with nothing kept from earlier reads.
 function coldRead(sessionFile: string): Tree {
   clearTreeCache();
   return readTree(sessionFile);

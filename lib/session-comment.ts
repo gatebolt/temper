@@ -21,7 +21,6 @@ function keyLine(k: KeyRecord) {
 
 function treeLines(tree?: TreeText | null) {
   if (!tree) return [];
-  // A session that ran no agents has nothing to draw.
   if ('lines' in tree && !tree.lines.length) return [];
   if ('note' in tree) return [`Agents: tree not drawn — ${tree.note}`];
   return ['Agents:', '```', ...tree.lines, '```'];
