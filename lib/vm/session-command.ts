@@ -171,6 +171,7 @@ function otherSessions(vm: Vm, all: Build[], ticket: string) {
 type Attached = { id: string; links: { name: string; url: string }[]; why: string | null };
 
 const NOT_YET = 'it ended before temper attached readable records';
+const CUT_NOTE = /^\(lines \d+–\d+ were cut /;
 
 // Every session's comment on the card, oldest first.
 function cardSessions(comments: Comment[]): Attached[] {
@@ -248,6 +249,10 @@ async function fromCard(vm: Vm, ticket: string, agentN: number | null, clean: Cl
     for (const link of attached.links) parts.push(await kaneo.download(link.url));
     let lines = Buffer.concat(parts).toString('utf8').split('\n');
     if (lines[lines.length - 1] === '') lines.pop();
+    if (agentN !== null && lines.some((line) => CUT_NOTE.test(line))) {
+      vm.err(`${attached.id}'s record on the card was cut to fit Kaneo, so its agents can't be numbered`);
+      return;
+    }
     if (agentN !== null) {
       const section = agentSection(lines, agentN);
       if (!section) {

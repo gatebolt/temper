@@ -420,6 +420,26 @@ test("with --agent, only that agent's section of the card's record", async () =>
   assert.equal(t.stdout(), '## ✓ Quality review 1 · 3 min · opus-5-5 · 4 calls\n12:00:02 ▶ Bash: pnpm test');
 });
 
+test('with --agent, a record cut on the card is refused, as its agents cannot be numbered', async () => {
+  const cut = "(lines 7–900 were cut to fit Kaneo's upload limit; the raw transcript has everything)";
+  const first = ['# Session s2', '## Summary', '- none', cut, '', '## main session s2', '12:00:01 💬 hello'].join('\n');
+  const t = cardOnly(
+    [
+      {
+        content: sessionComment(
+          's2',
+          '[s2.log.part1of2.md](https://kaneo.test/api/asset/p1), [s2.log.part2of2.md](https://kaneo.test/api/asset/p2)',
+        ),
+        createdAt: '2026-12-11T10:00:00.000Z',
+      },
+    ],
+    { '/api/asset/p1': first, '/api/asset/p2': PART2 },
+  );
+  assert.equal(await t.session('TEMPER-7', '--agent', '1'), 1, t.output());
+  assert.equal(t.stdout(), '');
+  assert.equal(t.stderr(), "s2's record on the card was cut to fit Kaneo, so its agents can't be numbered");
+});
+
 test('a link to anywhere but Kaneo is not followed with the token', async () => {
   const t = cardOnly(
     [
