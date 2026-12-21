@@ -24,22 +24,6 @@ export default tseslint.config(
       complexity: ['error', 12],
     },
   },
-  // Temporary exemptions: these moved files were only moved (TEMPER-98), not reshaped.
-  {
-    // removed in Task 17 (reshape): 3 violations
-    files: ['lib/watch.ts'],
-    rules: { 'max-lines-per-function': 'off', complexity: 'off' },
-  },
-  {
-    // removed in Task 17 (reshape): 2 violations
-    files: ['lib/watch/landing.ts'],
-    rules: { complexity: 'off' },
-  },
-  {
-    // removed in Task 17 (reshape): 1 violation
-    files: ['lib/watch/boards.ts', 'lib/watch/follow-ups.ts', 'lib/watch/keys.ts', 'lib/watch/settings.ts'],
-    rules: { complexity: 'off' },
-  },
   {
     files: [
       'lib/team/{types,handoff,plan,models,pipeline,escalate,user-moves,qa-levels,display,decide,decide-steps,decide-session,decide-qa}.ts',
