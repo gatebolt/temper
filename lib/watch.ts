@@ -4,7 +4,7 @@ import type { Transcript, TreeText } from './session-comment.ts';
 import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { createBoard, isTemperComment, listSeen, movedTo, sameColumn, whoSaidGo, workspaceOwner } from './board.ts';
+import { createBoard, isTemperComment, listSeen, movedTo } from './board.ts';
 import type { Card, Comment, LinkedBoard } from './board.ts';
 import { redact } from './events.ts';
 import { MirrorRefusal } from './githost/github.ts';
@@ -12,7 +12,6 @@ import type { GitHost } from './githost/github.ts';
 import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
 import type { AgentNode, NowCall } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
-import type { Client } from './kaneo.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import type { KeyManager } from './keys.ts';
 import { botFilePath, keyFilePath } from './keyfile.ts';
@@ -90,6 +89,7 @@ import {
 } from './watch/card-state.ts';
 import { rightsProblem } from './watch/bot-rights.ts';
 import { forbidden, isForbidden, onBoard, skip } from './watch/forbidden.ts';
+import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
@@ -150,51 +150,6 @@ async function block(
   await handBack(o, ctx, card);
   o.post(`${card.ticket} watch: blocked — ${reason}`);
 }
-
-// The person a card waits on: whoever said go on it, else on its Initiative, else its creator, else the workspace's
-// owner. A project's cards all go back to whoever said go on the project, whoever made them.
-async function personFor(o: Options, ctx: Ctx, card: Card) {
-  const readySlug = (await ctx.board.columns()).find((c) => sameColumn(c.name, COLUMN.ready))?.slug;
-  const said = { readySlug, botId: o.keys?.botUser()?.id };
-  const own = await ctx.board.history(card.id);
-  const moved = whoSaidGo(
-    own.filter((e) => e.type === 'status_changed'),
-    said,
-  );
-  if (moved) return moved;
-  const top = topOf(card, ctx.cards);
-  if (top.id !== card.id && top.type === 'initiative') {
-    const onProject = whoSaidGo(await ctx.board.history(top.id), said);
-    if (onProject) return onProject;
-  }
-  return whoSaidGo(own, said) ?? workspaceOwner(o.client as Client, ctx.workspaceId);
-}
-
-// Who a card is assigned to only shows who it waits on: a failure is noted and the work goes on. A 403 still skips
-// the board.
-async function assignTo(o: Options, ctx: Ctx, card: Card, who: () => Promise<string | null | undefined>) {
-  try {
-    const userId = await who();
-    if (userId) await ctx.board.assign(card.id, userId);
-  } catch (err) {
-    if (isForbidden(err)) throw err;
-    o.post(`${card.ticket} watch: note — could not assign the card: ${firstLine(err)}`);
-  }
-}
-
-const handBack = (o: Options, ctx: Ctx, card: Card) => assignTo(o, ctx, card, () => personFor(o, ctx, card));
-
-// Whatever moved it (a land, a session, a roll-up, a merged PR), a card that waits on a person or is Done is never
-// left with the bot. One already handed back is left alone.
-const WITH_A_PERSON = new Set<string>([COLUMN.done, COLUMN.inReview, COLUMN.blocked]);
-async function handBackLeftovers(o: Options, ctx: Ctx) {
-  const botId = o.keys?.botUser()?.id;
-  if (!botId) return;
-  for (const card of ctx.cards.filter((c) => c.assigneeId === botId && WITH_A_PERSON.has(c.column))) {
-    await handBack(o, ctx, card);
-  }
-}
-const assignBot = (o: Options, ctx: Ctx, card: Card) => assignTo(o, ctx, card, async () => o.keys?.botUser()?.id);
 
 // A move back to In Progress the watcher made (a failed land, red CI, a conflict with main) is a fix round.
 async function watcherFixRound(o: Options, ctx: Ctx, card: Card, gotTo: string) {
