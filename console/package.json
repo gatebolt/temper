@@ -1,6 +1,7 @@
 {
   "name": "@gatebolt/console",
   "version": "0.0.1",
+  "description": "temper in the browser: see and steer temper's work from your board",
   "private": true,
   "type": "module",
   "license": "MIT",
