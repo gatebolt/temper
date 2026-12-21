@@ -1,7 +1,7 @@
 // The Flow lead's counters for each card, kept in the board's state file beside the rest of its state. An entry
 // that is missing or can't be read gives fresh counters, and says so.
 import { loadBoardState, saveBoardState } from '../watch/card-state.ts';
-import type { Ctx, Options } from '../watch/options.ts';
+import type { Ctx, CycleOptions } from '../watch/options.ts';
 import type { Counters } from './types.ts';
 
 export const freshCounters = (): Counters => ({
@@ -39,18 +39,16 @@ const FIELDS: Record<keyof Counters, (v: unknown) => boolean> = {
 const isCounters = (v: unknown): v is Counters =>
   isObject(v) && Object.entries(FIELDS).every(([key, ok]) => ok(v[key]));
 
-export function loadCounters(o: Options, ctx: Ctx, ticket: string): Counters {
+// A missing entry is a card the Flow lead hasn't counted for yet: said once. An unreadable one is said each time.
+export function loadCounters(o: CycleOptions, ctx: Ctx, ticket: string): Counters {
   const saved = loadBoardState(o, ctx).counters?.[ticket];
   if (isCounters(saved)) return saved;
-  o.post(
-    saved === undefined
-      ? `${ticket} watch: counters — none saved; starting fresh`
-      : `${ticket} watch: note — its saved counters were unreadable; starting fresh`,
-  );
+  if (saved === undefined) o.noteOnce(`${ticket} watch: counters — none saved; starting fresh`);
+  else o.post(`${ticket} watch: note — its saved counters were unreadable; starting fresh`);
   return freshCounters();
 }
 
-export function saveCounters(o: Options, ctx: Ctx, ticket: string, counters: Counters) {
+export function saveCounters(o: CycleOptions, ctx: Ctx, ticket: string, counters: Counters) {
   const state = loadBoardState(o, ctx);
   saveBoardState(o, ctx, { ...state, counters: { ...state.counters, [ticket]: counters } });
 }

@@ -5,16 +5,21 @@ import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { freshCounters, loadCounters, saveCounters } from '../lib/team/counters-store.ts';
 import type { Counters } from '../lib/team/types.ts';
-import type { Ctx, Options } from '../lib/watch/options.ts';
+import type { Ctx, CycleOptions } from '../lib/watch/options.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 function setup() {
   const home = tempDir('temper-counters-');
   const posted: string[] = [];
-  const o = { paths: statePaths(home), post: (line: string) => posted.push(line) } as unknown as Options;
+  const noted: string[] = [];
+  const o = {
+    paths: statePaths(home),
+    post: (line: string) => posted.push(line),
+    noteOnce: (line: string) => noted.push(line),
+  } as unknown as CycleOptions;
   const ctx = { projectId: 'p1' } as Ctx;
   const file = join(statePaths(home).state, 'boards', 'p1.json');
-  return { o, ctx, posted, file };
+  return { o, ctx, posted, noted, file };
 }
 
 // Every field set away from its fresh value, so a field that doesn't round-trip shows.
@@ -56,11 +61,12 @@ test('saving counters keeps the rest of the board state', () => {
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).doneCards, ['x']);
 });
 
-test('a missing entry loads fresh counters and says so', () => {
-  const { o, ctx, posted } = setup();
+test('a missing entry loads fresh counters and says so once', () => {
+  const { o, ctx, posted, noted } = setup();
   assert.deepEqual(loadCounters(o, ctx, 'KAN-1'), freshCounters());
-  assert.equal(posted.length, 1);
-  assert.match(posted[0], /KAN-1/);
+  assert.deepEqual(posted, []);
+  assert.equal(noted.length, 1);
+  assert.match(noted[0], /KAN-1.*none saved/);
 });
 
 test('a corrupt entry loads fresh counters and says so', () => {
