@@ -19,7 +19,7 @@ import { type Limits, type ModelTiers } from './settings.ts';
 
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
-// The team's Flow lead as the watcher drives it; lib/team/flow-lead.ts builds it.
+// The team's Flow lead as the watcher drives it.
 export type FlowLead = {
   // 'ran' when a session runs, or anything was started, ended or decided this tick.
   tick(o: CycleOptions, m: Memo, ctxs: Ctx[], hold: { held: boolean }): Promise<'ran' | 'idle'>;
