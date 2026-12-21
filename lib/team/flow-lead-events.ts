@@ -54,52 +54,58 @@ const parkedOr = (card: Card, d: Decision): Decision =>
 
 export const flagFile = (o: CycleOptions) => path.join(o.paths.state, 'watchdog-flag.json');
 
-type Flag = { ticket?: unknown; session?: unknown; kind?: unknown; raisedAt?: unknown };
+type Flag = { ticket?: unknown; kind?: unknown; raisedAt?: unknown };
 
-// The card the watchdog's flag names, by its ticket or its session; with neither, the card being built.
+const building = (f: Flow, ticket: unknown) =>
+  f.running.find((x) => x.card.ticket === ticket && x.started.role !== 'investigator');
+
+// The card of the quiet session the flag names by its ticket, as the board shows it now; null when none runs there.
 function flaggedCard(f: Flow, ctxs: Ctx[], flag: Flag): CardEvent | null {
-  const event: Event = flag.kind === 'quiet-session' ? { kind: 'flag', quiet: true } : { kind: 'flag' };
-  for (const ctx of ctxs) {
-    const card = ctx.cards.find((c) => c.ticket === flag.ticket);
-    if (card) return { ctx, card, event };
-  }
-  const r =
-    f.running.find((x) => x.session.sessionId === flag.session) ??
-    (flag.ticket === undefined && flag.session === undefined ? f.running[0] : undefined);
-  return r ? { ctx: r.ctx, card: r.card, event } : null;
+  const r = building(f, flag.ticket);
+  if (!r) return null;
+  const ctx = ctxs.find((x) => x.cards.some((c) => c.id === r.card.id)) ?? r.ctx;
+  const card = ctx.cards.find((c) => c.id === r.card.id) ?? r.card;
+  return { ctx, card, event: { kind: 'flag', quiet: true } };
 }
 
 // A quiet-session flag raised before an Investigator last finished looking at that card's session: the look answered it.
 function lookedSince(f: Flow, flag: Flag): boolean {
-  if (flag.kind !== 'quiet-session' || typeof flag.raisedAt !== 'string') return false;
+  if (typeof flag.raisedAt !== 'string') return false;
   const raised = Date.parse(flag.raisedAt);
-  const r = f.running.find((x) => x.card.ticket === flag.ticket && x.started.role !== 'investigator');
+  const r = building(f, flag.ticket);
   return r?.lookedAt != null && r.lookedAt >= raised;
 }
 
-// The flag as an event, and the file's removal once it has been acted on. A flag that names nothing is said and
-// removed.
+const NONE = { found: null, done: () => {} };
+
+function parsed(f: Flow, file: string): Flag | null {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    f.o.post(`watch: note — the watchdog's flag was unreadable (${firstLine(err)}); removed it`);
+    return null;
+  }
+}
+
+// The flag as an event, and the file's removal once it has been acted on. Only a quiet-session flag is trouble with a
+// session, the one running on its ticket. A watcher-frozen flag is read by a watcher that polls again, so it is only
+// said; it, and a flag that names no running session, is removed at once.
 export function readFlag(f: Flow, ctxs: Ctx[]): { found: CardEvent | null; done: () => void } {
   const file = flagFile(f.o);
   const done = () => rmSync(file, { force: true });
-  if (!existsSync(file)) return { found: null, done: () => {} };
-  let flag: Flag;
-  try {
-    flag = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    f.o.post(`watch: note — the watchdog's flag was unreadable (${firstLine(err)}); removed it`);
-    done();
-    return { found: null, done: () => {} };
+  if (!existsSync(file)) return NONE;
+  const flag = parsed(f, file);
+  if (flag?.kind === 'quiet-session' && !lookedSince(f, flag)) {
+    const found = flaggedCard(f, ctxs, flag);
+    if (found) return { found, done };
+    f.o.post(`watch: note — the watchdog's quiet-session flag names no session running now; removed it`);
+  } else if (flag?.kind === 'watcher-frozen') {
+    f.o.post(`watch: note — the watchdog saw the watcher frozen since ${String(flag.raisedAt)}; it is polling again`);
+  } else if (flag && flag.kind !== 'quiet-session') {
+    f.o.post(`watch: note — the watchdog's flag (${String(flag.kind)}) is no kind the watcher acts on; removed it`);
   }
-  if (lookedSince(f, flag)) {
-    done();
-    return { found: null, done: () => {} };
-  }
-  const found = flaggedCard(f, ctxs, flag);
-  if (found) return { found, done };
-  f.o.post(`watch: note — the watchdog's flag (${String(flag.kind)}) names no card the watcher knows; removed it`);
   done();
-  return { found: null, done: () => {} };
+  return NONE;
 }
 
 // When the card last went to Blocked, by temper's own move comment; an answer must come after it.

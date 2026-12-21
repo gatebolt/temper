@@ -165,6 +165,50 @@ test("a quiet-session flag raised before that session's last look ended is dropp
   assert.ok(existsSync(join(dir, 'watchdog-flag.json')));
 });
 
+// A Flow with these sessions running and its flag file in a fresh folder; posted collects what it says.
+function flagged(runs: Running[]) {
+  const dir = tempDir('flag-');
+  const posted: string[] = [];
+  const f = { o: { paths: { state: dir }, post: (l: string) => posted.push(l) }, running: runs } as unknown as Flow;
+  const ctxs = [{ cards: runs.map((r) => r.card) }] as unknown as Parameters<typeof readFlag>[1];
+  const write = (flag: object) => writeFileSync(flagFile(f.o), JSON.stringify(flag));
+  return { f, posted, ctxs, write, exists: () => existsSync(flagFile(f.o)) };
+}
+
+test('a watcher-frozen flag starts no Investigator: it is said once and removed', () => {
+  const t = flagged([running('engineer')]);
+  t.write({ raisedAt: '2026-12-21T10:15:00Z', kind: 'watcher-frozen' });
+  const read = readFlag(t.f, t.ctxs);
+  assert.equal(read.found, null);
+  assert.ok(!t.exists());
+  assert.equal(t.posted.length, 1);
+  assert.match(t.posted[0], /watcher-frozen|frozen/);
+});
+
+test('a quiet-session flag maps only to a session running on its ticket; one that names none is removed', () => {
+  const t = flagged([running('engineer', 'KAN-1')]);
+  t.write({ raisedAt: '2026-12-21T10:15:00Z', kind: 'quiet-session', ticket: 'KAN-2' });
+  assert.equal(readFlag(t.f, t.ctxs).found, null);
+  assert.ok(!t.exists());
+  t.write({ raisedAt: '2026-12-21T10:15:00Z', kind: 'quiet-session' });
+  assert.equal(readFlag(t.f, t.ctxs).found, null, 'no ticket names no session');
+  assert.ok(!t.exists());
+  t.write({ raisedAt: '2026-12-21T10:15:00Z', kind: 'quiet-session', ticket: 'KAN-1' });
+  const read = readFlag(t.f, t.ctxs);
+  assert.deepEqual(read.found?.event, { kind: 'flag', quiet: true });
+  assert.ok(t.exists(), 'kept until acted on');
+  read.done();
+  assert.ok(!t.exists());
+});
+
+test('a quiet-session flag on a card whose session has ended names nothing', () => {
+  const t = flagged([]);
+  const ctxs = [{ cards: [{ id: 'card-1', ticket: 'KAN-1' }] }] as unknown as Parameters<typeof readFlag>[1];
+  t.write({ raisedAt: '2026-12-21T10:15:00Z', kind: 'quiet-session', ticket: 'KAN-1' });
+  assert.equal(readFlag(t.f, ctxs).found, null);
+  assert.ok(!t.exists());
+});
+
 test("the role comment's summary is the session's last printed line, else the handoff's first field", () => {
   const withLine = fillSummary(ended('s-tl', 'tech-lead', 'Planned 3 points in 1 task.'), facts([TL]));
   assert.equal(withLine.ran.summary, 'Planned 3 points in 1 task.');
