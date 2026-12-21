@@ -114,15 +114,21 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
 function projectChanges(facts: CardFacts, counters: Counters): Decision {
   const asked = (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
   if (!asked.length) return stay(counters, WAIT);
-  const handledReviews = [...counters.handledReviews, ...asked.map((x) => x.id)];
   const text = `changes requested on the project PR\n\n${asked.map((x) => x.text).join('\n\n')}`;
-  return bugOnce(facts, { ...counters, handledReviews }, text);
+  const d = bugOnce(facts, counters, text);
+  // Handled only once a Bug carries them: one asked while that Bug is open waits for it to close.
+  if (!d.actions.some((a) => a.kind === 'bug-card')) return d;
+  return { ...d, counters: { ...d.counters, handledReviews: [...counters.handledReviews, ...asked.map((x) => x.id)] } };
 }
 
 // After cards have landed, a failure on the project branch is a new Bug card that blocks the Initiative.
 function afterLanding(facts: CardFacts, counters: Counters, event: Event): Decision | null {
   if (event.kind === 'main-conflict')
-    return bugOnce(facts, counters, `merge main into the project branch: ${event.files.join(', ')}`);
+    return bugOnce(
+      facts,
+      counters,
+      `merge main into the project branch\n\nconflicting files: ${event.files.join(', ')}`,
+    );
   if (event.kind === 'project-ci-red') return bugOnce(facts, counters, `the project PR's CI is red\n\n${event.log}`);
   if (event.kind === 'tick' && facts.type === 'initiative') return projectChanges(facts, counters);
   return null;

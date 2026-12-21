@@ -448,9 +448,26 @@ test('a main-merge conflict after a landing opens one Bug card blocking the Init
   const e: Event = { kind: 'main-conflict', files: ['README.md', 'lib/a.ts'] };
   const bug = only(run(initiative(), e).actions, 'bug-card');
   assert.equal(bug.blocks, 'TEMPER-9');
-  assert.equal(bug.text.split('\n')[0], 'merge main into the project branch: README.md, lib/a.ts');
-  const open = initiative({ openBugs: ['merge main into the project branch: README.md, lib/a.ts'] });
+  assert.equal(bug.text.split('\n')[0], 'merge main into the project branch');
+  assert.match(bug.text, /conflicting files: README\.md, lib\/a\.ts/);
+  const open = initiative({ openBugs: ['merge main into the project branch'] });
   assert.deepEqual(run(open, e).actions, [{ kind: 'wait' }]);
+});
+
+test('a main conflict in other files while its Bug is open opens no second Bug', () => {
+  const open = initiative({ openBugs: ['merge main into the project branch'] });
+  assert.deepEqual(run(open, { kind: 'main-conflict', files: ['lib/b.ts'] }).actions, [{ kind: 'wait' }]);
+});
+
+test('a review that comes while the project PR\'s Bug is open is kept for later, not marked handled', () => {
+  const asked = initiative({ openBugs: ['changes requested on the project PR'],
+    prChangesRequested: [{ id: 'r2', text: 'and the docs' }] });
+  const d = run(asked, { kind: 'tick' });
+  assert.deepEqual(d.actions, [{ kind: 'wait' }]);
+  assert.deepEqual(d.counters.handledReviews, []);
+  const closed = run({ ...asked, openBugs: [] }, { kind: 'tick' }, d.counters);
+  assert.match(only(closed.actions, 'bug-card').text, /and the docs/);
+  assert.deepEqual(closed.counters.handledReviews, ['r2']);
 });
 
 test('a red project PR opens one Bug card', () => {

@@ -177,7 +177,8 @@ export const actOnNext = (facts: CardFacts, counters: Counters, note?: string): 
   stay(counters, ...fromStep(facts, nextStep(facts, counters), note));
 
 // One Bug card that blocks this card, made only while none with its title is open. The title is the text's first
-// line, as the shell makes it.
+// line, as the shell makes it: a fixed line per kind of failure, the details below it, so a second failure of the
+// same kind finds the open one whatever its details.
 export function bugOnce(facts: CardFacts, counters: Counters, text: string): Decision {
   if (facts.openBugs.includes(bugTitle(text))) return stay(counters, WAIT);
   return stay(counters, { kind: 'bug-card', blocks: facts.ticket, text });
