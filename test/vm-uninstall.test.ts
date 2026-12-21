@@ -21,7 +21,7 @@ import { keyNames } from '../lib/keys.ts';
 import { cloneDir, shareDir, statePaths, trashDir } from '../lib/paths.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
-import { timerPath, unitPath, updateUnitPath } from '../lib/vm/service.ts';
+import { timerPath, unitPath, updateUnitPath, watchdogUnitPath } from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { DOCKER, cloner, git, onAnotherDisk } from './helpers/clones.ts';
 import { GONE, fakeVm, installed } from './helpers/fake-vm.ts';
@@ -214,6 +214,15 @@ describe('temper uninstall', { concurrency: 4 }, () => {
       assert.ok(!existsSync(timerPath(t.home)) && !existsSync(updateUnitPath(t.home)), setting);
       assert.equal(t.service.timer, 'disabled', setting);
     }
+  });
+
+  test('uninstall removes the watchdog unit and stops its service', async () => {
+    const t = vm({ answers: ['n'] });
+    writeFileSync(watchdogUnitPath(t.home), '[Service]\n');
+    t.service.watchdog = 'enabled';
+    assert.equal(await t.uninstall(), 0, t.output());
+    assert.ok(!existsSync(watchdogUnitPath(t.home)));
+    assert.equal(t.service.watchdog, 'disabled');
   });
 
   test('uninstall removes the timer and update units even when nothing else is left', async () => {

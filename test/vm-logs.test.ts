@@ -246,12 +246,12 @@ describe('temper logs --no-follow', { concurrency: 4 }, () => {
     assert.equal(t.output(), '19:00  [service] café [31mred\n19:01  [service] first 10:55  second');
   });
 
-  test('asks the journal for this service alone, and for no more than it shows', async () => {
+  test('asks the journal for the watcher and the watchdog, and for no more than it shows', async () => {
     const t = setUp();
     await t.print();
     await t.print('LINK-2');
     const [all, one] = t.calls('journalctl').map((c) => c.args.join(' '));
-    for (const args of [all, one]) assert.match(args, /^--user -u temper-watch --no-pager .*-o json .*-n 50/);
+    for (const args of [all, one]) assert.match(args, /^--user -u temper-watch -u temper-watchdog --no-pager .*-o json .*-n 50/);
     assert.match(one, /--grep \S*LINK-2/);
   });
 

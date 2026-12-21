@@ -34,6 +34,7 @@ import {
   activityNow,
   asService,
   enable,
+  enableWatchdog,
   isUnitCurrent,
   strayWatcher,
   unfit,
@@ -264,6 +265,8 @@ async function setUpService(vm: Vm, claude: string): Promise<number> {
   if (warning) printChecks(vm, [warning]);
   // Read now: temper stop can have changed it since.
   const switchesOn = !before.enabled && readMark(vm.home)?.on;
+  // A watcher that is on already gets its watchdog now, as one installed before it existed has none yet.
+  if (before.enabled) await enableWatchdog(vm);
   if (switchesOn) {
     try {
       await enable(vm);

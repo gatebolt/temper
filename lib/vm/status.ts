@@ -22,7 +22,7 @@ import {
   watchedBoards,
   watcherChecks,
 } from './checks.ts';
-import type { ServiceFacts } from './checks.ts';
+import type { Check, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
@@ -31,7 +31,7 @@ import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
 import { limited } from './programs.ts';
 import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
-import { readStatus, timerFacts } from './service.ts';
+import { readStatus, timerFacts, watchdogState } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
@@ -98,6 +98,14 @@ function readSettings(vm: Vm) {
   } catch {
     return null;
   }
+}
+
+// Next to the watcher's own checks: a watchdog that isn't there leaves a frozen watcher unnoticed.
+async function watchdogChecks(vm: Vm, watcher: ServiceState | null): Promise<Check[]> {
+  if (watcher !== 'running') return [];
+  const state = await watchdogState(limited(vm)).catch(() => 'running' as const);
+  if (state === 'missing') return [warning('watchdog', "The watchdog isn't set up", 'temper install')];
+  return state === 'running' ? [] : [warning('watchdog', "The watchdog isn't running", 'temper start')];
 }
 
 const askTimer = (vm: Vm) => timerFacts(limited(vm)).catch(() => null);
@@ -205,6 +213,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     const timerOff = setting === 'on' && state !== 'missing' && timer && !(timer.installed && timer.enabled);
     const checks = [
       ...incompleteChecks(vm),
+      ...(await watchdogChecks(vm, state)),
       ...problem,
       ...groups.flat(),
       ...(timerOff

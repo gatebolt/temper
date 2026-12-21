@@ -17,6 +17,7 @@ type Service = {
   exit: string;
   comes: string;
   timer: 'enabled' | 'disabled';
+  watchdog: 'enabled' | 'disabled';
   next: string;
 };
 // An Error is thrown in place of an answer, as `new Cancelled()` is for Ctrl-C.
@@ -40,7 +41,7 @@ type Options = Partial<Pick<Vm, 'platform' | 'uid' | 'user' | 'pluginDir' | 'fet
 const SYSTEMCTL = `
 here="\${0%/*}"
 . "$here/systemctl.state"
-save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\nexit=%s\\ncomes=%s\\ntimer=%s\\nnext='%s'\\n" "$enabled" "$active" "$fail" "$exit" "$comes" "$timer" "$next" > "$here/systemctl.state"; }
+save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\nexit=%s\\ncomes=%s\\ntimer=%s\\nwatchdog=%s\\nnext='%s'\\n" "$enabled" "$active" "$fail" "$exit" "$comes" "$timer" "$watchdog" "$next" > "$here/systemctl.state"; }
 [ -z "$fail" ] || { echo "$fail" >&2; exit 1; }
 unit() { [ -e "$HOME/.config/systemd/user/temper-watch.service" ] || { echo "Unit file temper-watch.service does not exist." >&2; exit 1; }; }
 timerfile() { [ -e "$HOME/.config/systemd/user/temper-update.timer" ] || { echo "Unit file temper-update.timer does not exist." >&2; exit 1; }; }
@@ -61,6 +62,10 @@ case "$*" in
     [ "$TZ" = UTC ] || { echo "fake systemctl: show needs TZ=UTC" >&2; exit 64; }
     [ "$active" != active ] || echo 'Thu 2026-12-17 09:12:00 UTC' ;;
   '--user show temper-watch -p ExecMainStatus --value') echo "$exit" ;;
+  '--user enable --now temper-watchdog') [ -e "$HOME/.config/systemd/user/temper-watchdog.service" ] || { echo "Unit file temper-watchdog.service does not exist." >&2; exit 1; }; watchdog=enabled; save ;;
+  '--user disable --now temper-watchdog') watchdog=disabled; save ;;
+  '--user is-active temper-watchdog') [ "$watchdog" = enabled ] && echo active || { echo inactive; exit 3; } ;;
+  '--user is-enabled temper-watchdog') echo "$watchdog"; [ "$watchdog" = enabled ] || exit 1 ;;
   '--user enable --now temper-update.timer') timerfile; timer=enabled; save ;;
   '--user disable --now temper-update.timer') timer=disabled; save ;;
   '--user is-enabled temper-update.timer') echo "$timer"; [ "$timer" = enabled ] || exit 1 ;;
@@ -210,6 +215,7 @@ export function fakeVm(options: Options = {}) {
       exit: of('exit'),
       comes: of('comes'),
       timer: of('timer') as Service['timer'],
+      watchdog: of('watchdog') as Service['watchdog'],
       next: of('next'),
     };
   };
@@ -217,7 +223,7 @@ export function fakeVm(options: Options = {}) {
     writeFileSync(
       serviceFile,
       `enabled=${s.enabled}\nactive=${s.active}\nfail='${s.fail}'\nexit=${s.exit}\ncomes=${s.comes}\n` +
-        `timer=${s.timer}\nnext='${s.next}'\n`,
+        `timer=${s.timer}\nwatchdog=${s.watchdog}\nnext='${s.next}'\n`,
     );
   saveService({
     enabled: false,
@@ -226,6 +232,7 @@ export function fakeVm(options: Options = {}) {
     exit: '0',
     comes: 'active',
     timer: 'disabled',
+    watchdog: 'disabled',
     next: 'Fri 2026-12-18 03:22:00 UTC',
   });
   // The service as systemd has it. `fail` makes every systemctl call fail with that message.
@@ -264,6 +271,13 @@ export function fakeVm(options: Options = {}) {
     },
     set timer(timer) {
       saveService({ ...readService(), timer });
+    },
+    // The watchdog's own service: its file's presence is the test's to check.
+    get watchdog() {
+      return readService().watchdog;
+    },
+    set watchdog(watchdog) {
+      saveService({ ...readService(), watchdog });
     },
     get next() {
       return readService().next;

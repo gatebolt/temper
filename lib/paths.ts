@@ -20,7 +20,7 @@ export function statePaths(home = os.homedir()) {
 }
 
 const STATE_FILES =
-  /^((events|card)\.(log|gitconfig)|sessions\.jsonl|(status|pause|prs|command|install-unfinished|auto-update|flow)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
+  /^((events|card)\.(log|gitconfig)|sessions\.jsonl|(status|pause|prs|command|install-unfinished|auto-update|flow|watchdog-flag|watchdog)\.json|(watch|command)\.pid|temper-incomplete)(\.takeover|\.corrupt)?(\.\d+)?(\.tmp)?$/;
 const STATE_FOLDERS = /^(boards|cards|keys|land|safety-net|transcripts|upkeep)$/;
 export const isStateName = (name: string) => STATE_FILES.test(name) || STATE_FOLDERS.test(name);
 

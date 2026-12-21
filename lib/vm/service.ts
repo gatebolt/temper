@@ -47,6 +47,29 @@ export function unitText({
   ].join('\n');
 }
 
+// The watchdog is a service of its own beside the watcher, so a frozen watcher can't stop it: it reads what the watcher
+// reports and raises a flag when the watcher or a session goes quiet.
+export const WATCHDOG = 'temper-watchdog';
+export const watchdogUnitPath = (home: string) => path.join(path.dirname(unitPath(home)), `${WATCHDOG}.service`);
+
+export function watchdogUnitText({ node, script, folders }: { node: string; script: string; folders: string[] }) {
+  const exec = [node, script, 'watchdog'].map(quoteArg).join(' ');
+  return [
+    '[Unit]',
+    'Description=temper watchdog',
+    '',
+    '[Service]',
+    `ExecStart=${exec}`,
+    'Restart=on-failure',
+    'RestartSec=30',
+    `Environment=${quoteEnv(`PATH=${folders.join(':')}`)}`,
+    '',
+    '[Install]',
+    'WantedBy=default.target',
+    '',
+  ].join('\n');
+}
+
 const unquote = (s: string) => s.replace(/\\(.)/g, '$1').replace(/%%/g, '%');
 
 // What the unit file names, as `unitText` writes it. All null without one, and each that it doesn't name.
@@ -188,9 +211,14 @@ const scriptOf = (vm: Vm) => path.join(vm.pluginDir, 'bin', 'temper');
 const newUnit = (vm: Vm, claude: string) =>
   unitText({ node: process.execPath, script: scriptOf(vm), claude, folders: toolFolders(vm, claude) });
 
-// Whether the unit file there is the one that `writeUnit` would write.
+const newWatchdogUnit = (vm: Vm, claude: string) =>
+  watchdogUnitText({ node: process.execPath, script: scriptOf(vm), folders: toolFolders(vm, claude) });
+
+const same = (file: string, text: string) => existsSync(file) && readFileSync(file, 'utf8') === text;
+
+// Whether the unit files there are the ones that `writeUnit` would write.
 export const isUnitCurrent = (vm: Vm, claude: string): boolean =>
-  existsSync(unitPath(vm.home)) && readFileSync(unitPath(vm.home), 'utf8') === newUnit(vm, claude);
+  same(unitPath(vm.home), newUnit(vm, claude)) && same(watchdogUnitPath(vm.home), newWatchdogUnit(vm, claude));
 
 // What the service runs when that is in another copy of temper than this one, or null.
 export function otherCopy(vm: Vm): string | null {
@@ -205,6 +233,7 @@ export async function writeUnit(vm: Vm, claude: string): Promise<boolean> {
   if (changed) {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, newUnit(vm, claude));
+    writeFileSync(watchdogUnitPath(vm.home), newWatchdogUnit(vm, claude));
   }
   await systemctl(vm, 'daemon-reload');
   return changed;
@@ -220,9 +249,33 @@ export async function renewUnit(vm: Vm): Promise<boolean> {
   return writeUnit({ ...vm, env: { ...vm.env, PATH } }, file);
 }
 
-export const enable = (vm: Vm): Promise<void> => systemctl(vm, 'enable', '--now', UNIT);
+// `missing` without its file, as on a VM installed before the watchdog existed.
+export async function watchdogState(vm: Vm): Promise<ServiceState> {
+  if (!hasWatchdog(vm)) return 'missing';
+  return stateOf(await ask(vm, 'is-active', { unit: WATCHDOG, what: 'the watchdog runs' }));
+}
 
-export const disable = (vm: Vm): Promise<void> => systemctl(vm, 'disable', '--now', UNIT);
+// A unit file from before the watchdog existed has none to switch.
+const hasWatchdog = (vm: Vm) => existsSync(watchdogUnitPath(vm.home));
+
+export const enableWatchdog = async (vm: Vm): Promise<void> => {
+  if (hasWatchdog(vm)) await systemctl(vm, 'enable', '--now', WATCHDOG);
+};
+
+// The watchdog goes with the watcher: left on, it would call a stopped watcher frozen.
+export const disableWatchdog = async (vm: Vm): Promise<void> => {
+  if (hasWatchdog(vm)) await systemctl(vm, 'disable', '--now', WATCHDOG);
+};
+
+export async function enable(vm: Vm): Promise<void> {
+  await systemctl(vm, 'enable', '--now', UNIT);
+  await enableWatchdog(vm);
+}
+
+export async function disable(vm: Vm): Promise<void> {
+  await systemctl(vm, 'disable', '--now', UNIT);
+  await disableWatchdog(vm);
+}
 
 // The pid of a watcher that somebody started by hand, or null. Only when the service doesn't run: it writes the same file.
 export function strayWatcher(home: string): number | null {
@@ -241,6 +294,7 @@ export async function removeUnit(vm: Vm): Promise<void> {
   if (!existsSync(unitPath(vm.home))) return;
   await disable(vm);
   rmSync(unitPath(vm.home), { force: true });
+  rmSync(watchdogUnitPath(vm.home), { force: true });
   await systemctl(vm, 'daemon-reload');
 }
 

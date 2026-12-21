@@ -187,7 +187,8 @@ test('start renews a service file that differs, so that another version of tempe
     assert.equal(await main(['start'], t.vm), 0);
     assert.equal(readFileSync(t.unit, 'utf8'), own);
     assert.match(t.output(), said);
-    assert.deepEqual(t.calls('systemctl').at(-2)!.args, ['--user', 'daemon-reload']);
+    // daemon-reload, then the watcher is enabled, then its watchdog.
+    assert.deepEqual(t.calls('systemctl').at(-3)!.args, ['--user', 'daemon-reload']);
     assert.equal(t.state.active, 'active');
   }
   assert.equal(await main(['start'], t.vm), 0);

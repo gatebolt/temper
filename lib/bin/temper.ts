@@ -17,7 +17,8 @@ const { exitWith, UsageError } = await import('../cli.ts');
 
 try {
   const argv = process.argv.slice(2);
-  process.exit(argv[0] === 'run' ? await run(argv.slice(1)) : await command(argv));
+  if (argv[0] === 'run') process.exit(await run(argv.slice(1)));
+  process.exit(argv[0] === 'watchdog' ? await watchdog() : await command(argv));
 } catch (err) {
   exitWith('temper', err as Error);
 }
@@ -26,6 +27,13 @@ async function command(argv: string[]) {
   const { main } = await import('../vm/main.ts');
   const { realVm } = await import('../vm/context.ts');
   return main(argv, realVm());
+}
+
+// What the watchdog's service runs. The help leaves it out.
+async function watchdog() {
+  const { homedir } = await import('node:os');
+  const { serve } = await import('../watchdog/run.ts');
+  return serve({ home: homedir() });
 }
 
 // What the service runs. The help leaves it out.

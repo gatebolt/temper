@@ -212,6 +212,13 @@ test('temper run --help prints help on any platform', () => {
   assert.match(r.stdout, /^Usage: temper run /);
 });
 
+test('the hidden temper watchdog verb runs the watchdog, which needs the user key file', () => {
+  const home = tempDir('temper-watchdog-entry-');
+  const r = spawnSync(process.execPath, [TEMPER, 'watchdog'], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /\.config\/temper\/kaneo/);
+});
+
 // A copy of the plugin, whose version can change, on what looks like Linux under a user of its own, and polls without the wait.
 async function copyOf(platform = 'linux') {
   const base = tempDir('temper-entry-');

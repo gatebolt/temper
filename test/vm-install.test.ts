@@ -14,7 +14,15 @@ import { describe, test } from 'node:test';
 import { cloneDir, statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, incompleteFile, timerPath, unitPath, updateUnitPath, writeUnit } from '../lib/vm/service.ts';
+import {
+  enable,
+  incompleteFile,
+  timerPath,
+  unitPath,
+  updateUnitPath,
+  watchdogUnitPath,
+  writeUnit,
+} from '../lib/vm/service.ts';
 import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { CLAUDE, GH, GONE, IN_KEYRING, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
@@ -309,6 +317,7 @@ Done. temper status shows how it's doing.`,
       'systemctl --user daemon-reload',
       'systemctl --user enable --now temper-update.timer',
       'systemctl --user enable --now temper-watch',
+      'systemctl --user enable --now temper-watchdog',
       'systemctl --user start temper-watch',
     ]);
     assert.equal(readFileSync(t.bot, 'utf8'), botText());
@@ -317,6 +326,17 @@ Done. temper status shows how it's doing.`,
     assert.equal(readPause(t.home), null);
     const unit = readFileSync(t.unit, 'utf8');
     assert.ok(unit.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "run" "--claude" "`), unit);
+  });
+
+  test('install writes and enables both units', async () => {
+    const t = bare({ answers: [...LOG_IN, TOKEN] });
+    assert.equal(await install(t), 0, t.output());
+    const watchdog = readFileSync(watchdogUnitPath(t.home), 'utf8');
+    assert.match(watchdog, /^Description=temper watchdog$/m);
+    assert.match(watchdog, /^Restart=on-failure$/m);
+    assert.ok(watchdog.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "watchdog"`), watchdog);
+    assert.equal(t.state.watchdog, 'enabled');
+    assert.ok(t.did().includes('systemctl --user enable --now temper-watchdog'), t.did().join('\n'));
   });
 
   test('install creates and enables the timer', async () => {
@@ -1043,6 +1063,7 @@ Done. temper status shows how it's doing.`,
       'systemctl --user daemon-reload',
       'systemctl --user daemon-reload',
       'systemctl --user enable --now temper-update.timer',
+      'systemctl --user enable --now temper-watchdog',
       'systemctl --user restart temper-watch',
     ]);
     assert.deepEqual([readFileSync(clone, 'utf8'), readFileSync(card, 'utf8')], ['kept', 'kept']);

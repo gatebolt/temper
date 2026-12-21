@@ -9,7 +9,7 @@ import { statePaths } from '../lib/paths.ts';
 import { githubChecks, kaneoCheck, repoAccess, toolChecks } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { writePause } from '../lib/vm/pause.ts';
-import { enable, incompleteFile, writeTimer, writeUnit } from '../lib/vm/service.ts';
+import { enable, incompleteFile, watchdogUnitPath, writeTimer, writeUnit } from '../lib/vm/service.ts';
 import { writeWatchKey } from '../lib/vm/watch-file.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import {
@@ -216,6 +216,22 @@ describe('the Auto-update line', { concurrency: 4 }, () => {
     t.state.timer = 'disabled';
     const { code, text } = await status(t);
     assert.match(text, /! Auto-update is on, but its timer isn't set up\n {6}Fix: temper auto-update on\n/);
+    assert.equal(code, 0);
+  });
+
+  test("status warns when the watchdog's service isn't on", async () => {
+    const t = await healthy();
+    t.state.watchdog = 'disabled';
+    const { code, text } = await status(t);
+    assert.match(text, /! The watchdog isn't running\n {6}Fix: temper start\n/);
+    assert.equal(code, 0);
+  });
+
+  test("status warns when the watchdog's service file is missing", async () => {
+    const t = await healthy();
+    rmSync(watchdogUnitPath(t.home));
+    const { code, text } = await status(t);
+    assert.match(text, /! The watchdog isn't set up\n {6}Fix: temper install\n/);
     assert.equal(code, 0);
   });
 
@@ -1081,7 +1097,7 @@ test('a watcher that keeps failing, or restarts on a new version, is not said to
 test('systemd is asked once whether the watcher runs', async () => {
   const t = await healthy();
   await status(t);
-  assert.equal(t.calls('systemctl').filter((c) => c.args.includes('is-active')).length, 1);
+  assert.equal(t.calls('systemctl').filter((c) => c.args.includes('is-active') && c.args.at(-1) === 'temper-watch').length, 1);
 });
 
 test('paused by the user', async () => {

@@ -8,7 +8,7 @@ import type { SessionRecord } from '../session-log.ts';
 import { recentEvents, recentLines } from './events.ts';
 import type { Command } from './main.ts';
 import { SECRETS } from './secrets.ts';
-import { UNIT, firstLine, unitPath } from './service.ts';
+import { UNIT, WATCHDOG, firstLine, unitPath } from './service.ts';
 
 const LINES = 50;
 // The watcher says some things both in its log and on stderr, which the journal keeps. The two come at most this far apart.
@@ -23,7 +23,7 @@ const TICKET = /^[a-z0-9]+(-[a-z0-9]+)*-\d+$/i;
 // Works in journalctl's --grep too. A dash before it makes it the end of another board's ticket.
 const ticketPattern = (ticket: string) => `(?<![\\w-])${ticket}(?!\\w)`;
 
-const JOURNAL = ['--user', '-u', UNIT, '--no-pager', '-a', '-o', 'json', '--output-fields=MESSAGE'];
+const JOURNAL = ['--user', '-u', UNIT, '-u', WATCHDOG, '--no-pager', '-a', '-o', 'json', '--output-fields=MESSAGE'];
 
 // A line without a time is the rest of the one before it, which was at `before`.
 function eventLine(line: string, before: number): Line {
@@ -176,8 +176,9 @@ export const logs: Command = {
 
 Follow what the watcher is doing.
 
-It prints the last ${LINES} lines of the watcher's events log and of its service's
-journal, whose lines are marked [service], then each new one until Ctrl-C.
+It prints the last ${LINES} lines of the watcher's events log and of the journal
+of its service and the watchdog's, whose lines are marked [service], then each
+new one until Ctrl-C.
 With a ticket, such as LINK-20, only the lines that name it. --no-follow ends
 after the last line there is.
 

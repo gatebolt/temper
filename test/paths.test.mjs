@@ -17,6 +17,13 @@ test('mirrorDir refuses what is not owner/repo, as cloneDir does', () => {
   }
 });
 
+test('the watchdog flag and memory are known state files', () => {
+  for (const name of ['watchdog-flag.json', 'watchdog.json', 'watchdog-flag.json.123.tmp', 'watchdog.json.corrupt']) {
+    assert.equal(isStateName(name), true, name);
+  }
+  assert.equal(isStateName('watchdog.txt'), false);
+});
+
 test('sessions.jsonl is a known state file beside events.log', () => {
   assert.equal(isStateName('sessions.jsonl'), true);
   assert.equal(isStateName('sessions.jsonl.tmp'), true);
