@@ -1,9 +1,7 @@
 // One card session at a time, across every linked board.
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
-import {
-  accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
@@ -28,7 +26,6 @@ import { KeyFileError, botFilePath, keyFilePath, readBotLogin, readKaneoKey } fr
 import { landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
-import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
 import type { PrRecord, PrStore } from './prs.ts';
@@ -45,7 +42,7 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
-import { SANDBOX_TYPES_TEXT, checksFor, isSandboxType, runProgram, unhandled } from './sandbox.ts';
+import { runProgram } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
@@ -54,7 +51,6 @@ import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
-import { readPause } from './vm/pause.ts';
 import { resolveWatchList } from './watch-list.ts';
 import {
   COLUMN, LABEL, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf, treeOf, wrapUpDue,
@@ -65,7 +61,13 @@ import {
   firstLine, abortableSleep, untilStopped, oneLine, readJson, writeJson,
 } from './watch/options.ts';
 import { asPicked, writeStatus, setCurrent } from './watch/status.ts';
+import {
+  WatchRefused, ClaudeMissing, VersionChanged, sessionGone, newVersion, stopIfUpdated, pausedNow, backOff,
+  UNSANDBOXED_WARNING, SANDBOX_UNFINISHED_WARNING, containersOn, claudeFor, MacosRefused, incusNotReady,
+  sandboxRefusal, refuse, stopFor,
+} from './watch/refusals.ts';
 export { readWatchSettings } from './watch/settings.ts';
+export { UNSANDBOXED_WARNING, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING } from './watch/refusals.ts';
 
 type CardState = {
   fixRounds: number; startedAt: string; elapsedMs: number; tokens: { input: number; output: number };
@@ -89,52 +91,6 @@ const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
-
-// The bot login can't be used: the watcher says why, waits, and stops rather than act as anyone else.
-export class WatchRefused extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'WatchRefused';
-  }
-}
-
-// Without claude no card can run, so the watcher stops instead of Blocking every card in turn.
-export class ClaudeMissing extends Error {
-  declare detail: string;
-  constructor(detail: string) {
-    super('claude not found');
-    this.name = 'ClaudeMissing';
-    this.detail = detail;
-  }
-}
-
-export class VersionChanged extends Error {
-  declare from: string;
-  declare to: string;
-  constructor(from: string, to: string) {
-    super(`installed version changed from ${from} to ${to}`);
-    this.name = 'VersionChanged';
-    this.from = from;
-    this.to = to;
-  }
-}
-
-const executable = (file: string) => {
-  try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; }
-};
-
-// An executable file, never a shell alias: the session is spawned without a shell.
-export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.env) {
-  if (given !== undefined) {
-    if (!path.isAbsolute(given) || !executable(given)) throw new ClaudeMissing(`${given} is not an executable file`);
-    return given;
-  }
-  for (const dir of (env.PATH ?? '').split(':').filter(Boolean)) {
-    const file = path.join(dir, 'claude');
-    if (path.isAbsolute(file) && executable(file)) return file;
-  }
-  throw new ClaudeMissing('no claude on PATH');
-}
 
 const memos = new WeakMap<WatchOptions, Memo>();
 
@@ -336,16 +292,6 @@ async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: str
 const costOver = (o: Options, state: CardState) => (o.limits.cardCostLimitUsd !== null
   && (state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
   ? `cost ${dollars(state.costUsd ?? 0)} of ${dollars(o.limits.cardCostLimitUsd)}` : null);
-
-// Whether no card session is left. One whose clean-up failed stays in `session` and `current` until its processes are
-// shown to be gone: until then no pause is acknowledged and no other session starts.
-function sessionGone(m: Memo) {
-  if (!m.session) return true;
-  if (m.session.running()) return false;
-  m.session = null;
-  m.current = null;
-  return true;
-}
 
 // A card back in Ready starts its budget afresh, but keeps the list of every session it has had.
 function loadCardState(o: Options, card: Card): CardState {
@@ -1629,13 +1575,6 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
 }
 
-// The version on disk, when it isn't the one this watcher started with. One that can't be read (npm may be halfway
-// through replacing it) is no change.
-function newVersion(o: Options, m: Memo) {
-  const onDisk = readVersion(o.pluginDir);
-  return onDisk === m.version ? null : onDisk;
-}
-
 function updatedWarning(o: Options, m: Memo) {
   const to = newVersion(o, m);
   return to && `⚠ temper was updated from ${versionText(m.version)} to ${to} while this session was running, so it may `
@@ -1645,27 +1584,6 @@ function updatedWarning(o: Options, m: Memo) {
 const versionsLine = (m: Memo, v: Versions | null) => `temper ${versionText(m.version)}, `
   + `Claude Code ${versionText(v?.claude)}, Superpowers ${versionText(v?.superpowers)}, `
   + `Matt's skills ${versionText(v?.skills)}`;
-
-function stopIfUpdated(o: Options, m: Memo) {
-  const to = newVersion(o, m);
-  if (!to) return;
-  const changed = new VersionChanged(versionText(m.version), to);
-  o.post(`watch: ${changed.message}, restarting`);
-  throw changed;
-}
-
-// Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
-// card session runs or will start, so it is written only here, and this is called only between card sessions.
-function pausedNow(o: Options, m: Memo) {
-  const pause = readPause(o.home);
-  if (pause && pause.since !== m.watcherPaused?.since) {
-    o.post(`watch: paused — by ${pause.by} since ${pause.since}; no card session starts`);
-  }
-  if (!pause && m.watcherPaused) o.post('watch: pause ended');
-  m.watcherPaused = pause && { since: pause.since, idle: true };
-  writeStatus(o, m);
-  return !!pause;
-}
 
 async function cycle(o: CycleOptions, m: Memo) {
   o.noteOnce = (line: string) => {
@@ -1731,67 +1649,6 @@ export async function runCycle(opts: WatchOptions) {
   const status = await cycle(o, m);
   if (status !== 'idle') m.idle = false;
   return status;
-}
-
-// Sleeps a back-off a poll at a time, so a pause or a new version is seen about as soon as when Kaneo answers.
-async function backOff(o: Options, m: Memo, ms: number) {
-  for (let left = ms; left > 0 && !o.signal?.aborted;) {
-    if (sessionGone(m)) {
-      stopIfUpdated(o, m);
-      pausedNow(o, m);
-    }
-    const nap = Math.min(left, o.pollMs());
-    await o.sleep(nap);
-    left -= nap;
-  }
-}
-
-export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
-export const SANDBOX_NOT_BUILT =
-  "the sandbox is set to incus, but the network wall and login proxy (TEMPER-1 step 3) aren't built yet: run temper sandbox off to run cards on the VM";
-export const SANDBOX_UNFINISHED_WARNING = 'watch: warning — TEMPER_SANDBOX_UNFINISHED is set: cards run in containers '
-  + 'with no network wall and no login proxy; for the step-2 live check only';
-// An operator switch for the step-2 live check, past the refusal until the wall and proxy exist.
-const containersOn = (o: Options) => o.sandbox === 'incus' && o.env.TEMPER_SANDBOX_UNFINISHED === '1';
-// In container mode the claude that runs is the container's own.
-const claudeFor = (o: Options, given?: string) => (containersOn(o) ? given : resolveClaude(given, o.env));
-export class MacosRefused extends Error {
-  constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
-}
-
-async function incusNotReady(o: Options) {
-  const broken = (await checksFor('incus', runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
-  return broken.length
-    ? `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
-    : null;
-}
-
-// Why no card may run with the sandbox set as it is, or null for "off". Strict: a value given past watch.json's own check
-// is refused too, never taken for "off".
-async function sandboxRefusal(o: Options): Promise<string | null> {
-  const type: unknown = o.sandbox;
-  if (!isSandboxType(type)) return `the sandbox is set to ${JSON.stringify(type)}, which isn't one of ${SANDBOX_TYPES_TEXT}`;
-  switch (type) {
-    case 'off':
-      return null;
-    case 'incus':
-      return (await incusNotReady(o)) ?? (containersOn(o) ? null : SANDBOX_NOT_BUILT);
-    default:
-      return unhandled(type);
-  }
-}
-
-// Waits before stopping, so systemd's restarts don't hammer Kaneo's sign-in.
-async function refuse(o: Options, m: Memo, err: WatchRefused): Promise<void> {
-  o.post(`watch: refused — ${err.message}`);
-  await backOff(o, m, o.limits.refusalWaitMs);
-  if (!o.signal?.aborted) stopFor(o, m, err);
-}
-
-// The last word on a pause written or cleared since the last cycle that got this far.
-function stopFor(o: Options, m: Memo, err: Error): never {
-  if (sessionGone(m)) pausedNow(o, m);
-  throw err;
 }
 
 // A 401 means Kaneo no longer takes the watcher's key (it was deleted, or expired while the VM slept): one new key
