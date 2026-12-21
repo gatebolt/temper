@@ -75,54 +75,71 @@ export async function runWatcher(given: WatchOptions) {
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
-    o.post(`watch: started — temper ${versionText(m.version)}`);
-    o.post(UNSANDBOXED_WARNING);
-    await reapLeftovers(o);
-    await deleteLeftovers(o);
-    // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
-    pausedNow(o, m);
-    // Any other failure here is tried again by the first cycle.
-    await startKeys(o, m).catch((err) => (err instanceof WatchRefused ? refuse(o, m, err) : null));
-    if (!o.signal?.aborted) safetyNetReady(o, m);
-    let backoff = 0;
-    let renewed = false;
-    while (!o.signal?.aborted) {
-      let status;
-      try {
-        status = await runCycle(opts);
-        if (backoff) o.post('watch: resumed');
-        backoff = 0;
-        renewed = false;
-      } catch (err) {
-        if (o.signal?.aborted) return;
-        if (err instanceof VersionChanged) throw err;
-        if (err instanceof WatchRefused) {
-          await refuse(o, m, err);
-          return;
-        }
-        if ((err as KaneoError).status === 401) {
-          if (renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
-          renewed = true;
-          await renewWatcherKey(o, m);
-          continue;
-        }
-        if (err instanceof ClaudeMissing) stopFor(o, m, err);
-        const reason = (err as Error).message.split('\n')[0];
-        const what = isForbidden(err)
-          ? `Kaneo refused a request (${reason})`
-          : err instanceof KaneoError
-            ? `Kaneo unreachable (${reason})`
-            : `cycle failed (${reason})`;
-        if (!backoff) o.post(`watch: waiting — ${what}`);
-        backoff = backoff ? Math.min(backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
-        await backOff(o, m, backoff);
-        continue;
-      }
-      // A cycle that ran a card goes straight on to the next.
-      if (status !== 'ran') await o.sleep(o.pollMs());
-    }
+    await startUp(o, m);
+    await cycleUntilStopped(opts, o, m);
   } finally {
     await stopKeys(o, m);
     releaseLock(o.paths.pid);
   }
+}
+
+async function startUp(o: Options, m: Memo) {
+  o.post(`watch: started — temper ${versionText(m.version)}`);
+  o.post(UNSANDBOXED_WARNING);
+  await reapLeftovers(o);
+  await deleteLeftovers(o);
+  // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
+  pausedNow(o, m);
+  // Any other failure here is tried again by the first cycle.
+  await startKeys(o, m).catch((err) => (err instanceof WatchRefused ? refuse(o, m, err) : null));
+  if (!o.signal?.aborted) safetyNetReady(o, m);
+}
+
+// How the run of failed cycles so far stands: the back-off now, and whether the watcher's key was just renewed.
+type Retry = { backoff: number; renewed: boolean };
+
+async function cycleUntilStopped(opts: WatchOptions, o: Options, m: Memo) {
+  const retry: Retry = { backoff: 0, renewed: false };
+  while (!o.signal?.aborted) {
+    let status;
+    try {
+      status = await runCycle(opts);
+      if (retry.backoff) o.post('watch: resumed');
+      retry.backoff = 0;
+      retry.renewed = false;
+    } catch (err) {
+      if ((await afterFailedCycle(o, m, err, retry)) === 'stop') return;
+      continue;
+    }
+    // A cycle that ran a card goes straight on to the next.
+    if (status !== 'ran') await o.sleep(o.pollMs());
+  }
+}
+
+// Stops the watcher (by throwing, or 'stop'), or waits as long as the failure needs before the next cycle.
+async function afterFailedCycle(o: Options, m: Memo, err: unknown, retry: Retry): Promise<'stop' | 'retry'> {
+  if (o.signal?.aborted) return 'stop';
+  if (err instanceof VersionChanged) throw err;
+  if (err instanceof WatchRefused) {
+    await refuse(o, m, err);
+    return 'stop';
+  }
+  if ((err as KaneoError).status === 401) {
+    if (retry.renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
+    retry.renewed = true;
+    await renewWatcherKey(o, m);
+    return 'retry';
+  }
+  if (err instanceof ClaudeMissing) stopFor(o, m, err);
+  if (!retry.backoff) o.post(`watch: waiting — ${waitingReason(err)}`);
+  retry.backoff = retry.backoff ? Math.min(retry.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
+  await backOff(o, m, retry.backoff);
+  return 'retry';
+}
+
+function waitingReason(err: unknown) {
+  const reason = (err as Error).message.split('\n')[0];
+  if (isForbidden(err)) return `Kaneo refused a request (${reason})`;
+  if (err instanceof KaneoError) return `Kaneo unreachable (${reason})`;
+  return `cycle failed (${reason})`;
 }
