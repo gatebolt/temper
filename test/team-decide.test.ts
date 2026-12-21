@@ -85,7 +85,7 @@ const investigating = (subject: Current['subject'] = { role: 'engineer', task: 1
   subject,
 });
 
-const RAN = { tier: 'strong' as const, model: 'model-x', reason: 'why', summary: 'did it' };
+const RAN = { role: 'engineer' as const, tier: 'strong' as const, model: 'model-x', reason: 'why', summary: 'did it' };
 const ended = (sessionId: string, end: RunEnd = { kind: 'ok' }): Event => ({
   kind: 'session-ended',
   sessionId,
@@ -148,27 +148,27 @@ test('cost over the per-card limit blocks before starting', () => {
 test('usage limit → pause until reset, no retry counted', () => {
   const c = counters({ retries: 0 });
   const d = run(facts({ handoffs: [TL] }), ended('s-x', { kind: 'usage-limit', resetAt: '2026-12-21T18:00:00Z' }), c);
-  assert.deepEqual(d.actions, [{ kind: 'pause', until: '2026-12-21T18:00:00Z' }]);
+  assert.deepEqual(d.actions.slice(1), [{ kind: 'pause', until: '2026-12-21T18:00:00Z' }]);
   assert.deepEqual(d.counters, c);
   const outage = run(facts({ handoffs: [TL] }), ended('s-x', { kind: 'outage' }), c);
-  assert.deepEqual(outage.actions, [{ kind: 'pause' }]);
+  assert.deepEqual(kinds(outage.actions), ['comment', 'pause']);
 });
 
 test('dead session → wip-commit then the same role again; second death → block', () => {
   const f = facts({ handoffs: [TL] });
   const first = run(f, ended('s-dead', { kind: 'died' }), counters({ current: ENG1 }));
-  assert.deepEqual(kinds(first.actions).slice(0, 2), ['wip-commit', 'start']);
+  assert.deepEqual(kinds(first.actions).slice(0, 3), ['comment', 'wip-commit', 'start']);
   assert.deepEqual(started(first.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
   assert.equal(first.counters.retries, 1);
   const second = run(f, ended('s-dead-2', { kind: 'died' }), first.counters);
-  assert.deepEqual(kinds(second.actions), ['block']);
+  assert.deepEqual(kinds(second.actions), ['comment', 'block']);
   assert.match(blockText(second.actions), /died twice/);
 });
 
 test('restart mid-session: a session-ended died event retries once', () => {
   const f = facts({ handoffs: [TL, h(1, 'engineer', 1)] });
   const d = run(f, ended('s-before-restart', { kind: 'died' }), counters({ current: REV1 }));
-  assert.deepEqual(kinds(d.actions), ['wip-commit', 'start', 'label']);
+  assert.deepEqual(kinds(d.actions), ['comment', 'wip-commit', 'start', 'label']);
   assert.deepEqual(started(d.actions), { role: 'reviewer', task: 1, round: 1, tier: 'strong' });
 });
 
@@ -281,7 +281,7 @@ test('unknown state → block with a reason, never a silent wait', () => {
 
 test('a session that ends without a handoff is investigated', () => {
   const d = run(facts({ handoffs: [TL] }), ended('s-none'), counters({ current: ENG1 }));
-  assert.deepEqual(kinds(d.actions), ['investigate']);
+  assert.deepEqual(kinds(d.actions), ['comment', 'investigate']);
 });
 
 test('a stuck handoff is investigated, never rerun', () => {
@@ -406,6 +406,24 @@ test('a QA L3 pass labels the initiative wrapped, so Ops opens its project PR', 
   assert.equal(d.actions.some((a) => a.kind === 'move'), false);
 });
 
+// Every role session gets a role comment, whatever it left.
+test('a session that died, went quiet or left no handoff still gets its role comment with its cost', () => {
+  const f = facts({ handoffs: [TL], costUsd: 4 });
+  const comment = (d: { actions: Action[] }) => only(d.actions, 'comment').text;
+  const died = comment(run(f, ended('s-x', { kind: 'died' }), counters({ current: ENG1 })));
+  assert.match(died, /^\*\*engineer\*\* · strong \(model-x\) · why/);
+  assert.match(died, /the session died/);
+  assert.match(died, /Cost \$0\.50 · card total \$4\.00/);
+  const quiet = comment(run(f, ended('s-x', { kind: 'died' }), counters({ current: ENG1, looks: ['stuck'] })));
+  assert.match(quiet, /stopped after staying quiet/);
+  const none = comment(run(f, ended('s-x'), counters({ current: ENG1 })));
+  assert.match(none, /finished without writing one/);
+  const limit = run(f, ended('s-x', { kind: 'usage-limit', resetAt: 'later' }), counters({ current: ENG1 }));
+  assert.match(comment(limit), /usage limit was reached/);
+  const epic = facts({ type: 'epic', plan: null });
+  assert.match(comment(run(epic, ended('s-x', { kind: 'died' }))), /the session died/);
+});
+
 test('decide never mutates its inputs', () => {
   const asking = h(1, 'engineer', 2, {}, { questions: ['Which?'], sessionId: 's-ask' });
   const qa = h('card', 'qa', 1, { level: '1', result: 'fail', criteria: 'x', screenshots: 'y' });
@@ -434,11 +452,11 @@ test('decide never mutates its inputs', () => {
 test('a died investigator is retried as the investigator, then goes to the user', () => {
   const f = facts({ handoffs: [TL] });
   const d = run(f, ended('s-inv', { kind: 'died' }), counters({ current: investigating(), investigations: 1 }));
-  assert.deepEqual(kinds(d.actions), ['wip-commit', 'investigate']);
+  assert.deepEqual(kinds(d.actions), ['comment', 'wip-commit', 'investigate']);
   assert.deepEqual(only(d.actions, 'investigate').subject, { role: 'engineer', task: 1, round: 1 });
   assert.equal(d.counters.retries, 1);
   const again = run(f, ended('s-inv-2', { kind: 'died' }), d.counters);
-  assert.deepEqual(kinds(again.actions), ['block']);
+  assert.deepEqual(kinds(again.actions), ['comment', 'block']);
 });
 
 test('a stuck investigator goes to the user', () => {
@@ -468,7 +486,7 @@ test("a stuck look then the stopped session's died event retries once, not twice
   const looked = run(f, { kind: 'look', verdict: 'stuck' }, counters({ current: ENG1 }));
   assert.equal(looked.counters.retries, 0);
   const d = run(f, ended('s-stopped', { kind: 'died' }), looked.counters);
-  assert.deepEqual(kinds(d.actions).slice(0, 2), ['wip-commit', 'start']);
+  assert.deepEqual(kinds(d.actions).slice(0, 3), ['comment', 'wip-commit', 'start']);
   assert.equal(d.counters.retries, 1);
 });
 

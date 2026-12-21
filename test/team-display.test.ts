@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blockedNote, pointsLabel, roleComment, roleLabel, taskCount } from '../lib/team/display.ts';
+import { blockedNote, endedSummary, pointsLabel, roleComment, roleLabel, taskCount } from '../lib/team/display.ts';
 
 test('labels name the role and the points', () => {
   assert.equal(roleLabel('tech-lead'), 'role:tech-lead');
@@ -43,6 +43,14 @@ test("the role comment ends with the shell's notes, as given", () => {
     notes,
   });
   assert.ok(text.endsWith(`\n\n${notes.join('\n')}`), text);
+});
+
+test('a session that left no handoff is summed up by how it ended', () => {
+  assert.equal(endedSummary('died'), 'Ended with no handoff: the session died.');
+  assert.equal(endedSummary('no handoff'), 'Ended with no handoff: the session finished without writing one.');
+  assert.equal(endedSummary('quiet'), 'Ended with no handoff: stopped after staying quiet.');
+  assert.equal(endedSummary('usage-limit'), 'Ended with no handoff: the usage limit was reached.');
+  assert.equal(endedSummary('outage'), 'Ended with no handoff: the agent service was down.');
 });
 
 test('the blocked note holds every question with its options and recommendation', () => {

@@ -59,7 +59,8 @@ export type Counters = {
 };
 
 // notes: the shell's lines for the role comment (versions, keys, the transcript), passed through as they are.
-export type SessionRan = { tier: Tier; model: string; reason: string; summary: string; notes?: string[] };
+// role: the role the session was started as, for its comment when it left no handoff.
+export type SessionRan = { role: Role; tier: Tier; model: string; reason: string; summary: string; notes?: string[] };
 
 export type RunEnd = { kind: 'ok' | 'died' | 'usage-limit' | 'outage'; resetAt?: string };
 

@@ -18,7 +18,7 @@ import {
   stay,
   WAIT,
 } from './decide-steps.ts';
-import { pointsLabel, roleComment, taskCount } from './display.ts';
+import { endedSummary, type EndedHow, pointsLabel, roleComment, taskCount } from './display.ts';
 import { afterDeath, afterQuestion, fixRoundExit, quietVerdict } from './escalate.ts';
 import { handoffFor } from './handoff.ts';
 import { checkFailure } from './qa-levels.ts';
@@ -35,8 +35,22 @@ const toUser = (counters: Counters, text: string) => stay(counters, block(ask(te
 
 const comment = (facts: CardFacts, h: Handoff, e: Ended): Action => ({
   kind: 'comment',
-  text: roleComment({ role: h.role, ...e.ran, costUsd: e.costUsd, totalUsd: facts.costUsd }),
+  text: roleComment({ ...e.ran, role: h.role, costUsd: e.costUsd, totalUsd: facts.costUsd }),
 });
+
+// A session that left no handoff still gets its comment: who ran, what it cost and how it ended.
+function endedComment(facts: CardFacts, counters: Counters, e: Ended): Action {
+  const how: EndedHow =
+    e.end.kind === 'ok'
+      ? 'no handoff'
+      : e.end.kind === 'died' && counters.looks.at(-1) === 'stuck'
+        ? 'quiet'
+        : e.end.kind;
+  const text = roleComment({ ...e.ran, costUsd: e.costUsd, totalUsd: facts.costUsd, summary: endedSummary(how) });
+  return { kind: 'comment', text };
+}
+
+const withComment = (d: Decision, c: Action): Decision => ({ ...d, actions: [c, ...d.actions] });
 
 // The ids of a review or check's blocking findings: the first word after `blocking:`.
 const blockingIds = (h: Handoff) =>
@@ -143,15 +157,16 @@ function afterHandoff(facts: CardFacts, counters: Counters, h: Handoff, settings
 }
 
 export function sessionEnded(facts: CardFacts, counters: Counters, e: Ended, settings: TeamSettings): Decision {
-  if (isLimit(e)) return stay(counters, pause(e));
+  const noHandoff = endedComment(facts, counters, e);
+  if (isLimit(e)) return stay(counters, noHandoff, pause(e));
   const c = { ...counters, looks: [] };
-  if (e.end.kind === 'died') return died(facts, c);
+  if (e.end.kind === 'died') return withComment(died(facts, c), noHandoff);
   const h = handoffFor(facts.handoffs, e.sessionId);
   if (c.current?.role === 'investigator' || h?.role === 'investigator') {
     const next = investigatorEnded(facts, h ? { ...c, retries: 0 } : c, h);
-    return h ? { ...next, actions: [comment(facts, h, e), ...next.actions] } : next;
+    return withComment(next, h ? comment(facts, h, e) : noHandoff);
   }
-  if (!h) return investigateCurrent(facts, c, 'the session ended without a handoff');
+  if (!h) return withComment(investigateCurrent(facts, c, 'the session ended without a handoff'), noHandoff);
   const next = afterHandoff(facts, { ...c, retries: 0 }, h, settings);
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }
@@ -162,10 +177,12 @@ const passed = (facts: CardFacts): Action =>
 
 // An Epic or Initiative only runs QA L2/L3 on landed work.
 export function containerSessionEnded(facts: CardFacts, counters: Counters, e: Ended): Decision {
-  if (isLimit(e)) return stay(counters, pause(e));
+  if (isLimit(e)) return stay(counters, endedComment(facts, counters, e), pause(e));
   const h = handoffFor(facts.handoffs, e.sessionId);
-  if (e.end.kind === 'died' || !h || h.role !== 'qa')
-    return toUser(counters, 'the QA session on the landed work ended without a QA result');
+  if (e.end.kind === 'died' || !h || h.role !== 'qa') {
+    const none = toUser(counters, 'the QA session on the landed work ended without a QA result');
+    return withComment(none, h ? comment(facts, h, e) : endedComment(facts, counters, e));
+  }
   const next = qaResult(facts, counters, h) ?? stay(counters, passed(facts));
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }

@@ -8,6 +8,19 @@ export const taskCount = (done: number, total: number) => `tasks: ${done}/${tota
 
 export const dollars = (n: number) => `$${n.toFixed(2)}`;
 
+export type EndedHow = 'died' | 'no handoff' | 'quiet' | 'usage-limit' | 'outage';
+
+const ENDED: Record<EndedHow, string> = {
+  died: 'the session died',
+  'no handoff': 'the session finished without writing one',
+  quiet: 'stopped after staying quiet',
+  'usage-limit': 'the usage limit was reached',
+  outage: 'the agent service was down',
+};
+
+// The summary line of a session that wrote no handoff.
+export const endedSummary = (how: EndedHow) => `Ended with no handoff: ${ENDED[how]}.`;
+
 export function roleComment(o: {
   role: Role;
   tier: Tier;

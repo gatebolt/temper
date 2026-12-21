@@ -113,13 +113,20 @@ const notesOf = (o: Options, m: Memo, r: Running, end: RoleEnd, kept: Kept) =>
 export async function endedEvent(o: Options, m: Memo, r: Running, end: RoleEnd): Promise<Ended> {
   const kept = await keepRecord(o, r.ctx, r.card, r.session);
   await settle(o, m, r, end, end.end.kind);
-  const { tier, reason } = r.started;
+  const { role, tier, reason } = r.started;
   return {
     kind: 'session-ended',
     sessionId: r.session.sessionId,
     end: end.end,
     costUsd: end.usage?.cost_usd ?? 0,
-    ran: { tier, model: r.session.model, reason, summary: end.lastLine ?? '', notes: notesOf(o, m, r, end, kept) },
+    ran: {
+      role,
+      tier,
+      model: r.session.model,
+      reason,
+      summary: end.lastLine ?? '',
+      notes: notesOf(o, m, r, end, kept),
+    },
   };
 }
 
