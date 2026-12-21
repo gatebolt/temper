@@ -27,7 +27,7 @@ import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
-import { landingEntry, sessionEntry } from './time-cost.ts';
+import { sessionEntry } from './time-cost.ts';
 import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
@@ -70,12 +70,13 @@ import {
 } from './watch/card-state.ts';
 import { isForbidden, onBoard } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
-import { block, watcherFixRound } from './watch/block.ts';
+import { block } from './watch/block.ts';
 import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
 import { noteUntyped, openBoards, refresh } from './watch/boards.ts';
 import { baseOf } from './watch/project-branch.ts';
 import { upkeepAll } from './watch/pr-upkeep.ts';
 import { openProjectPrFor, projectPrs } from './watch/project-prs.ts';
+import { landAll } from './watch/landing.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -118,71 +119,6 @@ async function projectBlocks(o: Options, ctx: Ctx) {
   const kept = [...byRule].filter((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
   if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
     saveBoardState(o, ctx, { ...state, blockedByRule: kept });
-  }
-}
-
-// What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
-function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean; aborted?: boolean } | null) {
-  if (!result || result.skip) return null;
-  if (result.aborted) return 'stopped with the watcher';
-  return result.ok ? 'landed' : `failed: ${result.reason}`;
-}
-
-async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
-  const prs = prStore(o.paths.prs);
-  for (const card of ctx.cards.filter((c) => c.type !== null && c.labels.includes(LABEL.readyToLand))) {
-    if (o.signal?.aborted) return;
-    let logged = false;
-    const log = async (start: number, how: string) => {
-      logged = true;
-      await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
-    };
-    try {
-      const target = baseOf(o, ctx, card);
-      const landStart = o.now();
-      setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
-      const result = await o
-        .land({
-          card,
-          board: ctx.board,
-          clone: ctx.clone,
-          host: ctx.host,
-          target,
-          projectId: ctx.projectId,
-          prs,
-          sessions: loadCardState(o, card).sessions,
-          version: m.version,
-          home: o.home,
-          events: o.post,
-          signal: o.signal,
-          env: o.env,
-          killGraceMs: o.limits.killGraceMs,
-        })
-        .catch(async (err) => {
-          await log(landStart, `failed: ${firstLine(err)}`);
-          throw err;
-        });
-      ctx.dirty = true;
-      const how = landingOutcome(result);
-      if (how) await log(landStart, how);
-      if (o.signal?.aborted) return;
-      const after = await ctx.board.getCard(card.id);
-      // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
-      if (after.column === COLUMN.blocked) {
-        markBlocked(o, card);
-        await handBack(o, ctx, after);
-      }
-      const failed = result && !result.ok && !result.aborted && !result.skip;
-      if (failed && after.column === COLUMN.inProgress) {
-        await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
-      }
-    } catch (err) {
-      ctx.dirty = true;
-      o.post(`watch: note — landing ${card.ticket} failed: ${firstLine(err)}`);
-    } finally {
-      setCurrent(o, m, null);
-    }
-    if (logged && !o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
   }
 }
 
