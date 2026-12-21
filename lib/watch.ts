@@ -32,7 +32,6 @@ import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { versionText } from './version.ts';
-import { readPause } from './vm/pause.ts';
 import { COLUMN, LABEL, hasEnded, pickAcross, wrapUpDue } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
 import {
@@ -63,6 +62,7 @@ import { followUps, sortByCreated } from './watch/follow-ups.ts';
 import { rollUpStart, rollUps } from './watch/roll-ups.ts';
 import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
 import { stopIfUpdated, updatedWarning, versionsLine } from './watch/version-check.ts';
+import { pausedNow } from './watch/pause.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -972,19 +972,6 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   m.idle = true;
   const blocked = ctxs.flatMap((c) => c.cards).filter((c) => c.column === COLUMN.blocked).length;
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
-}
-
-// Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
-// card session runs or will start, so it is written only here, and this is called only between card sessions.
-function pausedNow(o: Options, m: Memo) {
-  const pause = readPause(o.home);
-  if (pause && pause.since !== m.watcherPaused?.since) {
-    o.post(`watch: paused — by ${pause.by} since ${pause.since}; no card session starts`);
-  }
-  if (!pause && m.watcherPaused) o.post('watch: pause ended');
-  m.watcherPaused = pause && { since: pause.since, idle: true };
-  writeStatus(o, m);
-  return !!pause;
 }
 
 async function cycle(o: CycleOptions, m: Memo) {
