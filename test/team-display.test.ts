@@ -30,6 +30,21 @@ test('the role comment names role, tier and model, reason, cost and running tota
   assert.match(text, /task 1 done, 4 tests/);
 });
 
+test("the role comment ends with the shell's notes, as given", () => {
+  const notes = ['temper 1.2.3, Claude Code 2.0', 'Keys: none', 'Transcript: none found'];
+  const text = roleComment({
+    role: 'qa',
+    tier: 'standard',
+    model: 'm',
+    reason: 'r',
+    costUsd: 0,
+    totalUsd: 0,
+    summary: 's',
+    notes,
+  });
+  assert.ok(text.endsWith(`\n\n${notes.join('\n')}`), text);
+});
+
 test('the blocked note holds every question with its options and recommendation', () => {
   const text = blockedNote([
     { text: 'Which API?', options: ['REST', 'GraphQL'], recommendation: 'REST' },

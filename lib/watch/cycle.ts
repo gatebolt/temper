@@ -1,13 +1,14 @@
+import { readPause } from '../vm/pause.ts';
 import { COLUMN } from '../workflow.ts';
 import { type Options, type CycleOptions, type Ctx, type Memo } from './options.ts';
 import { writeStatus } from './status.ts';
-import { sessionGone, stopIfUpdated, pausedNow } from './refusals.ts';
+import { sessionGone, stopIfUpdated, pausedNow, newVersion } from './refusals.ts';
 import { handBackLeftovers, resetAnswered } from './card-state.ts';
 import { noteUntyped, onBoard, openBoards, refresh, resumeInitiatives, projectBlocks } from './boards.ts';
 import { upkeepAll, landAll, projectPrs } from './landing.ts';
 import { followUps, rollUps } from './follow-ups.ts';
 import { safetyNetReady } from '../team/role-session.ts';
-import { buildOne } from './card-run.ts';
+import { createFlowLead } from '../team/flow-lead.ts';
 
 function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   if (m.idle) return;
@@ -21,9 +22,9 @@ export async function cycle(o: CycleOptions, m: Memo) {
     if (!m.noted.has(line)) o.post(line);
     m.noted.add(line);
   };
-  if (!sessionGone(m)) throw new Error("the last card session's processes could not be stopped");
   const ctxs = await openBoards(o, m);
   m.ctxs = ctxs;
+  m.lastPollAt = new Date(o.now()).toISOString();
   const dropRefused = () => { for (const ctx of ctxs.filter((c) => c.refused)) ctxs.splice(ctxs.indexOf(ctx), 1); };
   const eachBoard = async (fn: (ctx: Ctx) => Promise<void>) => {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
@@ -50,10 +51,13 @@ export async function cycle(o: CycleOptions, m: Memo) {
     await handBackLeftovers(o, ctx);
   });
   writeStatus(o, m);
-  if (o.signal?.aborted) return 'idle';
-  stopIfUpdated(o, m);
-  if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
-  const ran = await buildOne(o, m, ctxs);
+  // A new version is taken up only between sessions; until then no session starts.
+  if (sessionGone(m) && !o.signal?.aborted) stopIfUpdated(o, m);
+  // A pause is acknowledged only once no session runs; until then it holds every new start.
+  const paused = sessionGone(m) ? pausedNow(o, m) : readPause(o.home) !== null;
+  const held = paused || !safetyNetReady(o, m) || newVersion(o, m) !== null;
+  m.flow ??= createFlowLead();
+  const ran = (await m.flow.tick(o, m, ctxs, { held })) === 'ran';
   dropRefused();
   if (!o.signal?.aborted) await eachBoard(async (ctx) => {
     await refresh(ctx);

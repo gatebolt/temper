@@ -9,58 +9,68 @@ import { waitFor } from './helpers/wait-for.mjs';
 import { statePaths } from '../lib/paths.ts';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
-import { UNSANDBOXED_WARNING, runCycle, runWatcher } from '../lib/watch.ts';
+import { runCycle, runWatcher } from '../lib/watch.ts';
+import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
 import { temperProcess } from './helpers/temper-process.ts';
-import { ROOT, BOT_EMAIL, sleep, setup, result, ready, done, count, blockedPr, pluginOf, updateDuringSession, silentFetch, start, landingCard, fake } from './helpers/watch-setup.mjs';
+import { ROOT, BOT_EMAIL, sleep, setup, result, ready, done, count, blockedPr, pluginOf, updateDuringSession, silentFetch, start, landingCard, fake, team, settle, roles } from './helpers/watch-setup.mjs';
 
 test('writes status.json and timestamped events', async () => {
+  const lead = team()['tech-lead'];
   const t = await setup({
     cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }, { key: 'c', type: 'story', column: 'Blocked' },
       { key: 'p', type: 'story', labels: ['Paused'] }],
-    script: { '*': [{ emit: 'Reading.\nbuild: task 1/2 — add the table' }, ...done] },
+    script: team({ 'tech-lead': [{ emit: 'Reading.\nbuild: task 1/2 — add the table' }, { sleep: 300 }, ...lead] }),
   });
   assert.equal(await runCycle(t.opts), 'ran');
   const status = t.status();
   assert.ok(Math.abs(Date.parse(status.updatedAt) - Date.now()) < 60_000);
-  assert.equal(status.current, null);
+  assert.ok(Math.abs(Date.parse(status.lastPollAt) - Date.now()) < 60_000);
+  assert.deepEqual(status.current, { ticket: 'KAN-1', phase: 'tech-lead', startedAt: status.session.startedAt });
+  assert.deepEqual({ ...status.session, startedAt: 0, lastActivityAt: 0 }, { ticket: 'KAN-1', role: 'tech-lead',
+    task: 'card', round: 1, tier: 'strong', model: 'opus', startedAt: 0, lastActivityAt: 0 });
   assert.deepEqual(status.queue, ['KAN-2']);
   assert.deepEqual(status.blocked, ['KAN-3']);
   assert.deepEqual(status.paused, ['KAN-4']);
   assert.deepEqual(status.prs, []);
+  assert.equal(status.droppedWrites, 0);
   assert.equal(typeof status.kaneoRequestsLastMinute, 'number');
+  await waitFor(() => t.events().includes('KAN-1 build: task 1/2'), 'the session\'s line');
   const raw = readFileSync(join(t.state, 'events.log'), 'utf8').split('\n').filter(Boolean);
   for (const line of raw) assert.match(line, /^\d{4}-\d\d-\d\dT[\d:.]+Z \S/);
   assert.match(t.events(), /^KAN-1 build: task 1\/2 — add the table$/m);
   assert.doesNotMatch(t.events(), /Reading/);
+  await settle(t.opts);
 });
 
-test('status.json names the card being built, its phase and when it started, while it runs', async () => {
+test('status.json names the card being built, its role and when the role started, while it runs', async () => {
   const t = await setup({
     cards: [{ key: 'a', type: 'story' }],
-    script: { '*': [{ emit: 'build: task 1/1 — go' }, { sleep: 700 }, { emit: 'check: gates — running' },
-      { sleep: 1500 }, ...done] },
+    script: team({ 'tech-lead': [{ sleep: 700 }, ...team()['tech-lead']],
+      engineer: [{ sleep: 700 }, ...team().engineer] }),
   });
   const phase = (name) => waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === name,
     `the ${name} phase in status.json`);
   const before = Date.now();
-  const running = runCycle(t.opts);
-  await phase('build');
+  const running = settle(t.opts);
+  await phase('tech-lead');
   const { startedAt } = t.status().current;
   assert.ok(Date.parse(startedAt) >= before && Date.parse(startedAt) <= Date.now(), startedAt);
-  await phase('check');
-  assert.deepEqual(t.status().current, { ticket: 'KAN-1', phase: 'check', startedAt });
+  await phase('engineer');
+  assert.equal(t.status().current.ticket, 'KAN-1');
+  assert.ok(Date.parse(t.status().current.startedAt) > Date.parse(startedAt));
   await running;
   assert.equal(t.status().current, null);
+  assert.equal(t.status().session, null);
 });
 
-test('a stop gives the card session its kill grace, and leaves the card for the next watcher', async () => {
+test('a stop gives the role session its kill grace, and leaves the card for the next watcher', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
   const cleaned = join(t.base, 'cleaned');
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
-    'KAN-1#1': [{ onTerm: { file: cleaned, ms: 300 } }, { sleep: 30_000 }], 'KAN-1#2': ready }));
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify(team({
+    'KAN-1:tech-lead@1': [{ onTerm: { file: cleaned, ms: 300 } }, { sleep: 30_000 }] })));
   const controller = new AbortController();
-  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
-  await waitFor(() => t.calls().length, 'the card session');
+  const running = runWatcher({ ...t.opts, signal: controller.signal });
+  await waitFor(() => t.calls().length, 'the role session');
   await sleep(200);
   controller.abort();
   await running;
@@ -69,7 +79,10 @@ test('a stop gives the card session its kill grace, and leaves the card for the 
   assert.equal(await t.column('s'), 'In Progress');
   rmSync(cleaned);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-1 resume base=main']);
+  await waitFor(() => t.calls().length === 2, 'the next watcher\'s session');
+  assert.deepEqual(roles(t), ['/temper:role-tech-lead KAN-1 task=card round=1',
+    '/temper:role-tech-lead KAN-1 task=card round=1']);
+  await settle(t.opts);
 });
 
 test('no session starts until Safety Net is installed and configured', async () => {
@@ -114,7 +127,7 @@ test('a paused watcher starts no session, and still lands and follows PRs', asyn
 
 test('a paused watcher starts no fix session for a red PR', async () => {
   const t = await setup({
-    cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
+    cards: [{ key: 's', type: 'story', column: 'In Review' }], script: team(),
     upkeep: async ({ rec, board, prs }) => {
       if (rec.phase !== 'ci') return 'skipped';
       await board.moveCard(rec.cardId, 'In Progress', 'CI red: fix try 1 of 2');
@@ -128,37 +141,39 @@ test('a paused watcher starts no fix session for a red PR', async () => {
   assert.equal(t.calls().length, 0);
   clearPause(t.home);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
+  await waitFor(() => t.calls().length, 'the tech lead');
+  assert.deepEqual(roles(t), ['/temper:role-tech-lead KAN-1 task=card round=1']);
 });
 
-test('a pause is acknowledged in the status file once idle', async () => {
+test('a pause is acknowledged in the status file once no session runs', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }, { key: 'b', type: 'story' }],
-    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] } });
-  const running = runCycle(t.opts);
-  await waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === 'check',
-    'the check phase in status.json');
+    script: team({ 'tech-lead': [{ sleep: 1500 }, ...team()['tech-lead']] }) });
+  assert.equal(await runCycle(t.opts), 'ran');
   const pause = writePause(t.home, 'update');
-  assert.equal(t.status().watcherPaused, null);
-  assert.equal(await running, 'ran');
-  assert.equal(t.status().watcherPaused, null, 'the cycle that ran the card never saw the pause');
-  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(t.status().watcherPaused, null, 'not while the tech lead runs');
+  assert.equal(t.status().current.phase, 'tech-lead');
+  await settle(t.opts);
   assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
   assert.equal(t.status().current, null);
+  assert.equal(t.calls().length, 1, 'the engineer waits for the pause to end');
   clearPause(t.home);
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.status().watcherPaused, null);
+  assert.equal(t.status().current.phase, 'engineer');
+  await settle(t.opts);
 });
 
 test('a resumed watcher withdraws its acknowledgement before it starts a session', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] } });
+    script: team({ 'tech-lead': [{ sleep: 500 }, ...team()['tech-lead']] }) });
   writePause(t.home, 'user');
   await runCycle(t.opts);
   clearPause(t.home);
-  const running = runCycle(t.opts);
-  await waitFor(() => t.status().current, 'a card in status.json');
+  await runCycle(t.opts);
+  assert.ok(t.status().current, 'a card in status.json');
   assert.equal(t.status().watcherPaused, null);
-  await running;
+  await settle(t.opts);
 });
 
 test('a new pause straight after another is acknowledged with its own start', async () => {
@@ -220,14 +235,14 @@ test('each start is logged with its version', async () => {
   }
 });
 
-test('a new version on disk stops the watcher before the next card', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+test('a new version on disk stops the watcher before the next role session', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: team() });
   const plugin = pluginOf(t, '0.17.0');
   updateDuringSession(t, plugin, '0.18.0');
   await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
     { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
-  assert.equal(await t.column('a'), 'Done', 'the card being built finished');
+  assert.deepEqual(roles(t), ['/temper:role-tech-lead KAN-1 task=card round=1']);
+  assert.equal(await t.column('a'), 'In Progress', 'the role session running finished');
   assert.equal(await t.column('b'), 'Ready');
   assert.equal(count(t.events(), 'watch: installed version changed from 0.17.0 to 0.18.0, restarting\n'), 1, t.events());
   assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'the next watcher can start');
@@ -251,17 +266,17 @@ test('a paused watcher lands what is finished, then restarts on a new version to
 });
 
 test('an unreadable version on disk never stops the watcher', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: team() });
   const plugin = pluginOf(t, '0.17.0');
   updateDuringSession(t, plugin, null);
   await watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir });
-  assert.equal(t.prompts().length, 2);
+  assert.equal(t.prompts().length, 5);
   assert.doesNotMatch(t.events(), /installed version changed/);
   assert.equal(t.status().version, '0.17.0', 'the version it runs, not the one on disk');
 });
 
 test('a watcher whose own version could not be read restarts once one can be', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: team() });
   const plugin = pluginOf(t, null);
   updateDuringSession(t, plugin, '0.18.0');
   await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
@@ -269,7 +284,7 @@ test('a watcher whose own version could not be read restarts once one can be', a
 });
 
 test('runWatcher sleeps the poll interval only after a cycle with nothing to do', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: team() });
   const controller = new AbortController();
   const slept = [];
   await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
@@ -277,7 +292,7 @@ test('runWatcher sleeps the poll interval only after a cycle with nothing to do'
     if (ms === 7777) controller.abort();
     return sleep(ms === 7777 ? 0 : ms);
   } });
-  assert.deepEqual(slept.filter((s) => s.ms === 7777), [{ ms: 7777, sessions: 2 }]);
+  assert.deepEqual(slept.filter((s) => s.ms === 7777), [{ ms: 7777, sessions: 10 }]);
 });
 
 const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
@@ -392,28 +407,6 @@ test('a pause cleared after it was acknowledged is not left in the status when t
   }
 });
 
-test('a session whose clean-up fails still frees the watcher once its processes are gone', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
-  const pidFile = join(t.state, 'cards', 'KAN-1.pid');
-  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
-  // A folder in the pid file's place can't be removed as a file.
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
-    '*': [{ sh: `rm -f '${pidFile}' && mkdir '${pidFile}'` }, result()] }));
-  const controller = new AbortController();
-  let pause;
-  let naps = 0;
-  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1000, sleep: async (ms) => {
-    await sleep(Math.min(ms, 50));
-    if (ms !== 1000) return;
-    pause ??= writePause(t.home, 'update');
-    naps += 1;
-    if (naps === 10 || t.status().watcherPaused) controller.abort();
-  } });
-  assert.match(t.events(), /watch: waiting — cycle failed/);
-  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
-  assert.equal(t.status().current, null);
-});
-
 test('a pause written during a back-off is acknowledged within a poll, with the lists of the last good cycle', async () => {
   const t = await setup({ cards: [{ key: 'b', type: 'story', column: 'Blocked' },
     { key: 'p', type: 'story', column: 'Backlog', labels: ['Paused'] }] });
@@ -453,7 +446,7 @@ test('a new version on disk restarts the watcher while Kaneo is unreachable, dur
   }
 });
 
-test('a cycle that fails during a card session stops the session before a pause is acknowledged', async () => {
+test('a cycle that fails during a role session leaves it running, and a pause waits for it to stop', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
   const cleaned = join(t.base, 'cleaned');
   writeFileSync(join(t.base, 'script.json'), JSON.stringify({
@@ -461,24 +454,30 @@ test('a cycle that fails during a card session stops the session before a pause 
   const controller = new AbortController();
   let pause;
   let early = false;
+  let after = 0;
   const sampler = setInterval(() => {
     if (pause && t.status().watcherPaused && !existsSync(cleaned)) early = true;
   }, 10);
+  // Once the tech lead runs, the next read of the board fails, and with it the cycle.
+  const fetch = (url, init) => {
+    if (pause || !String(url).includes('/api/task/tasks/') || !existsSync(join(t.state, 'status.json'))
+      || t.status().current?.phase !== 'tech-lead') return globalThis.fetch(url, init);
+    pause = writePause(t.home, 'update');
+    return Promise.reject(new TypeError('boom'));
+  };
   try {
-    await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
-      if (ms === 45_000) { controller.abort(); return; }
-      await sleep(ms);
-      if (pause || t.status().current?.phase !== 'build') return;
-      pause = writePause(t.home, 'update');
-      throw new Error('boom');
+    await runWatcher({ ...t.opts, fetch, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
+      await sleep(Math.min(ms, 50));
+      if (pause && ++after === 10) controller.abort();
     } });
   } finally {
     clearInterval(sampler);
     for (const { pid } of t.calls()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
   }
-  assert.equal(early, false, 'acknowledged while the session was being stopped');
-  assert.equal(existsSync(cleaned), true, 'the session was stopped, with its grace');
-  assert.match(t.events(), /watch: waiting — cycle failed \(boom\)/);
+  assert.equal(early, false, 'acknowledged while the session ran or was being stopped');
+  assert.equal(t.calls().length, 1, 'the session went on after the failed cycle');
+  assert.equal(existsSync(cleaned), true, 'the session was stopped at the end, with its grace');
+  assert.match(t.events(), /watch: waiting — Kaneo unreachable \(.*boom\)/);
   assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
   assert.equal(t.status().current, null);
 });

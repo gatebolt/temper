@@ -3,9 +3,11 @@ import { test } from 'node:test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isStateName } from '../lib/paths.ts';
-import { readWatchSettings, runCycle, runWatcher } from '../lib/watch.ts';
+import { runCycle, runWatcher } from '../lib/watch.ts';
+import { readWatchSettings } from '../lib/watch/settings.ts';
 import { tempDir } from './helpers/temp-dir.ts';
-import { ROOT, TOKEN, BOT_PASSWORD, git, setup, done, botKeys, fake } from './helpers/watch-setup.mjs';
+import { ROOT, TOKEN, BOT_PASSWORD, git, setup, done, botKeys, fake, team, settle, leads } from './helpers/watch-setup.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 
 test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad values are refused', () => {
   const base = tempDir('temper-watch-settings-');
@@ -112,9 +114,10 @@ test('readWatchSettings refuses a bad sandboxLimits value, naming its key', () =
   }
 });
 
-test('the card session gets its settings, wrappers and env, and never the Kaneo token', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+test('a role session gets its settings, wrappers and env, and never the Kaneo token', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: team() });
   assert.equal(await runCycle(t.opts), 'ran');
+  await waitFor(() => t.calls().length, 'the tech lead');
   const [call] = t.calls();
   const cards = join(t.state, 'cards');
   const wrappers = join(t.home, '.local', 'share', 'temper-watch', 'bin');
@@ -126,8 +129,9 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.equal(existsSync(join(wrappers, 'gh')), false, 'no gh shim: the watcher\'s cards use GitHub\'s gh');
   assert.ok(!wrappers.startsWith(t.state), 'Safety Net denies the state dir to card sessions');
   const settingsPath = join(cards, 'KAN-1.settings.json');
-  assert.deepEqual(call.argv, ['-p', '/temper:card KAN-1 base=main', '--session-id', call.env.TEMPER_SESSION_ID,
-    '--settings', settingsPath,
+  const id = call.env.TEMPER_SESSION_ID;
+  assert.deepEqual(call.argv, ['-p', `/temper:role-tech-lead KAN-1 task=card round=1 session=${id} base=main`,
+    '--model', 'opus', '--session-id', id, '--settings', settingsPath,
     '--setting-sources', 'user', '--strict-mcp-config', '--permission-mode', 'bypassPermissions',
     '--output-format', 'stream-json', '--verbose', '--plugin-dir', ROOT]);
   assert.equal(call.env.CLAUDE_ENV_FILE, join(cards, 'KAN-1.settings.env.sh'));
@@ -160,15 +164,18 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
     ['1', 'core.hooksPath', join(t.home, '.local', 'share', 'temper-watch', 'hooks')]);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
   assert.deepEqual(readdirSync(t.state).filter((name) => !isStateName(name)), [], 'temper uninstall would not know these');
+  await settle(t.opts);
 });
 
-test('the card session gets no GitHub token and a git config with only the user\'s identity', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+test('a role session gets no GitHub token and a git config with only the user\'s identity', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: team() });
   writeFileSync(join(t.home, '.gitconfig'),
     '[user]\n\tname = Real \\"Name\\"\n\temail = real@example.com\n[credential]\n\thelper = !gh auth git-credential\n');
   const env = { ...t.env, GH_TOKEN: 'gh-secret', GITHUB_TOKEN: 'gh-secret', GH_ENTERPRISE_TOKEN: 'gh-secret',
     GH_HOST: 'github.com' };
-  assert.equal(await runCycle({ ...t.opts, env }), 'ran');
+  const opts = { ...t.opts, env };
+  assert.equal(await runCycle(opts), 'ran');
+  await waitFor(() => t.calls().length, 'the tech lead');
   const [call] = t.calls();
   for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GH_HOST']) {
     assert.equal(call.env[name], undefined, name);
@@ -181,6 +188,7 @@ test('the card session gets no GitHub token and a git config with only the user\
   const get = (key) => git(['-C', t.base, 'config', '--file', config, '--get', key]);
   assert.equal(get('user.name'), 'Real "Name"');
   assert.equal(get('user.email'), 'real@example.com');
+  await settle(opts);
 });
 
 test('no bot key or the bot password appears in events.log, the settings files or the fake board\'s request bodies',
@@ -189,7 +197,7 @@ test('no bot key or the bot password appears in events.log, the settings files o
     cards: [{ key: 's', type: 'story' }],
     script: { '*': [{ emit: `build: task 1/1 — echoed ${BOT_PASSWORD} and ${TOKEN} by mistake` }, { exit: 2 }] },
   });
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   assert.match(t.events(), /echoed \*\*\* and \*\*\* by mistake/);
   // The user's key is still redacted, though nothing the watcher starts is given it.
   const secrets = [BOT_PASSWORD, TOKEN, ...botKeys()];
@@ -212,12 +220,12 @@ const badEntry = (problem) => `watch: bad entry — ${problem}\n`;
 
 test('a watch list keeps the watcher off other boards', async () => {
   const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': done }, watch: JSON.stringify({ watch: ['Other/app'] }) });
+    script: team(), watch: JSON.stringify({ watch: ['Other/app'] }) });
   t.giveBot('ws2');
   const from = fake.requests.length;
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   const mine = fake.requests.slice(from);
-  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  assert.deepEqual(leads(t), ['/temper:role-tech-lead APP-1 task=card round=1']);
   assert.equal(await t.column('k'), 'Ready');
   const homeId = fake.state.projects.find((p) => p.slug === 'kan').id;
   assert.ok(mine.some((r) => r.body?.organizationId === 'ws2'), 'ws2 was checked');
@@ -230,11 +238,11 @@ test('a watch list keeps the watcher off other boards', async () => {
 
 test('no watch key builds every board as today', async () => {
   const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': done } });
+    script: team() });
   t.giveBot('ws2');
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts().sort(), ['/temper:card APP-1 base=main', '/temper:card KAN-1 base=main']);
+  await settle(t.opts);
+  assert.deepEqual(leads(t).sort(), ['/temper:role-tech-lead APP-1 task=card round=1',
+    '/temper:role-tech-lead KAN-1 task=card round=1']);
 });
 
 test('a bad entry stops the watcher at start-up', async () => {
@@ -248,10 +256,11 @@ test('a bad entry stops the watcher at start-up', async () => {
   assert.equal(await t.column('k'), 'Ready');
 });
 
-test('an entry that stops matching mid-run stops the watcher after the current card', async () => {
-  const t = await setup({ cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }], script: { '*': done },
+test('an entry that stops matching mid-run stops the watcher, and no other card starts', async () => {
+  const t = await setup({ cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }], script: team(),
     watch: JSON.stringify({ watch: ['Home/kan'] }) });
   assert.equal(await runCycle(t.opts), 'ran');
+  await waitFor(() => t.calls().length, 'the tech lead');
   const moved = await t.column('k');
   assert.notEqual(moved, 'Ready');
   fake.state.projects.find((p) => p.slug === 'kan').slug = 'renamed';
@@ -263,9 +272,10 @@ test('an entry that stops matching mid-run stops the watcher after the current c
 });
 
 test('a watch list made malformed mid-run stops the watcher', async () => {
-  const t = await setup({ cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }], script: { '*': done },
+  const t = await setup({ cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }], script: team(),
     watch: JSON.stringify({ watch: ['Home/kan'] }) });
   assert.equal(await runCycle(t.opts), 'ran');
+  await waitFor(() => t.calls().length, 'the tech lead');
   watchFile(t, { watch: [] });
   await assert.rejects(runCycle(t.opts), { name: 'WatchRefused', message: /watch must list at least one entry/ });
   assert.equal(t.prompts().length, 1);

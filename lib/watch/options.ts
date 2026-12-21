@@ -11,11 +11,11 @@ import { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
 import type { SandboxType } from '../sandbox.ts';
-import type { Session } from '../session.ts';
+import type { FlowLead } from '../team/flow-lead.ts';
 import { timeAndCostTable } from '../time-cost.ts';
 import { upkeepPr } from '../upkeep.ts';
 import type { WatchList } from '../watch-list.ts';
-import { type Limits } from './settings.ts';
+import { type Limits, type ModelTiers } from './settings.ts';
 
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
@@ -63,6 +63,7 @@ export type Options = {
   signal?: AbortSignal;
   npm?: string;
   limits: Limits;
+  modelTiers: ModelTiers;
   paths: ReturnType<typeof statePaths>;
   kaneo: { url: string };
   // Every secret known by now, to be asked for anew at each use: the GitHub token can be rotated at any time.
@@ -84,15 +85,26 @@ export type Opened = { problem: string; passes?: boolean; fix?: string } | (Clon
 export type Memo = {
   waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
   lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
-  current: CurrentCard | null; session: Session | null; ctxs: Ctx[] | null; timeEntries: Parameters<typeof timeAndCostTable>[2];
+  current: CurrentCard | null; flow: FlowLead | null; ctxs: Ctx[] | null;
+  lastPollAt: string | null; roleSession: RoleSessionStatus | null; droppedWrites: number; timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null; watcherPaused: StatusFile['watcherPaused'];
   secrets: string[]; login: ReturnType<typeof readBotLogin> | null; keys: KeyManager | null; started: boolean;
   rights: Map<string, { result: RightsResult; at: number }>; skipped: Map<string, StatusFile['skipped'][number]>;
   githubStamp: string | null; kaneoUntil: KaneoUntil;
 };
 
+export type RoleSessionStatus = {
+  ticket: string; role: string; task: number | 'card'; round: number; tier: string; model: string; startedAt: string;
+  lastActivityAt: string;
+};
+
 export type StatusFile = {
   updatedAt: string;
+  // When the boards were last polled, and the role session being built, if any.
+  lastPollAt: string | null;
+  session: RoleSessionStatus | null;
+  // Board writes refused for good and dropped, since the watcher started.
+  droppedWrites: number;
   version: string | null;
   current: CurrentCard | null;
   queue: string[];

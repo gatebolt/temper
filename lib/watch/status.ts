@@ -43,6 +43,9 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
 export function writeStatus(o: Options, m: Memo) {
   writeJson(o.paths.status, {
     updatedAt: new Date(o.now()).toISOString(),
+    lastPollAt: m.lastPollAt,
+    session: m.roleSession,
+    droppedWrites: m.droppedWrites,
     version: m.version,
     current: m.current,
     ...boardLists(o, m),

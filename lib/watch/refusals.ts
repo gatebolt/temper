@@ -53,15 +53,8 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
   throw new ClaudeMissing('no claude on PATH');
 }
 
-// Whether no card session is left. One whose clean-up failed stays in `session` and `current` until its processes are
-// shown to be gone: until then no pause is acknowledged and no other session starts.
-export function sessionGone(m: Memo) {
-  if (!m.session) return true;
-  if (m.session.running()) return false;
-  m.session = null;
-  m.current = null;
-  return true;
-}
+// Whether no role session is running: only then is a new version taken up.
+export const sessionGone = (m: Memo) => !m.flow?.running();
 
 // The version on disk, when it isn't the one this watcher started with. One that can't be read (npm may be halfway
 // through replacing it) is no change.
@@ -107,6 +100,8 @@ export async function backOff(o: Options, m: Memo, ms: number) {
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
 export const SANDBOX_NOT_BUILT =
   "the sandbox is set to incus, but the network wall and login proxy (TEMPER-1 step 3) aren't built yet: run temper sandbox off to run cards on the VM";
+export const CONTAINERS_REFUSED =
+  "role sessions don't run in containers yet (TEMPER-1); unset TEMPER_SANDBOX_UNFINISHED";
 export const SANDBOX_UNFINISHED_WARNING = 'watch: warning — TEMPER_SANDBOX_UNFINISHED is set: cards run in containers '
   + 'with no network wall and no login proxy; for the step-2 live check only';
 // An operator switch for the step-2 live check, past the refusal until the wall and proxy exist.

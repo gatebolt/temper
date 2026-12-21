@@ -8,7 +8,8 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 // A stand-in for `claude -p "/temper:card <ticket> [resume] base=<branch>"` and for a role session's
 // `claude -p "/temper:role-<role> <ticket> task=<n|card> round=<r> session=<id> base=<branch>"`. It appends
 // {pid, argv, cwd, env} as one JSON line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file)
-// holds for it: for a role session the keys "<ticket>:<role>#<round>", "<ticket>:<role>" and "<role>" first; then
+// holds for it: for a role session the keys "<ticket>:<role>@<n>" (the n-th session of that role on the ticket),
+// "<ticket>:<role>#<round>", "<ticket>:<role>" and "<role>" first; then
 // "<ticket>#<n>" (the ticket's n-th run), "<ticket>", and "*". Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
@@ -32,6 +33,7 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
 //   {tree: {file, dir}}     the session's transcript is a copy of `file`, and `dir` is copied beside it as <session id>/
 //   {transcript: text}      the session's transcript is exactly this text, from now on
+//   {plan: text}            writes .scratch/<slug>/plan.md in the worktree, for the next commit or handoff to commit
 //   {handoff: {task, role, round, fields}}  writes the handoff .scratch/<slug>/handoffs/<task>.<role>.r<round>.<session>.md
 //                           in the worktree and commits it; task, role and round default to the prompt's, and the slug
 //                           is the worktree folder's name without its "<ticket>-"
@@ -57,7 +59,8 @@ const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
 const [command] = argv[1].split(' ');
 const role = command.startsWith('/temper:role-') ? command.slice('/temper:role-'.length) : undefined;
 const given = (key) => argv[1].split(' ').find((w) => w.startsWith(key + '='))?.slice(key.length + 1);
-const roleKeys = role ? [ticket + ':' + role + '#' + given('round'), ticket + ':' + role, role] : [];
+const roleRun = previous.filter((c) => c.argv[1].startsWith(command + ' ' + ticket + ' ')).length + 1;
+const roleKeys = role ? [ticket + ':' + role + '@' + roleRun, ticket + ':' + role + '#' + given('round'), ticket + ':' + role, role] : [];
 const key = [...roleKeys, ticket + '#' + run, ticket, '*'].find((k) => k in script);
 const actions = key ? script[key] : [];
 
@@ -98,6 +101,10 @@ for (const a of actions) {
     writeFileSync(join(worktree, a.commit.replace(/\\W+/g, '-') + '.txt'), a.commit + '\\n');
     hermeticGit([...ID, '-C', worktree, 'add', '-A'], { stdio: 'ignore' });
     hermeticGit([...ID, ...hooksPath(), '-C', worktree, 'commit', '-q', '-m', a.commit], { stdio: 'ignore' });
+  } else if ('plan' in a) {
+    const dir = join(worktree, '.scratch', basename(worktree).slice(ticket.length + 1));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'plan.md'), a.plan);
   } else if ('handoff' in a) {
     const h = { task: given('task'), role, round: given('round'), ...a.handoff };
     const slug = basename(worktree).slice(ticket.length + 1);

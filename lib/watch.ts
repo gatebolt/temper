@@ -1,4 +1,4 @@
-// One card session at a time, across every linked board.
+// The watcher's entry: one cycle after another, across every linked board, each handing cards to the Flow lead.
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,18 +16,14 @@ import {
   type WatchOptions, type Options, type CycleOptions, type Memo, abortableSleep, untilStopped,
 } from './watch/options.ts';
 import {
-  WatchRefused, ClaudeMissing, VersionChanged, pausedNow, backOff, UNSANDBOXED_WARNING, SANDBOX_UNFINISHED_WARNING,
-  containersOn, claudeFor, MacosRefused, sandboxRefusal, refuse, stopFor,
+  WatchRefused, ClaudeMissing, VersionChanged, pausedNow, backOff, UNSANDBOXED_WARNING, CONTAINERS_REFUSED,
+  containersOn, claudeFor, MacosRefused, sandboxRefusal, refuse, stopFor, sessionGone,
 } from './watch/refusals.ts';
 import { githubStampOf, readGithubTokens, startKeys, stopKeys, renewWatcherKey } from './watch/keys.ts';
 import { isForbidden } from './watch/card-state.ts';
 import { INVITE_CHECK_MS } from './watch/boards.ts';
-import { safetyNetReady, reapLeftovers, deleteContainers, deleteLeftovers } from './team/role-session.ts';
-import { supervisionTick } from './watch/card-run.ts';
+import { safetyNetReady, reapLeftovers, deleteLeftovers } from './team/role-session.ts';
 import { cycle } from './watch/cycle.ts';
-export { readWatchSettings } from './watch/settings.ts';
-export { UNSANDBOXED_WARNING, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING } from './watch/refusals.ts';
-export { FIX_LINE, supervisionTick } from './watch/card-run.ts';
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 
@@ -47,7 +43,6 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   limits.stallMs = opts.limits?.stallMs !== undefined ? opts.limits.stallMs
     : settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
   limits.cardCostLimitUsd = opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
-  limits.tickMs ??= supervisionTick(limits.stallMs);
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   const o = {
     pluginDir: ROOT, env, home,
@@ -61,6 +56,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   o.sandbox = opts.sandbox ?? settings.sandbox;
   o.sandboxLimits = settings.sandboxLimits;
   o.watch = settings.watch;
+  o.modelTiers = settings.modelTiers;
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
   o.kaneo = { url: m.login?.url as string };
@@ -80,7 +76,8 @@ function memoOf(opts: WatchOptions): Memo {
   if (!memos.has(opts)) {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
-      safetyNet: null, safetyNetProblem: null, current: null, session: null, ctxs: null, timeEntries: new Map(),
+      safetyNet: null, safetyNetProblem: null, current: null, flow: null, ctxs: null, timeEntries: new Map(),
+      lastPollAt: null, roleSession: null, droppedWrites: 0,
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version, watcherPaused: null,
       secrets: [], login: null, keys: null, started: false, rights: new Map(), skipped: new Map(),
       githubStamp: null,
@@ -124,12 +121,12 @@ export async function runWatcher(given: WatchOptions) {
       await refuse(o, m, new WatchRefused(why));
       return;
     }
+    // Role sessions run on the VM only, until the sandbox is built (TEMPER-1).
     if (containersOn(o)) {
-      o.post(SANDBOX_UNFINISHED_WARNING);
-      await deleteContainers(o);
-    } else {
-      o.post(UNSANDBOXED_WARNING);
+      await refuse(o, m, new WatchRefused(CONTAINERS_REFUSED));
+      return;
     }
+    o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
     await deleteLeftovers(o);
     // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
@@ -165,10 +162,15 @@ export async function runWatcher(given: WatchOptions) {
         await backOff(o, m, backoff);
         continue;
       }
-      // A cycle that ran a card goes straight on to the next.
-      if (status !== 'ran') await o.sleep(o.pollMs());
+      // Never straight on: with a session running or work done, the next look comes after a tick; idle, a poll.
+      await o.sleep(status === 'ran' ? o.limits.tickMs : o.pollMs());
     }
   } finally {
+    // The sessions still running are stopped, and their ends kept, before their keys go.
+    await m.flow?.stopAll(o as CycleOptions, m).catch((err) =>
+      o.post(`watch: note — stopping the role sessions failed: ${(err as Error).message.split('\n')[0]}`));
+    // With no session left, a pause written meanwhile is acknowledged before the watcher goes.
+    if (sessionGone(m)) pausedNow(o, m);
     await stopKeys(o, m);
     releaseLock(o.paths.pid);
   }

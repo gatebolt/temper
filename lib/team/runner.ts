@@ -1,6 +1,6 @@
 // What the team needs of an agent CLI: start a role session, hear what it does, stop it, and say how it ended.
 // Every agent-specific detail (its command line, its output, its error words) lives in a runner under runners/.
-import type { Usage } from '../relay.ts';
+import type { Usage, Versions } from '../relay.ts';
 import type { Role, RunEnd, TaskRef, Tier } from './types.ts';
 
 // settings: the agent's settings file the shell wrote, if any. note: a file the role reads before it starts.
@@ -23,9 +23,12 @@ export type RunSpec = {
   killGraceMs?: number;
 };
 
-// line: a progress line to relay, starting with the ticket.
+// line: a progress line to relay, starting with the ticket. versions: what the agent and its plugins said they are.
 export type RunEvent =
-  { kind: 'activity'; at: number } | { kind: 'line'; text: string } | { kind: 'usage'; usage: Usage };
+  | { kind: 'activity'; at: number }
+  | { kind: 'line'; text: string }
+  | { kind: 'usage'; usage: Usage }
+  | { kind: 'versions'; versions: Versions };
 
 // How the process ended. lastLines: its last words, for display; errorLines: those that were errors (stderr, an
 // error result), the only ones an end is classified from; result: the agent's own final report, when it gave one.

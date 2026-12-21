@@ -1,5 +1,5 @@
 // temper with Node from a version manager (fnm here), not /usr/bin: a watcher cycle whose PATH reaches node
-// only through an fnm-style per-shell dir still runs the card session, its hook and the board.
+// only through an fnm-style per-shell dir still runs the role sessions, their hook and the board.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -18,7 +18,7 @@ import { createBoard } from '../lib/board.ts';
 import { githubHost } from '../lib/githost/github.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
-import { runCycle } from '../lib/watch.ts';
+import { settle, team } from './helpers/watch-setup.mjs';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
@@ -86,7 +86,8 @@ async function setup(script, { gates = 'none' } = {}) {
 
   const remote = makeBare(join(base, 'github.git'));
   const seed = makeRepo(join(base, 'seed'), { remote,
-    files: { 'README.md': '# app\n', '.claude/temper.md': `# app\n\n- Gates: ${gates}\n` } });
+    files: { 'README.md': '# app\n', '.claude/temper.md': `# app\n\n- Gates: ${gates}\n`,
+      '.claude/skills/qa/SKILL.md': '# QA\n' } });
   hermeticGit(['-C', seed, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
   const ghState = join(base, 'gh-state.json');
   const host = githubHost({ repo: 'o/app', remote, gh: fakeGh(join(base, 'ghbin'), ghState), env: fakeGhEnv(ghState) });
@@ -118,28 +119,29 @@ async function setup(script, { gates = 'none' } = {}) {
   };
 }
 
-const cardScript = (ticket) => [
+// The team's roles, the engineer's session also showing which node it has and that temper-board works.
+const cardScript = (ticket) => team({ engineer: [
   { emit: 'build: task 1/1 — node from fnm' },
   { sh: 'command -v node' },
-  { worktree: `${ticket.toLowerCase()}-thing` },
   { commit: 'feat: add thing' },
-  { sh: `temper-board card-comment --project "$TEMPER_KANEO_PROJECT" --json '{"ref":"${ticket}","markdown":"built"}' >/dev/null && temper-board card-label --project "$TEMPER_KANEO_PROJECT" --json '{"ref":"${ticket}","name":"ready-to-land"}' >/dev/null && echo BOARD-OK` },
+  { sh: `temper-board card-comment --project "$TEMPER_KANEO_PROJECT" --json '{"ref":"${ticket}","markdown":"built"}' >/dev/null && echo BOARD-OK` },
+  { handoff: { fields: { commit: 'abc', tests: ['thing passes'] } } },
   { result: { input_tokens: 1, output_tokens: 1 } },
-];
+] });
 
 test('a watcher cycle with node only on an fnm-style PATH runs the card, its hook and the board', async () => {
-  const t = await setup({ 'KAN-1': cardScript('KAN-1') });
+  const t = await setup(cardScript('KAN-1'));
   assert.throws(
     () => execFileSync('/bin/sh', ['-c', 'command -v node'], { env: { PATH: t.fnm.tools }, stdio: 'ignore' }),
     'no node outside the fnm dir');
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
 
   assert.match(t.events(), /^KAN-1 build: task 1\/1 — node from fnm$/m);
   const [nodeSeen, boardOk] = t.shLog().trim().split('\n');
   assert.equal(nodeSeen, join(t.fnm.shell, 'bin', 'node'));
   assert.equal(boardOk, 'BOARD-OK');
   assert.equal(await t.column(), 'In Progress');
-  assert.ok((await t.board.getCard(t.card.id)).labels.includes('ready-to-land'));
+  assert.match(t.events(), /^KAN-1 land: pushed — feat\/KAN-1-thing, PR /m);
 
   const settings = JSON.parse(readFileSync(join(t.stateDir, 'cards', 'KAN-1.settings.json'), 'utf8'));
   const command = settings.hooks.PreToolUse.find((e) => e.matcher !== '*').hooks[0].command;
@@ -151,19 +153,18 @@ test('a watcher cycle with node only on an fnm-style PATH runs the card, its hoo
 
 test('landing runs the gates through temper-gates with node only on the fnm-style PATH', async () => {
   const marker = '__SHELL__';
-  const t = await setup({ 'KAN-1': cardScript('KAN-1') },
+  const t = await setup(cardScript('KAN-1'),
     { gates: `node -e 'process.exit(0)'; [ "$(command -v node)" = ${marker}/bin/node ]` });
   // The fnm dir is only known once setup has made it, so the Gates line on main is fixed up after.
   const text = readFileSync(join(t.seed, '.claude', 'temper.md'), 'utf8').replace(marker, t.fnm.shell);
   writeFileSync(join(t.seed, '.claude', 'temper.md'), text);
   hermeticGit([...IDENTITY_ARGS, '-C', t.seed, 'commit', '-qam', 'gates']);
   hermeticGit(['-C', t.seed, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'idle');
+  await settle(t.opts);
 
   const log = t.events();
   assert.match(log, /^KAN-1 land: gates — node -e 'process\.exit\(0\)': pass/m);
   assert.match(log, /^KAN-1 land: gates — \[ "\$\(command -v node\)" = .*: pass/m);
-  assert.match(log, /^KAN-1 land: pushed — feat\/kan-1-thing, PR https:\/\/github\.com\/o\/app\/pull\/1$/m);
-  assert.equal(hermeticGit(['--git-dir', t.remote, 'log', '-1', '--format=%s', 'feat/kan-1-thing']).trim(), 'feat(KAN-1): add thing');
+  assert.match(log, /^KAN-1 land: pushed — feat\/KAN-1-thing, PR https:\/\/github\.com\/o\/app\/pull\/1$/m);
+  assert.match(hermeticGit(['--git-dir', t.remote, 'log', '--format=%s', 'feat/KAN-1-thing']), /^feat\(KAN-1\): add thing$/m);
 });

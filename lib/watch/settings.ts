@@ -10,7 +10,7 @@ import { KILL_GRACE_MS } from '../reap.ts';
 import { UPLOAD_LIMIT } from '../transcripts.ts';
 import { parseWatchList } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
-import type { Tier } from '../team/types.ts';
+import type { TeamSettings, Tier } from '../team/types.ts';
 
 export type Limits = {
   stallMs: number | null;
@@ -41,6 +41,15 @@ export const DEFAULT_LIMITS = {
   stopMs: STOP_MS,
   treeLimitBytes: TREE_LIMIT_BYTES,
   quietMs: 5 * 60_000,
+  // How soon the watcher looks again after a cycle with a session running or work done; an idle one waits pollMs.
+  tickMs: 30_000,
+};
+// The Flow lead's caps: questions per task and per card, the quiet limit, and looks at a quiet session.
+export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
+  questionsPerTask: 3,
+  questionsPerCard: 3,
+  quietMinutes: 15,
+  maxLooks: 3,
 };
 export type AutoUpdate = 'on' | 'off';
 // The real model each tier runs as; plans and the team speak only in tiers.

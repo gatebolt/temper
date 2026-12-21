@@ -1,5 +1,5 @@
 import { afterEach } from 'node:test';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -18,7 +18,7 @@ import { BOT_RIGHTS, BOT_ROLE } from '../../lib/rights.ts';
 import { githubHost } from '../../lib/githost/github.ts';
 import { mirrorDir } from '../../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../../lib/safety-net.ts';
-import { runWatcher } from '../../lib/watch.ts';
+import { runCycle, runWatcher } from '../../lib/watch.ts';
 import { tempDir } from './temp-dir.ts';
 
 export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -90,7 +90,8 @@ export async function setup({
     await board.ensureColumns();
     const remote = makeBare(join(base, 'github', `${repo.replace('/', '-')}.git`));
     const seed = makeRepo(join(base, 'seeds', slug), { remote,
-      files: { 'README.md': `# ${repo}\n`, '.claude/temper.md': `# temper\n\n- Gates: ${gates}\n` } });
+      files: { 'README.md': `# ${repo}\n`, '.claude/temper.md': `# temper\n\n- Gates: ${gates}\n`,
+        '.claude/skills/qa/SKILL.md': '# QA\n' } });
     git(['-C', seed, 'push', '-q', 'origin', 'main']);
     const stateFile = join(base, 'github', `gh-${i}.json`);
     const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile);
@@ -227,6 +228,8 @@ export function pluginOf(t, version) {
   mkdirSync(dirname(file), { recursive: true });
   const set = (v) => (v === null ? rmSync(file, { force: true }) : writeFileSync(file, JSON.stringify({ version: v })));
   set(version);
+  // The role sessions' git hooks run temper's own bin.
+  if (!existsSync(join(pluginDir, 'bin'))) symlinkSync(join(ROOT, 'bin'), join(pluginDir, 'bin'));
   return { pluginDir, file, set };
 }
 
@@ -259,3 +262,38 @@ export const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
 export const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
 
 export const landing = (land) => setup({ cards: [landingCard], script: { '*': ready }, land });
+
+// One task's plan, as the tech lead writes it (contract 3).
+export const PLAN = '### Task 1: the thing\n- Model: standard — words\n- Files: thing.txt\n';
+
+// Every role doing its one job and handing off cleanly, so a card goes from claim to ready-to-land: the tech lead's
+// plan, an engineer's commit, a clean review, a QA level 1 pass and a clean check. `extra` overrides a role's script;
+// `cost` is what each session reports it cost.
+export const team = (extra = {}, { cost, commit = 'feat: the thing' } = {}) => {
+  const end = cost === undefined ? result()
+    : { resultEvent: { total_cost_usd: cost, usage: { input_tokens: 1000, output_tokens: 10 } } };
+  return {
+    'tech-lead': [{ plan: PLAN }, { handoff: { fields: { points: 2, plan: 'plan.md' } } }, end],
+    engineer: [{ commit }, { handoff: { fields: { commit: 'abc', tests: ['thing passes'] } } }, end],
+    reviewer: [{ handoff: { fields: { verdict: 'clean', findings: ['none'] } } }, end],
+    qa: [{ handoff: { fields: { level: 1, result: 'pass', criteria: ['works'], screenshots: ['none'] } } }, end],
+    check: [{ handoff: { fields: { verdict: 'clean', findings: ['none'] } } }, end],
+    ...extra,
+  };
+};
+
+// The tech lead's prompts, which name the cards in the order they were claimed.
+export const leads = (t) => roles(t).filter((p) => p.startsWith('/temper:role-tech-lead '));
+
+// The role prompts the watcher gave, without their session ids: `/temper:role-<role> <T> task=<t> round=<r>`.
+export const roles = (t) => t.prompts().map((p) => p.replace(/ session=\S+/, '').replace(/ base=\S+/, '')
+  .replace(/ note=\S+/, ''));
+
+// Cycles until one finds nothing to do: no role session running, none started or ended, nothing claimed.
+export async function settle(opts, { cycles = 400, wait = 20 } = {}) {
+  for (let i = 0; i < cycles; i++) {
+    if (await runCycle(opts) === 'idle') return;
+    await sleep(wait);
+  }
+  throw new Error(`still busy after ${cycles} cycles`);
+}

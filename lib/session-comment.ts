@@ -104,3 +104,25 @@ export function sessionComment({ sessionId, outcome, ms, usage, fixRound, fixRou
   shrink('commitsShown', commits.length, 0);
   return text;
 }
+
+// The lines a role session's comment carries below its own: the versions it ran with, a mid-session update, its
+// summary, the Kaneo keys it held and where its transcript is. Fitted like sessionComment: the summary gives way first.
+export function sessionNotes({ versions, warning, keys = [], transcript, summary, room = ROOM }: {
+  versions?: string; warning?: string | null; keys?: KeyRecord[]; transcript?: Transcript | null;
+  summary?: Summary | null; room?: number;
+}) {
+  const attached = !transcript?.readable && !!transcript?.links?.some((l) => READABLE_NAME.test(l.name));
+  const render = (cut: Cut) => [
+    ...summaryBlock(summary, cut, attached),
+    ...(versions ? [versions] : []),
+    ...(warning ? [warning] : []),
+    ...(keys.length ? keys.map(keyLine) : ['Keys: none']),
+    transcriptLine(transcript),
+  ];
+  let cut: Cut = {};
+  let lines = render(cut);
+  const fits = () => lines.join('\n').length <= room;
+  for (let n = (summary?.timeline.length ?? 0) - 1; n >= 0 && !fits(); n--) lines = render(cut = { ...cut, maxTimeline: n });
+  for (let n = (summary?.silences.length ?? 0) - 1; n >= 0 && !fits(); n--) lines = render(cut = { ...cut, maxSilences: n });
+  return lines;
+}

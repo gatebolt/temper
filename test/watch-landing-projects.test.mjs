@@ -5,13 +5,19 @@ import { dirname, join } from 'node:path';
 import { MOVE_MARKER } from '../lib/board.ts';
 import { mirrorDir } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch.ts';
-import { ID, git, sleep, setup, result, ready, done, count, blockedNote, project, start, fake } from './helpers/watch-setup.mjs';
+import { ID, git, sleep, setup, result, ready, done, count, blockedNote, project, start, fake, team, settle, leads } from './helpers/watch-setup.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
+
+// The base each tech lead was given, by ticket.
+const bases = (t) => t.prompts().filter((p) => p.startsWith('/temper:role-tech-lead '))
+  .map((p) => `${p.split(' ')[1]} ${/ base=(\S+)/.exec(p)[1]}`);
 
 test('a project\'s first card creates and pushes the project branch from main and starts with base=project/<…>',
   async () => {
-  const t = await setup({ cards: project(), script: { '*': ready } });
+  const t = await setup({ cards: project(), script: team() });
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/KAN-1-ship-it']);
+  await waitFor(() => t.calls().length, 'the tech lead');
+  assert.deepEqual(bases(t), ['KAN-3 project/KAN-1-ship-it']);
   assert.equal(t.onRemote('refs/heads/project/KAN-1-ship-it'), t.onRemote('refs/heads/main'));
   assert.equal(await t.column('epic'), 'In Progress', 'the epic rolls up as its first child starts');
 });
@@ -41,7 +47,7 @@ test('the clone is fetched from the watcher\'s mirror and fast-forwarded without
 });
 
 test('a new project branch is made from origin\'s main, never from a local branch a card planted', async () => {
-  const t = await setup({ cards: project(), script: { '*': ready } });
+  const t = await setup({ cards: project(), script: team() });
   const clone = t.clone();
   mkdirSync(dirname(clone), { recursive: true });
   t.hosts['o/app'].fetch();
@@ -54,7 +60,7 @@ test('a new project branch is made from origin\'s main, never from a local branc
 
 test('a clone config planted while the project branch is made is refused before the clone is fetched into',
   async () => {
-  const t = await setup({ cards: project(), script: { '*': ready } });
+  const t = await setup({ cards: project(), script: team() });
   const host = t.hosts['o/app'];
   const { createBranch, fetchInto } = host;
   const intoAfter = [];
@@ -76,50 +82,48 @@ test('a clone config planted while the project branch is made is refused before 
 });
 
 test('a project branch already on GitHub is kept, even after the Initiative is renamed', async () => {
-  const t = await setup({ cards: project(), script: { '*': ready } });
+  const t = await setup({ cards: project(), script: team() });
   const seed = t.repos['o/app'].seed;
   git(['-C', seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-old-name']);
   fake.state.tasks.find((x) => x.id === t.tasks.init.id).title = 'New name';
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-old-name']);
+  await waitFor(() => t.calls().length, 'the tech lead');
+  assert.deepEqual(bases(t), ['KAN-3 project/kan-1-old-name']);
   assert.equal(t.onRemote('refs/heads/project/kan-1-new-name'), null);
 });
 
 test('a lowercase project branch made before is found and reused, with no exact-case one created', async () => {
-  const t = await setup({ cards: project(), script: { '*': ready } });
+  const t = await setup({ cards: project(), script: team() });
   git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-ship-it']);
+  await waitFor(() => t.calls().length, 'the tech lead');
+  assert.deepEqual(bases(t), ['KAN-3 project/kan-1-ship-it']);
   const heads = git(['--git-dir', t.repos['o/app'].remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/project/']);
   assert.equal(heads, 'project/kan-1-ship-it', 'only the lowercase branch exists');
 });
 
 test('several project branches for one Initiative are noted once, and the first is used', async () => {
-  const t = await setup({ cards: project(), script: { '*': done } });
+  const t = await setup({ cards: project(), script: team() });
   const seed = t.repos['o/app'].seed;
   git(['-C', seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-b-later']);
   git(['-C', seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-a-first']);
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/kan-1-a-first',
-    '/temper:card KAN-4 base=project/kan-1-a-first']);
+  await settle(t.opts);
+  assert.deepEqual(bases(t), ['KAN-3 project/kan-1-a-first', 'KAN-4 project/kan-1-a-first']);
   assert.equal(count(t.events(), 'watch: note — KAN-1 has several project branches on o/app: '
     + 'project/kan-1-a-first, project/kan-1-b-later; using project/kan-1-a-first\n'), 1);
 });
 
 test('a project card is landed onto its project branch', async () => {
-  const t = await setup({
-    cards: project(), script: { '*': [{ worktree: 'kan-3-a' }, { commit: 'feat: add a' }, ...ready] } });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'ran');
+  const t = await setup({ cards: project(), script: team({}, { commit: 'feat: add a' }) });
+  await settle(t.opts);
   assert.equal(await t.column('a'), 'Done');
-  assert.equal(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%s', 'project/KAN-1-ship-it']),
-    'feat(KAN-3): a');
-  assert.match(git(['--git-dir', t.repos['o/app'].remote, 'log', '-1', '--format=%(trailers:only,unfold)',
-    'project/KAN-1-ship-it']), /^Temper-Card: KAN-3\nTemper-Sessions: \S+\nTemper-Branch-Tip: [0-9a-f]+$/);
+  const subjects = git(['--git-dir', t.repos['o/app'].remote, 'log', '--format=%s', 'project/KAN-1-ship-it']);
+  assert.match(subjects, /^feat\(KAN-3\): a$/m);
+  const lands = git(['--git-dir', t.repos['o/app'].remote, 'log', '--format=%(trailers:only,unfold)%x00',
+    'project/KAN-1-ship-it']).split('\0').map((x) => x.trim()).filter(Boolean);
+  assert.ok(lands.some((x) => /^Temper-Card: KAN-3\nTemper-Sessions: .+\nTemper-Branch-Tip: [0-9a-f]+$/.test(x)), lands.join('\n--\n'));
   assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=project/KAN-1-ship-it',
-    '/temper:card KAN-4 base=project/KAN-1-ship-it']);
+  assert.deepEqual(bases(t), ['KAN-3 project/KAN-1-ship-it', 'KAN-4 project/KAN-1-ship-it']);
 });
 
 test('a gap card under a Done Initiative is built and landed as a ticket, with its own PR to main', async () => {
@@ -129,15 +133,14 @@ test('a gap card under a Done Initiative is built and landed as a ticket, with i
       { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
       { key: 'gap', type: 'story', parent: 'epic', title: 'gap' },
     ],
-    script: { '*': [{ worktree: 'kan-3-gap' }, { commit: 'feat: add gap' }, ...ready] },
+    script: team(),
   });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-3 base=main']);
-  assert.equal(await runCycle(t.opts), 'idle');
+  await settle(t.opts);
+  assert.deepEqual(bases(t), ['KAN-3 main']);
   const { prs } = t.ghState();
   assert.equal(prs.length, 1);
   assert.equal(prs[0].base, 'main');
-  assert.match(prs[0].head, /kan-3/);
+  assert.match(prs[0].head, /KAN-3/);
   const heads = git(['--git-dir', t.repos['o/app'].remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/project/']);
   assert.equal(heads, '', 'no project branch is made again');
 });
@@ -145,23 +148,23 @@ test('a gap card under a Done Initiative is built and landed as a ticket, with i
 test('a Paused initiative\'s tree is skipped; another project still builds', async () => {
   const t = await setup({
     cards: project().map((c) => (c.key === 'init' ? { ...c, labels: ['Paused'] } : c)),
-    other: [{ key: 'o', type: 'story' }], script: { '*': done },
+    other: [{ key: 'o', type: 'story' }], script: team(),
   });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'idle');
-  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  await settle(t.opts);
+  assert.deepEqual(bases(t), ['APP-1 main']);
   assert.deepEqual(t.status().paused, ['KAN-1']);
 });
 
 test('a Blocked project card blocks its initiative; other tickets build', async () => {
   const t = await setup({
     cards: project([{ key: 't', type: 'bug' }]).map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)),
-    script: { '*': done },
+    script: team({ 'tech-lead': [{ plan: '### Task 1: the thing\n- Model: standard — words\n- Files: thing.txt\n' },
+      { handoff: { fields: { points: 2, plan: 'plan.md', 'failing-test': 'thing.test' } } }, result()] }),
   });
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   assert.equal(await t.column('init'), 'Blocked');
   assert.ok(blockedNote(t, 'init', 'Paused: #3 is Blocked'), t.comments('init').join('\n'));
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-5 base=main']);
+  assert.deepEqual(bases(t), ['KAN-5 main']);
   await t.move('a', 'Ready');
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('init'), 'In Progress', 'freed once nothing in its tree is Blocked');
@@ -169,7 +172,7 @@ test('a Blocked project card blocks its initiative; other tickets build', async 
 
 test('an initiative the watcher blocked is freed after a restart, one the user blocked is not', async () => {
   const t = await setup({
-    cards: project().map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)), script: { '*': done } });
+    cards: project().map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)), script: team() });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(await t.column('init'), 'Blocked');
   await t.move('a', 'Ready');
@@ -179,21 +182,6 @@ test('an initiative the watcher blocked is freed after a restart, one the user b
   await t.move('init', 'Blocked');
   assert.equal(await runCycle({ ...t.opts }), 'idle');
   assert.equal(await t.column('init'), 'Blocked');
-});
-
-test('an Initiative sent back to fix its project PR is resumed on its project branch', async () => {
-  const t = await setup({
-    cards: [{ key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['wrapped'],
-      description: 'PR: https://github.com/o/app/pull/1' }, { key: 'e', type: 'epic', column: 'Done', parent: 'init' }],
-    script: { '*': ready },
-  });
-  git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
-  mkdirSync(t.state, { recursive: true });
-  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks.init.id, projectId: t.tasks.init.projectId,
-    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'project/kan-1-ship-it', kind: 'project',
-    ciTries: 1, phase: 'fixing' }]));
-  assert.equal(await runCycle({ ...t.opts, upkeep: async () => 'skipped' }), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=project/kan-1-ship-it']);
 });
 
 test('a hand-written comment on a Done card becomes one Backlog follow-up', async () => {
@@ -210,26 +198,14 @@ test('a hand-written comment on a Done card becomes one Backlog follow-up', asyn
   assert.ok(followUps[0].blockedBy.includes(t.tasks.s.id));
 });
 
-test('an epic whose children are all Done is rolled up to Testing and built', async () => {
+test('an epic whose children are all Done is rolled up to Testing, and no session is started for it', async () => {
   const t = await setup({
     cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 's1', type: 'spike', column: 'Done', parent: 'epic' },
       { key: 's2', type: 'spike', column: 'Done', parent: 'epic' }],
-    script: { '*': done },
+    script: team(),
   });
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)));
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.equal(t.calls().length, 0);
 });
 
-test('an epic in Testing gets three whole-flow failures before Blocked', async () => {
-  const fail = [{ move: 'In Progress' }, { move: 'Testing' }, result()];
-  const t = await setup({
-    cards: [{ key: 'epic', type: 'epic', column: 'Testing' }],
-    script: { '*': [...fail.slice(0, 2), ...fail.slice(0, 2), ...fail.slice(0, 2), { move: 'In Progress' },
-      { sleep: 20_000 }] },
-    limits: { tickMs: 15 },
-  });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('epic'), 'Blocked');
-  assert.ok(blockedNote(t, 'epic', 'Needs you: budget exceeded — 4th fix round'), t.comments('epic').join('\n'));
-});

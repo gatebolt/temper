@@ -1,43 +1,23 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
-import { CONTAINER_RUN_MS, prepare, removeLeftovers } from '../card-container.ts';
 import { cardHookEnv, writeCardHooks } from '../card-hooks.ts';
 import type { KeyManager, KeyRecord } from '../keys.ts';
 import { botFilePath, keyFilePath } from '../keyfile.ts';
 import { hooksDir, mirrorsDir, trashDir, wrapperDir } from '../paths.ts';
 import type { Usage, Versions } from '../relay.ts';
-import { globalGitConfig, safeGit, withoutSecrets } from '../safe-git.ts';
+import { globalGitConfig, withoutSecrets } from '../safe-git.ts';
 import { ensureSafetyNet, writeSafetyNetConfig } from '../safety-net.ts';
 import { writeSessionSettings } from '../settings.ts';
 import { nodeCommand } from '../shell-words.ts';
 import { clearScratch } from '../scratch.ts';
 import { composeProjectFor } from '../docker-cleanup.ts';
-import { runProgram } from '../sandbox.ts';
 import { reapLeftover } from '../session.ts';
 import { findTranscript, transcriptUsage } from '../transcripts.ts';
-import { type Options, type CycleOptions, type Ctx, type Memo, firstLine } from '../watch/options.ts';
+import { type Options, type Ctx, type Memo, firstLine } from '../watch/options.ts';
 import { containersOn } from '../watch/refusals.ts';
 import type { AgentRunner, Run, RunEvent, RunSpec } from './runner.ts';
 import type { Role, RunEnd, TaskRef, Tier } from './types.ts';
-
-export type CardRun = {
-  started: number | null;
-  lastProgress: number | null;
-  lastLine: string | null;
-  usage: Usage | null;
-  lastLineAt: number | null;
-  quietPostedAt: number | null;
-  versions: Versions | null;
-  result: { exitOk: boolean } | null;
-  endedAt: number | null;
-  endStopped: boolean;
-  over: string | null;
-  sessionId: string;
-  keys: KeyRecord[] | null;
-  startHead: string | null;
-  verdictLine: string | null;
-};
 
 // Safety Net's package and rules must be in place before any card session: without its rules the session would
 // run with no push ban. Tried again each cycle while it fails, and said once.
@@ -67,7 +47,6 @@ export function safetyNetReady(o: Options, m: Memo) {
 
 // A card session's settings, env, context and pid files are named by its ticket; the wrappers are shared.
 const cardSettingsPath = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.settings.json`);
-export const cardPidFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.pid`);
 
 function writeCardSettings(o: Options, m: Memo, ctx: Ctx, card: Card) {
   return writeSessionSettings({
@@ -102,13 +81,6 @@ function writeWrappers(o: Options) {
 const writeHooks = (o: Options) =>
   writeCardHooks(hooksDir(o.home), { commitMsg: nodeCommand(path.join(o.pluginDir, 'bin', 'temper-commit-msg')) });
 
-// A resume touches neither the card's worktree nor .git/worktrees, which cards can write: the resumed
-// session discards its own uncommitted work, and prunes a stale entry itself (skills/card).
-export function sayResume(o: Options, ctx: Ctx, card: Card, branch: string | undefined) {
-  const at = () => safeGit(ctx.clone, ['rev-parse', '--short', `refs/heads/${branch}`]);
-  o.post(`${card.ticket} watch: resume — ${branch ? `resuming from branch ${branch} at ${at()}` : 'no branch yet'}`);
-}
-
 export async function reapLeftovers(o: Options) {
   const dir = o.paths.cards;
   const pidFiles = existsSync(dir)
@@ -126,22 +98,6 @@ export async function reapLeftovers(o: Options) {
           "which can't be shown to be a card session; left it running",
       );
     }
-  }
-}
-
-export const runIncus = (o: Options) => runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS);
-
-export async function deleteContainers(o: Options) {
-  try {
-    const { deleted, failed } = await removeLeftovers(runIncus(o));
-    if (deleted.length) {
-      o.post(
-        `watch: deleted ${deleted.length} card container${deleted.length === 1 ? '' : 's'} that a killed watcher left`,
-      );
-    }
-    for (const { name, why } of failed) o.post(`watch: note — could not delete the card container ${name}: ${why}`);
-  } catch (err) {
-    o.post(`watch: note — could not look for card containers that a killed watcher left: ${firstLine(err)}`);
   }
 }
 
@@ -179,87 +135,6 @@ function writeCardGitConfig(o: Options) {
   return file;
 }
 
-export type Spawn = { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
-
-// Only the user's settings and the generated ones: a project's .claude/settings.json or .mcp.json, which a landed card
-// could have changed, would run its hooks and servers.
-const claudeArgs = (prompt: string, run: CardRun, settings: string[]) => [
-  '-p',
-  prompt,
-  '--session-id',
-  run.sessionId,
-  ...settings,
-  '--setting-sources',
-  'user',
-  '--strict-mcp-config',
-  '--permission-mode',
-  'bypassPermissions',
-  '--output-format',
-  'stream-json',
-  '--verbose',
-];
-
-export function onVm(
-  o: CycleOptions,
-  m: Memo,
-  ctx: Ctx,
-  card: Card,
-  prompt: string,
-  run: CardRun,
-  keyFile: string,
-): Spawn {
-  const { settingsPath, envFile } = writeCardSettings(o, m, ctx, card);
-  const wrappers = writeWrappers(o);
-  // No Kaneo key in the session's environment, where /proc/<pid>/environ would show it: temper-board reads the
-  // session's own key file.
-  return {
-    command: o.claude,
-    args: [...claudeArgs(prompt, run, ['--settings', settingsPath]), '--plugin-dir', o.pluginDir],
-    cwd: ctx.clone,
-    env: {
-      ...withoutSecrets(o.env),
-      PATH: `${wrappers}:${o.env.PATH ?? ''}`,
-      TEMPER_KANEO_PROJECT: ctx.projectId,
-      TEMPER_CARD: card.ticket,
-      CLAUDE_ENV_FILE: envFile,
-      GIT_CONFIG_GLOBAL: writeCardGitConfig(o),
-      GIT_CONFIG_NOSYSTEM: '1',
-      ...cardHookEnv(writeHooks(o)),
-      TEMPER_KANEO_KEY_FILE: keyFile,
-      TEMPER_SESSION_ID: run.sessionId,
-    },
-  };
-}
-
-// The session runs on the VM through `incus exec`.
-export async function inContainer(
-  o: Options,
-  ctx: Ctx,
-  card: Card,
-  prompt: string,
-  run: CardRun,
-  { name, base, branch }: { name: string; base: string; branch?: string },
-): Promise<Spawn> {
-  const tmpDir = path.join(o.paths.cards, `${card.ticket}.container`);
-  mkdirSync(tmpDir, { recursive: true });
-  const { command, args } = await prepare(runIncus(o), {
-    name,
-    ticket: card.ticket,
-    limits: o.sandboxLimits,
-    pause: o.sleep,
-    pluginDir: o.pluginDir,
-    clone: ctx.clone,
-    main: ctx.main,
-    base,
-    branch,
-    remote: ctx.host.remote,
-    tmpDir,
-    sessionId: run.sessionId,
-    claudeArgs: claudeArgs(prompt, run, []),
-  });
-  return { command, args, cwd: o.paths.cards, env: withoutSecrets(o.env) };
-}
-
 // One step of the team: which role, on what, at which tier. note: the text the role is given to read first.
 export type RoleStep = {
   role: Role;
@@ -271,8 +146,9 @@ export type RoleStep = {
   note?: string;
 };
 
-export type RolePoll =
-  { state: 'running'; lastActivityAt: number } | { state: 'ended'; end: RunEnd; usage: Usage | null };
+// lastLine: the last line the session printed, for its summary.
+export type RoleEnd = { end: RunEnd; usage: Usage | null; versions: Versions | null; lastLine: string | null };
+export type RolePoll = { state: 'running'; lastActivityAt: number } | ({ state: 'ended' } & RoleEnd);
 
 // poll never waits: a session is `running` until it, its leftovers and its key are gone.
 export type RoleSession = {
@@ -302,7 +178,7 @@ function writeNote(o: Options, card: Card, step: RoleStep) {
   return file;
 }
 
-// As onVm's: no Kaneo key in the environment, only the session's own key file.
+// No Kaneo key in the environment, where /proc/<pid>/environ would show it: only the session's own key file.
 function roleEnv(o: Options, ctx: Ctx, card: Card, ids: { sessionId: string; keyFile: string; envFile: string }) {
   return {
     ...withoutSecrets(o.env),
@@ -361,7 +237,7 @@ function usageAfter(o: Options, card: Card, sessionId: string, usage: Usage | nu
   }
 }
 
-type Live = { lastActivityAt: number; usage: Usage | null };
+type Live = { lastActivityAt: number; usage: Usage | null; versions: Versions | null };
 type KeyEnd = Pick<KeyManager, 'endSession'>;
 
 // The session as the Flow lead sees it. Its end is said once the run, its leftovers and its key are gone.
@@ -375,7 +251,7 @@ function roleSession(
   runner: AgentRunner,
   keys: KeyEnd,
 ): RoleSession {
-  let ended: { end: RunEnd; usage: Usage | null } | null = null;
+  let ended: RoleEnd | null = null;
   let ending: Promise<void> | null = null;
   const end = () =>
     (ending ??= (async () => {
@@ -388,6 +264,8 @@ function roleSession(
       ended = {
         end: exit ? runner.classifyEnd(exit) : { kind: 'died' },
         usage: usageAfter(o, card, step.sessionId, live.usage),
+        versions: live.versions,
+        lastLine: exit?.lastLines.at(-1) ?? null,
       };
     })());
   const session: RoleSession = {
@@ -427,10 +305,11 @@ export async function startRole(
   const { sessionId } = step;
   const { file: keyFile } = await keys.sessionKey({ ticket: card.ticket, sessionId, projectId: ctx.projectId });
   const startedAt = o.now();
-  const live: Live = { lastActivityAt: startedAt, usage: null };
+  const live: Live = { lastActivityAt: startedAt, usage: null, versions: null };
   const onEvent = (e: RunEvent) => {
     if (e.kind === 'activity') live.lastActivityAt = e.at;
     else if (e.kind === 'line') o.post(e.text);
+    else if (e.kind === 'versions') live.versions = e.versions;
     else live.usage = e.usage;
   };
   try {

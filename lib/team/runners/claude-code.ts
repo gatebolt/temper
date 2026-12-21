@@ -116,6 +116,7 @@ function start(o: Options, spec: RunSpec, onEvent: (e: RunEvent) => void): Run {
       if (parsed.activity) onEvent({ kind: 'activity', at: now() });
       for (const line of parsed.lines) onEvent({ kind: 'line', text: line });
       if (parsed.usage) onEvent({ kind: 'usage', usage: parsed.usage });
+      if (parsed.versions) onEvent({ kind: 'versions', versions: parsed.versions });
     },
   });
   let ended: RunExit | null = null;

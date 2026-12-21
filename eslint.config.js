@@ -26,15 +26,6 @@ export default tseslint.config(
   },
   // Temporary exemptions: these moved files were only moved (TEMPER-98), not reshaped.
   {
-    // removed in Task 12 (deleted): 6 violations
-    files: ['lib/watch/card-run.ts'],
-    rules: {
-      'max-lines': 'off',
-      'max-lines-per-function': 'off',
-      complexity: 'off',
-    },
-  },
-  {
     // removed in Task 17 (reshape): 3 violations
     files: ['lib/watch.ts'],
     rules: { 'max-lines-per-function': 'off', complexity: 'off' },

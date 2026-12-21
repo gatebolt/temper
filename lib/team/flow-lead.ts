@@ -1,0 +1,278 @@
+// The Flow lead: on every watcher cycle it looks at the role sessions it started, turns what happened into events,
+// lets decide choose and act carry it out, and claims the next card when nothing is being built. It never waits on a
+// session: a session's end is found by a later tick's poll.
+import type { Card } from '../board.ts';
+import { readPause } from '../vm/pause.ts';
+import { assignBot, refreshTimeAndCost } from '../watch/card-state.ts';
+import { baseOf } from '../watch/landing.ts';
+import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
+import { firstLine } from '../watch/options.ts';
+import { DEFAULT_TEAM_SETTINGS } from '../watch/settings.ts';
+import { asPicked } from '../watch/status.ts';
+import { COLUMN, LABEL, epicRollUp, pickAcross } from '../workflow.ts';
+import { act } from './act.ts';
+import { answers, type CardEvent, type Flow, handleSafely, readFlag, type StartAction } from './flow-lead-events.ts';
+import { endedEvent, recordStart, type Running, sayDeleted, sayStopped } from './flow-lead-session.ts';
+import type { RoleSession } from './role-session.ts';
+import { claudeCodeRunner } from './runners/claude-code.ts';
+import type { TeamSettings } from './types.ts';
+import { createWriteQueue, type WriteQueue } from './write-queue.ts';
+
+export type FlowLead = {
+  // 'ran' when a session runs, or anything was started, ended or decided this tick.
+  tick(o: CycleOptions, m: Memo, ctxs: Ctx[], hold: { held: boolean }): Promise<'ran' | 'idle'>;
+  running(): RoleSession | null;
+  stopAll(o: CycleOptions, m: Memo): Promise<void>;
+};
+
+type Queued = { ctx: Ctx; card: Card; action: StartAction };
+
+type State = {
+  settings: TeamSettings;
+  running: Running[];
+  queued: Queued[];
+  paused: CardEvent[];
+  pauseUntil: number | null;
+  q: WriteQueue | null;
+  dropped: number;
+};
+
+// The queue's waits are its own, never cut short by a stop, and keep no process alive.
+const plainSleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
+
+const isBuilding = (r: Running) => r.started.role !== 'investigator';
+
+function startedOf(action: StartAction) {
+  if (action.kind === 'start') {
+    const { role, task, round, tier, reason } = action;
+    return { role, task, round, tier, reason };
+  }
+  return {
+    role: 'investigator' as const,
+    task: action.subject.task,
+    round: 1,
+    tier: 'standard' as const,
+    reason: action.about,
+  };
+}
+
+// What status.json says of the session being built, or of the Investigator when it runs alone.
+function showSession(m: Memo, st: State) {
+  const r = st.running.find(isBuilding) ?? st.running[0];
+  if (!r) {
+    m.roleSession = null;
+    if (m.current?.phase !== 'land') m.current = null;
+    return;
+  }
+  const poll = r.session.poll(Date.now());
+  const at = (ms: number) => new Date(ms).toISOString();
+  const { role, task, round, tier } = r.started;
+  m.roleSession = {
+    ticket: r.card.ticket,
+    role,
+    task,
+    round,
+    tier,
+    model: r.session.model,
+    startedAt: at(r.session.startedAt),
+    lastActivityAt: at(poll.state === 'running' ? poll.lastActivityAt : r.session.startedAt),
+  };
+  m.current = { ticket: r.card.ticket, phase: role, startedAt: at(r.session.startedAt) };
+}
+
+type Ctl = { st: State; f: Flow; held: () => boolean };
+
+// Never two building sessions, and at most one Investigator beside one; anything else waits for a later tick.
+async function startOrQueue(c: Ctl, ctx: Ctx, card: Card, action: StartAction) {
+  const { st, f } = c;
+  const investigator = action.kind === 'investigate';
+  const free = investigator ? !st.running.some((r) => !isBuilding(r)) : !st.running.some(isBuilding);
+  st.queued = st.queued.filter((x) => x.card.id !== card.id || x.action.kind !== action.kind);
+  if (c.held() || !free) {
+    st.queued.push({ ctx, card, action });
+    return;
+  }
+  const acted = await act(f.o, f.m, ctx, card, [action], f.q, null, f.runner);
+  if (!acted.started) return;
+  const started = startedOf(action);
+  st.running.push({ session: acted.started, ctx, card, started, quietFor: null });
+  recordStart(f.o, card, acted.started.sessionId);
+  f.o.post(
+    `${card.ticket} watch: ${started.role} — task ${started.task}, round ${started.round}, ` +
+      `${started.tier} (${acted.started.model})`,
+  );
+}
+
+// The quiet event for a running session, once per quiet stretch; its key is renewed as it runs.
+async function watchRunning(c: Ctl, r: Running, lastActivityAt: number, now: number): Promise<CardEvent | null> {
+  await c.f.o.keys.maybeSwapSessionKey(r.session.sessionId);
+  const minutes = Math.floor((now - lastActivityAt) / 60_000);
+  if (minutes < c.st.settings.quietMinutes || r.quietFor === lastActivityAt) return null;
+  r.quietFor = lastActivityAt;
+  return { ctx: r.ctx, card: r.card, event: { kind: 'quiet', minutes } };
+}
+
+// Each session's end becomes an event, on its card as the board shows it now.
+async function pollAll(c: Ctl): Promise<CardEvent[]> {
+  const { st, f } = c;
+  const found: CardEvent[] = [];
+  for (const r of [...st.running]) {
+    const now = f.o.now();
+    const p = r.session.poll(now);
+    if (p.state === 'running') {
+      const quiet = await watchRunning(c, r, p.lastActivityAt, now);
+      if (quiet) found.push(quiet);
+      continue;
+    }
+    st.running.splice(st.running.indexOf(r), 1);
+    const ctx = f.m.ctxs?.find((x) => x.projectId === r.ctx.projectId) ?? r.ctx;
+    const card = ctx.cards.find((x) => x.id === r.card.id);
+    if (!card) sayDeleted(f.o, f.m, r, p);
+    else found.push({ ctx, card, event: await endedEvent(f.o, f.m, { ...r, ctx, card }, p) });
+  }
+  return found;
+}
+
+// A pause from a usage limit holds every start until its time; its end is said once, and its cards go on.
+function pauseOver({ st, f }: Ctl): CardEvent[] {
+  if (st.pauseUntil !== null && f.o.now() >= st.pauseUntil) {
+    st.pauseUntil = null;
+    f.o.post('watch: pause ended — the usage limit has reset');
+  }
+  if (st.pauseUntil !== null || readPause(f.o.home)) return [];
+  return st.paused.splice(0);
+}
+
+// A start left waiting goes first, if its card is still being worked on. Returns whether there was one.
+async function startQueued(c: Ctl, ctxs: Ctx[]) {
+  const next = c.st.queued.shift();
+  if (!next) return false;
+  const ctx = ctxs.find((x) => x.projectId === next.ctx.projectId) ?? next.ctx;
+  const card = ctx.cards.find((x) => x.id === next.card.id);
+  if (!card || card.column !== COLUMN.inProgress) return true;
+  await startOrQueue(c, ctx, card, next.action).catch((err) =>
+    c.f.o.noteOnce(`${card.ticket} watch: note — ${next.action.kind} not started: ${firstLine(err)}`),
+  );
+  return true;
+}
+
+async function rollUpStart(ctx: Ctx, card: Card) {
+  if (!card.parentId) return;
+  const parent = ctx.cards.find((x) => x.id === card.parentId);
+  // The card about to start is enough to roll its epic up.
+  const to = epicRollUp(parent, [{ ...card, column: COLUMN.inProgress }]);
+  if (to) await ctx.board.moveCard((parent as Card).id, to, `Rolled up: #${card.number} has started`);
+}
+
+// The next card across the boards, in today's order: In Progress first, then Ready. An Epic is only ever QA'd on
+// its landed work, so it is never claimed. A card whose base branch can't be made is left where it is.
+async function claim(f: Flow, ctxs: Ctx[], touched: Set<string>) {
+  // Held back as if ready to land, so the pick passes them over while their trees still count.
+  const held = (card: Card) => card.type === 'epic' || touched.has(card.id);
+  const holdBack = (card: Card) => (held(card) ? { ...card, labels: [...card.labels, LABEL.readyToLand] } : card);
+  const boards = ctxs.map((x) => ({ projectId: x.projectId, cards: asPicked(f.o, x.cards).map(holdBack) }));
+  const picked = pickAcross(boards, f.m.lastBoard);
+  if (!picked) return false;
+  f.m.lastBoard = picked.projectId;
+  const ctx = ctxs.find((x) => x.projectId === picked.projectId) as Ctx;
+  let card = ctx.cards.find((x) => x.id === picked.card.id) as Card;
+  try {
+    baseOf(f.o, ctx, card);
+  } catch (err) {
+    f.o.noteOnce(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);
+    return false;
+  }
+  if (card.column === COLUMN.ready) {
+    await rollUpStart(ctx, card);
+    await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the watcher is building it');
+    card = { ...card, column: COLUMN.inProgress };
+    await assignBot(f.o, ctx, card);
+  }
+  await handleSafely(f, { ctx, card, event: { kind: 'claimed' } });
+  return true;
+}
+
+// Waits for the board writes, unless the watcher stops; the writes dropped as refused for good are said once each.
+async function flush({ st, f }: Ctl) {
+  const q = f.q;
+  const stopped = new Promise<void>((resolve) => {
+    if (f.o.signal?.aborted) resolve();
+    f.o.signal?.addEventListener('abort', () => resolve(), { once: true });
+  });
+  await Promise.race([q.flush(), stopped]);
+  const failed = q.failed();
+  for (const w of failed.slice(st.dropped)) f.o.post(`watch: write dropped — ${w.error}`);
+  st.dropped = failed.length;
+  f.m.droppedWrites = failed.length;
+}
+
+// (1) the watchdog's flag, (2) the sessions' ends, (3) answers on Blocked cards, (4) cards a pause held; then each is
+// decided and acted on, and a free slot goes to a waiting start or the next card.
+async function tickWith(c: Ctl, ctxs: Ctx[]) {
+  const { st, f } = c;
+  const flag = readFlag(f, ctxs);
+  const found = [...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
+  found.push(...pauseOver(c));
+  let busy = found.length > 0;
+  const touched = new Set<string>();
+  for (const e of found) {
+    touched.add(e.card.id);
+    busy = (await handleSafely(f, e)) || busy;
+    st.pauseUntil = f.pauseUntil ?? st.pauseUntil;
+  }
+  flag.done();
+  const free = () => !c.held() && !st.running.some(isBuilding);
+  if (free() && !(await startQueued(c, ctxs)) && free()) busy = (await claim(f, ctxs, touched)) || busy;
+  await flush(c);
+  // The Initiative's time and cost, once what each session's end led to is on the board.
+  for (const e of found.filter((x) => x.event.kind === 'session-ended'))
+    await refreshTimeAndCost(f.o, f.m, e.ctx, e.card);
+  return busy;
+}
+
+async function stopAll(st: State, o: CycleOptions, m: Memo) {
+  for (const r of st.running.splice(0)) {
+    await r.session.stop();
+    const p = r.session.poll(o.now());
+    if (p.state === 'ended') await sayStopped(o, m, r, p);
+  }
+  showSession(m, st);
+}
+
+export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): FlowLead {
+  const st: State = { settings, running: [], queued: [], paused: [], pauseUntil: null, q: null, dropped: 0 };
+  const ctlOf = (o: CycleOptions, m: Memo, hold: { held: boolean }): Ctl => {
+    st.q ??= createWriteQueue({ perMinute: 100, now: Date.now, sleep: plainSleep, say: (l) => o.post(l) });
+    const held = () => hold.held || st.pauseUntil !== null || !!o.signal?.aborted;
+    const runner = claudeCodeRunner({ claude: o.claude, pluginDir: o.pluginDir, modelTiers: o.modelTiers, now: o.now });
+    const c: Ctl = { st, held, f: {} as Flow };
+    c.f = {
+      o,
+      m,
+      q: st.q,
+      runner,
+      settings: st.settings,
+      running: st.running,
+      paused: st.paused,
+      pauseUntil: st.pauseUntil,
+      start: (ctx, card, action) => startOrQueue(c, ctx, card, action),
+    };
+    return c;
+  };
+  return {
+    async tick(o, m, ctxs, hold) {
+      if (o.signal?.aborted) {
+        await stopAll(st, o, m);
+        return 'idle';
+      }
+      const busy = await tickWith(ctlOf(o, m, hold), ctxs);
+      showSession(m, st);
+      return busy || st.running.length > 0 ? 'ran' : 'idle';
+    },
+    running: () => (st.running.find(isBuilding) ?? st.running[0])?.session ?? null,
+    stopAll: (o, m) => stopAll(st, o, m),
+  };
+}

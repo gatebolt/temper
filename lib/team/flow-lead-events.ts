@@ -1,0 +1,152 @@
+// Where the Flow lead's events come from (the watchdog's flag, the user's answers on Blocked cards) and what is done
+// with each: the card's facts and counters, decide, then act. Starts go through `start`, which the Flow lead gives:
+// it alone knows whether a session may start now.
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import type { Card } from '../board.ts';
+import { MOVE_MARKER } from '../board.ts';
+import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
+import { firstLine } from '../watch/options.ts';
+import { COLUMN } from '../workflow.ts';
+import { act } from './act.ts';
+import { loadCounters, saveCounters } from './counters-store.ts';
+import { decide } from './decide.ts';
+import { gatherFacts } from './facts.ts';
+import { fillSummary, type Running } from './flow-lead-session.ts';
+import type { AgentRunner } from './runner.ts';
+import type { Action, Event, TeamSettings } from './types.ts';
+import { userEvents } from './user-moves.ts';
+import type { WriteQueue } from './write-queue.ts';
+
+// Act's events go back through decide at most this many times in one tick.
+const MAX_ROUNDS = 5;
+
+export type StartAction = Extract<Action, { kind: 'start' | 'investigate' }>;
+export type CardEvent = { ctx: Ctx; card: Card; event: Event };
+
+export type Flow = {
+  o: CycleOptions;
+  m: Memo;
+  q: WriteQueue;
+  runner: AgentRunner;
+  settings: TeamSettings;
+  running: Running[];
+  // Cards whose session ended in a pause, told `resumed` once it is over.
+  paused: CardEvent[];
+  pauseUntil: number | null;
+  start(ctx: Ctx, card: Card, action: StartAction): Promise<void>;
+};
+
+const isStart = (a: Action): a is StartAction => a.kind === 'start' || a.kind === 'investigate';
+
+export const flagFile = (o: CycleOptions) => path.join(o.paths.state, 'watchdog-flag.json');
+
+// The card the watchdog's flag names, by its ticket or its session; with neither, the card being built.
+function flaggedCard(f: Flow, ctxs: Ctx[], flag: { ticket?: unknown; session?: unknown }): CardEvent | null {
+  const event: Event = { kind: 'flag' };
+  for (const ctx of ctxs) {
+    const card = ctx.cards.find((c) => c.ticket === flag.ticket);
+    if (card) return { ctx, card, event };
+  }
+  const r =
+    f.running.find((x) => x.session.sessionId === flag.session) ??
+    (flag.ticket === undefined && flag.session === undefined ? f.running[0] : undefined);
+  return r ? { ctx: r.ctx, card: r.card, event } : null;
+}
+
+// The flag as an event, and the file's removal once it has been acted on. A flag that names nothing is said and
+// removed.
+export function readFlag(f: Flow, ctxs: Ctx[]): { found: CardEvent | null; done: () => void } {
+  const file = flagFile(f.o);
+  const done = () => rmSync(file, { force: true });
+  if (!existsSync(file)) return { found: null, done: () => {} };
+  let flag: { ticket?: unknown; session?: unknown; kind?: unknown };
+  try {
+    flag = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    f.o.post(`watch: note — the watchdog's flag was unreadable (${firstLine(err)}); removed it`);
+    done();
+    return { found: null, done: () => {} };
+  }
+  const found = flaggedCard(f, ctxs, flag);
+  if (found) return { found, done };
+  f.o.post(`watch: note — the watchdog's flag (${String(flag.kind)}) names no card the watcher knows; removed it`);
+  done();
+  return { found: null, done: () => {} };
+}
+
+// When the card last went to Blocked, by temper's own move comment; an answer must come after it.
+type RawComment = { content: string; createdAt?: string; userId?: string };
+const blockedSince = (comments: RawComment[]) =>
+  comments
+    .filter((c) => c.content.startsWith(`${MOVE_MARKER} Moved to ${COLUMN.blocked}`))
+    .map((c) => c.createdAt ?? '')
+    .sort()
+    .at(-1) ?? new Date(0).toISOString();
+
+// Answers on Blocked cards with no session running. Moves out of Blocked are left to the claim, which goes on from
+// the card's committed handoffs.
+export async function answers(f: Flow, ctxs: Ctx[]): Promise<CardEvent[]> {
+  const botId = f.o.keys.botUser()?.id ?? '';
+  const found: CardEvent[] = [];
+  for (const ctx of ctxs) {
+    for (const card of ctx.cards.filter((c) => c.column === COLUMN.blocked && c.type !== null)) {
+      if (f.running.some((r) => r.card.id === card.id)) continue;
+      const comments = (await ctx.board.comments(card)) as RawComment[];
+      const user = {
+        column: card.column,
+        labels: card.labels,
+        comments: comments.map((c) => ({ authorId: c.userId ?? '', text: c.content, createdAt: c.createdAt ?? '' })),
+      };
+      for (const event of userEvents(user, botId, blockedSince(comments))) found.push({ ctx, card, event });
+    }
+  }
+  return found;
+}
+
+// An answer takes the card out of Blocked at once, unless decide Blocks it again: read twice, it would be decided
+// twice.
+function withUnblock(card: Card, event: Event, actions: Action[]): Action[] {
+  if (event.kind !== 'answer' || card.column !== COLUMN.blocked || actions.some((a) => a.kind === 'block'))
+    return actions;
+  return [{ kind: 'move', column: COLUMN.inProgress }, ...actions];
+}
+
+// One event on one card: decided, carried out, and its counters kept. Returns whether anything was done.
+export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1): Promise<boolean> {
+  const { o, m } = f;
+  const facts = await gatherFacts(o, ctx, card, o.limits);
+  const given = event.kind === 'session-ended' ? fillSummary(event, facts) : event;
+  const d = decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings);
+  const rest = withUnblock(
+    card,
+    event,
+    d.actions.filter((a) => !isStart(a)),
+  );
+  if (rest.some((a) => a.kind === 'pause')) f.paused.push({ ctx, card, event: { kind: 'resumed' } });
+  const running = f.running.find((r) => r.card.id === card.id && r.started.role !== 'investigator');
+  const acted = await act(o, m, ctx, card, rest, f.q, running?.session ?? null, f.runner);
+  if (acted.pauseUntil) f.pauseUntil = Date.parse(acted.pauseUntil);
+  saveCounters(o, ctx, card.ticket, d.counters);
+  const did = d.actions.some((a) => a.kind !== 'wait');
+  if (acted.events.length) {
+    if (round >= MAX_ROUNDS) {
+      o.post(`${card.ticket} watch: note — ${MAX_ROUNDS} rounds of events in one poll; the rest wait for the next`);
+      return true;
+    }
+    for (const next of acted.events) await handle(f, { ctx, card, event: next }, round + 1);
+    return true;
+  }
+  for (const action of d.actions.filter(isStart)) await f.start(ctx, card, action);
+  return did;
+}
+
+// handle, with any failure said once rather than thrown: one card's trouble never stops the others.
+export async function handleSafely(f: Flow, e: CardEvent): Promise<boolean> {
+  try {
+    return await handle(f, e);
+  } catch (err) {
+    f.o.noteOnce(`${e.card.ticket} watch: note — ${e.event.kind} not acted on: ${firstLine(err)}`);
+    return false;
+  }
+}

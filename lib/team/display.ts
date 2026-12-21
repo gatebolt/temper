@@ -16,6 +16,7 @@ export function roleComment(o: {
   costUsd: number;
   totalUsd: number;
   summary: string;
+  notes?: string[];
 }): string {
   return [
     `**${o.role}** · ${o.tier} (${o.model}) · ${o.reason}`,
@@ -23,6 +24,7 @@ export function roleComment(o: {
     o.summary,
     '',
     `Cost ${dollars(o.costUsd)} · card total ${dollars(o.totalUsd)}`,
+    ...(o.notes?.length ? ['', ...o.notes] : []),
   ].join('\n');
 }
 

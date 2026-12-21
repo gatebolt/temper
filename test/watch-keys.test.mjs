@@ -10,8 +10,9 @@ import { withSession } from '../lib/kaneo-auth.ts';
 import { keyNames } from '../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
 import { readVersion } from '../lib/version.ts';
-import { UNSANDBOXED_WARNING, runCycle, runWatcher } from '../lib/watch.ts';
-import { ROOT, TOKEN, BOT_EMAIL, BOT_PASSWORD, HOST, esc, NAMES, TAG, sleep, MIN, setup, result, ready, done, count, blockedNote, gunzipped, start, entriesOf, landing, fake } from './helpers/watch-setup.mjs';
+import { runCycle, runWatcher } from '../lib/watch.ts';
+import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
+import { ROOT, TOKEN, BOT_EMAIL, BOT_PASSWORD, HOST, esc, NAMES, TAG, sleep, MIN, setup, result, ready, done, count, blockedNote, gunzipped, start, entriesOf, landing, fake, team, settle, leads, silentFetch, PLAN } from './helpers/watch-setup.mjs';
 
 // `gh auth token` gives what `tokenFile` holds, and fails without it. `rotate` is a shell command that does what temper
 // rotate does to it: a new token, and gh's own hosts.yml written.
@@ -33,16 +34,18 @@ const NEW_GITHUB = 'github_pat_NEW222';
 
 const useScript = (t, script) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(script));
 
-const sayingTokens = [{ worktree: 'kan-1-add-thing' }, { emit: `build: one — found ${OLD_GITHUB} and ${NEW_GITHUB}` },
-  { stderr: `warning: ${OLD_GITHUB} and ${NEW_GITHUB}` }, { commit: `feat: add ${OLD_GITHUB} ${NEW_GITHUB}` }, ...done];
+// A tech lead that says both tokens on stdout and stderr, then plans as usual.
+const sayingTokens = [{ emit: `build: one — found ${OLD_GITHUB} and ${NEW_GITHUB}` },
+  { stderr: `warning: ${OLD_GITHUB} and ${NEW_GITHUB}` }, ...team()['tech-lead']];
+
+const stderrOf = (t, ticket) => readdirSync(join(t.state, 'cards')).filter((n) => n.startsWith(`${ticket}.`)
+  && n.endsWith('.stderr.log')).map((n) => readFileSync(join(t.state, 'cards', n), 'utf8')).join('');
 
 function assertHidden(t, ticket) {
-  const stderr = readFileSync(join(t.state, 'cards', `${ticket}.stderr.log`), 'utf8');
-  const comment = t.comments('s').findLast((c) => /^🔧 temper: Session /.test(c));
+  const stderr = stderrOf(t, ticket);
   assert.match(gunzipped(fake.state.uploads), /found \[redacted\] and \[redacted\]/);
   assert.match(stderr, /^warning: \*\*\* and \*\*\*$/m);
   assert.ok(t.events().includes(`${ticket} build: one — found *** and ***\n`), t.events());
-  assert.match(comment, /^\S+ .*add \*\*\* \*\*\*/m);
   for (const token of [OLD_GITHUB, NEW_GITHUB]) {
     for (const text of [gunzipped(fake.state.uploads), stderr, t.events(), ...t.comments('s')]) {
       assert.ok(!text.includes(token), `${token} in ${text}`);
@@ -50,33 +53,34 @@ function assertHidden(t, ticket) {
   }
 }
 
-test('a GitHub token rotated between two sessions is hidden in all that the second leaves', async () => {
-  const t = await setup({ cards: [{ key: 'first', type: 'story' }, { key: 's', type: 'story' }] });
+test('a GitHub token rotated between two cards is hidden in all that the second card\'s sessions leave', async () => {
+  const t = await setup({ cards: [{ key: 'first', type: 'story' }, { key: 's', type: 'story', column: 'Backlog' }] });
   const gh = rotatingGh(t, OLD_GITHUB);
-  useScript(t, { 'KAN-1': done, 'KAN-2': sayingTokens.map((a) => (a.worktree ? { worktree: 'kan-2-add-thing' } : a)) });
-  assert.equal(await runCycle(gh.opts), 'ran');
+  useScript(t, team({ 'KAN-2:tech-lead': sayingTokens }));
+  await settle(gh.opts);
   fake.state.uploads = [];
   execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
-  assert.equal(await runCycle(gh.opts), 'ran');
+  await t.move('s', 'Ready');
+  await settle(gh.opts);
   assertHidden(t, 'KAN-2');
 });
 
 test('a GitHub token rotated during a session is hidden in all that the session leaves', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   const gh = rotatingGh(t, OLD_GITHUB);
-  useScript(t, { '*': [{ sh: gh.rotate(NEW_GITHUB) }, ...sayingTokens] });
-  assert.equal(await runCycle(gh.opts), 'ran');
+  useScript(t, team({ 'tech-lead': [{ sh: gh.rotate(NEW_GITHUB) }, ...sayingTokens] }));
+  await settle(gh.opts);
   assertHidden(t, 'KAN-1');
 });
 
-test('a GitHub token rotated during a session that crashes is not in the note that Blocks its card', async () => {
+test('a GitHub token rotated during a session that crashes is not in anything posted on its card', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   const gh = rotatingGh(t, OLD_GITHUB);
   // Only gh knows of the new one: the last line was read before the watcher did.
   useScript(t, { '*': [{ sh: `echo ${NEW_GITHUB} > "${gh.tokenFile}"` }, { emit: `build: one — found ${NEW_GITHUB}` },
     { exit: 3 }] });
-  assert.equal(await runCycle(gh.opts), 'ran');
-  assert.ok(blockedNote(t, 's', 'Got to: KAN-1 build: one — found ***'), t.comments('s').join('\n'));
+  await settle(gh.opts);
+  assert.ok(blockedNote(t, 's', 'the session died twice'), t.comments('s').join('\n'));
   assert.ok(!t.comments('s').join('\n').includes(NEW_GITHUB));
 });
 
@@ -96,10 +100,10 @@ test('a GitHub token rotated while the watcher lands a card is hidden in what it
 test('a GitHub token that can not be read again keeps the ones known hidden, and the card goes on', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   const gh = rotatingGh(t, OLD_GITHUB);
-  useScript(t, { '*': [{ sh: `rm "${gh.tokenFile}"` }, { emit: `build: one — found ${OLD_GITHUB}` }, ...done] });
-  assert.equal(await runCycle(gh.opts), 'ran');
-  assert.equal(await runCycle(gh.opts), 'idle');
-  assert.equal(await t.column('s'), 'Done');
+  useScript(t, team({ 'tech-lead': [{ sh: `rm "${gh.tokenFile}"` }, { emit: `build: one — found ${OLD_GITHUB}` },
+    ...team()['tech-lead']] }));
+  await settle(gh.opts);
+  assert.equal(t.ghState().prs.length, 1);
   assert.match(gunzipped(fake.state.uploads), /found \[redacted\]/);
   assert.match(t.events(), /^KAN-1 build: one — found \*\*\*$/m);
 });
@@ -111,24 +115,26 @@ const watcherKeys = () => fake.state.keysOf('u_bot').filter((k) => k.name.starts
 const KEY_LINE = /^watch: key — created (temper-\S+ watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
 
 test('the watcher acts as AI Snr Dev: every request after start is made with a bot key', async () => {
+  const comment = { board: ['card-comment', { ref: 'KAN-1', markdown: 'from the tech lead' }] };
   const t = await setup({ cards: [{ key: 's', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': [{ label: 'ready-to-land' }, result()] } });
+    script: team({ 'KAN-1:tech-lead': [comment, ...team()['tech-lead']] }) });
   const made = keepKeys();
   const from = fake.requests.length;
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   const mine = fake.requests.slice(from);
   assert.ok(mine.length > 10, `${mine.length} requests`);
   assert.equal(mine.filter(ownerToken).length, 0, 'a request used the user\'s key');
   for (const r of mine.filter((x) => x.path !== '/api/auth/sign-in/email')) {
     assert.equal(r.userId, 'u_bot', `${r.method} ${r.path}`);
   }
-  // The board calls use the watcher's key or the card session's own, never a sign-in session's token.
+  // The board calls use the watcher's key or a role session's own, never a sign-in session's token.
   const [key] = watcherKeys();
-  const session = made.find((k) => k.name === NAMES.session('KAN-1', sessionIdOf(t.calls()[0])));
+  const lead = made.find((k) => k.name === NAMES.session('KAN-1', sessionIdOf(t.calls()[0])));
+  const sessions = made.filter((k) => /^\S+ (KAN|APP)-\d+ /.test(k.name)).map((k) => k.key);
   const rest = mine.filter((r) => !r.path.startsWith('/api/auth/'));
   assert.ok(rest.length > 0);
-  for (const r of rest) assert.ok([key.key, session.key].includes(bearerOf(r)), `${r.method} ${r.path}`);
-  assert.ok(rest.some((r) => bearerOf(r) === session.key), 'the session made its own board calls');
+  for (const r of rest) assert.ok([key.key, ...sessions].includes(bearerOf(r)), `${r.method} ${r.path}`);
+  assert.ok(rest.some((r) => bearerOf(r) === lead.key), 'the tech lead made its own board calls');
   assert.ok(t.comments('s').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`)));
   assert.equal(fake.state.comments.find((c) => c.taskId === t.tasks.s.id).userId, 'u_bot');
 });
@@ -237,11 +243,10 @@ const skipLine = (reason) => `watch: skipped — APP (o/other): ${reason}\n`;
 
 test('a board where the bot has an extra right is skipped and named; the other board builds', async () => {
   const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': done } });
+    script: team() });
   t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'idle');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  await settle(t.opts);
+  assert.deepEqual(leads(t), ['/temper:role-tech-lead KAN-1 task=card round=1']);
   assert.equal(await t.column('o'), 'Ready');
   assert.equal(count(t.events(), skipLine('AI Snr Dev has extra right task:delete')), 1, t.events());
   assert.deepEqual(t.status().skipped, [{ name: 'APP (o/other)', reason: 'AI Snr Dev has extra right task:delete', passes: false }]);
@@ -261,7 +266,7 @@ const inviteBot = (workspaceId) => fake.state.invitations.push({ id: `inv_${work
 test('an invite that arrives mid-run is accepted at the next sign-in, and its board builds without a restart',
   async () => {
     const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }, { key: 'l', type: 'story' }],
-      other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+      other: [{ key: 'o', type: 'story' }], script: team() });
     t.giveBot('ws2', { ...BOT_RIGHTS, label: ['create', 'read'] });
     assert.equal(await runCycle(t.opts), 'ran');
     assert.ok(t.events().includes(skipLine('AI Snr Dev is missing right label:update')), t.events());
@@ -269,16 +274,14 @@ test('an invite that arrives mid-run is accepted at the next sign-in, and its bo
     fake.state.members = fake.state.members.filter((x) => !(x.workspaceId === 'ws2' && x.userId === 'u_bot'));
     fake.state.setRole('ws2', BOT_ROLE, 'label:update');
     inviteBot('ws2');
-    // KAN-2's session key is the next sign-in; it joins ws2, and ws2's failed check is forgotten.
-    assert.equal(await runCycle(t.opts), 'ran');
+    // The next role session's key is the next sign-in; it joins ws2, and ws2's failed check is forgotten.
+    await settle(t.opts);
     assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
-    assert.equal(await runCycle(t.opts), 'ran');
-    assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-2 base=main',
-      '/temper:card APP-1 base=main']);
+    assert.deepEqual(leads(t).map((p) => p.split(' ')[1]).sort(), ['APP-1', 'KAN-1', 'KAN-2']);
   });
 
 test('an idle watcher signs in every few minutes to accept invites', async () => {
-  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: team() });
   for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
     for (const action of actions) fake.state.setRole('ws2', BOT_ROLE, `${resource}:${action}`);
   }
@@ -288,29 +291,30 @@ test('an idle watcher signs in every few minutes to accept invites', async () =>
   writeFileSync(t.clockFile, String(6 * MIN));
   assert.equal(await runCycle(t.opts), 'ran');
   assert.match(t.events(), /^watch: joined workspace ws2 as ai-snr-dev$/m);
-  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  await settle(t.opts);
+  assert.deepEqual(leads(t), ['/temper:role-tech-lead APP-1 task=card round=1']);
 });
 
 test('a skipped board builds once its role is fixed, without a restart', async () => {
-  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: { '*': done } });
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: team() });
   t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
   assert.equal(await runCycle(t.opts), 'idle');
   fake.state.roles = fake.state.roles.filter((r) => !(r.workspaceId === 'ws2' && r.permission === 'task:delete'));
   // A skipped board's rights are asked again a few minutes on, not every cycle.
   writeFileSync(t.clockFile, String(6 * MIN));
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
   assert.deepEqual(t.status().skipped, []);
+  await settle(t.opts);
+  assert.deepEqual(leads(t), ['/temper:role-tech-lead APP-1 task=card round=1']);
 });
 
 test('a passed rights check is made again when the watcher key is swapped', async () => {
-  const t = await setup({ appIn: 'ws2',
-    other: [{ key: 'o', type: 'story' }, { key: 'p', type: 'story' }, { key: 'q', type: 'story' }],
-    script: { '*': done } });
+  const t = await setup({ appIn: 'ws2', other: [{ key: 'o', type: 'story' }], script: team() });
   t.giveBot('ws2');
   assert.equal(await runCycle(t.opts), 'ran');
   fake.state.setRole('ws2', BOT_ROLE, 'task:delete');
-  assert.equal(await runCycle(t.opts), 'ran', 'before the swap the passed check stands');
+  await settle(t.opts);
+  assert.equal(t.ghState('o/other').prs.length, 1, 'before the swap the passed check stands');
   writeFileSync(t.clockFile, String(23 * 60 * MIN));
   assert.equal(await runCycle(t.opts), 'idle');
   assert.ok(t.events().includes(skipLine('AI Snr Dev has extra right task:delete')), t.events());
@@ -318,7 +322,7 @@ test('a passed rights check is made again when the watcher key is swapped', asyn
 
 test('a 403 from Kaneo on one board skips it for the cycle; the other board builds', async () => {
   const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': done } });
+    script: team() });
   t.giveBot('ws2');
   let refuse = true;
   const fetch = (url, init) => {
@@ -330,45 +334,37 @@ test('a 403 from Kaneo on one board skips it for the cycle; the other board buil
   };
   const opts = { ...t.opts, fetch };
   assert.equal(await runCycle(opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
   assert.match(t.events(), /^watch: skipped — APP \(o\/other\): Kaneo refused a request \(403\)/m);
   const asked = () => fake.requests.filter((r) => r.path === '/api/auth/organization/has-permission'
     && r.body.organizationId === 'ws2').length;
   const before = asked();
   assert.equal(await runCycle(opts), 'ran');
   assert.ok(asked() > before, 'the workspace\'s rights were checked again');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+  await settle(opts);
+  assert.deepEqual(leads(t).map((p) => p.split(' ')[1]), ['KAN-1', 'APP-1']);
 });
 
 const refusing = (when) => (url, init) => (when(String(url), init)
   ? Promise.resolve(new Response(JSON.stringify({ message: 'no', code: 'MISSING_PERMISSION' }), { status: 403 }))
   : globalThis.fetch(url, init));
 
-test('a 403 during a card run skips that board for the cycle, re-checks its rights, and the other board builds',
+test('a role comment Kaneo refuses for good is dropped, said, and counted in status.json; the card goes on',
   async () => {
-  const t = await setup({ appIn: 'ws2', cards: [{ key: 'k', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': done } });
-  t.giveBot('ws2');
-  // The watcher's end-of-session comment on KAN-1, made with the bot key after the session, is refused once.
+  const t = await setup({ cards: [{ key: 'k', type: 'story' }], script: team() });
   let refuse = true;
   const fetch = refusing((url, init) => {
     const hit = refuse && init?.method === 'POST' && url.includes(`/api/comment/${t.tasks.k.id}`)
-      && String(init.body).includes('Session ');
+      && String(init.body).includes('**tech-lead**');
     if (hit) refuse = false;
     return hit;
   });
   const opts = { ...t.opts, fetch };
-  const asked = (ws) => fake.requests.filter((r) => r.path === '/api/auth/organization/has-permission'
-    && r.body.organizationId === ws).length;
-  await runCycle(opts);
+  await settle(opts);
   assert.equal(refuse, false, 'the comment was refused');
-  assert.match(t.events(), /^watch: skipped — KAN \(o\/app\): Kaneo refused a request \(403\)/m);
-  assert.doesNotMatch(t.events(), /Kaneo unreachable/);
-  const before = asked('ws1');
-  assert.equal(await runCycle(opts), 'ran');
-  assert.ok(asked('ws1') > before, 'ws1\'s rights were checked again');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
-  assert.deepEqual(t.status().skipped, []);
+  assert.equal(count(t.events(), 'watch: write dropped — '), 1, t.events());
+  assert.equal(t.status().droppedWrites, 1);
+  assert.ok(!t.comments('k').some((c) => c.includes('**tech-lead**')));
+  assert.equal(t.ghState().prs.length, 1);
 });
 
 test('a 403 in a per-board step skips each refused board under its own name', async () => {
@@ -400,12 +396,13 @@ test('the watcher key is deleted when runWatcher stops', async () => {
 });
 
 test('the watcher swaps its own key after 22 hours of fake time', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], limits: { stallMs: 100 * 3_600_000 },
-    script: { '*': [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 }, ...done] } });
+  const lead = [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { emit: 'build: task 1/1 — on' },
+    { sleep: 300 }, ...team()['tech-lead']];
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], script: team({ 'tech-lead': lead }) });
   assert.equal(await runCycle(t.opts), 'idle');
   const [first] = watcherKeys();
   await t.move('s', 'Ready');
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   const keys = watcherKeys();
   assert.equal(keys.length, 1);
   assert.notEqual(keys[0].id, first.id);
@@ -413,7 +410,7 @@ test('the watcher swaps its own key after 22 hours of fake time', async () => {
   assert.match(t.events(), new RegExp(`^watch: key — swapped ${keys[0].name} \\(id ${keys[0].id}, starts ${keys[0].start}\\), `
     + 'expires \\S+$', 'm'));
   assert.match(t.events(), new RegExp(`^watch: key — deleted ${first.name} \\(id ${first.id}, starts \\S+\\)`, 'm'));
-  assert.equal(await t.column('s'), 'Done');
+  assert.equal(t.ghState().prs.length, 1);
 });
 
 // Every key the fake makes, kept after it is deleted. `edit` changes each as it is made.
@@ -437,18 +434,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sessionKeysLeft = () => fake.state.keysOf('u_bot')
   .filter((k) => new RegExp(`^${TAG} [A-Z]+-\\d+ `).test(k.name));
 
-test('a card session\'s temper-board reads its session key file', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
+test('a role session\'s temper-board reads its session key file', async () => {
+  const comment = { board: ['card-comment', { ref: 'KAN-1', markdown: 'from the tech lead' }] };
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: team({ 'tech-lead': [comment, ...team()['tech-lead']] }) });
   rmSync(t.keyFile);
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('s'), 'Testing');
+  await settle(t.opts);
+  assert.ok(t.comments('s').includes('🔧 temper: from the tech lead'), t.comments('s').join('\n'));
 });
 
 test('each session gets its own key, named temper <ticket> <session id>, and its board moves are made with it',
   async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }],
+    script: team({ 'tech-lead': [{ move: 'Testing' }, ...team()['tech-lead']] }) });
   const made = keepKeys();
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   const id = sessionIdOf(t.calls()[0]);
   const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
   assert.ok(key, made.map((k) => k.name).join(', '));
@@ -462,19 +462,22 @@ test('each session gets its own key, named temper <ticket> <session id>, and its
   assert.match(t.events(), new RegExp(`^watch: key — created ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
   assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
   assert.ok(!t.events().includes(key.key));
+  const ids = t.calls().map(sessionIdOf);
+  assert.equal(new Set(ids.map((x) => made.find((k) => k.name === NAMES.session('KAN-1', x)).id)).size, ids.length);
 });
 
 test('the session\'s argv carries --session-id <uuid> and its env names the key file, never a key', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   const shLog = join(t.base, 'sh.log');
-  const script = { '*': [{ sh: 'ls -l "$TEMPER_KANEO_KEY_FILE"; cat "$TEMPER_KANEO_KEY_FILE"' }, ...done] };
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify(script));
+  const lead = [{ sh: 'ls -l "$TEMPER_KANEO_KEY_FILE"; cat "$TEMPER_KANEO_KEY_FILE"' }, ...team()['tech-lead']];
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify(team({ 'tech-lead': lead })));
   const made = keepKeys();
-  assert.equal(await runCycle({ ...t.opts, env: { ...t.env, FAKE_CLAUDE_SH_LOG: shLog } }), 'ran');
+  await settle({ ...t.opts, env: { ...t.env, FAKE_CLAUDE_SH_LOG: shLog } });
   const [call] = t.calls();
   const id = sessionIdOf(call);
   assert.match(id, UUID);
-  assert.deepEqual(call.argv.slice(0, 4), ['-p', '/temper:card KAN-1 base=main', '--session-id', id]);
+  assert.deepEqual(call.argv.slice(0, 6), ['-p', `/temper:role-tech-lead KAN-1 task=card round=1 session=${id} base=main`,
+    '--model', 'opus', '--session-id', id]);
   assert.equal(call.env.TEMPER_SESSION_ID, id);
   assert.equal(call.env.TEMPER_KANEO_KEY_FILE, join(t.state, 'keys', id));
   assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
@@ -484,35 +487,31 @@ test('the session\'s argv carries --session-id <uuid> and its env names the key 
   // macOS marks a file that has attributes with an @.
   assert.match(shown, /^-rw-------[ @]/m);
   assert.ok(shown.includes(`url=${fake.url}\nkey=${key.key}\n`), shown);
-  assert.deepEqual(t.cardState('KAN-1').sessions, [id]);
+  assert.deepEqual(t.cardState('KAN-1').sessions, t.calls().map(sessionIdOf));
 });
 
-test('the session key and its file are gone after the session, after a crash, and after a stall stop', async () => {
+test('the session key and its file are gone after the session and after a crash', async () => {
   const t = await setup({
-    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }, { key: 'c', type: 'story' }],
-    script: { 'KAN-1': done, 'KAN-2': [{ exit: 2 }], 'KAN-3': [{ advanceClock: 11_000 }, { sleep: 30_000 }] },
+    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }],
+    script: team({ 'KAN-2:tech-lead': [{ exit: 2 }] }),
   });
   const made = keepKeys();
-  const keysDir = join(t.state, 'keys');
-  for (const [i, ticket] of ['KAN-1', 'KAN-2', 'KAN-3'].entries()) {
-    assert.equal(await runCycle(t.opts), 'ran');
-    const call = t.calls()[i];
-    assert.equal(call.argv[1].split(' ')[1], ticket);
-    const id = sessionIdOf(call);
-    assert.ok(made.some((k) => k.name === NAMES.session(ticket, id)), ticket);
-    assert.deepEqual(sessionKeysLeft(), [], ticket);
-    assert.deepEqual(readdirSync(keysDir), [], ticket);
+  await settle(t.opts);
+  for (const call of t.calls()) {
+    const ticket = call.argv[1].split(' ')[1];
+    assert.ok(made.some((k) => k.name === NAMES.session(ticket, sessionIdOf(call))), ticket);
   }
+  assert.deepEqual(sessionKeysLeft(), []);
+  assert.deepEqual(readdirSync(join(t.state, 'keys')), []);
   assert.equal(await t.column('b'), 'Blocked');
-  assert.equal(await t.column('c'), 'Blocked');
 });
 
 test('a stopped watcher deletes its session\'s key and file', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ sleep: 30_000 }] } });
   const controller = new AbortController();
-  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
-  await waitFor(() => t.calls().length, 'the card session');
-  assert.equal(sessionKeysLeft().length, 1);
+  const running = runWatcher({ ...t.opts, signal: controller.signal });
+  await waitFor(() => t.calls().length, 'the role session');
+  await waitFor(() => sessionKeysLeft().length === 1, 'its key');
   controller.abort();
   await running;
   assert.deepEqual(sessionKeysLeft(), []);
@@ -520,30 +519,24 @@ test('a stopped watcher deletes its session\'s key and file', async () => {
 });
 
 test('two sessions of one card use two different keys', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { 'KAN-1#1': [{ exit: 2 }], 'KAN-1#2': done } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: team({ 'KAN-1:tech-lead@1': [{ exit: 2 }] }) });
   const made = keepKeys();
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('s'), 'Blocked');
-  await t.move('s', 'Ready');
-  assert.equal(await runCycle(t.opts), 'ran');
-  const ids = t.calls().map(sessionIdOf);
+  await settle(t.opts);
+  const ids = t.calls().slice(0, 2).map(sessionIdOf);
   assert.equal(new Set(ids).size, 2);
   const keys = ids.map((id) => made.find((k) => k.name === NAMES.session('KAN-1', id)));
   assert.ok(keys.every(Boolean));
   assert.notEqual(keys[0].id, keys[1].id);
-  assert.deepEqual(t.cardState('KAN-1').sessions, ids);
+  assert.deepEqual(t.cardState('KAN-1').sessions.slice(0, 2), ids);
 });
 
-const SWAP_SCRIPT = [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 },
-  { move: 'Testing' }, ...ready];
+const SWAP_SCRIPT = team({ 'tech-lead': [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN },
+  { emit: 'build: task 1/1 — on' }, { sleep: 300 }, { move: 'Testing' }, ...team()['tech-lead']] });
 
 test('a session past 22 hours of fake time gets a new key in the same file without being stopped', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: 100 * 3_600_000 },
-    script: { '*': SWAP_SCRIPT } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: SWAP_SCRIPT });
   const made = keepKeys();
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(t.calls().length, 1);
-  assert.equal(await t.column('s'), 'Testing');
+  await settle(t.opts);
   const id = sessionIdOf(t.calls()[0]);
   const [first, second, ...more] = made.filter((k) => k.name === NAMES.session('KAN-1', id));
   assert.ok(second, 'the session key was swapped');
@@ -559,11 +552,34 @@ test('a session past 22 hours of fake time gets a new key in the same file witho
 });
 
 test('a key swap uses the watcher\'s clock', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: 100 * 3_600_000 },
-    script: { '*': SWAP_SCRIPT } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: SWAP_SCRIPT });
   const made = keepKeys((k) => { k.expiresAt = '2100-01-01T00:00:00.000Z'; });
-  assert.equal(await runCycle(t.opts), 'ran');
+  await settle(t.opts);
   const id = sessionIdOf(t.calls()[0]);
   assert.equal(made.filter((k) => k.name === NAMES.session('KAN-1', id)).length, 2);
   assert.ok(t.comments('s').some((c) => c.includes('Key swapped')));
+});
+
+test('a stop deletes the session\'s key and posts its comment before anything else it tells Kaneo', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1500 },
+    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
+  const controller = new AbortController();
+  const asked = [];
+  const answers = silentFetch((url) => controller.signal.aborted && url.includes('/time-entry'));
+  const fetch = (url, init) => {
+    if (controller.signal.aborted) asked.push(`${init.method} ${String(url).split('/api/')[1].split('/').slice(0, 3).join('/')}`);
+    return answers(url, init);
+  };
+  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal, fetch });
+  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
+  controller.abort();
+  await running;
+  const id = t.cardState('KAN-1').sessions[0];
+  const [comment] = t.comments('s').filter((c) => /^🔧 temper: \*\*tech-lead\*\* /.test(c));
+  assert.match(comment, /\nstopped: the watcher is stopping; the next watcher carries on\n/);
+  assert.match(comment, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
+  assert.match(t.events(), /time entry for KAN-1 failed/);
+  const at = (what) => asked.findIndex((a) => a.startsWith(what));
+  assert.ok(at('POST auth/api-key/delete') < at('POST comment/'), asked.join('\n'));
+  assert.ok(at('POST comment/') > 0 && at('POST comment/') < at('POST time-entry'), asked.join('\n'));
 });

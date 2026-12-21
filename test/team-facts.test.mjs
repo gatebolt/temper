@@ -86,6 +86,21 @@ test('the plan and the committed handoffs are read from the card branch', async 
   assert.equal(facts.handoffs[0].fields.commit, 'abc');
 });
 
+test('handoffs and the plan removed with .scratch before a land are still read from the branch history', async () => {
+  const s = setup();
+  s.branch('feat/KAN-1-thing', {
+    '.scratch/thing/plan.md': PLAN,
+    '.scratch/thing/handoffs/1.engineer.r1.s-1.md': ENGINEER,
+  });
+  git('-C', s.ctx.clone, 'checkout', '-q', 'feat/KAN-1-thing');
+  git(...ID, '-C', s.ctx.clone, 'rm', '-r', '-q', '.scratch/thing');
+  git(...ID, '-C', s.ctx.clone, 'commit', '-q', '-m', 'chore(KAN-1): remove scratch');
+  git('-C', s.ctx.clone, 'checkout', '-q', 'main');
+  const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
+  assert.equal(facts.plan.length, 1);
+  assert.deepEqual(facts.handoffs.map((h) => h.sessionId), ['s-1']);
+});
+
 test('a plan that does not parse is its error', async () => {
   const s = setup();
   s.branch('feat/KAN-1-thing', { '.scratch/thing/plan.md': '### Task 1: Parser\n' });

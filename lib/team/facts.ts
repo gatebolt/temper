@@ -40,20 +40,30 @@ async function qaFileOnMain(ctx: Ctx) {
 
 type Scratch = { plan: CardFacts['plan']; handoffs: Handoff[] };
 
+// Each file ever written under .scratch/<slug>/ on the branch, with the commit that last wrote it, newest first. A
+// land removes .scratch in its own commit, so the branch's history, not its tip, holds every handoff.
+async function written(ctx: Ctx, ref: string, dir: string): Promise<Map<string, string>> {
+  const log = await git(['-C', ctx.clone, 'log', '--format=%x00%H', '--name-only', '--diff-filter=AM', ref, '--', dir]);
+  const files = new Map<string, string>();
+  for (const chunk of log.split('\0').filter((c) => c.trim())) {
+    const [sha, ...names] = chunk.split('\n').map((l) => l.trim());
+    for (const name of names.filter(Boolean)) if (!files.has(name)) files.set(name, sha);
+  }
+  return files;
+}
+
 // The plan and the committed handoffs under .scratch/<slug>/ on the card's branch.
 async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: string, slug: string): Promise<Scratch> {
   const dir = `.scratch/${slug}/`;
-  const files = (await git(['-C', ctx.clone, 'ls-tree', '-r', '--name-only', ref, '--', dir]))
-    .split('\n')
-    .filter(Boolean);
-  const show = (file: string) => git(['-C', ctx.clone, 'cat-file', 'blob', `${ref}:${file}`]);
+  const files = await written(ctx, ref, dir);
+  const show = (file: string) => git(['-C', ctx.clone, 'cat-file', 'blob', `${files.get(file)}:${file}`]);
   let plan: CardFacts['plan'] = null;
-  if (files.includes(`${dir}plan.md`)) {
+  if (files.has(`${dir}plan.md`)) {
     const parsed = parsePlan(await show(`${dir}plan.md`));
     plan = 'error' in parsed ? parsed : parsed.tasks;
   }
   const handoffs: Handoff[] = [];
-  for (const file of files.filter((f) => f.startsWith(`${dir}handoffs/`))) {
+  for (const file of [...files.keys()].filter((f) => f.startsWith(`${dir}handoffs/`)).sort()) {
     const parsed = parseHandoff(file, await show(file));
     if ('error' in parsed) o.noteOnce(`${ticket} watch: note — skipped handoff ${file}: ${parsed.error}`);
     else handoffs.push(parsed);
