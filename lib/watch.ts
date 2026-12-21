@@ -24,15 +24,8 @@ import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
-import {
-  type AgentNode,
-  type NowCall,
-  clearTreeCache,
-  drawTree,
-  readTree,
-  sessionBytes,
-  TREE_LIMIT_BYTES,
-} from './agent-tree.ts';
+import { clearTreeCache, drawTree, readTree, sessionBytes, TREE_LIMIT_BYTES } from './agent-tree.ts';
+import type { AgentNode, NowCall } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
@@ -45,8 +38,8 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
 import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
-import { appendSession } from './session-log.ts';
 import type { PrRecord, PrStore } from './prs.ts';
+import { appendSession } from './session-log.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage, Versions } from './relay.ts';
 import { BOT_RIGHTS, checkRights } from './rights.ts';
@@ -100,6 +93,7 @@ import {
   treeOf,
   wrapUpDue,
 } from './workflow.ts';
+import { firstLine, oneLine } from './watch/text.ts';
 
 type Limits = {
   stallMs: number | null;
@@ -389,12 +383,6 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   }
   return settings;
 }
-
-const firstLine = (err: unknown) =>
-  String((err as Failure | undefined)?.stderr || (err as Failure | undefined)?.message || err)
-    .trim()
-    .split('\n')[0];
-type Failure = { stderr?: unknown; message?: unknown };
 const memos = new WeakMap<WatchOptions, Memo>();
 
 function abortableSleep(signal?: AbortSignal) {
@@ -565,13 +553,6 @@ function readGithubTokens(o: Options, m: Memo) {
   m.githubStamp = githubStampOf(o);
   for (const token of githubTokens(o.env)) if (!m.secrets.includes(token)) m.secrets.push(token);
 }
-
-const oneLine = (text: string) =>
-  String(text)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join(' ');
 
 // Signs in as the bot once per memo: accepts its invites, clears leftover keys and makes the watcher's key. A bot
 // file or login that can't be used is a WatchRefused.
