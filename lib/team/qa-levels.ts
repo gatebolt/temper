@@ -6,6 +6,7 @@ export type QaOutcome = { kind: 'fix-round' } | { kind: 'bug-card' } | { kind: '
 // A first failure gets one remedy: a fix round before landing, a Bug card after. A second escalates.
 export function qaFailure(level: 1 | 2 | 3, landed: boolean, priorFailures: number): QaOutcome {
   if (priorFailures > 0) return { kind: 'escalate' };
+  // L2/L3 only run on landed work; an unlanded L2/L3 failure falls back to a fix round.
   return level > 1 && landed ? { kind: 'bug-card' } : { kind: 'fix-round' };
 }
 

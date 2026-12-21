@@ -14,25 +14,22 @@ function nextHop(trouble: Trouble, trail: Role[]): TroubleTo {
   if (trail.length >= MAX_HOPS) return 'user';
   const leadSeen = trail.includes('tech-lead');
   const fromLead = trouble.from === 'tech-lead';
-  if (trouble.path === 'C') return leadSeen || fromLead ? 'user' : 'tech-lead';
-  if (!trail.includes('engineer') && !leadSeen && !fromLead) return 'engineer';
-  return leadSeen ? 'user' : 'tech-lead';
+  // The tech lead raising a problem counts as having seen it.
+  if (leadSeen || fromLead) return 'user';
+  if (trouble.path === 'C') return 'tech-lead';
+  // The engineer's one fix round is a new, stepped-up session, even when the engineer raised it.
+  return trail.includes('engineer') ? 'tech-lead' : 'engineer';
 }
 
-export function afterTrouble(
-  trouble: Trouble,
-  counters: Counters,
-  // Kept for the shape `decide` calls with; the path rules take no settings today.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _settings: TeamSettings,
-): { to: TroubleTo; counters: Counters } {
+export function afterTrouble(trouble: Trouble, counters: Counters): { to: TroubleTo; counters: Counters } {
   const to = nextHop(trouble, counters.trail);
   const trail = to === 'engineer' || to === 'tech-lead' ? [...counters.trail, to] : [...counters.trail];
   return { to, counters: { ...counters, trail } };
 }
 
-// Counts one question; past either cap, or once the Tech lead has seen it, it goes to the user.
+// Counts one question; past either cap, or once the Tech lead has seen or asked it, it goes to the user.
 export function afterQuestion(
+  from: Role,
   task: TaskRef,
   counters: Counters,
   settings: TeamSettings,
@@ -42,7 +39,8 @@ export function afterQuestion(
   const card = counters.questions.card + 1;
   const questions = { perTask: { ...counters.questions.perTask, [key]: forTask }, card };
   const capped = forTask > settings.questionsPerTask || card > settings.questionsPerCard;
-  const to = capped || counters.trail.includes('tech-lead') ? 'user' : 'tech-lead';
+  const leadSeen = from === 'tech-lead' || counters.trail.includes('tech-lead');
+  const to = capped || leadSeen ? 'user' : 'tech-lead';
   return { to, counters: { ...counters, questions } };
 }
 
@@ -51,8 +49,10 @@ export function resetOnAnswer(counters: Counters): Counters {
   return { ...counters, trail: [], questions: { perTask: {}, card: 0 } };
 }
 
+// Escalates on a finding seen in 2 rounds, or when round 3 still has findings.
 export function fixRoundExit(history: { round: number; findingIds: string[] }[]): 'continue' | 'escalate' {
-  if (history.length >= MAX_FIX_ROUNDS) return 'escalate';
+  const lastHasFindings = (history.at(-1)?.findingIds.length ?? 0) > 0;
+  if (history.length >= MAX_FIX_ROUNDS && lastHasFindings) return 'escalate';
   const roundsSeen = new Map<string, number>();
   for (const { findingIds } of history) {
     for (const id of new Set(findingIds)) roundsSeen.set(id, (roundsSeen.get(id) ?? 0) + 1);
