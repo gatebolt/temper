@@ -17,7 +17,6 @@ import { openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { hooksDir, mirrorsDir, trashDir, wrapperDir } from './paths.ts';
 import { prStore } from './prs.ts';
-import type { PrRecord, PrStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage, Versions } from './relay.ts';
@@ -69,14 +68,14 @@ import {
   markBlocked,
   resetAnswered,
   saveBoardState,
-  sessionsOf,
 } from './watch/card-state.ts';
-import { forbidden, isForbidden, onBoard } from './watch/forbidden.ts';
+import { isForbidden, onBoard } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block, watcherFixRound } from './watch/block.ts';
 import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
 import { noteUntyped, openBoards, refresh } from './watch/boards.ts';
 import { baseOf, projectBranchOf } from './watch/project-branch.ts';
+import { upkeepAll } from './watch/pr-upkeep.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -120,93 +119,6 @@ async function projectBlocks(o: Options, ctx: Ctx) {
   if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
     saveBoardState(o, ctx, { ...state, blockedByRule: kept });
   }
-}
-
-// The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
-// can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
-const UPKEEP_TRIES = 5;
-const UPKEEP_FAILING_MS = 15 * 60_000;
-
-// Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
-// cycle goes on to the next.
-async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
-  const prs = prStore(o.paths.prs);
-  for (let rec of prs.all()) {
-    const ctx = ctxs.find((c) => c.projectId === rec.projectId);
-    if (!ctx || ctx.refused || o.signal?.aborted) continue;
-    try {
-      if (rec.failure?.blocked) rec = await resumeAfterFailures(o, ctx, prs, rec);
-      const did = await o.upkeep({
-        rec,
-        sessions: sessionsOf(o, ctx, rec.cardId),
-        board: ctx.board,
-        host: ctx.host,
-        clone: ctx.clone,
-        prs,
-        home: o.home,
-        events: o.post,
-        handBack: (card) => handBack(o, ctx, card),
-      });
-      if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
-      if (['waiting', 'skipped'].includes(did)) continue;
-      ctx.dirty = true;
-      if (['blocked', 'fix', 'conflict'].includes(did)) {
-        const card = await ctx.board.getCard(rec.cardId);
-        if (did === 'blocked') markBlocked(o, card);
-        if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
-        if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
-      }
-      // The PR moved its card, and the section shows each card's status.
-      await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
-    } catch (err) {
-      if (isForbidden(err)) {
-        ctx.refused = true;
-        forbidden(o, m, ctx);
-        continue;
-      }
-      ctx.dirty = true;
-      await upkeepFailed(o, ctx, prs, rec, firstLine(err));
-    }
-  }
-}
-
-// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once.
-async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
-  const prev = rec.failure?.message === message ? rec.failure : null;
-  const failure = {
-    message,
-    count: (prev?.count ?? 0) + 1,
-    since: prev?.since ?? o.now(),
-    blocked: !!rec.failure?.blocked,
-  };
-  prs.update(rec.cardId, { failure });
-  if (failure.blocked) return;
-  o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
-  if (failure.count < UPKEEP_TRIES || o.now() - failure.since < UPKEEP_FAILING_MS) return;
-  try {
-    const card = await ctx.board.getCard(rec.cardId);
-    await ctx.board.moveCard(
-      card.id,
-      COLUMN.blocked,
-      `Needs you: upkeep of ${rec.url} failed ${failure.count} ` +
-        `times in a row: ${message}. Fix the cause, then move this card out of Blocked and the watcher follows the PR ` +
-        'again.',
-    );
-    prs.update(rec.cardId, { phase: 'blocked', failure: { ...failure, blocked: true } });
-    markBlocked(o, card);
-    await handBack(o, ctx, card);
-    o.post(`${card.ticket} watch: blocked — upkeep of ${rec.url} failed ${failure.count} times`);
-  } catch (err) {
-    o.post(`watch: note — could not block the card of ${rec.url}: ${firstLine(err)}`);
-  }
-}
-
-// A card Blocked for failing upkeep and moved out of Blocked goes back to waiting on CI.
-async function resumeAfterFailures(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
-  const card = await ctx.board.getCard(rec.cardId);
-  if (card.column === COLUMN.blocked) return rec;
-  o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
-  return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
 }
 
 // What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
