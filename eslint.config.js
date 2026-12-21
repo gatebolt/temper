@@ -50,7 +50,9 @@ export default tseslint.config(
     rules: { complexity: 'off' },
   },
   {
-    files: ['lib/team/{types,handoff,plan,models,pipeline,escalate,user-moves,qa-levels,display,decide}.ts'],
+    files: [
+      'lib/team/{types,handoff,plan,models,pipeline,escalate,user-moves,qa-levels,display,decide,decide-steps,decide-session}.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',

@@ -31,6 +31,7 @@ export type CardFacts = {
   handoffs: Handoff[];
   dependsOnBlocked: boolean;
   prChangesRequested: string[] | null;
+  // The card's running total, including every session that has ended.
   costUsd: number;
   costLimitUsd: number | null;
 };
@@ -45,12 +46,15 @@ export type Counters = {
   qaFailures: Record<'1' | '2' | '3', number>;
 };
 
+export type SessionRan = { tier: Tier; model: string; reason: string; summary: string };
+
 export type RunEnd = { kind: 'ok' | 'died' | 'usage-limit' | 'outage'; resetAt?: string };
 
 export type Event =
   | { kind: 'tick' }
   | { kind: 'claimed' }
-  | { kind: 'session-ended'; sessionId: string; end: RunEnd; costUsd: number }
+  // ran: what the shell started the session with, and the summary line the session printed.
+  | { kind: 'session-ended'; sessionId: string; end: RunEnd; costUsd: number; ran: SessionRan }
   | { kind: 'quiet'; minutes: number }
   | { kind: 'look'; verdict: 'working' | 'stuck' }
   | { kind: 'flag' }
@@ -63,7 +67,18 @@ export type Event =
 export type BlockQuestion = { text: string; options: string[]; recommendation: string };
 
 export type Action =
-  | { kind: 'start'; role: Role; task: TaskRef; round: number; tier: Tier; reason: string }
+  // note: the user's answer, or the question or finding, passed to the role; level: the QA level.
+  | {
+      kind: 'start';
+      role: Role;
+      task: TaskRef;
+      round: number;
+      tier: Tier;
+      reason: string;
+      note?: string;
+      level?: 1 | 2 | 3;
+    }
+  | { kind: 'stop' }
   | { kind: 'investigate'; about: string }
   | { kind: 'block'; questions: BlockQuestion[] }
   | { kind: 'label' | 'unlabel'; name: string }

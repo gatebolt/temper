@@ -1,0 +1,120 @@
+// The Flow lead's decisions: card facts, counters and one event in; the actions to take and the new
+// counters out. Pure and total: anything without a rule blocks the card with the reason, never a
+// silent wait. Inputs are never mutated.
+import { containerSessionEnded, look, quiet, sessionEnded } from './decide-session.ts';
+import {
+  actOnNext,
+  ask,
+  block,
+  fromStep,
+  leadAgain,
+  nextRound,
+  routeTrouble,
+  start,
+  stay,
+  WAIT,
+} from './decide-steps.ts';
+import { resetOnAnswer } from './escalate.ts';
+import { engineerTier, ROLE_TIER } from './models.ts';
+import { nextStep } from './pipeline.ts';
+import { qaDue } from './qa-levels.ts';
+import type { Action, BlockQuestion, CardFacts, Counters, Decision, Event, TeamSettings } from './types.ts';
+
+type Of<K extends Event['kind']> = Extract<Event, { kind: K }>;
+type Handler<K extends Event['kind']> = (f: CardFacts, c: Counters, e: Of<K>, s: TeamSettings) => Decision;
+
+const QA_FILE = '.claude/skills/qa/SKILL.md';
+
+const noRule = (facts: CardFacts, counters: Counters, what: string) =>
+  stay(counters, block(ask(`decide has no rule for ${what} in ${facts.column}`)));
+
+function claimed(facts: CardFacts, counters: Counters): Decision {
+  if (!facts.qaFileOnMain) {
+    const q = ask(
+      `path A: the QA file ${QA_FILE} is missing on main, so no card can be checked`,
+      ['add it with /temper:setup', 'name the card that creates it'],
+      'add it with /temper:setup',
+    );
+    return stay(counters, block(q));
+  }
+  if (facts.dependsOnBlocked) return stay(counters, WAIT);
+  return actOnNext(facts, counters);
+}
+
+// Changes requested on the pull request become a card-level engineer round.
+function tick(facts: CardFacts, counters: Counters): Decision {
+  const asked = facts.prChangesRequested;
+  if (!asked?.length) return stay(counters, WAIT);
+  const round = nextRound(facts, 'card', 'engineer');
+  const tier = engineerTier({ n: 0, name: 'card', tier: 'standard', reason: '', files: [] }, round);
+  const s = { role: 'engineer' as const, task: 'card' as const, round, tier, reason: 'changes requested on the PR' };
+  return stay(counters, ...start(facts, { ...s, note: asked.join('\n') }));
+}
+
+// The answer resets the caps and goes to the top role: the tech lead if it saw the problem.
+function answered(facts: CardFacts, counters: Counters, e: Of<'answer'>): Decision {
+  const c = resetOnAnswer(counters);
+  const step = nextStep(facts, c);
+  // An answered spike is finished: it lands, and the cards that wait on it go on.
+  if (step.kind === 'spike-answer')
+    return stay(c, { kind: 'comment', text: `Spike answered: ${e.text}` }, { kind: 'ready-to-land' });
+  if (counters.trail.includes('tech-lead') || step.kind === 'size-question')
+    return stay(c, ...leadAgain(facts, e.text, 'the user answered'));
+  return stay(c, ...fromStep(facts, step, e.text));
+}
+
+function moved(facts: CardFacts, counters: Counters, e: Of<'moved'>): Decision {
+  if (e.to === 'ready') return actOnNext(facts, counters);
+  if (e.to === 'backlog' || e.to === 'done') return stay(counters, WAIT);
+  return noRule(facts, counters, `moved to ${e.to}`);
+}
+
+function landed(facts: CardFacts, counters: Counters, e: Of<'landed'>): Decision {
+  const level = qaDue(e);
+  if (level === null) return stay(counters, WAIT);
+  const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa') };
+  const reason = `QA level ${level} on the landed ${level === 3 ? 'initiative' : 'epic'}`;
+  return stay(counters, ...start(facts, { ...s, tier: ROLE_TIER.qa, reason, level }));
+}
+
+const conflict = (facts: CardFacts, counters: Counters) =>
+  routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, 'merging the base conflicts');
+
+const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
+  claimed,
+  tick,
+  'session-ended': sessionEnded,
+  quiet: (_f, c, e, s) => quiet(c, e.minutes, s),
+  look: (f, c, e, s) => look(f, c, e.verdict, s),
+  flag: (_f, c) => stay(c, { kind: 'investigate', about: 'the watchdog raised a flag' }),
+  answer: answered,
+  moved,
+  resumed: (f, c) => actOnNext(f, c),
+  landed,
+  'landing-conflict': conflict,
+};
+
+// An Epic or Initiative never goes through the pipeline: only its landings and their QA apply.
+function container(facts: CardFacts, counters: Counters, event: Event): Decision {
+  if (event.kind === 'landed') return landed(facts, counters, event);
+  if (event.kind === 'session-ended') return containerSessionEnded(facts, counters, event);
+  return stay(counters, WAIT);
+}
+
+// Every open question goes in one block, where the first block stood.
+function oneBlock(actions: Action[]): Action[] {
+  const questions: BlockQuestion[] = actions.flatMap((a) => (a.kind === 'block' ? a.questions : []));
+  if (questions.length === 0) return actions;
+  const first = actions.findIndex((a) => a.kind === 'block');
+  return actions.flatMap((a, i) => (a.kind !== 'block' ? [a] : i === first ? [block(...questions)] : []));
+}
+
+export function decide(facts: CardFacts, counters: Counters, event: Event, settings: TeamSettings): Decision {
+  let d: Decision;
+  if (facts.type === 'epic' || facts.type === 'initiative') d = container(facts, counters, event);
+  else {
+    const handler = HANDLERS[event.kind] as Handler<Event['kind']> | undefined;
+    d = handler ? handler(facts, counters, event, settings) : noRule(facts, counters, String(event.kind));
+  }
+  return { ...d, actions: oneBlock(d.actions) };
+}

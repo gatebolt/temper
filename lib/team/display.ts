@@ -1,0 +1,43 @@
+// What the card shows: labels, the task count, the role comment and the Blocked note. Pure text.
+// The model name comes from the shell; this file knows only tiers.
+import type { BlockQuestion, Role, Tier } from './types.ts';
+
+export const roleLabel = (role: Role) => `role:${role}`;
+export const pointsLabel = (n: number) => `points:${n}`;
+export const taskCount = (done: number, total: number) => `tasks: ${done}/${total}`;
+
+export const dollars = (n: number) => `$${n.toFixed(2)}`;
+
+export function roleComment(o: {
+  role: Role;
+  tier: Tier;
+  model: string;
+  reason: string;
+  costUsd: number;
+  totalUsd: number;
+  summary: string;
+}): string {
+  return [
+    `**${o.role}** · ${o.tier} (${o.model}) · ${o.reason}`,
+    '',
+    o.summary,
+    '',
+    `Cost ${dollars(o.costUsd)} · card total ${dollars(o.totalUsd)}`,
+  ].join('\n');
+}
+
+function questionLines(q: BlockQuestion, i: number): string[] {
+  const lines = [`${i + 1}. ${q.text}`, ...q.options.map((o) => `   - ${o}`)];
+  if (q.recommendation) lines.push(`   Recommendation: ${q.recommendation}`);
+  return lines;
+}
+
+export function blockedNote(questions: BlockQuestion[]): string {
+  return [
+    '**Blocked**: the team needs you.',
+    '',
+    ...questions.flatMap(questionLines),
+    '',
+    'Reply with a comment starting `Answer:` to unblock the card.',
+  ].join('\n');
+}
