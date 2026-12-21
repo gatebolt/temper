@@ -86,8 +86,8 @@ export const limits: Command = {
 
 Show the stall time and the cost limit per card, or set one.
 
-  stall <minutes>  Stops a session after that many minutes with no activity.
-                   With no stall time, a hung session holds the watcher until \`temper stop\`.
+  stall <minutes>  How long a session may go quiet before an Investigator looks at it.
+                   Below 15 minutes, or off, it is 15.
   cost <dollars>   Stops building a card once its sessions have cost that much.
   off              Removes the limit. Both are off by default.
 

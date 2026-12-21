@@ -11,7 +11,7 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { mirrorDir, statePaths } from './paths.ts';
 import { upkeepPr } from './upkeep.ts';
 import { readVersion, versionText } from './version.ts';
-import { type Limits, STOP_MS, DEFAULT_LIMITS, readWatchSettings } from './watch/settings.ts';
+import { type Limits, STOP_MS, DEFAULT_LIMITS, readWatchSettings, teamSettingsOf } from './watch/settings.ts';
 import {
   type WatchOptions, type Options, type CycleOptions, type Memo, abortableSleep, untilStopped,
 } from './watch/options.ts';
@@ -41,8 +41,6 @@ function settingsOrRefuse(home: string) {
 // What the caller gave wins over the settings file, which wins over the defaults.
 function limitsFor(opts: WatchOptions, settings: ReturnType<typeof readWatchSettings>): Limits {
   const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
-  limits.stallMs = opts.limits?.stallMs !== undefined ? opts.limits.stallMs
-    : settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
   limits.cardCostLimitUsd = opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   return limits;
@@ -66,6 +64,7 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
   o.sandboxLimits = settings.sandboxLimits;
   o.watch = settings.watch;
   o.modelTiers = settings.modelTiers;
+  o.team = teamSettingsOf(settings);
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
   o.kaneo = { url: m.login?.url as string };

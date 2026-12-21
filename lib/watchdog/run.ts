@@ -12,7 +12,7 @@ import type { Client } from '../kaneo.ts';
 import { statePaths } from '../paths.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { abortableSleep, firstLine, writeJson } from '../watch/options.ts';
-import { DEFAULT_TEAM_SETTINGS, readWatchSettings } from '../watch/settings.ts';
+import { quietMinutesOf, readWatchSettings } from '../watch/settings.ts';
 import { COLUMN } from '../workflow.ts';
 import { issueKey, judge, newIssues } from './judge.ts';
 import type { Issue } from './judge.ts';
@@ -112,12 +112,12 @@ export async function look(o: WatchdogOptions, startedAt: number) {
   const f = files(o.home);
   const memory = readFile<Memory>(f.memory, EMPTY);
   const status = readFile(f.status, null);
-  const frozenMinutes = readWatchSettings({ home: o.home }).watchdogFrozenMinutes;
+  const settings = readWatchSettings({ home: o.home });
   const open = judge({
     status,
     now: o.now(),
-    quietMinutes: DEFAULT_TEAM_SETTINGS.quietMinutes,
-    frozenMinutes,
+    quietMinutes: quietMinutesOf(settings.stallMinutes),
+    frozenMinutes: settings.watchdogFrozenMinutes,
     startedAt,
   });
   for (const issue of open) if (stillOpen(memory.open)(issue)) say(o, issueText(issue));

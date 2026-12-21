@@ -13,7 +13,6 @@ import type { WatchList } from '../watch-list.ts';
 import type { TeamSettings, Tier } from '../team/types.ts';
 
 export type Limits = {
-  stallMs: number | null;
   fixRounds: number;
   killGraceMs: number;
   endGraceMs: number;
@@ -51,6 +50,15 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   quietMinutes: 15,
   maxLooks: 3,
 };
+// The quiet limit: the stall setting (`temper limits stall`), raised to 15 minutes when lower or off, so a quiet
+// session is always looked at with evidence first. The Flow lead's timer and the watchdog both judge by it.
+const QUIET_FLOOR_MINUTES = 15;
+export const quietMinutesOf = (stallMinutes: number | null) =>
+  Math.max(QUIET_FLOOR_MINUTES, stallMinutes ?? QUIET_FLOOR_MINUTES);
+export const teamSettingsOf = (settings: { stallMinutes: number | null }): TeamSettings => ({
+  ...DEFAULT_TEAM_SETTINGS,
+  quietMinutes: quietMinutesOf(settings.stallMinutes),
+});
 export type AutoUpdate = 'on' | 'off';
 // The real model each tier runs as; plans and the team speak only in tiers.
 export type ModelTiers = Record<Tier, string>;

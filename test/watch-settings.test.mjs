@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSyn
 import { join } from 'node:path';
 import { isStateName } from '../lib/paths.ts';
 import { runCycle, runWatcher } from '../lib/watch.ts';
-import { readWatchSettings } from '../lib/watch/settings.ts';
+import { quietMinutesOf, readWatchSettings, teamSettingsOf } from '../lib/watch/settings.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { ROOT, TOKEN, BOT_PASSWORD, git, setup, done, botKeys, fake, team, settle, leads } from './helpers/watch-setup.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -28,6 +28,23 @@ test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad v
     write(`{"cardCostLimitUsd": ${bad}}`);
     assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number of US dollars/, bad);
   }
+});
+
+test('the quiet limit is the stall setting, raised to 15 minutes when lower or off', () => {
+  assert.equal(quietMinutesOf(null), 15);
+  assert.equal(quietMinutesOf(5), 15);
+  assert.equal(quietMinutesOf(30), 30);
+  assert.equal(teamSettingsOf({ stallMinutes: 45 }).quietMinutes, 45);
+  assert.equal(teamSettingsOf({ stallMinutes: null }).maxLooks, 3);
+});
+
+test('a stall setting above 15 minutes is the Flow lead\'s quiet limit', async () => {
+  const lead = team()['tech-lead'];
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], watch: '{ "stallMinutes": 30 }',
+    script: team({ 'tech-lead': [{ advanceClock: 20 * 60_000 }, { sleep: 1500 }, ...lead] }) });
+  await settle(t.opts);
+  assert.ok(!t.prompts().some((p) => p.startsWith('/temper:role-investigator ')), t.prompts().join('\n'));
+  assert.equal(t.ghState().prs.length, 1);
 });
 
 test('watch.json: watchdogFrozenMinutes defaults to 15, is read, and a bad value is refused', () => {

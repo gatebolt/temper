@@ -12,6 +12,7 @@ import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
 import type { SandboxType } from '../sandbox.ts';
 import type { FlowLead } from '../team/flow-lead.ts';
+import type { TeamSettings } from '../team/types.ts';
 import { timeAndCostTable } from '../time-cost.ts';
 import { upkeepPr } from '../upkeep.ts';
 import type { WatchList } from '../watch-list.ts';
@@ -64,6 +65,8 @@ export type Options = {
   npm?: string;
   limits: Limits;
   modelTiers: ModelTiers;
+  // The Flow lead's caps, the quiet limit taken from the stall setting.
+  team: TeamSettings;
   paths: ReturnType<typeof statePaths>;
   kaneo: { url: string };
   // Every secret known by now, to be asked for anew at each use: the GitHub token can be rotated at any time.

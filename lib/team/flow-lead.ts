@@ -342,6 +342,8 @@ export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): 
     loaded: false,
   };
   const ctlOf = (o: CycleOptions, m: Memo, hold: { held: boolean }): Ctl => {
+    // Read each tick, so a stall setting changed while the watcher runs counts.
+    st.settings = o.team ?? st.settings;
     st.q ??= createWriteQueue({ perMinute: 100, now: Date.now, sleep: plainSleep, say: (l) => o.post(l) });
     const held = () => hold.held || st.pauseUntil !== null || !!o.signal?.aborted;
     const runner = claudeCodeRunner({ claude: o.claude, pluginDir: o.pluginDir, modelTiers: o.modelTiers, now: o.now });

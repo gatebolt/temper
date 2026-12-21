@@ -56,7 +56,7 @@ export async function cycle(o: CycleOptions, m: Memo) {
   // A pause is acknowledged only once no session runs; until then it holds every new start.
   const paused = sessionGone(m) ? pausedNow(o, m) : readPause(o.home) !== null;
   const held = paused || !safetyNetReady(o, m) || newVersion(o, m) !== null;
-  m.flow ??= createFlowLead();
+  m.flow ??= createFlowLead(o.team);
   const ran = (await m.flow.tick(o, m, ctxs, { held })) === 'ran';
   dropRefused();
   if (!o.signal?.aborted) await eachBoard(async (ctx) => {

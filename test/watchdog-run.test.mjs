@@ -94,6 +94,18 @@ test("a quiet session in the status.json the watcher's own writeStatus wrote rai
   assert.deepEqual([flag.kind, flag.ticket], ['quiet-session', 'KAN-4']);
 });
 
+test('the stall setting raises the quiet limit the watchdog judges by', async () => {
+  const t = await rig();
+  mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{ "stallMinutes": 30 }');
+  t.status(ago(1), t.quiet(20));
+  await t.run(1);
+  assert.equal(existsSync(t.flag), false, 'quiet 20 minutes is under 30');
+  t.status(ago(1), t.quiet(30));
+  await t.run(1);
+  assert.equal(JSON.parse(readFileSync(t.flag, 'utf8')).kind, 'quiet-session');
+});
+
 test('a flag the Flow lead has not taken yet is left alone', async () => {
   const t = await rig();
   t.status(ago(1), t.quiet(15));
