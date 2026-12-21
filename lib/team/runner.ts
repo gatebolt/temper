@@ -1,0 +1,45 @@
+// What the team needs of an agent CLI: start a role session, hear what it does, stop it, and say how it ended.
+// Every agent-specific detail (its command line, its output, its error words) lives in a runner under runners/.
+import type { Usage } from '../relay.ts';
+import type { Role, RunEnd, TaskRef, Tier } from './types.ts';
+
+// settings: the agent's settings file the shell wrote, if any. note: a file the role reads before it starts.
+export type RunSpec = {
+  role: Role;
+  ticket: string;
+  task: TaskRef;
+  round: number;
+  sessionId: string;
+  base: string;
+  tier: Tier;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  pidFile: string;
+  stderrLog: string;
+  settings?: string;
+  note?: string;
+};
+
+// line: a progress line to relay, starting with the ticket.
+export type RunEvent =
+  { kind: 'activity'; at: number } | { kind: 'line'; text: string } | { kind: 'usage'; usage: Usage };
+
+// How the process ended: result is the agent's own final report, when it gave one.
+export type RunExit = {
+  code: number | string | null;
+  signal: NodeJS.Signals | null;
+  lastLines: string[];
+  result?: unknown;
+};
+
+// ended() stays null until the process, and whatever it left running, is gone.
+export interface Run {
+  ended(): RunExit | null;
+  stop(): Promise<void>;
+}
+
+export interface AgentRunner {
+  command(spec: RunSpec): { command: string; args: string[] };
+  start(spec: RunSpec, onEvent: (e: RunEvent) => void): Run;
+  classifyEnd(end: RunExit): RunEnd;
+}

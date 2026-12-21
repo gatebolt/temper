@@ -37,12 +37,14 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
-    autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
+    autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 },
+    modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on',
-    sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 } });
+    sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 },
+    modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' } });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
   assert.deepEqual(readWatchSettings({ home: base }).watch, ['GateBolt/*']);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": [] }');
@@ -268,4 +270,23 @@ test('a watch list made malformed mid-run stops the watcher', async () => {
   await assert.rejects(runCycle(t.opts), { name: 'WatchRefused', message: /watch must list at least one entry/ });
   assert.equal(t.prompts().length, 1);
   assert.equal(await t.column('l'), 'Ready');
+});
+
+test('watch.json: modelTiers maps each tier to a model, defaults fill the rest, and bad values are refused', () => {
+  const base = tempDir('temper-watch-settings-');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  const write = (text) => writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
+  assert.deepEqual(readWatchSettings({ home: base }).modelTiers, { basic: 'haiku', standard: 'sonnet', strong: 'opus' });
+  write('{"modelTiers": {"strong": "claude-fable-5-2"}}');
+  assert.deepEqual(readWatchSettings({ home: base }).modelTiers, {
+    basic: 'haiku', standard: 'sonnet', strong: 'claude-fable-5-2',
+  });
+  for (const bad of ['""', '3', 'null']) {
+    write(`{"modelTiers": {"basic": ${bad}}}`);
+    assert.throws(() => readWatchSettings({ home: base }), /modelTiers\.basic must be a model name/, bad);
+  }
+  write('{"modelTiers": {"huge": "x"}}');
+  assert.throws(() => readWatchSettings({ home: base }), /modelTiers\.huge isn't a tier/);
+  write('{"modelTiers": "opus"}');
+  assert.throws(() => readWatchSettings({ home: base }), /modelTiers must be an object/);
 });

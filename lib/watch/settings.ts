@@ -10,29 +10,61 @@ import { KILL_GRACE_MS } from '../reap.ts';
 import { UPLOAD_LIMIT } from '../transcripts.ts';
 import { parseWatchList } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
+import type { Tier } from '../team/types.ts';
 
 export type Limits = {
-  stallMs: number | null; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
-  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number | null;
-  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number; treeLimitBytes: number; quietMs: number;
+  stallMs: number | null;
+  fixRounds: number;
+  killGraceMs: number;
+  endGraceMs: number;
+  backoffMs: number;
+  backoffMaxMs: number;
+  tickMs: number;
+  cardCostLimitUsd: number | null;
+  refusalWaitMs: number;
+  uploadLimitBytes: number;
+  stopMs: number;
+  treeLimitBytes: number;
+  quietMs: number;
 };
 
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 export const STOP_MS = 60_000;
 
 export const DEFAULT_LIMITS = {
-  fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
-  backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
-  treeLimitBytes: TREE_LIMIT_BYTES, quietMs: 5 * 60_000,
+  fixRounds: 3,
+  killGraceMs: KILL_GRACE_MS,
+  endGraceMs: 60_000,
+  backoffMs: 65_000,
+  backoffMaxMs: 600_000,
+  refusalWaitMs: 300_000,
+  stopMs: STOP_MS,
+  treeLimitBytes: TREE_LIMIT_BYTES,
+  quietMs: 5 * 60_000,
 };
 export type AutoUpdate = 'on' | 'off';
+// The real model each tier runs as; plans and the team speak only in tiers.
+export type ModelTiers = Record<Tier, string>;
+export const DEFAULT_MODEL_TIERS: ModelTiers = { basic: 'haiku', standard: 'sonnet', strong: 'opus' };
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
 const DEFAULT_SETTINGS: {
-  cardCostLimitUsd: number | null; stallMinutes: number | null; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+  cardCostLimitUsd: number | null;
+  stallMinutes: number | null;
+  uploadLimitBytes: number;
+  sandbox: SandboxType;
+  sandboxLimits: SandboxLimits;
+  watch: WatchList;
   autoUpdate: AutoUpdate;
+  modelTiers: ModelTiers;
 } = {
-  cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
+  cardCostLimitUsd: null,
+  stallMinutes: null,
+  uploadLimitBytes: UPLOAD_LIMIT,
+  sandbox: 'off',
+  sandboxLimits: DEFAULT_SANDBOX_LIMITS,
+  watch: null,
   autoUpdate: 'on',
+  modelTiers: DEFAULT_MODEL_TIERS,
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -49,16 +81,38 @@ function sandboxLimitsFrom(given: unknown): SandboxLimits {
     throw new Error('~/.config/temper/watch.json: sandboxLimits must be an object');
   }
   for (const [key, value] of Object.entries(given)) {
-    if (!Object.hasOwn(LIMIT_CHECKS, key)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} isn't a limit`);
+    if (!Object.hasOwn(LIMIT_CHECKS, key))
+      throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} isn't a limit`);
     const [valid, wanted] = LIMIT_CHECKS[key as keyof SandboxLimits];
     if (!valid(value)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} must be ${wanted}`);
   }
   return { ...DEFAULT_SANDBOX_LIMITS, ...given };
 }
 
+function modelTiersFrom(given: unknown): ModelTiers {
+  if (given === undefined) return { ...DEFAULT_MODEL_TIERS };
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error('~/.config/temper/watch.json: modelTiers must be an object');
+  }
+  for (const [tier, model] of Object.entries(given)) {
+    if (!Object.hasOwn(DEFAULT_MODEL_TIERS, tier))
+      throw new Error(`~/.config/temper/watch.json: modelTiers.${tier} isn't a tier`);
+    if (typeof model !== 'string' || !model.trim()) {
+      throw new Error(`~/.config/temper/watch.json: modelTiers.${tier} must be a model name`);
+    }
+  }
+  return { ...DEFAULT_MODEL_TIERS, ...given };
+}
+
 export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
   const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS } };
+  if (!existsSync(file)) {
+    return {
+      ...DEFAULT_SETTINGS,
+      sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS },
+      modelTiers: { ...DEFAULT_MODEL_TIERS },
+    };
+  }
   let given;
   try {
     given = JSON.parse(readFileSync(file, 'utf8'));
@@ -68,13 +122,21 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
-  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
-    watch: parseWatchList(given.watch) };
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    ...given,
+    sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
+    watch: parseWatchList(given.watch),
+    modelTiers: modelTiersFrom(given.modelTiers),
+  };
   const limit = settings.cardCostLimitUsd;
   if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
   }
-  if (settings.stallMinutes !== null && !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))) {
+  if (
+    settings.stallMinutes !== null &&
+    !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))
+  ) {
     throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
   }
   const upload = settings.uploadLimitBytes;
