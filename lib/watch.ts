@@ -13,7 +13,6 @@ import { KaneoError } from './kaneo.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import type { KeyManager } from './keys.ts';
 import { botFilePath, keyFilePath } from './keyfile.ts';
-import { openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { hooksDir, mirrorsDir, trashDir, wrapperDir } from './paths.ts';
 import { prStore } from './prs.ts';
@@ -74,8 +73,9 @@ import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block, watcherFixRound } from './watch/block.ts';
 import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
 import { noteUntyped, openBoards, refresh } from './watch/boards.ts';
-import { baseOf, projectBranchOf } from './watch/project-branch.ts';
+import { baseOf } from './watch/project-branch.ts';
 import { upkeepAll } from './watch/pr-upkeep.ts';
+import { openProjectPrFor, projectPrs } from './watch/project-prs.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -184,39 +184,6 @@ async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
     }
     if (logged && !o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
   }
-}
-
-const hasPrLine = (card: Card) => /^PR: /m.test(card.description);
-
-async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card) {
-  try {
-    const branch = projectBranchOf(o, ctx, initiative);
-    if (!branch) {
-      o.noteOnce(`watch: note — ${initiative.ticket} is wrapped, but ${ctx.host.repo} has no project branch for it`);
-      return;
-    }
-    const pr = await openProjectPr({
-      initiative,
-      board: ctx.board,
-      host: ctx.host,
-      branch,
-      prs: prStore(o.paths.prs),
-      projectId: ctx.projectId,
-      sessions: loadCardState(o, initiative).sessions,
-      version: m.version,
-    });
-    o.post(`${initiative.ticket} watch: project PR — ${pr.url}`);
-    ctx.dirty = true;
-  } catch (err) {
-    o.post(`watch: note — opening the project PR for ${initiative.ticket} failed: ${firstLine(err)}`);
-  }
-}
-
-async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx) {
-  const wrapped = ctx.cards.filter(
-    (c) => c.type === 'initiative' && c.column !== COLUMN.done && c.labels.includes(LABEL.wrapped) && !hasPrLine(c),
-  );
-  for (const initiative of wrapped) await openProjectPrFor(o, m, ctx, initiative);
 }
 
 const sortByCreated = (comments: Comment[]) =>
