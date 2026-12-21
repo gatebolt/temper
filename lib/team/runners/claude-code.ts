@@ -3,6 +3,7 @@ import { redact } from '../../events.ts';
 import { parseStreamLine } from '../../relay.ts';
 import { startSession } from '../../session.ts';
 import type { ModelTiers } from '../../watch/settings.ts';
+import { clockReset } from '../pause-time.ts';
 import type { RunEnd } from '../types.ts';
 import type { AgentRunner, Run, RunEvent, RunExit, RunSpec } from '../runner.ts';
 
@@ -66,22 +67,24 @@ function readLine(line: string): { words: string[]; error: boolean; result?: Eve
   return { words, error: false };
 }
 
-// An epoch after `|`, as Claude Code prints it, or the words after "resets".
-function resetAt(text: string): string | undefined {
+// An epoch after `|`, as Claude Code prints it, or the words after "resets": a clock time as its next instant, other
+// words as they are, for the Flow lead to fall back from.
+function resetAt(text: string, now: number): string | undefined {
   const epoch = /\|(\d{10})\b/.exec(text);
   if (epoch) return new Date(Number(epoch[1]) * 1000).toISOString();
-  return /\bresets?(?: at)? ([^\n]+)/i.exec(text)?.[1].trim();
+  const words = /\bresets?(?: at)? ([^\n]+)/i.exec(text)?.[1].trim();
+  return words && (clockReset(words, now) ?? words);
 }
 
 // An error result's own words, which can name the limit or the outage.
 const failedText = (result?: Event) => (result?.is_error && typeof result.result === 'string' ? [result.result] : []);
 
-export function classifyEnd(end: RunExit): RunEnd {
+export function classifyEnd(end: RunExit, now = Date.now()): RunEnd {
   const result = end.result as Event | undefined;
   if (end.code === 0 && result && !result.is_error) return { kind: 'ok' };
   const text = [...end.errorLines, ...failedText(result)].join('\n');
   if (USAGE_LIMIT.test(text)) {
-    const at = resetAt(text);
+    const at = resetAt(text, now);
     return at ? { kind: 'usage-limit', resetAt: at } : { kind: 'usage-limit' };
   }
   if (OUTAGE.test(text)) return { kind: 'outage' };
@@ -147,6 +150,6 @@ export function claudeCodeRunner(o: Options): AgentRunner {
     command: (spec) => commandLine(o, spec),
     model: (tier) => o.modelTiers[tier],
     start: (spec, onEvent) => start(o, spec, onEvent),
-    classifyEnd,
+    classifyEnd: (end) => classifyEnd(end, (o.now ?? Date.now)()),
   };
 }

@@ -13,6 +13,7 @@ import { act } from './act.ts';
 import { loadCounters, saveCounters } from './counters-store.ts';
 import { decide } from './decide.ts';
 import { gatherFacts } from './facts.ts';
+import { pauseEnd } from './pause-time.ts';
 import { fillSummary, type Running } from './flow-lead-session.ts';
 import { withShots } from './qa-shots.ts';
 import type { AgentRunner } from './runner.ts';
@@ -148,6 +149,14 @@ function holdPr(f: Flow, card: Card, event: Event, actions: Action[]) {
   if (event.kind === 'tick' && actions.some(isStart)) prStore(f.o.paths.prs).update(card.id, { phase: 'fixing' });
 }
 
+// A usage limit's pause: until its reset, or a fixed wait when the reset can't be read, which is said.
+function pausedUntil(o: CycleOptions, until: string): number | null {
+  const at = pauseEnd(until, o.now(), o.limits.backoffMaxMs);
+  if (!Number.isFinite(Date.parse(until)) && at !== null)
+    o.post(`watch: note — the reset time "${until}" can't be read; trying again at ${new Date(at).toISOString()}`);
+  return at;
+}
+
 // One event on one card: decided, carried out, and its counters kept. Returns whether anything was done.
 export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1): Promise<boolean> {
   const { o, m } = f;
@@ -159,7 +168,7 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
   if (rest.some((a) => a.kind === 'pause')) f.paused.push({ ctx, card, event: { kind: 'resumed' } });
   const running = f.running.find((r) => r.card.id === card.id && r.started.role !== 'investigator');
   const acted = await act(o, m, ctx, card, rest, f.q, running?.session ?? null, f.runner);
-  if (acted.pauseUntil) f.pauseUntil = Date.parse(acted.pauseUntil);
+  if (acted.pauseUntil) f.pauseUntil = pausedUntil(o, acted.pauseUntil);
   saveCounters(o, ctx, card.ticket, d.counters);
   const did = d.actions.some((a) => a.kind !== 'wait');
   if (acted.events.length) {

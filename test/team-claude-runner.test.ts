@@ -84,18 +84,42 @@ test('a usage-limit exit is classified usage-limit with its reset time', () => {
     kind: 'usage-limit',
     resetAt: '2026-01-01T00:00:00.000Z',
   });
-  assert.deepEqual(r.classifyEnd(end({ errorLines: ['Usage limit reached · resets at 3pm (Europe/London)'] })), {
-    kind: 'usage-limit',
-    resetAt: '3pm (Europe/London)',
-  });
   assert.deepEqual(r.classifyEnd(end({ errorLines: ['API rate limit exceeded'] })), { kind: 'usage-limit' });
 });
 
-test('the five-hour limit is a usage limit with its reset time', () => {
-  assert.deepEqual(runner().classifyEnd(end({ errorLines: ['5-hour limit reached ∙ resets 3pm'] })), {
+// 2026-01-10 at 14:00 UTC; London is on UTC in January.
+const NOON_ISH = Date.UTC(2026, 0, 10, 14, 0);
+const at = (now: number) =>
+  claudeCodeRunner({ claude: '/bin/claude', pluginDir: '/plugin', modelTiers: TIERS, now: () => now });
+const resetOf = (now: number, line: string) => at(now).classifyEnd(end({ errorLines: [line] })).resetAt;
+
+// The same wall-clock time in the machine's own zone, next after `now`.
+function localNext(now: number, hours: number, minutes: number) {
+  const d = new Date(now);
+  d.setHours(hours, minutes, 0, 0);
+  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+  return d.toISOString();
+}
+
+test('a clock-time reset with a time zone is the next such instant', () => {
+  assert.equal(resetOf(NOON_ISH, 'Usage limit reached · resets at 3pm (Europe/London)'), '2026-01-10T15:00:00.000Z');
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets 1:30pm (UTC)'), '2026-01-11T13:30:00.000Z');
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets 15:00 (America/New_York)'), '2026-01-10T20:00:00.000Z');
+});
+
+test('the five-hour limit is a usage limit whose clock-time reset is the next one in local time', () => {
+  assert.deepEqual(at(NOON_ISH).classifyEnd(end({ errorLines: ['5-hour limit reached ∙ resets 3pm'] })), {
     kind: 'usage-limit',
-    resetAt: '3pm',
+    resetAt: localNext(NOON_ISH, 15, 0),
   });
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets 3:30pm'), localNext(NOON_ISH, 15, 30));
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets 09:05'), localNext(NOON_ISH, 9, 5));
+});
+
+test('reset words that are no clock time are passed on as they are, for the shell to fall back from', () => {
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets tomorrow morning'), 'tomorrow morning');
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets 3pm (Nowhere/Atlantis)'), '3pm (Nowhere/Atlantis)');
+  assert.equal(resetOf(NOON_ISH, 'limit reached · resets 25:00'), '25:00');
 });
 
 test('an error result with unrecognised text is died', () => {
