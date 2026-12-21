@@ -4,9 +4,10 @@ const MINUTE_MS = 60_000;
 
 export type Issue = { kind: 'watcher-frozen' | 'quiet-session'; since: string; ticket?: string };
 
+// Contract 5's fields the watchdog reads: the last poll, and the role session running, if any.
 export type JudgedStatus = {
   lastPollAt: string | null;
-  roleSession: { ticket: string; lastActivityAt: string } | null;
+  session: { ticket: string; lastActivityAt: string } | null;
 };
 
 const minutesSince = (iso: string, now: number) => (now - Date.parse(iso)) / MINUTE_MS;
@@ -30,14 +31,14 @@ export function judge({
 }): Issue[] {
   const issues: Issue[] = [];
   if (!status) return issues;
-  const { lastPollAt, roleSession } = status;
+  const { lastPollAt, session } = status;
   const isStale = startedAt !== undefined && Date.parse(lastPollAt ?? '') < startedAt;
   const isGrace = isStale && minutesSince(new Date(startedAt).toISOString(), now) <= frozenMinutes;
   if (lastPollAt && !isGrace && minutesSince(lastPollAt, now) > frozenMinutes) {
     issues.push({ kind: 'watcher-frozen', since: lastPollAt });
   }
-  if (roleSession && minutesSince(roleSession.lastActivityAt, now) >= quietMinutes) {
-    issues.push({ kind: 'quiet-session', since: roleSession.lastActivityAt, ticket: roleSession.ticket });
+  if (session && minutesSince(session.lastActivityAt, now) >= quietMinutes) {
+    issues.push({ kind: 'quiet-session', since: session.lastActivityAt, ticket: session.ticket });
   }
   return issues;
 }

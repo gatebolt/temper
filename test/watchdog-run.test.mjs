@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createBoard } from '../lib/board.ts';
 import { createClient } from '../lib/kaneo.ts';
 import { statePaths } from '../lib/paths.ts';
+import { writeStatus } from '../lib/watch/status.ts';
 import { runWatchdog } from '../lib/watchdog/run.ts';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -43,8 +44,8 @@ async function rig() {
       return owner.request(method, path, ...rest);
     },
   };
-  t.status = (lastPollAt, roleSession = null) =>
-    writeFileSync(paths.status, JSON.stringify({ updatedAt: ago(0), lastPollAt, roleSession }));
+  t.status = (lastPollAt, session = null) =>
+    writeFileSync(paths.status, JSON.stringify({ updatedAt: ago(0), lastPollAt, session }));
   t.quiet = (minutes) => ({ ticket: 'KAN-4', role: 'engineer', lastActivityAt: ago(minutes) });
   t.events = () => (existsSync(paths.events) ? readFileSync(paths.events, 'utf8') : '');
   t.tickets = async () => (await board.listCards()).filter((c) => c.title.startsWith('Watchdog'));
@@ -74,6 +75,23 @@ test('a 15-minute quiet session raises the flag once per episode, even when the 
   assert.equal(seen[0].ticket, 'KAN-4');
   assert.ok(seen[0].raisedAt);
   assert.deepEqual(seen.slice(1), [null, null]);
+});
+
+// What the watcher itself writes, through writeStatus: contract 5 as it is, not as a test would hand-make it.
+function realStatus(t, session) {
+  const o = { paths: t.paths, now: () => NOW };
+  const m = { lastPollAt: ago(1), roleSession: session, droppedWrites: 0, version: '1.0.0', current: null, ctxs: null,
+    watcherPaused: null, keys: null, started: false, skipped: new Map() };
+  writeStatus(o, m);
+}
+
+test("a quiet session in the status.json the watcher's own writeStatus wrote raises the flag", async () => {
+  const t = await rig();
+  realStatus(t, { ticket: 'KAN-4', role: 'engineer', task: 1, round: 1, tier: 'standard', model: 'sonnet',
+    startedAt: ago(30), lastActivityAt: ago(15) });
+  await t.run(1);
+  const flag = JSON.parse(readFileSync(t.flag, 'utf8'));
+  assert.deepEqual([flag.kind, flag.ticket], ['quiet-session', 'KAN-4']);
 });
 
 test('a flag the Flow lead has not taken yet is left alone', async () => {
