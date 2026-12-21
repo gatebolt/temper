@@ -184,6 +184,25 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.deepEqual(t.asked, []);
   });
 
+  test('a watch.json that cannot be read is a problem, with nothing changed', async () => {
+    const t = bare();
+    mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{"watch": []}');
+    const before = t.files();
+    assert.equal(await install(t), 1);
+    assert.ok(
+      t
+        .output()
+        .includes(
+          '✗ ~/.config/temper/watch.json: watch must list at least one entry\n      Fix: correct the watch list with temper boards',
+        ),
+      t.output(),
+    );
+    assert.match(t.output(), /\nNothing was changed\. Fix this and run temper install again\.$/);
+    assert.deepEqual(t.did(), []);
+    assert.deepEqual(t.files(), before);
+  });
+
   test('one problem is not called these 1', async () => {
     const t = bare({ programs: { loginctl: "echo 'Linger=no'" } });
     assert.equal(await install(t), 1);

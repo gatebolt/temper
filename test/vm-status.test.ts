@@ -249,6 +249,43 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
   );
 });
 
+describe('the settings check', () => {
+  const settings = (t: Awaited<ReturnType<typeof healthy>>, text: string) =>
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), text);
+
+  test('a bad watch key is fixed with temper boards', async () => {
+    const t = await healthy();
+    settings(t, '{"watch": []}');
+    const { code, text } = await status(t);
+    assert.ok(
+      checksOf(text).includes(
+        '  ✗ ~/.config/temper/watch.json: watch must list at least one entry\n      Fix: correct the watch list with temper boards',
+      ),
+      text,
+    );
+    assert.equal(code, 1);
+  });
+
+  test('another bad value is fixed in watch.json', async () => {
+    const t = await healthy();
+    settings(t, '{"stallMinutes": "abc"}');
+    const { code, text } = await status(t);
+    assert.match(
+      checksOf(text),
+      /\n {2}✗ ~\/\.config\/temper\/watch\.json: [^\n]*\n {6}Fix: correct ~\/\.config\/temper\/watch\.json$/,
+    );
+    assert.equal(code, 1);
+  });
+
+  test('a watch.json that reads gives no settings check', async () => {
+    const t = await healthy();
+    settings(t, '{"cardCostLimitUsd": 40}');
+    const { code, text } = await status(t);
+    assert.doesNotMatch(checksOf(text), /watch\.json/);
+    assert.equal(code, 0, text);
+  });
+});
+
 const TWO: Space[] = [
   {
     id: 'ws1',
