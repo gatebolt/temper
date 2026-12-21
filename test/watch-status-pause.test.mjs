@@ -137,12 +137,13 @@ test('a paused watcher starts no fix session for a red PR', async () => {
   });
   blockedPr(t, 's', 'ci');
   writePause(t.home, 'user');
-  assert.equal(await runCycle(t.opts), 'idle');
+  // The red CI is decided, and its fix round waits for the pause to end.
+  await runCycle(t.opts);
   assert.equal(t.calls().length, 0);
   clearPause(t.home);
   assert.equal(await runCycle(t.opts), 'ran');
-  await waitFor(() => t.calls().length, 'the tech lead');
-  assert.deepEqual(roles(t), ['/temper:role-tech-lead KAN-1 task=card round=1']);
+  await waitFor(() => t.calls().length, 'the engineer');
+  assert.deepEqual(roles(t), ['/temper:role-engineer KAN-1 task=card round=1']);
 });
 
 test('a pause is acknowledged in the status file once no session runs', async () => {
