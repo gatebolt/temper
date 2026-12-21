@@ -93,6 +93,15 @@ test('the investigator changes nothing', () => {
   assert.doesNotMatch(i, /Writing section|git commit -a|git add -A/);
 });
 
+test('the investigator of a quiet session writes look: working or stuck', () => {
+  const i = role('investigator');
+  assert.match(i, /`look: working\|stuck`/);
+  assert.match(i, /quiet/);
+  const example = /^```handoff\n([\s\S]*?)^```/gm;
+  const looks = [...skill('role-investigator').matchAll(example)].map(([, body]) => parseHandoff('1.investigator.r1.s.md', body));
+  assert.ok(looks.some((x) => !('error' in x) && x.fields.look === 'working'), 'an example with look: working');
+});
+
 test('the check role only reports', () => {
   const c = role('check');
   assert.match(c, /only reports/);

@@ -18,6 +18,12 @@ const CHOICES: Partial<Record<Role, Record<string, string[]>>> = {
   investigator: { path: ['A', 'B', 'C'], affects: ['this card', 'every card'] },
 };
 
+// Keys a role may leave out, whose value must be one of a fixed set when given: an Investigator of a quiet session
+// says whether that session is still working.
+const OPTIONAL: Partial<Record<Role, Record<string, string[]>>> = {
+  investigator: { look: ['working', 'stuck'] },
+};
+
 type NameParts = { task: TaskRef; role: Role; round: number; sessionId: string };
 
 const isRole = (s: string): s is Role => s in REQUIRED;
@@ -74,7 +80,8 @@ function check(role: Role, fields: Body['fields']): string | null {
     return v === undefined || (Array.isArray(v) ? v.length === 0 : v === '');
   });
   if (missing.length) return `a ${role} handoff is missing ${missing.join(', ')}`;
-  for (const [k, allowed] of Object.entries(CHOICES[role] ?? {})) {
+  const given = Object.entries(OPTIONAL[role] ?? {}).filter(([k]) => fields[k] !== undefined);
+  for (const [k, allowed] of [...Object.entries(CHOICES[role] ?? {}), ...given]) {
     const v = fields[k];
     if (typeof v !== 'string' || !allowed.includes(v))
       return `${k} must be one of ${allowed.join('|')}, got ${JSON.stringify(v)}`;

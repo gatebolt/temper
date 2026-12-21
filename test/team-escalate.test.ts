@@ -192,9 +192,11 @@ test('a clean third round does not escalate', () => {
   assert.equal(fixRoundExit(rounds), 'continue');
 });
 
-test('three still-working looks then stuck', () => {
+test('at most three still-working looks in a row; the fourth is stuck', () => {
   assert.equal(quietVerdict(['working', 'working'], 3), 'look-again');
-  assert.equal(quietVerdict(['working', 'working', 'working'], 3), 'stuck');
+  assert.equal(quietVerdict(['working', 'working', 'working'], 3), 'look-again');
+  assert.equal(quietVerdict(['working', 'working', 'working', 'working'], 3), 'stuck');
+  assert.equal(quietVerdict(['stuck', 'working', 'working', 'working'], 3), 'look-again');
 });
 
 test('a stuck look is stuck', () => {

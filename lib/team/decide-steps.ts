@@ -89,21 +89,24 @@ export function investigate(
   about: string,
   subject: Subject,
   retry = false,
+  look = false,
 ): Decision {
   const over = overLimit(facts);
   if (over) return stay(counters, over);
   if (!retry && counters.investigations >= 1)
     return stay(counters, block(ask(`the trouble came back after an investigation: ${about}`)));
   const investigations = counters.investigations + (retry ? 0 : 1);
-  return stay({ ...counters, investigations }, { kind: 'investigate', about, subject });
+  const action: Action = { kind: 'investigate', about, subject, ...(look ? { look: true as const } : {}) };
+  return stay({ ...counters, investigations }, action);
 }
 
-// Investigating from what is running: nothing running, or an Investigator itself, goes to the user.
-export function investigateCurrent(facts: CardFacts, counters: Counters, about: string): Decision {
+// Investigating from what is running: nothing running, or an Investigator itself, goes to the user. With look, the
+// running session is quiet and goes on beside the Investigator, which says whether it is still working.
+export function investigateCurrent(facts: CardFacts, counters: Counters, about: string, look = false): Decision {
   const cur = counters.current;
   if (!cur) return stay(counters, block(ask(`${about}, but nothing is recorded as running`)));
   if (cur.role === 'investigator') return stay(counters, block(ask(`the investigation could not finish: ${about}`)));
-  return investigate(facts, counters, about, { role: cur.role, task: cur.task, round: cur.round });
+  return investigate(facts, counters, about, { role: cur.role, task: cur.task, round: cur.round }, false, look);
 }
 
 // The session the decision starts becomes `current`, so a died one is retried as it was.
@@ -116,7 +119,16 @@ export function track(facts: CardFacts, d: Decision): Decision {
   } else if (last?.kind === 'investigate') {
     const { subject } = last;
     const round = nextRound(facts, subject.task, 'investigator');
-    current = { role: 'investigator', task: subject.task, round, tier: ROLE_TIER.investigator, subject };
+    const prev = d.counters.current;
+    const watching = last.look ? (prev?.role === 'investigator' ? prev.watching : prev) : undefined;
+    current = {
+      role: 'investigator',
+      task: subject.task,
+      round,
+      tier: ROLE_TIER.investigator,
+      subject,
+      ...(watching ? { watching } : {}),
+    };
   } else return d;
   return { ...d, counters: { ...d.counters, current } };
 }

@@ -70,12 +70,12 @@ export function fixRoundExit(history: { round: number; findingIds: string[] }[])
   return [...roundsSeen.values()].some((n) => n >= 2) ? 'escalate' : 'continue';
 }
 
-// A quiet session is looked at again until maxLooks looks in a row say it is still working.
+// A quiet session is looked at again while at most maxLooks looks in a row say it is still working; the next is stuck.
 export function quietVerdict(looks: ('working' | 'stuck')[], maxLooks: number): 'look-again' | 'stuck' {
   if (looks.at(-1) === 'stuck') return 'stuck';
   const lastStuck = looks.lastIndexOf('stuck');
   const working = looks.length - 1 - lastStuck;
-  return working >= maxLooks ? 'stuck' : 'look-again';
+  return working > maxLooks ? 'stuck' : 'look-again';
 }
 
 export function afterDeath(retries: number): 'retry' | 'user' {

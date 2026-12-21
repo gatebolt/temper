@@ -22,7 +22,7 @@ import { endedSummary, type EndedHow, pointsLabel, roleComment, taskCount } from
 import { afterDeath, afterQuestion, fixRoundExit, quietVerdict } from './escalate.ts';
 import { handoffFor } from './handoff.ts';
 import { checkFailure } from './qa-levels.ts';
-import type { Action, CardFacts, Counters, Decision, Event, Handoff, TeamSettings } from './types.ts';
+import type { Action, CardFacts, Counters, Decision, Event, Handoff, Role, TeamSettings } from './types.ts';
 
 type Ended = Extract<Event, { kind: 'session-ended' }>;
 
@@ -70,7 +70,7 @@ export function died(facts: CardFacts, counters: Counters): Decision {
   const { role, task, round, tier, note, level, subject } = cur;
   const reason = 'the session died; once more';
   const retry = subject
-    ? investigate(facts, c, `the investigation died; once more`, subject, true)
+    ? investigate(facts, c, `the investigation died; once more`, subject, true, Boolean(cur.watching))
     : stay(
         c,
         ...start(facts, { role, task, round, tier, reason, ...(note ? { note } : {}), ...(level ? { level } : {}) }),
@@ -156,16 +156,47 @@ function afterHandoff(facts: CardFacts, counters: Counters, h: Handoff, settings
   return { ...next, actions: [...progressLabels(facts, h), ...next.actions] };
 }
 
-export function sessionEnded(facts: CardFacts, counters: Counters, e: Ended, settings: TeamSettings): Decision {
+const LOOKS = ['working', 'stuck'];
+
+// An Investigator of a quiet session that says whether it is still working: its look, with that session current again.
+function lookedAt(counters: Counters, h: Handoff | null, settings: TeamSettings): Decision | null {
+  const watching = counters.current?.role === 'investigator' ? counters.current.watching : undefined;
+  const verdict = h?.role === 'investigator' && h.stuck === null ? fieldText(h, 'look') : '';
+  if (!watching || !LOOKS.includes(verdict)) return null;
+  const c = { ...counters, current: watching, investigations: 0, retries: 0 };
+  return look(c, verdict as 'working' | 'stuck', settings);
+}
+
+// The quiet session ended before its Investigator: it is decided as itself, and the report that comes later is moot.
+function watchedEnded(counters: Counters, role: Role): Counters {
+  const cur = counters.current;
+  if (cur?.role === 'investigator' && cur.watching && role !== 'investigator')
+    return { ...counters, current: cur.watching };
+  return counters;
+}
+
+type Ending = { counters: Counters; h: Handoff | null; role: Role; said: Action };
+
+// An Investigator's end: its look at a quiet session, a report the session it watched has outrun, or its path.
+function investigatorEnd(facts: CardFacts, { counters, h, role, said }: Ending, settings: TeamSettings): Decision {
+  const looked = lookedAt(counters, h, settings);
+  if (looked) return withComment(looked, said);
+  if (role === 'investigator' && counters.current?.role !== 'investigator') return stay(counters, said, WAIT);
+  const c = { ...counters, looks: [] };
+  return withComment(investigatorEnded(facts, h ? { ...c, retries: 0 } : c, h), said);
+}
+
+// A session's end. The role that ended is its handoff's, else the one it was started as.
+export function sessionEnded(facts: CardFacts, before: Counters, e: Ended, settings: TeamSettings): Decision {
+  const h = handoffFor(facts.handoffs, e.sessionId);
+  const role = h?.role ?? e.ran.role;
+  const counters = watchedEnded(before, role);
   const noHandoff = endedComment(facts, counters, e);
   if (isLimit(e)) return stay(counters, noHandoff, pause(e));
   const c = { ...counters, looks: [] };
   if (e.end.kind === 'died') return withComment(died(facts, c), noHandoff);
-  const h = handoffFor(facts.handoffs, e.sessionId);
-  if (c.current?.role === 'investigator' || h?.role === 'investigator') {
-    const next = investigatorEnded(facts, h ? { ...c, retries: 0 } : c, h);
-    return withComment(next, h ? comment(facts, h, e) : noHandoff);
-  }
+  if (role === 'investigator' || c.current?.role === 'investigator')
+    return investigatorEnd(facts, { counters, h, role, said: h ? comment(facts, h, e) : noHandoff }, settings);
   if (!h) return withComment(investigateCurrent(facts, c, 'the session ended without a handoff'), noHandoff);
   const next = afterHandoff(facts, { ...c, retries: 0 }, h, settings);
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
@@ -189,14 +220,15 @@ export function containerSessionEnded(facts: CardFacts, counters: Counters, e: E
 
 export function quiet(facts: CardFacts, counters: Counters, minutes: number, settings: TeamSettings): Decision {
   if (minutes < settings.quietMinutes) return stay(counters, WAIT);
-  return investigateCurrent(facts, counters, `the session has been quiet for ${minutes} minutes`);
+  const about = `the session has been quiet for ${minutes} minutes and still runs: is it still working? (look: working|stuck)`;
+  return investigateCurrent(facts, counters, about, true);
 }
 
 // A stuck verdict only stops the session. The shell must then send the stopped session's
 // session-ended event (end died), and the died rules run on that: one retry, never two.
 export function look(counters: Counters, verdict: 'working' | 'stuck', settings: TeamSettings): Decision {
   const looks = [...counters.looks, verdict];
-  const c = { ...counters, looks };
-  if (quietVerdict(looks, settings.maxLooks) === 'look-again') return stay(c, WAIT);
-  return stay(c, { kind: 'stop' });
+  if (quietVerdict(looks, settings.maxLooks) === 'look-again') return stay({ ...counters, looks }, WAIT);
+  // One working look too many counts as stuck.
+  return stay({ ...counters, looks: [...counters.looks, 'stuck'] }, { kind: 'stop' });
 }

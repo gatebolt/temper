@@ -43,7 +43,8 @@ export type CardFacts = {
 export type Subject = { role: Role; task: TaskRef; round: number };
 
 // The session decide last started, so a died one is retried as it was.
-export type Current = Subject & { tier: Tier; note?: string; level?: 1 | 2 | 3; subject?: Subject };
+// watching: for an Investigator of a quiet session, that session, still running beside it.
+export type Current = Subject & { tier: Tier; note?: string; level?: 1 | 2 | 3; subject?: Subject; watching?: Current };
 
 export type Counters = {
   trail: Role[];
@@ -100,7 +101,8 @@ export type Action =
       level?: 1 | 2 | 3;
     }
   | { kind: 'stop' }
-  | { kind: 'investigate'; about: string; subject: Subject }
+  // look: the subject is a quiet session still running, and the Investigator says whether it is still working.
+  | { kind: 'investigate'; about: string; subject: Subject; look?: true }
   | { kind: 'block'; questions: BlockQuestion[] }
   | { kind: 'label' | 'unlabel'; name: string }
   | { kind: 'comment'; text: string }

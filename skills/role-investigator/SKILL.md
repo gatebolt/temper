@@ -43,7 +43,16 @@ Then name the path:
 And who it affects: `every card` when the same cause would stop any card on this
 machine, else `this card`.
 
-Done when the path and who it affects each rest on evidence you list.
+**A quiet session.** When the note says the subject has been quiet and still
+runs, it is working beside you, and you also give `look: working|stuck`:
+`working` when the evidence shows it is still making progress (a build or test
+run still going, files still changing, a child process busy), `stuck` when it
+shows nothing moving (a prompt waiting for input, a dev server or watch-mode
+runner that never ends, a hung command). The Flow lead lets it run on after
+`working`, at most three times in a row, and stops it after `stuck`.
+
+Done when the path, who it affects and, for a quiet session, the look each rest
+on evidence you list.
 
 ## 3. Write the handoff
 
@@ -55,7 +64,8 @@ the subject's session may still be working in this worktree. Required keys:
 - `affects: this card|every card`;
 - `cause:` — the cause in one line;
 - `evidence:` — one item per thing you saw: the command and what it printed, or
-  a file and line.
+  a file and line;
+- `look: working|stuck` — required for a quiet session, left out otherwise.
 
 ```handoff
 path: A
@@ -64,6 +74,19 @@ cause: docker is not running on the machine, so compose cannot start
 evidence:
 - `docker info` printed: Cannot connect to the Docker daemon at unix:///var/run/docker.sock
 - the QA handoff's stuck: line holds the same error
+done
+```
+
+A quiet session that is still working:
+
+```handoff
+path: C
+affects: this card
+cause: the engineer's integration suite is still running, 40 of 60 tests done
+evidence:
+- `ps -o etime,args` shows `node --test test/integration` running for 18 minutes
+- test/integration/.out/results.log grew from 40 to 52 lines in 2 minutes
+look: working
 done
 ```
 

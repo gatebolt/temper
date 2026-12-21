@@ -178,7 +178,8 @@ test('quiet 15 minutes → investigate; flag → investigate', () => {
   const quiet = run(facts(), { kind: 'quiet', minutes: 15 }, c);
   assert.deepEqual(only(quiet.actions, 'investigate').subject, { role: 'engineer', task: 1, round: 1 });
   assert.equal(quiet.counters.investigations, 1);
-  assert.deepEqual(quiet.counters.current, investigating());
+  assert.equal(only(quiet.actions, 'investigate').look, true);
+  assert.deepEqual(quiet.counters.current, { ...investigating(), watching: ENG1 });
   assert.deepEqual(kinds(run(facts(), { kind: 'quiet', minutes: 14 }, c).actions), ['wait']);
   assert.deepEqual(kinds(run(facts(), { kind: 'flag' }, c).actions), ['investigate']);
 });
@@ -370,7 +371,68 @@ test('a stuck look only stops the session; working looks look again', () => {
   assert.deepEqual(working.actions, [{ kind: 'wait' }]);
   assert.deepEqual(working.counters.looks, ['working']);
   const third = run(f, { kind: 'look', verdict: 'working' }, counters({ looks: ['working', 'working'] }));
-  assert.equal(third.actions[0].kind, 'stop');
+  assert.deepEqual(third.actions, [{ kind: 'wait' }]);
+  const fourth = run(f, { kind: 'look', verdict: 'working' }, counters({ looks: ['working', 'working', 'working'] }));
+  assert.equal(fourth.actions[0].kind, 'stop');
+});
+
+// An Investigator started on a quiet session, which is still running beside it.
+const looking = (): Current => ({ ...investigating(), watching: ENG1 });
+const lookReport = (look: string) =>
+  h(1, 'investigator', 1, { path: 'C', affects: 'this card', cause: 'a long test run', evidence: 'ps', look });
+
+test("an investigator's look: working leaves the quiet session running", () => {
+  const inv = lookReport('working');
+  const f = facts({ handoffs: [TL, inv] });
+  const d = run(f, ended(inv.sessionId), counters({ current: looking(), investigations: 1 }));
+  assert.deepEqual(kinds(d.actions), ['comment', 'wait']);
+  assert.deepEqual(d.counters.looks, ['working']);
+  assert.deepEqual(d.counters.current, ENG1);
+  assert.equal(d.counters.investigations, 0);
+  const again = run(f, { kind: 'quiet', minutes: 15 }, d.counters);
+  assert.deepEqual(kinds(again.actions), ['investigate']);
+  assert.deepEqual(again.counters.current, { ...looking(), round: 2 });
+});
+
+test('a fourth working look in a row is treated as stuck', () => {
+  const inv = lookReport('working');
+  const f = facts({ handoffs: [TL, inv] });
+  const fourth = run(
+    f,
+    ended(inv.sessionId),
+    counters({ current: looking(), looks: ['working', 'working', 'working'] }),
+  );
+  assert.deepEqual(kinds(fourth.actions), ['comment', 'stop']);
+  assert.deepEqual(fourth.counters.current, ENG1);
+  const died = run(f, ended('s-stopped', { kind: 'died' }), fourth.counters);
+  assert.deepEqual(started(died.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
+  assert.match(only(died.actions, 'comment').text, /stopped after staying quiet/);
+});
+
+test("an investigator's look: stuck stops the quiet session at once", () => {
+  const inv = lookReport('stuck');
+  const d = run(facts({ handoffs: [TL, inv] }), ended(inv.sessionId), counters({ current: looking() }));
+  assert.deepEqual(kinds(d.actions), ['comment', 'stop']);
+  assert.deepEqual(d.counters.looks, ['stuck']);
+});
+
+test('a died quiet-session investigator is retried still watching the session', () => {
+  const e = { ...ended('s-inv', { kind: 'died' }), ran: { ...RAN, role: 'investigator' as const } } as Event;
+  const d = run(facts({ handoffs: [TL] }), e, counters({ current: looking(), investigations: 1 }));
+  assert.equal(only(d.actions, 'investigate').look, true);
+  assert.deepEqual(d.counters.current, looking());
+});
+
+test('a quiet session that ends before its investigator is decided as itself; the late report is moot', () => {
+  const eng = h(1, 'engineer', 1, { commit: 'abc', tests: 'pass' });
+  const f = facts({ handoffs: [TL, eng] });
+  const d = run(f, ended(eng.sessionId), counters({ current: looking(), investigations: 1 }));
+  assert.deepEqual(started(d.actions), { role: 'reviewer', task: 1, round: 1, tier: 'strong' });
+  const inv = lookReport('working');
+  const late = { ...ended(inv.sessionId), ran: { ...RAN, role: 'investigator' as const } } as Event;
+  const after = run(facts({ handoffs: [TL, eng, inv] }), late, d.counters);
+  assert.deepEqual(kinds(after.actions), ['comment', 'wait']);
+  assert.deepEqual(after.counters.current, d.counters.current);
 });
 
 test('epics only act on a landing: QA L2 or L3 on the landed work', () => {
@@ -404,7 +466,10 @@ test('a QA L3 pass labels the initiative wrapped, so Ops opens its project PR', 
   const qa = h('card', 'qa', 1, { level: '3', result: 'pass', criteria: 'regressions pass', screenshots: 'y' });
   const d = run(facts({ type: 'initiative', plan: null, handoffs: [qa] }), ended(qa.sessionId));
   assert.deepEqual(only(d.actions, 'label'), { kind: 'label', name: 'wrapped' });
-  assert.equal(d.actions.some((a) => a.kind === 'move'), false);
+  assert.equal(
+    d.actions.some((a) => a.kind === 'move'),
+    false,
+  );
 });
 
 // Every role session gets a role comment, whatever it left.
@@ -435,14 +500,18 @@ test('a failed land starts an engineer fix round with the reason', () => {
 });
 
 test('a failed land past the fix-round cap blocks the card', () => {
-  const d = run(facts({ handoffs: TASKS_DONE }), { kind: 'land-failed', reason: 'gate failed: npm test' },
-    counters({ trail: ['engineer', 'tech-lead'] }));
+  const d = run(
+    facts({ handoffs: TASKS_DONE }),
+    { kind: 'land-failed', reason: 'gate failed: npm test' },
+    counters({ trail: ['engineer', 'tech-lead'] }),
+  );
   assert.deepEqual(kinds(d.actions), ['block']);
   assert.match(blockText(d.actions), /the land failed: gate failed: npm test/);
 });
 
 // A failure on the project branch after cards have landed is a new Bug card blocking the Initiative.
-const initiative = (over: Partial<CardFacts> = {}) => facts({ type: 'initiative', plan: null, ticket: 'TEMPER-9', ...over });
+const initiative = (over: Partial<CardFacts> = {}) =>
+  facts({ type: 'initiative', plan: null, ticket: 'TEMPER-9', ...over });
 
 test('a main-merge conflict after a landing opens one Bug card blocking the Initiative', () => {
   const e: Event = { kind: 'main-conflict', files: ['README.md', 'lib/a.ts'] };
@@ -459,9 +528,11 @@ test('a main conflict in other files while its Bug is open opens no second Bug',
   assert.deepEqual(run(open, { kind: 'main-conflict', files: ['lib/b.ts'] }).actions, [{ kind: 'wait' }]);
 });
 
-test('a review that comes while the project PR\'s Bug is open is kept for later, not marked handled', () => {
-  const asked = initiative({ openBugs: ['changes requested on the project PR'],
-    prChangesRequested: [{ id: 'r2', text: 'and the docs' }] });
+test("a review that comes while the project PR's Bug is open is kept for later, not marked handled", () => {
+  const asked = initiative({
+    openBugs: ['changes requested on the project PR'],
+    prChangesRequested: [{ id: 'r2', text: 'and the docs' }],
+  });
   const d = run(asked, { kind: 'tick' });
   assert.deepEqual(d.actions, [{ kind: 'wait' }]);
   assert.deepEqual(d.counters.handledReviews, []);

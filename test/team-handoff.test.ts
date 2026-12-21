@@ -61,6 +61,15 @@ test('an investigator report needs path A|B|C and affects', () => {
   assert.equal(good.fields.affects, 'every card');
 });
 
+test("an investigator's look is optional, and working or stuck when given", () => {
+  const base = 'path: C\naffects: this card\ncause: c\nevidence: e\n';
+  assert.equal(ok(parseHandoff('1.investigator.r1.s.md', `${base}done\n`)).fields.look, undefined);
+  assert.equal(ok(parseHandoff('1.investigator.r1.s.md', `${base}look: working\ndone\n`)).fields.look, 'working');
+  assert.equal(ok(parseHandoff('1.investigator.r1.s.md', `${base}look: stuck\ndone\n`)).fields.look, 'stuck');
+  const bad = parseHandoff('1.investigator.r1.s.md', `${base}look: maybe\ndone\n`);
+  assert.ok('error' in bad && /look must be one of working\|stuck/.test(bad.error));
+});
+
 test('a tech lead needs failing-test for a bug is left to the caller; base keys are required', () => {
   const r = parseHandoff('card.tech-lead.r1.s.md', 'points: 3\ndone\n');
   assert.ok('error' in r && /plan/.test(r.error));
