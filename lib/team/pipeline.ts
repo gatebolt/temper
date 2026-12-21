@@ -24,7 +24,7 @@ export type Step =
 type Run = Extract<Step, { kind: 'run' }>;
 
 // Card-level fix rounds run as a standard task, stepped up per round.
-const CARD_TASK: PlanTask = { n: 0, name: 'card', tier: 'standard', reason: 'card-level fix', files: [] };
+export const CARD_TASK: PlanTask = { n: 0, name: 'card', tier: 'standard', reason: 'card-level fix', files: [] };
 const MAX_POINTS = 5;
 
 const finished = (x: Handoff) => x.stuck === null && x.questions.length === 0;

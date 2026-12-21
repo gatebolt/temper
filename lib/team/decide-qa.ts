@@ -11,13 +11,14 @@ import {
   fieldText,
   nextRound,
   PARK,
+  qaStart,
   relay,
   RETRY,
   start,
   stay,
 } from './decide-steps.ts';
 import { ROLE_TIER } from './models.ts';
-import { qaFailure } from './qa-levels.ts';
+import { isRepeat } from './qa-levels.ts';
 import type { BlockQuestion, CardFacts, Counters, Decision, Handoff } from './types.ts';
 
 // What a Tech lead on a landed QA failure could not settle: its raw error, then its own questions.
@@ -39,17 +40,15 @@ const counted = (c: Counters, level: Level): Counters => ({
 });
 
 function levelOneFailed(facts: CardFacts, counters: Counters, h: Handoff): Decision {
-  const out = qaFailure(1, false, counters.qaFailures[1]);
   const c = counted(counters, 1);
-  if (out.kind !== 'escalate') return actOnNext(facts, c);
+  if (!isRepeat(counters.qaFailures[1])) return actOnNext(facts, c);
   return escalateFix(facts, c, 'card', `QA level 1 failed again:\n${fieldText(h, 'criteria')}`);
 }
 
 function landedFailed(facts: CardFacts, counters: Counters, h: Handoff, level: Level): Decision {
-  const out = qaFailure(level, true, counters.qaFailures[level]);
   const criteria = fieldText(h, 'criteria');
   const c = counted(counters, level);
-  if (out.kind === 'bug-card')
+  if (!isRepeat(counters.qaFailures[level]))
     return stay(c, {
       kind: 'bug-card',
       blocks: facts.ticket,
@@ -77,10 +76,8 @@ function landedFailed(facts: CardFacts, counters: Counters, h: Handoff, level: L
 export function leadSettled(facts: CardFacts, counters: Counters, h: Handoff): Decision {
   const level = counters.current?.level;
   if (h.stuck !== null || h.questions.length > 0 || !level) return stay(counters, block(...leadTrouble(h)));
-  const answer = fieldText(h, 'answer');
-  const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
   const reason = `QA level ${level} again with the tech lead's answer`;
-  return stay(counters, ...start(facts, { ...s, reason, level, ...(answer ? { note: answer } : {}) }, true));
+  return stay(counters, ...qaStart(facts, level, reason, fieldText(h, 'answer') || undefined));
 }
 
 // The decision for a QA handoff, or null when it passed and the caller goes on.

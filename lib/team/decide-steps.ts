@@ -3,7 +3,7 @@
 import { bugTitle, dollars, roleLabel } from './display.ts';
 import { afterTrouble, type Trouble } from './escalate.ts';
 import { engineerTier, ROLE_TIER } from './models.ts';
-import { nextStep, planningGap, type Step } from './pipeline.ts';
+import { CARD_TASK, nextStep, planningGap, type Step } from './pipeline.ts';
 import type {
   Action,
   BlockQuestion,
@@ -19,9 +19,6 @@ import type {
 } from './types.ts';
 
 type Start = Extract<Action, { kind: 'start' }>;
-
-// Card-level fix rounds run as a standard task, stepped up per round (as in the pipeline).
-const CARD_TASK: PlanTask = { n: 0, name: 'card', tier: 'standard', reason: 'card-level fix', files: [] };
 
 export const WAIT: Action = { kind: 'wait' };
 
@@ -125,7 +122,7 @@ export function track(facts: CardFacts, d: Decision): Decision {
   let current: Current;
   if (last?.kind === 'start') {
     const { role, task, round, tier, note, level } = last;
-    current = { role, task, round, tier, ...(note ? { note } : {}), ...(level ? { level } : {}) };
+    current = { role, task, round, tier, note, level };
   } else if (last?.kind === 'investigate') {
     const { subject } = last;
     const round = nextRound(facts, subject.task, 'investigator');
@@ -142,6 +139,14 @@ export function track(facts: CardFacts, d: Decision): Decision {
   } else return d;
   return { ...d, counters: { ...d.counters, current } };
 }
+
+// QA on the card at a level; every start of it merges the base first.
+export const qaStart = (facts: CardFacts, level: 1 | 2 | 3, reason: string, note?: string) =>
+  start(
+    facts,
+    { role: 'qa', task: 'card', round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa, reason, note, level },
+    true,
+  );
 
 export const leadAgain = (facts: CardFacts, note: string, reason: string) =>
   start(facts, {
@@ -180,8 +185,7 @@ export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] 
       if (step.role === 'tech-lead' && leadCapped(facts))
         return [block(ask(`the plan still isn't usable after 2 tries: ${step.reason}`, PLAN_OPTIONS, PLAN_OPTIONS[0]))];
       const { role, task, round, tier, reason, level } = step;
-      const extra = { ...(note ? { note } : {}), ...(level ? { level } : {}) };
-      return start(facts, { role, task, round, tier, reason, ...extra }, step.mergeBase);
+      return start(facts, { role, task, round, tier, reason, note, level }, step.mergeBase);
     }
     case 'ops':
       return [{ kind: 'ready-to-land' }];

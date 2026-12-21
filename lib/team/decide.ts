@@ -12,6 +12,7 @@ import {
   leadAgain,
   nextRound,
   PARK,
+  qaStart,
   RETRY,
   routeTrouble,
   start,
@@ -20,15 +21,20 @@ import {
   WAIT,
 } from './decide-steps.ts';
 import { resetOnAnswer } from './escalate.ts';
-import { engineerTier, ROLE_TIER } from './models.ts';
-import { nextStep } from './pipeline.ts';
+import { engineerTier } from './models.ts';
+import { CARD_TASK, nextStep } from './pipeline.ts';
 import { qaDue } from './qa-levels.ts';
 import type { Action, BlockQuestion, CardFacts, Counters, Decision, Event, TeamSettings } from './types.ts';
+import { LABEL } from '../workflow.ts';
 
 type Of<K extends Event['kind']> = Extract<Event, { kind: K }>;
 type Handler<K extends Event['kind']> = (f: CardFacts, c: Counters, e: Of<K>, s: TeamSettings) => Decision;
 
 const QA_FILE = '.claude/skills/qa/SKILL.md';
+
+// The changes asked for on the PR that no round or Bug has taken up yet.
+const unhandledReviews = (facts: CardFacts, counters: Counters) =>
+  (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
 
 const noRule = (facts: CardFacts, counters: Counters, what: string) =>
   stay(counters, block(ask(`decide has no rule for ${what} in ${facts.column}`, [RETRY, ANSWER, PARK], RETRY)));
@@ -50,16 +56,15 @@ function claimed(facts: CardFacts, counters: Counters): Decision {
 // handled only once its round starts, so a start the cost limit blocks keeps them for later. The
 // round takes ready-to-land off, so the card-level review, QA and check run again before Ops.
 function tick(facts: CardFacts, counters: Counters): Decision {
-  const asked = (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
+  const asked = unhandledReviews(facts, counters);
   if (!asked.length) return stay(counters, WAIT);
   const round = nextRound(facts, 'card', 'engineer');
-  const tier = engineerTier({ n: 0, name: 'card', tier: 'standard', reason: '', files: [] }, round);
+  const tier = engineerTier(CARD_TASK, round);
   const s = { role: 'engineer' as const, task: 'card' as const, round, tier, reason: 'changes requested on the PR' };
   const actions = start(facts, { ...s, note: asked.map((x) => x.text).join('\n') });
   if (!actions.some((a) => a.kind === 'start')) return stay(counters, ...actions);
   const handledReviews = [...counters.handledReviews, ...new Set(asked.map((x) => x.id))];
-  const unland: Action[] = facts.labels.includes('ready-to-land') ? [{ kind: 'unlabel', name: 'ready-to-land' }] : [];
-  return stay({ ...counters, handledReviews }, ...unland, ...actions);
+  return unlanded(facts, stay({ ...counters, handledReviews }, ...actions));
 }
 
 // The answer resets the caps and goes to the top role: the tech lead if it saw the problem.
@@ -78,32 +83,33 @@ function answered(facts: CardFacts, counters: Counters, e: Of<'answer'>): Decisi
 function landed(facts: CardFacts, counters: Counters, e: Of<'landed'>): Decision {
   const level = qaDue(e);
   if (level === null) return stay(counters, WAIT);
-  const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa') };
-  const reason = `QA level ${level} on the landed ${level === 3 ? 'initiative' : 'epic'}`;
-  return stay(counters, ...start(facts, { ...s, tier: ROLE_TIER.qa, reason, level }, true));
+  return stay(
+    counters,
+    ...qaStart(facts, level, `QA level ${level} on the landed ${level === 3 ? 'initiative' : 'epic'}`),
+  );
 }
 
 // A card sent back to a fix round is no longer ready to land.
 const unlanded = (facts: CardFacts, d: Decision): Decision =>
-  facts.labels.includes('ready-to-land')
-    ? { ...d, actions: [{ kind: 'unlabel', name: 'ready-to-land' }, ...d.actions] }
+  facts.labels.includes(LABEL.readyToLand)
+    ? { ...d, actions: [{ kind: 'unlabel', name: LABEL.readyToLand }, ...d.actions] }
     : d;
 
+// Trouble on the card is Path B: an engineer fix round with the note, then up.
+const cardTrouble = (facts: CardFacts, counters: Counters, note: string) =>
+  routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, note);
+
 // The base conflicts with the card's branch, before QA or on its PR: the Engineer's `Conflict:` round merges it in.
-function conflict(facts: CardFacts, counters: Counters): Decision {
-  const note = `Conflict: merging ${facts.base} into the branch conflicts`;
-  return unlanded(facts, routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, note));
-}
+const conflict = (facts: CardFacts, counters: Counters) =>
+  unlanded(facts, cardTrouble(facts, counters, `Conflict: merging ${facts.base} into the branch conflicts`));
 
-// A land the gates or git refused is Path B on the card: an engineer fix round with the reason, then up.
+// A land the gates or git refused: the fix round gets the reason.
 const landFailed = (facts: CardFacts, counters: Counters, e: Of<'land-failed'>) =>
-  routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, `the land failed: ${e.reason}`);
+  cardTrouble(facts, counters, `the land failed: ${e.reason}`);
 
-// A red CI on the card's own PR is Path B as well, with the failed log; the card lands again once it is fixed.
-function ciRed(facts: CardFacts, counters: Counters, e: Of<'ci-red'>): Decision {
-  const note = `the PR's CI is red:\n${e.log}`;
-  return unlanded(facts, routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, note));
-}
+// A red CI on the card's own PR, with the failed log; the card lands again once it is fixed.
+const ciRed = (facts: CardFacts, counters: Counters, e: Of<'ci-red'>) =>
+  unlanded(facts, cardTrouble(facts, counters, `the PR's CI is red:\n${e.log}`));
 
 const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   claimed,
@@ -124,7 +130,7 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
 
 // Changes asked for on the project PR: one Bug card per review, as for any failure after landing.
 function projectChanges(facts: CardFacts, counters: Counters): Decision {
-  const asked = (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
+  const asked = unhandledReviews(facts, counters);
   if (!asked.length) return stay(counters, WAIT);
   const text = `changes requested on the project PR\n\n${asked.map((x) => x.text).join('\n\n')}`;
   const d = bugOnce(facts, counters, text);
@@ -159,11 +165,12 @@ function container(facts: CardFacts, counters: Counters, event: Event): Decision
   }
   if (event.kind !== 'answer') return stay(counters, WAIT);
   // The QA that failed, or the Tech lead it went to, carries its level.
-  const cur = counters.current;
-  if (!cur?.level) return noRule(facts, counters, 'answer');
-  const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
-  const reason = `QA level ${cur.level} again after the user's answer`;
-  return stay(resetOnAnswer(counters), ...start(facts, { ...s, reason, note: event.text, level: cur.level }, true));
+  const level = counters.current?.level;
+  if (!level) return noRule(facts, counters, 'answer');
+  return stay(
+    resetOnAnswer(counters),
+    ...qaStart(facts, level, `QA level ${level} again after the user's answer`, event.text),
+  );
 }
 
 // Every open question goes in one block, where the first block stood.

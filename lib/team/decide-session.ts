@@ -24,7 +24,7 @@ import {
 import { endedSummary, type EndedHow, pointsLabel, roleComment, taskCount } from './display.ts';
 import { afterDeath, afterQuestion, fixRoundExit, quietVerdict } from './escalate.ts';
 import { handoffFor } from './handoff.ts';
-import { checkFailure } from './qa-levels.ts';
+import { isRepeat } from './qa-levels.ts';
 import type { Action, CardFacts, Counters, Decision, Event, Handoff, Role, RunEnd, TeamSettings } from './types.ts';
 
 type Ended = Extract<Event, { kind: 'session-ended' }>;
@@ -68,12 +68,8 @@ const blockingIds = (h: Handoff) =>
 type Interrupted = RunEnd['interrupted'];
 
 // What the retry is told: why the last session ended, and where its leftover work went; then its own note.
-const retryNote = (interrupted: Interrupted, note?: string) =>
-  [
-    `the last session ${interrupted ? 'was interrupted by a restart' : 'died'}; ` +
-      'any work it left uncommitted is in a wip commit',
-    ...(note ? [note] : []),
-  ].join('\n\n');
+const retryNote = (how: string, note?: string) =>
+  [`the last session ${how}; any work it left uncommitted is in a wip commit`, ...(note ? [note] : [])].join('\n\n');
 
 // A died session runs again exactly as it was started (an Investigator as the Investigator), once. One the watcher
 // itself stopped at shutdown resumes the same way, but is no death: no retry is counted, and it never blocks.
@@ -89,7 +85,7 @@ export function died(facts: CardFacts, counters: Counters, interrupted?: Interru
     return stay(counters, block(ask('the session died twice', [ONCE_MORE, PARK], ONCE_MORE)));
   const c = stopped ? counters : { ...counters, retries: counters.retries + 1 };
   const { role, task, round, tier, note, level, subject } = cur;
-  const reason = `the session ${interrupted ? 'was interrupted by a restart' : 'died'}; once more`;
+  const how = interrupted ? 'was interrupted by a restart' : 'died';
   const retry = subject
     ? investigate(facts, c, `the investigation died; once more`, subject, true, Boolean(cur.watching))
     : stay(
@@ -99,9 +95,9 @@ export function died(facts: CardFacts, counters: Counters, interrupted?: Interru
           task,
           round,
           tier,
-          reason,
-          note: retryNote(interrupted, note),
-          ...(level ? { level } : {}),
+          reason: `the session ${how}; once more`,
+          note: retryNote(how, note),
+          level,
         }),
       );
   return { ...retry, actions: [{ kind: 'wip-commit' }, ...retry.actions] };
@@ -145,7 +141,7 @@ function reviewBlocked(facts: CardFacts, counters: Counters, h: Handoff): Decisi
 
 function checkBlocked(facts: CardFacts, counters: Counters, h: Handoff): Decision {
   const c = { ...counters, checkFailures: counters.checkFailures + 1 };
-  if (checkFailure(counters.checkFailures) === 'fix-round') return actOnNext(facts, c);
+  if (!isRepeat(counters.checkFailures)) return actOnNext(facts, c);
   return escalateFix(facts, c, 'card', `the check blocked again:\n${fieldText(h, 'findings')}`);
 }
 
@@ -227,16 +223,32 @@ const unlimited = (c: Counters): Counters => (c.limited ? { ...c, limited: false
 const settled = (facts: CardFacts, e: Ended): Ended =>
   e.end.kind === 'died' && handoffFor(facts.handoffs, e.sessionId) ? { ...e, end: { kind: 'ok' } } : e;
 
+// The start every end shares: a limit pauses; a death, once the limit streak is over, runs again with `retried`'s
+// counters. Null for any other end, with the counters the limit streak no longer holds.
+function limitOrDied(
+  facts: CardFacts,
+  counters: Counters,
+  e: Ended,
+  retried: (c: Counters) => Counters,
+): { d: Decision } | { counters: Counters } {
+  if (isLimit(e)) return { d: limitEnd(facts, counters, e) };
+  const c = unlimited(counters);
+  if (e.end.kind !== 'died') return { counters: c };
+  return { d: withComment(died(facts, retried(c), e.end.interrupted), endedComment(facts, c, e)) };
+}
+
+const lookless = (c: Counters): Counters => ({ ...c, looks: [] });
+
 // A session's end. The role that ended is its handoff's, else the one it was started as.
 export function sessionEnded(facts: CardFacts, before: Counters, ended: Ended, settings: TeamSettings): Decision {
   const e = settled(facts, ended);
   const h = handoffFor(facts.handoffs, e.sessionId);
   const role = h?.role ?? e.ran.role;
-  if (isLimit(e)) return limitEnd(facts, watchedEnded(before, role), e);
-  const counters = unlimited(watchedEnded(before, role));
+  const first = limitOrDied(facts, watchedEnded(before, role), e, lookless);
+  if ('d' in first) return first.d;
+  const { counters } = first;
   const noHandoff = endedComment(facts, counters, e);
-  const c = { ...counters, looks: [] };
-  if (e.end.kind === 'died') return withComment(died(facts, c, e.end.interrupted), noHandoff);
+  const c = lookless(counters);
   if (role === 'investigator' || c.current?.role === 'investigator')
     return investigatorEnd(facts, { counters, h, role, said: h ? comment(facts, h, e) : noHandoff }, settings);
   if (!h) return withComment(investigateCurrent(facts, c, 'the session ended without a handoff'), noHandoff);
@@ -253,9 +265,9 @@ const passed = (facts: CardFacts): Action =>
 // counted when the watcher itself stopped it at shutdown.
 export function containerSessionEnded(facts: CardFacts, limited: Counters, ended: Ended): Decision {
   const e = settled(facts, ended);
-  if (isLimit(e)) return limitEnd(facts, limited, e);
-  const before = unlimited(limited);
-  if (e.end.kind === 'died') return withComment(died(facts, before, e.end.interrupted), endedComment(facts, before, e));
+  const first = limitOrDied(facts, limited, e, (c) => c);
+  if ('d' in first) return first.d;
+  const before = first.counters;
   const h = handoffFor(facts.handoffs, e.sessionId);
   // A handoff is a step done: an earlier death no longer counts towards the next.
   const counters = h ? { ...before, retries: 0 } : before;
