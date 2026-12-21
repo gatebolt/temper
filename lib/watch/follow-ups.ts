@@ -1,46 +1,61 @@
 import { isTemperComment, movedTo } from '../board.ts';
-import type { Card } from '../board.ts';
+import type { Card, Comment } from '../board.ts';
 import { COLUMN, epicRollUp, firstStarted } from '../workflow.ts';
 import { type Options, type Ctx } from './options.ts';
 import { loadBoardState, saveBoardState } from './card-state.ts';
 import { sortByCreated, quoted } from './landing.ts';
 
+type Seen = { handled: Set<string>; known: Set<string> };
+
+// Every Done card not seen before, and one already known, chosen by the scan cursor.
+function cardsToRead(cards: Card[], known: Set<string>, cursor: number) {
+  const done = cards.filter((c) => c.column === COLUMN.done && c.type !== null && c.type !== 'initiative');
+  const fresh = done.filter((c) => !known.has(c.id));
+  const old = done.filter((c) => known.has(c.id));
+  return { toRead: [...fresh, ...(old.length ? [old[cursor % old.length]] : [])], oldCount: old.length };
+}
+
+// A card seen for the first time: what was said before it went to Done is not a follow-up.
+function markEarlierHandled(card: Card, comments: Comment[], seen: Seen) {
+  const doneAt = comments.findLastIndex((c) => movedTo(c.content) === COLUMN.done);
+  for (const c of doneAt >= 0 ? comments.slice(0, doneAt) : comments) seen.handled.add(c.id);
+  seen.known.add(card.id);
+}
+
+async function makeFollowUp(ctx: Ctx, card: Card, text: string) {
+  const gist = text.split('\n')[0].slice(0, 60);
+  const made = await ctx.board.createCard({
+    type: 'improvement',
+    title: `Follow-up to ${card.ticket}: ${gist}`,
+    description: `From a comment on ${card.ticket} (${card.title}):\n\n${quoted(text)}`,
+    column: COLUMN.backlog,
+  });
+  await ctx.board.link(card.id, made.id, 'blocks');
+}
+
 // Done-card comments after "Moved to Done" are follow-ups; one known Done card is re-read per cycle to spare the
 // rate limit.
 export async function followUps(o: Options, ctx: Ctx) {
   const state = loadBoardState(o, ctx);
-  const handled = new Set(state.handledComments ?? []);
-  const known = new Set(state.doneCards ?? []);
-  const done = ctx.cards.filter((c) => c.column === COLUMN.done && c.type !== null && c.type !== 'initiative');
-  const fresh = done.filter((c) => !known.has(c.id));
-  const old = done.filter((c) => known.has(c.id));
+  const seen: Seen = { handled: new Set(state.handledComments ?? []), known: new Set(state.doneCards ?? []) };
   const cursor = state.scanCursor ?? 0;
-  const toRead = [...fresh, ...(old.length ? [old[cursor % old.length]] : [])];
+  const { toRead, oldCount } = cardsToRead(ctx.cards, seen.known, cursor);
   const save = () => saveBoardState(o, ctx, {
-    ...loadBoardState(o, ctx), handledComments: [...handled], doneCards: [...known],
-    scanCursor: old.length ? (cursor + 1) % old.length : 0,
+    ...loadBoardState(o, ctx), handledComments: [...seen.handled], doneCards: [...seen.known],
+    scanCursor: oldCount ? (cursor + 1) % oldCount : 0,
   });
 
   for (const card of toRead) {
     const comments = sortByCreated(await ctx.board.comments(card));
-    if (!known.has(card.id)) {
-      const doneAt = comments.findLastIndex((c) => movedTo(c.content) === COLUMN.done);
-      for (const c of doneAt >= 0 ? comments.slice(0, doneAt) : comments) handled.add(c.id);
-      known.add(card.id);
+    if (!seen.known.has(card.id)) {
+      markEarlierHandled(card, comments, seen);
       save();
     }
     for (const c of comments) {
       const text = String(c.content ?? '').trim();
-      if (handled.has(c.id) || isTemperComment(text) || !text) continue;
-      const gist = text.split('\n')[0].slice(0, 60);
-      const made = await ctx.board.createCard({
-        type: 'improvement',
-        title: `Follow-up to ${card.ticket}: ${gist}`,
-        description: `From a comment on ${card.ticket} (${card.title}):\n\n${quoted(text)}`,
-        column: COLUMN.backlog,
-      });
-      await ctx.board.link(card.id, made.id, 'blocks');
-      handled.add(c.id);
+      if (seen.handled.has(c.id) || isTemperComment(text) || !text) continue;
+      await makeFollowUp(ctx, card, text);
+      seen.handled.add(c.id);
       ctx.dirty = true;
       save();
     }
