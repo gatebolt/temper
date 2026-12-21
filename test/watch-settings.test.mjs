@@ -30,6 +30,19 @@ test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad v
   }
 });
 
+test('watch.json: watchdogFrozenMinutes defaults to 15, is read, and a bad value is refused', () => {
+  const base = tempDir('temper-watch-settings-');
+  assert.equal(readWatchSettings({ home: base }).watchdogFrozenMinutes, 15);
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  const write = (text) => writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
+  write('{"watchdogFrozenMinutes": 5}');
+  assert.equal(readWatchSettings({ home: base }).watchdogFrozenMinutes, 5);
+  for (const bad of ['0', '-5', '2.5', '"30"', 'null']) {
+    write(`{"watchdogFrozenMinutes": ${bad}}`);
+    assert.throws(() => readWatchSettings({ home: base }), /watchdogFrozenMinutes must be a positive whole number of minutes/, bad);
+  }
+});
+
 test('watch.json: missing gives limits that changing does not carry to the next read', () => {
   const base = tempDir('temper-watch-settings-');
   readWatchSettings({ home: base }).sandboxLimits.cpus = 99;
@@ -38,12 +51,12 @@ test('watch.json: missing gives limits that changing does not carry to the next 
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, watchdogFrozenMinutes: 15, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 },
     modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' } });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, watchdogFrozenMinutes: 15, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on',
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 },
     modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' } });

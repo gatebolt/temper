@@ -59,6 +59,8 @@ export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v ===
 const DEFAULT_SETTINGS: {
   cardCostLimitUsd: number | null;
   stallMinutes: number | null;
+  // How old the watcher's last poll may be before the watchdog calls it frozen.
+  watchdogFrozenMinutes: number;
   uploadLimitBytes: number;
   sandbox: SandboxType;
   sandboxLimits: SandboxLimits;
@@ -68,6 +70,7 @@ const DEFAULT_SETTINGS: {
 } = {
   cardCostLimitUsd: null,
   stallMinutes: null,
+  watchdogFrozenMinutes: 15,
   uploadLimitBytes: UPLOAD_LIMIT,
   sandbox: 'off',
   sandboxLimits: DEFAULT_SANDBOX_LIMITS,
@@ -147,6 +150,9 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
     !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))
   ) {
     throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
+  }
+  if (!positiveInt(settings.watchdogFrozenMinutes)) {
+    throw new Error('~/.config/temper/watch.json: watchdogFrozenMinutes must be a positive whole number of minutes');
   }
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
