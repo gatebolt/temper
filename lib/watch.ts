@@ -21,15 +21,7 @@ import type { PrRecord, PrStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage, Versions } from './relay.ts';
-import {
-  distrustedConfig,
-  globalGitConfig,
-  runGit,
-  runGitAsync,
-  safeGit,
-  ticketBranches,
-  withoutSecrets,
-} from './safe-git.ts';
+import { globalGitConfig, runGitAsync, safeGit, ticketBranches, withoutSecrets } from './safe-git.ts';
 import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
 import { nodeCommand } from './shell-words.ts';
@@ -49,10 +41,8 @@ import {
   epicRollUp,
   firstStarted,
   hasEnded,
-  isTicket,
   pickAcross,
   projectBlockMove,
-  topOf,
   wrapUpDue,
 } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
@@ -86,6 +76,7 @@ import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block, watcherFixRound } from './watch/block.ts';
 import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
 import { noteUntyped, openBoards, refresh } from './watch/boards.ts';
+import { baseOf, projectBranchOf } from './watch/project-branch.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -129,63 +120,6 @@ async function projectBlocks(o: Options, ctx: Ctx) {
   if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
     saveBoardState(o, ctx, { ...state, blockedByRule: kept });
   }
-}
-
-const slugOf = (title: string) =>
-  String(title)
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-    .replace(/-+$/, '') || 'project';
-
-// The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
-// can write. It is found by its ticket, so renaming the Initiative keeps it.
-function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
-  const prefix = `project/${initiative.ticket}-`.toLowerCase();
-  const found = runGit([
-    '--git-dir',
-    ctx.host.mirror,
-    'for-each-ref',
-    '--format=%(refname:lstrip=3)',
-    'refs/remotes/origin/project/',
-  ])
-    .trim()
-    .split('\n')
-    .filter((b) => b.toLowerCase().startsWith(prefix))
-    .sort();
-  if (found.length > 1) {
-    o.noteOnce(
-      `watch: note — ${initiative.ticket} has several project branches on ${ctx.host.repo}: ` +
-        `${found.join(', ')}; using ${found[0]}`,
-    );
-  }
-  return found[0] ?? null;
-}
-
-// Made from GitHub's <main> and pushed when the project's first card starts.
-function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
-  const have = projectBranchOf(o, ctx, initiative);
-  if (have) return have;
-  const branch = `project/${initiative.ticket}-${slugOf(initiative.title)}`;
-  ctx.host.createBranch(ctx.main, branch);
-  ctx.host.fetch();
-  // A card session may have put a command in the clone's config since openClone checked it.
-  const risky = distrustedConfig(ctx.clone, ctx.host.remote);
-  if (risky) throw new Error(`clone ${risky}; remove it`);
-  ctx.host.fetchInto(ctx.clone);
-  o.post(`${initiative.ticket} watch: project branch — ${branch} from ${ctx.main}`);
-  return branch;
-}
-
-// Where a card lands and branches from: main for a ticket, or its Initiative's project branch. A card under a Done
-// Initiative (a gap found after its project PR merged) is a ticket: its project branch gets no PR again.
-function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
-  if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
-  if (isTicket(card)) return ctx.main;
-  const top = topOf(card, ctx.cards);
-  return top.type === 'initiative' && top.column !== COLUMN.done ? ensureProjectBranch(o, ctx, top) : ctx.main;
 }
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
