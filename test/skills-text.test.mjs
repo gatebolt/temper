@@ -115,6 +115,13 @@ test('the check role only reports', () => {
   assert.match(c, /the repro and expected behaviour, its Out of scope and its Constraints/);
 });
 
+test('role-rules force-add only the handoff and the plan, never shots or build output', () => {
+  const r = role('rules');
+  assert.match(r, /`git add -f` only your handoff, and the Tech lead its `plan\.md`/);
+  assert.match(r, /Screenshots under `shots\/` and build output stay uncommitted/);
+  assert.doesNotMatch(r, /anything else of yours under/);
+});
+
 test('role-rules forbid push, PR, merge and tool fixes', () => {
   const r = role('rules');
   assert.match(r, /Never push, in any form/);

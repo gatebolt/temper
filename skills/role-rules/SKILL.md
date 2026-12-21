@@ -118,8 +118,9 @@ role, round and session from the prompt.
   not done, and the Flow lead escalates it.
 - The last line of the file is `done`. A file without it is no handoff.
 
-Then commit it with the work: `git add -f` the handoff (and anything else of
-yours under `.scratch/<slug>/`) and commit, following the commit rule above.
+Then commit it with the work: `git add -f` only your handoff, and the Tech lead
+its `plan.md`, then commit, following the commit rule above. Screenshots under
+`shots/` and build output stay uncommitted, in their ignored paths.
 
 Before you end, stop any background agent or command you started (TaskStop).
 The last line you print is the summary: one plain sentence saying what you did

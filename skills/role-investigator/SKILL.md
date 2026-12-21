@@ -58,7 +58,9 @@ on evidence you list.
 
 Write the handoff as `temper:role-rules`' **The handoff** says, and commit it
 alone — `git add -f <handoff>`, then `git commit -m "<title>" -- <handoff>` — since
-the subject's session may still be working in this worktree. Required keys:
+the subject's session may still be working in this worktree. If git reports
+`index.lock`, wait a few seconds and commit once more before writing `stuck:`.
+Required keys:
 
 - `path: A|B|C`;
 - `affects: this card|every card`;
