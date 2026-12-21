@@ -31,7 +31,8 @@ test('with no platform given, runWatcher goes by the one it runs on', async () =
   const real = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
   try {
-    await assert.rejects(runWatcher({ ...opts, sleep: async () => {} }), { name: 'MacosRefused' });
+    // Already stopped, so a watcher that wrongly starts returns at once and the assertion fails.
+    await assert.rejects(runWatcher({ ...opts, signal: AbortSignal.abort(), sleep: async () => {} }), { name: 'MacosRefused' });
   } finally {
     Object.defineProperty(process, 'platform', real);
   }
