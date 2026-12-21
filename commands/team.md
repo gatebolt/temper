@@ -1,17 +1,18 @@
 ---
-description: "Grill an ask into an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher to build into GitHub pull requests."
+description: "Grill an ask of any size into a card, or an Initiative tree, on the repo's Kaneo board, then put it in Ready for the temper team to build into GitHub pull requests."
 argument-hint: "[ask]"
 ---
 
-# temper project
+# temper team
 
 The ask: $ARGUMENTS
 
-This command grills the ask into an Initiative tree (an Initiative, its Epics and
-their cards) on the Kaneo board this repo is linked to. Its "go" moves the tree to
-Ready, and the command ends there. The temper watcher (an always-on service on the
-dev VM) builds every card and opens the pull requests on GitHub. This command never
-builds anything, and it runs anywhere, macOS included.
+This command grills an ask of any size into cards on the Kaneo board this repo is
+linked to: one card, or an Initiative tree (an Initiative, its Epics and their
+cards). Its "go" moves them to Ready, and the command ends there. The temper team
+(the watcher, an always-on service on the dev VM, and the role sessions it starts)
+builds every card and opens the pull requests on GitHub. This command never builds
+anything, and it runs anywhere, macOS included.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -57,24 +58,26 @@ Done when both lines were found and every preflight check passed.
 
 ## 1. With no argument: resume
 
-Run `cards` and offer the Initiatives still in Grilling, and let the user pick
-one.
+Run `cards` and offer the Initiatives and single cards still in Grilling, and let
+the user pick one.
 
 - A grill in progress goes to section 2, step 2, with its record.
-- One still in Grilling with cards of its tree already in Ready had its "go" cut
-  short: run `go` again (section 3).
+- An Initiative still in Grilling with cards of its tree already in Ready had its
+  "go" cut short: run `go` again (section 3).
 
-Done when the user has picked an Initiative, or none is in Grilling and you've
-said so.
+Done when the user has picked a card or an Initiative, or none is in Grilling and
+you've said so.
 
 ## 2. With an ask: the grill
 
-1. If `cards` shows an Initiative still in Grilling, ask whether to resume that
-   grill (step 2, with its record) or start a new Initiative for this ask. For a
-   new one, create the Initiative in Grilling, with its ask recorded:
+1. If `cards` shows a card still in Grilling, ask whether to resume that grill
+   (step 2, with its record) or start a new one for this ask. For a new one,
+   create an Initiative in Grilling, with its ask recorded:
    `card-create --json '{"type":"initiative","title":"…","description":"<ask>","column":"Grilling"}'`.
    Arriving from `/temper:work kaneo`'s switch, the Initiative already exists, with
-   the grill record so far: start at step 2 with that record.
+   the grill record so far: start at step 2 with that record. The grill record
+   lives on this Initiative until step 9 settles the size; a one-card ask then
+   moves it onto the card.
 2. Load `temper:kinds` first. It settles the ask's kind as question 1 of round
    1, says which questions that kind asks, and says whether the design step
    (step 4) runs. Once the user confirms the kind, label the Initiative with it:
@@ -83,14 +86,6 @@ said so.
    don't ask again. Only the Initiative gets a `kind:<kind>` label; every other
    card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
    the old one, then `card-label` the new.
-
-   A kind with a "—" in `temper:kinds`' `/temper:project` column (a bug, an
-   improvement or research) has no tree. Say so, then switch to the ticket flow:
-   move the Initiative to Done with the note *Became a single card via
-   /temper:work kaneo* (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`;
-   the watcher skips a Done Initiative, and it has no cards under it). Then load
-   `temper:work-kaneo` and follow it from its section 2,
-   with the grill record, so the kind isn't asked again. This command ends there.
 
    Grill the ask in rounds. Ask the questions yourself, in this shape, rather
    than loading `mattpocock-skills:grilling`. Each round lists every open
@@ -182,9 +177,21 @@ said so.
    card, the same way (`"type":"blocks"`). The Foundations epic blocks every
    feature epic, and a card waits on every blocker of its epic as well as its own.
    A card sits only in Backlog until the "go".
-7. Size each story against about 400 hand-written lines, with a hard ceiling of
-   2,000. A call that is hard to undo becomes a Spike, decided before the cards
-   that depend on it.
+7. **Points.** The grill proposes points for every card that is built (a Story,
+   Bug, Chore or Improvement): 1, 2, 3, 5, 8 or 13, and the user confirms. Only a
+   card of 5 or less is built, so an 8 or a 13 is split with the user into cards
+   of 5 or less, each pointed again. Anchors:
+   - **1**: a one-line or trivial change, no new behaviour to test.
+   - **2**: a small change in one place, with its test.
+   - **3**: a normal card: a few files, one behaviour.
+   - **5**: a large card, about 400 hand-written lines, the most one card holds.
+   - **8** and **13**: too big for one card.
+
+   Label each card with its confirmed points:
+   `card-label --json '{"ref":"#5","name":"points:3"}'`. The watcher reads the
+   `points:<n>` label, and the Tech lead's own estimate when it plans the card
+   still stands. A call that is hard to undo becomes a Spike, decided before the
+   cards that depend on it. A hard ceiling of 2,000 lines applies to any card.
 8. For every ask, a new app or an existing repo, the grill settles and records one
    decision first: whether the app runs a service (a server, API or UI reached
    over the network) or needs one to run against (a database, queue or cache). If
@@ -220,9 +227,29 @@ said so.
    The grill can rule out any other temper standard the same way, as a Constraint
    with its reason. Test-first and the 90% changed-line coverage are never ruled out.
 
-Done when the user has no more answers and the tree sits in Backlog.
+9. **The size, decided once the grill is done.**
+   - **One card:** a bug, improvement or story becomes one card with no Initiative:
+     create it in Backlog with no `parent`, with the Story contents of step 5, its
+     points label and the grill record's Constraints. It is built on its own
+     branch and pull request to the default branch. Then move the grilling
+     Initiative to Done with the note *Became a single card* (`card-move`; the
+     watcher skips a Done Initiative with no cards under it).
+   - **A project:** work past 5 points, or in pieces that ship on their own, is an
+     Initiative tree on a project branch, as built above.
+
+   Say which, with the reason, and take the user's yes.
+
+Done when the user has no more answers, every built card has confirmed points
+of 5 or less, and the cards sit in Backlog.
 
 ## 3. The "go"
+
+**The QA file.** The QA role checks every card against the repo's
+`.claude/skills/qa/SKILL.md`. When that file is missing on the default branch,
+suggest `/temper:setup`, which offers a starter, and ask whether to go on once it
+is there. A new app may instead name its source: *the QA file comes from card
+<n>*, a card of the tree that writes it, linked as a blocker of every feature
+epic. The "go" waits on one or the other.
 
 For an existing repo, add the gates Story first if the `Gates:` line falls short
 of the standard (a `- Gates: none` line always does), and a Docker Story, only
@@ -235,22 +262,27 @@ When the tree has a `Record the design` Chore, new app or existing repo, link it
 the same way as a blocker of every epic, so every card is built against the
 recorded design.
 
-Show the tree, then ask once: *Go?*
+Show the cards, then ask once: *Go?* No plan approval follows the go: the Tech
+lead plans each card without asking.
 
-On yes, run `go --json '{"initiative":"#1"}'`, with the Initiative's ref. It
+On yes, for one card run
+`card-move --json '{"ref":"#12","column":"Ready"}'`. For a tree run `go --json '{"initiative":"#1"}'`, with the Initiative's ref. It
 moves every Backlog card in the Initiative's tree to Ready, and every card of
 temper's that blocks one there, then the Initiative to In Progress, last. Only
 this Initiative's tree moves: the board's other cards stay where they are. If
 `go` fails part way, run it again: it moves only what is left.
 
-Done when the tree is Ready and the Initiative is In Progress.
+Done when the QA file is on the default branch or named by a card, and the card
+or the tree is Ready (an Initiative In Progress).
 
 ## 4. After the go
 
 The command ends here. Tell the user:
 
-- **Building:** the watcher picks the tree's Ready cards up on its next poll and
-  builds them one at a time, on a project branch started from the latest default
+- **Building:** the watcher picks Ready cards up on its next poll and builds them
+  one at a time, one role session per stage, each from the last one's written
+  handoff. A single card gets its own branch and a pull request to the default
+  branch. A tree builds on a project branch started from the latest default
   branch. Each finished card is squash-merged onto that branch and moves to Done.
   After the Initiative's wrap-up, the watcher opens one pull request from the
   project branch to the default branch, waits on its CI, and moves the Initiative
@@ -263,8 +295,8 @@ The command ends here. Tell the user:
   build nothing more of this project until the label is removed.
   `temper pause` on the VM pauses every project.
 - **Blocked cards:** a Blocked card pauses the whole project, with the Initiative
-  in Blocked and a note naming the card. Fix or answer on the card, then move it
-  to Ready: the project carries on.
+  in Blocked and a note naming the card. Only your own `Answer:` comment on the
+  card unblocks it, and the project carries on.
 - **Follow-ups:** a comment on a Done card becomes a follow-up card in Backlog.
 - **Scope:** small edits go straight on the board; a scope change goes through a
   re-grill, recorded on the Initiative. Cards In Progress or later are never

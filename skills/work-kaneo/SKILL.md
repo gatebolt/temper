@@ -1,6 +1,6 @@
 ---
 name: work-kaneo
-description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work or /temper:project tells you to."
+description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work or /temper:team tells you to."
 ---
 
 # Work: kaneo
@@ -87,18 +87,18 @@ Keep a grill record as you go: each decision, with its reason.
 
 **Too big for one card.** When `temper:kinds` says the kind needs a project (its table,
 or its design step), the switch
-to `/temper:project` is the only way on. Say so and ask once:
-*Switch to /temper:project?* A no means the user narrows the ask to something
+to `/temper:team` is the only way on. Say so and ask once:
+*Switch to /temper:team?* A no means the user narrows the ask to something
 that fits one card; the grill then settles the kind again.
 
 When the answers show the work only runs past about 400 hand-written lines, or
 splits into pieces that could ship on their own, ask once:
-*Switch to /temper:project?*
+*Switch to /temper:team?*
 
 - **Yes:** create the Initiative in Grilling, with the ask and the grill record so
   far as its description:
   `card-create --json '{"type":"initiative","title":"…","description":"<ask and grill record>","column":"Grilling"}'`.
-  Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
+  Then read `${CLAUDE_PLUGIN_ROOT}/commands/team.md` and follow it from its
   section 2, step 2, with that Initiative and record. This command ends there.
 - **No:** carry on, and write a Decisions line on the card saying it was kept as
   one card against the size rule, with the user's reason.

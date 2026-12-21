@@ -33,7 +33,7 @@ never edit.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
-- **For `/temper:work kaneo`, `/temper:project` and `/temper:board`:** Node 22.21+ or
+- **For `/temper:work kaneo`, `/temper:team` and `/temper:board`:** Node 22.21+ or
   24+, a Kaneo board and its key file (see [Board work](#board-work)). They run
   anywhere, macOS included. `/temper:board` needs the key file and no watcher.
 - **For the watcher:** a dedicated Linux VM with systemd, and on it:
@@ -232,7 +232,7 @@ kind of work it is, then takes the feature, bug or refactor route below.
 tree** — except `/temper:review`, which runs inside the worktree it's reviewing,
 and `/temper:cleanup`, which runs from the main checkout on any branch or from
 inside the worktree you want gone. temper creates the worktree and the branch
-itself. `/temper:work kaneo` and `/temper:project` only write cards, so they make no
+itself. `/temper:work kaneo` and `/temper:team` only write cards, so they make no
 worktree: see [Board work](#board-work).
 `/temper:board` runs from anywhere, on any branch, and makes no worktree either;
 `fix` needs you to be inside the repo.
@@ -276,7 +276,7 @@ anything moves, it confirms the tests actually cover the code that's moving — 
 green suite over untested code proves nothing. Then it moves the code in small
 steps with the tests green after each.
 **Narrow refactors only**: if the grill finds the change fans out across the
-codebase, the run stops and points you to `/temper:project`, which plans it as
+codebase, the run stops and points you to `/temper:team`, which plans it as
 Chores on one project branch and ends in one pull request.
 
 ### Review work that already exists
@@ -369,7 +369,7 @@ requests. Merging them is always yours.
 
 ### The key file
 
-On your own machine, `/temper:setup`, `/temper:work kaneo`, `/temper:project` and
+On your own machine, `/temper:setup`, `/temper:work kaneo`, `/temper:team` and
 `/temper:board` act as you. They read the Kaneo URL and your API key from `~/.config/temper/kaneo`, two
 lines:
 
@@ -442,18 +442,22 @@ was something else.
 If the grill shows the work is too big for one card (past about 400 hand-written
 lines, or pieces that could ship on their own), or its kind needs a project (a
 new app, a wide refactor, or a feature that needs the design step), it offers to
-switch to `/temper:project` and carries on there with the grill so far.
+switch to `/temper:team` and carries on there with the grill so far.
 
-### `/temper:project`
+### `/temper:team`
 
 ```
-/temper:project a small service that shortens links, with an admin page
+/temper:team a small service that shortens links, with an admin page
 ```
 
-It refuses `local`: a project is built by the watcher, so it needs the board.
+It refuses `local`: the team is the watcher's, so it needs the board.
 
-For work bigger than one pull request. It grills the ask into an Initiative tree:
-an Initiative, its Epics and their cards.
+For an ask of any size. A bug, improvement or story becomes one card with no
+Initiative, built on its own branch and pull request. Bigger work becomes an
+Initiative tree: an Initiative, its Epics and their cards, on one project branch.
+Every built card gets Fibonacci points (1, 2, 3, 5, 8 or 13) that you confirm,
+as a `points:N` label: only a card of 5 or less is built, and an 8 or a 13 is
+split with you. The size is decided once the grill is done.
 
 1. **The grill.** The same numbered rounds as `/temper:work kaneo`, by the ask's kind.
    The Initiative sits in Grilling with the grill record and is labelled
@@ -463,8 +467,11 @@ an Initiative, its Epics and their cards.
    `## Design` section on the Initiative and an explicit "Design OK?". Its first
    Chore, `Record the design`, commits `docs/architecture.md` and any ADRs, and
    blocks every epic. Card sessions read `docs/architecture.md` before planning.
-3. **The "go".** You approve the tree once. It moves to Ready, and the Initiative
-   to In Progress. That's the last thing you're asked, and the command ends there.
+3. **The "go".** First the repo needs a QA file, `.claude/skills/qa/SKILL.md`
+   (`/temper:setup` offers a starter); without one on the default branch, it
+   suggests setup. You approve the cards once. They move to Ready, and an
+   Initiative to In Progress. That's the last thing you're asked, no plan
+   approval follows, and the command ends there.
 
 A wide refactor is planned here as Chores on one project branch: add the new shape
 beside the old, move callers in batches, delete the old. It ends in one pull
@@ -645,7 +652,20 @@ Every 30 to 60 seconds the watcher reads every linked board and fetches each rep
 from GitHub into its own bare mirror, under `~/.local/share/temper-watch/mirrors/`.
 From the mirror it keeps a clone of each repo, under
 `~/.local/share/temper-watch/repos/`, where cards are built. It builds one card at
-a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
+a time, as a team: **one role session per stage** (Tech lead, Engineer,
+Reviewer, QA, Check, Investigator), each a fresh `claude -p` session that reads
+the last one's written handoff. The watcher is the **Flow lead**: it starts the
+sessions and never waits on one. A separate `temper-watchdog` service watches it
+and keeps a checklist ticket on the board: the watcher counts as frozen when its
+last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
+
+- **Roles and models.** Each task in a plan names a tier, and `modelTiers` in
+  `watch.json` maps tiers to models: by default `basic` is Haiku, `standard`
+  Sonnet and `strong` Opus.
+- **Points.** The Tech lead sizes each card in Fibonacci points; at over 5 it
+  plans nothing and the card waits for you to split it.
+- **QA.** QA runs the real product by the QA file, at three levels: L1 a card's
+  criteria, L2 an Epic's journeys, L3 the whole regression list.
 
 - **Order.** A card already In Progress is resumed first. Then Ready cards, top of
   the column first: drag a card up to have it built sooner. Across boards, it
@@ -687,7 +707,7 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **A docs-only Chore** adds no tests and skips the live test, saying `Live test:
   skipped — docs only`, when `temper-review-plan` prints `docs only: yes`.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
-  Do what it asks, then move it to Ready.
+  Only your own `Answer:` comment on the card unblocks it.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
   Backlog.
 - **Between builds.** PR upkeep runs between card sessions, so a PR you merge or
@@ -733,8 +753,8 @@ a time, each in a fresh `claude -p` session that loads the `temper:card` skill.
 - **Upkeep that keeps failing.** When following a PR fails the same way five
   times in a row over at least 15 minutes (a token missing a permission, say), its
   card goes to Blocked with a `Needs you:` comment naming the error, and the error
-  is no longer logged every cycle. Fix the cause and move the card out of Blocked:
-  the watcher follows the PR again.
+  is no longer logged every cycle. Fix the cause and answer with an `Answer:`
+  comment: the watcher follows the PR again.
 - **Keeping PRs current.** When main moves, the watcher merges main into the PR's
   branch and pushes. It never rebases or force-pushes. A conflict sends the card
   back with a `Conflict:` comment naming the files, for a session to resolve; one
@@ -1080,7 +1100,7 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `/temper:work kaneo` and `/temper:project`
+### `/temper:work kaneo` and `/temper:team`
 
 They only write cards. Nothing is built until the watcher picks a card up.
 
@@ -1088,7 +1108,7 @@ They only write cards. Nothing is built until the watcher picks a card up.
 flowchart TD
     pre["Startup<br/>Board: and GitHub: lines, Node, the Kaneo key file"]:::temper
     kind{"Which command?"}:::temper
-    tgrill["The grill, in numbered rounds<br/>can offer a switch to /temper:project"]:::temper
+    tgrill["The grill, in numbered rounds<br/>can offer a switch to /temper:team"]:::temper
     card["One card in Backlog<br/>Story, Bug, Chore, Improvement or Spike"]:::temper
     ready(["You answer Move it to Ready now?"]):::you
     init["An Initiative in Grilling"]:::temper
@@ -1255,7 +1275,7 @@ It never merges.
   test first, and a refactor's steps add no tests — their proof is the baseline
   staying green. So temper moves the code itself, one narrow run at a time.
 - **A wide refactor is a project.** The local refactor route stops when the change is too
-  wide for one run. `/temper:project` plans it as Chores: add the new shape beside
+  wide for one run. `/temper:team` plans it as Chores: add the new shape beside
   the old, move callers in batches, delete the old. They build on one project
   branch and end in one pull request.
 - **One task at a time.** Parallel builds need integration and conflict handling
@@ -1304,7 +1324,7 @@ not run. These can only be settled by a real run:
   and what gets deleted before the PR.
 - **Chores, outside the board.** A docs or config change doesn't need a
   `/temper:work local` pipeline. A Chore card, from `/temper:work kaneo`
-  or `/temper:project`, is the exception.
+  or `/temper:team`, is the exception.
 - **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
 - **Merging by temper.** The watcher never merges a pull request into the default
   branch, and it doesn't rework a PR after your review.
@@ -1319,7 +1339,7 @@ temper/
 │   ├── review.md
 │   ├── cleanup.md
 │   ├── work.md              /temper:work: one piece of work, local or on the board
-│   ├── project.md           /temper:project: grill an Initiative tree onto the board
+│   ├── team.md              /temper:team: grill a card or Initiative tree onto the board
 │   └── board.md             /temper:board: check and fix a board's columns
 ├── skills/
 │   ├── start/               worktree from main, branch named for the work

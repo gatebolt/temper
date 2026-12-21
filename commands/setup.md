@@ -4,7 +4,7 @@ description: "Check a repo is ready for temper, link it to its Kaneo board and w
 
 # temper setup
 
-Run from the repo's main checkout. Five passes, in order. Each one ends in a
+Run from the repo's main checkout. Six passes, in order. Each one ends in a
 pass, or a stop that names what to fix.
 
 ## 1. Plugins and tools
@@ -107,14 +107,52 @@ Every field carries a value: a field with nothing to put in it says `none`.
 
 If the file already exists, show the differences field by field and keep only
 the changes the user confirms. An existing Gates line without the install step
-first is one of those differences: propose it with the install step added. Pass 4 adds the board's lines and writes the file.
+first is one of those differences: propose it with the install step added. Pass 5 adds the board's lines and writes the file.
 
 Done when every field has a value the user confirmed.
 
-## 4. Link the board
+## 4. A starter QA file
+
+The QA role checks every card by running the real product, following the repo's
+`.claude/skills/qa/SKILL.md`; `/temper:team` asks for it before a "go". When the
+file already exists on the default branch, say so and move on.
+
+Otherwise offer a starter and let the user decline. Write it with these sections,
+each filled from what the repo's files show (its README, `docker-compose.yml`,
+scripts, routes), then show it for the user to correct:
+
+```
+---
+name: qa
+description: "How to run this app and check it as a user would: its journeys and its regression list. Load when QA runs."
+---
+
+# QA
+
+## How to run the app
+
+<the commands that start it, the address it answers on, any seed data and logins>
+
+## Journeys
+
+<one numbered list per journey: what a user does, start to finish, and what they see>
+
+## Regression list
+
+<one line per behaviour that must keep working, each checkable by use>
+```
+
+QA reads the first section to start the product, the Journeys for an Epic's
+checks (L2) and the Regression list for the whole-product pass (L3); a card's own
+criteria (L1) come from the card. The file is left uncommitted: tell the user to
+commit it to the default branch, where QA reads it.
+
+Done when the file exists, or the user declined, or it was already there.
+
+## 5. Link the board
 
 The temper watcher builds cards into pull requests on GitHub, and
-`/temper:work kaneo` and `/temper:project` write cards to the board this pass links.
+`/temper:work kaneo` and `/temper:team` write cards to the board this pass links.
 `temper-preflight` and `temper-board` come with this plugin, on PATH while it is
 enabled; if one isn't found, call it by its full path under this plugin's `bin/`.
 
@@ -206,7 +244,7 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    - GitHub: <owner>/<repo>
    ```
 
-   Leave it uncommitted. Unless pass 5 puts it in the tools pull request, tell
+   Leave it uncommitted. Unless pass 6 puts it in the tools pull request, tell
    the user to commit it through their usual process: temper commands start
    only from a clean tree, and every worktree reads the committed copy. The
    watcher builds from what is on GitHub, so the file must reach the default
@@ -222,7 +260,7 @@ Done when the project is linked, `.claude/temper.md` is written with every field
 the `Build:` line, the `Board:` line and the `GitHub:` line, and the user knows
 about `npm install -g @gatebolt/temper` and `temper install`.
 
-## 5. Standard tools
+## 6. Standard tools
 
 Load `temper:standards`. When the user accepts tools on a first setup, the new
 `.claude/temper.md` goes in the tools pull request instead of being left

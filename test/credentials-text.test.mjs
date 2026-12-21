@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ROLE_SKILLS = ['rules', 'tech-lead', 'engineer', 'reviewer', 'qa', 'check', 'investigator'].map((r) => `skills/role-${r}/SKILL.md`);
-const FILES = ['skills/work-kaneo/SKILL.md', 'commands/project.md', 'commands/setup.md', ...ROLE_SKILLS];
+const FILES = ['skills/work-kaneo/SKILL.md', 'commands/team.md', 'commands/setup.md', ...ROLE_SKILLS];
 
 const NEGATED = /\b(never|not|don't|doesn't|no)\b/i;
 const RULES = [

@@ -1,6 +1,6 @@
 ---
 name: kinds
-description: "Settles the kind of an ask — bug, improvement, feature, refactor, new app or research — and the grill questions, card types and design step that kind needs. Load when /temper:work or /temper:project tells you to."
+description: "Settles the kind of an ask — bug, improvement, feature, refactor, new app or research — and the grill questions, card types and design step that kind needs. Load when /temper:work or /temper:team tells you to."
 ---
 
 # Kinds
@@ -29,18 +29,17 @@ Done when the user has confirmed a kind.
 
 ## 2. The kinds table
 
-| Kind | `/temper:work kaneo` | `/temper:project` |
+| Kind | `/temper:work kaneo` | `/temper:team` |
 |---|---|---|
-| bug | Bug card | — |
-| improvement | Improvement card | — |
-| feature | Story card | Initiative tree, when too big for one card |
-| refactor | Chore card | Initiative tree, for a wide refactor |
-| new app | switches to `/temper:project` | Initiative tree |
-| research | Spike card | — |
+| bug | Bug card | Bug card |
+| improvement | Improvement card | Improvement card |
+| feature | Story card | Story card, or an Initiative tree when too big for one card |
+| refactor | Chore card | Chore card, or an Initiative tree for a wide refactor |
+| new app | switches to `/temper:team` | Initiative tree |
+| research | Spike card | Spike card |
 
-A dash means that command never gets the kind: a bug, an improvement or a piece
-of research is one card, made with `/temper:work kaneo`. Inside a project tree, single
-cards of these types still appear wherever the work needs them.
+`/temper:team` covers every size: it makes one card or a tree, whichever the
+grill's size decision (its section 2, step 9) says.
 
 ## 3. Each kind's questions
 
@@ -55,7 +54,7 @@ grill with no card, and a stop that names another kind is a switch (§4).
 - **feature** and **improvement:** `${CLAUDE_PLUGIN_ROOT}/skills/work-feature/SKILL.md`, section `### A2. The grill`.
 - **refactor:** `${CLAUDE_PLUGIN_ROOT}/skills/work-refactor/SKILL.md`, section `## 3. The grill`.
   A refactor too wide for one card is a wide refactor, planned in
-  `/temper:project`; it is no longer a separate command.
+  `/temper:team`; it is no longer a separate command.
 - **new app:** the feature questions, for the app as a whole, then the design step.
 - **research:** the question to answer, what evidence would decide it, and the
   cards its answer affects.
@@ -68,12 +67,9 @@ An answer can show the ask is another kind: a feature that is really a bug, a
 refactor that adds behaviour. Say *This is really a <kind>: switching*, keep the
 grill record, and ask the new kind's questions in the next round.
 
-From `/temper:project`, a switch to a kind with a dash in §2's `/temper:project`
-column follows `/temper:project`'s section 2, step 2.
-
 From `/temper:work kaneo`, a switch to a kind that needs a project (§2's table) or to
 a feature that needs the design step (§5) goes through `temper:work-kaneo`'s
-existing switch to `/temper:project`.
+existing switch to `/temper:team`.
 
 Done when the grill asks the questions of the kind the work really is.
 
@@ -85,7 +81,7 @@ The design step runs for:
 - a wide refactor;
 - a feature that changes the data model, a public API or a cross-module interface.
 
-It runs in `/temper:project` only, after the kind's questions and before any card
-is drafted. A ticket whose ask needs it switches to `/temper:project` first.
+It runs in `/temper:team` only, after the kind's questions and before any card
+is drafted. A ticket whose ask needs it switches to `/temper:team` first.
 
 Done when the grill record says whether the design step runs: yes or no.

@@ -48,7 +48,7 @@ question, alone. Then go by the kind:
 - **bug**: load `temper:work-bug` with the ask.
 - **refactor**: load `temper:work-refactor` with the ask.
 - **research**: say *Research is a Spike card: use /temper:work kaneo.* and stop.
-- **new app**: say *A new app is a project: use /temper:project.* and stop.
+- **new app**: say *A new app is a project: use /temper:team.* and stop.
 
 The loaded skill asks the kind's own questions and does not ask the kind again.
 When its grill shows another kind, it stops and the user runs
