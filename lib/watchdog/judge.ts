@@ -5,7 +5,7 @@ import { MINUTE_MS } from '../time-cost.ts';
 export type Issue = { kind: 'watcher-frozen' | 'quiet-session'; since: string; ticket?: string };
 
 // The status.json fields the watchdog reads: the last poll, and the role session running, if any.
-export type JudgedStatus = {
+type JudgedStatus = {
   lastPollAt: string | null;
   session: { ticket: string; lastActivityAt: string } | null;
 };
@@ -27,13 +27,13 @@ export function judge({
   frozenMinutes: number;
   // When the watchdog started. A poll from before that is the last run's, which the watcher has not yet had the chance to
   // replace: it is not judged until `frozenMinutes` after the start.
-  startedAt?: number;
+  startedAt: number;
 }): Issue[] {
   const issues: Issue[] = [];
   if (!status) return issues;
   const { lastPollAt, session } = status;
-  const isStale = startedAt !== undefined && Date.parse(lastPollAt ?? '') < startedAt;
-  const isGrace = isStale && minutesSince(new Date(startedAt).toISOString(), now) <= frozenMinutes;
+  const isGrace =
+    lastPollAt !== null && Date.parse(lastPollAt) < startedAt && now - startedAt <= frozenMinutes * MINUTE_MS;
   if (lastPollAt && !isGrace && minutesSince(lastPollAt, now) > frozenMinutes) {
     issues.push({ kind: 'watcher-frozen', since: lastPollAt });
   }

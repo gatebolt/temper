@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { claudeCodeRunner } from '../lib/team/runners/claude-code.ts';
+import { claudeCodeRunner, commandLine } from '../lib/team/runners/claude-code.ts';
 import type { RunSpec } from '../lib/team/runner.ts';
 
 const TIERS = { basic: 'haiku', standard: 'sonnet', strong: 'opus' };
-const runner = (modelTiers = TIERS) => claudeCodeRunner({ claude: '/bin/claude', pluginDir: '/plugin', modelTiers });
+const runner = (modelTiers = TIERS) => {
+  const o = { claude: '/bin/claude', pluginDir: '/plugin', modelTiers, now: Date.now };
+  return { ...claudeCodeRunner(o), command: (s: RunSpec) => commandLine(o, s) };
+};
 
 const spec = (over: Partial<RunSpec> = {}): RunSpec => ({
   role: 'engineer',

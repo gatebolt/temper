@@ -47,7 +47,6 @@ export interface Run {
 }
 
 export interface AgentRunner {
-  command(spec: RunSpec): { command: string; args: string[] };
   // The model name a tier runs as.
   model(tier: Tier): string;
   start(spec: RunSpec, onEvent: (e: RunEvent) => void): Run;

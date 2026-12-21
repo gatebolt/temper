@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-12-21T12:00:00.000Z');
 const ago = (minutes: number) => new Date(NOW - minutes * MIN).toISOString();
 type Session = { ticket: string; lastActivityAt: string };
 const ask = (lastPollAt: string | null, session: Session | null = null, frozenMinutes = 15) =>
-  judge({ status: { lastPollAt, session }, now: NOW, quietMinutes: 15, frozenMinutes });
+  judge({ status: { lastPollAt, session }, now: NOW, quietMinutes: 15, frozenMinutes, startedAt: 0 });
 
 test('a poll older than 15 minutes is a frozen watcher, and 14 minutes is not', () => {
   assert.deepEqual(ask(ago(16)), [{ kind: 'watcher-frozen', since: ago(16) }]);
@@ -35,7 +35,7 @@ test('a stale poll from before the watchdog started is not a frozen watcher unti
 
 test('no poll yet, or no status at all, is not a frozen watcher', () => {
   assert.deepEqual(ask(null), []);
-  assert.deepEqual(judge({ status: null, now: NOW, quietMinutes: 15, frozenMinutes: 15 }), []);
+  assert.deepEqual(judge({ status: null, now: NOW, quietMinutes: 15, frozenMinutes: 15, startedAt: 0 }), []);
 });
 
 test('the frozen threshold follows the watchdogFrozenMinutes setting', () => {
