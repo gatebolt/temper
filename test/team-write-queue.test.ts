@@ -60,6 +60,47 @@ test('a failed write is retried in order and never dropped', async () => {
   assert.ok(clock.sleeps[1] > clock.sleeps[0]);
 });
 
+test('a write refused for good is said once, recorded and dropped, and the writes behind it run', async () => {
+  const { clock, now, sleep } = fakeClock();
+  const said: string[] = [];
+  const q = createWriteQueue({ perMinute: 100, now, sleep, say: (line) => said.push(line) });
+  const done: string[] = [];
+  for (const status of [403, 404, 400]) {
+    q.push(async () => {
+      throw Object.assign(new Error(`refused ${status}`), { status });
+    });
+  }
+  q.push(async () => void done.push('after'));
+  await q.flush();
+  assert.deepEqual(done, ['after']);
+  assert.equal(said.length, 3);
+  assert.match(said[0], /refused 403/);
+  assert.deepEqual(
+    q.failed().map((f) => f.error),
+    ['refused 403', 'refused 404', 'refused 400'],
+  );
+  assert.deepEqual(clock.sleeps, []);
+});
+
+test('a rate limit, a timeout, a server error and a network error are tried again', async () => {
+  const { now, sleep } = fakeClock();
+  const q = createWriteQueue({ perMinute: 100, now, sleep, say: () => {} });
+  const done: number[] = [];
+  for (const status of [429, 408, 503, undefined]) {
+    let failed = false;
+    q.push(async () => {
+      if (!failed) {
+        failed = true;
+        throw Object.assign(new Error('try later'), { status });
+      }
+      done.push(status ?? 0);
+    });
+  }
+  await q.flush();
+  assert.deepEqual(done, [429, 408, 503, 0]);
+  assert.deepEqual(q.failed(), []);
+});
+
 test('flush with nothing queued resolves at once', async () => {
   const { now, sleep } = fakeClock();
   await createWriteQueue({ perMinute: 100, now, sleep, say: () => {} }).flush();

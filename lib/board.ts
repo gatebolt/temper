@@ -97,6 +97,9 @@ export function githubOf(description: unknown) {
 const sameRepo = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
 // `session`: the client's Kaneo sign-in, which downloads send.
+// Something the board doesn't have, with the status Kaneo gives one: a write to it is refused for good.
+const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
+
 export function createBoard({ client, projectId, workspaceId, events = () => {}, fetch = globalThis.fetch, session }: {
   client: Client;
   projectId: string;
@@ -268,7 +271,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const number = await numberOf(text);
     const cards = await listCards();
     const card = number ? cards.find((c) => c.number === Number(number)) : cards.find((c) => c.id === text);
-    if (!card) throw new Error(`no card matches ${text}`);
+    if (!card) throw notFound(`no card matches ${text}`);
     return card;
   }
 
@@ -283,7 +286,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
       if (err.status === 404) return null;
       throw err;
     });
-    if (task?.projectId !== projectId) throw new Error(`no card matches ${text}`);
+    if (task?.projectId !== projectId) throw notFound(`no card matches ${text}`);
     return { id: task.id, number: task.number };
   }
 
@@ -320,7 +323,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
       throw new Error(`unknown card type ${JSON.stringify(type ?? '')}: use one of ${TYPES.join(', ')}`);
     }
     const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
-    if (!slug) throw new Error(`no column named ${column}`);
+    if (!slug) throw notFound(`no column named ${column}`);
     const task = await client.request('POST', `/task/${projectId}`,
       { title, description, priority: 'no-priority', status: slug });
     await attachLabel(task, `type:${type}`);
@@ -361,7 +364,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const card = await target(ref);
     const cols = await columns();
     const to = cols.find((c) => sameColumn(c.name, column));
-    if (!to) throw new Error(`no column named ${column}`);
+    if (!to) throw notFound(`no column named ${column}`);
     // A task carries its column as a slug in status.
     const { status } = await client.request('GET', `/task/${card.id}`);
     // Already there: nothing moves, so nothing is logged and no move comment is made. A note is still said.

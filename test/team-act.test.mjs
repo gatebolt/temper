@@ -276,3 +276,14 @@ test('act bug-card makes a Bug in Ready that blocks the named card', async () =>
   assert.deepEqual(cards.find((c) => c.id === s.epic.id).blockedBy, []);
   assert.deepEqual(cards.find((c) => c.id === s.task.id).blockedBy, [bug.id]);
 });
+
+test('a write to a card deleted from the board is dropped, and the writes behind it run', async () => {
+  const s = await setup();
+  fake.state.tasks = fake.state.tasks.filter((t) => t.id !== s.task.id);
+  await s.run([{ kind: 'label', name: 'role:engineer' }]);
+  s.q.push(async () => s.posted.push('after'));
+  await s.q.flush();
+  assert.equal(s.q.failed().length, 1);
+  assert.match(s.q.failed()[0].error, /no card matches/);
+  assert.ok(s.posted.includes('after'));
+});
