@@ -41,7 +41,7 @@ import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
-import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
+import { landingEntry, sessionEntry } from './time-cost.ts';
 import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
@@ -58,7 +58,6 @@ import {
   pickAcross,
   projectBlockMove,
   topOf,
-  treeOf,
   wrapUpDue,
 } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
@@ -91,6 +90,7 @@ import { rightsProblem } from './watch/bot-rights.ts';
 import { forbidden, isForbidden, onBoard, skip } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block, watcherFixRound } from './watch/block.ts';
+import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
 
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
@@ -104,36 +104,6 @@ function formatLimit(ms: number) {
   if (ms % 60_000 === 0) return `${ms / 60_000} min`;
   if (ms % 1000 === 0) return `${ms / 1000} s`;
   return `${ms} ms`;
-}
-
-// A time entry is a courtesy to the board: a refusal is a note, never a block, and is not retried.
-async function logTime(o: Options, m: Memo, ctx: Ctx, card: Card, start: number, end: number, description: string) {
-  m.timeEntries.delete(card.id);
-  try {
-    await ctx.board.timeEntry(card.id, { start, end, description: redact(description, o.secrets(), '[redacted]') });
-  } catch (err) {
-    o.post(`watch: note — time entry for ${card.ticket} failed: ${firstLine(err)}`);
-  }
-}
-
-// Keeps the `## Time and cost` section of the Initiative over `card`, if it has one. A courtesy too: a failure is a
-// note. Entries already read are kept in memory, as every read counts towards Kaneo's rate limit.
-async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: string }) {
-  const known = ctx.cards.find((c) => c.id === card.id);
-  const top = known && topOf(known, ctx.cards);
-  if (top?.type !== 'initiative') return;
-  try {
-    const cards = await ctx.board.listCards();
-    const initiative = cards.find((c) => c.id === top.id);
-    if (!initiative) return;
-    for (const { id } of treeOf(initiative, cards)) {
-      if (!m.timeEntries.has(id)) m.timeEntries.set(id, await ctx.board.timeEntries(id));
-    }
-    const table = timeAndCostTable(initiative, cards, m.timeEntries);
-    await ctx.board.rewriteDescription(initiative, (text) => withTimeAndCost(text, table));
-  } catch (err) {
-    o.post(`watch: note — time and cost of ${top.ticket} failed: ${firstLine(err)}`);
-  }
 }
 
 function hasOwnCommits(clone: string, main: string) {
