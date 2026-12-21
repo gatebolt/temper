@@ -39,7 +39,7 @@ export default tseslint.config(
               message: 'the pure core does no I/O: Node built-ins belong in lib/team.',
             },
             {
-              regex: '(^|/)(board|kaneo|session|safe-git)\\.ts$|(^|/)githost/',
+              regex: '^\\.\\./.*(^|/)(board|kaneo|kaneo-auth|session|safe-git)\\.ts$|^\\.\\./.*githost/',
               message: 'the pure core does no I/O: Kaneo, sessions and git belong in lib/team.',
               allowTypeImports: true,
             },
