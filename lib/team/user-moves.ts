@@ -17,13 +17,16 @@ const MOVES: Record<string, 'ready' | 'backlog' | 'done'> = {
   [COLUMN.done]: 'done',
 };
 
-// The text of the latest user comment after `since` that starts with `Answer:`, else null.
+// The text of the latest user comment after `since` that starts with `Answer:` and says something.
+// Times are compared as instants; an unparseable time is not after anything.
 function latestAnswer(card: UserCard, botId: string, since: string): string | null {
-  const found = card.comments
-    .filter((c) => c.authorId !== botId && c.createdAt > since && c.text.trimStart().startsWith(ANSWER))
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
-    .at(-1);
-  return found ? found.text.trimStart().slice(ANSWER.length).trim() : null;
+  const blockedAt = Date.parse(since);
+  const answers = card.comments
+    .filter((c) => c.authorId !== botId && Date.parse(c.createdAt) > blockedAt)
+    .map((c) => ({ at: Date.parse(c.createdAt), text: c.text.trimStart() }))
+    .filter((c) => c.text.startsWith(ANSWER) && c.text.slice(ANSWER.length).trim() !== '')
+    .sort((a, b) => a.at - b.at);
+  return answers.at(-1)?.text.slice(ANSWER.length).trim() ?? null;
 }
 
 export function userEvents(card: UserCard, botId: string, since: string): Event[] {

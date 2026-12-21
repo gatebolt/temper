@@ -65,3 +65,20 @@ test('a move by the bot is ignored', () => {
   const facts = card({ column: 'Ready', movedTo: { column: 'Ready', byUser: false } });
   assert.deepEqual(userEvents(facts, BOT, SINCE), []);
 });
+
+test('a comment at the same instant in another precision is not after the block', () => {
+  const comments = [say('Answer: yes', USER, '2026-12-20T10:00:00Z')];
+  assert.deepEqual(userEvents(card({ comments }), BOT, SINCE), []);
+});
+
+test('a comment with a time zone offset is compared as an instant', () => {
+  const early = say('Answer: early', USER, '2026-12-20T10:30:00+01:00');
+  const late = say('Answer: late', USER, '2026-12-20T10:30:00-01:00');
+  assert.deepEqual(userEvents(card({ comments: [early] }), BOT, SINCE), []);
+  assert.deepEqual(userEvents(card({ comments: [late] }), BOT, SINCE), [{ kind: 'answer', text: 'late' }]);
+});
+
+test('an empty Answer: is not an answer', () => {
+  const comments = [say('Answer: real'), say('Answer:   ', USER, LATER)];
+  assert.deepEqual(userEvents(card({ comments }), BOT, SINCE), [{ kind: 'answer', text: 'real' }]);
+});
