@@ -695,8 +695,8 @@ export async function landCard({
   return finishInitiativeFix(land);
 }
 
-// The project's one PR, from its branch to main, with the Initiative's wrap-up as its body: the open one, or a new
-// one. Returns { number, url }.
+// The project's one PR, from its branch to main, with any `## Wrap-up` the user wrote on the Initiative as its body:
+// the open one, or a new one. Returns { number, url }.
 export async function openProjectPr({ initiative, board, host, branch, prs, projectId, sessions = [], version }: {
   initiative: Card; board: Board; host: GitHost; branch: string; prs: PrStore; projectId: string;
   sessions?: string[]; version: string | null;

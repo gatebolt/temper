@@ -150,7 +150,7 @@ you've said so.
    its `## Design` section when it has one. Then create or update the draft
    cards in Backlog, once the design is OK when step 4 runs
    (`card-create … '{"type":"story","title":"…","description":"…","column":"Backlog","parent":"#2"}'`). Fill each card's contents for its type:
-   - **Initiative:** ask, grill record, scope, out-of-scope, wrap-up.
+   - **Initiative:** ask, grill record, scope, out-of-scope.
    - **Epic:** goal, scope, Constraints, child stories, integration and live-test results.
    - **Story:** user-story line, acceptance criteria, Out of scope, Constraints, task
      checklist, blocked by / blocks, Decisions, activity log, branch name, and review record.
@@ -289,7 +289,7 @@ The command ends here. Tell the user:
   handoff. A single card gets its own branch and a pull request to the default
   branch. A tree builds on a project branch started from the latest default
   branch. Each finished card is squash-merged onto that branch and moves to Done.
-  After the Initiative's wrap-up, the watcher opens one pull request from the
+  Once QA level 3 passes on the Initiative, the watcher opens one pull request from the
   project branch to the default branch, waits on its CI, and moves the Initiative
   to In Review with the PR link. Merging it is the user's: a merged PR moves the
   Initiative to Done, one closed unmerged moves it to Backlog.

@@ -705,8 +705,8 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
   the Initiative's description, added up from those entries: a row per card, a
   subtotal per epic, and a total that counts each session once. Time includes
   landings. A cost it doesn't know shows as `unknown` and isn't in the sum.
-- **A docs-only Chore** adds no tests and skips the live test, saying `Live test:
-  skipped — docs only`, when `temper-review-plan` prints `docs only: yes`.
+- **A docs-only Chore**, whose plan touches only Markdown files, adds no tests
+  and skips QA.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
   Only your own `Answer:` comment on the card answers it: an `Answer:` comment answers and unblocks it, and a move to Ready retries.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
@@ -740,11 +740,10 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
   `project/KAN-1-billing`), from `origin/main` when its first card starts; one
   made before with a lowercase ticket is still found and reused. Each card branches from it, and each finished
   card is gated and squash-merged onto it, then moves to Done: no pull
-  request per card. Once every epic is Done, a wrap-up session writes the
-  Initiative's wrap-up, which becomes the pull request's body, and puts any gaps
-  in Backlog. Then the watcher opens one pull request from the project branch.
-  A gap built after the project's pull request merged (its Initiative Done) is
-  built as a ticket, with its own pull request to main.
+  request per card. Once every epic is Done and QA level 3 passes on the
+  Initiative, the watcher opens one pull request from the project branch. A card
+  built after the project's pull request merged (its Initiative Done) is built
+  as a ticket, with its own pull request to main.
 - **GitHub having a bad moment.** A land that fails on `gh` or the network
   leaves the card labelled and tries again next cycle.
 - **CI.** Green moves the card (or the Initiative) to In Review with the PR link.
@@ -1146,7 +1145,7 @@ flowchart TD
 
     ticket["Ticket: gates, push the branch<br/>open a PR to main"]:::temper
     project["Project card: gates, squash-merge<br/>onto the project branch, Done"]:::temper
-    wrap["Every epic Done: wrap-up<br/>one PR from the project branch"]:::temper
+    wrap["Every epic Done, QA level 3 passed<br/>one PR from the project branch"]:::temper
     ci{"CI on the PR"}:::temper
     review["In Review, with the PR link"]:::temper
     back["Red CI, a failed land or a conflict<br/>back to In Progress, a fix round"]:::temper
@@ -1177,15 +1176,14 @@ flowchart TD
 | You type a command | `/to-spec` | — | — | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
 | Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher, unattended | the watcher, a fresh session per card |
-| Review seats | 5 | 6 | 6 | 6 | 0 | scaled to the diff | scaled to the diff, per card |
+| Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then 6 | a Reviewer per task, then 6, per card |
 | Fixes return to the gates | yes | yes | yes | no | no | yes | yes |
 | Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the project |
 
 The local feature route has five review seats rather than six because Superpowers' build loop
-already ran the quality review on the whole branch. A card's review is scaled to
-its diff by `temper-review-plan`: a full or light panel, with or without the
-quality seat. A light panel drops Comments and Security. Architecture sits on
-every panel except where the diff has no code.
+already ran the quality review on the whole branch. On the board, a Reviewer on
+another model checks each task's diff, and then the Check runs the full panel on
+the whole branch.
 
 ## The shared ending
 
