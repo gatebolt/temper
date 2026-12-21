@@ -7,7 +7,7 @@ import { removeWorktree, scratchGit, userIdentity } from '../land.ts';
 import type { LandResult } from '../land.ts';
 import { distrustedConfig, gitHead, isolatedGitEnv, ticketBranches } from '../safe-git.ts';
 import type { Event } from '../team/types.ts';
-import { COLUMN, topOf, treeOf } from '../workflow.ts';
+import { COLUMN, isContainer, topOf, treeOf } from '../workflow.ts';
 import { type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
 import { redact } from '../events.ts';
 import { prStore } from '../prs.ts';
@@ -17,7 +17,7 @@ type Landing = { cardId: string; event: Event };
 
 const isDone = (c: Card) => c.column === COLUMN.done;
 
-const isWork = (c: Card) => c.type !== 'epic' && c.type !== 'initiative';
+const isWork = (c: Card) => !isContainer(c);
 
 // Every Epic above the card, nearest first.
 function epicsAbove(card: Card, cards: Card[]) {

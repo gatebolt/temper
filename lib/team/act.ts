@@ -8,7 +8,7 @@ import { writePause } from '../vm/pause.ts';
 import { handBack, markBlocked } from '../watch/card-state.ts';
 import { baseOf } from '../watch/landing.ts';
 import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
-import { COLUMN, LABEL, topOf } from '../workflow.ts';
+import { COLUMN, LABEL, projectOf } from '../workflow.ts';
 import { ensureWorktree, mergeBase, removeScratch, statusLine, wipCommit } from './act-git.ts';
 import { blockedNote, bugTitle } from './display.ts';
 import { startRole, type RoleSession, type RoleStep } from './role-session.ts';
@@ -86,17 +86,16 @@ function pause(a: Act, { until, quiet }: { until?: string; quiet?: true }) {
 
 // The Initiative whose project the blocked card is in, if any: a Bug made for it goes in its tree, so it is built
 // onto the project branch like any card there.
-function projectOf(a: Act, ticket: string) {
+function projectIdOf(a: Act, ticket: string) {
   const blocked = a.ctx.cards.find((c) => c.ticket === ticket);
-  const top = blocked && topOf(blocked, a.ctx.cards);
-  return top?.type === 'initiative' && top.column !== COLUMN.done ? top.id : undefined;
+  return blocked ? projectOf(blocked, a.ctx.cards)?.id : undefined;
 }
 
 // Made once, however often the write is tried; linked once made.
 function bugCard(a: Act, action: Extract<Action, { kind: 'bug-card' }>) {
   const text = clean(a, action.text);
   const title = bugTitle(text) || `A bug found on ${a.card.ticket}`;
-  const parent = projectOf(a, action.blocks);
+  const parent = projectIdOf(a, action.blocks);
   let made: Card | null = null;
   a.q.push(async () => {
     made ??= await a.ctx.board.createCard({

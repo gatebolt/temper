@@ -8,7 +8,7 @@ import { MOVE_MARKER } from '../board.ts';
 import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
 import { firstLine } from '../watch/options.ts';
 import { prStore } from '../prs.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, isContainer } from '../workflow.ts';
 import { act } from './act.ts';
 import { loadCounters, saveCounters } from './counters-store.ts';
 import { decide } from './decide.ts';
@@ -49,7 +49,7 @@ const isStart = (a: Action): a is StartAction => a.kind === 'start' || a.kind ==
 // ended session's comment, its wip commit and a usage-limit pause stand, and its counters stay as they were. An Epic's
 // or Initiative's QA on landed work runs whatever its column.
 const PARKED = new Set<string>([COLUMN.backlog, COLUMN.done]);
-export const isParked = (card: Card) => PARKED.has(card.column) && card.type !== 'epic' && card.type !== 'initiative';
+export const isParked = (card: Card) => PARKED.has(card.column) && !isContainer(card);
 const KEPT_WHEN_PARKED = new Set<Action['kind']>(['comment', 'wip-commit', 'pause']);
 const parkedOr = (card: Card, d: Decision): Decision =>
   isParked(card) ? { ...d, actions: d.actions.filter((a) => KEPT_WHEN_PARKED.has(a.kind)) } : d;

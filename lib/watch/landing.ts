@@ -6,7 +6,7 @@ import type { PrRecord, PrStore } from '../prs.ts';
 import { distrustedConfig, runGit } from '../safe-git.ts';
 import { slugOf } from '../conventional.ts';
 import { MINUTE_MS, landingEntry } from '../time-cost.ts';
-import { COLUMN, LABEL, isTicket, topOf } from '../workflow.ts';
+import { COLUMN, LABEL, isTicket, projectOf } from '../workflow.ts';
 import { type Options, type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
 import { setCurrent } from './status.ts';
 import {
@@ -48,8 +48,8 @@ function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
 export function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
   if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
   if (isTicket(card)) return ctx.main;
-  const top = topOf(card, ctx.cards);
-  return top.type === 'initiative' && top.column !== COLUMN.done ? ensureProjectBranch(o, ctx, top) : ctx.main;
+  const project = projectOf(card, ctx.cards);
+  return project ? ensureProjectBranch(o, ctx, project) : ctx.main;
 }
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that

@@ -9,7 +9,7 @@ import type { CycleOptions, Ctx, FlowLead, Memo } from '../watch/options.ts';
 import { firstLine } from '../watch/options.ts';
 import { DEFAULT_TEAM_SETTINGS } from '../watch/settings.ts';
 import { asPicked } from '../watch/status.ts';
-import { COLUMN, LABEL, epicRollUp, pickAcross } from '../workflow.ts';
+import { COLUMN, LABEL, epicRollUp, isContainer, pickAcross } from '../workflow.ts';
 import { act } from './act.ts';
 import {
   answers,
@@ -178,8 +178,7 @@ function pauseOver({ st, f }: Ctl): CardEvent[] {
 // A card is worked on In Progress; an Epic's or Initiative's QA on landed work runs whatever its column, Testing or
 // Done included, unless the card waits on the user.
 const stillWanted = (card: Card) =>
-  card.column === COLUMN.inProgress ||
-  ((card.type === 'epic' || card.type === 'initiative') && card.column !== COLUMN.blocked);
+  card.column === COLUMN.inProgress || (isContainer(card) && card.column !== COLUMN.blocked);
 
 // A start left waiting goes first, if its card is still being worked on. Returns whether there was one.
 async function startQueued(c: Ctl, ctxs: Ctx[]) {

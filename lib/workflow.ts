@@ -33,6 +33,15 @@ export function topOf(card: Card, cards: Card[]) {
   return top;
 }
 
+// An Epic or Initiative: a card that holds others and is never built itself.
+export const isContainer = (card: { type?: string | null }) => card.type === 'epic' || card.type === 'initiative';
+
+// The open Initiative a card is in, whose project branch its work lands on, or null.
+export function projectOf(card: Card, cards: Card[]) {
+  const top = topOf(card, cards);
+  return top.type === 'initiative' && top.column !== COLUMN.done ? top : null;
+}
+
 export const isTicket = (card: Card) => !card.parentId && card.type !== 'initiative';
 
 export function treeOf(top: Card, cards: Card[]) {

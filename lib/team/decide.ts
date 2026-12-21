@@ -25,7 +25,7 @@ import { engineerTier } from './models.ts';
 import { CARD_TASK, nextStep } from './pipeline.ts';
 import { qaDue } from './qa-levels.ts';
 import type { Action, BlockQuestion, CardFacts, Counters, Decision, Event, TeamSettings } from './types.ts';
-import { LABEL } from '../workflow.ts';
+import { isContainer, LABEL } from '../workflow.ts';
 
 type Of<K extends Event['kind']> = Extract<Event, { kind: K }>;
 type Handler<K extends Event['kind']> = (f: CardFacts, c: Counters, e: Of<K>, s: TeamSettings) => Decision;
@@ -183,7 +183,7 @@ function oneBlock(actions: Action[]): Action[] {
 
 export function decide(facts: CardFacts, counters: Counters, event: Event, settings: TeamSettings): Decision {
   let d: Decision;
-  if (facts.type === 'epic' || facts.type === 'initiative') d = container(facts, counters, event);
+  if (isContainer(facts)) d = container(facts, counters, event);
   else {
     const handler = HANDLERS[event.kind] as Handler<Event['kind']> | undefined;
     d = handler ? handler(facts, counters, event, settings) : noRule(facts, counters, String(event.kind));
