@@ -4,12 +4,14 @@ import type { Card } from '../board.ts';
 import type { CycleOptions, Ctx } from '../watch/options.ts';
 import type { CardEvent, Flow, StartAction } from './flow-lead-events.ts';
 import { interrupted, type Running, runningRecord } from './flow-lead-session.ts';
-import { loadPending, type Pending, savePending, takeLandings } from './pending.ts';
+import { loadPending, type Pending, type PendingRunning, savePending, takeLandings } from './pending.ts';
 
 export type Queued = { ctx: Ctx; card: Card; action: StartAction };
 export type Saved = Pick<Pending, 'queued' | 'running'>;
 // What a watcher holds of the saved entries: the starts it queued, and what still waits for a board to be read.
 type Held = { queued: Queued[]; saved: Saved | null };
+// A died event for a session an earlier watcher left running, with the record it came from.
+export type TakenUp = CardEvent & { record?: PendingRunning };
 
 // The card a saved entry names, on a board read this cycle; a card gone is said once.
 function cardOf(f: Flow, ctxs: Ctx[], { projectId, cardId }: { projectId: string; cardId: string }) {
@@ -35,7 +37,7 @@ function onRead<T extends { projectId: string }>(list: T[], ctxs: Ctx[]) {
 
 // What a stopped or crashed watcher left: its starts waiting, queued again; its sessions running, gone now, each its
 // card's died event. Those whose board isn't read yet wait for a cycle that reads it.
-export function takeUp(st: Held, f: Flow, ctxs: Ctx[]): CardEvent[] {
+export function takeUp(st: Held, f: Flow, ctxs: Ctx[]): TakenUp[] {
   st.saved ??= { queued: loadPending(f.o).queued, running: loadPending(f.o).running };
   const queued = onRead(st.saved.queued, ctxs);
   const running = onRead(st.saved.running, ctxs);
@@ -46,8 +48,13 @@ export function takeUp(st: Held, f: Flow, ctxs: Ctx[]): CardEvent[] {
   }
   return interrupted(running.now).flatMap(({ record, event }) => {
     const found = cardOf(f, ctxs, record);
-    return found ? [{ ...found, event }] : [];
+    return found ? [{ ...found, event, record }] : [];
   });
+}
+
+// A taken-up record whose handling failed waits in flow.json for the next cycle, so its wip commit is not lost.
+export function putBack(st: Held, e: TakenUp) {
+  if (e.record) st.saved?.running.push(e.record);
 }
 
 // What the next watcher takes up: the starts waiting, and the sessions running, with what is still saved.

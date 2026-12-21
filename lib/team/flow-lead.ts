@@ -31,7 +31,7 @@ import {
   sayStopped,
 } from './flow-lead-session.ts';
 import { recordStarted } from './counters-store.ts';
-import { landings, type Queued, type Saved, saveWaiting, takeUp } from './flow-lead-saved.ts';
+import { landings, putBack, type Queued, type Saved, saveWaiting, takeUp } from './flow-lead-saved.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
 import type { TeamSettings } from './types.ts';
 import { createWriteQueue, type WriteQueue } from './write-queue.ts';
@@ -255,7 +255,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   const touched = new Set<string>();
   for (const e of found) {
     touched.add(e.card.id);
-    busy = (await handleSafely(f, e)) || busy;
+    busy = (await handleSafely(f, e, () => putBack(st, e))) || busy;
     st.pauseUntil = f.pauseUntil;
   }
   flag.done();

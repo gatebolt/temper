@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -89,6 +89,25 @@ test('a watcher restarted mid-session saves the WIP, counts the retry and tells 
   assert.match(log, /^chore\(KAN-1\): wip before retry$/m);
   assert.equal(git(['-C', t.clone(), 'show', 'feat/KAN-1-thing:half.txt']), 'half');
   assert.equal(t.ghState().prs.length, 1);
+});
+
+test('an interrupted session whose handling fails stays in flow.json until a later cycle handles it', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+    script: team({ 'KAN-1:engineer@1': [{ sh: 'echo half > half.txt' }, { sleep: 20_000 }] }) });
+  await waitFor(async () => (await runCycle(t.opts)) && t.calls().length === 2, 'the engineer running');
+  await waitFor(() => existsSync(join(t.clone(), '.claude', 'worktrees', 'KAN-1-thing', 'half.txt')), 'its half work');
+  process.kill(t.calls()[1].pid, 'SIGKILL');
+  // git refuses the wip commit while the lock is there, so the new watcher's first try at the record fails.
+  const lock = join(t.clone(), '.git', 'worktrees', 'KAN-1-thing', 'index.lock');
+  writeFileSync(lock, '');
+  const opts = { ...t.opts };
+  await runCycle(opts);
+  assert.deepEqual(pending(t).running.map((r) => r.role), ['engineer']);
+  assert.equal(t.calls().length, 2, 'nothing reran without its wip commit');
+  rmSync(lock);
+  await settle(opts);
+  assert.match(t.calls()[2].note ?? '', /interrupted by a restart/);
+  assert.match(git(['-C', t.clone(), 'log', '--format=%s', 'feat/KAN-1-thing']), /^chore\(KAN-1\): wip before retry$/m);
 });
 
 test('a session the watcher stopped at shutdown resumes without counting a retry', async () => {

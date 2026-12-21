@@ -209,11 +209,12 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
 }
 
 // handle, with any failure said once rather than thrown: one card's trouble never stops the others.
-export async function handleSafely(f: Flow, e: CardEvent): Promise<boolean> {
+export async function handleSafely(f: Flow, e: CardEvent, onFail = () => {}): Promise<boolean> {
   try {
     return await handle(f, e);
   } catch (err) {
     f.o.noteOnce(`${e.card.ticket} watch: note — ${e.event.kind} not acted on: ${firstLine(err)}`);
+    onFail();
     return false;
   }
 }
