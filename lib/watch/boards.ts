@@ -1,5 +1,5 @@
 import { createBoard, listSeen } from '../board.ts';
-import type { Card } from '../board.ts';
+import type { Card, LinkedBoard } from '../board.ts';
 import { redact } from '../events.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
@@ -19,8 +19,17 @@ export function noteUntyped(o: Options, m: Memo, cards: Card[]) {
 
 // A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
 export async function openBoards(o: CycleOptions, m: Memo) {
+  const boards = await listedBoards(o);
   const ctxs: Ctx[] = [];
-  const seen = new Set();
+  for (const project of boards) {
+    const ctx = await openBoard(o, m, project);
+    if (ctx) ctxs.push(ctx);
+  }
+  forgetUnlisted(m, new Set(boards.map((project) => project.id)));
+  return ctxs;
+}
+
+async function listedBoards(o: CycleOptions) {
   const { boards, problems } = resolveWatchList(o.watch, await listSeen(o.client));
   for (const problem of problems) o.post(`watch: bad entry — ${problem}`);
   if (problems.length) {
@@ -30,48 +39,58 @@ export async function openBoards(o: CycleOptions, m: Memo) {
         'fix it with temper boards',
     );
   }
-  for (const project of boards) {
-    seen.add(project.id);
-    const name = `${project.name} (${project.github})`;
-    const why = await rightsProblem(o, m, project.workspaceId);
-    if (why) {
-      skip(o, m, project.id, name, why);
-      continue;
-    }
-    const opened = openClone(o, project);
-    if (opened.problem) {
-      if (m.waiting.get(project.id) !== opened.problem) o.post(`watch: waiting — ${name}: ${opened.problem}`);
-      m.waiting.set(project.id, opened.problem);
-      m.skipped.set(project.id, {
-        name,
-        reason: redact(opened.problem, o.secrets()),
-        passes: opened.passes ?? false,
-        fix: opened.fix ?? null,
-      });
-      continue;
-    }
-    m.waiting.delete(project.id);
-    const board = createBoard({
-      client: o.client,
-      projectId: project.id,
-      workspaceId: project.workspaceId,
-      events: o.post,
-      fetch: o.fetch,
-    });
-    let cards: Card[];
-    try {
-      cards = await board.listCards();
-    } catch (err) {
-      if (!isForbidden(err)) throw err;
-      forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
-      continue;
-    }
-    m.skipped.delete(project.id);
-    ctxs.push({ projectId: project.id, workspaceId: project.workspaceId, name, board, ...(opened as Cloned), cards });
+  return boards;
+}
+
+// The board with its clone and cards, or null when it sits this cycle out.
+async function openBoard(o: CycleOptions, m: Memo, project: LinkedBoard): Promise<Ctx | null> {
+  const name = `${project.name} (${project.github})`;
+  const why = await rightsProblem(o, m, project.workspaceId);
+  if (why) {
+    skip(o, m, project.id, name, why);
+    return null;
   }
-  for (const id of m.waiting.keys()) if (!seen.has(id)) m.waiting.delete(id);
-  for (const id of m.skipped.keys()) if (!seen.has(id)) m.skipped.delete(id);
-  return ctxs;
+  const cloned = cloneOrWait(o, m, project, name);
+  if (!cloned) return null;
+  const board = createBoard({
+    client: o.client,
+    projectId: project.id,
+    workspaceId: project.workspaceId,
+    events: o.post,
+    fetch: o.fetch,
+  });
+  let cards: Card[];
+  try {
+    cards = await board.listCards();
+  } catch (err) {
+    if (!isForbidden(err)) throw err;
+    forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
+    return null;
+  }
+  m.skipped.delete(project.id);
+  return { projectId: project.id, workspaceId: project.workspaceId, name, board, ...cloned, cards };
+}
+
+function cloneOrWait(o: CycleOptions, m: Memo, project: LinkedBoard, name: string): Cloned | null {
+  const opened = openClone(o, project);
+  if (opened.problem) {
+    if (m.waiting.get(project.id) !== opened.problem) o.post(`watch: waiting — ${name}: ${opened.problem}`);
+    m.waiting.set(project.id, opened.problem);
+    m.skipped.set(project.id, {
+      name,
+      reason: redact(opened.problem, o.secrets()),
+      passes: opened.passes ?? false,
+      fix: opened.fix ?? null,
+    });
+    return null;
+  }
+  m.waiting.delete(project.id);
+  return opened as Cloned;
+}
+
+function forgetUnlisted(m: Memo, listed: Set<string>) {
+  for (const id of m.waiting.keys()) if (!listed.has(id)) m.waiting.delete(id);
+  for (const id of m.skipped.keys()) if (!listed.has(id)) m.skipped.delete(id);
 }
 
 export async function refresh(ctx: Ctx) {
