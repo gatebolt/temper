@@ -6,6 +6,7 @@ pnpm-lock.yaml
 *.mjs
 *.cjs
 lib/*.ts
+lib/watch
 lib/guard
 lib/githost
 lib/bin
