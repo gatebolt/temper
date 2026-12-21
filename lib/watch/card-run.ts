@@ -1,0 +1,643 @@
+import { checkResult, sessionComment } from '../session-comment.ts';
+import type { Transcript, TreeText } from '../session-comment.ts';
+import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { movedTo } from '../board.ts';
+import type { Card } from '../board.ts';
+import { redact } from '../events.ts';
+import { type AgentNode, type NowCall, clearTreeCache, drawTree, readTree, sessionBytes } from '../agent-tree.ts';
+import { containerName, remove } from '../card-container.ts';
+import { prStore } from '../prs.ts';
+import { appendSession } from '../session-log.ts';
+import { parseStreamLine } from '../relay.ts';
+import type { Usage, Versions } from '../relay.ts';
+import { runGitAsync, safeGit, ticketBranches } from '../safe-git.ts';
+import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
+import { startSession } from '../session.ts';
+import type { Session } from '../session.ts';
+import { sessionEntry } from '../time-cost.ts';
+import { buildRecord, recordParts, redactRecord } from '../session-record.ts';
+import type { SessionRecord, Summary } from '../session-record.ts';
+import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from '../transcripts.ts';
+import { versionText } from '../version.ts';
+import { COLUMN, LABEL, epicRollUp, hasEnded, pickAcross, wrapUpDue } from '../workflow.ts';
+import { type Options, type CycleOptions, type Ctx, type Memo, firstLine, writeJson } from './options.ts';
+import { asPicked, setCurrent } from './status.ts';
+import {
+  WatchRefused, ClaudeMissing, sessionGone, newVersion, SANDBOX_UNFINISHED_WARNING, containersOn, incusNotReady,
+} from './refusals.ts';
+import { readGithubTokens } from './keys.ts';
+import {
+  type CardState, cardFile, logTime, refreshTimeAndCost, loadCardState, block, handBack, assignBot, markBlocked,
+  addFixRound,
+} from './card-state.ts';
+import { onBoard } from './boards.ts';
+import { baseOf, openProjectPrFor, sortByCreated } from './landing.ts';
+import { type CardRun, cardPidFile, sayResume, runIncus, type Spawn, onVm, inContainer } from './card-spawn.ts';
+
+type Moves = { over: string | null; checkResult(): Promise<string | null>; read(): Promise<boolean> };
+type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
+
+const READABLE_TYPE = 'text/markdown';
+// The shapes skills/card's progress and fix lines use, relayed with the ticket.
+const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
+export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
+
+/** How often supervise looks: every 30 s, or sooner when a stall time is set. */
+export function supervisionTick(stallMs: number | null): number {
+  return stallMs === null ? 30_000 : Math.min(30_000, stallMs / 4);
+}
+
+function formatLimit(ms: number) {
+  if (ms % 3_600_000 === 0) return `${ms / 3_600_000} h`;
+  if (ms % 60_000 === 0) return `${ms / 60_000} min`;
+  if (ms % 1000 === 0) return `${ms / 1000} s`;
+  return `${ms} ms`;
+}
+
+const dollars = (n: number) => `$${n.toFixed(2)}`;
+
+const costOver = (o: Options, state: CardState) => (o.limits.cardCostLimitUsd !== null
+  && (state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
+  ? `cost ${dollars(state.costUsd ?? 0)} of ${dollars(o.limits.cardCostLimitUsd)}` : null);
+
+async function rollUpStart(ctx: Ctx, card: Card) {
+  if (!card.parentId || card.type === 'epic' || card.type === 'initiative') return;
+  const parent = ctx.cards.find((c) => c.id === card.parentId);
+  // The card about to start is enough to roll its epic up.
+  const to = epicRollUp(parent, [{ ...card, column: COLUMN.inProgress }]);
+  if (to) await ctx.board.moveCard((parent as Card).id, to, `Rolled up: #${card.number} has started`);
+}
+
+// The card's branch head, read in the clone: never git inside the card's worktree.
+async function headOf(ctx: Ctx, ticket: string): Promise<string | null> {
+  try {
+    const [branch, other] = ticketBranches(ctx.clone, ticket);
+    if (!branch || other) return null;
+    return (await runGitAsync(['-C', ctx.clone, 'rev-parse', `refs/heads/${branch}`])).trim();
+  } catch { return null; }
+}
+
+// Undefined for a card deleted from the board.
+async function endState(ctx: Ctx, card: Card) {
+  const cards = await ctx.board.listCards();
+  const after = cards.find((c) => c.id === card.id);
+  return after && { ended: hasEnded(after, cards), column: after.column };
+}
+
+// Every move posts a `Moved to` comment: reading those, not polling the column, catches a bounce between ticks. A
+// move is progress; an epic sent back from Testing (its whole-flow cycle failed) is a fix round, and `over` is the
+// first one past the budget.
+async function watchMoves(o: Options, ctx: Ctx, card: Card, state: CardState): Promise<Moves> {
+  const seen = new Set((await ctx.board.comments(card)).map((c) => c.id));
+  const before = new Set(seen);
+  let column = card.column;
+  const watch: Moves = {
+    over: null,
+    async checkResult() {
+      const posted = sortByCreated(await ctx.board.comments(card)).filter((c) => !before.has(c.id));
+      return posted.map((c) => checkResult(c.content)).filter(Boolean).at(-1) ?? null;
+    },
+    async read() {
+      let moved = false;
+      for (const c of sortByCreated(await ctx.board.comments(card))) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        const to = movedTo(c.content);
+        if (!to) continue;
+        moved = true;
+        if (card.type === 'epic' && column === COLUMN.testing && to === COLUMN.inProgress) {
+          watch.over ??= addFixRound(o, card, state);
+        }
+        column = to;
+      }
+      return moved;
+    },
+  };
+  return watch;
+}
+
+function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: CardState, how: Spawn) {
+  const session = startSession({
+    ...how, pidFile: cardPidFile(o, card.ticket),
+    stderrLog: path.join(o.paths.cards, `${card.ticket}.stderr.log`), secrets: o.secrets,
+    killGraceMs: o.limits.killGraceMs,
+    onLine: (text: string) => {
+      const parsed = parseStreamLine(text, card.ticket);
+      if (parsed.activity) run.lastProgress = o.now();
+      for (const line of parsed.lines) {
+        o.post(line);
+        run.lastLine = redact(line, o.secrets());
+        const checked = line.match(CHECK_VERDICT_LINE);
+        if (checked) run.verdictLine = redact(checked[1], o.secrets());
+        if (!PROGRESS_LINE.test(line)) continue;
+        run.lastProgress = o.now();
+        run.lastLineAt = run.lastProgress;
+        run.quietPostedAt = null;
+        if (FIX_LINE.test(line)) run.over ??= addFixRound(o, card, state);
+        // A line that comes after the session was reaped must not bring `current` back.
+        if (m.current?.ticket !== card.ticket) continue;
+        setCurrent(o, m, { ...m.current, phase: line.split(' ')[1].replace(/:$/, '') });
+      }
+      if (parsed.usage) run.usage = parsed.usage;
+      if (parsed.done) run.result = parsed.done;
+      if (parsed.versions) run.versions = parsed.versions;
+    },
+  });
+  run.started = o.now();
+  run.lastProgress = run.started;
+  run.lastLineAt = run.started;
+  return session;
+}
+
+async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Job, head: string | null) {
+  const aborted = new Promise<void>((resolve) => {
+    if (o.signal?.aborted) resolve();
+    o.signal?.addEventListener('abort', resolve as () => void, { once: true });
+  });
+  while (!session.exit) {
+    await Promise.race([session.exited, aborted, o.sleep(o.limits.tickMs)]);
+    if (session.exit) break;
+    if (o.signal?.aborted) { await session.stop(); break; }
+    await o.keys?.maybeSwapSessionKey(run.sessionId);
+    await o.keys?.maybeSwapWatcherKey();
+    // A container's commits are not in the clone.
+    const nowHead = containersOn(o) ? null : await headOf(ctx, card.ticket);
+    if (nowHead && nowHead !== head) { head = nowHead; run.lastProgress = o.now(); }
+    if (await moves.read().catch(() => false)) run.lastProgress = o.now();
+    const t = o.now();
+    const over = run.over ?? moves.over
+      ?? (o.limits.stallMs !== null && t - (run.lastProgress as number) > o.limits.stallMs ? `stall ${formatLimit(o.limits.stallMs)}` : null);
+    if (over) { await session.stop(); return over; }
+    // Only the session's own lines count as progress: this one moves no stall clock and no phase.
+    if (!session.exit && t - Math.max(run.lastLineAt as number, run.quietPostedAt ?? 0) >= o.limits.quietMs) {
+      o.post(quietLine(o, card, run));
+      run.quietPostedAt = t;
+    }
+    if (card.type === 'initiative') continue;
+    // A session kept open after its card's end state (a background agent it never stopped) is stopped.
+    const ended = await endState(ctx, card).then((e) => e?.ended, () => undefined) ?? run.endedAt !== null;
+    run.endedAt = ended ? (run.endedAt ?? t) : null;
+    if (run.endedAt !== null && o.now() - run.endedAt >= o.limits.endGraceMs) {
+      run.endStopped = true;
+      o.post(`${card.ticket} watch: ended — stopped the session ${formatLimit(o.limits.endGraceMs)} after the `
+        + "card's end state");
+      await session.stop();
+      return null;
+    }
+  }
+  return null;
+}
+
+function account(o: Options, card: Card, state: CardState, ms: number, usage: Usage | null) {
+  state.elapsedMs += ms;
+  state.tokens.input += usage?.input_tokens ?? 0;
+  state.tokens.output += usage?.output_tokens ?? 0;
+  state.costUsd = (state.costUsd ?? 0) + (usage?.cost_usd ?? 0);
+  writeJson(cardFile(o, card.ticket), state);
+}
+
+// Why the card goes to Blocked after its session, or null when the session left it where it should.
+async function verdict(o: Options, ctx: Ctx, { card, session, run }: Job, over: string | null) {
+  if (over) return `budget exceeded — ${over}`;
+  // The watcher stopped it, so its exit says nothing about the card.
+  if (run.endStopped && (await endState(ctx, card))?.ended) return null;
+  const { exit } = session as { exit: NonNullable<Session['exit']> };
+  if (!run.result && exit.code !== 0) {
+    const stderr = session.lastStderrLine();
+    const said = stderr ? ` — stderr: ${redact(stderr, o.secrets()).slice(0, 200)}` : '';
+    return `card session exited ${exit.code ?? exit.signal}${said}`;
+  }
+  if (run.result && !run.result.exitOk) return `card session exited ${exit.code ?? exit.signal} with an error result`;
+  if (card.type === 'initiative') return null;
+  // A session that ends normally must leave its card in an end state, or nothing would ever pick it up again.
+  const after = await endState(ctx, card);
+  return !after || after.ended ? null : `card session ended at ${after.column}`;
+}
+
+const CHECK_VERDICT_LINE = /\bcheck: verdict — (.*)$/;
+
+function sessionChanges(o: Options, ctx: Ctx, ticket: string, startHead: string | null, base?: string) {
+  try {
+    const [branch] = ticketBranches(ctx.clone, ticket);
+    if (!branch) return { commits: [], files: [] };
+    const end = `refs/heads/${branch}`;
+    const from = startHead ?? ['refs/remotes/origin/' + base, base as string]
+      .map((ref) => { try { return safeGit(ctx.clone, ['merge-base', ref, end]).trim(); } catch { return null; } })
+      .find(Boolean);
+    if (!from) return { commits: [], files: [] };
+    const commits = safeGit(ctx.clone, ['log', '--format=%h%x00%s', `${from}..${end}`]).split('\n').filter(Boolean)
+      .map((l) => { const [sha, title] = l.split('\0'); return { sha, title }; });
+    const files = safeGit(ctx.clone, ['diff', '--name-only', from, end]).split('\n').filter(Boolean);
+    return { commits, files };
+  } catch { return { commits: [], files: [] }; }
+}
+
+// How a session ended: `last` is its card afterwards, `why` the reason it was Blocked, `over` the budget it went over.
+type Outcome = {
+  last?: Card | null; why?: string | null; over?: string | null; exit?: Session['exit']; stopped?: boolean;
+};
+
+function sessionOutcome({ last, why, over, exit, stopped }: Outcome) {
+  if (stopped) return 'stopped';
+  if (over) return /^stall/.test(over) ? 'stalled' : 'over budget';
+  if (why) return /^card session exited/.test(why) ? `crashed — ${exit?.code ?? exit?.signal}` : `Blocked — ${why}`;
+  if (last?.labels?.includes(LABEL.readyToLand)) return 'ready to land';
+  if (last?.column === COLUMN.done) return 'Done';
+  return last?.column ?? 'ended';
+}
+
+type Kept = { file?: string; note?: string } | null;
+
+// The VM's copy of the session's transcript, kept for ever: its path, a note why there is none, or null for none.
+function keepSessionTranscript(o: Options, card: Card, run: CardRun): Kept {
+  const from = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+  if (!from) return null;
+  try {
+    return { file: keepTranscript({ from, stateDir: o.paths.state, ticket: card.ticket, sessionId: run.sessionId }) };
+  } catch (err) {
+    o.post(`${card.ticket} watch: note — transcript not kept: ${firstLine(err)}`);
+    return { note: `not kept — ${firstLine(err)}; Claude's copy is at ${from}` };
+  }
+}
+
+// Uploaded redacted to the card, in parts if need be, then the readable record beside it. A failure is only noted:
+// the transcript never holds up a card, and the readable record never holds up the raw one.
+async function uploadTranscript(o: Options, ctx: Ctx, card: Card, kept: Kept, readable: Readable): Promise<Transcript | null> {
+  if (!kept?.file) return kept as Transcript | null;
+  const links: { name: string; url: string }[] = [];
+  try {
+    const parts = uploadParts({ file: kept.file, secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
+    for (const part of parts) links.push({ name: part.name, url: (await ctx.board.upload(card.id, part)).url });
+  } catch (err) {
+    const reason = redact(firstLine(err), o.secrets());
+    o.post(`${card.ticket} watch: note — transcript not uploaded: ${reason}`);
+    return { note: `not uploaded — ${reason}; kept on the VM at ${kept.file}` };
+  }
+  const why = await uploadReadable(o, ctx, card, readable, links);
+  if (!why) return { links };
+  o.post(`${card.ticket} watch: note — readable record not attached: ${why}`);
+  return { links, readable: why };
+}
+
+// Adds the readable parts' links to `links`; returns why they are not all there, or null.
+async function uploadReadable(o: Options, ctx: Ctx, card: Card, readable: Readable,
+  links: { name: string; url: string }[]): Promise<string | null> {
+  if (!readable) return null;
+  if ('note' in readable) return readable.note;
+  try {
+    const parts = recordParts(readable.record, { secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
+    for (const part of parts) {
+      links.push({ name: part.name, url: (await ctx.board.upload(card.id, { ...part, contentType: READABLE_TYPE })).url });
+    }
+    return null;
+  } catch (err) {
+    return redact(firstLine(err), o.secrets());
+  }
+}
+
+// One line in sessions.jsonl. A failure is only noted: the log never holds up a card.
+function logSession(o: Options, ctx: Ctx, card: Card, run: CardRun,
+  { temper, ms, outcome }: { temper: string | null; ms: number; outcome: string }) {
+  try {
+    appendSession({ at: new Date(o.now()).toISOString(), repo: ctx.host.repo, ticket: card.ticket, type: card.type ?? null,
+      session: run.sessionId, temper, minutes: Math.round(ms / 60_000), outcome, tokens: run.usage?.models ?? {},
+      costUsd: run.usage?.cost_usd ?? null }, { home: o.home, secrets: o.secrets() });
+  } catch (err) {
+    o.post(`${card.ticket} watch: note — session log not written: ${redact(firstLine(err), o.secrets())}`);
+  }
+}
+
+// Why a session is too large to `what`, or null.
+function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
+  const bytes = sessionBytes(file);
+  return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
+}
+
+// The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
+// read is a note, and so is one that can't be drawn, when sessionComment draws it. The tree cache is cleared, as in
+// the long-running watcher it would otherwise hold every log's parsed lines.
+function sessionTree(o: Options, run: CardRun): TreeText | null {
+  try {
+    const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+    if (!file) return null;
+    const large = tooLarge(o, file, 'draw');
+    if (large) return { note: large };
+    const tree = readTree(file);
+    if (tree.agents === 0) return null; // the root's own `now:` line alone is no tree
+    const now = o.now();
+    return { draw: (maxLines) => drawTree(tree, { now, finished: true, maxLines }) };
+  } catch (err) {
+    return { note: redact(firstLine(err), o.secrets()) };
+  } finally {
+    clearTreeCache();
+  }
+}
+
+type Readable = { record: SessionRecord } | { note: string } | null;
+
+// The readable record of the kept copy, redacted before its summary is cut for the comment, or null with none kept.
+// Never throws: a record that can't be built is a note.
+function sessionRecord(o: Options, kept: Kept): Readable {
+  if (!kept?.file) return null;
+  try {
+    const large = tooLarge(o, kept.file, 'read');
+    if (large) return { note: large };
+    const forms = withJsonForms(o.secrets());
+    return { record: redactRecord(buildRecord(kept.file, { now: o.now() }), (text) => redact(text, forms, '[redacted]')) };
+  } catch (err) {
+    return { note: redact(firstLine(err), o.secrets()) };
+  } finally {
+    clearTreeCache();
+  }
+}
+
+// The line the watcher posts while a session is quiet: the deepest running agent's open call, or `still working`.
+// Never throws, and leaves no tree cache behind: it runs inside supervise.
+function quietLine(o: Options, card: Card, run: CardRun): string {
+  const step = run.lastLine?.slice(card.ticket.length + 1).split(' — ')[0] ?? 'card: session';
+  const minutes = (since: number) => Math.max(0, Math.round((o.now() - since) / 60000));
+  const working = `${card.ticket} ${step} — still working (${minutes(run.lastLineAt as number)} min since last line)`;
+  try {
+    const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+    if (!file || sessionBytes(file) > o.limits.treeLimitBytes) return working;
+    const now = deepestCall(readTree(file).root)?.now;
+    if (!now) return working;
+    let call = now.call.split('\n')[0] ?? '';
+    if (call.length > 60) call = `${call.slice(0, 59)}…`;
+    return `${card.ticket} ${step} — still running: ${call} (${minutes(now.since)} min)`;
+  } catch {
+    return working;
+  } finally {
+    clearTreeCache();
+  }
+}
+
+// An `Agent …` call only waits on its child, so the child's own call is the one named.
+function deepestCall(node: AgentNode): { now: NowCall; depth: number } | null {
+  if (node.depth > 0 && node.status !== 'running') return null;
+  let best = node.now && !node.now.call.startsWith('Agent ') ? { now: node.now, depth: node.depth } : null;
+  for (const child of node.children) {
+    const found = deepestCall(child);
+    if (found && (!best || found.depth > best.depth)) best = found;
+  }
+  return best;
+}
+
+// The commented verdict wins over the progress line.
+async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, state, last, why, over, exit, stopped, base, ms,
+  transcript, summary, versions, temper, warning }: Outcome & {
+  card: Card; run: CardRun; checked: Promise<string | null>; state: CardState; base?: string; ms: number; transcript: Transcript | null;
+  summary?: Summary | null; versions: string; temper: string | null; warning: string | null;
+}) {
+  const { commits, files } = sessionChanges(o, ctx, card.ticket, run.startHead, base);
+  const commented = await checked;
+  const outcome = sessionOutcome({ last, why, over, exit, stopped });
+  logSession(o, ctx, card, run, { temper, ms, outcome });
+  const text = sessionComment({
+    sessionId: run.sessionId, outcome, ms, usage: run.usage,
+    fixRound: state.fixRounds, fixRounds: o.limits.fixRounds, versions, warning, commits, files,
+    verdictLine: commented ? redact(commented, o.secrets()) : run.verdictLine,
+    keys: run.keys ?? [], transcript, tree: sessionTree(o, run), summary,
+  });
+  await ctx.board.comment(card.id, redact(text, o.secrets()));
+}
+
+// Claims the card (Ready to In Progress) and runs its session in the clone. `resume` is decided here for a card
+// picked from the board; the Initiative's sessions say it. Returns the update warning its comments
+// carry, or null when they were not written: no session started, the watcher is stopping, or the card was deleted.
+async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
+  { base, resume }: { base?: string; resume?: boolean } = {}): Promise<{ warning: string | null } | null> {
+  const contained = containersOn(o);
+  if (contained) o.post(`${given.ticket} ${SANDBOX_UNFINISHED_WARNING}`);
+  let card = given;
+  const isInitiative = card.type === 'initiative';
+  const branches = isInitiative ? [] : ticketBranches(ctx.clone, card.ticket);
+  if (branches.length > 1) {
+    await block(o, ctx, card, `several branches for ${card.ticket}: ${branches.join(', ')}`, false);
+    return null;
+  }
+  const state = loadCardState(o, card);
+  writeJson(cardFile(o, card.ticket), state);
+  const spent = costOver(o, state);
+  if (spent) {
+    await block(o, ctx, card, `budget exceeded — ${spent}`, false);
+    return null;
+  }
+  const resuming = resume ?? (card.column === COLUMN.inProgress || branches.length === 1);
+  if (card.column === COLUMN.ready) {
+    await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the watcher is building it');
+    card = { ...card, column: COLUMN.inProgress };
+    await assignBot(o, ctx, card);
+  }
+  if (resuming && !isInitiative) sayResume(o, ctx, card, branches[0]);
+  const prompt = `/temper:card ${card.ticket}${resuming ? ' resume' : ''} base=${base}`;
+
+  const moves = await watchMoves(o, ctx, card, state);
+  const run: CardRun = { started: null, lastProgress: null, lastLine: null, lastLineAt: null, quietPostedAt: null,
+    usage: null, versions: null, result: null,
+    endedAt: null, endStopped: false, over: null, sessionId: randomUUID(), keys: null, startHead: null, verdictLine: null };
+  state.sessions = [...(state.sessions ?? []), run.sessionId];
+  writeJson(cardFile(o, card.ticket), state);
+  // Ended once, as soon as the session is reaped or, after a crash or a stop, in the finally; `run.keys` keeps
+  // every key the session held.
+  let keyEnded: Promise<void> | null = null;
+  const endKey = () => {
+    keyEnded ??= o.keys.endSession(run.sessionId).then((records) => { run.keys = records; });
+    return keyEnded;
+  };
+  let container: string | null = null;
+  setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
+  readGithubTokens(o, m);
+  try {
+    let how: Spawn;
+    if (contained) {
+      // Named before the launch, so the finally deletes what a launch that failed part-way left.
+      container = containerName(card.ticket, run.sessionId);
+      try {
+        how = await inContainer(o, ctx, card, prompt, run, { name: container, base: base as string, branch: branches[0] });
+      } catch (err) {
+        // A stop kills the incus client too: the card is left for the next watcher, as after any stop.
+        if (!o.signal?.aborted) await block(o, ctx, card, firstLine(err), false);
+        return null;
+      }
+      if (o.signal?.aborted) return null;
+    } else {
+      const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId,
+        projectId: ctx.projectId });
+      how = onVm(o, m, ctx, card, prompt, run, file);
+    }
+    const session = startCard(o, m, card, run, state, how);
+    m.session = session;
+    const job = { card, session, run, moves };
+    const head = await headOf(ctx, card.ticket);
+    run.startHead = head;
+    const failed = await session.spawned;
+    if (failed) m.session = null;
+    if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string)) throw new ClaudeMissing(`${how.command}: ${failed.code}`);
+    let over = await supervise(o, ctx, job, head);
+    await session.reap();
+    if (!run.result) {
+      try {
+        const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
+        run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
+      } catch (err) {
+        o.post(`${card.ticket} watch: note — tokens not read: ${redact(firstLine(err), o.secrets())}`);
+      }
+    }
+    m.session = null;
+    readGithubTokens(o, m);
+    const ms = o.now() - (run.started as number);
+    account(o, card, state, ms, run.usage);
+    const checked = moves.checkResult().catch(() => null);
+    await endKey();
+    const warning = updatedWarning(o, m);
+    const commentWarning = [contained && SANDBOX_UNFINISHED_WARNING, warning].filter(Boolean).join('\n') || null;
+    const kept = keepSessionTranscript(o, card, run);
+    // Stopped by a shutdown: said on the card before all else, with no upload, as the stop has a limit.
+    const sayStopped = async () => {
+      const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept as Transcript | null;
+      await postSessionComment(o, ctx, { card, run, checked, state, stopped: true, base, ms, transcript,
+        versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning })
+        .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
+    };
+    over ??= run.over ?? moves.over;
+    const isStopped = !!o.signal?.aborted && !over;
+    if (isStopped) await sayStopped();
+    if (!contained) removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+
+    let last: Card | null = null;
+    let deleted = false;
+    if (!o.signal?.aborted) {
+      // A move is often a session's last act, seconds before it exits and before any tick.
+      await moves.read().catch(() => false);
+      const cards = await ctx.board.listCards().catch(() => null);
+      last = cards?.find((c) => c.id === card.id) ?? null;
+      deleted = !!cards && !last;
+    }
+    over ??= run.over ?? moves.over;
+    if (deleted) {
+      o.post(`${card.ticket} watch: note — deleted from the board during its session; nothing to Block or comment on`);
+      logSession(o, ctx, card, run, { temper: m.version, ms, outcome: 'deleted' });
+      return null;
+    }
+    // Logged before anything below can fail or return: a session that was stopped or Blocked took its time too.
+    await logTime(o, m, ctx, card, run.started as number, (run.started as number) + ms, sessionEntry(run.usage));
+    // A session may Block its own card: the user's move out of Blocked must still reset the budget.
+    if (last?.column === COLUMN.blocked) {
+      markBlocked(o, card);
+      await handBack(o, ctx, card);
+    }
+    if (o.signal?.aborted && !over) {
+      if (!isStopped) await sayStopped();
+      return null;
+    }
+
+    const why = await verdict(o, ctx, job, over);
+    if (why) await block(o, ctx, card, why, run.lastLine, warning);
+    else {
+      // Over the ceiling, a card that needs another session is Blocked now; one ready to land or Done is left to go
+      // on, and is stopped before any later session.
+      const cost = costOver(o, state);
+      const needsNoSession = last && (last.labels.includes(LABEL.readyToLand) || last.column === COLUMN.done);
+      if (cost && last && !needsNoSession && last.column !== COLUMN.blocked) {
+        await block(o, ctx, card, `budget exceeded — ${cost}`, false, warning);
+      }
+    }
+    const readable = sessionRecord(o, kept);
+    const transcript = await uploadTranscript(o, ctx, card, kept, readable);
+    const summary = readable && 'record' in readable ? readable.record.summary : null;
+    await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript, summary,
+      versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning });
+    return { warning };
+  } finally {
+    // Still there only when something above threw: no cycle may leave a session running behind it.
+    if (m.session) {
+      try {
+        await m.session.stop();
+        await m.session.reap();
+        m.session = null;
+      } catch (err) {
+        o.post(`watch: note — cleaning up after ${card.ticket}'s session failed: ${firstLine(err)}`);
+      }
+    }
+    await endKey();
+    if (container) {
+      await remove(runIncus(o), container).catch((err) =>
+        o.post(`${card.ticket} watch: note — could not delete the container ${container}: ${firstLine(err)}`));
+    }
+    if (sessionGone(m)) setCurrent(o, m, null);
+  }
+}
+
+// The wrap-up session writes the Initiative's wrap-up and labels it wrapped; its project PR follows at once. One run
+// again (after a stall, say) is a resume, so it adds to the wrap-up and gap cards already there rather than
+// making them twice.
+async function wrapUp(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, base: string) {
+  const resume = /^##\s+Wrap-up\s*$/im.test(initiative.description ?? '') || existsSync(cardFile(o, initiative.ticket));
+  const ended = await runCard(o, m, ctx, initiative, { base, resume });
+  if (!ended || o.signal?.aborted) return;
+  const after = await ctx.board.getCard(initiative.id);
+  if (after.labels.includes(LABEL.wrapped)) {
+    await openProjectPrFor(o, m, ctx, after);
+  } else if (after.column !== COLUMN.blocked) {
+    await block(o, ctx, initiative, 'the wrap-up session ended without labelling the Initiative wrapped', null,
+      ended.warning);
+  }
+}
+
+// The one session this cycle runs, in order: a due wrap-up, an Initiative fixing its project PR, then the next card
+// across the boards. Returns whether anything ran.
+export async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
+  const prs = prStore(o.paths.prs);
+  const startable = (c: Card) => c.column === COLUMN.inProgress && !c.labels.includes(LABEL.paused)
+    && !c.labels.includes(LABEL.readyToLand);
+  // Before the claim: Incus not ready, or a project branch that can't be made or pushed, leaves the card where it was.
+  const baseFor = async (ctx: Ctx, card: Card) => {
+    if (containersOn(o)) {
+      const why = await incusNotReady(o);
+      if (why) throw new WatchRefused(why);
+    }
+    try { return baseOf(o, ctx, card); } catch (err) {
+      o.post(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);
+      return null;
+    }
+  };
+  // After every session not stopped by a shutdown, the Initiative's time and cost is brought up to date.
+  const run = (ctx: Ctx, card: Card, fn: () => Promise<unknown>) => onBoard(o, m, ctx, async () => {
+    await fn();
+    if (!o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
+  });
+  for (const ctx of ctxs) {
+    const due = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && !c.labels.includes(LABEL.wrapped)
+      && wrapUpDue(ctx.cards, c));
+    const base = due && await baseFor(ctx, due);
+    if (base) return run(ctx, due, () => wrapUp(o, m, ctx, due, base));
+  }
+  for (const ctx of ctxs) {
+    const fixing = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && prs.get(c.id)?.phase === 'fixing');
+    const base = fixing && await baseFor(ctx, fixing);
+    if (base) return run(ctx, fixing, () => runCard(o, m, ctx, fixing, { base, resume: true }));
+  }
+  const picked = pickAcross(ctxs.map((c) => ({ projectId: c.projectId, cards: asPicked(o, c.cards) })), m.lastBoard);
+  if (!picked) return false;
+  m.lastBoard = picked.projectId;
+  const ctx = ctxs.find((c) => c.projectId === picked.projectId) as Ctx;
+  const base = await baseFor(ctx, picked.card);
+  if (!base) return false;
+  return run(ctx, picked.card, async () => {
+    await rollUpStart(ctx, picked.card);
+    await runCard(o, m, ctx, picked.card, { base });
+  });
+}
+
+function updatedWarning(o: Options, m: Memo) {
+  const to = newVersion(o, m);
+  return to && `⚠ temper was updated from ${versionText(m.version)} to ${to} while this session was running, so it may `
+    + 'have used files from both.';
+}
+
+const versionsLine = (m: Memo, v: Versions | null) => `temper ${versionText(m.version)}, `
+  + `Claude Code ${versionText(v?.claude)}, Superpowers ${versionText(v?.superpowers)}, `
+  + `Matt's skills ${versionText(v?.skills)}`;
