@@ -303,8 +303,13 @@ test('temper run warns that cards run unsandboxed, whatever watch.json says', as
   const none = await copyOf();
   assert.match((await none.run([], (child) => child.kill('SIGTERM'))).stderr, /cards run unsandboxed/);
   const unreadable = await copyOf();
-  writeFileSync(join(unreadable.config, 'watch.json'), '{ nope');
-  assert.match((await unreadable.run([], (child) => child.kill('SIGTERM'))).stderr, /cards run unsandboxed/);
+  writeFileSync(join(unreadable.config, 'watch.json'), '{ "sandbox": "off" }');
+  const refused = await unreadable.run([], (child) => child.kill('SIGTERM'));
+  assert.match(refused.stderr, /cards run unsandboxed/);
+  assert.match(
+    refused.events,
+    /watch: stopped — ~\/\.config\/temper\/watch\.json: sandbox isn't a setting temper knows/,
+  );
 });
 
 test('temper run exits 75 on a new version, so systemd starts it again', async () => {
