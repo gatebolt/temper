@@ -50,8 +50,10 @@ export function loadCounters(o: CycleOptions, ctx: Ctx, ticket: string): Counter
   return freshCounters();
 }
 
+// Counters a tick left as they were are not written again.
 export function saveCounters(o: CycleOptions, ctx: Ctx, ticket: string, counters: Counters) {
   const state = loadBoardState(o, ctx);
+  if (JSON.stringify(state.counters?.[ticket]) === JSON.stringify(counters)) return;
   saveBoardState(o, ctx, { ...state, counters: { ...state.counters, [ticket]: counters } });
 }
 

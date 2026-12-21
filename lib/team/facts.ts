@@ -33,10 +33,18 @@ const pointsOf = (labels: string[]) => {
 };
 
 // Whether GitHub's main, as the mirror last fetched it, has the repo's QA skill. A missing file lists nothing; a
-// missing ref is an error.
-async function qaFileOnMain(ctx: Ctx) {
+// missing ref is an error. Asked once per board read: the boards are read again each cycle.
+const qaFileAsked = new WeakMap<Ctx, Promise<boolean>>();
+function qaFileOnMain(ctx: Ctx) {
   const ref = `refs/remotes/origin/${ctx.main}`;
-  return (await git(['--git-dir', ctx.host.mirror, 'ls-tree', '--name-only', ref, '--', QA_FILE])).trim() !== '';
+  let asked = qaFileAsked.get(ctx);
+  if (!asked) {
+    asked = git(['--git-dir', ctx.host.mirror, 'ls-tree', '--name-only', ref, '--', QA_FILE]).then(
+      (out) => out.trim() !== '',
+    );
+    qaFileAsked.set(ctx, asked);
+  }
+  return asked;
 }
 
 const SOURCE = /the QA file comes from card\s+#?([A-Za-z][A-Za-z0-9]*-\d+|\d+)/i;
@@ -54,6 +62,7 @@ export function qaFileSource(card: Card, cards: Card[]): CardFacts['qaFileFrom']
 }
 
 type Scratch = { plan: CardFacts['plan']; handoffs: Handoff[] };
+type Read = { plan: CardFacts['plan']; files: { file: string; parsed: ReturnType<typeof parseHandoff> }[] };
 
 // Each file ever written under .scratch/<slug>/ on the branch, with the commit that last wrote it, newest first. A
 // land removes .scratch in its own commit, so the branch's history, not its tip, holds every handoff.
@@ -75,20 +84,35 @@ function startedFor(o: CycleOptions, ctx: Ctx, ticket: string) {
     started.some((s) => s.sessionId === h.sessionId && s.role === h.role && s.task === h.task && s.round === h.round);
 }
 
-// The plan and the committed handoffs under .scratch/<slug>/ on the card's branch.
-async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: string, slug: string): Promise<Scratch> {
-  const dir = `.scratch/${slug}/`;
-  const files = await written(ctx, ref, dir);
+// The plan and the handoffs, parsed, as committed under `dir` up to the branch's tip.
+async function readFiles(ctx: Ctx, tip: string, dir: string): Promise<Read> {
+  const files = await written(ctx, tip, dir);
   const show = (file: string) => git(['-C', ctx.clone, 'cat-file', 'blob', `${files.get(file)}:${file}`]);
   let plan: CardFacts['plan'] = null;
   if (files.has(`${dir}plan.md`)) {
     const parsed = parsePlan(await show(`${dir}plan.md`));
     plan = 'error' in parsed ? parsed : parsed.tasks;
   }
+  const read: Read['files'] = [];
+  for (const file of [...files.keys()].filter((f) => f.startsWith(`${dir}handoffs/`)).sort())
+    read.push({ file, parsed: parseHandoff(file, await show(file)) });
+  return { plan, files: read };
+}
+
+// What a branch has committed never changes at one tip: it is read again only once the tip moves.
+const readAt = new Map<string, { tip: string; read: Read }>();
+
+// The plan and the committed handoffs under .scratch/<slug>/ on the card's branch.
+async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: string, slug: string): Promise<Scratch> {
+  const dir = `.scratch/${slug}/`;
+  const tip = (await git(['-C', ctx.clone, 'rev-parse', '--verify', `${ref}^{commit}`])).trim();
+  const key = [ctx.clone, ref, dir].join('\0');
+  const known = readAt.get(key);
+  const { plan, files } = known?.tip === tip ? known.read : await readFiles(ctx, tip, dir);
+  readAt.set(key, { tip, read: { plan, files } });
   const handoffs: Handoff[] = [];
   const trusted = startedFor(o, ctx, ticket);
-  for (const file of [...files.keys()].filter((f) => f.startsWith(`${dir}handoffs/`)).sort()) {
-    const parsed = parseHandoff(file, await show(file));
+  for (const { file, parsed } of files) {
     if ('error' in parsed) o.noteOnce(`${ticket} watch: note — skipped handoff ${file}: ${parsed.error}`);
     else if (!trusted(parsed))
       o.noteOnce(`${ticket} watch: note — ignored handoff ${file}: no session the watcher started wrote it`);

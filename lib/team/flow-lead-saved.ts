@@ -58,13 +58,16 @@ export function putBack(st: Held, e: TakenUp) {
   if (e.record) st.saved?.running.push(e.record);
 }
 
-// What the next watcher takes up: the starts waiting, and the sessions running, with what is still saved.
+// What the next watcher takes up: the starts waiting, and the sessions running, with what is still saved. Written only
+// when it changed.
 export function saveWaiting(o: CycleOptions, st: Held, running: Running[], stopped = false) {
   const queued = st.queued.map((q) => ({ projectId: q.ctx.projectId, cardId: q.card.id, action: q.action }));
   const records = running.map((r) => ({ ...runningRecord(r), ...(stopped ? { stopped: true as const } : {}) }));
-  savePending(o, {
-    ...loadPending(o),
+  const before = loadPending(o);
+  const after = {
+    ...before,
     queued: [...queued, ...(st.saved?.queued ?? [])],
     running: [...records, ...(st.saved?.running ?? [])],
-  });
+  };
+  if (JSON.stringify(after) !== JSON.stringify(before)) savePending(o, after);
 }

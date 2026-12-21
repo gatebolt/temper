@@ -182,6 +182,8 @@ export function githubHost({
   const json = <T>(args: string[]): T => JSON.parse(run(args));
   // canWrite's answers: the host is made each cycle, so they hold for one tick.
   const writers = new Map<string, boolean>();
+  // Each PR's head commit and when it was made, for the tick: a commit's date never changes, so only a new head asks.
+  const pushedAts = new Map<string, { sha: string; at: string }>();
 
   const sameRepo = (a: string, b: string) => {
     if (a === b) return true;
@@ -316,7 +318,12 @@ export function githubHost({
     pushedAt(number: number | string) {
       const sha = run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.head.sha']).trim();
       if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new HostError(`pull request ${number} has no head commit`);
-      return run(['api', `repos/${repo}/commits/${sha}`, '--jq', '.commit.committer.date']).trim();
+      const key = String(number);
+      const known = pushedAts.get(key);
+      if (known?.sha === sha) return known.at;
+      const at = run(['api', `repos/${repo}/commits/${sha}`, '--jq', '.commit.committer.date']).trim();
+      pushedAts.set(key, { sha, at });
+      return at;
     },
     canWrite(login: string) {
       if (!writers.has(login)) {
