@@ -1,12 +1,8 @@
 // One card session at a time, across every linked board.
-import type { Card } from './board.ts';
 import { KaneoError } from './kaneo.ts';
 import type { KeyManager } from './keys.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
-import { prStore } from './prs.ts';
 import { versionText } from './version.ts';
-import { COLUMN, LABEL, pickAcross, wrapUpDue } from './workflow.ts';
-import { firstLine } from './watch/text.ts';
 import {
   ClaudeMissing,
   MacosRefused,
@@ -15,166 +11,16 @@ import {
   WatchRefused,
   resolveClaude,
 } from './watch/refusals.ts';
-import type { Ctx, CycleOptions, Memo, Options, WatchOptions } from './watch/types.ts';
-import { asPicked, sessionGone, writeStatus } from './watch/status.ts';
+import type { Memo, Options, WatchOptions } from './watch/types.ts';
+import { sessionGone } from './watch/status.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
 import { memoOf, resolveOptions } from './watch/options.ts';
-import { resetAnswered } from './watch/card-state.ts';
-import { isForbidden, onBoard } from './watch/forbidden.ts';
-import { handBackLeftovers } from './watch/assignment.ts';
-import { refreshTimeAndCost } from './watch/time-entries.ts';
-import { noteUntyped, openBoards, refresh } from './watch/boards.ts';
-import { baseOf } from './watch/project-branch.ts';
-import { upkeepAll } from './watch/pr-upkeep.ts';
-import { projectPrs } from './watch/project-prs.ts';
-import { landAll } from './watch/landing.ts';
-import { followUps } from './watch/follow-ups.ts';
-import { rollUpStart, rollUps } from './watch/roll-ups.ts';
-import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
+import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
 import { deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
 import { safetyNetReady } from './watch/safety-net-ready.ts';
-import { runCard, wrapUp } from './watch/card-run.ts';
-
-// An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
-const INVITE_CHECK_MS = 5 * 60_000;
-
-// The one session this cycle runs, in order: a due wrap-up, an Initiative fixing its project PR, then the next card
-// across the boards. Returns whether anything ran.
-async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
-  const prs = prStore(o.paths.prs);
-  const startable = (c: Card) =>
-    c.column === COLUMN.inProgress && !c.labels.includes(LABEL.paused) && !c.labels.includes(LABEL.readyToLand);
-  // Before the claim: a project branch that can't be made or pushed leaves the card where it was.
-  const baseFor = (ctx: Ctx, card: Card) => {
-    try {
-      return baseOf(o, ctx, card);
-    } catch (err) {
-      o.post(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);
-      return null;
-    }
-  };
-  // After every session not stopped by a shutdown, the Initiative's time and cost is brought up to date.
-  const run = (ctx: Ctx, card: Card, fn: () => Promise<unknown>) =>
-    onBoard(o, m, ctx, async () => {
-      await fn();
-      if (!o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
-    });
-  for (const ctx of ctxs) {
-    const due = ctx.cards.find(
-      (c) => c.type === 'initiative' && startable(c) && !c.labels.includes(LABEL.wrapped) && wrapUpDue(ctx.cards, c),
-    );
-    const base = due && baseFor(ctx, due);
-    if (base) return run(ctx, due, () => wrapUp(o, m, ctx, due, base));
-  }
-  for (const ctx of ctxs) {
-    const fixing = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && prs.get(c.id)?.phase === 'fixing');
-    const base = fixing && baseFor(ctx, fixing);
-    if (base) return run(ctx, fixing, () => runCard(o, m, ctx, fixing, { base, resume: true }));
-  }
-  const picked = pickAcross(
-    ctxs.map((c) => ({ projectId: c.projectId, cards: asPicked(o, c.cards) })),
-    m.lastBoard,
-  );
-  if (!picked) return false;
-  m.lastBoard = picked.projectId;
-  const ctx = ctxs.find((c) => c.projectId === picked.projectId) as Ctx;
-  const base = baseFor(ctx, picked.card);
-  if (!base) return false;
-  return run(ctx, picked.card, async () => {
-    await rollUpStart(ctx, picked.card);
-    await runCard(o, m, ctx, picked.card, { base });
-  });
-}
-
-function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
-  if (m.idle) return;
-  m.idle = true;
-  const blocked = ctxs.flatMap((c) => c.cards).filter((c) => c.column === COLUMN.blocked).length;
-  o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
-}
-
-async function cycle(o: CycleOptions, m: Memo) {
-  o.noteOnce = (line: string) => {
-    if (!m.noted.has(line)) o.post(line);
-    m.noted.add(line);
-  };
-  if (!sessionGone(m)) throw new Error("the last card session's processes could not be stopped");
-  const ctxs = await openBoards(o, m);
-  m.ctxs = ctxs;
-  const dropRefused = () => {
-    for (const ctx of ctxs.filter((c) => c.refused)) ctxs.splice(ctxs.indexOf(ctx), 1);
-  };
-  const eachBoard = async (fn: (ctx: Ctx) => Promise<void>) => {
-    for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
-    dropRefused();
-  };
-  await eachBoard(async (ctx) => {
-    noteUntyped(o, m, ctx.cards);
-    resetAnswered(o, ctx.cards);
-    await resumeInitiatives(ctx);
-    await projectBlocks(o, ctx);
-  });
-  writeStatus(o, m);
-  await upkeepAll(o, m, ctxs);
-  dropRefused();
-  await eachBoard(async (ctx) => {
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await landAll(o, m, ctx);
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await followUps(o, ctx);
-    await rollUps(ctx);
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await projectPrs(o, m, ctx);
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await handBackLeftovers(o, ctx);
-  });
-  writeStatus(o, m);
-  if (o.signal?.aborted) return 'idle';
-  stopIfUpdated(o, m);
-  if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
-  const ran = await buildOne(o, m, ctxs);
-  dropRefused();
-  if (!o.signal?.aborted)
-    await eachBoard(async (ctx) => {
-      await refresh(ctx);
-      await handBackLeftovers(o, ctx);
-    });
-  writeStatus(o, m);
-  if (ran) return 'ran';
-  sayIdle(o, m, ctxs);
-  return 'idle';
-}
-
-export async function runCycle(opts: WatchOptions) {
-  const m = memoOf(opts);
-  const o = resolveOptions(opts, m) as CycleOptions;
-  const claude = resolveClaude(opts.claude, o.env);
-  if (claude) o.claude = claude;
-  await startKeys(o, m);
-  // A role changed since a check passed shows no 403 until the bot tries what it lost or gained: each new key asks
-  // again.
-  if (await o.keys.maybeSwapWatcherKey()) {
-    for (const [workspaceId, known] of m.rights) if (known.result.ok) m.rights.delete(workspaceId);
-  }
-  await o.keys.maybeAcceptInvites(INVITE_CHECK_MS);
-  const status = await cycle(o, m);
-  if (status !== 'idle') m.idle = false;
-  return status;
-}
+import { runCycle } from './watch/cycle.ts';
 
 // Sleeps a back-off a poll at a time, so a pause or a new version is seen about as soon as when Kaneo answers.
 async function backOff(o: Options, m: Memo, ms: number) {

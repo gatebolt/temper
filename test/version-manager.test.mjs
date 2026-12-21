@@ -18,7 +18,7 @@ import { createBoard } from '../lib/board.ts';
 import { githubHost } from '../lib/githost/github.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../lib/rights.ts';
 import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
-import { runCycle } from '../lib/watch.ts';
+import { runCycle } from '../lib/watch/cycle.ts';
 
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const TOKEN = 'tok-FNM-SECRET-456';
