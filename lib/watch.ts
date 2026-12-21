@@ -29,21 +29,30 @@ const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))
 
 const memos = new WeakMap<WatchOptions, Memo>();
 
-function resolveOptions(opts: WatchOptions, m: Memo): Options {
-  const env = opts.env ?? process.env;
-  const home = opts.home ?? os.homedir();
-  const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
-  let settings;
+function settingsOrRefuse(home: string) {
   try {
-    settings = readWatchSettings({ home });
+    return readWatchSettings({ home });
   } catch (err) {
     // A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
     throw new WatchRefused((err as Error).message);
   }
+}
+
+// What the caller gave wins over the settings file, which wins over the defaults.
+function limitsFor(opts: WatchOptions, settings: ReturnType<typeof readWatchSettings>): Limits {
+  const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
   limits.stallMs = opts.limits?.stallMs !== undefined ? opts.limits.stallMs
     : settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
   limits.cardCostLimitUsd = opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
+  return limits;
+}
+
+function resolveOptions(opts: WatchOptions, m: Memo): Options {
+  const env = opts.env ?? process.env;
+  const home = opts.home ?? os.homedir();
+  const settings = settingsOrRefuse(home);
+  const limits = limitsFor(opts, settings);
   const o = {
     pluginDir: ROOT, env, home,
     pollMs: () => 30_000 + Math.floor(Math.random() * 30_000),
