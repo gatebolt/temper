@@ -43,6 +43,9 @@ here="\${0%/*}"
 . "$here/systemctl.state"
 save() { printf "enabled=%s\\nactive=%s\\nfail='%s'\\nexit=%s\\ncomes=%s\\ntimer=%s\\nwatchdog=%s\\nnext='%s'\\n" "$enabled" "$active" "$fail" "$exit" "$comes" "$timer" "$watchdog" "$next" > "$here/systemctl.state"; }
 [ -z "$fail" ] || { echo "$fail" >&2; exit 1; }
+# A file watchdog.fail beside it makes switching the watchdog on fail with its text.
+case "$*" in '--user enable temper-watchdog'|'--user enable --now temper-watchdog'|'--user restart temper-watchdog')
+  [ ! -e "$here/watchdog.fail" ] || { /bin/cat "$here/watchdog.fail" >&2; exit 1; } ;; esac
 unit() { [ -e "$HOME/.config/systemd/user/temper-watch.service" ] || { echo "Unit file temper-watch.service does not exist." >&2; exit 1; }; }
 timerfile() { [ -e "$HOME/.config/systemd/user/temper-update.timer" ] || { echo "Unit file temper-update.timer does not exist." >&2; exit 1; }; }
 case "$*" in

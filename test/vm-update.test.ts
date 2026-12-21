@@ -99,6 +99,16 @@ describe('temper update', { concurrency: 4 }, () => {
     );
   });
 
+  test('a watchdog that will not come up is said, and keeps the watcher from coming up no less', async () => {
+    const t = await running({ latest: 'echo 0.17.0' });
+    t.report({ version: '0.16.9', current: null, watcherPaused: { since: SINCE, idle: true } });
+    writeFileSync(join(t.vm.env.PATH!, 'watchdog.fail'), 'Failed to restart temper-watchdog.service');
+    assert.equal(await update(t), 0, t.output());
+    assert.ok(t.all().includes(SWITCH('restart')), t.all().join('\n'));
+    assert.match(t.output(), /Restarted: the watcher runs 0\.17\.0\./);
+    assert.match(t.output(), /watchdog.*Failed to restart temper-watchdog\.service/);
+  });
+
   test('a watcher stopped while the update waits stays stopped, on every path', async () => {
     const starts = [
       ['still on an older version', { latest: 'echo 0.17.0' }, '0.16.9'],

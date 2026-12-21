@@ -124,7 +124,12 @@ export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<Outc
     if (!wasEnabled && (how === 'start' || state === 'stopped')) return { state: 'off', lines };
     const problem = unfit(vm.home);
     if (problem) return { state: 'down', lines: [problem] };
-    await bringWatchdog(vm, how);
+    // A watchdog that won't come up is said, never a reason to leave the watcher down.
+    await bringWatchdog(vm, how).catch((err: Error) =>
+      vm.err(
+        `The watchdog didn't come up: ${err.message.split('\n')[0]}. temper status shows it; temper start tries again.`,
+      ),
+    );
     await switchService(vm, how);
     // One that ends by itself stays `activating` for the unit's 30 s before its restart, so none is missed here.
     for (let n = 0; n < UP_SECONDS && !lines.length; n++) {
