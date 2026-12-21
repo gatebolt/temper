@@ -1106,7 +1106,7 @@ test('team checks the QA file before Go', () => {
   assert.ok(three.indexOf('.claude/skills/qa/SKILL.md') > -1 && three.indexOf('.claude/skills/qa/SKILL.md') < three.indexOf('*Go?*'));
   assert.match(three, /`git fetch`, then `git cat-file -e origin\/<default>:\.claude\/skills\/qa\/SKILL\.md`/);
   assert.match(t, /missing on the default branch, suggest `\/temper:setup`/);
-  assert.match(t, /the QA file comes from card/);
+  assert.match(t, /write \*The QA file comes from card #<n>\.\* in the Initiative's description/);
   assert.match(t, /No plan approval follows the go/);
 });
 

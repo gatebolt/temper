@@ -123,22 +123,30 @@ function taskLoop(facts: CardFacts, plan: PlanTask[]): Run | null {
 const docsOnly = (facts: CardFacts, plan: PlanTask[]) =>
   facts.type === 'chore' && plan.every((t) => t.files.length > 0 && t.files.every((f) => f.endsWith('.md')));
 
+// Why QA is skipped, or null: a docs-only Chore, or a QA file another card of the project is still to write.
+function qaSkipped(facts: CardFacts, plan: PlanTask[]): string | null {
+  if (docsOnly(facts, plan)) return 'docs only';
+  const from = facts.qaFileFrom;
+  return from && !from.done && !facts.qaFileOnMain ? `no QA file yet — comes from ${from.ticket}` : null;
+}
+
 // One QA-then-check cycle: the step still to run, ops when both passed, or 'fix' for a card-level round.
-function cycleStep(hs: Handoff[], cycle: number, skipQa: boolean): Step | 'fix' {
-  if (!skipQa) {
+function cycleStep(hs: Handoff[], cycle: number, skipQa: string | null): Step | 'fix' {
+  if (skipQa === null) {
     const qa = find(hs, 'card', 'qa', cycle);
     if (!qa) return run('qa', 'card', cycle, ROLE_TIER.qa, 'QA level 1 after the tasks', { level: 1, mergeBase: true });
     if (field(qa, 'result') === 'fail') return 'fix';
   }
   const check = find(hs, 'card', 'check', cycle);
-  if (!check) return run('check', 'card', cycle, ROLE_TIER.check, 'the gates and review panel');
+  const why = skipQa === null ? '' : `; QA skipped: ${skipQa}`;
+  if (!check) return run('check', 'card', cycle, ROLE_TIER.check, `the gates and review panel${why}`);
   return blocking(check) ? 'fix' : { kind: 'ops' };
 }
 
 // After the tasks: a card-level engineer round, whatever started it, is reviewed first. Then QA L1
 // (base merged first) and check, one cycle per clean card-level round; a QA fail or a blocking
 // check starts the next card-level round.
-function cardLevel(facts: CardFacts, skipQa: boolean): Step {
+function cardLevel(facts: CardFacts, skipQa: string | null): Step {
   const hs = facts.handoffs;
   const fix = fixLoop(hs, CARD_TASK, 'card');
   if (fix.round > 0 && fix.step) return fix.step;
@@ -157,5 +165,5 @@ export function nextStep(facts: CardFacts): Step {
   const early = planning(facts);
   if (early) return early;
   const plan = facts.plan as PlanTask[];
-  return taskLoop(facts, plan) ?? cardLevel(facts, docsOnly(facts, plan));
+  return taskLoop(facts, plan) ?? cardLevel(facts, qaSkipped(facts, plan));
 }

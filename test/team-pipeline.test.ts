@@ -107,6 +107,14 @@ test('after the last task, QA runs with the base merged first', () => {
   assert.equal(s.mergeBase, true);
 });
 
+test('a QA file still to come from another card skips QA, saying so on the check, until that card is Done', () => {
+  const pending = run(next(TASKS_DONE, { qaFileFrom: { ticket: 'KAN-3', done: false } }));
+  assert.equal(pending.role, 'check');
+  assert.match(pending.reason, /QA skipped: no QA file yet — comes from KAN-3/);
+  assert.equal(run(next(TASKS_DONE, { qaFileFrom: { ticket: 'KAN-3', done: true } })).role, 'qa');
+  assert.equal(run(next(TASKS_DONE, { qaFileOnMain: true, qaFileFrom: { ticket: 'KAN-3', done: false } })).role, 'qa');
+});
+
 test('QA then check then ops', () => {
   const afterQa = [...TASKS_DONE, h('card', 'qa', 1, { level: '1', result: 'pass' })];
   assert.deepEqual(pick(next(afterQa)), { role: 'check', task: 'card', round: 1, tier: 'standard' });

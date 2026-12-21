@@ -252,9 +252,11 @@ of 5 or less, and the cards sit in Backlog.
 `.claude/skills/qa/SKILL.md`. Run `git fetch`, then `git cat-file -e origin/<default>:.claude/skills/qa/SKILL.md`,
 so it isn't judged from the local tree. When that file is missing on the default branch,
 suggest `/temper:setup`, which offers a starter, and ask whether to go on once it
-is there. A new app may instead name its source: *the QA file comes from card
-<n>*, a card of the tree that writes it, linked as a blocker of every feature
-epic. The "go" waits on one or the other.
+is there. A new app may instead name its source: write *The QA file comes from
+card #<n>.* in the Initiative's description, naming a card of the tree that
+writes it, linked as a blocker of every feature epic. Until that card is Done,
+QA is skipped on each card, and its check says so. The "go" waits on one or the
+other.
 
 For an existing repo, add the gates Story first if the `Gates:` line falls short
 of the standard (a `- Gates: none` line always does), and a Docker Story, only

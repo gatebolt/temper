@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { githubHost } from '../lib/githost/github.ts';
 import { statePaths } from '../lib/paths.ts';
 import { recordStarted } from '../lib/team/counters-store.ts';
-import { gatherFacts } from '../lib/team/facts.ts';
+import { gatherFacts, qaFileSource } from '../lib/team/facts.ts';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
@@ -235,4 +235,19 @@ test('the cost so far comes from the card state', async () => {
   writeFileSync(join(s.o.paths.cards, 'KAN-1.json'), JSON.stringify({ fixRounds: 0, startedAt: 'x', elapsedMs: 0,
     tokens: { input: 0, output: 0 }, costUsd: 1.25, sessions: [] }));
   assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).costUsd, 1.25);
+});
+
+test("the QA file's source card is read from the Initiative's description, by number or ticket", () => {
+  const card = (over) => ({ id: over.ticket, number: Number(over.ticket.slice(4)), title: 't', description: '',
+    column: 'Backlog', labels: [], type: 'story', blockedBy: [], parentId: null, ...over });
+  const init = card({ ticket: 'KAN-1', type: 'initiative', description: 'Scope.\n\nThe QA file comes from card #3.' });
+  const epic = card({ ticket: 'KAN-2', type: 'epic', parentId: 'KAN-1' });
+  const source = card({ ticket: 'KAN-3', parentId: 'KAN-2', column: 'In Progress' });
+  const cards = [init, epic, source];
+  assert.deepEqual(qaFileSource(source, cards), { ticket: 'KAN-3', done: false });
+  assert.deepEqual(qaFileSource(source, [init, epic, { ...source, column: 'Done' }]), { ticket: 'KAN-3', done: true });
+  const byTicket = { ...init, description: 'the QA file comes from card kan-3' };
+  assert.deepEqual(qaFileSource(source, [byTicket, epic, source]), { ticket: 'KAN-3', done: false });
+  assert.equal(qaFileSource(source, [{ ...init, description: 'no word of it' }, epic, source]), null);
+  assert.equal(qaFileSource(card({ ticket: 'KAN-9' }), cards), null);
 });

@@ -25,6 +25,8 @@ export type CardFacts = {
   slug: string;
   base: string;
   qaFileOnMain: boolean;
+  // The card the project's Initiative names as the one that writes the QA file, and whether it is Done.
+  qaFileFrom?: { ticket: string; done: boolean } | null;
   plan: PlanTask[] | { error: string } | null;
   handoffs: Handoff[];
   dependsOnBlocked: boolean;

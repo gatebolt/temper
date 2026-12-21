@@ -34,7 +34,7 @@ const noRule = (facts: CardFacts, counters: Counters, what: string) =>
   stay(counters, block(ask(`decide has no rule for ${what} in ${facts.column}`, [RETRY, ANSWER, PARK], RETRY)));
 
 function claimed(facts: CardFacts, counters: Counters): Decision {
-  if (!facts.qaFileOnMain) {
+  if (!facts.qaFileOnMain && !facts.qaFileFrom) {
     const q = ask(
       `path A: the QA file ${QA_FILE} is missing on main, so no card can be checked`,
       ['add it with /temper:setup', 'name the card that creates it'],

@@ -904,3 +904,8 @@ test("every QA L2 or L3 start first brings the epic's worktree up to the project
   const conflict = run(epic, { kind: 'landing-conflict' }, counters({ current: QA_L2 }));
   assert.match(blockText(conflict.actions), /merging the project branch into the epic's worktree conflicts/);
 });
+
+test('a project that names the card its QA file comes from passes the QA-file gate', () => {
+  const named = facts({ qaFileOnMain: false, qaFileFrom: { ticket: 'KAN-3', done: false } });
+  assert.equal(only(run(named, { kind: 'claimed' }).actions, 'start').role, 'tech-lead');
+});

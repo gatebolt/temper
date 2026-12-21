@@ -8,7 +8,7 @@ import { loadCardState } from '../watch/card-state.ts';
 import { baseOf } from '../watch/landing.ts';
 import { type CycleOptions, type Ctx, firstLine } from '../watch/options.ts';
 import type { Limits } from '../watch/settings.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, topOf } from '../workflow.ts';
 import { cardBranch } from './branch.ts';
 import { startedSessions } from './counters-store.ts';
 import { parseHandoff } from './handoff.ts';
@@ -37,6 +37,20 @@ const pointsOf = (labels: string[]) => {
 async function qaFileOnMain(ctx: Ctx) {
   const ref = `refs/remotes/origin/${ctx.main}`;
   return (await git(['--git-dir', ctx.host.mirror, 'ls-tree', '--name-only', ref, '--', QA_FILE])).trim() !== '';
+}
+
+const SOURCE = /the QA file comes from card\s+#?([A-Za-z][A-Za-z0-9]*-\d+|\d+)/i;
+
+// The card the project's Initiative says writes the QA file (`the QA file comes from card #3` or `… card KAN-3`), and
+// whether it is Done; null when the card is in no project or its Initiative names none.
+export function qaFileSource(card: Card, cards: Card[]): CardFacts['qaFileFrom'] {
+  const top = topOf(card, cards);
+  const named = top.type === 'initiative' ? SOURCE.exec(top.description ?? '')?.[1] : undefined;
+  if (!named) return null;
+  const source = cards.find((c) =>
+    /^\d+$/.test(named) ? c.number === Number(named) : c.ticket.toUpperCase() === named.toUpperCase(),
+  );
+  return { ticket: source?.ticket ?? named, done: source?.column === COLUMN.done };
 }
 
 type Scratch = { plan: CardFacts['plan']; handoffs: Handoff[] };
@@ -143,6 +157,7 @@ export async function gatherFacts(
     slug,
     base: baseOf(o, ctx, card),
     qaFileOnMain: await qaFileOnMain(ctx),
+    qaFileFrom: qaFileSource(card, ctx.cards),
     ...scratch,
     dependsOnBlocked: dependsOnBlocked(ctx, card),
     prChangesRequested: changesRequested(o, ctx, card),
