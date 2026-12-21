@@ -7,6 +7,8 @@ export default tseslint.config(
       'node_modules',
       'dist',
       'dist.build-*',
+      'console/.sdk',
+      'console/dist',
       '.claude/worktrees',
       '.scratch',
       '.superpowers',

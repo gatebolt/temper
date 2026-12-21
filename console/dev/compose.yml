@@ -1,0 +1,3 @@
+services:
+  kaneo:
+    image: ghcr.io/usekaneo/kaneo:nightly-20261220
