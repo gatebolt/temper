@@ -1388,6 +1388,17 @@ Docker running, run `node --test test/live/kaneo.live.mjs`. It uses throwaway
 containers and made-up accounts, and takes a minute or two once the images are
 pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
+The role sessions have eval cases, two per role, in `evals/`. Run them on demand or before
+a release, never in the gates: they need the network and cost model time.
+
+```
+claude plugin eval . --case 'role-*' --trust-plugin --scaffold --allow-tools Write Edit Bash --ablation none
+```
+
+`--scaffold` builds each case's tiny repo from its `scaffold.sh`, and the tool grants let the role
+write its handoff and commit it. Each case stands in for the board with a note file holding the
+card, then checks the handoff file's keys.
+
 ## Releasing
 
 On GitHub: **Actions > Release > Run workflow**, on `main`, with patch, minor or major.

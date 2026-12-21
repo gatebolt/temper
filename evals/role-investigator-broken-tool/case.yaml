@@ -1,0 +1,4 @@
+schema_version: '1.1'
+name: role-investigator-broken-tool
+context:
+  scaffold_script: scaffold.sh
