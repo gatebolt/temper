@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
@@ -23,6 +24,28 @@ export default tseslint.config(
       'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
       'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['error', 12],
+    },
+  },
+  {
+    // The team's decisions are pure: state in, decision out, so they are tested without processes.
+    files: ['lib/team/core/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: `^(node:|(${builtinModules.join('|')})(/|$))`,
+              message: 'the pure core does no I/O: Node built-ins belong in lib/team.',
+            },
+            {
+              regex: '(^|/)(board|kaneo|session|safe-git)\\.ts$|(^|/)githost/',
+              message: 'the pure core does no I/O: Kaneo, sessions and git belong in lib/team.',
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
     },
   },
 );
