@@ -1,5 +1,4 @@
 import { parseArgs } from 'node:util';
-import { SANDBOX_OFF } from '../sandbox.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import { readWatchSettings } from '../watch.ts';
 import type { AutoUpdate, CurrentCard, StatusFile } from '../watch.ts';
@@ -29,9 +28,9 @@ import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
 import { limited } from './programs.ts';
-import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
 import { readStatus, timerFacts } from './service.ts';
 import type { ServiceState } from './service.ts';
+import { settingsCheck } from './settings-check.ts';
 import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
 import { readOutcome } from './update-outcome.ts';
@@ -183,15 +182,13 @@ shows what the watcher is doing. It changes nothing. The exit code
 is 1 when something is broken; warnings alone leave it 0.`,
   async run(args, vm) {
     parseArgs({ args, options: {} });
-    const { sandbox, problem } = sandboxSetting(vm);
     const asking = serviceFacts(vm);
     const asksTimer = askTimer(vm);
     const web = webChecks(vm, asking);
     const [facts, timer, ...groups] = await Promise.all([
       asking,
       asksTimer,
-      toolChecks(vm, { sandbox }),
-      sandbox !== 'off' ? sandboxSurvey(vm, sandbox) : problem.length ? [] : [SANDBOX_OFF],
+      toolChecks(vm),
       pluginChecks(vm),
       asking.then((known) => serviceChecks(vm, known)),
       web,
@@ -204,7 +201,7 @@ is 1 when something is broken; warnings alone leave it 0.`,
     const timerOff = setting === 'on' && state !== 'missing' && timer && !(timer.installed && timer.enabled);
     const checks = [
       ...incompleteChecks(vm),
-      ...problem,
+      ...settingsCheck(vm),
       ...groups.flat(),
       ...(timerOff
         ? [warning('auto-update', "Auto-update is on, but its timer isn't set up", 'temper auto-update on')]

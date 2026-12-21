@@ -1,0 +1,17 @@
+import { readWatchSettings } from '../watch.ts';
+import type { Check } from './checks.ts';
+import type { Vm } from './context.ts';
+
+// A watch.json that can't be read is a broken check.
+export function settingsCheck(vm: Vm): Check[] {
+  try {
+    readWatchSettings({ home: vm.home });
+    return [];
+  } catch (err) {
+    const found = (err as Error).message;
+    const fix = found.startsWith('~/.config/temper/watch.json: watch')
+      ? 'correct the watch list with temper boards'
+      : 'correct ~/.config/temper/watch.json';
+    return [{ name: 'settings', result: 'broken', found, fix }];
+  }
+}

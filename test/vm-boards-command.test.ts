@@ -117,12 +117,11 @@ test('with no argument, a watch.json that cannot be read is said', async () => {
 });
 
 test('it saves a list and keeps other settings', async () => {
-  const t = await vm({ settings: '{"cardCostLimitUsd": 40, "sandbox": "off"}' });
+  const t = await vm({ settings: '{"cardCostLimitUsd": 40}' });
   chmodSync(t.file, 0o640);
   assert.equal(await t.boards('GateBolt/TEMPER', 'temper-rig/*'), 0, t.output());
   assert.deepEqual(JSON.parse(t.read()), {
     cardCostLimitUsd: 40,
-    sandbox: 'off',
     watch: ['GateBolt/TEMPER', 'temper-rig/*'],
   });
   assert.equal(statSync(t.file).mode & 0o777, 0o640);

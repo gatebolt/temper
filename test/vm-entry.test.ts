@@ -54,6 +54,7 @@ test('an unknown command or option is wrong usage, and is named', async () => {
     ['nope', 'temper: there is no command nope. temper --help lists them.'],
     ['--nope', 'temper: there is no option --nope. temper --help lists them.'],
     ['toString', 'temper: there is no command toString. temper --help lists them.'],
+    ['sandbox', 'temper: there is no command sandbox. temper --help lists them.'],
   ]) {
     const t = fakeVm();
     assert.equal(await main([given], t.vm), 2);
@@ -374,7 +375,6 @@ test('the help lists the commands in order, each with what it does', async () =>
   start        Undo stop: switch the watcher back on.
   update       Install the newest temper, and its plugins with it, after the current card.
   rotate       Replace the GitHub token or AI Snr Dev's Kaneo password.
-  sandbox      Set the sandbox, off or incus, or say which is set.
   boards       Set which boards the watcher builds from, or show them.
   auto-update  Switch the nightly self-update on or off, or say which is set.
   limits       Show or set the stall time and the cost limit per card.
@@ -397,7 +397,6 @@ test("a command's own help works on any platform and does nothing", async () => 
     'start',
     'update',
     'rotate',
-    'sandbox',
     'boards',
     'logs',
     'session',
