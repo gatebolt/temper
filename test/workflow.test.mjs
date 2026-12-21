@@ -32,13 +32,12 @@ test('the top of the column goes first', () => {
   assert.equal(nextCard([low, top]), top);
 });
 
-test('a Blocked story stalls only its own project', () => {
+test('a Blocked story holds back only the cards that depend on it; the rest of its project builds', () => {
   const a = card({ type: 'initiative', column: 'In Progress' });
-  const b = card({ type: 'initiative', column: 'In Progress' });
   const blocked = card({ column: 'Blocked', parentId: a.id });
-  const stuck = card({ parentId: a.id });
-  const free = card({ parentId: b.id });
-  assert.equal(nextCard([a, b, blocked, stuck, free]), free);
+  const waits = card({ parentId: a.id, blockedBy: [blocked.id], position: 0 });
+  const goesOn = card({ parentId: a.id, position: 1 });
+  assert.deepEqual(buildQueue([a, blocked, waits, goesOn]), [goesOn]);
 });
 
 test('a Paused ticket is skipped; a Paused initiative skips its tree', () => {
@@ -90,16 +89,13 @@ test('an epic rolls up to In Progress when a child starts and to Testing when ev
   assert.equal(epicRollUp(card({ type: 'story' }), [card({ column: 'Done' })]), null);
 });
 
-test('projectBlockMove blocks then frees the initiative', () => {
+test('projectBlockMove never blocks an initiative for a Blocked card, and frees one an older watcher blocked', () => {
   const init = card({ type: 'initiative', column: 'In Progress' });
   const story = card({ column: 'Blocked', parentId: init.id });
-  assert.deepEqual(projectBlockMove([init, story]),
-    [{ id: init.id, to: 'Blocked', note: `Paused: #${story.number} is Blocked` }]);
+  assert.deepEqual(projectBlockMove([init, story]), []);
   const paused = { ...init, column: 'Blocked' };
-  const cleared = { ...story, column: 'In Progress' };
-  assert.deepEqual(projectBlockMove([paused, story]), []);
-  assert.deepEqual(projectBlockMove([paused, cleared]), []);
-  assert.deepEqual(projectBlockMove([paused, cleared], new Set([init.id])).map((m) => [m.id, m.to]),
+  assert.deepEqual(projectBlockMove([paused, story]), [], 'one the user Blocked stays Blocked');
+  assert.deepEqual(projectBlockMove([paused, story], new Set([init.id])).map((m) => [m.id, m.to]),
     [[init.id, 'In Progress']]);
 });
 

@@ -41,14 +41,10 @@ export function treeOf(top: Card, cards: Card[]) {
   return tree;
 }
 
-// Tops whose tree holds a Blocked card, or that carry Paused: nothing under them is picked.
+// Tops that carry Paused: nothing under them is picked. A Blocked card holds back only the cards that depend on it
+// (`unblocked` below), never the rest of its project.
 export function stalledTops(cards: Card[]) {
-  const stalled = new Set();
-  for (const top of cards.filter((c) => !c.parentId)) {
-    const tree = treeOf(top, cards);
-    if (top.labels.includes(LABEL.paused) || tree.some((c) => c.column === COLUMN.blocked)) stalled.add(top.id);
-  }
-  return stalled;
+  return new Set(cards.filter((c) => !c.parentId && c.labels.includes(LABEL.paused)).map((c) => c.id));
 }
 
 // The cards that may be built, per tier, each in column order: lowest position (the top of the column), then number.
@@ -109,17 +105,13 @@ export function epicRollUp(epic: Card | undefined, children: Card[]) {
 }
 export const firstStarted = (children: Card[]) => children.find((c) => STARTED.has(c.column));
 
-// Moves that pause and free an Initiative around a Blocked card in its tree. A Blocked Initiative whose tree holds
-// no Blocked card is freed only when `blockedByRule` (initiative ids the watcher paused with a note starting
-// `Paused: #<n> is Blocked`) names it, so one the user Blocked stays Blocked.
+// A Blocked card no longer pauses its Initiative: only the cards that depend on it wait. An Initiative an older
+// watcher Blocked for one, named in `blockedByRule`, is freed; one the user Blocked stays Blocked.
 export function projectBlockMove(cards: Card[], blockedByRule = new Set<string>()) {
   const moves: { id: string; to: ColumnName; note: string }[] = [];
-  for (const init of cards.filter((c) => c.type === 'initiative' && c.column !== COLUMN.done)) {
-    const blocked = treeOf(init, cards).find((c) => c !== init && c.column === COLUMN.blocked);
-    if (blocked && init.column !== COLUMN.blocked) {
-      moves.push({ id: init.id, to: COLUMN.blocked, note: `Paused: #${blocked.number} is Blocked` });
-    } else if (!blocked && init.column === COLUMN.blocked && blockedByRule.has(init.id)) {
-      moves.push({ id: init.id, to: COLUMN.inProgress, note: 'Resumed: no card in the project is Blocked' });
+  for (const init of cards.filter((c) => c.type === 'initiative' && c.column === COLUMN.blocked)) {
+    if (blockedByRule.has(init.id)) {
+      moves.push({ id: init.id, to: COLUMN.inProgress, note: 'Resumed: a Blocked card holds back only its dependents' });
     }
   }
   return moves;

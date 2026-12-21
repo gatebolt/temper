@@ -14,7 +14,7 @@ import {
   type Options, type CycleOptions, type Ctx, type Skipped, type Cloned, type Opened, type Memo, firstLine,
 } from './options.ts';
 import { WatchRefused } from './refusals.ts';
-import { loadBoardState, saveBoardState, handBack, isForbidden } from './card-state.ts';
+import { loadBoardState, saveBoardState, isForbidden } from './card-state.ts';
 
 function hasOwnCommits(clone: string, main: string) {
   try {
@@ -208,20 +208,15 @@ export async function resumeInitiatives(ctx: Ctx) {
   }
 }
 
-// The Initiatives the watcher itself Blocked are kept in the board's state, so a restart still frees them; one the
-// user Blocked, or moved out of Blocked, is forgotten.
+// The Initiatives an older watcher Blocked for a Blocked card in their tree, kept in the board's state, are freed;
+// one the user Blocked, or moved out of Blocked, is forgotten.
 export async function projectBlocks(o: Options, ctx: Ctx) {
   const state = loadBoardState(o, ctx);
   const byRule = new Set(state.blockedByRule ?? []);
   const moves = projectBlockMove(ctx.cards, byRule);
   for (const move of moves) {
     await ctx.board.moveCard(move.id, move.to, move.note);
-    const card = ctx.cards.find((c) => c.id === move.id) as Card;
-    card.column = move.to;
-    if (move.to === COLUMN.blocked) {
-      byRule.add(move.id);
-      await handBack(o, ctx, card);
-    }
+    (ctx.cards.find((c) => c.id === move.id) as Card).column = move.to;
   }
   const kept = [...byRule].filter((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
   if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {

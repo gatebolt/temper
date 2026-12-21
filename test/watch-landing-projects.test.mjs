@@ -181,32 +181,29 @@ test('a Paused initiative\'s tree is skipped; another project still builds', asy
   assert.deepEqual(t.status().paused, ['KAN-1']);
 });
 
-test('a Blocked project card blocks its initiative; other tickets build', async () => {
-  const t = await setup({
-    cards: project([{ key: 't', type: 'bug' }]).map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)),
-    script: team({ 'tech-lead': [{ plan: '### Task 1: the thing\n- Model: standard — words\n- Files: thing.txt\n' },
-      { handoff: { fields: { points: 2, plan: 'plan.md', 'failing-test': 'thing.test' } } }, result()] }),
+test('a Blocked project card holds back only its dependents: its initiative and the rest of the project go on',
+  async () => {
+    const t = await setup({
+      cards: project([{ key: 'later', type: 'story', parent: 'epic', blockedBy: ['a'] }])
+        .map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)),
+      script: team(),
+    });
+    await settle(t.opts);
+    assert.equal(await t.column('init'), 'In Progress');
+    assert.ok(!t.comments('init').some((c) => c.includes('is Blocked')), t.comments('init').join('\n'));
+    assert.deepEqual(bases(t), ['KAN-4 project/KAN-1-ship-it'], 'b builds; later waits on the Blocked a');
   });
-  await settle(t.opts);
-  assert.equal(await t.column('init'), 'Blocked');
-  assert.ok(blockedNote(t, 'init', 'Paused: #3 is Blocked'), t.comments('init').join('\n'));
-  assert.deepEqual(bases(t), ['KAN-5 main']);
-  await t.move('a', 'Ready');
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('init'), 'In Progress', 'freed once nothing in its tree is Blocked');
-});
 
-test('an initiative the watcher blocked is freed after a restart, one the user blocked is not', async () => {
+test('an initiative an older watcher blocked for a Blocked card is freed; one the user blocked is not', async () => {
   const t = await setup({
-    cards: project().map((c) => (c.key === 'a' ? { ...c, column: 'Blocked' } : c)), script: team() });
-  assert.equal(await runCycle(t.opts), 'idle');
-  assert.equal(await t.column('init'), 'Blocked');
-  await t.move('a', 'Ready');
-  // A new watcher: a fresh options object, so nothing is remembered in memory.
-  assert.equal(await runCycle({ ...t.opts }), 'ran');
+    cards: project().map((c) => (['init', 'a'].includes(c.key) ? { ...c, column: 'Blocked' } : c)), script: {} });
+  mkdirSync(join(t.state, 'boards'), { recursive: true });
+  writeFileSync(join(t.state, 'boards', `${t.tasks.init.projectId}.json`),
+    JSON.stringify({ blockedByRule: [t.tasks.init.id] }));
+  await runCycle(t.opts);
   assert.equal(await t.column('init'), 'In Progress');
   await t.move('init', 'Blocked');
-  assert.equal(await runCycle({ ...t.opts }), 'idle');
+  await runCycle({ ...t.opts });
   assert.equal(await t.column('init'), 'Blocked');
 });
 

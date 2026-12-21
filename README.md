@@ -758,8 +758,8 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
   branch and pushes. It never rebases or force-pushes. A conflict sends the card
   back with a `Conflict:` comment naming the files, for a session to resolve; one
   that can't goes to Blocked.
-- **A Blocked card pauses its project.** The Initiative moves to Blocked, with a
-  note naming the card. Once no card in the project is Blocked, it carries on.
+- **A Blocked card holds back only what depends on it.** The cards it blocks
+  wait; the rest of its project, and the board, keep building.
 - **Merging is yours.** A merged PR moves the card or Initiative to Done; one
   closed without merging moves it to Backlog. Either way the watcher removes its
   local worktree and branch. The remote branch is left to GitHub's auto-delete
@@ -1148,7 +1148,7 @@ flowchart TD
     ci{"CI on the PR"}:::temper
     review["In Review, with the PR link"]:::temper
     back["Red CI, a failed land or a conflict<br/>back to In Progress, a fix round"]:::temper
-    blocked["Over a budget, or needs you<br/>Blocked, and its project pauses"]:::temper
+    blocked["Over a budget, or needs you<br/>Blocked; the cards it blocks wait"]:::temper
     merge(["You review and merge<br/>merged: Done, closed: Backlog"]):::you
 
     boards --> upkeep --> land --> next --> card
