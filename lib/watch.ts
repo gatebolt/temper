@@ -33,7 +33,7 @@ import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
-import { COLUMN, LABEL, hasEnded, pickAcross, projectBlockMove, wrapUpDue } from './workflow.ts';
+import { COLUMN, LABEL, hasEnded, pickAcross, wrapUpDue } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
 import {
   ClaudeMissing,
@@ -49,16 +49,7 @@ import { asPicked, sessionGone, setCurrent, writeStatus } from './watch/status.t
 import { readGithubTokens } from './watch/github-tokens.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
 import { memoOf, resolveOptions } from './watch/options.ts';
-import {
-  addFixRound,
-  cardFile,
-  costOver,
-  loadBoardState,
-  loadCardState,
-  markBlocked,
-  resetAnswered,
-  saveBoardState,
-} from './watch/card-state.ts';
+import { addFixRound, cardFile, costOver, loadCardState, markBlocked, resetAnswered } from './watch/card-state.ts';
 import { isForbidden, onBoard } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block } from './watch/block.ts';
@@ -70,6 +61,7 @@ import { openProjectPrFor, projectPrs } from './watch/project-prs.ts';
 import { landAll } from './watch/landing.ts';
 import { followUps, sortByCreated } from './watch/follow-ups.ts';
 import { rollUpStart, rollUps } from './watch/roll-ups.ts';
+import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -85,35 +77,6 @@ function formatLimit(ms: number) {
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
-
-// An Initiative put back in Ready (from Blocked, say) is picked up again.
-async function resumeInitiatives(ctx: Ctx) {
-  for (const init of ctx.cards.filter((c) => c.type === 'initiative' && c.column === COLUMN.ready)) {
-    await ctx.board.moveCard(init.id, COLUMN.inProgress, 'Back from Ready: the watcher picks the Initiative up again');
-    init.column = COLUMN.inProgress;
-  }
-}
-
-// The Initiatives the watcher itself Blocked are kept in the board's state, so a restart still frees them; one the
-// user Blocked, or moved out of Blocked, is forgotten.
-async function projectBlocks(o: Options, ctx: Ctx) {
-  const state = loadBoardState(o, ctx);
-  const byRule = new Set(state.blockedByRule ?? []);
-  const moves = projectBlockMove(ctx.cards, byRule);
-  for (const move of moves) {
-    await ctx.board.moveCard(move.id, move.to, move.note);
-    const card = ctx.cards.find((c) => c.id === move.id) as Card;
-    card.column = move.to;
-    if (move.to === COLUMN.blocked) {
-      byRule.add(move.id);
-      await handBack(o, ctx, card);
-    }
-  }
-  const kept = [...byRule].filter((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
-  if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
-    saveBoardState(o, ctx, { ...state, blockedByRule: kept });
-  }
-}
 
 // Safety Net's package and rules must be in place before any card session: without its rules the session would
 // run with no push ban. Tried again each cycle while it fails, and said once.
