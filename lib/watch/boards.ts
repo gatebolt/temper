@@ -137,10 +137,8 @@ export async function onBoard(o: CycleOptions, m: Memo, ctx: Ctx, fn: () => Prom
   }
 }
 
-// A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
-export async function openBoards(o: CycleOptions, m: Memo) {
-  const ctxs: Ctx[] = [];
-  const seen = new Set();
+// The boards on the watch list; bad entries are said, and any of them stops the watcher.
+async function listedBoards(o: CycleOptions) {
   const { boards, problems } = resolveWatchList(o.watch, await listSeen(o.client));
   for (const problem of problems) o.post(`watch: bad entry — ${problem}`);
   if (problems.length) {
@@ -148,32 +146,50 @@ export async function openBoards(o: CycleOptions, m: Memo) {
     throw new WatchRefused(`the watch list in ~/.config/temper/watch.json has ${n} bad ${n === 1 ? 'entry' : 'entries'}; `
       + 'fix it with temper boards');
   }
-  for (const project of boards) {
+  return boards;
+}
+
+type Listed = Awaited<ReturnType<typeof listedBoards>>[number];
+
+// A clone that isn't ready is said once, then kept for the status.
+function waitForClone(o: CycleOptions, m: Memo, project: Listed, name: string, opened: Opened & { problem: string }) {
+  const { problem } = opened;
+  if (m.waiting.get(project.id) !== problem) o.post(`watch: waiting — ${name}: ${problem}`);
+  m.waiting.set(project.id, problem);
+  m.skipped.set(project.id, { name, reason: redact(problem, o.secrets()), passes: opened.passes ?? false,
+    fix: opened.fix ?? null });
+}
+
+// One board's context, or null when it is left out of this cycle.
+async function openBoard(o: CycleOptions, m: Memo, project: Listed): Promise<Ctx | null> {
+  const name = `${project.name} (${project.github})`;
+  const why = await rightsProblem(o, m, project.workspaceId);
+  if (why) { skip(o, m, project.id, name, why); return null; }
+  const opened = openClone(o, project);
+  if (opened.problem) { waitForClone(o, m, project, name, opened); return null; }
+  m.waiting.delete(project.id);
+  const board = createBoard({ client: o.client, projectId: project.id, workspaceId: project.workspaceId,
+    events: o.post, fetch: o.fetch });
+  let cards: Card[];
+  try {
+    cards = await board.listCards();
+  } catch (err) {
+    if (!isForbidden(err)) throw err;
+    forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
+    return null;
+  }
+  m.skipped.delete(project.id);
+  return { projectId: project.id, workspaceId: project.workspaceId, name, board, ...(opened as Cloned), cards };
+}
+
+// A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
+export async function openBoards(o: CycleOptions, m: Memo) {
+  const ctxs: Ctx[] = [];
+  const seen = new Set();
+  for (const project of await listedBoards(o)) {
     seen.add(project.id);
-    const name = `${project.name} (${project.github})`;
-    const why = await rightsProblem(o, m, project.workspaceId);
-    if (why) { skip(o, m, project.id, name, why); continue; }
-    const opened = openClone(o, project);
-    if (opened.problem) {
-      if (m.waiting.get(project.id) !== opened.problem) o.post(`watch: waiting — ${name}: ${opened.problem}`);
-      m.waiting.set(project.id, opened.problem);
-      m.skipped.set(project.id, { name, reason: redact(opened.problem, o.secrets()), passes: opened.passes ?? false,
-        fix: opened.fix ?? null });
-      continue;
-    }
-    m.waiting.delete(project.id);
-    const board = createBoard({ client: o.client, projectId: project.id, workspaceId: project.workspaceId,
-      events: o.post, fetch: o.fetch });
-    let cards: Card[];
-    try {
-      cards = await board.listCards();
-    } catch (err) {
-      if (!isForbidden(err)) throw err;
-      forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
-      continue;
-    }
-    m.skipped.delete(project.id);
-    ctxs.push({ projectId: project.id, workspaceId: project.workspaceId, name, board, ...(opened as Cloned), cards });
+    const ctx = await openBoard(o, m, project);
+    if (ctx) ctxs.push(ctx);
   }
   for (const id of m.waiting.keys()) if (!seen.has(id)) m.waiting.delete(id);
   for (const id of m.skipped.keys()) if (!seen.has(id)) m.skipped.delete(id);
