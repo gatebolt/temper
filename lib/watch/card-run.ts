@@ -34,7 +34,7 @@ import {
 } from './card-state.ts';
 import { onBoard } from './boards.ts';
 import { baseOf, openProjectPrFor, sortByCreated } from './landing.ts';
-import { type CardRun, cardPidFile, sayResume, runIncus, type Spawn, onVm, inContainer } from './card-spawn.ts';
+import { type CardRun, cardPidFile, sayResume, runIncus, type Spawn, onVm, inContainer } from '../team/role-session.ts';
 
 type Moves = { over: string | null; checkResult(): Promise<string | null>; read(): Promise<boolean> };
 type Job = { card: Card; session: Session; run: CardRun; moves: Moves };

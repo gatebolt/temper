@@ -6,7 +6,7 @@ import { handBackLeftovers, resetAnswered } from './card-state.ts';
 import { noteUntyped, onBoard, openBoards, refresh, resumeInitiatives, projectBlocks } from './boards.ts';
 import { upkeepAll, landAll, projectPrs } from './landing.ts';
 import { followUps, rollUps } from './follow-ups.ts';
-import { safetyNetReady } from './card-spawn.ts';
+import { safetyNetReady } from '../team/role-session.ts';
 import { buildOne } from './card-run.ts';
 
 function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {

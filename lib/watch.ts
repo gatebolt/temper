@@ -22,7 +22,7 @@ import {
 import { githubStampOf, readGithubTokens, startKeys, stopKeys, renewWatcherKey } from './watch/keys.ts';
 import { isForbidden } from './watch/card-state.ts';
 import { INVITE_CHECK_MS } from './watch/boards.ts';
-import { safetyNetReady, reapLeftovers, deleteContainers, deleteLeftovers } from './watch/card-spawn.ts';
+import { safetyNetReady, reapLeftovers, deleteContainers, deleteLeftovers } from './team/role-session.ts';
 import { supervisionTick } from './watch/card-run.ts';
 import { cycle } from './watch/cycle.ts';
 export { readWatchSettings } from './watch/settings.ts';

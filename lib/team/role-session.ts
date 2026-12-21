@@ -15,7 +15,7 @@ import { clearScratch } from '../scratch.ts';
 import { composeProjectFor } from '../docker-cleanup.ts';
 import { runProgram } from '../sandbox.ts';
 import { reapLeftover } from '../session.ts';
-import { type Options, type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
+import { type Options, type CycleOptions, type Ctx, type Memo, firstLine } from '../watch/options.ts';
 
 export type CardRun = {
   started: number | null; lastProgress: number | null; lastLine: string | null; usage: Usage | null;
