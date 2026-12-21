@@ -14,8 +14,10 @@ export type CardState = {
   fixRounds: number; startedAt: string; elapsedMs: number; tokens: { input: number; output: number };
   costUsd?: number; blocked?: boolean; sessions: string[];
 };
+// counters: the Flow lead's counters per ticket, unchecked until lib/team/counters-store.ts reads them.
 type BoardState = {
   blockedByRule?: string[]; handledComments?: string[]; doneCards?: string[]; scanCursor?: number;
+  counters?: Record<string, unknown>;
 };
 
 export const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
