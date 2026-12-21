@@ -88,7 +88,7 @@ async function setup() {
     },
     classifyEnd: () => ({ kind: 'ok' }),
   };
-  const run = (actions, running = null) => act(o, m, ctx, card, actions, q, running, runner);
+  const run = (actions, running = null) => act({ o, m, ctx, card, q, running, runner }, actions);
   const worktree = join(clone, '.claude', 'worktrees', 'KAN-1-the-thing');
   const branch = 'feat/KAN-1-the-thing';
   const head = (ref = branch) => git('-C', clone, 'log', '-1', '--format=%s', ref);
@@ -209,7 +209,7 @@ test('act ready-to-land removes .scratch before labelling', async () => {
     treeAtLabel ??= git('-C', s.clone, 'ls-tree', '-r', '--name-only', s.branch);
     await w();
   }), flush: () => s.q.flush() };
-  await act(s.o, { safetyNet: 'x' }, s.ctx, s.card, [{ kind: 'ready-to-land' }], q, null, null);
+  await act({ o: s.o, m: { safetyNet: 'x' }, ctx: s.ctx, card: s.card, q, running: null, runner: null }, [{ kind: 'ready-to-land' }]);
   await q.flush();
   assert.equal(s.head(), 'chore(KAN-1): remove scratch');
   assert.ok(!treeAtLabel.includes('.scratch/'), treeAtLabel);
@@ -229,7 +229,7 @@ test("act ready-to-land writes the card's review record before the label, in pla
     await w();
   }), flush: () => s.q.flush() };
   const record = `- Check, round 1: clean\n  - minor: m1 a token ${TOKEN}`;
-  await act(s.o, { safetyNet: 'x' }, s.ctx, s.card, [{ kind: 'ready-to-land', record }], q, null, null);
+  await act({ o: s.o, m: { safetyNet: 'x' }, ctx: s.ctx, card: s.card, q, running: null, runner: null }, [{ kind: 'ready-to-land', record }]);
   await q.flush();
   const { description, labels } = await s.board.getCard(s.task.id);
   assert.ok(labels.includes('ready-to-land'));
@@ -242,12 +242,12 @@ test('board writes go through the write queue, with secrets redacted', async () 
   const s = await setup();
   const pushed = [];
   const q = { push: (w) => pushed.push(w), flush: async () => {} };
-  await act(s.o, {}, s.ctx, s.card, [
+  await act({ o: s.o, m: {}, ctx: s.ctx, card: s.card, q, running: null, runner: null }, [
     { kind: 'label', name: 'role:engineer' },
     { kind: 'comment', text: `said ${TOKEN}` },
     { kind: 'move', column: 'Testing' },
     { kind: 'unlabel', name: 'role:engineer' },
-  ], q, null, null);
+  ]);
   assert.equal(pushed.length, 4);
   assert.deepEqual(s.comments(), []);
   for (const w of pushed.slice(0, 2)) await w();
@@ -266,8 +266,8 @@ test('act split makes the drafts in Grilling under the card, re-links its depend
   const dep = fake.state.addTask({ projectId: s.project.id, title: 'Later', column: 'Backlog', labels: ['type:story'] });
   await s.board.link(s.task.id, dep.id, 'blocks');
   const ctx = { ...s.ctx, cards: await s.board.listCards() };
-  await act(s.o, {}, ctx, s.card, [{ kind: 'split', drafts: ['Sign up — the form and its API', 'Log in'] }], s.q, null,
-    null);
+  await act({ o: s.o, m: {}, ctx, card: s.card, q: s.q, running: null, runner: null },
+    [{ kind: 'split', drafts: ['Sign up — the form and its API', 'Log in'] }]);
   await s.q.flush();
   const cards = await s.board.listCards();
   const drafts = cards.filter((c) => c.parentId === s.task.id);
@@ -335,8 +335,8 @@ test('a bug card for a project goes in the Initiative\'s tree, so it builds onto
     labels: ['type:initiative'] });
   s.ctx.cards = await s.board.listCards();
   const initiative = s.ctx.cards.find((c) => c.id === init.id);
-  await act(s.o, {}, s.ctx, initiative, [{ kind: 'bug-card', blocks: initiative.ticket, text: "the project PR's CI is red" }],
-    s.q, null, null);
+  await act({ o: s.o, m: {}, ctx: s.ctx, card: initiative, q: s.q, running: null, runner: null },
+    [{ kind: 'bug-card', blocks: initiative.ticket, text: "the project PR's CI is red" }]);
   await s.q.flush();
   const cards = await s.board.listCards();
   const bug = cards.find((c) => c.type === 'bug');
@@ -403,8 +403,8 @@ test('act block says the card is blocked only once the move is made', async () =
   const s = await setup();
   const pushed = [];
   const q = { push: (w) => pushed.push(w), flush: async () => {} };
-  await act(s.o, {}, s.ctx, s.card, [{ kind: 'block', questions: [{ text: 'Q?', options: [], recommendation: '' }] }],
-    q, null, null);
+  await act({ o: s.o, m: {}, ctx: s.ctx, card: s.card, q, running: null, runner: null },
+    [{ kind: 'block', questions: [{ text: 'Q?', options: [], recommendation: '' }] }]);
   const blockedLines = () => s.posted.filter((l) => l.includes('blocked'));
   assert.deepEqual(blockedLines(), []);
   await pushed[0]();

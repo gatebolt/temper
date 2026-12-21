@@ -58,6 +58,14 @@ export const flagFile = (o: CycleOptions) => path.join(o.paths.state, 'watchdog-
 
 type Flag = { ticket?: unknown; kind?: unknown; raisedAt?: unknown };
 
+// The card on the first of `ctxs` that is its board, or null. Put the board a card was last seen on after those read
+// now, and it is looked for there when its board was not read.
+export function findCard(ctxs: Ctx[], { projectId, cardId }: { projectId: string; cardId: string }) {
+  const ctx = ctxs.find((x) => x.projectId === projectId);
+  const card = ctx?.cards.find((x) => x.id === cardId);
+  return ctx && card ? { ctx, card } : null;
+}
+
 const building = (f: Flow, ticket: unknown) =>
   f.running.find((x) => x.card.ticket === ticket && x.started.role !== 'investigator');
 
@@ -155,10 +163,9 @@ export function reviewTicks(f: Flow, ctxs: Ctx[]): CardEvent[] {
     .all()
     .filter((r) => r.phase === 'review');
   return waiting.flatMap((r) => {
-    const ctx = ctxs.find((x) => x.projectId === r.projectId);
-    const card = ctx?.cards.find((x) => x.id === r.cardId);
-    if (!ctx || !card || f.running.some((x) => x.card.id === card.id)) return [];
-    return [{ ctx, card, event: { kind: 'tick' } as Event }];
+    const found = findCard(ctxs, r);
+    if (!found || f.running.some((x) => x.card.id === found.card.id)) return [];
+    return [{ ...found, event: { kind: 'tick' } as Event }];
   });
 }
 
@@ -197,8 +204,8 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
   const rest = withUnblock(card, event, d.actions).filter((a) => !isStart(a));
   holdPr(f, card, event, d.actions);
   if (rest.some((a) => a.kind === 'pause')) f.paused.push({ ctx, card, event: { kind: 'resumed' } });
-  const running = f.running.find((r) => r.card.id === card.id && r.started.role !== 'investigator');
-  const acted = await act(o, m, ctx, card, rest, f.q, running?.session ?? null, f.runner);
+  const running = building(f, card.ticket);
+  const acted = await act({ o, m, ctx, card, q: f.q, running: running?.session ?? null, runner: f.runner }, rest);
   if (acted.pauseUntil) {
     f.pauseQuiet = Boolean(acted.pauseQuiet);
     f.pauseUntil = pausedUntil(o, acted.pauseUntil, f.pauseQuiet);

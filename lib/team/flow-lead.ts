@@ -14,6 +14,7 @@ import { act } from './act.ts';
 import {
   answers,
   type CardEvent,
+  findCard,
   type Flow,
   handleSafely,
   isParked,
@@ -56,6 +57,11 @@ const plainSleep = (ms: number) =>
   });
 
 const isBuilding = (r: Running) => r.started.role !== 'investigator';
+// The session being built, else the Investigator when it runs alone.
+const shownOf = (running: Running[]) => running.find(isBuilding) ?? running[0];
+// Where a card is now: on the board read this cycle, else on the one it was last seen on.
+const cardNow = (ctxs: Ctx[], was: { ctx: Ctx; card: Card }) =>
+  findCard([...ctxs, was.ctx], { projectId: was.ctx.projectId, cardId: was.card.id });
 
 function startedOf(action: StartAction) {
   if (action.kind === 'start') {
@@ -73,7 +79,7 @@ function startedOf(action: StartAction) {
 
 // What status.json says of the session being built, or of the Investigator when it runs alone.
 function showSession(m: Memo, st: State, now: number) {
-  const r = st.running.find(isBuilding) ?? st.running[0];
+  const r = shownOf(st.running);
   if (!r) {
     m.roleSession = null;
     if (m.current?.phase !== 'land') m.current = null;
@@ -107,7 +113,7 @@ async function startOrQueue(c: Ctl, ctx: Ctx, card: Card, action: StartAction) {
     st.queued.push({ ctx, card, action });
     return;
   }
-  const acted = await act(f.o, f.m, ctx, card, [action], f.q, null, f.runner);
+  const acted = await act({ o: f.o, m: f.m, ctx, card, q: f.q, running: null, runner: f.runner }, [action]);
   if (!acted.started) return;
   const started = startedOf(action);
   st.running.push({ session: acted.started, ctx, card, started, quietFor: null, lookedAt: null });
@@ -129,8 +135,7 @@ async function watchRunning(c: Ctl, r: Running, lastActivityAt: number, now: num
 
 // A session whose card the user moved to Backlog or Done is stopped; its end is then decided as parked.
 async function stopIfParked(f: Flow, r: Running) {
-  const ctx = f.m.ctxs?.find((x) => x.projectId === r.ctx.projectId);
-  const card = ctx?.cards.find((x) => x.id === r.card.id);
+  const card = findCard(f.m.ctxs ?? [], { projectId: r.ctx.projectId, cardId: r.card.id })?.card;
   if (!card || !isParked(card)) return;
   f.o.post(`${card.ticket} watch: moved to ${card.column} — stopping its ${r.started.role}`);
   await r.session.stop();
@@ -151,10 +156,9 @@ async function pollAll(c: Ctl): Promise<CardEvent[]> {
     }
     st.running.splice(st.running.indexOf(r), 1);
     lookEnded(st.running, r, now);
-    const ctx = f.m.ctxs?.find((x) => x.projectId === r.ctx.projectId) ?? r.ctx;
-    const card = ctx.cards.find((x) => x.id === r.card.id);
-    if (!card) sayDeleted(f.o, f.m, r, p);
-    else found.push({ ctx, card, event: await endedEvent(f.o, f.m, { ...r, ctx, card }, p) });
+    const seen = cardNow(f.m.ctxs ?? [], r);
+    if (!seen) sayDeleted(f.o, f.m, r, p);
+    else found.push({ ...seen, event: await endedEvent(f.o, f.m, { ...r, ...seen }, p) });
   }
   return found;
 }
@@ -181,9 +185,8 @@ const stillWanted = (card: Card) =>
 async function startQueued(c: Ctl, ctxs: Ctx[]) {
   const next = c.st.queued.shift();
   if (!next) return false;
-  const ctx = ctxs.find((x) => x.projectId === next.ctx.projectId) ?? next.ctx;
-  const card = ctx.cards.find((x) => x.id === next.card.id);
-  if (!card || !stillWanted(card)) return true;
+  const { ctx, card } = cardNow(ctxs, next) ?? {};
+  if (!ctx || !card || !stillWanted(card)) return true;
   await startOrQueue(c, ctx, card, next.action).catch((err) =>
     c.f.o.noteOnce(`${card.ticket} watch: note — ${next.action.kind} not started: ${firstLine(err)}`),
   );
@@ -329,7 +332,7 @@ export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): 
       showSession(m, st, o.now());
       return busy || st.running.length > 0 ? 'ran' : 'idle';
     },
-    running: () => (st.running.find(isBuilding) ?? st.running[0])?.session ?? null,
+    running: () => shownOf(st.running)?.session ?? null,
     stopAll: (o, m) => stopAll(st, o, m),
   };
 }

@@ -26,7 +26,7 @@ type Act = {
   card: Card;
   q: WriteQueue;
   running: RoleSession | null;
-  runner: AgentRunner | null;
+  runner: AgentRunner;
   out: Acted;
 };
 
@@ -35,7 +35,6 @@ const clean = (a: Act, text: string) => redact(text, a.o.secrets(), '[redacted]'
 const subjectLine = (s: Subject) => `Investigate: ${s.role} on task ${s.task}, round ${s.round}.`;
 
 async function startStep(a: Act, step: Omit<RoleStep, 'sessionId' | 'base'>) {
-  if (!a.runner) throw new Error(`${a.card.ticket}: no runner to start the ${step.role} with`);
   const base = baseOf(a.o, a.ctx, a.card);
   const wt = ensureWorktree(a.ctx, a.card, base);
   a.o.post(clean(a, `${a.card.ticket} watch: git status before ${step.role} — ${statusLine(wt.dir)}`));
@@ -198,17 +197,8 @@ async function one(a: Act, action: Action) {
 }
 
 // Actions run in order; a git or start failure is thrown for the Flow lead to report, and board writes wait in `q`.
-export async function act(
-  o: CycleOptions,
-  m: Memo,
-  ctx: Ctx,
-  card: Card,
-  actions: Action[],
-  q: WriteQueue,
-  running: RoleSession | null,
-  runner: AgentRunner | null,
-): Promise<Acted> {
-  const a: Act = { o, m, ctx, card, q, running, runner, out: { events: [], started: null } };
+export async function act(on: Omit<Act, 'out'>, actions: Action[]): Promise<Acted> {
+  const a: Act = { ...on, out: { events: [], started: null } };
   for (const action of actions) await one(a, action);
   return a.out;
 }

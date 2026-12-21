@@ -2,7 +2,7 @@
 // watcher takes them up as each card's board is read; a session it finds gone is its card's died event.
 import type { Card } from '../board.ts';
 import type { CycleOptions, Ctx } from '../watch/options.ts';
-import type { CardEvent, Flow, StartAction } from './flow-lead-events.ts';
+import { type CardEvent, findCard, type Flow, type StartAction } from './flow-lead-events.ts';
 import { interrupted, type Running, runningRecord } from './flow-lead-session.ts';
 import { loadPending, type Pending, type PendingRunning, savePending, takeLandings } from './pending.ts';
 
@@ -14,12 +14,10 @@ type Held = { queued: Queued[]; saved: Saved | null };
 export type TakenUp = CardEvent & { record?: PendingRunning };
 
 // The card a saved entry names, on a board read this cycle; a card gone is said once.
-function cardOf(f: Flow, ctxs: Ctx[], { projectId, cardId }: { projectId: string; cardId: string }) {
-  const ctx = ctxs.find((x) => x.projectId === projectId);
-  const card = ctx?.cards.find((x) => x.id === cardId);
-  if (!ctx || !card)
-    f.o.noteOnce(`watch: note — card ${cardId} waited for the Flow lead but is not on a board read now`);
-  return ctx && card ? { ctx, card } : null;
+function cardOf(f: Flow, ctxs: Ctx[], ref: { projectId: string; cardId: string }) {
+  const found = findCard(ctxs, ref);
+  if (!found) f.o.noteOnce(`watch: note — card ${ref.cardId} waited for the Flow lead but is not on a board read now`);
+  return found;
 }
 
 // What landings led to, from the state folder: QA on a finished Epic or Initiative, a conflict, a failed land.
@@ -38,7 +36,10 @@ function onRead<T extends { projectId: string }>(list: T[], ctxs: Ctx[]) {
 // What a stopped or crashed watcher left: its starts waiting, queued again; its sessions running, gone now, each its
 // card's died event. Those whose board isn't read yet wait for a cycle that reads it.
 export function takeUp(st: Held, f: Flow, ctxs: Ctx[]): TakenUp[] {
-  st.saved ??= { queued: loadPending(f.o).queued, running: loadPending(f.o).running };
+  if (!st.saved) {
+    const { queued, running } = loadPending(f.o);
+    st.saved = { queued, running };
+  }
   const queued = onRead(st.saved.queued, ctxs);
   const running = onRead(st.saved.running, ctxs);
   st.saved = { queued: queued.later, running: running.later };
