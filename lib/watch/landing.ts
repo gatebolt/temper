@@ -12,7 +12,7 @@ import {
 } from './card-state.ts';
 import { forbidden } from './boards.ts';
 
-const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
+export const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
 
 // The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card

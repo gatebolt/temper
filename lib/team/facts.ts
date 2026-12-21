@@ -1,0 +1,101 @@
+// What the Flow lead knows of a card at one moment, read from the board, git and the watcher's own state. The card's
+// branch is read in the clone by its ref, never by git inside the card's worktree; GitHub's main is read in the
+// watcher's mirror, which no card session can write.
+import type { Card } from '../board.ts';
+import { prStore } from '../prs.ts';
+import { runGitAsync } from '../safe-git.ts';
+import { loadCardState } from '../watch/card-state.ts';
+import { baseOf } from '../watch/landing.ts';
+import type { CycleOptions, Ctx } from '../watch/options.ts';
+import type { Limits } from '../watch/settings.ts';
+import { COLUMN } from '../workflow.ts';
+import { cardBranch } from './branch.ts';
+import { parseHandoff } from './handoff.ts';
+import { parsePlan } from './plan.ts';
+import type { CardFacts, CardType, Handoff } from './types.ts';
+
+const QA_FILE = '.claude/skills/qa/SKILL.md';
+const CARD_TYPES: CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike', 'epic', 'initiative'];
+
+const git = (args: string[]) => runGitAsync(args);
+
+function typeOf(card: Card): CardType {
+  const type = CARD_TYPES.find((t) => t === card.type);
+  if (!type) throw new Error(`${card.ticket} has no card type the team knows (${card.type ?? 'none'})`);
+  return type;
+}
+
+const pointsOf = (labels: string[]) => {
+  const n = labels.map((l) => /^points:(\d+)$/.exec(l)?.[1]).find(Boolean);
+  return n === undefined ? null : Number(n);
+};
+
+// Whether GitHub's main, as the mirror last fetched it, has the repo's QA skill. A missing file lists nothing; a
+// missing ref is an error.
+async function qaFileOnMain(ctx: Ctx) {
+  const ref = `refs/remotes/origin/${ctx.main}`;
+  return (await git(['--git-dir', ctx.host.mirror, 'ls-tree', '--name-only', ref, '--', QA_FILE])).trim() !== '';
+}
+
+type Scratch = { plan: CardFacts['plan']; handoffs: Handoff[] };
+
+// The plan and the committed handoffs under .scratch/<slug>/ on the card's branch.
+async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: string, slug: string): Promise<Scratch> {
+  const dir = `.scratch/${slug}/`;
+  const files = (await git(['-C', ctx.clone, 'ls-tree', '-r', '--name-only', ref, '--', dir]))
+    .split('\n')
+    .filter(Boolean);
+  const show = (file: string) => git(['-C', ctx.clone, 'cat-file', 'blob', `${ref}:${file}`]);
+  let plan: CardFacts['plan'] = null;
+  if (files.includes(`${dir}plan.md`)) {
+    const parsed = parsePlan(await show(`${dir}plan.md`));
+    plan = 'error' in parsed ? parsed : parsed.tasks;
+  }
+  const handoffs: Handoff[] = [];
+  for (const file of files.filter((f) => f.startsWith(`${dir}handoffs/`))) {
+    const parsed = parseHandoff(file, await show(file));
+    if ('error' in parsed) o.noteOnce(`${ticket} watch: note — skipped handoff ${file}: ${parsed.error}`);
+    else handoffs.push(parsed);
+  }
+  return { plan, handoffs };
+}
+
+const dependsOnBlocked = (ctx: Ctx, card: Card) =>
+  card.blockedBy.some((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
+
+// The change requests on the card's PR while it waits on review, else null.
+function changesRequested(o: CycleOptions, ctx: Ctx, card: Card): CardFacts['prChangesRequested'] {
+  const rec = prStore(o.paths.prs).get(card.id);
+  if (rec?.phase !== 'review') return null;
+  return ctx.host
+    .reviews(rec.number)
+    .filter((r) => r.state === 'CHANGES_REQUESTED')
+    .map((r) => ({ id: r.id, text: r.body }));
+}
+
+export async function gatherFacts(
+  o: CycleOptions,
+  ctx: Ctx,
+  card: Card,
+  settings: Pick<Limits, 'cardCostLimitUsd'>,
+): Promise<CardFacts> {
+  const { branch, slug, exists } = cardBranch(ctx.clone, card);
+  const scratch = exists
+    ? await readScratch(o, ctx, card.ticket, `refs/heads/${branch}`, slug)
+    : { plan: null, handoffs: [] };
+  return {
+    ticket: card.ticket,
+    type: typeOf(card),
+    column: card.column,
+    labels: card.labels,
+    points: pointsOf(card.labels),
+    slug,
+    base: baseOf(o, ctx, card),
+    qaFileOnMain: await qaFileOnMain(ctx),
+    ...scratch,
+    dependsOnBlocked: dependsOnBlocked(ctx, card),
+    prChangesRequested: changesRequested(o, ctx, card),
+    costUsd: loadCardState(o, card).costUsd ?? 0,
+    costLimitUsd: settings.cardCostLimitUsd,
+  };
+}

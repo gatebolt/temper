@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { githubHost } from '../lib/githost/github.ts';
+import { statePaths } from '../lib/paths.ts';
+import { gatherFacts } from '../lib/team/facts.ts';
+import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
+import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
+import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
+
+sealProcessEnv();
+
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
+const git = (...args) => String(hermeticGit(args) ?? '').trim();
+const PLAN = '### Task 1: Parser\n- Model: basic — small\n- Files: lib/a.ts\n';
+const ENGINEER = 'commit: abc\ntests: pass\ndone\n';
+
+// GitHub as a bare repo seeded with `mainFiles`, the watcher's mirror and clone of it, and a fake gh holding `prs`.
+function setup({ mainFiles = {}, prs = [] } = {}) {
+  const base = tempDir('temper-facts-');
+  const home = join(base, 'home');
+  const remote = makeBare(join(base, 'remote.git'));
+  const seed = makeRepo(join(base, 'seed'), { remote, files: { 'README.md': '# r\n', ...mainFiles } });
+  git('-C', seed, 'push', '-q', 'origin', 'main');
+  const stateFile = join(base, 'gh.json');
+  const gh = fakeGh(join(base, 'bin'), stateFile, { prs });
+  const host = githubHost({ repo: 'o/r', remote, gh, mirror: join(base, 'mirror', 'o', 'r.git'),
+    env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
+  host.fetch();
+  const clone = join(base, 'clone');
+  host.ensureClone(clone, 'main');
+  const posted = [];
+  const noted = [];
+  const o = { paths: statePaths(home), home, now: () => Date.now(), post: (l) => posted.push(l),
+    noteOnce: (l) => noted.push(l), limits: { cardCostLimitUsd: 5 } };
+  const card = { id: 't1', number: 1, ticket: 'KAN-1', title: 'A New Thing!', description: '', column: 'In Progress',
+    position: 0, labels: ['type:story', 'points:3'], type: 'story', blockedBy: [], parentId: null, assigneeId: null };
+  const ctx = { projectId: 'p1', clone, main: 'main', host, cards: [card] };
+  // The card's branch, with these files committed on it.
+  const branch = (name, files) => {
+    git('-C', clone, 'checkout', '-q', '-b', name);
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(clone, file)), { recursive: true });
+      writeFileSync(join(clone, file), text);
+    }
+    git(...ID, '-C', clone, 'add', '-A');
+    git(...ID, '-C', clone, 'commit', '-q', '-m', 'card work');
+    git('-C', clone, 'checkout', '-q', 'main');
+  };
+  return { o, ctx, card, branch, posted, noted, home };
+}
+
+const settings = { cardCostLimitUsd: 5 };
+
+test('a card with no branch yet takes its slug from its title and has no plan or handoffs', async () => {
+  const s = setup();
+  const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
+  assert.equal(facts.ticket, 'KAN-1');
+  assert.equal(facts.type, 'story');
+  assert.equal(facts.column, 'In Progress');
+  assert.equal(facts.slug, 'a-new-thing');
+  assert.equal(facts.base, 'main');
+  assert.equal(facts.points, 3);
+  assert.equal(facts.plan, null);
+  assert.deepEqual(facts.handoffs, []);
+  assert.equal(facts.qaFileOnMain, false);
+  assert.equal(facts.dependsOnBlocked, false);
+  assert.equal(facts.prChangesRequested, null);
+  assert.equal(facts.costUsd, 0);
+  assert.equal(facts.costLimitUsd, 5);
+});
+
+test('the plan and the committed handoffs are read from the card branch', async () => {
+  const s = setup();
+  s.branch('feat/KAN-1-thing', {
+    '.scratch/thing/plan.md': PLAN,
+    '.scratch/thing/handoffs/1.engineer.r1.s-1.md': ENGINEER,
+  });
+  const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
+  assert.equal(facts.slug, 'thing');
+  assert.deepEqual(facts.plan, [{ n: 1, name: 'Parser', tier: 'basic', reason: 'small', files: ['lib/a.ts'] }]);
+  assert.equal(facts.handoffs.length, 1);
+  assert.equal(facts.handoffs[0].sessionId, 's-1');
+  assert.equal(facts.handoffs[0].fields.commit, 'abc');
+});
+
+test('a plan that does not parse is its error', async () => {
+  const s = setup();
+  s.branch('feat/KAN-1-thing', { '.scratch/thing/plan.md': '### Task 1: Parser\n' });
+  const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
+  assert.ok(facts.plan && 'error' in facts.plan);
+});
+
+test('an unparseable handoff is skipped and said once', async () => {
+  const s = setup();
+  s.branch('feat/KAN-1-thing', {
+    '.scratch/thing/handoffs/1.engineer.r1.s-1.md': 'commit: abc\n',
+    '.scratch/thing/handoffs/1.reviewer.r1.s-2.md': 'verdict: clean\nfindings: none\ndone\n',
+  });
+  const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
+  assert.deepEqual(facts.handoffs.map((h) => h.sessionId), ['s-2']);
+  assert.equal(s.noted.length, 1);
+  assert.match(s.noted[0], /KAN-1.*1\.engineer\.r1\.s-1\.md/);
+});
+
+test('the QA file is looked for on GitHub\'s main', async () => {
+  const s = setup({ mainFiles: { '.claude/skills/qa/SKILL.md': '# qa\n' } });
+  assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).qaFileOnMain, true);
+});
+
+test('a card blocked by a card in Blocked depends on it', async () => {
+  const s = setup();
+  const blocker = { ...s.card, id: 't2', ticket: 'KAN-2', column: 'Blocked' };
+  s.ctx.cards.push(blocker);
+  assert.equal((await gatherFacts(s.o, s.ctx, { ...s.card, blockedBy: ['t2'] }, settings)).dependsOnBlocked, true);
+  blocker.column = 'In Progress';
+  assert.equal((await gatherFacts(s.o, s.ctx, { ...s.card, blockedBy: ['t2'] }, settings)).dependsOnBlocked, false);
+});
+
+test('a PR in review gives its change requests, each with its review id', async () => {
+  const s = setup({ prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
+    { id: 1, state: 'APPROVED', body: 'ok' }, { id: 2, state: 'CHANGES_REQUESTED', body: 'Rename it.' }] }] });
+  const record = { cardId: 't1', projectId: 'p1', repo: 'o/r', number: 4, url: 'u', branch: 'feat/KAN-1-thing',
+    kind: 'ticket', ciTries: 0, phase: 'review' };
+  mkdirSync(dirname(s.o.paths.prs), { recursive: true });
+  writeFileSync(s.o.paths.prs, JSON.stringify([record]));
+  assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '2', text: 'Rename it.' }]);
+  writeFileSync(s.o.paths.prs, JSON.stringify([{ ...record, phase: 'ci' }]));
+  assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, null);
+});
+
+test('the cost so far comes from the card state', async () => {
+  const s = setup();
+  mkdirSync(s.o.paths.cards, { recursive: true });
+  writeFileSync(join(s.o.paths.cards, 'KAN-1.json'), JSON.stringify({ fixRounds: 0, startedAt: 'x', elapsedMs: 0,
+    tokens: { input: 0, output: 0 }, costUsd: 1.25, sessions: [] }));
+  assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).costUsd, 1.25);
+});
