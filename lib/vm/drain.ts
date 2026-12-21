@@ -1,4 +1,4 @@
-import type { CurrentCard, StatusFile } from '../watch.ts';
+import type { CurrentCard, StatusFile } from '../watch/types.ts';
 import type { Vm } from './context.ts';
 import { atWork } from './control.ts';
 import { clearPause, readPause, takePause } from './pause.ts';

@@ -1,6 +1,6 @@
 import { drawTree, readTree, TreeFormatError } from '../agent-tree.ts';
 import type { Tree } from '../agent-tree.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import { chooseBuild, mayPass, parseAsk, placeBuilds, READS_IN_A_ROW, stillRunning } from './builds.ts';
 import type { Build } from './builds.ts';
 import type { Vm } from './context.ts';

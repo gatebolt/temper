@@ -1,7 +1,8 @@
 import { parseArgs } from 'node:util';
 import { isNewer, readVersion, versionText } from '../version.ts';
-import { readWatchSettings } from '../watch.ts';
-import type { AutoUpdate, CurrentCard, StatusFile } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
+import type { AutoUpdate } from '../watch/settings.ts';
+import type { CurrentCard, StatusFile } from '../watch/types.ts';
 import {
   LOGOUT_FIX,
   VERSION_CHANGED,

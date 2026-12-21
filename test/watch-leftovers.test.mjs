@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { alive } from './helpers/alive.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
+import { runWatcher } from '../lib/watch.ts';
+import { temperProcess } from './helpers/temper-process.ts';
+import { count, setup, sleep, start } from './helpers/watch-setup.mjs';
+
+test('a leftover card session is stopped when the watcher starts; one not carrying its run id is left', async () => {
+  const t = await setup();
+  const pidFile = join(t.state, 'cards', 'KAN-1.pid');
+  mkdirSync(dirname(pidFile), { recursive: true });
+  // Node, not /bin/sh: macOS hides a system binary's environment from ps -E.
+  const group = "require('child_process').spawn('sleep', ['30'], { stdio: 'ignore' }); setInterval(() => {}, 1000)";
+  const leftover = spawn(process.execPath, ['-e', group],
+    { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'abc123' } });
+  const stranger = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],
+    { detached: true, stdio: 'ignore', env: { ...t.env, TEMPER_RUN_ID: 'other' } });
+  try {
+    await sleep(200);
+    writeFileSync(pidFile, `${leftover.pid} abc123\n`);
+    writeFileSync(join(t.state, 'cards', 'KAN-2.pid'), `${stranger.pid} abc123\n`);
+    const stopped = new AbortController();
+    stopped.abort();
+    await runWatcher({ ...t.opts, signal: stopped.signal });
+    await waitFor(() => !alive(leftover.pid), 'the leftover to die', { tries: 200 });
+    assert.match(t.events(), /^watch: stopped a leftover card session$/m);
+    assert.equal(alive(stranger.pid), true);
+    assert.match(t.events(), new RegExp(`^watch: note — cards/KAN-2\\.pid names process ${stranger.pid}, `
+      + "which can't be shown to be a card session; left it running$", 'm'));
+    assert.equal(existsSync(pidFile), false);
+  } finally {
+    for (const pid of [leftover.pid, stranger.pid]) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
+  }
+});
+
+// What a watcher that was killed while it worked leaves, and what only looks like it.
+function scratchIn(t) {
+  const share = join(t.home, '.local', 'share', 'temper-watch');
+  const put = (...parts) => {
+    const dir = join(...parts);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'file'), 'x');
+    return dir;
+  };
+  const left = [
+    put(t.state, 'land', 'KAN-1-aB3_x9'), put(t.state, 'upkeep', 'pr-7-Zz09ab'),
+    put(share, 'repos', 'o', 'lib.new-Ab12_z'),
+  ];
+  return { share, put, left };
+}
+
+test('the scratch clones of a killed watcher are deleted at the next start, and no clone in use', async () => {
+  const t = await setup();
+  const { share, put, left } = scratchIn(t);
+  // Every repo with a clone has a mirror, this oddly named one too.
+  put(share, 'mirrors', 'o', 'tool.new-abcdef.git');
+  const kept = [
+    put(share, 'repos', 'o', 'app'), put(share, 'repos', 'o', 'tool.new-abcdef'), put(share, 'repos', 'o', 'app.new-abc'),
+    put(share, 'repos', 'o', 'app', 'x.new-abcdef'), put(t.state, 'cards'),
+    // Copied by hand: the watcher makes a clone only while there is none.
+    put(share, 'repos', 'o', 'app.new-backup'),
+  ];
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [false, false, false]);
+  assert.deepEqual(kept.map((dir) => existsSync(join(dir, 'file'))), kept.map(() => true));
+  assert.match(t.events(), /^watch: deleted 3 scratch clones that a killed watcher left$/m);
+  await start(t);
+  assert.equal(count(t.events(), 'scratch clone'), 1);
+});
+
+test('no link is followed to a scratch clone', async () => {
+  const t = await setup();
+  const { share, put, left } = scratchIn(t);
+  const outside = put(t.base, 'outside');
+  const others = [
+    put(outside, 'land', 'KAN-2-abcdef'), put(outside, 'owner', 'app.new-abcdef'), put(outside, 'clone'),
+  ];
+  symlinkSync(join(outside, 'clone'), join(left[0], 'inside'));
+  symlinkSync(join(outside, 'clone'), join(t.state, 'land', 'KAN-3-abcdef'));
+  symlinkSync(join(outside, 'owner'), join(share, 'repos', 'linked'));
+  renameSync(join(t.state, 'upkeep'), join(outside, 'upkeep'));
+  symlinkSync(join(outside, 'upkeep'), join(t.state, 'upkeep'));
+  await start(t);
+  assert.equal(existsSync(left[0]), false);
+  for (const dir of [...others, join(outside, 'upkeep', 'pr-7-Zz09ab')]) assert.ok(existsSync(join(dir, 'file')), dir);
+});
+
+test('a second watcher touches nothing of the one that runs', async (ctx) => {
+  const t = await setup();
+  const { left } = scratchIn(t);
+  const other = await temperProcess(ctx, 'run');
+  writeFileSync(join(t.state, 'watch.pid'), `${other.pid}\n`);
+  await assert.rejects(start(t), /a watcher is already running/);
+  assert.deepEqual(left.map(existsSync), [true, true, true]);
+});
+
+test("a scratch clone that can't be deleted is said, and the watcher starts", { skip: process.getuid() === 0 }, async () => {
+  const t = await setup();
+  const { left } = scratchIn(t);
+  chmodSync(left[0], 0o500);
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [true, false, false]);
+  assert.match(t.events(), /^watch: note — could not delete ~\/\.local\/state\/temper-watch\/land\/KAN-1-aB3_x9: EACCES/m);
+});

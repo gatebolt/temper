@@ -2,10 +2,12 @@ node_modules
 dist
 dist.build-*
 pnpm-lock.yaml
+eslint-suppressions.json
 *.md
 *.mjs
 *.cjs
 lib/*.ts
+!lib/watch.ts
 lib/guard
 lib/githost
 lib/bin
