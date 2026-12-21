@@ -37,17 +37,23 @@ export function parseHandoffName(file: string): NameParts | null {
 
 type Body = Pick<Handoff, 'fields' | 'questions' | 'stuck'>;
 
+function addItem(body: Body, key: string, item: string) {
+  if (key === 'question') body.questions.push(item);
+  else if (key === 'stuck') body.stuck = body.stuck ? `${body.stuck}\n${item}` : item;
+  else {
+    const cur = body.fields[key];
+    const head = Array.isArray(cur) ? cur : cur ? [cur] : [];
+    body.fields[key] = [...head, item];
+  }
+}
+
 function readBody(lines: string[]): Body {
   const body: Body = { fields: {}, questions: [], stuck: null };
   let key: string | null = null;
   for (const line of lines) {
     const item = /^\s*-\s+(.*)$/.exec(line);
     if (item && key) {
-      if (key === 'question') body.questions.push(item[1].trim());
-      else {
-        const cur = body.fields[key];
-        body.fields[key] = [...(Array.isArray(cur) ? cur : []), item[1].trim()];
-      }
+      addItem(body, key, item[1].trim());
       continue;
     }
     const kv = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);

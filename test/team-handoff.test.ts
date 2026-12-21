@@ -99,3 +99,29 @@ test('only the handoff of the given session counts', () => {
   assert.equal(handoffFor(list, 's-a')?.round, 1);
   assert.equal(handoffFor(list, 's-z'), null);
 });
+
+test('a multi-line stuck error is kept whole', () => {
+  const h = ok(
+    parseHandoff(
+      '1.engineer.r1.s.md',
+      'commit: a\ntests: t\nstuck: Error: boom\n- at foo (a.ts:1)\n- at bar (b.ts:2)\ndone\n',
+    ),
+  );
+  assert.equal(h.stuck, 'Error: boom\nat foo (a.ts:1)\nat bar (b.ts:2)');
+  assert.equal(h.fields.stuck, undefined);
+});
+
+test('a scalar value followed by items keeps both', () => {
+  const h = ok(parseHandoff('1.reviewer.r1.s.md', 'verdict: blocking\nfindings: x\n- y\ndone\n'));
+  assert.deepEqual(h.fields.findings, ['x', 'y']);
+});
+
+test('a UUID session id round-trips', () => {
+  const id = '3f2b9c1e-8a4d-4e7b-9c2a-1b2c3d4e5f60';
+  assert.equal(parseHandoffName(handoffName(3, 'engineer', 1, id))?.sessionId, id);
+});
+
+test('CRLF line endings parse', () => {
+  const h = ok(parseHandoff('1.engineer.r1.s.md', 'commit: abc\r\ntests:\r\n- a\r\n- b\r\ndone\r\n'));
+  assert.deepEqual(h.fields, { commit: 'abc', tests: ['a', 'b'] });
+});
