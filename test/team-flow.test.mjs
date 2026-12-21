@@ -359,6 +359,23 @@ test("an epic's last landing starts QA L2 on the project branch", async () => {
   assert.deepEqual([start.role, start.task, start.level], ['qa', 'card', 2]);
 });
 
+test('a story landing last in a nested epic completes every epic above it, then the initiative', async () => {
+  const t = await setup({ cards: [
+    { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+    { key: 'outer', type: 'epic', column: 'Testing', parent: 'init' },
+    { key: 'inner', type: 'epic', column: 'Testing', parent: 'outer' },
+    { key: 'a', type: 'story', column: 'Done', parent: 'inner' },
+  ] });
+  await runCycle(t.opts);
+  const cards = await t.kan.board.listCards();
+  const landings = landedEvents(cards, cards.find((c) => c.id === t.tasks.a.id));
+  assert.deepEqual(landings, [
+    { cardId: t.tasks.inner.id, event: { kind: 'landed', epicDone: true, initiativeDone: false } },
+    { cardId: t.tasks.outer.id, event: { kind: 'landed', epicDone: true, initiativeDone: false } },
+    { cardId: t.tasks.init.id, event: { kind: 'landed', epicDone: true, initiativeDone: true } },
+  ]);
+});
+
 const qaCalls = (t, ticket) => t.calls().filter((c) => c.argv[1].startsWith(`/temper:role-qa ${ticket} `));
 
 test('a landing waits in the state folder, so a new watcher still starts its QA', async () => {

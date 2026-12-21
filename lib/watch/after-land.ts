@@ -17,17 +17,28 @@ export type Landing = { cardId: string; event: Event };
 
 const isDone = (c: Card) => c.column === COLUMN.done;
 
-// The Epic and the Initiative a land completed, with the cards as the board shows them after it.
+const isWork = (c: Card) => c.type !== 'epic' && c.type !== 'initiative';
+
+// Every Epic above the card, nearest first.
+function epicsAbove(card: Card, cards: Card[]) {
+  const out: Card[] = [];
+  for (let up = cards.find((c) => c.id === card.parentId); up?.type === 'epic' && !out.includes(up); ) {
+    out.push(up);
+    up = cards.find((c) => c.id === up?.parentId);
+  }
+  return out;
+}
+
+// The Epics and the Initiative a land completed, with the cards as the board shows them after it. An Epic is
+// complete when all the work under it is Done, nested Epics included.
 export function landedEvents(cards: Card[], landed: Card): Landing[] {
   const card = cards.find((c) => c.id === landed.id);
   if (!card || !isDone(card)) return [];
-  const parent = cards.find((c) => c.id === card.parentId);
-  const epicDone = parent?.type === 'epic' && cards.filter((c) => c.parentId === parent.id).every(isDone);
+  const epics = epicsAbove(card, cards).filter((e) => treeOf(e, cards).filter(isWork).every(isDone));
   const top = topOf(card, cards);
-  const work = treeOf(top, cards).filter((c) => c.type !== 'epic' && c.type !== 'initiative');
-  const initiativeDone = top.type === 'initiative' && work.every(isDone);
-  const out: Landing[] = [];
-  if (epicDone) out.push({ cardId: (parent as Card).id, event: { kind: 'landed', epicDone, initiativeDone: false } });
+  const initiativeDone = top.type === 'initiative' && treeOf(top, cards).filter(isWork).every(isDone);
+  const epicDone = epics.length > 0;
+  const out: Landing[] = epics.map((e) => ({ cardId: e.id, event: { kind: 'landed', epicDone, initiativeDone: false } }));
   if (initiativeDone) out.push({ cardId: top.id, event: { kind: 'landed', epicDone, initiativeDone } });
   return out;
 }
