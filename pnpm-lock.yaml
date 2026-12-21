@@ -116,7 +116,7 @@ importers:
         specifier: ^22.0.0
         version: 22.20.8
       eslint:
-        specifier: ^9.0.0
+        specifier: ^9.24.0
         version: 9.39.5(supports-color@7.2.0)
       js-yaml:
         specifier: ^4.3.3
