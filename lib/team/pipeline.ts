@@ -1,5 +1,6 @@
 // The next step for a card, read off its committed handoffs. Pure: a lookup, no I/O.
-// A step is done only by a handoff with its exact (task, role, round).
+// A step is done only by a handoff with its exact (task, role, round). A handoff with stuck: or
+// question: items never completes its step; decide escalates it.
 import { engineerTier, reviewerTier, ROLE_TIER } from './models.ts';
 import type { CardFacts, Counters, Handoff, PlanTask, Role, TaskRef, Tier } from './types.ts';
 
@@ -25,8 +26,10 @@ type Run = Extract<Step, { kind: 'run' }>;
 const CARD_TASK: PlanTask = { n: 0, name: 'card', tier: 'standard', reason: 'card-level fix', files: [] };
 const MAX_POINTS = 5;
 
+const finished = (x: Handoff) => x.stuck === null && x.questions.length === 0;
+
 const find = (hs: Handoff[], task: TaskRef, role: Role, round: number) =>
-  hs.findLast((x) => x.task === task && x.role === role && x.round === round);
+  hs.findLast((x) => finished(x) && x.task === task && x.role === role && x.round === round);
 
 const field = (x: Handoff, key: string) => x.fields[key];
 const filled = (v: string | string[] | undefined) => (Array.isArray(v) ? v.length > 0 : Boolean(v?.trim()));
@@ -47,8 +50,8 @@ const roundReason = (what: string, tier: Tier, round: number) =>
 
 function latestTechLead(hs: Handoff[]): Handoff | undefined {
   return hs
-    .filter((x) => x.task === 'card' && x.role === 'tech-lead')
-    .reduce<Handoff | undefined>((a, x) => (a && a.round >= x.round ? a : x), undefined);
+    .filter((x) => finished(x) && x.task === 'card' && x.role === 'tech-lead')
+    .reduce<Handoff | undefined>((a, x) => (a && a.round > x.round ? a : x), undefined);
 }
 
 // What the tech lead's handoff still lacks for this card, or null when it is complete.

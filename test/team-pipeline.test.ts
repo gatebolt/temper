@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { reviewerTier } from '../lib/team/models.ts';
 import { nextStep, type Step } from '../lib/team/pipeline.ts';
 import type { CardFacts, Counters, Handoff, PlanTask, Role, TaskRef } from '../lib/team/types.ts';
 
@@ -192,4 +193,19 @@ test('a stale r1 handoff never stands in for r2', () => {
 
 test('a card labelled ready-to-land is done', () => {
   assert.deepEqual(next(TASKS_DONE, { labels: ['ready-to-land'] }), { kind: 'done' });
+});
+
+test('an engineer handoff with stuck does not move on to the reviewer', () => {
+  const stuck = { ...h(1, 'engineer', 1, { commit: 'abc', tests: 'pass' }), stuck: 'npm ERR! missing script' };
+  assert.deepEqual(pick(next([TL, stuck])), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
+});
+
+test('a tech lead handoff with a question is not a finished plan', () => {
+  const asking = { ...TL, questions: ['Which API version?'] };
+  assert.deepEqual(pick(next([asking])), { role: 'tech-lead', task: 'card', round: 1, tier: 'strong' });
+});
+
+test('an engineer round 2 is reviewed at the round 2 reviewer tier', () => {
+  const hs = [TL, h(1, 'engineer', 1), h(1, 'reviewer', 1, { verdict: 'blocking' }), h(1, 'engineer', 2)];
+  assert.deepEqual(pick(next(hs)), { role: 'reviewer', task: 1, round: 2, tier: reviewerTier(PLAN[0], 2) });
 });
