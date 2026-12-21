@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { alive } from './helpers/alive.mjs';
 import { MOVE_MARKER } from '../lib/board.ts';
@@ -126,4 +126,39 @@ test('a failed land counts a fix round, and the fourth blocks', async () => {
   assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — 4th fix round. Got to: land failed: gate red'),
     t.comments('s').join('\n'));
   assert.equal(t.calls().length, 3, 'no session after the fourth round');
+});
+
+// A land that ends in Blocked, as a Claude config change makes it, the way landCard leaves the card.
+async function blockingLand({ card, board }) {
+  await board.unlabel(card.id, 'ready-to-land');
+  await board.moveCard(card.id, 'Blocked', 'Needs you: the Claude config changed');
+  return { ok: false, reason: 'the Claude config changed' };
+}
+
+test('a land that Blocks its card spends no fix round, hands the card back, and resets once it is answered', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready }, land: blockingLand });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.equal(t.cardState('KAN-1').fixRounds, 0);
+  assert.equal(t.cardState('KAN-1').blocked, true);
+  assert.equal(t.assignee('s'), 'u_owner');
+  await t.move('s', 'In Progress');
+  await runCycle(t.opts);
+  assert.match(t.events(), /KAN-1 watch: budget reset — moved out of Blocked to In Progress/);
+});
+
+test('a stop during a land spends no fix round and lands no other card', async () => {
+  const card = (key) => ({ key, type: 'story', column: 'In Progress', labels: ['ready-to-land'] });
+  const controller = new AbortController();
+  const landed = [];
+  const t = await setup({ cards: [card('a'), card('b')], land: async (args) => {
+    landed.push(args.card.ticket);
+    controller.abort();
+    return failingLand(args);
+  } });
+  assert.equal(await runCycle({ ...t.opts, signal: controller.signal }), 'idle');
+  assert.equal(landed.length, 1);
+  assert.equal(existsSync(join(t.state, 'cards', `${landed[0]}.json`)), false, 'no fix round written');
+  assert.equal(t.comments('a').concat(t.comments('b')).some((c) => c.includes('Moved to Blocked')), false);
 });

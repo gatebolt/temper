@@ -27,6 +27,19 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
   assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
 });
 
+test('with no platform given, runWatcher goes by the one it runs on', async () => {
+  const t = await setup();
+  const { platform, ...opts } = t.opts;
+  assert.equal(platform, 'linux');
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+  try {
+    await assert.rejects(runWatcher({ ...opts, sleep: async () => {} }), { name: 'MacosRefused' });
+  } finally {
+    Object.defineProperty(process, 'platform', real);
+  }
+});
+
 test('runWatcher refuses a watch.json with an unknown key and builds nothing', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], watch: '{ "sandbox": "off" }' });
   await assert.rejects(runWatcher({ ...t.opts, sleep: async () => {} }), {
