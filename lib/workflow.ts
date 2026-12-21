@@ -109,25 +109,6 @@ export function epicRollUp(epic: Card | undefined, children: Card[]) {
 }
 export const firstStarted = (children: Card[]) => children.find((c) => STARTED.has(c.column));
 
-// Where a card session may leave its card: ready to land, Done or Blocked, or waiting on a blocker, as an epic
-// waits on its Bug cards.
-export function hasEnded(card: Card, cards: Card[]) {
-  const done = doneIds(cards);
-  return card.labels.includes(LABEL.readyToLand) || ([COLUMN.done, COLUMN.blocked] as string[]).includes(card.column)
-    || card.blockedBy.some((id) => !done.has(id));
-}
-
-// The Initiative's wrap-up runs once every epic of its tree is Done and none of temper's cards there is under way.
-// The user's own cards never hold it up.
-export function wrapUpDue(cards: Card[], initiative: Card | undefined) {
-  if (initiative?.column !== COLUMN.inProgress) return false;
-  const tree = treeOf(initiative, cards);
-  const epicsDone = tree.filter((c) => c.type === 'epic').every((c) => c.column === COLUMN.done);
-  const busy = tree.some((c) => c.type !== null && c.type !== 'initiative' && (COLUMNS as string[]).includes(c.column)
-    && !([COLUMN.backlog, COLUMN.done] as string[]).includes(c.column));
-  return epicsDone && !busy;
-}
-
 // Moves that pause and free an Initiative around a Blocked card in its tree. A Blocked Initiative whose tree holds
 // no Blocked card is freed only when `blockedByRule` (initiative ids the watcher paused with a note starting
 // `Paused: #<n> is Blocked`) names it, so one the user Blocked stays Blocked.

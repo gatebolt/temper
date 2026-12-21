@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueue, epicRollUp, goMoves, hasEnded, nextCard, pickAcross, projectBlockMove, wrapUpDue } from '../lib/workflow.ts';
+import { buildQueue, epicRollUp, goMoves, nextCard, pickAcross, projectBlockMove } from '../lib/workflow.ts';
 
 let n = 0;
 const card = (over) => ({
@@ -88,32 +88,6 @@ test('an epic rolls up to In Progress when a child starts and to Testing when ev
   assert.equal(epicRollUp({ ...epic, column: 'In Progress' }, [card({ column: 'Blocked' })]), null);
   assert.equal(epicRollUp({ ...epic, column: 'Testing' }, [card({ column: 'Done' }), card({ column: 'Done' })]), null);
   assert.equal(epicRollUp(card({ type: 'story' }), [card({ column: 'Done' })]), null);
-});
-
-test('a card has ended when labelled ready-to-land, Done, Blocked or waiting on a blocker', () => {
-  const open = card({});
-  assert.equal(hasEnded(card({ column: 'In Progress' }), []), false);
-  assert.equal(hasEnded(card({ column: 'In Progress', labels: ['ready-to-land'] }), []), true);
-  assert.equal(hasEnded(card({ column: 'Blocked' }), []), true);
-  assert.equal(hasEnded(card({ column: 'In Progress', blockedBy: [open.id] }), [open]), true);
-});
-
-test('the wrap-up is due once every epic is Done and nothing of temper\'s is under way', () => {
-  const initiative = card({ type: 'initiative', column: 'In Progress' });
-  const epic = card({ type: 'epic', column: 'Done', parentId: initiative.id });
-  const mine = (over) => card({ parentId: epic.id, ...over });
-  assert.equal(wrapUpDue([initiative, epic, mine({ type: null, column: 'In Progress' })], initiative), true);
-  assert.equal(wrapUpDue([initiative, epic, mine({ column: 'Ready' })], initiative), false);
-  assert.equal(wrapUpDue([initiative, epic], { ...initiative, column: 'Ready' }), false);
-});
-
-test('wrapUpDue looks only at its own tree', () => {
-  const initiative = card({ type: 'initiative', column: 'In Progress' });
-  const epic = card({ type: 'epic', column: 'Done', parentId: initiative.id });
-  const other = card({ type: 'initiative', column: 'In Progress' });
-  const otherEpic = card({ type: 'epic', column: 'In Progress', parentId: other.id });
-  const busy = card({ column: 'In Progress' });
-  assert.equal(wrapUpDue([initiative, epic, other, otherEpic, busy], initiative), true);
 });
 
 test('projectBlockMove blocks then frees the initiative', () => {
