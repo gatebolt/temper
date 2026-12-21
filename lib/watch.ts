@@ -1,7 +1,7 @@
 // One card session at a time, across every linked board.
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
-import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { movedTo } from './board.ts';
@@ -23,9 +23,8 @@ import { globalGitConfig, runGitAsync, safeGit, ticketBranches, withoutSecrets }
 import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
 import { nodeCommand } from './shell-words.ts';
-import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
-import { reapLeftover, startSession } from './session.ts';
+import { startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { sessionEntry } from './time-cost.ts';
 import { buildRecord, recordParts, redactRecord } from './session-record.ts';
@@ -63,6 +62,7 @@ import { rollUpStart, rollUps } from './watch/roll-ups.ts';
 import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
 import { stopIfUpdated, updatedWarning, versionsLine } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
+import { deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -147,45 +147,6 @@ const writeHooks = (o: Options) =>
 function sayResume(o: Options, ctx: Ctx, card: Card, branch: string | undefined) {
   const at = () => safeGit(ctx.clone, ['rev-parse', '--short', `refs/heads/${branch}`]);
   o.post(`${card.ticket} watch: resume — ${branch ? `resuming from branch ${branch} at ${at()}` : 'no branch yet'}`);
-}
-
-async function reapLeftovers(o: Options) {
-  const dir = o.paths.cards;
-  const pidFiles = existsSync(dir)
-    ? readdirSync(dir)
-        .filter((f) => f.endsWith('.pid'))
-        .sort()
-        .map((f) => path.join(dir, f))
-    : [];
-  for (const file of pidFiles) {
-    const found = await reapLeftover(file, o.limits.killGraceMs);
-    if (found?.stopped) o.post('watch: stopped a leftover card session');
-    else if (found) {
-      o.post(
-        `watch: note — ${path.relative(o.paths.state, file)} names process ${found.pgid}, ` +
-          "which can't be shown to be a card session; left it running",
-      );
-    }
-  }
-}
-
-// What can't be deleted must not keep the watcher from starting.
-async function deleteLeftovers(o: Options) {
-  let problems: Awaited<ReturnType<typeof clearScratch>>['problems'] = [];
-  try {
-    const found = await clearScratch(o.home);
-    problems = found.problems;
-    if (found.deleted) {
-      o.post(
-        `watch: deleted ${found.deleted} scratch clone${found.deleted === 1 ? '' : 's'} that a killed watcher left`,
-      );
-    }
-  } catch (err) {
-    o.post(`watch: note — could not look for scratch clones that a killed watcher left: ${firstLine(err)}`);
-  }
-  for (const { dir, err } of problems) {
-    o.post(`watch: note — could not delete ~/${path.relative(o.home, dir)}: ${firstLine(err)}`);
-  }
 }
 
 // The card's branch head, read in the clone: never git inside the card's worktree.
