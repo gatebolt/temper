@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { main } from '../lib/vm/main.ts';
-import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch/settings.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { refusal, saveBot, web } from './helpers/fake-web.ts';

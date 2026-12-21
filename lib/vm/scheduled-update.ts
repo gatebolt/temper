@@ -1,7 +1,7 @@
 // temper scheduled-update: what the nightly timer runs. It is temper update, never with --now, with its ending written down.
 import { appendEvent } from '../events.ts';
 import { readVersion, versionText } from '../version.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import { hide } from './context.ts';
 import type { Vm } from './context.ts';
 import type { Command } from './main.ts';

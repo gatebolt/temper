@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
-import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch/settings.ts';
 import { timerPath, writeTimer, writeUnit } from '../lib/vm/service.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { tempDir } from './helpers/temp-dir.ts';
