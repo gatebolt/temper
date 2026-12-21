@@ -33,16 +33,7 @@ import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
-import {
-  COLUMN,
-  LABEL,
-  epicRollUp,
-  firstStarted,
-  hasEnded,
-  pickAcross,
-  projectBlockMove,
-  wrapUpDue,
-} from './workflow.ts';
+import { COLUMN, LABEL, hasEnded, pickAcross, projectBlockMove, wrapUpDue } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
 import {
   ClaudeMissing,
@@ -78,6 +69,7 @@ import { upkeepAll } from './watch/pr-upkeep.ts';
 import { openProjectPrFor, projectPrs } from './watch/project-prs.ts';
 import { landAll } from './watch/landing.ts';
 import { followUps, sortByCreated } from './watch/follow-ups.ts';
+import { rollUpStart, rollUps } from './watch/roll-ups.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -121,28 +113,6 @@ async function projectBlocks(o: Options, ctx: Ctx) {
   if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
     saveBoardState(o, ctx, { ...state, blockedByRule: kept });
   }
-}
-
-// Land rolls an epic up to Testing after its last story; this catches Spikes and hand moves.
-async function rollUps(ctx: Ctx) {
-  for (const epic of ctx.cards.filter((c) => c.type === 'epic')) {
-    const children = ctx.cards.filter((c) => c.parentId === epic.id);
-    const to = epicRollUp(epic, children);
-    if (!to) continue;
-    ctx.dirty = true;
-    if (to === COLUMN.testing) await ctx.board.moveCard(epic.id, COLUMN.testing, 'Every child card is Done');
-    else if (to === COLUMN.done) {
-      await ctx.board.moveCard(epic.id, COLUMN.done, 'Every child card is Done; one child, so no whole-flow cycle');
-    } else await ctx.board.moveCard(epic.id, to, `Rolled up: #${(firstStarted(children) as Card).number} has started`);
-  }
-}
-
-async function rollUpStart(ctx: Ctx, card: Card) {
-  if (!card.parentId || card.type === 'epic' || card.type === 'initiative') return;
-  const parent = ctx.cards.find((c) => c.id === card.parentId);
-  // The card about to start is enough to roll its epic up.
-  const to = epicRollUp(parent, [{ ...card, column: COLUMN.inProgress }]);
-  if (to) await ctx.board.moveCard((parent as Card).id, to, `Rolled up: #${card.number} has started`);
 }
 
 // Safety Net's package and rules must be in place before any card session: without its rules the session would
