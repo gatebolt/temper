@@ -82,6 +82,33 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
 }
 
+async function refreshIfDirty(ctx: Ctx) {
+  if (!ctx.dirty) return;
+  await refresh(ctx);
+  ctx.dirty = false;
+}
+
+// Before any PR is followed: answers to Blocked cards are read, and Initiatives picked up or Blocked.
+async function readMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
+  noteUntyped(o, m, ctx.cards);
+  resetAnswered(o, ctx.cards);
+  await resumeInitiatives(ctx);
+  await projectBlocks(o, ctx);
+}
+
+// Each step sees the board as the one before it left it.
+async function settleBoard(o: CycleOptions, m: Memo, ctx: Ctx) {
+  await refreshIfDirty(ctx);
+  await landAll(o, m, ctx);
+  await refreshIfDirty(ctx);
+  await followUps(o, ctx);
+  await rollUps(ctx);
+  await refreshIfDirty(ctx);
+  await projectPrs(o, m, ctx);
+  await refreshIfDirty(ctx);
+  await handBackLeftovers(o, ctx);
+}
+
 async function cycle(o: CycleOptions, m: Memo) {
   o.noteOnce = (line: string) => {
     if (!m.noted.has(line)) o.post(line);
@@ -97,38 +124,11 @@ async function cycle(o: CycleOptions, m: Memo) {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
     dropRefused();
   };
-  await eachBoard(async (ctx) => {
-    noteUntyped(o, m, ctx.cards);
-    resetAnswered(o, ctx.cards);
-    await resumeInitiatives(ctx);
-    await projectBlocks(o, ctx);
-  });
+  await eachBoard((ctx) => readMoves(o, m, ctx));
   writeStatus(o, m);
   await upkeepAll(o, m, ctxs);
   dropRefused();
-  await eachBoard(async (ctx) => {
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await landAll(o, m, ctx);
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await followUps(o, ctx);
-    await rollUps(ctx);
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await projectPrs(o, m, ctx);
-    if (ctx.dirty) {
-      await refresh(ctx);
-      ctx.dirty = false;
-    }
-    await handBackLeftovers(o, ctx);
-  });
+  await eachBoard((ctx) => settleBoard(o, m, ctx));
   writeStatus(o, m);
   if (o.signal?.aborted) return 'idle';
   stopIfUpdated(o, m);
