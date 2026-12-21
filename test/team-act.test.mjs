@@ -321,3 +321,17 @@ test('a note is deleted when its session is stopped', async () => {
   await s.run([{ kind: 'stop' }], started);
   assert.ok(!existsSync(s.started[0].note));
 });
+
+test('act ready-to-land commits only the scratch removal, never another staged change', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  commitIn(s.worktree, '.scratch/the-thing/plan.md', 'plan\n');
+  writeFileSync(join(s.worktree, 'staged.txt'), 'not for this commit\n');
+  git('-C', s.worktree, 'add', 'staged.txt');
+  await s.run([{ kind: 'ready-to-land' }]);
+  await s.q.flush();
+  assert.equal(s.head(), 'chore(KAN-1): remove scratch');
+  assert.deepEqual(git('-C', s.clone, 'diff-tree', '--no-commit-id', '--name-only', '-r', s.branch).split('\n'),
+    ['.scratch/the-thing/plan.md']);
+  assert.equal(git('-C', s.worktree, 'diff', '--cached', '--name-only'), 'staged.txt');
+});

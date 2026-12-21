@@ -65,8 +65,9 @@ export function removeScratch(wt: Worktree & { git: Git }, ticket: string) {
   const scratch = path.join('.scratch', wt.slug);
   wt.git(wt.dir, ['rm', '-r', '-q', '--ignore-unmatch', '--', scratch]);
   rmSync(path.join(wt.dir, scratch), { recursive: true, force: true });
-  const staged = wt.git(wt.dir, ['diff', '--cached', '--name-only']);
+  const staged = wt.git(wt.dir, ['diff', '--cached', '--name-only', '--', scratch]);
   if (!staged) return false;
-  wt.git(wt.dir, ['commit', '-q', '--no-verify', '-m', `chore(${ticket}): remove scratch`]);
+  // Only the scratch path: anything else staged stays staged, out of this commit.
+  wt.git(wt.dir, ['commit', '-q', '--no-verify', '-m', `chore(${ticket}): remove scratch`, '--', scratch]);
   return true;
 }
