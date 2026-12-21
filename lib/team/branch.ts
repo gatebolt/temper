@@ -2,9 +2,8 @@
 // branch exists its slug comes from the card's title.
 import path from 'node:path';
 import type { Card } from '../board.ts';
-import { cardType } from '../conventional.ts';
+import { cardType, slugOf } from '../conventional.ts';
 import { ticketBranches } from '../safe-git.ts';
-import { slugOf } from '../watch/landing.ts';
 
 export type CardBranch = { branch: string; slug: string; exists: boolean };
 

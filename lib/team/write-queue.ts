@@ -2,9 +2,11 @@
 // 100. A write that fails for a while (a server error, a rate limit, the network) is said and tried again after a
 // growing wait, and the writes behind it wait. One refused for good (any other 4xx: a 403, a deleted card's 404) is
 // said once, recorded and dropped.
-const MINUTE = 60_000;
+import { MINUTE_MS } from '../time-cost.ts';
+import { firstLine } from '../watch/options.ts';
+
 const FIRST_RETRY_MS = 1000;
-const LAST_RETRY_MS = MINUTE;
+const LAST_RETRY_MS = MINUTE_MS;
 
 export type Write = () => Promise<void>;
 
@@ -17,8 +19,6 @@ export type WriteQueue = {
   // Resolves once every write pushed so far is done.
   flush(): Promise<void>;
 };
-
-const firstLine = (err: unknown) => String((err as Error)?.message ?? err).split('\n')[0];
 
 // A status Kaneo (or the board, for a card it can't find) gave: 4xx but a timeout or a rate limit won't change.
 const refusedForGood = (err: unknown) => {
@@ -45,9 +45,9 @@ export function createWriteQueue({
 
   async function roomForOne() {
     for (;;) {
-      while (tried.length && tried[0] <= now() - MINUTE) tried.shift();
+      while (tried.length && tried[0] <= now() - MINUTE_MS) tried.shift();
       if (tried.length < perMinute) return;
-      await sleep(tried[0] + MINUTE - now());
+      await sleep(tried[0] + MINUTE_MS - now());
     }
   }
 

@@ -4,6 +4,8 @@ import { sectionOf } from './description.ts';
 import type { Usage } from './relay.ts';
 import { treeOf } from './workflow.ts';
 
+export const MINUTE_MS = 60_000;
+
 type Entry = { description?: string | null; duration?: number | null };
 
 const SESSION = 'temper: card session — ';

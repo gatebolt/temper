@@ -8,6 +8,7 @@ import { BOT_RIGHTS, checkRights } from '../rights.ts';
 import type { RightsResult } from '../rights.ts';
 import { cloneProblem, distrustedConfig, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import { shellWord } from '../shell-words.ts';
+import { MINUTE_MS } from '../time-cost.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN, projectBlockMove } from '../workflow.ts';
 import {
@@ -77,10 +78,10 @@ export function noteUntyped(o: Options, m: Memo, cards: Card[]) {
 }
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
-export const INVITE_CHECK_MS = 5 * 60_000;
+export const INVITE_CHECK_MS = 5 * MINUTE_MS;
 
 // A failed check is asked again this long after: a full check costs some 40 requests of Kaneo's 100 a minute.
-const RIGHTS_RECHECK_MS = 5 * 60_000;
+const RIGHTS_RECHECK_MS = 5 * MINUTE_MS;
 const AGREED = Object.values(BOT_RIGHTS).flat().length;
 
 function rightsReason(o: CycleOptions, result: RightsResult) {

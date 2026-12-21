@@ -1,6 +1,7 @@
 // The Flow lead's counters for each card, kept in the board's state file beside the rest of its state. An entry
 // that is missing or can't be read gives fresh counters, and says so. Beside them, the role sessions it started on
 // each card, so only their handoffs count.
+import { isObject } from '../agent-tree.ts';
 import { loadBoardState, saveBoardState } from '../watch/card-state.ts';
 import type { Ctx, CycleOptions } from '../watch/options.ts';
 import type { Counters, Role, TaskRef } from './types.ts';
@@ -18,7 +19,6 @@ export const freshCounters = (): Counters => ({
   handledReviews: [],
 });
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNumber = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 const isStrings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const numbersIn = (v: unknown) => isObject(v) && Object.values(v).every(isNumber);

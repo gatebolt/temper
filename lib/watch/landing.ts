@@ -4,7 +4,8 @@ import type { LandResult } from '../land.ts';
 import { prStore } from '../prs.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import { distrustedConfig, runGit } from '../safe-git.ts';
-import { landingEntry } from '../time-cost.ts';
+import { slugOf } from '../conventional.ts';
+import { MINUTE_MS, landingEntry } from '../time-cost.ts';
 import { COLUMN, LABEL, isTicket, topOf } from '../workflow.ts';
 import { type Options, type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
 import { setCurrent } from './status.ts';
@@ -13,9 +14,6 @@ import {
 } from './card-state.ts';
 import { forbidden } from './boards.ts';
 import { afterLand, ciRed, conflictOn, landFailed, projectPrTrouble } from './after-land.ts';
-
-export const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
-  .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
 
 // The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
 // can write. It is found by its ticket, so renaming the Initiative keeps it.
@@ -57,7 +55,7 @@ export function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
 // can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
 const UPKEEP_TRIES = 5;
-const UPKEEP_FAILING_MS = 15 * 60_000;
+const UPKEEP_FAILING_MS = 15 * MINUTE_MS;
 
 // What the watcher does with the card of a PR whose upkeep found trouble.
 async function actOnUpkeep(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord, did: string) {

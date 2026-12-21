@@ -52,3 +52,7 @@ export function prTitle(card: { type?: string | null; title: string; ticket: str
   const first = /^[A-Z]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
   return `${cardType(card)}(${card.ticket}): ${first}`;
 }
+
+// A branch's slug from a card's title: lower case, dashes between words, at most 40 characters.
+export const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';

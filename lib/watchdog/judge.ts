@@ -1,6 +1,6 @@
 // What is wrong, from what the watcher last wrote to status.json and the time. Pure: the clock and the file are the
 // caller's.
-const MINUTE_MS = 60_000;
+import { MINUTE_MS } from '../time-cost.ts';
 
 export type Issue = { kind: 'watcher-frozen' | 'quiet-session'; since: string; ticket?: string };
 

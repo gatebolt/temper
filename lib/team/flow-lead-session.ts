@@ -6,7 +6,7 @@ import { redact } from '../events.ts';
 import type { Usage, Versions } from '../relay.ts';
 import { sessionNotes } from '../session-comment.ts';
 import { appendSession } from '../session-log.ts';
-import { sessionEntry } from '../time-cost.ts';
+import { MINUTE_MS, sessionEntry } from '../time-cost.ts';
 import { versionText } from '../version.ts';
 import { cardFile, loadCardState, logTime } from '../watch/card-state.ts';
 import { type Ctx, type Memo, type Options, firstLine, writeJson } from '../watch/options.ts';
@@ -38,7 +38,7 @@ export type Running = {
 // or its last look, whichever is later, so a session silent after a working look is looked at again.
 export function quietStretch(r: Running, lastActivityAt: number, now: number, quietMinutes: number): number | null {
   const from = Math.max(lastActivityAt, r.lookedAt ?? 0);
-  const minutes = Math.floor((now - from) / 60_000);
+  const minutes = Math.floor((now - from) / MINUTE_MS);
   if (minutes < quietMinutes || r.quietFor === from) return null;
   r.quietFor = from;
   return minutes;
@@ -98,7 +98,7 @@ function logSession(o: Options, m: Memo, r: Running, end: RoleEnd, { ms, outcome
         type: card.type ?? null,
         session: session.sessionId,
         temper: m.version,
-        minutes: Math.round(ms / 60_000),
+        minutes: Math.round(ms / MINUTE_MS),
         outcome: `${session.role}: ${outcome}`,
         tokens: end.usage?.models ?? {},
         costUsd: end.usage?.cost_usd ?? null,

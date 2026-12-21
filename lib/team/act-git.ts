@@ -34,11 +34,6 @@ export function ensureWorktree(ctx: Ctx, card: Card, base: string): Worktree & {
   return { dir, branch, slug, git };
 }
 
-const isDirty = (dir: string) => {
-  const { out, cut } = gitHead(dir, ['status', '--porcelain', '-z', '--untracked-files=all'], isolatedGitEnv());
-  return Boolean(out || cut);
-};
-
 const STATUS_SHOWN = 20;
 
 // The worktree's `git status --porcelain` as one log line: clean, or its entries, the first 20 of them.
@@ -70,7 +65,7 @@ export function linesChanged(clone: string, shas: string[]): string | null {
 
 // Whatever a stopped session left uncommitted, kept on the branch so the retry starts from it.
 export function wipCommit(wt: Worktree & { git: Git }, ticket: string) {
-  if (!isDirty(wt.dir)) return false;
+  if (statusLine(wt.dir) === 'clean') return false;
   wt.git(wt.dir, ['add', '-A']);
   wt.git(wt.dir, ['commit', '-q', '--no-verify', '-m', `chore(${ticket}): wip before retry`]);
   return true;

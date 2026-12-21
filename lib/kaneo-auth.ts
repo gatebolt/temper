@@ -1,5 +1,7 @@
 // Signs in as the bot account and manages its short-lived API keys. Key management needs a signed-in
 // session; an API key can't do it. Plain fetch, no throttle: a use makes only a handful of calls.
+import { isObject } from './agent-tree.ts';
+
 const TIMEOUT_MS = 30_000;
 const KEY_LIFETIME_SECONDS = 86400;
 
@@ -73,7 +75,6 @@ function shaped<T>(payload: unknown, ok: (p: T) => boolean, method: string, path
   return payload as T;
 }
 
-const isObject = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const LIST_PAGE = 100;
 
 export async function withSession<T>({ url, email, password, fetch: fetchFn }: {

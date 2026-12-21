@@ -1,8 +1,9 @@
 // When a usage-limit pause ends. The agent may give its reset as a clock time ("3pm", "3:30pm", "15:00", each maybe
 // with a time zone in brackets); that is the next such instant. Any other reset, a dated one included, rechecks after
 // a fixed wait, so a pause always ends, and one already past holds nothing.
+import { MINUTE_MS } from '../time-cost.ts';
 
-export const RECHECK_MS = 30 * 60_000;
+export const RECHECK_MS = 30 * MINUTE_MS;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T/;
 export const isInstant = (until: string) => INSTANT.test(until);
 

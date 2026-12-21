@@ -10,6 +10,7 @@ import { readKaneoKey } from '../keyfile.ts';
 import { createClient } from '../kaneo.ts';
 import type { Client } from '../kaneo.ts';
 import { statePaths } from '../paths.ts';
+import { MINUTE_MS } from '../time-cost.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { abortableSleep, firstLine, writeJson } from '../watch/options.ts';
 import { quietMinutesOf, readWatchSettings } from '../watch/settings.ts';
@@ -18,7 +19,7 @@ import { issueKey, judge, newIssues } from './judge.ts';
 import type { Issue } from './judge.ts';
 import { WATCHDOG_TITLE, issueText, ticketMove, ticketText } from './ticket.ts';
 
-export const LOOP_MS = 60_000;
+export const LOOP_MS = MINUTE_MS;
 export const WATCHDOG_LABEL = 'watchdog';
 
 export type WatchdogOptions = {
