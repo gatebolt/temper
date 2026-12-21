@@ -21,14 +21,32 @@ import type { CardFacts, Event, Role, TaskRef, Tier } from './types.ts';
 // What a session was started as, kept for its comment and for the status file.
 export type Started = { role: Role; task: TaskRef; round: number; tier: Tier; reason: string };
 
-// A running session and the card it works on. quietFor: the activity time a quiet event was last sent for.
+// A running session and the card it works on. quietFor: the time a quiet stretch was last measured from, so each
+// stretch sends one quiet event; lookedAt: when an Investigator last finished looking at it.
 export type Running = {
   session: RoleSession;
   ctx: Ctx;
   card: Card;
   started: Started;
   quietFor: number | null;
+  lookedAt: number | null;
 };
+
+// The minutes of a quiet stretch due a look, once per stretch, or null. A stretch runs from the session's last activity
+// or its last look, whichever is later, so a session silent after a working look is looked at again.
+export function quietStretch(r: Running, lastActivityAt: number, now: number, quietMinutes: number): number | null {
+  const from = Math.max(lastActivityAt, r.lookedAt ?? 0);
+  const minutes = Math.floor((now - from) / 60_000);
+  if (minutes < quietMinutes || r.quietFor === from) return null;
+  r.quietFor = from;
+  return minutes;
+}
+
+// An Investigator's end starts a new quiet stretch for the session it watched beside it on that card.
+export function lookEnded(running: Running[], ended: Running, now: number) {
+  if (ended.started.role !== 'investigator') return;
+  for (const r of running) if (r.card.id === ended.card.id && r.started.role !== 'investigator') r.lookedAt = now;
+}
 
 type Ended = Extract<Event, { kind: 'session-ended' }>;
 
@@ -130,11 +148,12 @@ export async function endedEvent(o: Options, m: Memo, r: Running, end: RoleEnd):
   };
 }
 
-// The handoff's first line, else the last line the session printed.
+// The last line the session printed, as the role skills promise; else its handoff's first field.
 export function fillSummary(event: Ended, facts: CardFacts): Ended {
-  const h = handoffFor(facts.handoffs, event.sessionId);
+  const printed = event.ran.summary.trim();
+  const h = printed ? null : handoffFor(facts.handoffs, event.sessionId);
   const [first] = h ? Object.entries(h.fields) : [];
-  const line = first ? `${first[0]}: ${[first[1]].flat().join(', ')}` : event.ran.summary;
+  const line = printed || (first ? `${first[0]}: ${[first[1]].flat().join(', ')}` : '');
   return { ...event, ran: { ...event.ran, summary: line || 'the session printed no summary' } };
 }
 

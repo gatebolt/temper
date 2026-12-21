@@ -99,7 +99,8 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   'session-ended': sessionEnded,
   quiet: (f, c, e, s) => quiet(f, c, e.minutes, s),
   look: (_f, c, e, s) => look(c, e.verdict, s),
-  flag: (f, c) => investigateCurrent(f, c, 'the watchdog raised a flag'),
+  flag: (f, c, e, s) =>
+    e.quiet ? quiet(f, c, s.quietMinutes, s) : investigateCurrent(f, c, 'the watchdog raised a flag'),
   answer: answered,
   moved,
   resumed: (f, c) => actOnNext(f, c),

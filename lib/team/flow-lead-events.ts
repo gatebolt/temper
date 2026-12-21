@@ -43,9 +43,11 @@ const isStart = (a: Action): a is StartAction => a.kind === 'start' || a.kind ==
 
 export const flagFile = (o: CycleOptions) => path.join(o.paths.state, 'watchdog-flag.json');
 
+type Flag = { ticket?: unknown; session?: unknown; kind?: unknown; raisedAt?: unknown };
+
 // The card the watchdog's flag names, by its ticket or its session; with neither, the card being built.
-function flaggedCard(f: Flow, ctxs: Ctx[], flag: { ticket?: unknown; session?: unknown }): CardEvent | null {
-  const event: Event = { kind: 'flag' };
+function flaggedCard(f: Flow, ctxs: Ctx[], flag: Flag): CardEvent | null {
+  const event: Event = flag.kind === 'quiet-session' ? { kind: 'flag', quiet: true } : { kind: 'flag' };
   for (const ctx of ctxs) {
     const card = ctx.cards.find((c) => c.ticket === flag.ticket);
     if (card) return { ctx, card, event };
@@ -56,17 +58,29 @@ function flaggedCard(f: Flow, ctxs: Ctx[], flag: { ticket?: unknown; session?: u
   return r ? { ctx: r.ctx, card: r.card, event } : null;
 }
 
+// A quiet-session flag raised before an Investigator last finished looking at that card's session: the look answered it.
+function lookedSince(f: Flow, flag: Flag): boolean {
+  if (flag.kind !== 'quiet-session' || typeof flag.raisedAt !== 'string') return false;
+  const raised = Date.parse(flag.raisedAt);
+  const r = f.running.find((x) => x.card.ticket === flag.ticket && x.started.role !== 'investigator');
+  return r?.lookedAt != null && r.lookedAt >= raised;
+}
+
 // The flag as an event, and the file's removal once it has been acted on. A flag that names nothing is said and
 // removed.
 export function readFlag(f: Flow, ctxs: Ctx[]): { found: CardEvent | null; done: () => void } {
   const file = flagFile(f.o);
   const done = () => rmSync(file, { force: true });
   if (!existsSync(file)) return { found: null, done: () => {} };
-  let flag: { ticket?: unknown; session?: unknown; kind?: unknown };
+  let flag: Flag;
   try {
     flag = JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
     f.o.post(`watch: note — the watchdog's flag was unreadable (${firstLine(err)}); removed it`);
+    done();
+    return { found: null, done: () => {} };
+  }
+  if (lookedSince(f, flag)) {
     done();
     return { found: null, done: () => {} };
   }

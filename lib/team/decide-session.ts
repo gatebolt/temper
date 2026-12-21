@@ -161,8 +161,9 @@ const LOOKS = ['working', 'stuck'];
 // An Investigator of a quiet session that says whether it is still working: its look, with that session current again.
 function lookedAt(counters: Counters, h: Handoff | null, settings: TeamSettings): Decision | null {
   const watching = counters.current?.role === 'investigator' ? counters.current.watching : undefined;
-  const verdict = h?.role === 'investigator' && h.stuck === null ? fieldText(h, 'look') : '';
-  if (!watching || !LOOKS.includes(verdict)) return null;
+  if (!watching || h?.role !== 'investigator' || h.stuck !== null) return null;
+  // The look is required of a quiet session's Investigator: one left out is taken as stuck.
+  const verdict = LOOKS.includes(fieldText(h, 'look')) ? fieldText(h, 'look') : 'stuck';
   const c = { ...counters, current: watching, investigations: 0, retries: 0 };
   return look(c, verdict as 'working' | 'stuck', settings);
 }
@@ -218,8 +219,9 @@ export function containerSessionEnded(facts: CardFacts, counters: Counters, e: E
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }
 
+// A quiet session already watched by its Investigator, from the watchdog or the Flow lead's own timer, waits for it.
 export function quiet(facts: CardFacts, counters: Counters, minutes: number, settings: TeamSettings): Decision {
-  if (minutes < settings.quietMinutes) return stay(counters, WAIT);
+  if (minutes < settings.quietMinutes || counters.current?.watching) return stay(counters, WAIT);
   const about = `the session has been quiet for ${minutes} minutes and still runs: is it still working? (look: working|stuck)`;
   return investigateCurrent(facts, counters, about, true);
 }

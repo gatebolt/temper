@@ -20,7 +20,15 @@ import {
   reviewTicks,
   type StartAction,
 } from './flow-lead-events.ts';
-import { endedEvent, recordStart, type Running, sayDeleted, sayStopped } from './flow-lead-session.ts';
+import {
+  endedEvent,
+  lookEnded,
+  quietStretch,
+  recordStart,
+  type Running,
+  sayDeleted,
+  sayStopped,
+} from './flow-lead-session.ts';
 import { loadPending, savePending, takeLandings } from './pending.ts';
 import type { RoleSession } from './role-session.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
@@ -109,7 +117,7 @@ async function startOrQueue(c: Ctl, ctx: Ctx, card: Card, action: StartAction) {
   const acted = await act(f.o, f.m, ctx, card, [action], f.q, null, f.runner);
   if (!acted.started) return;
   const started = startedOf(action);
-  st.running.push({ session: acted.started, ctx, card, started, quietFor: null });
+  st.running.push({ session: acted.started, ctx, card, started, quietFor: null, lookedAt: null });
   recordStart(f.o, card, acted.started.sessionId);
   f.o.post(
     `${card.ticket} watch: ${started.role} — task ${started.task}, round ${started.round}, ` +
@@ -120,10 +128,8 @@ async function startOrQueue(c: Ctl, ctx: Ctx, card: Card, action: StartAction) {
 // The quiet event for a running session, once per quiet stretch; its key is renewed as it runs.
 async function watchRunning(c: Ctl, r: Running, lastActivityAt: number, now: number): Promise<CardEvent | null> {
   await c.f.o.keys.maybeSwapSessionKey(r.session.sessionId);
-  const minutes = Math.floor((now - lastActivityAt) / 60_000);
-  if (minutes < c.st.settings.quietMinutes || r.quietFor === lastActivityAt) return null;
-  r.quietFor = lastActivityAt;
-  return { ctx: r.ctx, card: r.card, event: { kind: 'quiet', minutes } };
+  const minutes = quietStretch(r, lastActivityAt, now, c.st.settings.quietMinutes);
+  return minutes === null ? null : { ctx: r.ctx, card: r.card, event: { kind: 'quiet', minutes } };
 }
 
 // Each session's end becomes an event, on its card as the board shows it now.
@@ -139,6 +145,7 @@ async function pollAll(c: Ctl): Promise<CardEvent[]> {
       continue;
     }
     st.running.splice(st.running.indexOf(r), 1);
+    lookEnded(st.running, r, now);
     const ctx = f.m.ctxs?.find((x) => x.projectId === r.ctx.projectId) ?? r.ctx;
     const card = ctx.cards.find((x) => x.id === r.card.id);
     if (!card) sayDeleted(f.o, f.m, r, p);
