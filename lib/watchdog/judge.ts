@@ -18,16 +18,22 @@ export function judge({
   now,
   quietMinutes,
   frozenMinutes,
+  startedAt,
 }: {
   status: JudgedStatus | null;
   now: number;
   quietMinutes: number;
   frozenMinutes: number;
+  // When the watchdog started. A poll from before that is the last run's, which the watcher has not yet had the chance to
+  // replace: it is not judged until `frozenMinutes` after the start.
+  startedAt?: number;
 }): Issue[] {
   const issues: Issue[] = [];
   if (!status) return issues;
   const { lastPollAt, roleSession } = status;
-  if (lastPollAt && minutesSince(lastPollAt, now) > frozenMinutes) {
+  const isStale = startedAt !== undefined && Date.parse(lastPollAt ?? '') < startedAt;
+  const isGrace = isStale && minutesSince(new Date(startedAt).toISOString(), now) <= frozenMinutes;
+  if (lastPollAt && !isGrace && minutesSince(lastPollAt, now) > frozenMinutes) {
     issues.push({ kind: 'watcher-frozen', since: lastPollAt });
   }
   if (roleSession && minutesSince(roleSession.lastActivityAt, now) >= quietMinutes) {

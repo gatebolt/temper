@@ -30,15 +30,24 @@ async function rig() {
   const owner = createClient({ url: fake.url, token: TOKEN, perMinute: Infinity });
   const board = createBoard({ client: owner, projectId: project.id, workspaceId: 'ws1' });
   await board.ensureColumns();
-  const t = { home, paths, board, down: false, flag: join(paths.state, 'watchdog-flag.json') };
+  const t = { home, paths, board, down: false, clock: NOW, flag: join(paths.state, 'watchdog-flag.json') };
+  // `failLabels` is how many label writes still fail.
+  t.failLabels = 0;
   t.client = {
     recentRequests: () => 0,
-    request: (...args) => (t.down ? Promise.reject(new Error('Kaneo is down')) : owner.request(...args)),
+    request: (method, path, ...rest) => {
+      if (t.down) return Promise.reject(new Error('Kaneo is down'));
+      if (method === 'POST' && path === '/label' && t.failLabels > 0 && t.failLabels--) {
+        return Promise.reject(new Error('label refused'));
+      }
+      return owner.request(method, path, ...rest);
+    },
   };
   t.status = (lastPollAt, roleSession = null) =>
     writeFileSync(paths.status, JSON.stringify({ updatedAt: ago(0), lastPollAt, roleSession }));
   t.quiet = (minutes) => ({ ticket: 'KAN-4', role: 'engineer', lastActivityAt: ago(minutes) });
   t.events = () => (existsSync(paths.events) ? readFileSync(paths.events, 'utf8') : '');
+  t.tickets = async () => (await board.listCards()).filter((c) => c.title.startsWith('Watchdog'));
   t.cards = async () => (await board.listCards()).filter((c) => c.labels.includes('watchdog'));
   // Runs `loops` loops; `between(n)` runs after loop n, to change what the next one finds.
   t.run = async (loops, between = () => {}) => {
@@ -48,7 +57,7 @@ async function rig() {
       await between(++n);
       if (n >= loops) controller.abort();
     };
-    await runWatchdog({ home, client: t.client, now: () => NOW, sleep, signal: controller.signal });
+    await runWatchdog({ home, client: t.client, now: () => t.clock, sleep, signal: controller.signal });
   };
   return t;
 }
@@ -79,8 +88,20 @@ test('a flag the Flow lead has not taken yet is left alone', async () => {
 
 test('a frozen watcher raises a watcher-frozen flag', async () => {
   const t = await rig();
-  t.status(ago(30));
+  t.status(ago(1));
+  await t.run(2, () => (t.clock += 16 * MIN));
+  assert.equal(JSON.parse(readFileSync(t.flag, 'utf8')).kind, 'watcher-frozen');
+});
+
+test('a stale poll from before the watcher started is not a frozen watcher', async () => {
+  const t = await rig();
+  t.status(ago(300));
   await t.run(1);
+  assert.equal(existsSync(t.flag), false);
+  assert.equal((await t.cards()).length, 0);
+  assert.equal(t.events(), '');
+  // A watcher that never polls again is frozen once the grace is over.
+  await t.run(2, () => (t.clock += 16 * MIN));
   assert.equal(JSON.parse(readFileSync(t.flag, 'utf8')).kind, 'watcher-frozen');
 });
 
@@ -105,9 +126,41 @@ test('all resolved closes the ticket, and a closed ticket is never reopened', as
   assert.equal(cards[0].column, 'Done');
   assert.match(cards[0].description, /- \[x\] .*KAN-4/);
   t.status(ago(40));
-  await t.run(1);
+  await t.run(2, () => (t.clock += 16 * MIN));
   cards = await t.cards();
   assert.deepEqual(cards.map((c) => c.column).sort(), ['Blocked', 'Done']);
+});
+
+test('a failed label does not create a second ticket next loop, and it is not Blocked until labelled', async () => {
+  const t = await rig();
+  t.status(ago(1), t.quiet(20));
+  t.failLabels = 1;
+  const columns = [];
+  await t.run(3, async () => columns.push((await t.tickets()).map((c) => c.column)));
+  assert.deepEqual(columns[0], ['Backlog']);
+  const tickets = await t.tickets();
+  assert.equal(tickets.length, 1);
+  assert.equal(tickets[0].column, 'Blocked');
+  assert.ok(tickets[0].labels.includes('watchdog'));
+});
+
+test('a loop that fails is said once, not every minute', async () => {
+  const t = await rig();
+  t.status(ago(1), t.quiet(20));
+  mkdirSync(join(t.home, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{ nope');
+  await t.run(3);
+  assert.equal(t.events().match(/a loop failed/g)?.length, 1);
+});
+
+test('nothing open and nothing to close asks Kaneo for nothing', async () => {
+  const t = await rig();
+  t.status(ago(1), t.quiet(1));
+  let asked = 0;
+  const inner = t.client.request;
+  t.client.request = (...args) => (asked++, inner(...args));
+  await t.run(3);
+  assert.equal(asked, 0);
 });
 
 test('Kaneo down: the issue goes to events.log and the ticket is retried next loop', async () => {

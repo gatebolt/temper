@@ -18,6 +18,18 @@ test('a poll older than 15 minutes is a frozen watcher, and 14 minutes is not', 
   assert.deepEqual(ask(ago(15)), []);
 });
 
+test('a stale poll from before the watchdog started is not a frozen watcher until the grace has passed', () => {
+  const stale = { lastPollAt: ago(300), roleSession: null };
+  const at = (now: number, startedAt: number) =>
+    judge({ status: stale, now, quietMinutes: 15, frozenMinutes: 15, startedAt });
+  assert.deepEqual(at(NOW, NOW - 2 * MIN), []);
+  assert.deepEqual(at(NOW, NOW - 15 * MIN), []);
+  assert.equal(at(NOW, NOW - 16 * MIN).length, 1);
+  // A poll after the start that then goes old is frozen at once.
+  const own = { lastPollAt: ago(16), roleSession: null };
+  assert.equal(judge({ status: own, now: NOW, quietMinutes: 15, frozenMinutes: 15, startedAt: NOW - 30 * MIN }).length, 1);
+});
+
 test('no poll yet, or no status at all, is not a frozen watcher', () => {
   assert.deepEqual(ask(null), []);
   assert.deepEqual(judge({ status: null, now: NOW, quietMinutes: 15, frozenMinutes: 15 }), []);

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createBoard, listSeen } from '../board.ts';
-import type { LinkedBoard } from '../board.ts';
+import type { Board, Card, LinkedBoard } from '../board.ts';
 import { appendEvent } from '../events.ts';
 import { readKaneoKey } from '../keyfile.ts';
 import { createClient } from '../kaneo.ts';
@@ -59,22 +59,30 @@ function raiseFlag(o: WatchdogOptions, fresh: Issue[]): string | null {
   return issueKey(issue);
 }
 
+// A card of the watchdog's: labelled, or made by it with its fixed title before the label could be put on.
+const isTicket = (c: Card) =>
+  (c.labels.includes(WATCHDOG_LABEL) || c.title === WATCHDOG_TITLE) && c.column !== COLUMN.done;
+
+// The card is made in Backlog, where nothing picks it up or answers it; it goes to Blocked only once labelled, as the
+// `watchdog` label is what keeps an `Answer:` from unblocking it. A label that failed is put on at the next loop.
+async function adopt(board: Board, card: Card) {
+  if (!card.labels.includes(WATCHDOG_LABEL)) await board.label(card.ticket, WATCHDOG_LABEL);
+  if (card.column === COLUMN.backlog) await board.moveCard(card.id, COLUMN.blocked);
+}
+
 // One ticket per board: made, brought up to date or closed by what is open. A closed one is never reopened.
 async function syncBoard(client: Client, project: LinkedBoard, open: Issue[], resolved: Issue[]) {
   const board = createBoard({ client, projectId: project.id, workspaceId: project.workspaceId });
-  const mine = (await board.listCards()).filter((c) => c.labels.includes(WATCHDOG_LABEL) && c.column !== COLUMN.done);
-  const existing = mine.sort((a, b) => b.number - a.number)[0] ?? null;
+  const existing = (await board.listCards()).filter(isTicket).sort((a, b) => b.number - a.number)[0] ?? null;
   const move = ticketMove(existing, open);
   const text = ticketText(open, resolved);
   if (move === 'create') {
-    const card = await board.createCard({
-      type: 'chore',
-      title: WATCHDOG_TITLE,
-      description: text,
-      column: COLUMN.blocked,
-    });
-    await board.label(card.ticket, WATCHDOG_LABEL);
+    await adopt(
+      board,
+      await board.createCard({ type: 'chore', title: WATCHDOG_TITLE, description: text, column: COLUMN.backlog }),
+    );
   } else if (existing && move !== 'none') {
+    if (move === 'update') await adopt(board, existing);
     if (existing.description !== text) await board.updateCard(existing.id, { description: text });
     if (move === 'close') await board.moveCard(existing.id, COLUMN.done, 'watchdog: everything is resolved');
   }
@@ -100,12 +108,18 @@ const distinct = (issues: Issue[]) =>
 const stillOpen = (open: Issue[]) => (issue: Issue) => !open.some((x) => issueKey(x) === issueKey(issue));
 
 // One look: the issues, the flag, the tickets, and what is remembered.
-export async function look(o: WatchdogOptions) {
+export async function look(o: WatchdogOptions, startedAt: number) {
   const f = files(o.home);
   const memory = readFile<Memory>(f.memory, EMPTY);
   const status = readFile(f.status, null);
   const frozenMinutes = readWatchSettings({ home: o.home }).watchdogFrozenMinutes;
-  const open = judge({ status, now: o.now(), quietMinutes: DEFAULT_TEAM_SETTINGS.quietMinutes, frozenMinutes });
+  const open = judge({
+    status,
+    now: o.now(),
+    quietMinutes: DEFAULT_TEAM_SETTINGS.quietMinutes,
+    frozenMinutes,
+    startedAt,
+  });
   for (const issue of open) if (stillOpen(memory.open)(issue)) say(o, issueText(issue));
   const resolved = distinct([...memory.resolved, ...memory.open].filter(stillOpen(open)));
   const raised = raiseFlag(o, newIssues(open, memory.raised));
@@ -115,8 +129,10 @@ export async function look(o: WatchdogOptions) {
     resolved,
     kaneoDown: false,
   };
+  // Nothing open, nothing to close and nothing waiting: Kaneo is not asked.
+  const idle = !open.length && !memory.open.length && !memory.resolved.length && !memory.kaneoDown;
   try {
-    await syncTickets(o, open, resolved);
+    if (!idle) await syncTickets(o, open, resolved);
     if (!open.length) next.resolved = [];
   } catch (err) {
     if (!memory.kaneoDown) say(o, `note — the ticket waits, and is tried again next loop (${firstLine(err)})`);
@@ -127,11 +143,16 @@ export async function look(o: WatchdogOptions) {
 
 // The 60-second loop, until the signal ends it. A loop that fails is said and the next one tried.
 export async function runWatchdog(o: WatchdogOptions): Promise<void> {
+  const startedAt = o.now();
+  let failed = '';
   while (!o.signal.aborted) {
     try {
-      await look(o);
+      await look(o, startedAt);
+      failed = '';
     } catch (err) {
-      say(o, `note — a loop failed: ${firstLine(err)}`);
+      // Said once, not every minute, until a loop goes well again.
+      if (failed !== firstLine(err)) say(o, `note — a loop failed: ${firstLine(err)}`);
+      failed = firstLine(err);
     }
     if (o.signal.aborted) break;
     await o.sleep(LOOP_MS);

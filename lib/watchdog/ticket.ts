@@ -1,4 +1,5 @@
 // The watchdog's ticket on a board: one per board, a checklist of what is wrong. Pure.
+import { COLUMN } from '../workflow.ts';
 import type { Issue } from './judge.ts';
 
 export type Move = 'create' | 'update' | 'close' | 'none';
@@ -23,7 +24,7 @@ export function ticketText(open: Issue[], resolved: Issue[]): string {
 
 // A ticket in Done is closed for good: a new issue then makes a new ticket.
 export function ticketMove(existing: { column: string } | null, open: Issue[]): Move {
-  const isOpen = existing !== null && existing.column !== 'Done';
+  const isOpen = existing !== null && existing.column !== COLUMN.done;
   if (!isOpen) return open.length ? 'create' : 'none';
   return open.length ? 'update' : 'close';
 }
