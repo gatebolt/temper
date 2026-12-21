@@ -23,38 +23,50 @@ export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
     if (!ctx || ctx.refused || o.signal?.aborted) continue;
     try {
       if (rec.failure?.blocked) rec = await resumeAfterFailures(o, ctx, prs, rec);
-      const did = await o.upkeep({
-        rec,
-        sessions: sessionsOf(o, ctx, rec.cardId),
-        board: ctx.board,
-        host: ctx.host,
-        clone: ctx.clone,
-        prs,
-        home: o.home,
-        events: o.post,
-        handBack: (card) => handBack(o, ctx, card),
-      });
-      if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
-      if (['waiting', 'skipped'].includes(did)) continue;
-      ctx.dirty = true;
-      if (['blocked', 'fix', 'conflict'].includes(did)) {
-        const card = await ctx.board.getCard(rec.cardId);
-        if (did === 'blocked') markBlocked(o, card);
-        if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
-        if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
-      }
-      // The PR moved its card, and the section shows each card's status.
-      await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+      await upkeepOne(o, m, ctx, prs, rec);
     } catch (err) {
-      if (isForbidden(err)) {
-        ctx.refused = true;
-        forbidden(o, m, ctx);
-        continue;
-      }
-      ctx.dirty = true;
-      await upkeepFailed(o, ctx, prs, rec, firstLine(err));
+      await upkeepThrew(o, m, ctx, prs, rec, err);
     }
   }
+}
+
+async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord) {
+  const did = await o.upkeep({
+    rec,
+    sessions: sessionsOf(o, ctx, rec.cardId),
+    board: ctx.board,
+    host: ctx.host,
+    clone: ctx.clone,
+    prs,
+    home: o.home,
+    events: o.post,
+    handBack: (card) => handBack(o, ctx, card),
+  });
+  if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
+  if (['waiting', 'skipped'].includes(did)) return;
+  ctx.dirty = true;
+  await countAgainstCard(o, ctx, rec.cardId, did);
+  // The PR moved its card, and the section shows each card's status.
+  await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+}
+
+// A PR left to the user marks its card Blocked; red CI or a conflict with main is a fix round.
+async function countAgainstCard(o: CycleOptions, ctx: Ctx, cardId: string, did: string) {
+  if (!['blocked', 'fix', 'conflict'].includes(did)) return;
+  const card = await ctx.board.getCard(cardId);
+  if (did === 'blocked') markBlocked(o, card);
+  if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
+  if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
+}
+
+async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {
+  if (isForbidden(err)) {
+    ctx.refused = true;
+    forbidden(o, m, ctx);
+    return;
+  }
+  ctx.dirty = true;
+  await upkeepFailed(o, ctx, prs, rec, firstLine(err));
 }
 
 // Noted each time until the card is Blocked for it, then quiet: the card's comment says it once.
