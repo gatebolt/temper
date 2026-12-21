@@ -77,7 +77,7 @@ test('a 15-minute quiet session raises the flag once per episode, even when the 
   assert.deepEqual(seen.slice(1), [null, null]);
 });
 
-// What the watcher itself writes, through writeStatus: contract 5 as it is, not as a test would hand-make it.
+// What the watcher itself writes, through writeStatus, not as a test would hand-make it.
 function realStatus(t, session) {
   const o = { paths: t.paths, now: () => NOW };
   const m = { lastPollAt: ago(1), roleSession: session, droppedWrites: 0, version: '1.0.0', current: null, ctxs: null,

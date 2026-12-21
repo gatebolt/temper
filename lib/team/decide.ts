@@ -63,7 +63,7 @@ function tick(facts: CardFacts, counters: Counters): Decision {
 // The answer resets the caps and goes to the top role: the tech lead if it saw the problem.
 function answered(facts: CardFacts, counters: Counters, e: Of<'answer'>): Decision {
   const c = resetOnAnswer(counters);
-  const step = nextStep(facts, c);
+  const step = nextStep(facts);
   // An answered spike is finished: it lands, and the cards that wait on it go on.
   if (step.kind === 'spike-answer')
     return stay(c, { kind: 'comment', text: `Spike answered: ${e.text}` }, { kind: 'ready-to-land' });

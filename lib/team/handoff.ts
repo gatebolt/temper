@@ -1,4 +1,3 @@
-// The handoff file: how a role session tells the watcher what it did. Pure parsing.
 import type { Handoff, Role, TaskRef } from './types.ts';
 
 export const REQUIRED: Record<Role, string[]> = {

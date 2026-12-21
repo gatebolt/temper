@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { reviewerTier } from '../lib/team/models.ts';
 import { nextStep, type Step } from '../lib/team/pipeline.ts';
-import type { CardFacts, Counters, Handoff, PlanTask, Role, TaskRef } from '../lib/team/types.ts';
+import type { CardFacts, Handoff, PlanTask, Role, TaskRef } from '../lib/team/types.ts';
 
 const h = (task: TaskRef, role: Role, round: number, fields: Handoff['fields'] = {}): Handoff => ({
   task,
@@ -44,20 +44,7 @@ const facts = (over: Partial<CardFacts> = {}): CardFacts => ({
   ...over,
 });
 
-const counters: Counters = {
-  trail: [],
-  questions: { perTask: {}, card: 0 },
-  fixHistory: {},
-  retries: 0,
-  looks: [],
-  checkFailures: 0,
-  qaFailures: { '1': 0, '2': 0, '3': 0 },
-  current: null,
-  investigations: 0,
-  handledReviews: [],
-};
-
-const next = (handoffs: Handoff[], over: Partial<CardFacts> = {}) => nextStep(facts({ handoffs, ...over }), counters);
+const next = (handoffs: Handoff[], over: Partial<CardFacts> = {}) => nextStep(facts({ handoffs, ...over }));
 
 const run = (s: Step) => {
   assert.equal(s.kind, 'run');

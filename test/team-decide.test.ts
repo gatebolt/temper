@@ -111,8 +111,6 @@ const blockText = (actions: Action[]) =>
     .questions.map((q) => q.text)
     .join('\n');
 
-// The brief's scenarios.
-
 test('claim without the QA file on main is path A', () => {
   const d = run(facts({ qaFileOnMain: false }), { kind: 'claimed' });
   assert.deepEqual(kinds(d.actions), ['block']);
@@ -302,8 +300,6 @@ test('unknown state → block with a reason, never a silent wait', () => {
   const odd = run(facts(), { kind: 'teleported' } as unknown as Event);
   assert.match(blockText(odd.actions), /decide has no rule for teleported in In progress/);
 });
-
-// The rulings the scenario list doesn't cover.
 
 test('a session that ends without a handoff is investigated', () => {
   const d = run(facts({ handoffs: [TL] }), ended('s-none'), counters({ current: ENG1 }));
@@ -670,8 +666,6 @@ test('decide never mutates its inputs', () => {
   assert.deepEqual(c, cCopy);
 });
 
-// Fix round 1.
-
 test('a died investigator is retried as the investigator, then goes to the user', () => {
   const f = facts({ handoffs: [TL] });
   const d = run(f, ended('s-inv', { kind: 'died' }), counters({ current: investigating(), investigations: 1 }));
@@ -794,8 +788,6 @@ test('an answer on an epic reruns its QA at the level that failed, else blocks',
 test('a died session with nothing recorded as running blocks with a reason', () => {
   assert.match(blockText(run(facts(), ended('s', { kind: 'died' })).actions), /no rule/);
 });
-
-// Fix round 2.
 
 test('a pr review blocked by the cost limit starts its round once the limit is raised', () => {
   const changes = [{ id: 'rv1', text: 'rename foo' }];

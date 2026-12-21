@@ -1,5 +1,3 @@
-// The shared shapes of the team's decision core. Pure types: no code, no I/O.
-
 export type Role = 'tech-lead' | 'engineer' | 'reviewer' | 'qa' | 'check' | 'investigator';
 // Plans and the watcher speak in tiers; the watcher's settings map each tier to a real model.
 export type Tier = 'basic' | 'standard' | 'strong';

@@ -1,5 +1,5 @@
-// Kept behaviour of the old single card session, ported to role sessions: resuming after a restart or an answer,
-// what a session leaves on its card (its record, with no secret), and its time entry.
+// A role session resuming after a restart or an answer, what it leaves on its card (its record, with no secret),
+// and its time entry.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

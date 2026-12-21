@@ -127,7 +127,6 @@ function git(a: Act, action: Extract<Action, { kind: 'merge-base' | 'wip-commit'
   } else readyToLand(a, wt, action.record);
 }
 
-// The board writes that are one call each, queued.
 function boardWrite(a: Act, action: Extract<Action, { kind: 'label' | 'unlabel' | 'comment' | 'move' }>) {
   const { board } = a.ctx;
   const id = a.card.id;

@@ -1,4 +1,4 @@
-// QA's screenshots (spec story 41): uploaded to the card its session checked and linked in its role comment. Only
+// QA's screenshots: uploaded to the card its session checked and linked in its role comment. Only
 // image files inside the card worktree's .scratch/<slug>/shots/ go up, and only while that folder is a real folder
 // inside the worktree: a session could make it a symlink to anywhere. Any other path is refused and said once. A
 // failed upload is noted, never fatal.

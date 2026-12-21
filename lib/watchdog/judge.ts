@@ -4,7 +4,7 @@ const MINUTE_MS = 60_000;
 
 export type Issue = { kind: 'watcher-frozen' | 'quiet-session'; since: string; ticket?: string };
 
-// Contract 5's fields the watchdog reads: the last poll, and the role session running, if any.
+// The status.json fields the watchdog reads: the last poll, and the role session running, if any.
 export type JudgedStatus = {
   lastPollAt: string | null;
   session: { ticket: string; lastActivityAt: string } | null;

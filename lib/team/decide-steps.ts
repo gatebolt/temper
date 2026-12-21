@@ -186,7 +186,7 @@ export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] 
 }
 
 export const actOnNext = (facts: CardFacts, counters: Counters, note?: string): Decision =>
-  stay(counters, ...fromStep(facts, nextStep(facts, counters), note));
+  stay(counters, ...fromStep(facts, nextStep(facts), note));
 
 // One Bug card that blocks this card, made only while none with its title is open. The title is the text's first
 // line, as the shell makes it: a fixed line per kind of failure, the details below it, so a second failure of the

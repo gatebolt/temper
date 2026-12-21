@@ -1,4 +1,4 @@
-// A role session's record on its card (TEMPER-88): the transcript kept on the VM, uploaded redacted, with the
+// A role session's record on its card: the transcript kept on the VM, uploaded redacted, with the
 // readable record beside it. A failure is only noted: the record never holds up a card.
 import { clearTreeCache, sessionBytes } from '../agent-tree.ts';
 import type { Card } from '../board.ts';

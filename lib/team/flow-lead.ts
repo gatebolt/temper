@@ -202,7 +202,7 @@ async function rollUpStart(ctx: Ctx, card: Card) {
   if (to) await ctx.board.moveCard((parent as Card).id, to, `Rolled up: #${card.number} has started`);
 }
 
-// The next card across the boards, in today's order: In Progress first, then Ready. An Epic is only ever QA'd on
+// The next card across the boards: In Progress first, then Ready. An Epic is only ever QA'd on
 // its landed work, so it is never claimed. A card whose base branch can't be made is left where it is.
 async function claim(f: Flow, ctxs: Ctx[], touched: Set<string>) {
   // Held back as if ready to land, so the pick passes them over while their trees still count.

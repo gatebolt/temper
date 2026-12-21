@@ -1,5 +1,4 @@
 // What the user does on a Blocked card, as events. Pure: no I/O.
-// Only `answer` and `moved` come from here; `resumed` comes from the shell when the pause is cleared.
 import { COLUMN } from '../workflow.ts';
 import type { Event } from './types.ts';
 

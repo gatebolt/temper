@@ -1,4 +1,4 @@
-// Which PR feedback starts a fix round (spec 70), end to end without gh: the pure selection, then decide.
+// Which PR feedback starts a fix round, end to end without gh: the pure selection, then decide.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decide } from '../lib/team/decide.ts';

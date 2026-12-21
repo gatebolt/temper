@@ -149,7 +149,6 @@ function failure(facts: CardFacts, counters: Counters, h: Handoff): Decision | n
   return null;
 }
 
-// The points and task-count labels after a clean handoff.
 function progressLabels(facts: CardFacts, h: Handoff): Action[] {
   const points = Number(fieldText(h, 'points').trim());
   const pts = h.role === 'tech-lead' && Number.isInteger(points) && points > 0 ? points : null;

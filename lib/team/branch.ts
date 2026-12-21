@@ -1,5 +1,5 @@
-// A card's branch and worktree, named as contract 1 names them: <kind>/<TICKET>-<slug> in
-// .claude/worktrees/<TICKET>-<slug>. Before the branch exists its slug comes from the card's title.
+// A card's branch is <kind>/<TICKET>-<slug> and its worktree .claude/worktrees/<TICKET>-<slug>. Before the
+// branch exists its slug comes from the card's title.
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { cardType } from '../conventional.ts';

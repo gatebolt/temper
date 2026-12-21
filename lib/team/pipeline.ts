@@ -2,7 +2,7 @@
 // A step is done only by a handoff with its exact (task, role, round). A handoff with stuck: or
 // question: items never completes its step; decide escalates it.
 import { engineerTier, reviewerTier, ROLE_TIER } from './models.ts';
-import type { CardFacts, Counters, Handoff, PlanTask, Role, TaskRef, Tier } from './types.ts';
+import type { CardFacts, Handoff, PlanTask, Role, TaskRef, Tier } from './types.ts';
 
 export type Step =
   | {
@@ -148,11 +148,10 @@ function cardLevel(facts: CardFacts, skipQa: boolean): Step {
   return run('engineer', 'card', r, eng, roundReason('card-level fix', eng, r));
 }
 
-// Counters are accepted for later use; the pipeline reads only the handoffs.
-export const nextStep: (facts: CardFacts, counters: Counters) => Step = (facts) => {
+export function nextStep(facts: CardFacts): Step {
   if (facts.labels.includes('ready-to-land')) return { kind: 'done' };
   const early = planning(facts);
   if (early) return early;
   const plan = facts.plan as PlanTask[];
   return taskLoop(facts, plan) ?? cardLevel(facts, docsOnly(facts, plan));
-};
+}

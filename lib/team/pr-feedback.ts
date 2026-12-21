@@ -1,4 +1,4 @@
-// Which feedback on a card's PR starts a fix round (spec 70). The watcher's gh is the user's own account, which
+// Which feedback on a card's PR starts a fix round. The watcher's gh is the user's own account, which
 // authored the PR, and GitHub lets no author request changes on their own PR: so the user's say is any review of
 // theirs with a body, and any comment of theirs on the PR since the last push. Anyone else counts only by requesting
 // changes, and only with write access to the repo. Pure: gh's answers come in as data.

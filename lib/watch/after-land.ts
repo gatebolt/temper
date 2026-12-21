@@ -1,6 +1,5 @@
 // What follows a land for the team: the card's worktree goes, a project branch takes in main, and the Epic or
-// Initiative the land completed is told so, as an event the Flow lead decides on (QA L2 or L3). These replace the
-// old wrap-up session.
+// Initiative the land completed is told so, as an event the Flow lead decides on (QA L2 or L3).
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';

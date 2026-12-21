@@ -1,4 +1,4 @@
-// The Tech lead's plan.md: one `### Task N: name` heading, then fixed Model and Files lines. Pure parsing.
+// The Tech lead's plan.md: one `### Task N: name` heading, then fixed Model and Files lines.
 import type { PlanTask, Tier } from './types.ts';
 
 const TIERS: Tier[] = ['basic', 'standard', 'strong'];

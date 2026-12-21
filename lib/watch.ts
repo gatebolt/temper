@@ -166,7 +166,7 @@ async function afterFailure(o: Options, m: Memo, err: unknown, st: LoopState): P
     return true;
   }
   if (err instanceof ClaudeMissing) stopFor(o, m, err);
-  // Built on every failure, as before: a rejection that isn't an Error throws here and stops the watcher.
+  // A rejection that isn't an Error throws here and stops the watcher.
   const what = failureText(err);
   if (!st.backoff) o.post(`watch: waiting — ${what}`);
   st.backoff = st.backoff ? Math.min(st.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
