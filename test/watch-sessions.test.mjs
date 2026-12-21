@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { runCycle, runWatcher } from '../lib/watch.ts';
@@ -29,6 +29,12 @@ function seedPlanned(t, branch = 'feat/KAN-1-s') {
   git([...ID, '-C', dir, 'add', '-A']);
   git([...ID, '-C', dir, 'commit', '-q', '--no-verify', '-m', 'chore(KAN-1): tech-lead handoff']);
   git(['-C', t.clone(), 'worktree', 'remove', '--force', dir]);
+  // As the Flow lead records the sessions it starts: only their handoffs count.
+  const file = join(t.state, 'boards', `${t.tasks.s.projectId}.json`);
+  const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ ...state,
+    started: { 'KAN-1': [{ sessionId: 's-0', role: 'tech-lead', task: 'card', round: 1 }] } }));
 }
 
 test('a role session resumes from committed handoffs after a restart', async () => {
