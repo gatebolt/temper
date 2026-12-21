@@ -58,38 +58,47 @@ export function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
 const UPKEEP_TRIES = 5;
 const UPKEEP_FAILING_MS = 15 * 60_000;
 
+// What the watcher does with the card of a PR whose upkeep found trouble.
+async function actOnUpkeep(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord, did: string) {
+  const card = await ctx.board.getCard(rec.cardId);
+  if (did === 'blocked') markBlocked(o, card);
+  if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
+  if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
+  if (rec.kind === 'project') projectPrTrouble(o, m, ctx, card, rec.branch, did);
+}
+
+// One PR's upkeep. An error anywhere in it is noted, or the board is marked refused; either way the cycle goes on.
+async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, found: PrRecord) {
+  let rec = found;
+  try {
+    if (rec.failure?.blocked) rec = await resumeAfterFailures(o, ctx, prs, rec);
+    const did = await o.upkeep({ rec, sessions: sessionsOf(o, ctx, rec.cardId), board: ctx.board, host: ctx.host, clone: ctx.clone, prs, home: o.home,
+      events: o.post, handBack: (card) => handBack(o, ctx, card) });
+    if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
+    if (['waiting', 'skipped'].includes(did)) return;
+    ctx.dirty = true;
+    if (['blocked', 'fix', 'conflict'].includes(did)) await actOnUpkeep(o, m, ctx, rec, did);
+    // The PR moved its card, and the section shows each card's status.
+    await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+  } catch (err) {
+    if (isForbidden(err)) {
+      ctx.refused = true;
+      forbidden(o, m, ctx);
+      return;
+    }
+    ctx.dirty = true;
+    await upkeepFailed(o, ctx, prs, rec, firstLine(err));
+  }
+}
+
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
 export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   const prs = prStore(o.paths.prs);
-  for (let rec of prs.all()) {
+  for (const rec of prs.all()) {
     const ctx = ctxs.find((c) => c.projectId === rec.projectId);
     if (!ctx || ctx.refused || o.signal?.aborted) continue;
-    try {
-      if (rec.failure?.blocked) rec = await resumeAfterFailures(o, ctx, prs, rec);
-      const did = await o.upkeep({ rec, sessions: sessionsOf(o, ctx, rec.cardId), board: ctx.board, host: ctx.host, clone: ctx.clone, prs, home: o.home,
-        events: o.post, handBack: (card) => handBack(o, ctx, card) });
-      if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
-      if (['waiting', 'skipped'].includes(did)) continue;
-      ctx.dirty = true;
-      if (['blocked', 'fix', 'conflict'].includes(did)) {
-        const card = await ctx.board.getCard(rec.cardId);
-        if (did === 'blocked') markBlocked(o, card);
-        if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
-        if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
-        if (rec.kind === 'project') projectPrTrouble(o, m, ctx, card, rec.branch, did);
-      }
-      // The PR moved its card, and the section shows each card's status.
-      await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
-    } catch (err) {
-      if (isForbidden(err)) {
-        ctx.refused = true;
-        forbidden(o, m, ctx);
-        continue;
-      }
-      ctx.dirty = true;
-      await upkeepFailed(o, ctx, prs, rec, firstLine(err));
-    }
+    await upkeepOne(o, m, ctx, prs, rec);
   }
 }
 
