@@ -5,7 +5,7 @@ import type { Card } from '../board.ts';
 import { readPause } from '../vm/pause.ts';
 import { assignBot, refreshTimeAndCost } from '../watch/card-state.ts';
 import { baseOf } from '../watch/landing.ts';
-import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
+import type { CycleOptions, Ctx, FlowLead, Memo } from '../watch/options.ts';
 import { firstLine } from '../watch/options.ts';
 import { DEFAULT_TEAM_SETTINGS } from '../watch/settings.ts';
 import { asPicked } from '../watch/status.ts';
@@ -34,17 +34,9 @@ import {
 } from './flow-lead-session.ts';
 import { recordStarted } from './counters-store.ts';
 import { loadPending, type Pending, savePending, takeLandings } from './pending.ts';
-import type { RoleSession } from './role-session.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
 import type { TeamSettings } from './types.ts';
 import { createWriteQueue, type WriteQueue } from './write-queue.ts';
-
-export type FlowLead = {
-  // 'ran' when a session runs, or anything was started, ended or decided this tick.
-  tick(o: CycleOptions, m: Memo, ctxs: Ctx[], hold: { held: boolean }): Promise<'ran' | 'idle'>;
-  running(): RoleSession | null;
-  stopAll(o: CycleOptions, m: Memo): Promise<void>;
-};
 
 type Queued = { ctx: Ctx; card: Card; action: StartAction };
 type Saved = Pick<Pending, 'queued' | 'running'>;

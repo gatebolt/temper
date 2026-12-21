@@ -11,7 +11,6 @@ import { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
 import type { SandboxType } from '../sandbox.ts';
-import type { FlowLead } from '../team/flow-lead.ts';
 import type { TeamSettings } from '../team/types.ts';
 import { timeAndCostTable } from '../time-cost.ts';
 import { upkeepPr } from '../upkeep.ts';
@@ -19,6 +18,14 @@ import type { WatchList } from '../watch-list.ts';
 import { type Limits, type ModelTiers } from './settings.ts';
 
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
+
+// The team's Flow lead as the watcher drives it; lib/team/flow-lead.ts builds it.
+export type FlowLead = {
+  // 'ran' when a session runs, or anything was started, ended or decided this tick.
+  tick(o: CycleOptions, m: Memo, ctxs: Ctx[], hold: { held: boolean }): Promise<'ran' | 'idle'>;
+  running(): { sessionId: string } | null;
+  stopAll(o: CycleOptions, m: Memo): Promise<void>;
+};
 
 export type WatchOptions = {
   hostFor?: (repo: string) => GitHost;
