@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { Card } from './board.ts';
 import { redact } from './events.ts';
-import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
+import { clearTreeCache, drawTree, readTree } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { KeyManager } from './keys.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
@@ -16,9 +16,8 @@ import { safeGit, ticketBranches } from './safe-git.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import type { Session } from './session.ts';
 import { sessionEntry } from './time-cost.ts';
-import { buildRecord, recordParts, redactRecord } from './session-record.ts';
-import type { SessionRecord, Summary } from './session-record.ts';
-import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
+import type { Summary } from './session-record.ts';
+import { findTranscript, transcriptUsage } from './transcripts.ts';
 import { versionText } from './version.ts';
 import { COLUMN, LABEL, pickAcross, wrapUpDue } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
@@ -56,8 +55,7 @@ import { safetyNetReady } from './watch/safety-net-ready.ts';
 import { onVm, startCard } from './watch/card-spawn.ts';
 import { endState, headOf, watchMoves } from './watch/card-moves.ts';
 import { supervise } from './watch/supervise.ts';
-
-const READABLE_TYPE = 'text/markdown';
+import { keepSessionTranscript, sessionRecord, tooLarge, uploadTranscript } from './watch/transcript-upload.ts';
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
@@ -144,69 +142,6 @@ function sessionOutcome({ last, why, over, exit, stopped }: Outcome) {
   return last?.column ?? 'ended';
 }
 
-type Kept = { file?: string; note?: string } | null;
-
-// The VM's copy of the session's transcript, kept for ever: its path, a note why there is none, or null for none.
-function keepSessionTranscript(o: Options, card: Card, run: CardRun): Kept {
-  const from = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
-  if (!from) return null;
-  try {
-    return { file: keepTranscript({ from, stateDir: o.paths.state, ticket: card.ticket, sessionId: run.sessionId }) };
-  } catch (err) {
-    o.post(`${card.ticket} watch: note — transcript not kept: ${firstLine(err)}`);
-    return { note: `not kept — ${firstLine(err)}; Claude's copy is at ${from}` };
-  }
-}
-
-// Uploaded redacted to the card, in parts if need be, then the readable record beside it. A failure is only noted:
-// the transcript never holds up a card, and the readable record never holds up the raw one.
-async function uploadTranscript(
-  o: Options,
-  ctx: Ctx,
-  card: Card,
-  kept: Kept,
-  readable: Readable,
-): Promise<Transcript | null> {
-  if (!kept?.file) return kept as Transcript | null;
-  const links: { name: string; url: string }[] = [];
-  try {
-    const parts = uploadParts({ file: kept.file, secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
-    for (const part of parts) links.push({ name: part.name, url: (await ctx.board.upload(card.id, part)).url });
-  } catch (err) {
-    const reason = redact(firstLine(err), o.secrets());
-    o.post(`${card.ticket} watch: note — transcript not uploaded: ${reason}`);
-    return { note: `not uploaded — ${reason}; kept on the VM at ${kept.file}` };
-  }
-  const why = await uploadReadable(o, ctx, card, readable, links);
-  if (!why) return { links };
-  o.post(`${card.ticket} watch: note — readable record not attached: ${why}`);
-  return { links, readable: why };
-}
-
-// Adds the readable parts' links to `links`; returns why they are not all there, or null.
-async function uploadReadable(
-  o: Options,
-  ctx: Ctx,
-  card: Card,
-  readable: Readable,
-  links: { name: string; url: string }[],
-): Promise<string | null> {
-  if (!readable) return null;
-  if ('note' in readable) return readable.note;
-  try {
-    const parts = recordParts(readable.record, { secrets: o.secrets(), limit: o.limits.uploadLimitBytes });
-    for (const part of parts) {
-      links.push({
-        name: part.name,
-        url: (await ctx.board.upload(card.id, { ...part, contentType: READABLE_TYPE })).url,
-      });
-    }
-    return null;
-  } catch (err) {
-    return redact(firstLine(err), o.secrets());
-  }
-}
-
 // One line in sessions.jsonl. A failure is only noted: the log never holds up a card.
 function logSession(
   o: Options,
@@ -236,14 +171,6 @@ function logSession(
   }
 }
 
-// Why a session is too large to `what`, or null.
-function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | null {
-  const bytes = sessionBytes(file);
-  return bytes > o.limits.treeLimitBytes
-    ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)`
-    : null;
-}
-
 // The session's final agent tree, or null with no session file. Never throws: a tree that can't be
 // read is a note, and so is one that can't be drawn, when sessionComment draws it. The tree cache is cleared, as in
 // the long-running watcher it would otherwise hold every log's parsed lines.
@@ -257,26 +184,6 @@ function sessionTree(o: Options, run: CardRun): TreeText | null {
     if (tree.agents === 0) return null; // the root's own `now:` line alone is no tree
     const now = o.now();
     return { draw: (maxLines) => drawTree(tree, { now, finished: true, maxLines }) };
-  } catch (err) {
-    return { note: redact(firstLine(err), o.secrets()) };
-  } finally {
-    clearTreeCache();
-  }
-}
-
-type Readable = { record: SessionRecord } | { note: string } | null;
-
-// The readable record of the kept copy, redacted before its summary is cut for the comment, or null with none kept.
-// Never throws: a record that can't be built is a note.
-function sessionRecord(o: Options, kept: Kept): Readable {
-  if (!kept?.file) return null;
-  try {
-    const large = tooLarge(o, kept.file, 'read');
-    if (large) return { note: large };
-    const forms = withJsonForms(o.secrets());
-    return {
-      record: redactRecord(buildRecord(kept.file, { now: o.now() }), (text) => redact(text, forms, '[redacted]')),
-    };
   } catch (err) {
     return { note: redact(firstLine(err), o.secrets()) };
   } finally {
