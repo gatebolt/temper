@@ -7,13 +7,14 @@ import type { WatchList } from '../watch-list.ts';
 
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
-const DEFAULT_SETTINGS: {
+type WatchSettings = {
   cardCostLimitUsd: number | null;
   stallMinutes: number | null;
   uploadLimitBytes: number;
   watch: WatchList;
   autoUpdate: AutoUpdate;
-} = {
+};
+const DEFAULT_SETTINGS: WatchSettings = {
   cardCostLimitUsd: null,
   stallMinutes: null,
   uploadLimitBytes: UPLOAD_LIMIT,
@@ -21,44 +22,58 @@ const DEFAULT_SETTINGS: {
   autoUpdate: 'on',
 };
 export const KNOWN_SETTINGS: readonly string[] = Object.keys(DEFAULT_SETTINGS);
+const SHOWN_PATH = '~/.config/temper/watch.json';
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
 
-export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
-  const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
+// Each value's test, in the order they are checked, and what the file is told when one fails.
+const VALUE_RULES: { key: keyof WatchSettings; valid: (v: unknown) => boolean; rule: string }[] = [
+  {
+    key: 'cardCostLimitUsd',
+    valid: (v) => v === null || (typeof v === 'number' && v > 0 && Number.isFinite(v)),
+    rule: 'must be a positive number of US dollars',
+  },
+  {
+    key: 'stallMinutes',
+    valid: (v) => v === null || (positiveInt(v) && Number.isSafeInteger(v)),
+    rule: 'must be a positive whole number of minutes',
+  },
+  { key: 'uploadLimitBytes', valid: (v) => typeof v === 'number' && v > 0, rule: 'must be a positive number of bytes' },
+  { key: 'autoUpdate', valid: isAutoUpdate, rule: 'must be on or off' },
+];
+
+function parseSettingsFile(file: string): Record<string, unknown> {
   let given;
   try {
     given = JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
-    throw new Error(`~/.config/temper/watch.json is not valid JSON: ${(err as Error).message}`);
+    throw new Error(`${SHOWN_PATH} is not valid JSON: ${(err as Error).message}`);
   }
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error('~/.config/temper/watch.json must hold a JSON object');
+    throw new Error(`${SHOWN_PATH} must hold a JSON object`);
   }
+  return given;
+}
+
+function refuseUnknownKeys(given: Record<string, unknown>) {
   const unknown = Object.keys(given).filter((key) => !KNOWN_SETTINGS.includes(key));
-  if (unknown.length > 0) {
-    const [what, remove] = unknown.length === 1 ? ["isn't a setting", 'it'] : ["aren't settings", 'them'];
-    throw new Error(
-      `~/.config/temper/watch.json: ${unknown.join(', ')} ${what} temper knows; remove ${remove} (the settings are ${KNOWN_SETTINGS.join(', ')})`,
-    );
-  }
+  if (unknown.length === 0) return;
+  const [what, remove] = unknown.length === 1 ? ["isn't a setting", 'it'] : ["aren't settings", 'them'];
+  throw new Error(
+    `${SHOWN_PATH}: ${unknown.join(', ')} ${what} temper knows; remove ${remove} (the settings are ${KNOWN_SETTINGS.join(', ')})`,
+  );
+}
+
+function refuseBadValues(settings: WatchSettings) {
+  const broken = VALUE_RULES.find(({ key, valid }) => !valid(settings[key]));
+  if (broken) throw new Error(`${SHOWN_PATH}: ${broken.key} ${broken.rule}`);
+}
+
+export function readWatchSettings({ home = os.homedir() } = {}): WatchSettings {
+  const file = path.join(home, '.config', 'temper', 'watch.json');
+  if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
+  const given = parseSettingsFile(file);
+  refuseUnknownKeys(given);
   const settings = { ...DEFAULT_SETTINGS, ...given, watch: parseWatchList(given.watch) };
-  const limit = settings.cardCostLimitUsd;
-  if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
-    throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
-  }
-  if (
-    settings.stallMinutes !== null &&
-    !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))
-  ) {
-    throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
-  }
-  const upload = settings.uploadLimitBytes;
-  if (typeof upload !== 'number' || !(upload > 0)) {
-    throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
-  }
-  if (!isAutoUpdate(settings.autoUpdate)) {
-    throw new Error('~/.config/temper/watch.json: autoUpdate must be on or off');
-  }
+  refuseBadValues(settings);
   return settings;
 }
