@@ -113,6 +113,94 @@ export async function runCycle(opts: WatchOptions) {
   return status;
 }
 
+// Refusals that stop the watcher before its first cycle: the sandbox, then the containers. True when it may go on.
+async function startedClean(o: Options, m: Memo): Promise<boolean> {
+  const why = await sandboxRefusal(o);
+  if (why) {
+    await refuse(o, m, new WatchRefused(why));
+    return false;
+  }
+  // Role sessions run on the VM only, until the sandbox is built (TEMPER-1).
+  if (containersOn(o)) {
+    await refuse(o, m, new WatchRefused(CONTAINERS_REFUSED));
+    return false;
+  }
+  return true;
+}
+
+async function startUp(o: Options, m: Memo): Promise<boolean> {
+  o.post(`watch: started — temper ${versionText(m.version)}`);
+  if (!(await startedClean(o, m))) return false;
+  o.post(UNSANDBOXED_WARNING);
+  await reapLeftovers(o);
+  await deleteLeftovers(o);
+  // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
+  pausedNow(o, m);
+  // Any other failure here is tried again by the first cycle.
+  await startKeys(o, m).catch((err) => (err instanceof WatchRefused ? refuse(o, m, err) : null));
+  if (!o.signal?.aborted) safetyNetReady(o, m);
+  return true;
+}
+
+function failureText(err: unknown): string {
+  const reason = (err as Error).message.split('\n')[0];
+  if (isForbidden(err)) return `Kaneo refused a request (${reason})`;
+  return err instanceof KaneoError ? `Kaneo unreachable (${reason})` : `cycle failed (${reason})`;
+}
+
+type LoopState = { backoff: number; renewed: boolean };
+
+// A 401 means the watcher's key was rejected: make a new one once, and stop if that is rejected too.
+async function renewAfter401(o: Options, m: Memo, st: LoopState) {
+  if (st.renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
+  st.renewed = true;
+  await renewWatcherKey(o, m);
+}
+
+// What a failed cycle does next: false stops the watcher, true goes round again.
+async function afterFailure(o: Options, m: Memo, err: unknown, st: LoopState): Promise<boolean> {
+  if (o.signal?.aborted) return false;
+  if (err instanceof VersionChanged) throw err;
+  if (err instanceof WatchRefused) { await refuse(o, m, err); return false; }
+  if ((err as KaneoError).status === 401) {
+    await renewAfter401(o, m, st);
+    return true;
+  }
+  if (err instanceof ClaudeMissing) stopFor(o, m, err);
+  if (!st.backoff) o.post(`watch: waiting — ${failureText(err)}`);
+  st.backoff = st.backoff ? Math.min(st.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
+  await backOff(o, m, st.backoff);
+  return true;
+}
+
+async function watchLoop(o: Options, m: Memo, opts: WatchOptions) {
+  const st: LoopState = { backoff: 0, renewed: false };
+  while (!o.signal?.aborted) {
+    let status;
+    try {
+      status = await runCycle(opts);
+      if (st.backoff) o.post('watch: resumed');
+      st.backoff = 0;
+      st.renewed = false;
+    } catch (err) {
+      if (await afterFailure(o, m, err, st)) continue;
+      return;
+    }
+    // Never straight on: with a session running or work done, the next look comes after a tick; idle, a poll.
+    await o.sleep(status === 'ran' ? o.limits.tickMs : o.pollMs());
+  }
+}
+
+async function shutDown(o: Options, m: Memo) {
+  // The sessions still running are stopped, and their ends kept, before their keys go.
+  await m.flow?.stopAll(o as CycleOptions, m).catch((err) =>
+    o.post(`watch: note — stopping the role sessions failed: ${(err as Error).message.split('\n')[0]}`));
+  // With no session left, a pause written meanwhile is acknowledged before the watcher goes.
+  if (sessionGone(m)) pausedNow(o, m);
+  await stopKeys(o, m);
+  releaseLock(o.paths.pid);
+}
+
 // Retries for ever with backoff so an outage can't end an overnight run; only an unusable bot login, a watcher key
 // Kaneo keeps rejecting, a missing claude or a new version on disk stops it.
 export async function runWatcher(given: WatchOptions) {
@@ -124,63 +212,8 @@ export async function runWatcher(given: WatchOptions) {
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
-    o.post(`watch: started — temper ${versionText(m.version)}`);
-    const why = await sandboxRefusal(o);
-    if (why) {
-      await refuse(o, m, new WatchRefused(why));
-      return;
-    }
-    // Role sessions run on the VM only, until the sandbox is built (TEMPER-1).
-    if (containersOn(o)) {
-      await refuse(o, m, new WatchRefused(CONTAINERS_REFUSED));
-      return;
-    }
-    o.post(UNSANDBOXED_WARNING);
-    await reapLeftovers(o);
-    await deleteLeftovers(o);
-    // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
-    pausedNow(o, m);
-    // Any other failure here is tried again by the first cycle.
-    await startKeys(o, m).catch((err) => (err instanceof WatchRefused ? refuse(o, m, err) : null));
-    if (!o.signal?.aborted) safetyNetReady(o, m);
-    let backoff = 0;
-    let renewed = false;
-    while (!o.signal?.aborted) {
-      let status;
-      try {
-        status = await runCycle(opts);
-        if (backoff) o.post('watch: resumed');
-        backoff = 0;
-        renewed = false;
-      } catch (err) {
-        if (o.signal?.aborted) return;
-        if (err instanceof VersionChanged) throw err;
-        if (err instanceof WatchRefused) { await refuse(o, m, err); return; }
-        if ((err as KaneoError).status === 401) {
-          if (renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
-          renewed = true;
-          await renewWatcherKey(o, m);
-          continue;
-        }
-        if (err instanceof ClaudeMissing) stopFor(o, m, err);
-        const reason = (err as Error).message.split('\n')[0];
-        const what = isForbidden(err) ? `Kaneo refused a request (${reason})`
-          : err instanceof KaneoError ? `Kaneo unreachable (${reason})` : `cycle failed (${reason})`;
-        if (!backoff) o.post(`watch: waiting — ${what}`);
-        backoff = backoff ? Math.min(backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
-        await backOff(o, m, backoff);
-        continue;
-      }
-      // Never straight on: with a session running or work done, the next look comes after a tick; idle, a poll.
-      await o.sleep(status === 'ran' ? o.limits.tickMs : o.pollMs());
-    }
+    if (await startUp(o, m)) await watchLoop(o, m, opts);
   } finally {
-    // The sessions still running are stopped, and their ends kept, before their keys go.
-    await m.flow?.stopAll(o as CycleOptions, m).catch((err) =>
-      o.post(`watch: note — stopping the role sessions failed: ${(err as Error).message.split('\n')[0]}`));
-    // With no session left, a pause written meanwhile is acknowledged before the watcher goes.
-    if (sessionGone(m)) pausedNow(o, m);
-    await stopKeys(o, m);
-    releaseLock(o.paths.pid);
+    await shutDown(o, m);
   }
 }
