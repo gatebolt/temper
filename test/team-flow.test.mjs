@@ -328,6 +328,21 @@ test("a red CI on a single card's PR is a ci-red on that card, with the failed l
     event: { kind: 'ci-red', log: 'FAIL test/a.test.ts' } }]);
 });
 
+test("a single card's PR that conflicts with main is a landing-conflict on that card", async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review', title: 'Thing' }] });
+  await runCycle(t.opts);
+  const cards = await t.kan.board.listCards();
+  const { o, m, ctx } = landingParts(t, cards);
+  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks.s.id, projectId: ctx.projectId,
+    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'feat/KAN-1-thing', kind: 'ticket',
+    ciTries: 0, phase: 'ci' }]));
+  o.upkeep = async () => 'conflict';
+  o.limits = { fixRounds: 3 };
+  await upkeepAll(o, m, [ctx]);
+  assert.deepEqual(pending(t).landings, [{ projectId: ctx.projectId, cardId: t.tasks.s.id,
+    event: { kind: 'landing-conflict' } }]);
+});
+
 test("an epic's last landing starts QA L2 on the project branch", async () => {
   const t = await setup({ cards: PROJECT });
   await runCycle(t.opts);

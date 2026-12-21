@@ -12,7 +12,7 @@ import {
   logTime, refreshTimeAndCost, loadCardState, sessionsOf, handBack, markBlocked, watcherFixRound, isForbidden,
 } from './card-state.ts';
 import { forbidden } from './boards.ts';
-import { afterLand, ciRed, landFailed, projectPrTrouble } from './after-land.ts';
+import { afterLand, ciRed, conflictOn, landFailed, projectPrTrouble } from './after-land.ts';
 
 export const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
@@ -65,7 +65,10 @@ async function actOnUpkeep(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord, di
   if (did === 'blocked') markBlocked(o, card);
   // A red CI on a card's own PR is its fix round's to mend: the Flow lead gets the failed log.
   if (did === 'fix' && !(await watcherFixRound(o, ctx, card, 'CI red')) && rec.kind !== 'project') ciRed(o, ctx, card, rec.branch);
-  if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
+  if (did === 'conflict') {
+    const over = await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
+    if (!over && rec.kind !== 'project') conflictOn(o, ctx, card);
+  }
   if (rec.kind === 'project') projectPrTrouble(o, m, ctx, card, rec.branch, did);
 }
 

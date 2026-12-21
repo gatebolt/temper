@@ -136,6 +136,11 @@ export function projectPrTrouble(o: CycleOptions, m: Memo, ctx: Ctx, initiative:
   queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: failedLog(o, ctx, branch) } });
 }
 
+// A card's own PR that conflicts with main: the Flow lead routes it to the Engineer's `Conflict:` round.
+export function conflictOn(o: CycleOptions, ctx: Ctx, card: Card) {
+  queueOn(o, ctx)({ cardId: card.id, event: { kind: 'landing-conflict' } });
+}
+
 // A card's own PR that upkeep finds red: a ci-red on the card, which the Flow lead routes to a fix round.
 export function ciRed(o: CycleOptions, ctx: Ctx, card: Card, branch: string) {
   queueOn(o, ctx)({ cardId: card.id, event: { kind: 'ci-red', log: failedLog(o, ctx, branch) } });

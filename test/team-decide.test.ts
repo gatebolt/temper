@@ -236,6 +236,9 @@ test('landing conflict → path B', () => {
   const d = run(facts({ handoffs: TASKS_DONE }), { kind: 'landing-conflict' });
   assert.deepEqual(started(d.actions), { role: 'engineer', task: 'card', round: 1, tier: 'standard' });
   assert.deepEqual(d.counters.trail, ['engineer']);
+  assert.match(only(d.actions, 'start').note ?? '', /^Conflict: merging main into the branch conflicts/);
+  const ready = run(facts({ handoffs: TASKS_DONE, labels: ['ready-to-land'] }), { kind: 'landing-conflict' });
+  assert.deepEqual(ready.actions[0], { kind: 'unlabel', name: 'ready-to-land' });
   const again = run(facts({ handoffs: TASKS_DONE }), { kind: 'landing-conflict' }, d.counters);
   assert.deepEqual(started(again.actions), { role: 'tech-lead', task: 'card', round: 2, tier: 'strong' });
 });

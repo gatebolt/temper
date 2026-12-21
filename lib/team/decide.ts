@@ -83,8 +83,17 @@ function landed(facts: CardFacts, counters: Counters, e: Of<'landed'>): Decision
   return stay(counters, ...start(facts, { ...s, tier: ROLE_TIER.qa, reason, level }, true));
 }
 
-const conflict = (facts: CardFacts, counters: Counters) =>
-  routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, 'merging the base conflicts');
+// A card sent back to a fix round is no longer ready to land.
+const unlanded = (facts: CardFacts, d: Decision): Decision =>
+  facts.labels.includes('ready-to-land')
+    ? { ...d, actions: [{ kind: 'unlabel', name: 'ready-to-land' }, ...d.actions] }
+    : d;
+
+// The base conflicts with the card's branch, before QA or on its PR: the Engineer's `Conflict:` round merges it in.
+function conflict(facts: CardFacts, counters: Counters): Decision {
+  const note = `Conflict: merging ${facts.base} into the branch conflicts`;
+  return unlanded(facts, routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, note));
+}
 
 // A land the gates or git refused is Path B on the card: an engineer fix round with the reason, then up.
 const landFailed = (facts: CardFacts, counters: Counters, e: Of<'land-failed'>) =>
@@ -92,14 +101,8 @@ const landFailed = (facts: CardFacts, counters: Counters, e: Of<'land-failed'>) 
 
 // A red CI on the card's own PR is Path B as well, with the failed log; the card lands again once it is fixed.
 function ciRed(facts: CardFacts, counters: Counters, e: Of<'ci-red'>): Decision {
-  const d = routeTrouble(
-    facts,
-    counters,
-    { path: 'B', task: 'card', from: 'engineer' },
-    `the PR's CI is red:\n${e.log}`,
-  );
-  if (!facts.labels.includes('ready-to-land')) return d;
-  return { ...d, actions: [{ kind: 'unlabel', name: 'ready-to-land' }, ...d.actions] };
+  const note = `the PR's CI is red:\n${e.log}`;
+  return unlanded(facts, routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, note));
 }
 
 const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
