@@ -61,12 +61,14 @@ async function investigate(a: Act, action: Extract<Action, { kind: 'investigate'
 // One move with one note; the card is marked Blocked and handed to whoever it waits on once the move is made.
 function block(a: Act, action: Extract<Action, { kind: 'block' }>) {
   const { ctx, card } = a;
-  a.q.push(() => ctx.board.moveCard(card.id, COLUMN.blocked, clean(a, blockedNote(action.questions))));
+  a.q.push(async () => {
+    await ctx.board.moveCard(card.id, COLUMN.blocked, clean(a, blockedNote(action.questions)));
+    a.o.post(`${card.ticket} watch: blocked — ${action.questions.length} question(s) for you`);
+  });
   a.q.push(async () => {
     markBlocked(a.o, card);
     await handBack(a.o, ctx, card);
   });
-  a.o.post(`${card.ticket} watch: blocked — ${action.questions.length} question(s) for you`);
 }
 
 function pause(a: Act, until: string | undefined) {

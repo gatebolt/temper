@@ -335,3 +335,15 @@ test('act ready-to-land commits only the scratch removal, never another staged c
     ['.scratch/the-thing/plan.md']);
   assert.equal(git('-C', s.worktree, 'diff', '--cached', '--name-only'), 'staged.txt');
 });
+
+test('act block says the card is blocked only once the move is made', async () => {
+  const s = await setup();
+  const pushed = [];
+  const q = { push: (w) => pushed.push(w), flush: async () => {} };
+  await act(s.o, {}, s.ctx, s.card, [{ kind: 'block', questions: [{ text: 'Q?', options: [], recommendation: '' }] }],
+    q, null, null);
+  const blockedLines = () => s.posted.filter((l) => l.includes('blocked'));
+  assert.deepEqual(blockedLines(), []);
+  await pushed[0]();
+  assert.equal(blockedLines().length, 1);
+});
