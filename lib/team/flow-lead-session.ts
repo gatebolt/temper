@@ -208,7 +208,7 @@ export function interrupted(saved: PendingRunning[]): { record: PendingRunning; 
     event: {
       kind: 'session-ended',
       sessionId: record.sessionId,
-      end: { kind: 'died', interrupted: true },
+      end: { kind: 'died', interrupted: record.stopped ? 'stopped' : 'crashed' },
       costUsd: 0,
       ran: {
         role: record.role,

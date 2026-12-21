@@ -22,7 +22,7 @@ import { endedSummary, type EndedHow, pointsLabel, roleComment, taskCount } from
 import { afterDeath, afterQuestion, fixRoundExit, quietVerdict } from './escalate.ts';
 import { handoffFor } from './handoff.ts';
 import { checkFailure } from './qa-levels.ts';
-import type { Action, CardFacts, Counters, Decision, Event, Handoff, Role, TeamSettings } from './types.ts';
+import type { Action, CardFacts, Counters, Decision, Event, Handoff, Role, RunEnd, TeamSettings } from './types.ts';
 
 type Ended = Extract<Event, { kind: 'session-ended' }>;
 
@@ -57,25 +57,29 @@ const withComment = (d: Decision, c: Action): Decision => ({ ...d, actions: [c, 
 const blockingIds = (h: Handoff) =>
   fieldList(h, 'findings').flatMap((f) => /^blocking:\s*(\S+)/.exec(f)?.slice(1) ?? []);
 
+type Interrupted = RunEnd['interrupted'];
+
 // What the retry is told: why the last session ended, and where its leftover work went; then its own note.
-const retryNote = (interrupted: boolean, note?: string) =>
+const retryNote = (interrupted: Interrupted, note?: string) =>
   [
     `the last session ${interrupted ? 'was interrupted by a restart' : 'died'}; ` +
       'any work it left uncommitted is in a wip commit',
     ...(note ? [note] : []),
   ].join('\n\n');
 
-// A died session runs again exactly as it was started (an Investigator as the Investigator), once.
-export function died(facts: CardFacts, counters: Counters, interrupted = false): Decision {
+// A died session runs again exactly as it was started (an Investigator as the Investigator), once. One the watcher
+// itself stopped at shutdown resumes the same way, but is no death: no retry is counted, and it never blocks.
+export function died(facts: CardFacts, counters: Counters, interrupted?: Interrupted): Decision {
   const cur = counters.current;
   if (!cur || (cur.role === 'investigator' && !cur.subject))
     return toUser(
       counters,
       `decide has no rule for a died session with nothing recorded as running in ${facts.column}`,
     );
-  if (afterDeath(counters.retries) === 'user')
+  const stopped = interrupted === 'stopped';
+  if (!stopped && afterDeath(counters.retries) === 'user')
     return stay(counters, block(ask('the session died twice', ['move the card to Ready to try once more'], '')));
-  const c = { ...counters, retries: counters.retries + 1 };
+  const c = stopped ? counters : { ...counters, retries: counters.retries + 1 };
   const { role, task, round, tier, note, level, subject } = cur;
   const reason = `the session ${interrupted ? 'was interrupted by a restart' : 'died'}; once more`;
   const retry = subject

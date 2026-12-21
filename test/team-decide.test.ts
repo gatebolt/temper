@@ -175,13 +175,26 @@ test('restart mid-session: a session-ended died event retries once', () => {
 
 test('a session a restart interrupted: wip-commit, the retry counted, and the rerun told why', () => {
   const f = facts({ handoffs: [TL] });
-  const d = run(f, ended('s-gone', { kind: 'died', interrupted: true }), counters({ current: ENG1 }));
+  const d = run(f, ended('s-gone', { kind: 'died', interrupted: 'crashed' }), counters({ current: ENG1 }));
   assert.deepEqual(kinds(d.actions).slice(0, 3), ['comment', 'wip-commit', 'start']);
   assert.deepEqual(started(d.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
   assert.match(only(d.actions, 'start').note ?? '', /interrupted by a restart/);
   assert.match(only(d.actions, 'start').note ?? '', /wip commit/);
   assert.match(only(d.actions, 'comment').text, /interrupted by a restart/);
   assert.equal(d.counters.retries, 1);
+});
+
+test('two graceful restarts of the same step never block the card', () => {
+  const f = facts({ handoffs: [TL] });
+  const stopped = { kind: 'died', interrupted: 'stopped' } as const;
+  const first = run(f, ended('s-a', stopped), counters({ current: ENG1, retries: 1 }));
+  assert.deepEqual(kinds(first.actions).slice(0, 3), ['comment', 'wip-commit', 'start']);
+  assert.match(only(first.actions, 'start').note ?? '', /interrupted by a restart/);
+  assert.equal(first.counters.retries, 1, 'no retry counted');
+  const second = run(f, ended('s-b', stopped), first.counters);
+  assert.ok(!kinds(second.actions).includes('block'));
+  assert.deepEqual(started(second.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
+  assert.equal(second.counters.retries, 1);
 });
 
 test('quiet 15 minutes → investigate; flag → investigate', () => {

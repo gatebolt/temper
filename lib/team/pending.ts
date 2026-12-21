@@ -20,6 +20,8 @@ export type PendingRunning = {
   round: number;
   tier: Tier;
   model: string;
+  // The watcher stopped it at shutdown, rather than losing it to a crash.
+  stopped?: true;
 };
 export type Pending = { landings: PendingLanding[]; queued: PendingStart[]; running: PendingRunning[] };
 

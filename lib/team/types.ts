@@ -65,8 +65,13 @@ export type Counters = {
 // role: the role the session was started as, for its comment when it left no handoff.
 export type SessionRan = { role: Role; tier: Tier; model: string; reason: string; summary: string; notes?: string[] };
 
-// interrupted: a died session the watcher was running when it stopped or crashed, found gone by the next watcher.
-export type RunEnd = { kind: 'ok' | 'died' | 'usage-limit' | 'outage'; resetAt?: string; interrupted?: true };
+// interrupted: a died session found gone by the next watcher; 'stopped' when the watcher stopped it at shutdown (no
+// retry counted), 'crashed' when it went with no stop (a crash, a kill, a reboot).
+export type RunEnd = {
+  kind: 'ok' | 'died' | 'usage-limit' | 'outage';
+  resetAt?: string;
+  interrupted?: 'stopped' | 'crashed';
+};
 
 export type Event =
   | { kind: 'tick' }

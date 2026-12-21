@@ -278,12 +278,13 @@ function takeUp({ st, f }: Ctl, ctxs: Ctx[]): CardEvent[] {
 }
 
 // What the next watcher takes up: the starts waiting, and the sessions running, with what is still saved.
-function saveWaiting(o: CycleOptions, st: State, running: Running[]) {
+function saveWaiting(o: CycleOptions, st: State, running: Running[], stopped = false) {
   const queued = st.queued.map((q) => ({ projectId: q.ctx.projectId, cardId: q.card.id, action: q.action }));
+  const records = running.map((r) => ({ ...runningRecord(r), ...(stopped ? { stopped: true as const } : {}) }));
   savePending(o, {
     ...loadPending(o),
     queued: [...queued, ...(st.saved?.queued ?? [])],
-    running: [...running.map(runningRecord), ...(st.saved?.running ?? [])],
+    running: [...records, ...(st.saved?.running ?? [])],
   });
 }
 
@@ -333,7 +334,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   return busy;
 }
 
-// The sessions stopped here stay recorded as running: the next watcher takes each up as interrupted.
+// The sessions stopped here stay recorded as running, marked stopped: the next watcher resumes each, counting no retry.
 async function stopAll(st: State, o: CycleOptions, m: Memo) {
   const stopped = st.running.splice(0);
   for (const r of stopped) {
@@ -341,7 +342,8 @@ async function stopAll(st: State, o: CycleOptions, m: Memo) {
     const p = r.session.poll(o.now());
     if (p.state === 'ended') await sayStopped(o, m, r, p);
   }
-  if (st.saved) saveWaiting(o, st, stopped);
+  // A second stopAll (the tick's, then the shutdown's) stops nothing and must not wipe what the first one saved.
+  if (st.saved && stopped.length) saveWaiting(o, st, stopped, true);
   showSession(m, st, o.now());
 }
 

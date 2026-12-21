@@ -91,6 +91,31 @@ test('a watcher restarted mid-session saves the WIP, counts the retry and tells 
   assert.equal(t.ghState().prs.length, 1);
 });
 
+test('a session the watcher stopped at shutdown resumes without counting a retry', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+    script: team({ 'KAN-1:engineer@1': [{ sh: 'echo half > half.txt' }, { sleep: 20_000 }],
+      'KAN-1:engineer@2': [{ sleep: 20_000 }] }) });
+  const stop = new AbortController();
+  const first = runWatcher({ ...t.opts, signal: stop.signal });
+  await waitFor(() => t.calls().length === 2, 'the engineer running');
+  await waitFor(() => existsSync(join(t.clone(), '.claude', 'worktrees', 'KAN-1-thing', 'half.txt')), 'its half work');
+  stop.abort();
+  await first;
+  assert.deepEqual(pending(t).running.map((r) => [r.role, r.stopped]), [['engineer', true]]);
+  const again = new AbortController();
+  const second = runWatcher({ ...t.opts, signal: again.signal });
+  try {
+    await waitFor(() => t.calls().length === 3, 'the engineer again');
+    assert.match(t.calls()[2].note ?? '', /interrupted by a restart/);
+    const board = JSON.parse(readFileSync(join(t.state, 'boards', `${t.tasks.s.projectId}.json`), 'utf8'));
+    assert.equal(board.counters['KAN-1'].retries, 0);
+    assert.match(git(['-C', t.clone(), 'log', '--format=%s', 'feat/KAN-1-thing']), /^chore\(KAN-1\): wip before retry$/m);
+  } finally {
+    again.abort();
+    await second;
+  }
+});
+
 test('never waits: while a role session sleeps, the board is polled and status.json lastPollAt advances', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
     script: team({ 'tech-lead': [{ sleep: 30_000 }] }) });
