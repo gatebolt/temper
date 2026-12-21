@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { main } from '../lib/vm/main.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { refusal, saveBot, web } from './helpers/fake-web.ts';
@@ -117,12 +118,11 @@ test('with no argument, a watch.json that cannot be read is said', async () => {
 });
 
 test('it saves a list and keeps other settings', async () => {
-  const t = await vm({ settings: '{"cardCostLimitUsd": 40, "sandbox": "off"}' });
+  const t = await vm({ settings: '{"cardCostLimitUsd": 40}' });
   chmodSync(t.file, 0o640);
   assert.equal(await t.boards('GateBolt/TEMPER', 'temper-rig/*'), 0, t.output());
   assert.deepEqual(JSON.parse(t.read()), {
     cardCostLimitUsd: 40,
-    sandbox: 'off',
     watch: ['GateBolt/TEMPER', 'temper-rig/*'],
   });
   assert.equal(statSync(t.file).mode & 0o777, 0o640);
@@ -294,6 +294,14 @@ test('--all refuses a watch.json that is wrong elsewhere', async () => {
   }
 });
 
+test('--all refuses an unknown key even when watch is wrong too', async () => {
+  const settings = '{"stallMinute":5,"watch":[]}';
+  const t = await vm({ settings });
+  assert.equal(await t.boards('--all'), 1, t.output());
+  assert.match(t.stderr().split('\n')[0], /stallMinute isn't a setting temper knows/);
+  assert.equal(t.read(), settings);
+});
+
 test('--all with entries is wrong usage', async () => {
   const t = await vm();
   assert.equal(await t.boards('--all', 'GateBolt/TEMPER'), 2);
@@ -347,4 +355,15 @@ test('the help says how entries are written', async () => {
   for (const said of ['<workspace>/<board>', '*', 'as Kaneo shows them on cards', '--all', '--yes', 'after the card']) {
     assert.ok(t.output().includes(said), said);
   }
+});
+
+test('every key boards writes to watch.json is one temper knows', async () => {
+  const t = await vm();
+  assert.equal(await t.boards('GateBolt/TEMPER', 'temper-rig/*'), 0, t.output());
+  const keys = Object.keys(JSON.parse(t.read()));
+  assert.deepEqual(
+    keys.filter((key) => !KNOWN_SETTINGS.includes(key)),
+    [],
+  );
+  assert.doesNotThrow(() => readWatchSettings({ home: t.home }));
 });

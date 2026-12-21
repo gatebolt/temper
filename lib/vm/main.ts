@@ -11,7 +11,6 @@ import { CommandRunning } from './lock.ts';
 import { logs } from './logs.ts';
 import { prune } from './prune.ts';
 import { rotate } from './rotate.ts';
-import { sandbox } from './sandbox-command.ts';
 import { status } from './status.ts';
 import { Cancelled } from './terminal.ts';
 import { tree } from './tree-command.ts';
@@ -38,7 +37,6 @@ const COMMANDS: Command[] = [
   start,
   update,
   rotate,
-  sandbox,
   boards,
   autoUpdate,
   limits,

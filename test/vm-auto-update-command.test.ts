@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch.ts';
 import { timerPath, writeTimer, writeUnit } from '../lib/vm/service.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -115,4 +116,15 @@ test('a linked watch.json changes nothing', async () => {
   assert.equal(t.stderr(), '~/.config/temper/watch.json is a link; nothing was changed.');
   assert.equal(readFileSync(elsewhere, 'utf8'), '{"autoUpdate": "off"}');
   assert.ok(lstatSync(t.file).isSymbolicLink());
+});
+
+test('every key auto-update writes to watch.json is one temper knows', async () => {
+  const t = await vm();
+  assert.equal(await t.auto('off'), 0, t.output());
+  const keys = Object.keys(JSON.parse(t.read()));
+  assert.deepEqual(
+    keys.filter((key) => !KNOWN_SETTINGS.includes(key)),
+    [],
+  );
+  assert.doesNotThrow(() => readWatchSettings({ home: t.home }));
 });

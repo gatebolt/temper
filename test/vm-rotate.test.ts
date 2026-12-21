@@ -164,7 +164,7 @@ describe('waiting until the watcher is idle', { concurrency: 4 }, () => {
   });
 
   test('a pause left by a command that is gone is taken over, with its time', async () => {
-    for (const by of ['update', 'rotate', 'sandbox', 'prune']) {
+    for (const by of ['update', 'rotate', 'prune']) {
       const t = await running();
       leavePause(t, by, 0);
       acknowledge(t);
