@@ -119,6 +119,9 @@ const hostCall = <T>(fn: () => T, kindOf: (err: unknown) => HostErrorKind = () =
   try { return fn(); } catch (err) { throw new HostError(err, kindOf(err)); }
 };
 
+// A review on a PR; state is GitHub's, as CHANGES_REQUESTED or APPROVED.
+export type PrReview = { id: string; state: string; body: string };
+
 export type GitHost = {
   repo: string;
   remote: string;
@@ -135,6 +138,7 @@ export type GitHost = {
   openPr(pr: { head: string; base: string; title: string; body: string }): { number: number; url: string };
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(number: number | string): 'red' | 'pending' | 'green' | 'none';
+  reviews(number: number | string): PrReview[];
   failedLog(branch: string, headSha?: string): string;
 };
 
@@ -270,6 +274,11 @@ export function githubHost({
       const { workflow_runs: runs = [] } = json<{ workflow_runs?: Run[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
       const { statuses = [] } = json<{ statuses?: { state: string }[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
       return ciOutcome([...newestRuns(runs).map(runBucket), ...statuses.map((s) => STATUS_BUCKET[s.state])]);
+    },
+    reviews(number: number | string) {
+      const list = json<{ id: number | string; state: string; body?: string | null }[]>(
+        ['api', `repos/${repo}/pulls/${number}/reviews?per_page=100`]);
+      return list.map((r) => ({ id: String(r.id), state: r.state, body: r.body ?? '' }));
     },
     // The newest failed run on the branch, on the PR's head commit when `headSha` is given: with several workflows
     // the newest run is often one that passed.

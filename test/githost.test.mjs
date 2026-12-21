@@ -309,6 +309,15 @@ test('github host: checks reads the buckets', () => {
   }
 });
 
+test('github host: reviews lists a pr\'s reviews with string ids, state and body', () => {
+  const { host, setState, calls } = ghFixture();
+  setState({ prs: [pr({ reviews: [{ id: 11, state: 'APPROVED', body: '' },
+    { id: 12, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'x' } }] })] });
+  assert.deepEqual(host.reviews(7), [{ id: '11', state: 'APPROVED', body: '' },
+    { id: '12', state: 'CHANGES_REQUESTED', body: 'Rename it.' }]);
+  assert.deepEqual(calls().at(-1).slice(0, 2), ['api', 'repos/o/r/pulls/7/reviews?per_page=100']);
+});
+
 test('github host: failedLog returns the last failed run log tail', () => {
   const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
   const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log } } });

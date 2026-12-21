@@ -37,7 +37,10 @@ else if (a === 'api') {
   const shaOf = (p) => p.headSha ?? String(p.number).padStart(40, '0');
   const route = b.split('?')[0].split('/').slice(3);
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
-  if (route[0] === 'pulls') {
+  if (route[0] === 'pulls' && route[2] === 'reviews') {
+    // A pr's reviews as GitHub gives them: { id, state, body }, the id a number.
+    out(state.prs.find((x) => x.number === Number(route[1]))?.reviews ?? []);
+  } else if (route[0] === 'pulls') {
     const p = state.prs.find((x) => x.number === Number(route[1]));
     out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
   } else if (route[0] === 'actions') {
