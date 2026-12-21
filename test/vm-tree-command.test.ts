@@ -143,7 +143,7 @@ test("ticket shows that card's finished build", async () => {
   t.card('running', 'TEMPER-7', { current: true });
   assert.equal(await t.tree('TEMPER-3'), 0, t.output());
   const lines = t.stdout().split('\n');
-  assert.equal(lines[0], 'TEMPER-3 · 20 min · 5 agents · stall off · cost off');
+  assert.equal(lines[0], 'TEMPER-3 · 20 min · 5 agents · stall 15 min (default) · cost off');
   assert.ok(!t.stdout().includes('⏳'));
   assert.ok(!t.stdout().includes('<clear>'), 'a finished build is drawn once, without clearing');
   assert.ok(
@@ -329,7 +329,7 @@ test('a terminal redraws every 2 s until the build finishes', async () => {
   const out = t.stdout();
   assert.equal(count(out, '<clear>'), 2);
   const last = out.slice(out.lastIndexOf('<clear>')).split('\n').slice(1);
-  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall off · cost off');
+  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall 15 min (default) · cost off');
   assert.ok(
     last.some((line) => line.startsWith('✓ Quality review')),
     out,
@@ -426,7 +426,7 @@ test('a live view survives a meta caught mid-rewrite', async () => {
   const out = t.stdout();
   assert.equal(count(out, '<clear>'), 2, 'the failed read leaves the last frame up');
   const last = out.slice(out.lastIndexOf('<clear>')).split('\n').slice(1);
-  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall off · cost off');
+  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall 15 min (default) · cost off');
   assert.ok(!last.some((line) => line.includes('⏳')), out);
 });
 
