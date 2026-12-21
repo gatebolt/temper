@@ -4,12 +4,15 @@
 import { containerSessionEnded, look, quiet, sessionEnded } from './decide-session.ts';
 import {
   actOnNext,
+  ANSWER,
   ask,
   block,
   bugOnce,
   fromStep,
   leadAgain,
   nextRound,
+  PARK,
+  RETRY,
   routeTrouble,
   start,
   stay,
@@ -28,7 +31,7 @@ type Handler<K extends Event['kind']> = (f: CardFacts, c: Counters, e: Of<K>, s:
 const QA_FILE = '.claude/skills/qa/SKILL.md';
 
 const noRule = (facts: CardFacts, counters: Counters, what: string) =>
-  stay(counters, block(ask(`decide has no rule for ${what} in ${facts.column}`)));
+  stay(counters, block(ask(`decide has no rule for ${what} in ${facts.column}`, [RETRY, ANSWER, PARK], RETRY)));
 
 function claimed(facts: CardFacts, counters: Counters): Decision {
   if (!facts.qaFileOnMain) {

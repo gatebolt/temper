@@ -12,7 +12,10 @@ import {
   investigate,
   investigateCurrent,
   leadAgain,
+  PARK,
   relabel,
+  relay,
+  RETRY,
   routeTrouble,
   start,
   stay,
@@ -31,7 +34,8 @@ const AFFECTS = ['this card', 'every card'];
 
 const isLimit = (e: Ended) => e.end.kind === 'usage-limit' || e.end.kind === 'outage';
 const pause = (e: Ended): Action => (e.end.resetAt ? { kind: 'pause', until: e.end.resetAt } : { kind: 'pause' });
-const toUser = (counters: Counters, text: string) => stay(counters, block(ask(text)));
+const ONCE_MORE = 'move the card to Ready to try once more';
+const toUser = (counters: Counters, text: string) => stay(counters, block(ask(text, [RETRY, PARK], RETRY)));
 
 const comment = (facts: CardFacts, h: Handoff, e: Ended): Action => ({
   kind: 'comment',
@@ -78,7 +82,7 @@ export function died(facts: CardFacts, counters: Counters, interrupted?: Interru
     );
   const stopped = interrupted === 'stopped';
   if (!stopped && afterDeath(counters.retries) === 'user')
-    return stay(counters, block(ask('the session died twice', ['move the card to Ready to try once more'], '')));
+    return stay(counters, block(ask('the session died twice', [ONCE_MORE, PARK], ONCE_MORE)));
   const c = stopped ? counters : { ...counters, retries: counters.retries + 1 };
   const { role, task, round, tier, note, level, subject } = cur;
   const reason = `the session ${interrupted ? 'was interrupted by a restart' : 'died'}; once more`;
@@ -103,7 +107,7 @@ function asked(facts: CardFacts, counters: Counters, h: Handoff, settings: TeamS
   const r = afterQuestion(h.role, h.task, counters, settings);
   if (r.to === 'tech-lead')
     return stay(r.counters, ...leadAgain(facts, h.questions.join('\n'), `${h.role} asked on task ${h.task}`));
-  return stay(r.counters, block(...h.questions.map((q) => ask(q))));
+  return stay(r.counters, block(...h.questions.map(relay)));
 }
 
 // The Investigator's report routes the trouble of the session it investigated (`current.subject`).

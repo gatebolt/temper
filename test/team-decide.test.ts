@@ -280,7 +280,7 @@ test('only one block note per block, holding every open question', () => {
     only(d.actions, 'block').questions.map((q) => q.text),
     ['Which API?', 'Keep the flag?'],
   );
-  assert.deepEqual(only(d.actions, 'block').questions[0].options, ['answer on the card']);
+  assert.deepEqual(only(d.actions, 'block').questions[0].options, ['reply `Answer:` with what the team should do']);
 });
 
 test('unknown state → block with a reason, never a silent wait', () => {
@@ -797,4 +797,44 @@ test('a pr changes round removes ready-to-land so the card goes through review, 
   const unlabel = d.actions.findIndex((a) => a.kind === 'unlabel' && a.name === 'ready-to-land');
   assert.ok(unlabel >= 0, JSON.stringify(d.actions));
   assert.ok(unlabel < d.actions.findIndex((a) => a.kind === 'start'));
+});
+
+test('every block the code makes carries its options and a recommendation', () => {
+  const stuck = h(1, 'engineer', 1, {}, { stuck: 'boom' });
+  const inv = (path: string) => h(1, 'investigator', 1, { path, affects: 'this card', cause: 'why', evidence: 'log' });
+  const atInv = counters({ current: investigating(), investigations: 1 });
+  const badTl = h('card', 'tech-lead', 2, { points: '3', plan: 'plan.md' });
+  const qaBad = h('card', 'qa', 1, { level: '7', result: 'fail', criteria: 'x', screenshots: 'y' });
+  const epic = facts({ type: 'epic', plan: null });
+  const l2 = h('card', 'qa', 2, { level: '2', result: 'fail', criteria: 'journey broke', screenshots: 'y' });
+  const lead = h('card', 'tech-lead', 1, {}, { stuck: 'no network' });
+  const leadAt: Current = { role: 'tech-lead', task: 'card', round: 1, tier: 'strong', level: 2 };
+  const qaAgain = counters({ current: QA_L2, trail: ['tech-lead'], qaFailures: { '1': 0, '2': 1, '3': 0 } });
+  const blocks: [string, Action[]][] = [
+    ['no rule', run(facts(), { kind: 'teleported' } as unknown as Event).actions],
+    ['died with nothing running', run(facts(), ended('s', { kind: 'died' })).actions],
+    ['died twice', run(facts(), ended('s', { kind: 'died' }), counters({ current: ENG1, retries: 1 })).actions],
+    ['cost limit', run(facts({ costUsd: 5, costLimitUsd: 5 }), { kind: 'flag' }, counters({ current: ENG1 })).actions],
+    ['investigated again', run(facts(), { kind: 'flag' }, counters({ current: ENG1, investigations: 1 })).actions],
+    ['investigation unfinished', run(facts(), { kind: 'flag' }, counters({ current: investigating() })).actions],
+    ['no report', run(facts({ handoffs: [TL, stuck] }), ended('s-none'), atInv).actions],
+    ['path A', run(facts({ handoffs: [TL, stuck, inv('A')] }), ended(inv('A').sessionId), atInv).actions],
+    ['plan unusable', run(facts({ plan: { error: 'x' }, handoffs: [TL, badTl] }), ended(badTl.sessionId)).actions],
+    ['qa level', run(facts({ handoffs: [...TASKS_DONE, qaBad] }), ended(qaBad.sessionId)).actions],
+    ['qa failed again', run({ ...epic, handoffs: [l2] }, ended(l2.sessionId), qaAgain).actions],
+    [
+      'lead stuck on qa',
+      run({ ...epic, handoffs: [lead] }, ended(lead.sessionId), counters({ current: leadAt })).actions,
+    ],
+  ];
+  for (const [name, actions] of blocks) {
+    for (const q of only(actions, 'block').questions) {
+      assert.ok(q.options.length > 0, `${name}: options`);
+      assert.ok(
+        q.options.every((o) => o !== 'answer on the card'),
+        `${name}: real options, not ${q.options}`,
+      );
+      assert.ok(q.recommendation.trim() !== '', `${name}: a recommendation`);
+    }
+  }
 });

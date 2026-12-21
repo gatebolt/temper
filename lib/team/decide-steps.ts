@@ -25,11 +25,19 @@ const CARD_TASK: PlanTask = { n: 0, name: 'card', tier: 'standard', reason: 'car
 
 export const WAIT: Action = { kind: 'wait' };
 
-export const ask = (text: string, options = ['answer on the card'], recommendation = ''): BlockQuestion => ({
+// What the user can do about a Blocked card.
+export const ANSWER = 'reply `Answer:` with what the team should do';
+export const RETRY = 'move the card to Ready to retry its next step';
+export const PARK = 'move the card to Backlog to set it aside';
+
+export const ask = (text: string, options: string[], recommendation: string): BlockQuestion => ({
   text,
   options,
   recommendation,
 });
+
+// A question a role wrote, which carries its own options and recommendation in its words.
+export const relay = (text: string): BlockQuestion => ask(text, [ANSWER], 'the one the question gives');
 
 export const block = (...questions: BlockQuestion[]): Action => ({ kind: 'block', questions });
 
@@ -70,7 +78,8 @@ function overLimit(facts: CardFacts): Action | null {
   const limit = facts.costLimitUsd;
   if (limit === null || facts.costUsd < limit) return null;
   const text = `cost limit reached: ${dollars(facts.costUsd)} of ${dollars(limit)} spent on ${facts.ticket}`;
-  return block(ask(text, ['raise the limit, then answer to continue', 'move the card to Backlog'], ''));
+  const raise = 'raise the limit, then answer to continue';
+  return block(ask(text, [raise, PARK], raise));
 }
 
 export function start(facts: CardFacts, s: Omit<Start, 'kind'>, mergeBase = false): Action[] {
@@ -94,7 +103,7 @@ export function investigate(
   const over = overLimit(facts);
   if (over) return stay(counters, over);
   if (!retry && counters.investigations >= 1)
-    return stay(counters, block(ask(`the trouble came back after an investigation: ${about}`)));
+    return stay(counters, block(ask(`the trouble came back after an investigation: ${about}`, [ANSWER, PARK], ANSWER)));
   const investigations = counters.investigations + (retry ? 0 : 1);
   const action: Action = { kind: 'investigate', about, subject, ...(look ? { look: true as const } : {}) };
   return stay({ ...counters, investigations }, action);
@@ -104,8 +113,9 @@ export function investigate(
 // running session is quiet and goes on beside the Investigator, which says whether it is still working.
 export function investigateCurrent(facts: CardFacts, counters: Counters, about: string, look = false): Decision {
   const cur = counters.current;
-  if (!cur) return stay(counters, block(ask(`${about}, but nothing is recorded as running`)));
-  if (cur.role === 'investigator') return stay(counters, block(ask(`the investigation could not finish: ${about}`)));
+  if (!cur) return stay(counters, block(ask(`${about}, but nothing is recorded as running`, [RETRY, PARK], RETRY)));
+  if (cur.role === 'investigator')
+    return stay(counters, block(ask(`the investigation could not finish: ${about}`, [RETRY, ANSWER], RETRY)));
   return investigate(facts, counters, about, { role: cur.role, task: cur.task, round: cur.round }, false, look);
 }
 
@@ -162,11 +172,13 @@ function spikeQuestion(facts: CardFacts): Action {
   return block(ask(`the ${facts.ticket} spike's research is done: pick an option`, options, recommendation));
 }
 
+const PLAN_OPTIONS = ['reply `Answer:` with what the plan is missing', 'rewrite the card, then move it to Ready'];
+
 export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] {
   switch (step.kind) {
     case 'run': {
       if (step.role === 'tech-lead' && leadCapped(facts))
-        return [block(ask(`the plan still isn't usable after 2 tries: ${step.reason}`))];
+        return [block(ask(`the plan still isn't usable after 2 tries: ${step.reason}`, PLAN_OPTIONS, PLAN_OPTIONS[0]))];
       const { role, task, round, tier, reason, level } = step;
       const extra = { ...(note ? { note } : {}), ...(level ? { level } : {}) };
       return start(facts, { role, task, round, tier, reason, ...extra }, step.mergeBase);
@@ -214,7 +226,18 @@ export function routeTrouble(
   }
   if (to === 'tech-lead') return stay(c, ...leadAgain(facts, note, `${why}: the tech lead decides`));
   if (to === 'pause-all') return stay(c, { kind: 'pause' });
-  return stay(c, block(ask(note, options?.length ? options : undefined)));
+  return stay(c, block(userQuestion(trouble, note, options)));
+}
+
+// A trouble that reached the user: a broken tool is theirs to fix; a decision takes the Investigator's options,
+// its recommendation first.
+function userQuestion(trouble: Trouble, note: string, options: string[] = []): BlockQuestion {
+  if (trouble.path === 'A') {
+    const fix = 'fix the tool, then move the card to Ready';
+    return ask(note, [fix, PARK], fix);
+  }
+  if (options.length) return ask(note, options, options[0]);
+  return ask(note, [ANSWER, PARK], ANSWER);
 }
 
 // A fix loop that won't converge goes up like path B from the engineer, whose fix rounds are spent.

@@ -37,7 +37,8 @@ Then name the path:
 - **B — the product fails:** the cause is in the repo's tracked files: code,
   tests, config, a merge conflict.
 - **C — a decision is needed:** nothing is broken, but the work can't go on
-  until someone chooses. Give the choices as `options:` items.
+  until someone chooses. Give the choices as `options:` items, the one you
+  recommend first.
 
 And who it affects: `every card` when the same cause would stop any card on this
 machine, else `this card`.
