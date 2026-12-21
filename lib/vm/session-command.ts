@@ -9,7 +9,7 @@ import { readKaneoKey } from '../keyfile.ts';
 import { buildRecord, recordText, redactRecord } from '../session-record.ts';
 import type { SessionRecord } from '../session-record.ts';
 import { withJsonForms } from '../transcripts.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import {
   chooseBuild,

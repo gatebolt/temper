@@ -10,7 +10,7 @@ import { deleteHostKeys } from '../keys.ts';
 import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import { resolveWatchList, watchListText } from '../watch-list.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
 import { boardValue, githubValue } from '../temper-md.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';

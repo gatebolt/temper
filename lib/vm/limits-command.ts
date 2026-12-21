@@ -1,6 +1,6 @@
 import { UsageError } from '../cli.ts';
 import { appendEvent } from '../events.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import type { Vm } from './context.ts';
 import { isLink } from './disk.ts';
 import { locked } from './lock.ts';
