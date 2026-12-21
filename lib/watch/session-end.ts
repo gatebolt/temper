@@ -91,9 +91,9 @@ export function logSession(
   }
 }
 
-// The session's final agent tree, or null with no session file. Never throws: a tree that can't be
-// read is a note, and so is one that can't be drawn, when sessionComment draws it. The tree cache is cleared, as in
-// the long-running watcher it would otherwise hold every log's parsed lines.
+// The session's final agent tree, ready to draw, or null with no session file. Never throws: a tree too large or
+// unreadable is a note. The tree cache is cleared, as in the long-running watcher it would otherwise hold every log's
+// parsed lines.
 function sessionTree(o: Options, run: CardRun): TreeText | null {
   try {
     const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);

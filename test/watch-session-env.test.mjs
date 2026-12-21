@@ -5,9 +5,6 @@ import { join } from 'node:path';
 import { isStateName } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { BOT_PASSWORD, ROOT, TOKEN, botKeys, done, fake, git, setup } from './helpers/watch-setup.mjs';
-
-// --- Session supervision ---------------------------------------------------------------------------------------
-
 test('the card session gets its settings, wrappers and env, and never the Kaneo token', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
   assert.equal(await runCycle(t.opts), 'ran');

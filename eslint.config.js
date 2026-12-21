@@ -18,7 +18,7 @@ export default tseslint.config(
   js.configs.recommended,
   tseslint.configs.recommended,
   {
-    // The watcher's code stays readable in small pieces.
+    // lib/team and lib/watchdog are capped before their first file lands.
     files: ['lib/watch.ts', 'lib/watch/**/*.ts', 'lib/team/**/*.ts', 'lib/watchdog/**/*.ts'],
     rules: {
       'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],

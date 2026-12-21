@@ -5,9 +5,6 @@ import { join } from 'node:path';
 import { mirrorDir } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { BOT_PASSWORD, ID, count, done, fake, git, setup } from './helpers/watch-setup.mjs';
-
-// --- Clones and files ------------------------------------------------------------------------------------------
-
 test('each repo gets its own clone under ~/.local/share/temper-watch/repos and the user\'s folders are untouched',
   async () => {
   const t = await setup({

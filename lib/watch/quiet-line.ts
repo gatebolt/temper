@@ -5,7 +5,7 @@ import { findTranscript } from '../transcripts.ts';
 import type { CardRun, Options } from './types.ts';
 
 // The line the watcher posts while a session is quiet: the deepest running agent's open call, or `still working`.
-// Never throws, and leaves no tree cache behind: it runs inside supervise.
+// Never throws, and leaves no tree cache behind.
 export function quietLine(o: Options, card: Card, run: CardRun): string {
   const step = run.lastLine?.slice(card.ticket.length + 1).split(' — ')[0] ?? 'card: session';
   const minutes = (since: number) => Math.max(0, Math.round((o.now() - since) / 60000));

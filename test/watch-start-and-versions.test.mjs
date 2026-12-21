@@ -7,9 +7,6 @@ import { writePause } from '../lib/vm/pause.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
 import { SETTINGS_LIST, count, done, fake, landingCard, pluginOf, setup, sleep, updateDuringSession } from './helpers/watch-setup.mjs';
-
-// --- runWatcher ------------------------------------------------------------------------------------------------
-
 test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxed and writes watch.pid', async () => {
   const t = await setup();
   await assert.rejects(runWatcher({ ...t.opts, platform: 'darwin', sleep: async () => {} }),

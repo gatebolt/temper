@@ -7,7 +7,7 @@ import type { WatchList } from '../watch-list.ts';
 
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
-type WatchSettings = {
+export type WatchSettings = {
   cardCostLimitUsd: number | null;
   stallMinutes: number | null;
   uploadLimitBytes: number;
@@ -25,7 +25,7 @@ export const KNOWN_SETTINGS: readonly string[] = Object.keys(DEFAULT_SETTINGS);
 const SHOWN_PATH = '~/.config/temper/watch.json';
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
 
-// Each value's test, in the order they are checked, and what the file is told when one fails.
+// Checked in this order: the first value that breaks its rule is the one reported.
 const VALUE_RULES: { key: keyof WatchSettings; valid: (v: unknown) => boolean; rule: string }[] = [
   {
     key: 'cardCostLimitUsd',

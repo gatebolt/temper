@@ -45,13 +45,18 @@ async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: 
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
   if (['waiting', 'skipped'].includes(did)) return;
   ctx.dirty = true;
-  await countAgainstCard(o, ctx, rec.cardId, did);
+  await actOnUpkeepResult(o, ctx, rec.cardId, did);
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
 }
 
-// A PR left to the user marks its card Blocked; red CI or a conflict with main is a fix round.
-async function countAgainstCard(o: CycleOptions, ctx: Ctx, cardId: string, did: string) {
+// Left to the user, the card is marked Blocked; red CI or a conflict is a fix round.
+async function actOnUpkeepResult(
+  o: CycleOptions,
+  ctx: Ctx,
+  cardId: string,
+  did: Awaited<ReturnType<CycleOptions['upkeep']>>,
+) {
   if (!['blocked', 'fix', 'conflict'].includes(did)) return;
   const card = await ctx.board.getCard(cardId);
   if (did === 'blocked') markBlocked(o, card);
