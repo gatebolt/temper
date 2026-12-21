@@ -1,0 +1,86 @@
+// The shared shapes of the team's decision core. Pure types: no code, no I/O.
+
+export type Role = 'tech-lead' | 'engineer' | 'reviewer' | 'qa' | 'check' | 'investigator';
+// Plans and the watcher speak in tiers; the watcher's settings map each tier to a real model.
+export type Tier = 'basic' | 'standard' | 'strong';
+export type TaskRef = number | 'card';
+export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike' | 'epic' | 'initiative';
+
+export type Handoff = {
+  task: TaskRef;
+  role: Role;
+  round: number;
+  sessionId: string;
+  fields: Record<string, string | string[]>;
+  questions: string[];
+  stuck: string | null;
+};
+
+export type PlanTask = { n: number; name: string; tier: Tier; reason: string; files: string[] };
+
+export type CardFacts = {
+  ticket: string;
+  type: CardType;
+  column: string;
+  labels: string[];
+  points: number | null;
+  slug: string;
+  base: string;
+  qaFileOnMain: boolean;
+  plan: PlanTask[] | { error: string } | null;
+  handoffs: Handoff[];
+  dependsOnBlocked: boolean;
+  prChangesRequested: string[] | null;
+  costUsd: number;
+  costLimitUsd: number | null;
+};
+
+export type Counters = {
+  trail: Role[];
+  questions: { perTask: Record<string, number>; card: number };
+  fixHistory: Record<string, { round: number; findingIds: string[] }[]>;
+  retries: number;
+  looks: ('working' | 'stuck')[];
+  checkFailures: number;
+  qaFailures: Record<'1' | '2' | '3', number>;
+};
+
+export type RunEnd = { kind: 'ok' | 'died' | 'usage-limit' | 'outage'; resetAt?: string };
+
+export type Event =
+  | { kind: 'tick' }
+  | { kind: 'claimed' }
+  | { kind: 'session-ended'; sessionId: string; end: RunEnd; costUsd: number }
+  | { kind: 'quiet'; minutes: number }
+  | { kind: 'look'; verdict: 'working' | 'stuck' }
+  | { kind: 'flag' }
+  | { kind: 'answer'; text: string }
+  | { kind: 'moved'; to: string }
+  | { kind: 'resumed' }
+  | { kind: 'landed'; epicDone: boolean; initiativeDone: boolean }
+  | { kind: 'landing-conflict' };
+
+export type BlockQuestion = { text: string; options: string[]; recommendation: string };
+
+export type Action =
+  | { kind: 'start'; role: Role; task: TaskRef; round: number; tier: Tier; reason: string }
+  | { kind: 'investigate'; about: string }
+  | { kind: 'block'; questions: BlockQuestion[] }
+  | { kind: 'label' | 'unlabel'; name: string }
+  | { kind: 'comment'; text: string }
+  | { kind: 'move'; column: string }
+  | { kind: 'merge-base' }
+  | { kind: 'wip-commit' }
+  | { kind: 'ready-to-land' }
+  | { kind: 'bug-card'; blocks: string; text: string }
+  | { kind: 'pause'; until?: string }
+  | { kind: 'wait' };
+
+export type Decision = { actions: Action[]; counters: Counters };
+
+export type TeamSettings = {
+  questionsPerTask: number;
+  questionsPerCard: number;
+  quietMinutes: number;
+  maxLooks: number;
+};
