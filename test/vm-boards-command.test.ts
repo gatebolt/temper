@@ -294,6 +294,14 @@ test('--all refuses a watch.json that is wrong elsewhere', async () => {
   }
 });
 
+test('--all refuses an unknown key even when watch is wrong too', async () => {
+  const settings = '{"stallMinute":5,"watch":[]}';
+  const t = await vm({ settings });
+  assert.equal(await t.boards('--all'), 1, t.output());
+  assert.match(t.stderr().split('\n')[0], /stallMinute isn't a setting temper knows/);
+  assert.equal(t.read(), settings);
+});
+
 test('--all with entries is wrong usage', async () => {
   const t = await vm();
   assert.equal(await t.boards('--all', 'GateBolt/TEMPER'), 2);
