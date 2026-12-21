@@ -11,25 +11,20 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { mirrorDir, statePaths } from './paths.ts';
 import { upkeepPr } from './upkeep.ts';
 import { readVersion, versionText } from './version.ts';
-import { COLUMN } from './workflow.ts';
 import { type Limits, STOP_MS, DEFAULT_LIMITS, readWatchSettings } from './watch/settings.ts';
 import {
-  type WatchOptions, type Options, type CycleOptions, type Ctx, type Memo, abortableSleep, untilStopped,
+  type WatchOptions, type Options, type CycleOptions, type Memo, abortableSleep, untilStopped,
 } from './watch/options.ts';
-import { writeStatus } from './watch/status.ts';
 import {
-  WatchRefused, ClaudeMissing, VersionChanged, sessionGone, stopIfUpdated, pausedNow, backOff, UNSANDBOXED_WARNING,
-  SANDBOX_UNFINISHED_WARNING, containersOn, claudeFor, MacosRefused, sandboxRefusal, refuse, stopFor,
+  WatchRefused, ClaudeMissing, VersionChanged, pausedNow, backOff, UNSANDBOXED_WARNING, SANDBOX_UNFINISHED_WARNING,
+  containersOn, claudeFor, MacosRefused, sandboxRefusal, refuse, stopFor,
 } from './watch/refusals.ts';
 import { githubStampOf, readGithubTokens, startKeys, stopKeys, renewWatcherKey } from './watch/keys.ts';
-import { handBackLeftovers, resetAnswered, isForbidden } from './watch/card-state.ts';
-import {
-  noteUntyped, INVITE_CHECK_MS, onBoard, openBoards, refresh, resumeInitiatives, projectBlocks,
-} from './watch/boards.ts';
-import { upkeepAll, landAll, projectPrs } from './watch/landing.ts';
-import { followUps, rollUps } from './watch/follow-ups.ts';
+import { isForbidden } from './watch/card-state.ts';
+import { INVITE_CHECK_MS } from './watch/boards.ts';
 import { safetyNetReady, reapLeftovers, deleteContainers, deleteLeftovers } from './watch/card-spawn.ts';
-import { supervisionTick, buildOne } from './watch/card-run.ts';
+import { supervisionTick } from './watch/card-run.ts';
+import { cycle } from './watch/cycle.ts';
 export { readWatchSettings } from './watch/settings.ts';
 export { UNSANDBOXED_WARNING, SANDBOX_NOT_BUILT, SANDBOX_UNFINISHED_WARNING } from './watch/refusals.ts';
 export { FIX_LINE, supervisionTick } from './watch/card-run.ts';
@@ -93,62 +88,6 @@ function memoOf(opts: WatchOptions): Memo {
     });
   }
   return memos.get(opts) as Memo;
-}
-
-function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
-  if (m.idle) return;
-  m.idle = true;
-  const blocked = ctxs.flatMap((c) => c.cards).filter((c) => c.column === COLUMN.blocked).length;
-  o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
-}
-
-async function cycle(o: CycleOptions, m: Memo) {
-  o.noteOnce = (line: string) => {
-    if (!m.noted.has(line)) o.post(line);
-    m.noted.add(line);
-  };
-  if (!sessionGone(m)) throw new Error("the last card session's processes could not be stopped");
-  const ctxs = await openBoards(o, m);
-  m.ctxs = ctxs;
-  const dropRefused = () => { for (const ctx of ctxs.filter((c) => c.refused)) ctxs.splice(ctxs.indexOf(ctx), 1); };
-  const eachBoard = async (fn: (ctx: Ctx) => Promise<void>) => {
-    for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
-    dropRefused();
-  };
-  await eachBoard(async (ctx) => {
-    noteUntyped(o, m, ctx.cards);
-    resetAnswered(o, ctx.cards);
-    await resumeInitiatives(ctx);
-    await projectBlocks(o, ctx);
-  });
-  writeStatus(o, m);
-  await upkeepAll(o, m, ctxs);
-  dropRefused();
-  await eachBoard(async (ctx) => {
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
-    await landAll(o, m, ctx);
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
-    await followUps(o, ctx);
-    await rollUps(ctx);
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
-    await projectPrs(o, m, ctx);
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
-    await handBackLeftovers(o, ctx);
-  });
-  writeStatus(o, m);
-  if (o.signal?.aborted) return 'idle';
-  stopIfUpdated(o, m);
-  if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
-  const ran = await buildOne(o, m, ctxs);
-  dropRefused();
-  if (!o.signal?.aborted) await eachBoard(async (ctx) => {
-    await refresh(ctx);
-    await handBackLeftovers(o, ctx);
-  });
-  writeStatus(o, m);
-  if (ran) return 'ran';
-  sayIdle(o, m, ctxs);
-  return 'idle';
 }
 
 export async function runCycle(opts: WatchOptions) {
