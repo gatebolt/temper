@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBoard, isTemperComment, listSeen, movedTo, sameColumn, whoSaidGo, workspaceOwner } from './board.ts';
-import type { Board, Card, Comment, LinkedBoard } from './board.ts';
+import type { Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
@@ -29,7 +29,7 @@ import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
-import type { KeyManager, KeyRecord } from './keys.ts';
+import type { KeyManager } from './keys.ts';
 import { KeyFileError, botFilePath, keyFilePath, readBotLogin, readKaneoKey } from './keyfile.ts';
 import { landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
@@ -68,7 +68,6 @@ import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonF
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { resolveWatchList } from './watch-list.ts';
-import type { WatchList } from './watch-list.ts';
 import {
   COLUMN,
   LABEL,
@@ -93,168 +92,26 @@ import {
   WatchRefused,
   resolveClaude,
 } from './watch/refusals.ts';
+import type {
+  BoardState,
+  CardRun,
+  CardState,
+  Ctx,
+  CurrentCard,
+  CycleOptions,
+  Job,
+  KaneoUntil,
+  Limits,
+  Memo,
+  Moves,
+  Options,
+  StatusFile,
+  WatchOptions,
+} from './watch/types.ts';
 
-type Limits = {
-  stallMs: number | null;
-  fixRounds: number;
-  killGraceMs: number;
-  endGraceMs: number;
-  backoffMs: number;
-  backoffMaxMs: number;
-  tickMs: number;
-  cardCostLimitUsd: number | null;
-  refusalWaitMs: number;
-  uploadLimitBytes: number;
-  stopMs: number;
-  treeLimitBytes: number;
-  quietMs: number;
-};
-export type CurrentCard = { ticket: string; phase: string; startedAt: string };
-
-export type WatchOptions = {
-  hostFor?: (repo: string) => GitHost;
-  pluginDir?: string;
-  // The version of the code that runs, null when it couldn't be read; left out, it is read from pluginDir.
-  version?: string | null;
-  claude?: string;
-  signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv;
-  home?: string;
-  limits?: Partial<Limits>;
-  pollMs?: () => number;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  land?: typeof landCard;
-  upkeep?: typeof upkeepPr;
-  platform?: string;
-  npm?: string;
-  fetch?: typeof globalThis.fetch;
-  perMinute?: number;
-};
-
-type Options = {
-  watch: WatchList;
-  // Null until the watcher has signed in as the bot.
-  client: Client | null;
-  keys: KeyManager | null;
-  fetch: typeof globalThis.fetch;
-  perMinute?: number;
-  pluginDir: string;
-  env: NodeJS.ProcessEnv;
-  home: string;
-  pollMs: () => number;
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
-  hostFor: (repo: string) => GitHost;
-  land: typeof landCard;
-  upkeep: typeof upkeepPr;
-  signal?: AbortSignal;
-  npm?: string;
-  limits: Limits;
-  paths: ReturnType<typeof statePaths>;
-  kaneo: { url: string };
-  // Every secret known by now, to be asked for anew at each use: the GitHub token can be rotated at any time.
-  secrets: () => string[];
-  post: (line: string) => void;
-};
-type CycleOptions = Options & {
-  claude: string;
-  noteOnce: (line: string) => void;
-  client: Client;
-  keys: KeyManager;
-};
-
-type Ctx = {
-  projectId: string;
-  workspaceId: string;
-  name: string;
-  board: Board;
-  host: GitHost;
-  clone: string;
-  main: string;
-  cards: Card[];
-  dirty?: boolean;
-  refused?: boolean;
-};
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
-
-type Memo = {
-  waiting: Map<string, string>;
-  idle: boolean;
-  untyped: Set<string>;
-  noted: Set<string>;
-  lastBoard: string | undefined;
-  safetyNet: string | null;
-  safetyNetProblem: string | null;
-  current: CurrentCard | null;
-  session: Session | null;
-  ctxs: Ctx[] | null;
-  timeEntries: Parameters<typeof timeAndCostTable>[2];
-  version: string | null;
-  watcherPaused: StatusFile['watcherPaused'];
-  secrets: string[];
-  login: ReturnType<typeof readBotLogin> | null;
-  keys: KeyManager | null;
-  started: boolean;
-  rights: Map<string, { result: RightsResult; at: number }>;
-  skipped: Map<string, StatusFile['skipped'][number]>;
-  githubStamp: string | null;
-  kaneoUntil: KaneoUntil;
-};
-
-type CardState = {
-  fixRounds: number;
-  startedAt: string;
-  elapsedMs: number;
-  tokens: { input: number; output: number };
-  costUsd?: number;
-  blocked?: boolean;
-  sessions: string[];
-};
-type BoardState = {
-  blockedByRule?: string[];
-  handledComments?: string[];
-  doneCards?: string[];
-  scanCursor?: number;
-};
-
-type CardRun = {
-  started: number | null;
-  lastProgress: number | null;
-  lastLine: string | null;
-  usage: Usage | null;
-  lastLineAt: number | null;
-  quietPostedAt: number | null;
-  versions: Versions | null;
-  result: { exitOk: boolean } | null;
-  endedAt: number | null;
-  endStopped: boolean;
-  over: string | null;
-  sessionId: string;
-  keys: KeyRecord[] | null;
-  startHead: string | null;
-  verdictLine: string | null;
-};
-type Moves = { over: string | null; checkResult(): Promise<string | null>; read(): Promise<boolean> };
-type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
-
-export type StatusFile = {
-  updatedAt: string;
-  version: string | null;
-  current: CurrentCard | null;
-  queue: string[];
-  prs: { ticket: string | null; url: string; phase: PrRecord['phase'] }[];
-  blocked: string[];
-  paused: string[];
-  watcherPaused: { since: string; idle: true } | null;
-  kaneoRequestsLastMinute: number;
-  actingAs: { name: string; email: string } | null;
-  // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything.
-  // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
-  skipped: { name: string; reason: string; passes?: boolean; fix?: string | null }[];
-};
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
@@ -289,8 +146,6 @@ function abortableSleep(signal?: AbortSignal) {
       signal?.addEventListener('abort', done, { once: true });
     });
 }
-
-type KaneoUntil = { fetch: typeof globalThis.fetch; sleep: (ms: number) => Promise<void> };
 
 // All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop.
 function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeof globalThis.fetch): KaneoUntil {
