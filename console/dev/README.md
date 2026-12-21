@@ -10,7 +10,7 @@ pnpm sdk && pnpm install --ignore-scripts && pnpm build
 cp dev/.env.example dev/.env
 ```
 
-Fill in `dev/.env`: the URL (your Mac's tailnet address, port 5280) and two secrets from `openssl rand -hex 32`. Keep `AUTH_SECRET` stable.
+Fill in `dev/.env`: replace the `<...>` placeholder in the URL with the Mac's tailnet address (keep port 5280) and two secrets from `openssl rand -hex 32`. Keep `AUTH_SECRET` stable.
 
 ## Check the plugin loads
 
