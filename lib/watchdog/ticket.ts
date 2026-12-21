@@ -5,7 +5,7 @@ export type Move = 'create' | 'update' | 'close' | 'none';
 
 export const WATCHDOG_TITLE = 'Watchdog: temper needs a look';
 
-const describe = (issue: Issue) =>
+export const issueText = (issue: Issue) =>
   issue.kind === 'watcher-frozen'
     ? `The watcher has not polled since ${issue.since}.`
     : `The session on ${issue.ticket ?? 'a card'} has been quiet since ${issue.since}.`;
@@ -15,8 +15,8 @@ export function ticketText(open: Issue[], resolved: Issue[]): string {
   return [
     'The watchdog keeps this list. It closes the card itself once everything is resolved.',
     '',
-    ...open.map((issue) => `- [ ] ${describe(issue)}`),
-    ...resolved.map((issue) => `- [x] ${describe(issue)}`),
+    ...open.map((issue) => `- [ ] ${issueText(issue)}`),
+    ...resolved.map((issue) => `- [x] ${issueText(issue)}`),
     '',
   ].join('\n');
 }
