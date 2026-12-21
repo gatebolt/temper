@@ -26,6 +26,7 @@
   ],
   "scripts": {
     "sdk": "sh scripts/fetch-sdk.sh",
+    "check": "sh scripts/check.sh",
     "build": "node .sdk/dist/cli/kaneo-plugin.mjs build",
     "typecheck": "tsc --noEmit"
   },
