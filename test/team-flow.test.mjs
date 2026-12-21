@@ -11,7 +11,8 @@ import { afterLand, landedEvents } from '../lib/watch/after-land.ts';
 import { upkeepAll } from '../lib/watch/landing.ts';
 import { DEFAULT_TEAM_SETTINGS } from '../lib/watch/settings.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { ID, blockedNote, count, git, result, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
+import { BOT_RIGHTS } from '../lib/rights.ts';
+import { ID, blockedNote, count, fake, git, result, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
 
 const FULL = [
   '/temper:role-tech-lead KAN-1 task=card round=1',
@@ -299,4 +300,20 @@ test('a start left waiting survives a restart', async () => {
   assert.match(qaCalls(t, 'KAN-2')[0].note, /^QA level: 2/);
   await settle(opts);
   assert.deepEqual(pending(t).queued, []);
+});
+
+test('a start left waiting on a board this cycle could not read is kept until one can', async () => {
+  const t = await setup({ other: PROJECT, appIn: 'ws2', script: team() });
+  // The bot holds one right too many in ws2, so its board is skipped until that is put right.
+  t.giveBot('ws2', { ...BOT_RIGHTS, task: [...BOT_RIGHTS.task, 'delete'] });
+  const action = { kind: 'start', role: 'qa', task: 'card', round: 1, tier: 'standard', reason: 'QA level 2', level: 2 };
+  mkdirSync(t.state, { recursive: true });
+  const waiting = { projectId: t.tasks.epic.projectId, cardId: t.tasks.epic.id, action };
+  writeFileSync(pendingFile(t), JSON.stringify({ landings: [], queued: [waiting] }));
+  await runCycle(t.opts);
+  assert.deepEqual(pending(t).queued, [waiting], 'kept while its board is unread');
+  fake.state.roles = fake.state.roles.filter((r) => !(r.workspaceId === 'ws2' && r.permission === 'task:delete'));
+  writeFileSync(t.clockFile, String(6 * 60_000));
+  await waitFor(async () => (await runCycle(t.opts)) && qaCalls(t, 'APP-2').length, 'the epic\'s QA');
+  assert.match(qaCalls(t, 'APP-2')[0].note, /^QA level: 2/);
 });

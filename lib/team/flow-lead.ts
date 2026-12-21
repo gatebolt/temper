@@ -33,7 +33,7 @@ import {
   sayStopped,
 } from './flow-lead-session.ts';
 import { recordStarted } from './counters-store.ts';
-import { loadPending, savePending, takeLandings } from './pending.ts';
+import { loadPending, type Pending, savePending, takeLandings } from './pending.ts';
 import type { RoleSession } from './role-session.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
 import type { TeamSettings } from './types.ts';
@@ -47,6 +47,7 @@ export type FlowLead = {
 };
 
 type Queued = { ctx: Ctx; card: Card; action: StartAction };
+type Saved = Pick<Pending, 'queued' | 'running'>;
 
 type State = {
   settings: TeamSettings;
@@ -56,8 +57,8 @@ type State = {
   pauseUntil: number | null;
   q: WriteQueue | null;
   dropped: number;
-  // Whether the starts a stopped watcher left waiting have been taken up.
-  loaded: boolean;
+  // What an earlier watcher left in flow.json for cards on boards not read yet; null until flow.json is read.
+  saved: Saved | null;
 };
 
 // The queue's waits are its own, never cut short by a stop, and keep no process alive.
@@ -253,24 +254,37 @@ const landings = (f: Flow, ctxs: Ctx[]): CardEvent[] =>
     return found ? [{ ...found, event: l.event }] : [];
   });
 
-// The starts a stopped watcher left waiting, taken up by the next.
-const restoreQueued = (f: Flow, ctxs: Ctx[]): Queued[] =>
-  loadPending(f.o).queued.flatMap((q) => {
-    const found = cardOf(f, ctxs, q);
-    return found ? [{ ...found, action: q.action }] : [];
-  });
+// The entries on a board read now, and those kept for a later cycle: a board can be skipped for a cycle or more.
+function onRead<T extends { projectId: string }>(list: T[], ctxs: Ctx[]) {
+  const read = (x: T) => ctxs.some((ctx) => ctx.projectId === x.projectId);
+  return { now: list.filter(read), later: list.filter((x) => !read(x)) };
+}
 
-// The sessions a stopped or crashed watcher left running, found gone: each is its card's died event.
-const restoreRunning = (f: Flow, ctxs: Ctx[]): CardEvent[] =>
-  interrupted(loadPending(f.o).running).flatMap(({ record, event }) => {
+// What a stopped or crashed watcher left: its starts waiting, queued again; its sessions running, gone now, each its
+// card's died event. Those whose board isn't read yet wait for a cycle that reads it.
+function takeUp({ st, f }: Ctl, ctxs: Ctx[]): CardEvent[] {
+  st.saved ??= { queued: loadPending(f.o).queued, running: loadPending(f.o).running };
+  const queued = onRead(st.saved.queued, ctxs);
+  const running = onRead(st.saved.running, ctxs);
+  st.saved = { queued: queued.later, running: running.later };
+  for (const q of queued.now) {
+    const found = cardOf(f, ctxs, q);
+    if (found) st.queued.push({ ...found, action: q.action });
+  }
+  return interrupted(running.now).flatMap(({ record, event }) => {
     const found = cardOf(f, ctxs, record);
     return found ? [{ ...found, event }] : [];
   });
+}
 
-// What the next watcher takes up: the starts waiting, and the sessions running.
-function saveWaiting(o: CycleOptions, queued: Queued[], running: Running[]) {
-  const saved = queued.map((q) => ({ projectId: q.ctx.projectId, cardId: q.card.id, action: q.action }));
-  savePending(o, { ...loadPending(o), queued: saved, running: running.map(runningRecord) });
+// What the next watcher takes up: the starts waiting, and the sessions running, with what is still saved.
+function saveWaiting(o: CycleOptions, st: State, running: Running[]) {
+  const queued = st.queued.map((q) => ({ projectId: q.ctx.projectId, cardId: q.card.id, action: q.action }));
+  savePending(o, {
+    ...loadPending(o),
+    queued: [...queued, ...(st.saved?.queued ?? [])],
+    running: [...running.map(runningRecord), ...(st.saved?.running ?? [])],
+  });
 }
 
 // Waits for the board writes, unless the watcher stops; the writes dropped as refused for good are said once each.
@@ -294,9 +308,7 @@ async function flush({ st, f }: Ctl) {
 // decided and acted on, and a free slot goes to a waiting start or the next card.
 async function tickWith(c: Ctl, ctxs: Ctx[]) {
   const { st, f } = c;
-  const gone = st.loaded ? [] : restoreRunning(f, ctxs);
-  if (!st.loaded) st.queued.push(...restoreQueued(f, ctxs));
-  st.loaded = true;
+  const gone = takeUp(c, ctxs);
   const flag = readFlag(f, ctxs);
   const found = [...gone, ...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
   found.push(...pauseOver(c), ...landings(f, ctxs), ...reviewTicks(f, ctxs));
@@ -317,7 +329,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   // The Initiative's time and cost, once what each session's end led to is on the board.
   for (const e of found.filter((x) => x.event.kind === 'session-ended'))
     await refreshTimeAndCost(f.o, f.m, e.ctx, e.card);
-  saveWaiting(f.o, st.queued, st.running);
+  saveWaiting(f.o, st, st.running);
   return busy;
 }
 
@@ -329,7 +341,7 @@ async function stopAll(st: State, o: CycleOptions, m: Memo) {
     const p = r.session.poll(o.now());
     if (p.state === 'ended') await sayStopped(o, m, r, p);
   }
-  if (st.loaded) saveWaiting(o, st.queued, stopped);
+  if (st.saved) saveWaiting(o, st, stopped);
   showSession(m, st, o.now());
 }
 
@@ -342,7 +354,7 @@ export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): 
     pauseUntil: null,
     q: null,
     dropped: 0,
-    loaded: false,
+    saved: null,
   };
   const ctlOf = (o: CycleOptions, m: Memo, hold: { held: boolean }): Ctl => {
     // Read each tick, so a stall setting changed while the watcher runs counts.
