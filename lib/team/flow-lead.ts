@@ -68,14 +68,14 @@ function startedOf(action: StartAction) {
 }
 
 // What status.json says of the session being built, or of the Investigator when it runs alone.
-function showSession(m: Memo, st: State) {
+function showSession(m: Memo, st: State, now: number) {
   const r = st.running.find(isBuilding) ?? st.running[0];
   if (!r) {
     m.roleSession = null;
     if (m.current?.phase !== 'land') m.current = null;
     return;
   }
-  const poll = r.session.poll(Date.now());
+  const poll = r.session.poll(now);
   const at = (ms: number) => new Date(ms).toISOString();
   const { role, task, round, tier } = r.started;
   m.roleSession = {
@@ -147,7 +147,9 @@ async function pollAll(c: Ctl): Promise<CardEvent[]> {
 // A pause from a usage limit holds every start until its time; its end is said once, and its cards go on.
 function pauseOver({ st, f }: Ctl): CardEvent[] {
   if (st.pauseUntil !== null && f.o.now() >= st.pauseUntil) {
+    // Both copies: the tick's own would otherwise put the ended pause back after its next event.
     st.pauseUntil = null;
+    f.pauseUntil = null;
     f.o.post('watch: pause ended — the usage limit has reset');
   }
   if (st.pauseUntil !== null || readPause(f.o.home)) return [];
@@ -215,11 +217,14 @@ function landings(f: Flow, ctxs: Ctx[]): CardEvent[] {
 // Waits for the board writes, unless the watcher stops; the writes dropped as refused for good are said once each.
 async function flush({ st, f }: Ctl) {
   const q = f.q;
+  let onAbort = () => {};
   const stopped = new Promise<void>((resolve) => {
+    onAbort = () => resolve();
     if (f.o.signal?.aborted) resolve();
-    f.o.signal?.addEventListener('abort', () => resolve(), { once: true });
+    f.o.signal?.addEventListener('abort', onAbort, { once: true });
   });
   await Promise.race([q.flush(), stopped]);
+  f.o.signal?.removeEventListener('abort', onAbort);
   const failed = q.failed();
   for (const w of failed.slice(st.dropped)) f.o.post(`watch: write dropped — ${w.error}`);
   st.dropped = failed.length;
@@ -239,7 +244,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   for (const e of found) {
     touched.add(e.card.id);
     busy = (await handleSafely(f, e)) || busy;
-    st.pauseUntil = f.pauseUntil ?? st.pauseUntil;
+    st.pauseUntil = f.pauseUntil;
   }
   flag.done();
   const free = () => !c.held() && !st.running.some(isBuilding);
@@ -257,7 +262,7 @@ async function stopAll(st: State, o: CycleOptions, m: Memo) {
     const p = r.session.poll(o.now());
     if (p.state === 'ended') await sayStopped(o, m, r, p);
   }
-  showSession(m, st);
+  showSession(m, st, o.now());
 }
 
 export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): FlowLead {
@@ -287,7 +292,7 @@ export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): 
         return 'idle';
       }
       const busy = await tickWith(ctlOf(o, m, hold), ctxs);
-      showSession(m, st);
+      showSession(m, st, o.now());
       return busy || st.running.length > 0 ? 'ran' : 'idle';
     },
     running: () => (st.running.find(isBuilding) ?? st.running[0])?.session ?? null,

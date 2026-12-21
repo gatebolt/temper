@@ -90,6 +90,20 @@ test('a usage-limit exit pauses the watcher and posts one line', async () => {
   assert.equal(await t.column('s'), 'In Progress');
 });
 
+test('a usage-limit pause ends once: said once, then the card goes on', async () => {
+  const reset = Math.ceil(Date.now() / 1000) + 2;
+  const limit = [{ stderr: `Claude AI usage limit reached|${reset}` }, { exit: 1 }];
+  const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+    script: team({ 'KAN-1:tech-lead@1': limit }) });
+  await settle(t.opts);
+  assert.equal(t.calls().length, 1);
+  await waitFor(async () => (await runCycle(t.opts)) && t.calls().length >= 2, 'the tech lead again', { everyMs: 50 });
+  await settle(t.opts);
+  for (let i = 0; i < 5; i++) await runCycle(t.opts);
+  assert.equal(count(t.events(), 'watch: pause ended — the usage limit has reset'), 1, t.events());
+  assert.equal(t.ghState().prs.length, 1);
+});
+
 // The landing's own steps, driven directly against the fixture's GitHub, clone and board.
 const landingParts = (t, cards = []) => ({
   o: { paths: statePaths(t.home), post: (l) => t.posted.push(l), noteOnce: (l) => t.posted.push(l), now: Date.now },
