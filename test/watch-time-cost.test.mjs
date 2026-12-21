@@ -83,7 +83,8 @@ test("the Initiative's description adds up the time and cost of its whole tree",
   const description = async () => (await t.card('init')).description;
 
   await settle(t.opts);
-  assert.deepEqual([await t.column('a'), await t.column('init')], ['Blocked', 'Blocked']);
+  // A Blocked story holds back only its dependents: its Initiative goes on.
+  assert.deepEqual([await t.column('a'), await t.column('init')], ['Blocked', 'In Progress']);
   let table = tableOf(await description());
   assert.deepEqual([table['KAN-3'][2], table['KAN-3'][3], table['KAN-3'][6]], ['Blocked', '1', '$1.00']);
   assert.deepEqual(table['**Total**'].slice(3, 4), ['1']);
