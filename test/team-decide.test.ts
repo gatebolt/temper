@@ -910,6 +910,19 @@ test('a project that names the card its QA file comes from passes the QA-file ga
   assert.equal(only(run(named, { kind: 'claimed' }).actions, 'start').role, 'tech-lead');
 });
 
+test('the size question offers an Answer: with the points, not a points label', () => {
+  const over = h('card', 'tech-lead', 1, { points: '8', plan: 'none — over 5 points' });
+  const lead: Current = { role: 'tech-lead', task: 'card', round: 1, tier: 'strong' };
+  const d = run(facts({ points: 8, plan: null, handoffs: [over] }), ended(over.sessionId), counters({ current: lead }));
+  const text = blockText(d.actions);
+  assert.match(text, /answer with the points you want/);
+  const options = only(d.actions, 'block')
+    .questions.flatMap((q) => q.options)
+    .join('\n');
+  assert.match(options, /`Answer:` with the points you want/);
+  assert.doesNotMatch(text + options, /points:N/);
+});
+
 test("the tech lead's split after a size question becomes drafts, and nothing more starts", () => {
   const over = h('card', 'tech-lead', 1, { points: '8', plan: 'none — over 5 points' });
   const drafts = ['Sign up — the form and its API', 'Log in — the session'];

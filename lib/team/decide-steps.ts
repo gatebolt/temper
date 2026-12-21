@@ -190,8 +190,11 @@ export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] 
     case 'spike-answer':
       return [spikeQuestion(facts)];
     case 'size-question': {
-      const text = `the card is ${step.points} points: set points:N (5 or less) or split the card`;
-      const options = ['set points:N with N of 5 or less', 'split the card into cards of 5 points or less'];
+      const text = `the card is ${step.points} points: answer with the points you want (5 or less) or split the card`;
+      const options = [
+        'reply `Answer:` with the points you want, 5 or less; the tech lead re-estimates with it',
+        'split the card into cards of 5 points or less',
+      ];
       return [block(ask(text, options, 'split the card'))];
     }
     case 'done':
