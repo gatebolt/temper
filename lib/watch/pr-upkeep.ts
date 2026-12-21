@@ -8,6 +8,7 @@ import { forbidden, isForbidden } from './forbidden.ts';
 import { handBack } from './assignment.ts';
 import { watcherFixRound } from './block.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
+import type { UpkeepResult } from '../upkeep.ts';
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
 // can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
@@ -51,12 +52,7 @@ async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: 
 }
 
 // Left to the user, the card is marked Blocked; red CI or a conflict is a fix round.
-async function actOnUpkeepResult(
-  o: CycleOptions,
-  ctx: Ctx,
-  cardId: string,
-  did: Awaited<ReturnType<CycleOptions['upkeep']>>,
-) {
+async function actOnUpkeepResult(o: CycleOptions, ctx: Ctx, cardId: string, did: UpkeepResult) {
   if (!['blocked', 'fix', 'conflict'].includes(did)) return;
   const card = await ctx.board.getCard(cardId);
   if (did === 'blocked') markBlocked(o, card);
