@@ -15,11 +15,9 @@ import { clearTreeCache, drawTree, readTree, sessionBytes, TREE_LIMIT_BYTES } fr
 import type { AgentNode, NowCall } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
-import { BotLoginError } from './kaneo-auth.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
-import { keyManager } from './keys.ts';
 import type { KeyManager } from './keys.ts';
-import { KeyFileError, botFilePath, keyFilePath, readBotLogin, readKaneoKey } from './keyfile.ts';
+import { botFilePath, keyFilePath } from './keyfile.ts';
 import { landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
@@ -70,7 +68,7 @@ import {
   treeOf,
   wrapUpDue,
 } from './workflow.ts';
-import { firstLine, oneLine } from './watch/text.ts';
+import { firstLine } from './watch/text.ts';
 import { readWatchSettings } from './watch/settings.ts';
 import {
   ClaudeMissing,
@@ -97,6 +95,7 @@ import type {
 import { readJson, writeJson } from './watch/json-file.ts';
 import { asPicked, sessionGone, setCurrent, writeStatus } from './watch/status.ts';
 import { githubStampOf, readGithubTokens } from './watch/github-tokens.ts';
+import { startKeys, stopKeys } from './watch/bot-keys.ts';
 
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
@@ -248,72 +247,6 @@ function memoOf(opts: WatchOptions): Memo {
     });
   }
   return memos.get(opts) as Memo;
-}
-
-// Signs in as the bot once per memo: accepts its invites, clears leftover keys and makes the watcher's key. A bot
-// file or login that can't be used is a WatchRefused.
-async function startKeys(o: Options, m: Memo) {
-  readGithubTokens(o, m);
-  if (!m.started) {
-    // Neither the watcher nor its card sessions use the user's key; it is redacted in case a session finds it.
-    try {
-      const { key } = readKaneoKey({ home: o.home });
-      if (!m.secrets.includes(key)) m.secrets.push(key);
-    } catch {
-      /* no usable key file: nothing of it to redact */
-    }
-    try {
-      m.login ??= readBotLogin({ home: o.home });
-    } catch (err) {
-      if (err instanceof KeyFileError) throw new WatchRefused(oneLine(err.message));
-      throw err;
-    }
-    o.kaneo = { url: m.login.url };
-    m.keys ??= keyManager({
-      login: m.login,
-      now: o.now,
-      post: o.post,
-      secrets: m.secrets,
-      keysDir: path.join(o.paths.state, 'keys'),
-      board: (projectId) => m.ctxs?.find((c) => c.projectId === projectId)?.board,
-      fetch: o.fetch,
-      sleep: m.kaneoUntil.sleep,
-      perMinute: o.perMinute,
-      onJoin: (workspaceId) => m.rights.delete(workspaceId),
-    });
-    try {
-      await m.keys.start();
-    } catch (err) {
-      if (err instanceof BotLoginError && err.code === 'SIGN_IN' && /\bINVALID_ORIGIN\b/.test(err.message)) {
-        throw new WatchRefused(
-          `could not sign in as ${m.login.email}: ${err.message}. The url in ` +
-            '~/.config/temper/kaneo-bot must be the address Kaneo is set up with (KANEO_CLIENT_URL or KANEO_API_URL)',
-        );
-      }
-      if (err instanceof BotLoginError && err.code === 'SIGN_IN') {
-        throw new WatchRefused(
-          `could not sign in as ${m.login.email}: ${err.message}. Check the email and password ` +
-            'in ~/.config/temper/kaneo-bot',
-        );
-      }
-      if (err instanceof BotLoginError && err.code === 'NETWORK') throw new WatchRefused(err.message);
-      throw err;
-    }
-    m.started = true;
-    // Reading the boards can take minutes, with clones to make.
-    writeStatus(o, m);
-  }
-  o.keys = m.keys;
-  o.client = (m.keys as KeyManager).client();
-}
-
-async function stopKeys(o: Options, m: Memo) {
-  if (!m.started) return;
-  try {
-    await (m.keys as KeyManager).stop();
-  } catch (err) {
-    o.post(`watch: note — could not delete the watcher's key: ${firstLine(err)}`);
-  }
 }
 const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
 const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
