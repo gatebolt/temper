@@ -23,11 +23,15 @@ It runs `kaneo plugin check` in the pinned image against the built plugin. Expec
 ## Run
 
 ```sh
-cd console/dev
+cd dev
 docker compose up -d
 docker compose logs -f kaneo
 docker compose down
 ```
+
+Port 5280 is published on every interface with sign-up open, so it is reachable on any LAN the Mac joins, not only the tailnet. Run `docker compose down` when not testing.
+
+After a plugin rebuild or a change to `kaneo.config.mjs` (both mounted files), run `docker compose restart kaneo`. After a change to `.env`, run `docker compose up -d`.
 
 ## Open it
 
@@ -35,8 +39,8 @@ Go to the URL from `KANEO_CLIENT_URL`, sign up, then Settings → Workspace → 
 
 ## Bump the image
 
-Edit the `image:` line in `compose.yml`, then in `console`: `pnpm sdk`, `pnpm install --ignore-scripts`, `pnpm build`, `pnpm check`.
+Edit the `image:` line in `compose.yml`, then `docker compose up -d` in `console/dev`, and in `console`: `pnpm sdk`, `pnpm install --ignore-scripts`, `pnpm build`, `pnpm check`.
 
 ## Escape hatch
 
-If a plugin breaks Kaneo, set `DISABLE_PLUGINS=true` in `dev/.env` and restart.
+If a plugin breaks Kaneo, set `DISABLE_PLUGINS=true` in `dev/.env` and run `docker compose up -d`.
