@@ -34,18 +34,6 @@ test('answer is case-sensitive at the start: "answer:" is not an answer', () => 
   assert.deepEqual(userEvents(card({ comments }), BOT, SINCE), []);
 });
 
-test('Blocked to Ready with no Answer is a retry', () => {
-  const events = userEvents(card({ column: 'Ready', movedTo: { column: 'Ready', byUser: true } }), BOT, SINCE);
-  assert.deepEqual(events, [{ kind: 'moved', to: 'ready' }]);
-});
-
-test('Backlog parks, Done closes', () => {
-  const moved = (column: string) => userEvents(card({ column, movedTo: { column, byUser: true } }), BOT, SINCE);
-  assert.deepEqual(moved('Backlog'), [{ kind: 'moved', to: 'backlog' }]);
-  assert.deepEqual(moved('Done'), [{ kind: 'moved', to: 'done' }]);
-  assert.deepEqual(moved('Testing'), []);
-});
-
 test('comments before the block are not answers', () => {
   const comments = [say('Answer: old', USER, '2026-12-20T09:00:00.000Z'), say('Answer: at the block', USER, SINCE)];
   assert.deepEqual(userEvents(card({ comments }), BOT, SINCE), []);
@@ -54,16 +42,6 @@ test('comments before the block are not answers', () => {
 test('the latest answer wins, and leading whitespace is fine', () => {
   const comments = [say('Answer: first'), say('  \n Answer:   second  ', USER, LATER)];
   assert.deepEqual(userEvents(card({ comments }), BOT, SINCE), [{ kind: 'answer', text: 'second' }]);
-});
-
-test('moved to Ready with an Answer is the answer, not a retry', () => {
-  const facts = card({ column: 'Ready', comments: [say('Answer: go')], movedTo: { column: 'Ready', byUser: true } });
-  assert.deepEqual(userEvents(facts, BOT, SINCE), [{ kind: 'answer', text: 'go' }]);
-});
-
-test('a move by the bot is ignored', () => {
-  const facts = card({ column: 'Ready', movedTo: { column: 'Ready', byUser: false } });
-  assert.deepEqual(userEvents(facts, BOT, SINCE), []);
 });
 
 test('a comment at the same instant in another precision is not after the block', () => {

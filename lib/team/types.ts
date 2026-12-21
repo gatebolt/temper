@@ -78,10 +78,9 @@ export type Event =
   | { kind: 'session-ended'; sessionId: string; end: RunEnd; costUsd: number; ran: SessionRan }
   | { kind: 'quiet'; minutes: number }
   | { kind: 'look'; verdict: 'working' | 'stuck' }
-  // quiet: the watchdog's flag is for a quiet session, so its Investigator says whether it is still working.
-  | { kind: 'flag'; quiet?: true }
+  // The watchdog's flag for a quiet session: its Investigator says whether it is still working.
+  | { kind: 'flag' }
   | { kind: 'answer'; text: string }
-  | { kind: 'moved'; to: string }
   | { kind: 'resumed' }
   | { kind: 'landed'; epicDone: boolean; initiativeDone: boolean }
   | { kind: 'landing-conflict' }

@@ -65,7 +65,7 @@ function flaggedCard(f: Flow, ctxs: Ctx[], flag: Flag): CardEvent | null {
   if (!r) return null;
   const ctx = ctxs.find((x) => x.cards.some((c) => c.id === r.card.id)) ?? r.ctx;
   const card = ctx.cards.find((c) => c.id === r.card.id) ?? r.card;
-  return { ctx, card, event: { kind: 'flag', quiet: true } };
+  return { ctx, card, event: { kind: 'flag' } };
 }
 
 // A quiet-session flag raised before an Investigator last finished looking at that card's session: the look answered it.

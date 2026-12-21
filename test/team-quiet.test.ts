@@ -131,7 +131,7 @@ test('four working looks over a silent session end it as stuck', () => {
 
 test('a watchdog flag and a quiet event on the same stretch start one investigator and never block', () => {
   const f = facts([TL]);
-  const flag: Event = { kind: 'flag', quiet: true };
+  const flag: Event = { kind: 'flag' };
   const quiet: Event = { kind: 'quiet', minutes: 15 };
   for (const [first, second] of [
     [flag, quiet],
@@ -161,7 +161,7 @@ test("a quiet-session flag raised before that session's last look ended is dropp
   assert.deepEqual(posted, []);
   write('2026-12-21T10:40:00Z');
   const fresh = readFlag(f, [{ cards: [eng.card] }] as unknown as Parameters<typeof readFlag>[1]);
-  assert.deepEqual(fresh.found?.event, { kind: 'flag', quiet: true });
+  assert.deepEqual(fresh.found?.event, { kind: 'flag' });
   assert.ok(existsSync(join(dir, 'watchdog-flag.json')));
 });
 
@@ -195,7 +195,7 @@ test('a quiet-session flag maps only to a session running on its ticket; one tha
   assert.ok(!t.exists());
   t.write({ raisedAt: '2026-12-21T10:15:00Z', kind: 'quiet-session', ticket: 'KAN-1' });
   const read = readFlag(t.f, t.ctxs);
-  assert.deepEqual(read.found?.event, { kind: 'flag', quiet: true });
+  assert.deepEqual(read.found?.event, { kind: 'flag' });
   assert.ok(t.exists(), 'kept until acted on');
   read.done();
   assert.ok(!t.exists());

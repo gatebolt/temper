@@ -220,17 +220,6 @@ test('answer → the top role in the trail runs again and the caps reset', () =>
   assert.equal(only(plain.actions, 'start').note, 'yes');
 });
 
-test('moved to Ready with no answer → retry the stuck role once', () => {
-  const stuck = h(1, 'engineer', 1, {}, { stuck: 'ENOENT', sessionId: 's-stuck' });
-  const d = run(facts({ handoffs: [TL, stuck] }), { kind: 'moved', to: 'ready' });
-  assert.deepEqual(started(d.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
-});
-
-test('moved to Backlog → wait; Done → wait and nothing more is started', () => {
-  assert.deepEqual(run(facts({ handoffs: [TL] }), { kind: 'moved', to: 'backlog' }).actions, [{ kind: 'wait' }]);
-  assert.deepEqual(run(facts({ handoffs: [TL] }), { kind: 'moved', to: 'done' }).actions, [{ kind: 'wait' }]);
-});
-
 test('PR changes requested → card-level engineer round', () => {
   const changes = [
     { id: 'rv1', text: 'rename foo' },
@@ -295,8 +284,6 @@ test('only one block note per block, holding every open question', () => {
 });
 
 test('unknown state → block with a reason, never a silent wait', () => {
-  const d = run(facts(), { kind: 'moved', to: 'review' });
-  assert.match(blockText(d.actions), /decide has no rule for moved/);
   const odd = run(facts(), { kind: 'teleported' } as unknown as Event);
   assert.match(blockText(odd.actions), /decide has no rule for teleported in In progress/);
 });

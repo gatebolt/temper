@@ -8,7 +8,6 @@ import {
   block,
   bugOnce,
   fromStep,
-  investigateCurrent,
   leadAgain,
   nextRound,
   routeTrouble,
@@ -72,12 +71,6 @@ function answered(facts: CardFacts, counters: Counters, e: Of<'answer'>): Decisi
   return stay(c, ...fromStep(facts, step, e.text));
 }
 
-function moved(facts: CardFacts, counters: Counters, e: Of<'moved'>): Decision {
-  if (e.to === 'ready') return actOnNext(facts, counters);
-  if (e.to === 'backlog' || e.to === 'done') return stay(counters, WAIT);
-  return noRule(facts, counters, `moved to ${e.to}`);
-}
-
 function landed(facts: CardFacts, counters: Counters, e: Of<'landed'>): Decision {
   const level = qaDue(e);
   if (level === null) return stay(counters, WAIT);
@@ -111,10 +104,8 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   'session-ended': sessionEnded,
   quiet: (f, c, e, s) => quiet(f, c, e.minutes, s),
   look: (_f, c, e, s) => look(c, e.verdict, s),
-  flag: (f, c, e, s) =>
-    e.quiet ? quiet(f, c, s.quietMinutes, s) : investigateCurrent(f, c, 'the watchdog raised a flag'),
+  flag: (f, c, _e, s) => quiet(f, c, s.quietMinutes, s),
   answer: answered,
-  moved,
   resumed: (f, c) => actOnNext(f, c),
   landed,
   'landing-conflict': conflict,
