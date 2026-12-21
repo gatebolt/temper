@@ -91,6 +91,18 @@ test('a usage-limit exit is classified usage-limit with its reset time', () => {
   assert.deepEqual(r.classifyEnd(end({ errorLines: ['API rate limit exceeded'] })), { kind: 'usage-limit' });
 });
 
+test('the five-hour limit is a usage limit with its reset time', () => {
+  assert.deepEqual(runner().classifyEnd(end({ errorLines: ['5-hour limit reached ∙ resets 3pm'] })), {
+    kind: 'usage-limit',
+    resetAt: '3pm',
+  });
+});
+
+test('an error result with unrecognised text is died', () => {
+  const result = { type: 'result', is_error: true, result: 'something odd happened' };
+  assert.deepEqual(runner().classifyEnd(end({ code: 1, result })), { kind: 'died' });
+});
+
 test('an overloaded API is an outage', () => {
   const r = runner();
   assert.deepEqual(r.classifyEnd(end({ errorLines: ['API Error: 529 {"type":"overloaded_error"}'] })), {

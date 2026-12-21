@@ -7,7 +7,7 @@ import type { RunEnd } from '../types.ts';
 import type { AgentRunner, Run, RunEvent, RunExit, RunSpec } from '../runner.ts';
 
 const LAST_LINES = 20;
-const USAGE_LIMIT = /usage limit|rate limit|resets? at/i;
+const USAGE_LIMIT = /usage limit|rate limit|\blimit reached\b|\bresets? (?:at )?\d/i;
 // A 5xx only with a status or an error beside it: a bare number such as TEMPER-512 is no outage.
 const OUTAGE = /overloaded|ECONNRESET|API Error|\bstatus(?: code)?[: ]+5\d\d\b|\b5\d\d\b[^\n]*\b(?:error|status)\b/i;
 
@@ -85,8 +85,8 @@ export function classifyEnd(end: RunExit): RunEnd {
     return at ? { kind: 'usage-limit', resetAt: at } : { kind: 'usage-limit' };
   }
   if (OUTAGE.test(text)) return { kind: 'outage' };
-  if ((end.code !== 0 || end.signal) && !result) return { kind: 'died' };
-  return { kind: 'ok' };
+  // Only a result that is no error is ok: an error result, or none, is a session that died.
+  return result && !result.is_error ? { kind: 'ok' } : { kind: 'died' };
 }
 
 const keepLast = (lines: string[], more: string[]) =>
