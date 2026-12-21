@@ -38,14 +38,15 @@ const comment = (facts: CardFacts, h: Handoff, e: Ended): Action => ({
   text: roleComment({ ...e.ran, role: h.role, costUsd: e.costUsd, totalUsd: facts.costUsd }),
 });
 
+function endedHow(counters: Counters, e: Ended): EndedHow {
+  if (e.end.kind === 'ok') return 'no handoff';
+  if (e.end.interrupted) return 'interrupted';
+  return e.end.kind === 'died' && counters.looks.at(-1) === 'stuck' ? 'quiet' : e.end.kind;
+}
+
 // A session that left no handoff still gets its comment: who ran, what it cost and how it ended.
 function endedComment(facts: CardFacts, counters: Counters, e: Ended): Action {
-  const how: EndedHow =
-    e.end.kind === 'ok'
-      ? 'no handoff'
-      : e.end.kind === 'died' && counters.looks.at(-1) === 'stuck'
-        ? 'quiet'
-        : e.end.kind;
+  const how = endedHow(counters, e);
   const text = roleComment({ ...e.ran, costUsd: e.costUsd, totalUsd: facts.costUsd, summary: endedSummary(how) });
   return { kind: 'comment', text };
 }
@@ -56,8 +57,16 @@ const withComment = (d: Decision, c: Action): Decision => ({ ...d, actions: [c, 
 const blockingIds = (h: Handoff) =>
   fieldList(h, 'findings').flatMap((f) => /^blocking:\s*(\S+)/.exec(f)?.slice(1) ?? []);
 
+// What the retry is told: why the last session ended, and where its leftover work went; then its own note.
+const retryNote = (interrupted: boolean, note?: string) =>
+  [
+    `the last session ${interrupted ? 'was interrupted by a restart' : 'died'}; ` +
+      'any work it left uncommitted is in a wip commit',
+    ...(note ? [note] : []),
+  ].join('\n\n');
+
 // A died session runs again exactly as it was started (an Investigator as the Investigator), once.
-export function died(facts: CardFacts, counters: Counters): Decision {
+export function died(facts: CardFacts, counters: Counters, interrupted = false): Decision {
   const cur = counters.current;
   if (!cur || (cur.role === 'investigator' && !cur.subject))
     return toUser(
@@ -68,12 +77,20 @@ export function died(facts: CardFacts, counters: Counters): Decision {
     return stay(counters, block(ask('the session died twice', ['move the card to Ready to try once more'], '')));
   const c = { ...counters, retries: counters.retries + 1 };
   const { role, task, round, tier, note, level, subject } = cur;
-  const reason = 'the session died; once more';
+  const reason = `the session ${interrupted ? 'was interrupted by a restart' : 'died'}; once more`;
   const retry = subject
     ? investigate(facts, c, `the investigation died; once more`, subject, true, Boolean(cur.watching))
     : stay(
         c,
-        ...start(facts, { role, task, round, tier, reason, ...(note ? { note } : {}), ...(level ? { level } : {}) }),
+        ...start(facts, {
+          role,
+          task,
+          round,
+          tier,
+          reason,
+          note: retryNote(interrupted, note),
+          ...(level ? { level } : {}),
+        }),
       );
   return { ...retry, actions: [{ kind: 'wip-commit' }, ...retry.actions] };
 }
@@ -195,7 +212,7 @@ export function sessionEnded(facts: CardFacts, before: Counters, e: Ended, setti
   const noHandoff = endedComment(facts, counters, e);
   if (isLimit(e)) return stay(counters, noHandoff, pause(e));
   const c = { ...counters, looks: [] };
-  if (e.end.kind === 'died') return withComment(died(facts, c), noHandoff);
+  if (e.end.kind === 'died') return withComment(died(facts, c, e.end.interrupted), noHandoff);
   if (role === 'investigator' || c.current?.role === 'investigator')
     return investigatorEnd(facts, { counters, h, role, said: h ? comment(facts, h, e) : noHandoff }, settings);
   if (!h) return withComment(investigateCurrent(facts, c, 'the session ended without a handoff'), noHandoff);

@@ -173,6 +173,17 @@ test('restart mid-session: a session-ended died event retries once', () => {
   assert.deepEqual(started(d.actions), { role: 'reviewer', task: 1, round: 1, tier: 'strong' });
 });
 
+test('a session a restart interrupted: wip-commit, the retry counted, and the rerun told why', () => {
+  const f = facts({ handoffs: [TL] });
+  const d = run(f, ended('s-gone', { kind: 'died', interrupted: true }), counters({ current: ENG1 }));
+  assert.deepEqual(kinds(d.actions).slice(0, 3), ['comment', 'wip-commit', 'start']);
+  assert.deepEqual(started(d.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
+  assert.match(only(d.actions, 'start').note ?? '', /interrupted by a restart/);
+  assert.match(only(d.actions, 'start').note ?? '', /wip commit/);
+  assert.match(only(d.actions, 'comment').text, /interrupted by a restart/);
+  assert.equal(d.counters.retries, 1);
+});
+
 test('quiet 15 minutes → investigate; flag → investigate', () => {
   const c = counters({ current: ENG1 });
   const quiet = run(facts(), { kind: 'quiet', minutes: 15 }, c);
@@ -696,7 +707,8 @@ test('a died PR-changes engineer is retried with its note', () => {
   const ticked = run(f, { kind: 'tick' });
   const d = run(f, ended('s-pr', { kind: 'died' }), ticked.counters);
   assert.deepEqual(started(d.actions), { role: 'engineer', task: 'card', round: 1, tier: 'standard' });
-  assert.equal(only(d.actions, 'start').note, 'rename foo');
+  assert.match(only(d.actions, 'start').note ?? '', /the last session died/);
+  assert.match(only(d.actions, 'start').note ?? '', /rename foo$/);
 });
 
 test('a PR review id is handled once', () => {

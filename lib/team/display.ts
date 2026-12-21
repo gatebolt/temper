@@ -11,10 +11,11 @@ export const dollars = (n: number) => `$${n.toFixed(2)}`;
 // A Bug card's title: the first line of its text, as long as a title may be.
 export const bugTitle = (text: string) => text.split('\n')[0].trim().slice(0, 120);
 
-export type EndedHow = 'died' | 'no handoff' | 'quiet' | 'usage-limit' | 'outage';
+export type EndedHow = 'died' | 'interrupted' | 'no handoff' | 'quiet' | 'usage-limit' | 'outage';
 
 const ENDED: Record<EndedHow, string> = {
   died: 'the session died',
+  interrupted: 'the session was interrupted by a restart',
   'no handoff': 'the session finished without writing one',
   quiet: 'stopped after staying quiet',
   'usage-limit': 'the usage limit was reached',

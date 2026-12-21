@@ -15,6 +15,7 @@ import { COMMENT_MAX } from '../board.ts';
 import { roleComment } from './display.ts';
 import { handoffFor } from './handoff.ts';
 import { type Kept, keepOnly, keepRecord } from './keep-record.ts';
+import type { PendingRunning } from './pending.ts';
 import type { RoleEnd, RoleSession } from './role-session.ts';
 import type { CardFacts, Event, Role, TaskRef, Tier } from './types.ts';
 
@@ -183,4 +184,39 @@ export async function sayStopped(o: Options, m: Memo, r: Running, end: RoleEnd) 
     o.post(`${r.card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`);
   }
   await settle(o, m, r, end, 'stopped');
+}
+
+// A running session as flow.json keeps it, for the next watcher.
+export const runningRecord = (r: Running): PendingRunning => ({
+  projectId: r.ctx.projectId,
+  cardId: r.card.id,
+  sessionId: r.session.sessionId,
+  role: r.started.role,
+  task: r.started.task,
+  round: r.started.round,
+  tier: r.started.tier,
+  model: r.session.model,
+});
+
+// The sessions a watcher that stopped or died left recorded as running: gone now, each is one card's died event. Of
+// a session and the Investigator looking at it beside it, only the session counts: the look ended with the watcher.
+export function interrupted(saved: PendingRunning[]): { record: PendingRunning; event: Ended }[] {
+  const ofCard = (r: PendingRunning) => saved.filter((x) => x.cardId === r.cardId);
+  const kept = saved.filter((r) => r.role !== 'investigator' || ofCard(r).every((x) => x.role === 'investigator'));
+  return kept.map((record) => ({
+    record,
+    event: {
+      kind: 'session-ended',
+      sessionId: record.sessionId,
+      end: { kind: 'died', interrupted: true },
+      costUsd: 0,
+      ran: {
+        role: record.role,
+        tier: record.tier,
+        model: record.model,
+        reason: 'interrupted by a restart',
+        summary: '',
+      },
+    },
+  }));
 }

@@ -23,9 +23,11 @@ import {
 } from './flow-lead-events.ts';
 import {
   endedEvent,
+  interrupted,
   lookEnded,
   quietStretch,
   recordStart,
+  runningRecord,
   type Running,
   sayDeleted,
   sayStopped,
@@ -255,9 +257,17 @@ const restoreQueued = (f: Flow, ctxs: Ctx[]): Queued[] =>
     return found ? [{ ...found, action: q.action }] : [];
   });
 
-function saveQueued(o: CycleOptions, queued: Queued[]) {
+// The sessions a stopped or crashed watcher left running, found gone: each is its card's died event.
+const restoreRunning = (f: Flow, ctxs: Ctx[]): CardEvent[] =>
+  interrupted(loadPending(f.o).running).flatMap(({ record, event }) => {
+    const found = cardOf(f, ctxs, record);
+    return found ? [{ ...found, event }] : [];
+  });
+
+// What the next watcher takes up: the starts waiting, and the sessions running.
+function saveWaiting(o: CycleOptions, queued: Queued[], running: Running[]) {
   const saved = queued.map((q) => ({ projectId: q.ctx.projectId, cardId: q.card.id, action: q.action }));
-  savePending(o, { ...loadPending(o), queued: saved });
+  savePending(o, { ...loadPending(o), queued: saved, running: running.map(runningRecord) });
 }
 
 // Waits for the board writes, unless the watcher stops; the writes dropped as refused for good are said once each.
@@ -281,10 +291,11 @@ async function flush({ st, f }: Ctl) {
 // decided and acted on, and a free slot goes to a waiting start or the next card.
 async function tickWith(c: Ctl, ctxs: Ctx[]) {
   const { st, f } = c;
+  const gone = st.loaded ? [] : restoreRunning(f, ctxs);
   if (!st.loaded) st.queued.push(...restoreQueued(f, ctxs));
   st.loaded = true;
   const flag = readFlag(f, ctxs);
-  const found = [...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
+  const found = [...gone, ...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
   found.push(...pauseOver(c), ...landings(f, ctxs), ...reviewTicks(f, ctxs));
   // A review tick that finds nothing to do is no work: the PR waiting on review keeps the watcher idle.
   let busy = found.some((e) => e.event.kind !== 'tick');
@@ -303,17 +314,19 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   // The Initiative's time and cost, once what each session's end led to is on the board.
   for (const e of found.filter((x) => x.event.kind === 'session-ended'))
     await refreshTimeAndCost(f.o, f.m, e.ctx, e.card);
-  saveQueued(f.o, st.queued);
+  saveWaiting(f.o, st.queued, st.running);
   return busy;
 }
 
+// The sessions stopped here stay recorded as running: the next watcher takes each up as interrupted.
 async function stopAll(st: State, o: CycleOptions, m: Memo) {
-  for (const r of st.running.splice(0)) {
+  const stopped = st.running.splice(0);
+  for (const r of stopped) {
     await r.session.stop();
     const p = r.session.poll(o.now());
     if (p.state === 'ended') await sayStopped(o, m, r, p);
   }
-  if (st.loaded) saveQueued(o, st.queued);
+  if (st.loaded) saveWaiting(o, st.queued, stopped);
   showSession(m, st, o.now());
 }
 

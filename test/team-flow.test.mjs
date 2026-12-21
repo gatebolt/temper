@@ -73,6 +73,23 @@ test('a card moved to Backlog while its session runs is parked: the session stop
     assert.ok(t.comments('s').some((c) => /^🔧 temper: \*\*engineer\*\* · /.test(c)), t.comments('s').join('\n'));
   });
 
+test('a watcher restarted mid-session saves the WIP, counts the retry and tells the rerun', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+    script: team({ 'KAN-1:engineer@1': [{ sh: 'echo half > half.txt' }, { sleep: 20_000 }] }) });
+  await waitFor(async () => (await runCycle(t.opts)) && t.calls().length === 2, 'the engineer running');
+  await waitFor(() => existsSync(join(t.clone(), '.claude', 'worktrees', 'KAN-1-thing', 'half.txt')), 'its half work');
+  // The watcher dies without a word, and its session with it; a new watcher starts.
+  process.kill(t.calls()[1].pid, 'SIGKILL');
+  const opts = { ...t.opts };
+  await settle(opts);
+  assert.deepEqual(roles(t), [FULL[0], FULL[1], ...FULL.slice(1)]);
+  assert.match(t.calls()[2].note ?? '', /interrupted by a restart/);
+  const log = git(['-C', t.clone(), 'log', '--format=%s', 'feat/KAN-1-thing']);
+  assert.match(log, /^chore\(KAN-1\): wip before retry$/m);
+  assert.equal(git(['-C', t.clone(), 'show', 'feat/KAN-1-thing:half.txt']), 'half');
+  assert.equal(t.ghState().prs.length, 1);
+});
+
 test('never waits: while a role session sleeps, the board is polled and status.json lastPollAt advances', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
     script: team({ 'tech-lead': [{ sleep: 30_000 }] }) });
