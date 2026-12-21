@@ -52,6 +52,7 @@ test('never waits: while a role session sleeps, the board is polled and status.j
   const running = runWatcher({ ...t.opts, signal: controller.signal });
   try {
     await waitFor(() => status().session?.role === 'tech-lead', 'the tech lead running');
+    await waitFor(() => t.calls().length === 1, 'the tech lead call recorded');
     const first = status().lastPollAt;
     await waitFor(() => status().lastPollAt !== first, 'another poll');
     assert.equal(status().session?.role, 'tech-lead');
