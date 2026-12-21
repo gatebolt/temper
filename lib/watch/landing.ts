@@ -1,5 +1,6 @@
 import type { Card, Comment } from '../board.ts';
 import { openProjectPr } from '../land.ts';
+import type { LandResult } from '../land.ts';
 import { prStore } from '../prs.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import { distrustedConfig, runGit } from '../safe-git.ts';
@@ -140,52 +141,68 @@ function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean;
   return result.ok ? 'landed' : `failed: ${result.reason}`;
 }
 
+// A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it. One that
+// failed and is still in progress is handed to the watcher's fix round, then to the team within its budget.
+async function settleAfterLand(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, result: LandResult | null | undefined) {
+  const after = await ctx.board.getCard(card.id);
+  if (after.column === COLUMN.blocked) {
+    markBlocked(o, card);
+    await handBack(o, ctx, after);
+  }
+  const failed = result && !result.ok && !result.aborted && !result.skip;
+  if (failed && after.column === COLUMN.inProgress) {
+    await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
+    // Within the fix-round budget, the team fixes what the land refused.
+    const now = await ctx.board.getCard(card.id);
+    if (now.column === COLUMN.inProgress) landFailed(o, m, ctx, now, result.reason ?? 'land failed');
+  }
+}
+
+type Timer = { logged: boolean };
+
+async function landSteps(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card, timer: Timer) {
+  const log = async (start: number, how: string) => {
+    timer.logged = true;
+    await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
+  };
+  const target = baseOf(o, ctx, card);
+  const landStart = o.now();
+  setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
+  const result = await o.land({
+    card, board: ctx.board, clone: ctx.clone, host: ctx.host, target, projectId: ctx.projectId, prs,
+    sessions: loadCardState(o, card).sessions, version: m.version,
+    home: o.home, events: o.post, signal: o.signal, env: o.env, killGraceMs: o.limits.killGraceMs,
+  }).catch(async (err) => {
+    await log(landStart, `failed: ${firstLine(err)}`);
+    throw err;
+  });
+  ctx.dirty = true;
+  const how = landingOutcome(result);
+  if (how) await log(landStart, how);
+  if (o.signal?.aborted) return;
+  if (result) await afterLand(o, m, ctx, card, target, result);
+  await settleAfterLand(o, m, ctx, card, result);
+}
+
+// One card's land; an error is noted and the next card goes on.
+async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card) {
+  const timer: Timer = { logged: false };
+  try {
+    await landSteps(o, m, ctx, prs, card, timer);
+  } catch (err) {
+    ctx.dirty = true;
+    o.post(`watch: note — landing ${card.ticket} failed: ${firstLine(err)}`);
+  } finally {
+    setCurrent(o, m, null);
+  }
+  if (timer.logged && !o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
+}
+
 export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
   const prs = prStore(o.paths.prs);
   for (const card of ctx.cards.filter((c) => c.type !== null && c.labels.includes(LABEL.readyToLand))) {
     if (o.signal?.aborted) return;
-    let logged = false;
-    const log = async (start: number, how: string) => {
-      logged = true;
-      await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
-    };
-    try {
-      const target = baseOf(o, ctx, card);
-      const landStart = o.now();
-      setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
-      const result = await o.land({
-        card, board: ctx.board, clone: ctx.clone, host: ctx.host, target, projectId: ctx.projectId, prs,
-        sessions: loadCardState(o, card).sessions, version: m.version,
-        home: o.home, events: o.post, signal: o.signal, env: o.env, killGraceMs: o.limits.killGraceMs,
-      }).catch(async (err) => {
-        await log(landStart, `failed: ${firstLine(err)}`);
-        throw err;
-      });
-      ctx.dirty = true;
-      const how = landingOutcome(result);
-      if (how) await log(landStart, how);
-      if (o.signal?.aborted) return;
-      if (result) await afterLand(o, m, ctx, card, target, result);
-      const after = await ctx.board.getCard(card.id);
-      // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
-      if (after.column === COLUMN.blocked) {
-        markBlocked(o, card);
-        await handBack(o, ctx, after);
-      }
-      const failed = result && !result.ok && !result.aborted && !result.skip;
-      if (failed && after.column === COLUMN.inProgress) {
-        await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
-        // Within the fix-round budget, the team fixes what the land refused.
-        const now = await ctx.board.getCard(card.id);
-        if (now.column === COLUMN.inProgress) landFailed(o, m, ctx, now, result.reason ?? 'land failed');
-      }
-    } catch (err) {
-      ctx.dirty = true;
-      o.post(`watch: note — landing ${card.ticket} failed: ${firstLine(err)}`);
-    } finally {
-      setCurrent(o, m, null);
-    }
-    if (logged && !o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
+    await landOne(o, m, ctx, prs, card);
   }
 }
 
