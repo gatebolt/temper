@@ -539,3 +539,28 @@ test('an answer on an epic reruns its QA at the level that failed, else blocks',
 test('a died session with nothing recorded as running blocks with a reason', () => {
   assert.match(blockText(run(facts(), ended('s', { kind: 'died' })).actions), /no rule/);
 });
+
+// Fix round 2.
+
+test('a pr review blocked by the cost limit starts its round once the limit is raised', () => {
+  const changes = [{ id: 'rv1', text: 'rename foo' }];
+  const over = facts({ handoffs: TASKS_DONE, prChangesRequested: changes, costUsd: 5, costLimitUsd: 5 });
+  const blocked = run(over, { kind: 'tick' });
+  assert.deepEqual(kinds(blocked.actions), ['block']);
+  assert.deepEqual(blocked.counters.handledReviews, []);
+  const raised = run({ ...over, costLimitUsd: 10 }, { kind: 'tick' }, blocked.counters);
+  assert.deepEqual(started(raised.actions), { role: 'engineer', task: 'card', round: 1, tier: 'standard' });
+  assert.deepEqual(raised.counters.handledReviews, ['rv1']);
+});
+
+test('a pr changes round removes ready-to-land so the card goes through review, qa and check again', () => {
+  const f = facts({
+    handoffs: TASKS_DONE,
+    labels: ['ready-to-land'],
+    prChangesRequested: [{ id: 'rv1', text: 'rename foo' }],
+  });
+  const d = run(f, { kind: 'tick' });
+  const unlabel = d.actions.findIndex((a) => a.kind === 'unlabel' && a.name === 'ready-to-land');
+  assert.ok(unlabel >= 0, JSON.stringify(d.actions));
+  assert.ok(unlabel < d.actions.findIndex((a) => a.kind === 'start'));
+});

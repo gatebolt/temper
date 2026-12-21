@@ -43,16 +43,20 @@ function claimed(facts: CardFacts, counters: Counters): Decision {
   return actOnNext(facts, counters);
 }
 
-// Changes requested on the pull request become a card-level engineer round.
-// Each review's change requests get one round: its id is then handled.
+// Changes requested on the pull request become a card-level engineer round. A review's ids are
+// handled only once its round starts, so a start the cost limit blocks keeps them for later. The
+// round takes ready-to-land off, so the card-level review, QA and check run again before Ops.
 function tick(facts: CardFacts, counters: Counters): Decision {
   const asked = (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
   if (!asked.length) return stay(counters, WAIT);
-  const c = { ...counters, handledReviews: [...counters.handledReviews, ...new Set(asked.map((x) => x.id))] };
   const round = nextRound(facts, 'card', 'engineer');
   const tier = engineerTier({ n: 0, name: 'card', tier: 'standard', reason: '', files: [] }, round);
   const s = { role: 'engineer' as const, task: 'card' as const, round, tier, reason: 'changes requested on the PR' };
-  return stay(c, ...start(facts, { ...s, note: asked.map((x) => x.text).join('\n') }));
+  const actions = start(facts, { ...s, note: asked.map((x) => x.text).join('\n') });
+  if (!actions.some((a) => a.kind === 'start')) return stay(counters, ...actions);
+  const handledReviews = [...counters.handledReviews, ...new Set(asked.map((x) => x.id))];
+  const unland: Action[] = facts.labels.includes('ready-to-land') ? [{ kind: 'unlabel', name: 'ready-to-land' }] : [];
+  return stay({ ...counters, handledReviews }, ...unland, ...actions);
 }
 
 // The answer resets the caps and goes to the top role: the tech lead if it saw the problem.
