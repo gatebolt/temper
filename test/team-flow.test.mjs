@@ -95,12 +95,14 @@ test('a usage-limit pause ends once: said once, then the card goes on', async ()
   const limit = [{ stderr: `Claude AI usage limit reached|${reset}` }, { exit: 1 }];
   const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
     script: team({ 'KAN-1:tech-lead@1': limit }) });
-  await settle(t.opts);
-  assert.equal(t.calls().length, 1);
+  // Cycles go on through the pause and past its end; how many fall within it depends on the machine's speed.
   await waitFor(async () => (await runCycle(t.opts)) && t.calls().length >= 2, 'the tech lead again', { everyMs: 50 });
   await settle(t.opts);
   for (let i = 0; i < 5; i++) await runCycle(t.opts);
-  assert.equal(count(t.events(), 'watch: pause ended — the usage limit has reset'), 1, t.events());
+  assert.match(t.events(), /^KAN-1 watch: paused until /m);
+  assert.equal(roles(t).filter((r) => r === FULL[0]).length, 2, 'the tech lead once more after the pause, then on');
+  assert.equal(count(t.events(), 'watch: pause ended — the usage limit has reset'), 1,
+    t.events().split('\n').filter((l) => /pause|tech-lead|land:/.test(l)).join('\n'));
   assert.equal(t.ghState().prs.length, 1);
 });
 
