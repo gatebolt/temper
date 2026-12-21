@@ -90,6 +90,7 @@ import {
 import { rightsProblem } from './watch/bot-rights.ts';
 import { forbidden, isForbidden, onBoard, skip } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
+import { block, watcherFixRound } from './watch/block.ts';
 
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
@@ -133,29 +134,6 @@ async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: str
   } catch (err) {
     o.post(`watch: note — time and cost of ${top.ticket} failed: ${firstLine(err)}`);
   }
-}
-
-async function block(
-  o: Options,
-  ctx: Ctx,
-  card: Card,
-  reason: string,
-  gotTo: string | false | null,
-  warning: string | null = null,
-) {
-  const note =
-    gotTo === false ? `Needs you: ${reason}` : `Needs you: ${reason}. Got to: ${gotTo ?? 'no progress line yet'}`;
-  await ctx.board.moveCard(card.id, COLUMN.blocked, redact(warning ? `${note}\n${warning}` : note, o.secrets()));
-  markBlocked(o, card);
-  await handBack(o, ctx, card);
-  o.post(`${card.ticket} watch: blocked — ${reason}`);
-}
-
-// A move back to In Progress the watcher made (a failed land, red CI, a conflict with main) is a fix round.
-async function watcherFixRound(o: Options, ctx: Ctx, card: Card, gotTo: string) {
-  const state = loadCardState(o, { ...card, column: COLUMN.inProgress });
-  const over = addFixRound(o, card, state);
-  if (over) await block(o, ctx, card, `budget exceeded — ${over}`, gotTo);
 }
 
 function hasOwnCommits(clone: string, main: string) {
