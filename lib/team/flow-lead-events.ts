@@ -12,12 +12,13 @@ import { COLUMN } from '../workflow.ts';
 import { act } from './act.ts';
 import { loadCounters, saveCounters } from './counters-store.ts';
 import { decide } from './decide.ts';
+import { reviewRecord } from './display.ts';
 import { gatherFacts } from './facts.ts';
 import { pauseEnd } from './pause-time.ts';
 import { fillSummary, type Running } from './flow-lead-session.ts';
 import { withShots } from './qa-shots.ts';
 import type { AgentRunner } from './runner.ts';
-import type { Action, Decision, Event, TeamSettings } from './types.ts';
+import type { Action, CardFacts, Decision, Event, TeamSettings } from './types.ts';
 import { userEvents } from './user-moves.ts';
 import type { WriteQueue } from './write-queue.ts';
 
@@ -158,6 +159,12 @@ function holdPr(f: Flow, card: Card, event: Event, actions: Action[]) {
   if (event.kind === 'tick' && actions.some(isStart)) prStore(f.o.paths.prs).update(card.id, { phase: 'fixing' });
 }
 
+// Ops writes the card's review record from its committed handoffs as it readies the card to land.
+const withRecord = (facts: CardFacts, d: Decision): Decision => ({
+  ...d,
+  actions: d.actions.map((a) => (a.kind === 'ready-to-land' ? { ...a, record: reviewRecord(facts.handoffs) } : a)),
+});
+
 // A usage limit's pause: until its reset, or a fixed wait when the reset can't be read, which is said.
 function pausedUntil(o: CycleOptions, until: string): number | null {
   const at = pauseEnd(until, o.now(), o.limits.backoffMaxMs);
@@ -171,7 +178,7 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
   const { o, m } = f;
   const facts = await gatherFacts(o, ctx, card, o.limits);
   const given = event.kind === 'session-ended' ? await withShots(ctx, card, facts, fillSummary(event, facts)) : event;
-  const d = parkedOr(card, decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings));
+  const d = withRecord(facts, parkedOr(card, decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings)));
   const parked = isParked(card);
   const rest = withUnblock(card, event, d.actions).filter((a) => !isStart(a));
   holdPr(f, card, event, d.actions);

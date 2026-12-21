@@ -2,6 +2,7 @@
 // sessions through startRole. Returns the events that came back, the session it started, and a pause's end.
 import { randomUUID } from 'node:crypto';
 import type { Card } from '../board.ts';
+import { withSection } from '../description.ts';
 import { redact } from '../events.ts';
 import { writePause } from '../vm/pause.ts';
 import { handBack, markBlocked } from '../watch/card-state.ts';
@@ -107,16 +108,23 @@ function bugCard(a: Act, action: Extract<Action, { kind: 'bug-card' }>) {
   });
 }
 
-function git(a: Act, kind: 'merge-base' | 'wip-commit' | 'ready-to-land') {
+// The review record goes on the card before the label, so the land that the label lets in reads it.
+function readyToLand(a: Act, wt: Parameters<typeof removeScratch>[0], record: string | undefined) {
+  removeScratch(wt, a.card.ticket);
+  if (record !== undefined) {
+    const body = clean(a, record);
+    a.q.push(() => a.ctx.board.rewriteDescription(a.card, (text) => withSection(text, 'Review record', body)));
+  }
+  a.q.push(() => a.ctx.board.label(a.card.id, LABEL.readyToLand));
+}
+
+function git(a: Act, action: Extract<Action, { kind: 'merge-base' | 'wip-commit' | 'ready-to-land' }>) {
   const base = baseOf(a.o, a.ctx, a.card);
   const wt = ensureWorktree(a.ctx, a.card, base);
-  if (kind === 'wip-commit') wipCommit(wt, a.card.ticket);
-  else if (kind === 'merge-base') {
+  if (action.kind === 'wip-commit') wipCommit(wt, a.card.ticket);
+  else if (action.kind === 'merge-base') {
     if (mergeBase(wt, base) === 'conflict') a.out.events.push({ kind: 'landing-conflict' });
-  } else {
-    removeScratch(wt, a.card.ticket);
-    a.q.push(() => a.ctx.board.label(a.card.id, LABEL.readyToLand));
-  }
+  } else readyToLand(a, wt, action.record);
 }
 
 // The board writes that are one call each, queued.
@@ -148,7 +156,7 @@ async function one(a: Act, action: Action) {
     case 'merge-base':
     case 'wip-commit':
     case 'ready-to-land':
-      return git(a, action.kind);
+      return git(a, action);
     default:
       return boardWrite(a, action);
   }

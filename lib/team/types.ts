@@ -112,7 +112,8 @@ export type Action =
   | { kind: 'move'; column: string }
   | { kind: 'merge-base' }
   | { kind: 'wip-commit' }
-  | { kind: 'ready-to-land' }
+  // record: the review record the shell writes on the card for its PR, from the committed handoffs.
+  | { kind: 'ready-to-land'; record?: string }
   | { kind: 'bug-card'; blocks: string; text: string }
   | { kind: 'pause'; until?: string }
   | { kind: 'wait' };

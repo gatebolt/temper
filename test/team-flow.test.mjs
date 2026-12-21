@@ -27,6 +27,7 @@ test('claim to PR: tech lead, one task engineer and reviewer, QA, check, then la
   assert.deepEqual(roles(t), FULL);
   assert.match(t.prompts()[0], /^\/temper:role-tech-lead KAN-1 task=card round=1 session=\S+ base=main$/);
   assert.equal(t.ghState().prs.length, 1);
+  assert.match(t.ghState().prs[0].body, /^- Review of task 1, round 1: clean\n {2}- none\n- Check, round 1: clean\n {2}- none/);
   assert.equal(await t.column('s'), 'In Progress');
   const comments = t.comments('s');
   assert.ok(comments.some((c) => /^🔧 temper: \*\*tech-lead\*\* · strong \(opus\) · /.test(c)), comments.join('\n'));

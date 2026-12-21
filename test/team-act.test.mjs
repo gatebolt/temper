@@ -209,6 +209,26 @@ test('act ready-to-land removes .scratch before labelling', async () => {
   assert.ok((await s.board.getCard(s.task.id)).labels.includes('ready-to-land'));
 });
 
+test("act ready-to-land writes the card's review record before the label, in place of any older one", async () => {
+  const s = await setup();
+  await s.board.updateCard(s.task.id, { description: 'The ask.\n\n## Review record\n\nstale\n\n## Notes\n\nkept' });
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  let atLabel = null;
+  const q = { push: (w) => s.q.push(async () => {
+    const card = await s.board.getCard(s.task.id);
+    if (!card.labels.includes('ready-to-land')) atLabel = card.description;
+    await w();
+  }), flush: () => s.q.flush() };
+  const record = `- Check, round 1: clean\n  - minor: m1 a token ${TOKEN}`;
+  await act(s.o, { safetyNet: 'x' }, s.ctx, s.card, [{ kind: 'ready-to-land', record }], q, null, null);
+  await q.flush();
+  const { description, labels } = await s.board.getCard(s.task.id);
+  assert.ok(labels.includes('ready-to-land'));
+  assert.equal(description,
+    'The ask.\n\n## Review record\n\n- Check, round 1: clean\n  - minor: m1 a token [redacted]\n\n## Notes\n\nkept');
+  assert.ok(atLabel?.includes('- Check, round 1: clean'), 'written before the label');
+});
+
 test('board writes go through the write queue, with secrets redacted', async () => {
   const s = await setup();
   const pushed = [];

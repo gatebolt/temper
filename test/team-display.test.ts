@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blockedNote, endedSummary, pointsLabel, roleComment, roleLabel, taskCount } from '../lib/team/display.ts';
+import {
+  blockedNote,
+  endedSummary,
+  pointsLabel,
+  reviewRecord,
+  roleComment,
+  roleLabel,
+  taskCount,
+} from '../lib/team/display.ts';
+import type { Handoff } from '../lib/team/types.ts';
 
 test('labels name the role and the points', () => {
   assert.equal(roleLabel('tech-lead'), 'role:tech-lead');
@@ -63,4 +72,40 @@ test('the blocked note holds every question with its options and recommendation'
   assert.match(text, /Recommendation: REST/);
   assert.match(text, /Answer:/);
   assert.equal((text.match(/Recommendation:/g) ?? []).length, 1, 'an empty recommendation is left out');
+});
+
+const handoff = (over: Partial<Handoff>): Handoff => ({
+  task: 'card',
+  role: 'reviewer',
+  round: 1,
+  sessionId: 's',
+  fields: {},
+  questions: [],
+  stuck: null,
+  ...over,
+});
+
+test("the review record lists every review's and check's verdict and findings, minor ones included", () => {
+  const record = reviewRecord([
+    handoff({ role: 'check', fields: { verdict: 'clean', findings: ['minor: m1 the name could be shorter'] } }),
+    handoff({ task: 1, round: 2, fields: { verdict: 'clean', findings: ['none'] } }),
+    handoff({ task: 1, fields: { verdict: 'blocking', findings: ['blocking: f1 the parser drops a line'] } }),
+    handoff({ role: 'engineer', task: 1, fields: { commit: 'abc', tests: 'pass' } }),
+    handoff({ task: 2, fields: { verdict: 'clean', findings: 'none' }, stuck: 'git broke' }),
+  ]);
+  assert.equal(
+    record,
+    [
+      '- Review of task 1, round 1: blocking',
+      '  - blocking: f1 the parser drops a line',
+      '- Review of task 1, round 2: clean',
+      '  - none',
+      '- Check, round 1: clean',
+      '  - minor: m1 the name could be shorter',
+    ].join('\n'),
+  );
+});
+
+test('a card with no review or check says so in its record', () => {
+  assert.equal(reviewRecord([]), 'No review or check ran on this card.');
 });
