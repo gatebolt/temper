@@ -1,9 +1,8 @@
 // One card session at a time, across every linked board.
-import { checkResult, sessionComment } from './session-comment.ts';
+import { sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { movedTo } from './board.ts';
 import type { Card } from './board.ts';
 import { redact } from './events.ts';
 import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
@@ -14,7 +13,7 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { prStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
 import type { Usage } from './relay.ts';
-import { runGitAsync, safeGit, ticketBranches } from './safe-git.ts';
+import { safeGit, ticketBranches } from './safe-git.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import type { Session } from './session.ts';
 import { sessionEntry } from './time-cost.ts';
@@ -22,7 +21,7 @@ import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { versionText } from './version.ts';
-import { COLUMN, LABEL, hasEnded, pickAcross, wrapUpDue } from './workflow.ts';
+import { COLUMN, LABEL, pickAcross, wrapUpDue } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
 import {
   ClaudeMissing,
@@ -32,13 +31,13 @@ import {
   WatchRefused,
   resolveClaude,
 } from './watch/refusals.ts';
-import type { CardRun, CardState, Ctx, CycleOptions, Job, Memo, Moves, Options, WatchOptions } from './watch/types.ts';
+import type { CardRun, CardState, Ctx, CycleOptions, Job, Memo, Options, WatchOptions } from './watch/types.ts';
 import { writeJson } from './watch/json-file.ts';
 import { asPicked, sessionGone, setCurrent, writeStatus } from './watch/status.ts';
 import { readGithubTokens } from './watch/github-tokens.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
 import { memoOf, resolveOptions } from './watch/options.ts';
-import { addFixRound, cardFile, costOver, loadCardState, markBlocked, resetAnswered } from './watch/card-state.ts';
+import { cardFile, costOver, loadCardState, markBlocked, resetAnswered } from './watch/card-state.ts';
 import { isForbidden, onBoard } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block } from './watch/block.ts';
@@ -48,7 +47,7 @@ import { baseOf } from './watch/project-branch.ts';
 import { upkeepAll } from './watch/pr-upkeep.ts';
 import { openProjectPrFor, projectPrs } from './watch/project-prs.ts';
 import { landAll } from './watch/landing.ts';
-import { followUps, sortByCreated } from './watch/follow-ups.ts';
+import { followUps } from './watch/follow-ups.ts';
 import { rollUpStart, rollUps } from './watch/roll-ups.ts';
 import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
 import { stopIfUpdated, updatedWarning, versionsLine } from './watch/version-check.ts';
@@ -56,6 +55,7 @@ import { pausedNow } from './watch/pause.ts';
 import { deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
 import { safetyNetReady } from './watch/safety-net-ready.ts';
 import { onVm, startCard } from './watch/card-spawn.ts';
+import { endState, headOf, watchMoves } from './watch/card-moves.ts';
 
 const READABLE_TYPE = 'text/markdown';
 
@@ -74,61 +74,6 @@ const INVITE_CHECK_MS = 5 * 60_000;
 function sayResume(o: Options, ctx: Ctx, card: Card, branch: string | undefined) {
   const at = () => safeGit(ctx.clone, ['rev-parse', '--short', `refs/heads/${branch}`]);
   o.post(`${card.ticket} watch: resume — ${branch ? `resuming from branch ${branch} at ${at()}` : 'no branch yet'}`);
-}
-
-// The card's branch head, read in the clone: never git inside the card's worktree.
-async function headOf(ctx: Ctx, ticket: string): Promise<string | null> {
-  try {
-    const [branch, other] = ticketBranches(ctx.clone, ticket);
-    if (!branch || other) return null;
-    return (await runGitAsync(['-C', ctx.clone, 'rev-parse', `refs/heads/${branch}`])).trim();
-  } catch {
-    return null;
-  }
-}
-
-// Undefined for a card deleted from the board.
-async function endState(ctx: Ctx, card: Card) {
-  const cards = await ctx.board.listCards();
-  const after = cards.find((c) => c.id === card.id);
-  return after && { ended: hasEnded(after, cards), column: after.column };
-}
-
-// Every move posts a `Moved to` comment: reading those, not polling the column, catches a bounce between ticks. A
-// move is progress; an epic sent back from Testing (its whole-flow cycle failed) is a fix round, and `over` is the
-// first one past the budget.
-async function watchMoves(o: Options, ctx: Ctx, card: Card, state: CardState): Promise<Moves> {
-  const seen = new Set((await ctx.board.comments(card)).map((c) => c.id));
-  const before = new Set(seen);
-  let column = card.column;
-  const watch: Moves = {
-    over: null,
-    async checkResult() {
-      const posted = sortByCreated(await ctx.board.comments(card)).filter((c) => !before.has(c.id));
-      return (
-        posted
-          .map((c) => checkResult(c.content))
-          .filter(Boolean)
-          .at(-1) ?? null
-      );
-    },
-    async read() {
-      let moved = false;
-      for (const c of sortByCreated(await ctx.board.comments(card))) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        const to = movedTo(c.content);
-        if (!to) continue;
-        moved = true;
-        if (card.type === 'epic' && column === COLUMN.testing && to === COLUMN.inProgress) {
-          watch.over ??= addFixRound(o, card, state);
-        }
-        column = to;
-      }
-      return moved;
-    },
-  };
-  return watch;
 }
 
 async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Job, head: string | null) {
