@@ -11,7 +11,7 @@ import { afterLand, landedEvents } from '../lib/watch/after-land.ts';
 import { upkeepAll } from '../lib/watch/landing.ts';
 import { DEFAULT_TEAM_SETTINGS } from '../lib/watch/settings.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { ID, blockedNote, count, git, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
+import { ID, blockedNote, count, git, result, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
 
 const FULL = [
   '/temper:role-tech-lead KAN-1 task=card round=1',
@@ -43,6 +43,21 @@ test('a dead session is retried once with its work saved as WIP', async () => {
   assert.equal(git(['-C', t.clone(), 'show', 'feat/KAN-1-thing:half.txt']), 'half');
   assert.equal(t.ghState().prs.length, 1);
 });
+
+// An Investigator's report on the engineer's trouble: a product failure on this card.
+const REPORT = { fields: { path: 'B', affects: 'this card', cause: 'the build broke', evidence: ['the log'] } };
+const INVESTIGATOR = '/temper:role-investigator KAN-1 task=1 round=1';
+
+test('an Investigator running alone keeps its card: nothing reruns beside it, and its report routes the trouble',
+  async () => {
+    const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+      script: team({ 'KAN-1:engineer@1': [result()], investigator: [{ sleep: 1500 }, { handoff: REPORT }, result()] }) });
+    await settle(t.opts);
+    assert.deepEqual(roles(t).slice(0, 4), [FULL[0], FULL[1], INVESTIGATOR, FULL[1]]);
+    assert.match(t.calls()[3].note ?? '', /the build broke/, 'the fix round carries the report');
+    assert.deepEqual(roles(t).slice(4), FULL.slice(2));
+    assert.equal(t.ghState().prs.length, 1);
+  });
 
 test('never waits: while a role session sleeps, the board is polled and status.json lastPollAt advances', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],

@@ -285,7 +285,9 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   }
   flag.done();
   const free = () => !c.held() && !st.running.some(isBuilding);
-  if (free() && !(await startQueued(c, ctxs)) && free()) busy = (await claim(f, ctxs, touched)) || busy;
+  // Nothing is claimed while an Investigator runs, even alone: the claim would rerun the role it looks at.
+  const idle = () => free() && st.running.length === 0;
+  if (free() && !(await startQueued(c, ctxs)) && idle()) busy = (await claim(f, ctxs, touched)) || busy;
   await flush(c);
   // The Initiative's time and cost, once what each session's end led to is on the board.
   for (const e of found.filter((x) => x.event.kind === 'session-ended'))
