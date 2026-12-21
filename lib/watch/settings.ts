@@ -15,7 +15,6 @@ import type { TeamSettings, Tier } from '../team/types.ts';
 export type Limits = {
   fixRounds: number;
   killGraceMs: number;
-  endGraceMs: number;
   backoffMs: number;
   backoffMaxMs: number;
   tickMs: number;
@@ -24,7 +23,6 @@ export type Limits = {
   uploadLimitBytes: number;
   stopMs: number;
   treeLimitBytes: number;
-  quietMs: number;
 };
 
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
@@ -33,13 +31,11 @@ export const STOP_MS = 60_000;
 export const DEFAULT_LIMITS = {
   fixRounds: 3,
   killGraceMs: KILL_GRACE_MS,
-  endGraceMs: 60_000,
   backoffMs: 65_000,
   backoffMaxMs: 600_000,
   refusalWaitMs: 300_000,
   stopMs: STOP_MS,
   treeLimitBytes: TREE_LIMIT_BYTES,
-  quietMs: 5 * 60_000,
   // How soon the watcher looks again after a cycle with a session running or work done; an idle one waits pollMs.
   tickMs: 30_000,
 };
