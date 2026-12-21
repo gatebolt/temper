@@ -48,12 +48,13 @@ function startNote(action: Extract<Action, { kind: 'start' }>) {
 
 async function start(a: Act, action: Extract<Action, { kind: 'start' }>) {
   const { role, task, round, tier } = action;
-  const note = startNote(action);
+  const text = startNote(action);
+  const note = text && clean(a, text);
   await startStep(a, { role, task, round, tier, ...(note ? { note } : {}) });
 }
 
 async function investigate(a: Act, action: Extract<Action, { kind: 'investigate' }>) {
-  const note = `${action.about}\n\n${subjectLine(action.subject)}`;
+  const note = clean(a, `${action.about}\n\n${subjectLine(action.subject)}`);
   await startStep(a, { role: 'investigator', task: action.subject.task, round: 1, tier: 'standard', note });
 }
 

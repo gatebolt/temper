@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { CONTAINER_RUN_MS, prepare, removeLeftovers } from '../card-container.ts';
@@ -291,12 +291,14 @@ export type RoleSession = {
 const roleFile = (o: Options, ticket: string, sessionId: string, name: string) =>
   path.join(o.paths.cards, `${ticket}.${sessionId}.${name}`);
 
-// The note goes to the role as a file it reads, never as text on its command line.
+// The note goes to the role as a file it reads, never as text on its command line; only the owner can read it, and
+// it is deleted as the session ends.
+const noteFile = (o: Options, card: Card, step: RoleStep) => roleFile(o, card.ticket, step.sessionId, 'note.md');
 function writeNote(o: Options, card: Card, step: RoleStep) {
   if (step.note === undefined) return undefined;
-  const file = roleFile(o, card.ticket, step.sessionId, 'note.md');
+  const file = noteFile(o, card, step);
   mkdirSync(o.paths.cards, { recursive: true });
-  writeFileSync(file, `${step.note}\n`);
+  writeFileSync(file, `${step.note}\n`, { mode: 0o600 });
   return file;
 }
 
@@ -378,6 +380,7 @@ function roleSession(
   const end = () =>
     (ending ??= (async () => {
       const exit = run.ended();
+      rmSync(noteFile(o, card, step), { force: true });
       session.keys = await keys.endSession(step.sessionId).catch((err) => {
         o.post(`${card.ticket} watch: note — key not ended: ${firstLine(err)}`);
         return [];

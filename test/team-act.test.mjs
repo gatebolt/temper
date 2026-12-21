@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { createBoard } from '../lib/board.ts';
@@ -15,6 +15,7 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
+import { waitFor } from './helpers/wait-for.mjs';
 import { ROOT } from './helpers/watch-setup.mjs';
 
 sealProcessEnv();
@@ -75,12 +76,15 @@ async function setup() {
   const q = createWriteQueue({ perMinute: 100, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     say: (l) => posted.push(l) });
   const started = [];
+  const runs = { exit: null };
   const runner = {
     command: () => ({ command: 'x', args: [] }),
     model: () => 'model-x',
+    // A run ends when the test sets `exit`, or once stopped.
     start: (spec) => {
       started.push(spec);
-      return { ended: () => null, stop: async () => {} };
+      return { ended: () => runs.exit, stop: async () => void (runs.exit = { code: null, signal: 'SIGTERM',
+        lastLines: [], errorLines: [] }) };
     },
     classifyEnd: () => ({ kind: 'ok' }),
   };
@@ -89,7 +93,7 @@ async function setup() {
   const branch = 'feat/KAN-1-the-thing';
   const head = (ref = branch) => git('-C', clone, 'log', '-1', '--format=%s', ref);
   const comments = () => fake.state.comments.filter((c) => c.taskId === task.id).map((c) => c.content);
-  return { o, ctx, card, q, run, worktree, branch, head, posted, started, board, task, epic, comments, seed, host,
+  return { runs, o, ctx, card, q, run, worktree, branch, head, posted, started, board, task, epic, comments, seed, host,
     clone, project };
 }
 
@@ -286,4 +290,34 @@ test('a write to a card deleted from the board is dropped, and the writes behind
   assert.equal(s.q.failed().length, 1);
   assert.match(s.q.failed()[0].error, /no card matches/);
   assert.ok(s.posted.includes('after'));
+});
+
+test('a note has no secret in it, and only its owner can read it', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r', note: `key ${TOKEN}` }]);
+  await s.run([{ kind: 'investigate', about: `saw ${TOKEN}`, subject: { role: 'engineer', task: 1, round: 1 } }]);
+  for (const spec of s.started) {
+    assert.ok(!readFileSync(spec.note, 'utf8').includes(TOKEN));
+    assert.equal(statSync(spec.note).mode & 0o777, 0o600);
+  }
+});
+
+test('a note is deleted when the poll sees its session end', async () => {
+  const s = await setup();
+  const { started } = await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r',
+    note: 'n' }]);
+  const { note } = s.started[0];
+  assert.equal(started.poll(Date.now()).state, 'running');
+  assert.ok(existsSync(note));
+  s.runs.exit = { code: 0, signal: null, lastLines: [], errorLines: [] };
+  await waitFor(() => started.poll(Date.now()).state === 'ended', 'the session to end');
+  assert.ok(!existsSync(note));
+});
+
+test('a note is deleted when its session is stopped', async () => {
+  const s = await setup();
+  const { started } = await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r',
+    note: 'n' }]);
+  await s.run([{ kind: 'stop' }], started);
+  assert.ok(!existsSync(s.started[0].note));
 });

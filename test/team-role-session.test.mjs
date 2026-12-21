@@ -111,12 +111,15 @@ test('a role session runs in the card worktree with the contract 1 prompt and th
   assert.equal(call.env.TEMPER_CARD, TICKET);
 });
 
-test('a note is written to a file the prompt names', async () => {
-  const s = setup({ '*': [{ result: {} }] });
-  await endOf(await s.start({ ...STEP, note: 'Use the second option.' }));
+test('a note is written to a file the prompt names, there while the session runs and gone after', async () => {
+  const s = setup({ '*': [{ sleep: 500 }, { result: {} }] });
+  const session = await s.start({ ...STEP, note: 'Use the second option.' });
+  await waitFor(() => s.calls().length > 0, 'the session to start');
   const note = s.calls()[0].argv[1].match(/ note=(\S+)$/)?.[1];
   assert.ok(note, 'the prompt names a note file');
   assert.equal(readFileSync(note, 'utf8'), 'Use the second option.\n');
+  await endOf(session);
+  assert.ok(!existsSync(note));
 });
 
 test('poll reports the end with usage from the result', async () => {
