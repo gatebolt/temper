@@ -91,16 +91,16 @@ function removeWorktrees(o: CycleOptions, ctx: Ctx, card: Card) {
 }
 
 // Into the state folder at once: the land is done, and what it leads to must outlive a restart.
-const queueOn = (o: CycleOptions, ctx: Ctx) => (l: Landing) => addLanding(o, { projectId: ctx.projectId, ...l });
+export const queue = (o: CycleOptions, ctx: Ctx, l: Landing) => addLanding(o, { projectId: ctx.projectId, ...l });
 
 // Main into the project branch; a conflict is a main-conflict on the Initiative, which files a Bug for it.
-function takeInMain(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, who: string) {
+function takeInMain(o: CycleOptions, ctx: Ctx, initiative: Card, branch: string, who: string) {
   try {
     const merged = mergeMain(o, ctx, branch);
     if (merged === 'merged') o.post(`${who} land: main — merged ${ctx.main} into ${branch}`);
     if (!Array.isArray(merged)) return;
     o.post(`${who} land: main — ${ctx.main} conflicts with ${branch} in ${merged.join(', ')}`);
-    queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'main-conflict', files: merged } });
+    queue(o, ctx, { cardId: initiative.id, event: { kind: 'main-conflict', files: merged } });
   } catch (err) {
     o.post(`${who} watch: note — merging ${ctx.main} into ${branch} failed: ${firstLine(err)}`);
   }
@@ -114,23 +114,23 @@ export async function afterLand(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, 
   const cards = await ctx.board.listCards();
   const top = topOf(cards.find((c) => c.id === card.id) ?? card, cards);
   if (target !== ctx.main && card.type !== 'initiative' && top.type === 'initiative') {
-    takeInMain(o, m, ctx, top, target, card.ticket);
+    takeInMain(o, ctx, top, target, card.ticket);
     const prs = prStore(o.paths.prs);
     if (prs.get(top.id)?.phase === 'fixing') prs.update(top.id, { phase: 'ci', noneSeen: 0 });
   }
-  for (const l of landedEvents(cards, card)) queueOn(o, ctx)(l);
+  for (const l of landedEvents(cards, card)) queue(o, ctx, l);
 }
 
 // A land the gates or git refused, on a card still In Progress: the reason goes to decide as Path B.
-export function landFailed(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, reason: string) {
+export function landFailed(o: CycleOptions, ctx: Ctx, card: Card, reason: string) {
   const line = redact(reason.split('\n')[0], o.secrets());
-  queueOn(o, ctx)({ cardId: card.id, event: { kind: 'land-failed', reason: line } });
+  queue(o, ctx, { cardId: card.id, event: { kind: 'land-failed', reason: line } });
 }
 
 const LOG_LINES = 30;
 
 // The failed CI run's last lines on the branch, redacted.
-function failedLog(o: CycleOptions, ctx: Ctx, branch: string) {
+export function failedLog(o: CycleOptions, ctx: Ctx, branch: string) {
   let log: string;
   try {
     log = ctx.host.failedLog(branch).split('\n').slice(-LOG_LINES).join('\n');
@@ -141,18 +141,8 @@ function failedLog(o: CycleOptions, ctx: Ctx, branch: string) {
 }
 
 // A project PR that upkeep finds red or conflicting with main: each is a Bug card on the Initiative, not a session.
-export function projectPrTrouble(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, did: string) {
-  if (did === 'conflict') return takeInMain(o, m, ctx, initiative, branch, initiative.ticket);
+export function projectPrTrouble(o: CycleOptions, ctx: Ctx, initiative: Card, branch: string, did: string) {
+  if (did === 'conflict') return takeInMain(o, ctx, initiative, branch, initiative.ticket);
   if (did !== 'fix') return;
-  queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: failedLog(o, ctx, branch) } });
-}
-
-// A card's own PR that conflicts with main: the Flow lead routes it to the Engineer's `Conflict:` round.
-export function conflictOn(o: CycleOptions, ctx: Ctx, card: Card) {
-  queueOn(o, ctx)({ cardId: card.id, event: { kind: 'landing-conflict' } });
-}
-
-// A card's own PR that upkeep finds red: a ci-red on the card, which the Flow lead routes to a fix round.
-export function ciRed(o: CycleOptions, ctx: Ctx, card: Card, branch: string) {
-  queueOn(o, ctx)({ cardId: card.id, event: { kind: 'ci-red', log: failedLog(o, ctx, branch) } });
+  queue(o, ctx, { cardId: initiative.id, event: { kind: 'project-ci-red', log: failedLog(o, ctx, branch) } });
 }

@@ -4,7 +4,7 @@ import { type Options, type CycleOptions, type Ctx, type Memo } from './options.
 import { writeStatus } from './status.ts';
 import { sessionGone, stopIfUpdated, pausedNow, newVersion } from './refusals.ts';
 import { handBackLeftovers, resetAnswered } from './card-state.ts';
-import { noteUntyped, onBoard, openBoards, refresh, resumeInitiatives, projectBlocks } from './boards.ts';
+import { noteUntyped, onBoard, openBoards, refresh, refreshIfDirty, resumeInitiatives, projectBlocks } from './boards.ts';
 import { upkeepAll, landAll, projectPrs } from './landing.ts';
 import { followUps, rollUps } from './follow-ups.ts';
 import { safetyNetReady } from '../team/role-session.ts';
@@ -40,14 +40,14 @@ export async function cycle(o: CycleOptions, m: Memo) {
   await upkeepAll(o, m, ctxs);
   dropRefused();
   await eachBoard(async (ctx) => {
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
+    await refreshIfDirty(ctx);
     await landAll(o, m, ctx);
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
+    await refreshIfDirty(ctx);
     await followUps(o, ctx);
     await rollUps(ctx);
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
+    await refreshIfDirty(ctx);
     await projectPrs(o, m, ctx);
-    if (ctx.dirty) { await refresh(ctx); ctx.dirty = false; }
+    await refreshIfDirty(ctx);
     await handBackLeftovers(o, ctx);
   });
   writeStatus(o, m);

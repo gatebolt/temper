@@ -100,33 +100,31 @@ const LIMIT_CHECKS: Record<keyof SandboxLimits, [(v: unknown) => boolean, string
   processes: [positiveInt, 'a positive whole number'],
 };
 
-function sandboxLimitsFrom(given: unknown): SandboxLimits {
-  if (given === undefined) return { ...DEFAULT_SANDBOX_LIMITS };
+const isModel = (v: unknown) => typeof v === 'string' && Boolean(v.trim());
+const TIER_CHECKS: Record<Tier, [(v: unknown) => boolean, string]> = {
+  basic: [isModel, 'a model name'],
+  standard: [isModel, 'a model name'],
+  strong: [isModel, 'a model name'],
+};
+
+// An object setting: each key one it knows (`what` names the kind), each value passing its check, over the defaults.
+function objectOf<T extends object>(
+  name: string,
+  given: unknown,
+  defaults: T,
+  checks: Record<keyof T, [(v: unknown) => boolean, string]>,
+  what: string,
+): T {
+  if (given === undefined) return { ...defaults };
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error('~/.config/temper/watch.json: sandboxLimits must be an object');
+    throw new Error(`~/.config/temper/watch.json: ${name} must be an object`);
   }
   for (const [key, value] of Object.entries(given)) {
-    if (!Object.hasOwn(LIMIT_CHECKS, key))
-      throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} isn't a limit`);
-    const [valid, wanted] = LIMIT_CHECKS[key as keyof SandboxLimits];
-    if (!valid(value)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} must be ${wanted}`);
+    if (!Object.hasOwn(checks, key)) throw new Error(`~/.config/temper/watch.json: ${name}.${key} isn't ${what}`);
+    const [valid, wanted] = checks[key as keyof T];
+    if (!valid(value)) throw new Error(`~/.config/temper/watch.json: ${name}.${key} must be ${wanted}`);
   }
-  return { ...DEFAULT_SANDBOX_LIMITS, ...given };
-}
-
-function modelTiersFrom(given: unknown): ModelTiers {
-  if (given === undefined) return { ...DEFAULT_MODEL_TIERS };
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error('~/.config/temper/watch.json: modelTiers must be an object');
-  }
-  for (const [tier, model] of Object.entries(given)) {
-    if (!Object.hasOwn(DEFAULT_MODEL_TIERS, tier))
-      throw new Error(`~/.config/temper/watch.json: modelTiers.${tier} isn't a tier`);
-    if (typeof model !== 'string' || !model.trim()) {
-      throw new Error(`~/.config/temper/watch.json: modelTiers.${tier} must be a model name`);
-    }
-  }
-  return { ...DEFAULT_MODEL_TIERS, ...given };
+  return { ...defaults, ...given };
 }
 
 type Settings = typeof DEFAULT_SETTINGS;
@@ -183,20 +181,13 @@ function checkUploadSandboxUpdate(settings: Settings) {
 
 export function readWatchSettings({ home = os.homedir() } = {}): Settings {
   const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) {
-    return {
-      ...DEFAULT_SETTINGS,
-      sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS },
-      modelTiers: { ...DEFAULT_MODEL_TIERS },
-    };
-  }
-  const given = readGiven(file);
+  const given = existsSync(file) ? readGiven(file) : {};
   const settings = {
     ...DEFAULT_SETTINGS,
     ...given,
-    sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
+    sandboxLimits: objectOf('sandboxLimits', given.sandboxLimits, DEFAULT_SANDBOX_LIMITS, LIMIT_CHECKS, 'a limit'),
     watch: parseWatchList(given.watch),
-    modelTiers: modelTiersFrom(given.modelTiers),
+    modelTiers: objectOf('modelTiers', given.modelTiers, DEFAULT_MODEL_TIERS, TIER_CHECKS, 'a tier'),
   };
   checkCostAndTime(settings);
   checkTeamCaps(settings);

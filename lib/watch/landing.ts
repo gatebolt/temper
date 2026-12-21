@@ -13,7 +13,7 @@ import {
   logTime, refreshTimeAndCost, loadCardState, sessionsOf, handBack, markBlocked, watcherFixRound, isForbidden,
 } from './card-state.ts';
 import { forbidden } from './boards.ts';
-import { afterLand, ciRed, conflictOn, landFailed, projectPrTrouble } from './after-land.ts';
+import { afterLand, failedLog, landFailed, projectPrTrouble, queue } from './after-land.ts';
 
 // The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
 // can write. It is found by its ticket, so renaming the Initiative keeps it.
@@ -62,12 +62,14 @@ async function actOnUpkeep(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord, di
   const card = await ctx.board.getCard(rec.cardId);
   if (did === 'blocked') markBlocked(o, card);
   // A red CI on a card's own PR is its fix round's to mend: the Flow lead gets the failed log.
-  if (did === 'fix' && !(await watcherFixRound(o, ctx, card, 'CI red')) && rec.kind !== 'project') ciRed(o, ctx, card, rec.branch);
+  if (did === 'fix' && !(await watcherFixRound(o, ctx, card, 'CI red')) && rec.kind !== 'project')
+    queue(o, ctx, { cardId: card.id, event: { kind: 'ci-red', log: failedLog(o, ctx, rec.branch) } });
   if (did === 'conflict') {
     const over = await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
-    if (!over && rec.kind !== 'project') conflictOn(o, ctx, card);
+    // The Flow lead routes it to the Engineer's `Conflict:` round.
+    if (!over && rec.kind !== 'project') queue(o, ctx, { cardId: card.id, event: { kind: 'landing-conflict' } });
   }
-  if (rec.kind === 'project') projectPrTrouble(o, m, ctx, card, rec.branch, did);
+  if (rec.kind === 'project') projectPrTrouble(o, ctx, card, rec.branch, did);
 }
 
 // One PR's upkeep. An error anywhere in it is noted, or the board is marked refused; either way the cycle goes on.
@@ -156,7 +158,7 @@ async function settleAfterLand(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, r
     await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
     // Within the fix-round budget, the team fixes what the land refused.
     const now = await ctx.board.getCard(card.id);
-    if (now.column === COLUMN.inProgress) landFailed(o, m, ctx, now, result.reason ?? 'land failed');
+    if (now.column === COLUMN.inProgress) landFailed(o, ctx, now, result.reason ?? 'land failed');
   }
 }
 

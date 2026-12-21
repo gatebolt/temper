@@ -199,6 +199,12 @@ export async function openBoards(o: CycleOptions, m: Memo) {
 
 export async function refresh(ctx: Ctx) {
   ctx.cards = await ctx.board.listCards();
+  ctx.dirty = false;
+}
+
+// Read again only when this cycle changed the board's cards.
+export async function refreshIfDirty(ctx: Ctx) {
+  if (ctx.dirty) await refresh(ctx);
 }
 
 // An Initiative put back in Ready (from Blocked, say) is picked up again.
