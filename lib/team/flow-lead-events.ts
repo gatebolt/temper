@@ -7,6 +7,7 @@ import type { Card } from '../board.ts';
 import { MOVE_MARKER } from '../board.ts';
 import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
 import { firstLine } from '../watch/options.ts';
+import { prStore } from '../prs.ts';
 import { COLUMN } from '../workflow.ts';
 import { act } from './act.ts';
 import { loadCounters, saveCounters } from './counters-store.ts';
@@ -105,11 +106,31 @@ export async function answers(f: Flow, ctxs: Ctx[]): Promise<CardEvent[]> {
 }
 
 // An answer takes the card out of Blocked at once, unless decide Blocks it again: read twice, it would be decided
-// twice.
+// twice. A round for changes asked on a PR takes the card back from In Review, so it lands again.
 function withUnblock(card: Card, event: Event, actions: Action[]): Action[] {
+  const back = { kind: 'move', column: COLUMN.inProgress } as const;
+  if (event.kind === 'tick' && card.column === COLUMN.inReview && actions.some(isStart)) return [back, ...actions];
   if (event.kind !== 'answer' || card.column !== COLUMN.blocked || actions.some((a) => a.kind === 'block'))
     return actions;
-  return [{ kind: 'move', column: COLUMN.inProgress }, ...actions];
+  return [back, ...actions];
+}
+
+// Every PR that waits on review is looked at each tick, so changes asked on it reach decide.
+export function reviewTicks(f: Flow, ctxs: Ctx[]): CardEvent[] {
+  const waiting = prStore(f.o.paths.prs)
+    .all()
+    .filter((r) => r.phase === 'review');
+  return waiting.flatMap((r) => {
+    const ctx = ctxs.find((x) => x.projectId === r.projectId);
+    const card = ctx?.cards.find((x) => x.id === r.cardId);
+    if (!ctx || !card || f.running.some((x) => x.card.id === card.id)) return [];
+    return [{ ctx, card, event: { kind: 'tick' } as Event }];
+  });
+}
+
+// A round for changes asked on a PR: upkeep leaves the PR until the card lands again.
+function holdPr(f: Flow, card: Card, event: Event, actions: Action[]) {
+  if (event.kind === 'tick' && actions.some(isStart)) prStore(f.o.paths.prs).update(card.id, { phase: 'fixing' });
 }
 
 // One event on one card: decided, carried out, and its counters kept. Returns whether anything was done.
@@ -118,11 +139,8 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
   const facts = await gatherFacts(o, ctx, card, o.limits);
   const given = event.kind === 'session-ended' ? fillSummary(event, facts) : event;
   const d = decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings);
-  const rest = withUnblock(
-    card,
-    event,
-    d.actions.filter((a) => !isStart(a)),
-  );
+  const rest = withUnblock(card, event, d.actions).filter((a) => !isStart(a));
+  holdPr(f, card, event, d.actions);
   if (rest.some((a) => a.kind === 'pause')) f.paused.push({ ctx, card, event: { kind: 'resumed' } });
   const running = f.running.find((r) => r.card.id === card.id && r.started.role !== 'investigator');
   const acted = await act(o, m, ctx, card, rest, f.q, running?.session ?? null, f.runner);

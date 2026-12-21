@@ -55,6 +55,7 @@ function facts(over: Partial<CardFacts> = {}): CardFacts {
     prChangesRequested: null,
     costUsd: 1,
     costLimitUsd: null,
+    openBugs: [],
     ...over,
   };
 }
@@ -422,6 +423,54 @@ test('a session that died, went quiet or left no handoff still gets its role com
   assert.match(comment(limit), /usage limit was reached/);
   const epic = facts({ type: 'epic', plan: null });
   assert.match(comment(run(epic, ended('s-x', { kind: 'died' }))), /the session died/);
+});
+
+// A failed land is Path B trouble on its card.
+test('a failed land starts an engineer fix round with the reason', () => {
+  const d = run(facts({ handoffs: TASKS_DONE }), { kind: 'land-failed', reason: 'gate failed: npm test' });
+  const s = only(d.actions, 'start');
+  assert.deepEqual([s.role, s.task, s.round], ['engineer', 'card', 1]);
+  assert.match(s.note ?? '', /the land failed: gate failed: npm test/);
+  assert.deepEqual(d.counters.trail, ['engineer']);
+});
+
+test('a failed land past the fix-round cap blocks the card', () => {
+  const d = run(facts({ handoffs: TASKS_DONE }), { kind: 'land-failed', reason: 'gate failed: npm test' },
+    counters({ trail: ['engineer', 'tech-lead'] }));
+  assert.deepEqual(kinds(d.actions), ['block']);
+  assert.match(blockText(d.actions), /the land failed: gate failed: npm test/);
+});
+
+// A failure on the project branch after cards have landed is a new Bug card blocking the Initiative.
+const initiative = (over: Partial<CardFacts> = {}) => facts({ type: 'initiative', plan: null, ticket: 'TEMPER-9', ...over });
+
+test('a main-merge conflict after a landing opens one Bug card blocking the Initiative', () => {
+  const e: Event = { kind: 'main-conflict', files: ['README.md', 'lib/a.ts'] };
+  const bug = only(run(initiative(), e).actions, 'bug-card');
+  assert.equal(bug.blocks, 'TEMPER-9');
+  assert.equal(bug.text.split('\n')[0], 'merge main into the project branch: README.md, lib/a.ts');
+  const open = initiative({ openBugs: ['merge main into the project branch: README.md, lib/a.ts'] });
+  assert.deepEqual(run(open, e).actions, [{ kind: 'wait' }]);
+});
+
+test('a red project PR opens one Bug card', () => {
+  const bug = only(run(initiative(), { kind: 'project-ci-red', log: 'FAIL test/a.test.ts' }).actions, 'bug-card');
+  assert.equal(bug.blocks, 'TEMPER-9');
+  assert.equal(bug.text.split('\n')[0], "the project PR's CI is red");
+  assert.match(bug.text, /FAIL test\/a\.test\.ts/);
+});
+
+test('a second red poll does not open another', () => {
+  const open = initiative({ openBugs: ["the project PR's CI is red"] });
+  assert.deepEqual(run(open, { kind: 'project-ci-red', log: 'FAIL again' }).actions, [{ kind: 'wait' }]);
+});
+
+test('changes requested on the project PR open one Bug card per review', () => {
+  const asked = initiative({ prChangesRequested: [{ id: 'r1', text: 'rename the flag' }] });
+  const d = run(asked, { kind: 'tick' });
+  assert.match(only(d.actions, 'bug-card').text, /^changes requested on the project PR\n\nrename the flag/);
+  assert.deepEqual(d.counters.handledReviews, ['r1']);
+  assert.deepEqual(run(asked, { kind: 'tick' }, d.counters).actions, [{ kind: 'wait' }]);
 });
 
 test('decide never mutates its inputs', () => {

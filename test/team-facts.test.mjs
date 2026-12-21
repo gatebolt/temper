@@ -101,6 +101,14 @@ test('handoffs and the plan removed with .scratch before a land are still read f
   assert.deepEqual(facts.handoffs.map((h) => h.sessionId), ['s-1']);
 });
 
+test('the open Bug cards that block a card are its open bugs, by title', async () => {
+  const s = setup();
+  const bug = (id, title, column) => ({ ...s.card, id, ticket: `KAN-${id}`, title, column, type: 'bug', labels: ['type:bug'] });
+  s.ctx.cards.push(bug('8', 'the project PR\'s CI is red', 'Ready'), bug('9', 'old failure', 'Done'));
+  const facts = await gatherFacts(s.o, s.ctx, { ...s.card, blockedBy: ['8', '9'] }, settings);
+  assert.deepEqual(facts.openBugs, ["the project PR's CI is red"]);
+});
+
 test('a plan that does not parse is its error', async () => {
   const s = setup();
   s.branch('feat/KAN-1-thing', { '.scratch/thing/plan.md': '### Task 1: Parser\n' });

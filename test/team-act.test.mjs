@@ -281,6 +281,21 @@ test('act bug-card makes a Bug in Ready that blocks the named card', async () =>
   assert.deepEqual(cards.find((c) => c.id === s.task.id).blockedBy, [bug.id]);
 });
 
+test('a bug card for a project goes in the Initiative\'s tree, so it builds onto the project branch', async () => {
+  const s = await setup();
+  const init = fake.state.addTask({ projectId: s.project.id, title: 'Ship it', column: 'In Progress',
+    labels: ['type:initiative'] });
+  s.ctx.cards = await s.board.listCards();
+  const initiative = s.ctx.cards.find((c) => c.id === init.id);
+  await act(s.o, {}, s.ctx, initiative, [{ kind: 'bug-card', blocks: initiative.ticket, text: "the project PR's CI is red" }],
+    s.q, null, null);
+  await s.q.flush();
+  const cards = await s.board.listCards();
+  const bug = cards.find((c) => c.type === 'bug');
+  assert.equal(bug.parentId, init.id);
+  assert.deepEqual(cards.find((c) => c.id === init.id).blockedBy, [bug.id]);
+});
+
 test('a write to a card deleted from the board is dropped, and the writes behind it run', async () => {
   const s = await setup();
   fake.state.tasks = fake.state.tasks.filter((t) => t.id !== s.task.id);

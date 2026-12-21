@@ -56,19 +56,19 @@ test('a built ticket is landed as a PR to main', async () => {
   assert.equal(t.calls().length, 5, 'no session for a landed card');
 });
 
-test('a failed land counts a fix round, and the fourth blocks', async () => {
+test('a failed land is fixed by the team: an engineer round with the reason, then the tech lead, then the user', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] }],
     script: team(),
     land: failingLand,
   });
   await settle(t.opts);
-  assert.equal(t.cardState('KAN-1').fixRounds, 4);
+  const fix = t.calls().find((c) => c.argv[1].startsWith('/temper:role-engineer KAN-1 task=card round=1 '));
+  assert.match(fix.note, /the land failed: gate red/);
+  assert.ok(roles(t).includes('/temper:role-tech-lead KAN-1 task=card round=2'), roles(t).join('\n'));
   assert.equal(await t.column('s'), 'Blocked');
-  assert.ok(blockedNote(t, 's', 'Needs you: budget exceeded — 4th fix round. Got to: land failed: gate red'),
-    t.comments('s').join('\n'));
-  // One pass through the team; each later land goes straight back to ready-to-land from the committed handoffs.
-  assert.equal(t.calls().length, 5);
+  assert.ok(blockedNote(t, 's', 'the land failed: gate red'), t.comments('s').join('\n'));
+  assert.equal(t.cardState('KAN-1').fixRounds, 3, 'each failed land still counts a fix round');
 });
 
 test('a red CI sent back by upkeep counts a fix round', async () => {

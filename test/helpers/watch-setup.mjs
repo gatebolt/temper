@@ -274,8 +274,8 @@ export const team = (extra = {}, { cost, commit = 'feat: the thing' } = {}) => {
     : { resultEvent: { total_cost_usd: cost, usage: { input_tokens: 1000, output_tokens: 10 } } };
   return {
     'tech-lead': [{ plan: PLAN }, { handoff: { fields: { points: 2, plan: 'plan.md' } } }, end],
-    // Each card's work is its own file, so two cards' squashes never come out empty.
-    engineer: [{ sh: 'echo "$TEMPER_CARD" > "work-$TEMPER_CARD.txt"' }, { commit },
+    // Each session's work is its own file, so no commit or squash ever comes out empty.
+    engineer: [{ sh: 'echo "$TEMPER_SESSION_ID" > "work-$TEMPER_SESSION_ID.txt"' }, { commit },
       { handoff: { fields: { commit: 'abc', tests: ['thing passes'] } } }, end],
     reviewer: [{ handoff: { fields: { verdict: 'clean', findings: ['none'] } } }, end],
     qa: [{ handoff: { fields: { level: 1, result: 'pass', criteria: ['works'], screenshots: ['none'] } } }, end],

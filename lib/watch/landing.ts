@@ -11,7 +11,7 @@ import {
   logTime, refreshTimeAndCost, loadCardState, sessionsOf, handBack, markBlocked, watcherFixRound, isForbidden,
 } from './card-state.ts';
 import { forbidden } from './boards.ts';
-import { afterLand } from './after-land.ts';
+import { afterLand, landFailed, projectPrTrouble } from './after-land.ts';
 
 export const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
@@ -77,6 +77,7 @@ export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
         if (did === 'blocked') markBlocked(o, card);
         if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
         if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
+        if (rec.kind === 'project') projectPrTrouble(o, m, ctx, card, rec.branch, did);
       }
       // The PR moved its card, and the section shows each card's status.
       await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
@@ -165,6 +166,9 @@ export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
       const failed = result && !result.ok && !result.aborted && !result.skip;
       if (failed && after.column === COLUMN.inProgress) {
         await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
+        // Within the fix-round budget, the team fixes what the land refused.
+        const now = await ctx.board.getCard(card.id);
+        if (now.column === COLUMN.inProgress) landFailed(o, m, ctx, now, result.reason ?? 'land failed');
       }
     } catch (err) {
       ctx.dirty = true;

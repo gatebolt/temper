@@ -1,6 +1,6 @@
 // The actions decide builds from a pipeline step or an escalation. Pure: no I/O.
 // Every start goes through `start`, so the per-card cost limit is checked before any session runs.
-import { dollars, roleLabel } from './display.ts';
+import { bugTitle, dollars, roleLabel } from './display.ts';
 import { afterTrouble, type Trouble } from './escalate.ts';
 import { engineerTier, ROLE_TIER } from './models.ts';
 import { nextStep, planningGap, type Step } from './pipeline.ts';
@@ -175,6 +175,13 @@ export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] 
 
 export const actOnNext = (facts: CardFacts, counters: Counters, note?: string): Decision =>
   stay(counters, ...fromStep(facts, nextStep(facts, counters), note));
+
+// One Bug card that blocks this card, made only while none with its title is open. The title is the text's first
+// line, as the shell makes it.
+export function bugOnce(facts: CardFacts, counters: Counters, text: string): Decision {
+  if (facts.openBugs.includes(bugTitle(text))) return stay(counters, WAIT);
+  return stay(counters, { kind: 'bug-card', blocks: facts.ticket, text });
+}
 
 // Where a problem goes: an engineer fix round stepped up, the tech lead, the user, or a pause.
 export function routeTrouble(

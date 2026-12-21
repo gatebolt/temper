@@ -11,7 +11,15 @@ import { DEFAULT_TEAM_SETTINGS } from '../watch/settings.ts';
 import { asPicked } from '../watch/status.ts';
 import { COLUMN, LABEL, epicRollUp, pickAcross } from '../workflow.ts';
 import { act } from './act.ts';
-import { answers, type CardEvent, type Flow, handleSafely, readFlag, type StartAction } from './flow-lead-events.ts';
+import {
+  answers,
+  type CardEvent,
+  type Flow,
+  handleSafely,
+  readFlag,
+  reviewTicks,
+  type StartAction,
+} from './flow-lead-events.ts';
 import { endedEvent, recordStart, type Running, sayDeleted, sayStopped } from './flow-lead-session.ts';
 import type { RoleSession } from './role-session.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
@@ -224,8 +232,9 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   const { st, f } = c;
   const flag = readFlag(f, ctxs);
   const found = [...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
-  found.push(...pauseOver(c), ...landings(f, ctxs));
-  let busy = found.length > 0;
+  found.push(...pauseOver(c), ...landings(f, ctxs), ...reviewTicks(f, ctxs));
+  // A review tick that finds nothing to do is no work: the PR waiting on review keeps the watcher idle.
+  let busy = found.some((e) => e.event.kind !== 'tick');
   const touched = new Set<string>();
   for (const e of found) {
     touched.add(e.card.id);

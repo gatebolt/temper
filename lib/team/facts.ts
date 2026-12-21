@@ -71,6 +71,12 @@ async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: strin
   return { plan, handoffs };
 }
 
+// The open Bug cards that block this card, by title: decide makes no second one while one is open.
+const openBugs = (ctx: Ctx, card: Card) =>
+  ctx.cards
+    .filter((c) => c.type === 'bug' && c.column !== COLUMN.done && card.blockedBy.includes(c.id))
+    .map((c) => c.title);
+
 const dependsOnBlocked = (ctx: Ctx, card: Card) =>
   card.blockedBy.some((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
 
@@ -113,5 +119,6 @@ export async function gatherFacts(
     prChangesRequested: changesRequested(o, ctx, card),
     costUsd: loadCardState(o, card).costUsd ?? 0,
     costLimitUsd: settings.cardCostLimitUsd,
+    openBugs: openBugs(ctx, card),
   };
 }

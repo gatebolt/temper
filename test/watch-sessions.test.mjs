@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { runCycle, runWatcher } from '../lib/watch.ts';
-import { BOT_PASSWORD, ID, PLAN, TOKEN, blockedPr, botKeys, entriesOf, fake, git, gunzipped, roles, settle, setup, team }
+import { BOT_PASSWORD, ID, PLAN, TOKEN, blockedPr, botKeys, count, entriesOf, fake, git, gunzipped, roles, settle, setup, team }
   from './helpers/watch-setup.mjs';
 
 const LEAD = '/temper:role-tech-lead KAN-1 task=card round=1';
@@ -178,4 +178,25 @@ test('a refused time entry is a note, and the card goes on', async () => {
   assert.match(t.events(), /watch: note — time entry for KAN-1 failed: /);
   assert.equal(t.ghState().prs.length, 1);
   assert.equal(t.comments('s').filter((c) => c.startsWith('🔧 temper: **')).length, 5);
+});
+
+test('changes requested on a PR start a card-level engineer round with the review, and the card lands again', async () => {
+  const fix = [{ commit: 'fix: rename the flag' }, { handoff: { fields: { commit: 'def', tests: ['flag renamed'] } } }, { result: {} }];
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: team({ 'KAN-1:engineer@2': fix }) });
+  await settle(t.opts);
+  const gh = t.ghState();
+  gh.prs[0].checks = ['pass'];
+  writeFileSync(t.repos['o/app'].stateFile, JSON.stringify(gh));
+  await settle(t.opts);
+  assert.equal(await t.column('s'), 'In Review');
+  const asked = t.ghState();
+  asked.prs[0].reviews = [{ id: 7, state: 'CHANGES_REQUESTED', body: 'rename the flag', user: { login: 'alice' } }];
+  writeFileSync(t.repos['o/app'].stateFile, JSON.stringify(asked));
+  await settle(t.opts);
+  const round = t.calls().find((c) => c.argv[1].startsWith('/temper:role-engineer KAN-1 task=card round=1 '));
+  assert.ok(round, roles(t).join('\n'));
+  assert.match(round.note, /rename the flag/);
+  assert.equal(roles(t).filter((r) => r.startsWith('/temper:role-engineer KAN-1 task=card')).length, 1, 'once per review');
+  assert.match(t.events(), /^KAN-1 land: pushed — feat\/KAN-1-s, PR /m);
+  assert.equal(count(t.events(), 'KAN-1 land: pushed'), 2, t.events());
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -8,6 +8,7 @@ import { decide } from '../lib/team/decide.ts';
 import { gatherFacts } from '../lib/team/facts.ts';
 import { runCycle, runWatcher } from '../lib/watch.ts';
 import { afterLand, landedEvents } from '../lib/watch/after-land.ts';
+import { upkeepAll } from '../lib/watch/landing.ts';
 import { DEFAULT_TEAM_SETTINGS } from '../lib/watch/settings.ts';
 import { waitFor } from './helpers/wait-for.mjs';
 import { ID, blockedNote, count, git, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
@@ -131,7 +132,7 @@ test('main is merged into the project branch after a story lands', async () => {
   assert.deepEqual(m.landings.map((l) => l.event.kind), ['landed']);
 });
 
-test('a conflict merging main into the project branch is a landing-conflict for the card that landed', async () => {
+test('a main-merge conflict after a landing is a main-conflict on the Initiative, naming the files', async () => {
   const t = await setup({ cards: PROJECT });
   await runCycle(t.opts);
   t.posted = [];
@@ -148,8 +149,27 @@ test('a conflict merging main into the project branch is a landing-conflict for 
   const { o, m, ctx } = landingParts(t);
   await afterLand(o, m, ctx, await t.card('a'), branch, { ok: true, merged: 'abc' });
   assert.equal(t.onRemote(`refs/heads/${branch}`), before, 'the project branch is left as it was');
-  assert.deepEqual(m.landings.find((l) => l.event.kind === 'landing-conflict'),
-    { projectId: ctx.projectId, cardId: t.tasks.a.id, event: { kind: 'landing-conflict' } });
+  assert.deepEqual(m.landings.filter((l) => l.event.kind !== 'landed'),
+    [{ projectId: ctx.projectId, cardId: t.tasks.init.id, event: { kind: 'main-conflict', files: ['README.md'] } }]);
+});
+
+test('a red project PR is a project-ci-red on its Initiative, with the failed log', async () => {
+  const t = await setup({ cards: PROJECT });
+  await runCycle(t.opts);
+  t.posted = [];
+  const cards = await t.kan.board.listCards();
+  const { o, m, ctx } = landingParts(t, cards);
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks.init.id, projectId: ctx.projectId,
+    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'project/KAN-1-ship-it', kind: 'project',
+    ciTries: 0, phase: 'ci' }]));
+  o.upkeep = async () => 'fix';
+  o.limits = { fixRounds: 3 };
+  o.secrets = () => [];
+  ctx.host = { ...ctx.host, failedLog: () => 'FAIL test/a.test.ts' };
+  await upkeepAll(o, m, [ctx]);
+  assert.deepEqual(m.landings, [{ projectId: ctx.projectId, cardId: t.tasks.init.id,
+    event: { kind: 'project-ci-red', log: 'FAIL test/a.test.ts' } }]);
 });
 
 test("an epic's last landing starts QA L2 on the project branch", async () => {

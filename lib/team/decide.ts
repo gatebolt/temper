@@ -6,6 +6,7 @@ import {
   actOnNext,
   ask,
   block,
+  bugOnce,
   fromStep,
   investigateCurrent,
   leadAgain,
@@ -88,6 +89,10 @@ function landed(facts: CardFacts, counters: Counters, e: Of<'landed'>): Decision
 const conflict = (facts: CardFacts, counters: Counters) =>
   routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, 'merging the base conflicts');
 
+// A land the gates or git refused is Path B on the card: an engineer fix round with the reason, then up.
+const landFailed = (facts: CardFacts, counters: Counters, e: Of<'land-failed'>) =>
+  routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, `the land failed: ${e.reason}`);
+
 const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   claimed,
   tick,
@@ -100,12 +105,35 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   resumed: (f, c) => actOnNext(f, c),
   landed,
   'landing-conflict': conflict,
+  'land-failed': landFailed,
+  'main-conflict': (f, c) => noRule(f, c, 'a main conflict on a card that is no Initiative'),
+  'project-ci-red': (f, c) => noRule(f, c, 'a project PR on a card that is no Initiative'),
 };
+
+// Changes asked for on the project PR: one Bug card per review, as for any failure after landing.
+function projectChanges(facts: CardFacts, counters: Counters): Decision {
+  const asked = (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
+  if (!asked.length) return stay(counters, WAIT);
+  const handledReviews = [...counters.handledReviews, ...asked.map((x) => x.id)];
+  const text = `changes requested on the project PR\n\n${asked.map((x) => x.text).join('\n\n')}`;
+  return bugOnce(facts, { ...counters, handledReviews }, text);
+}
+
+// After cards have landed, a failure on the project branch is a new Bug card that blocks the Initiative.
+function afterLanding(facts: CardFacts, counters: Counters, event: Event): Decision | null {
+  if (event.kind === 'main-conflict')
+    return bugOnce(facts, counters, `merge main into the project branch: ${event.files.join(', ')}`);
+  if (event.kind === 'project-ci-red') return bugOnce(facts, counters, `the project PR's CI is red\n\n${event.log}`);
+  if (event.kind === 'tick' && facts.type === 'initiative') return projectChanges(facts, counters);
+  return null;
+}
 
 // An Epic or Initiative never goes through the pipeline: only its landings and their QA apply.
 // An answer on one reruns its QA at the level that failed.
 function container(facts: CardFacts, counters: Counters, event: Event): Decision {
   if (event.kind === 'landed') return landed(facts, counters, event);
+  const after = afterLanding(facts, counters, event);
+  if (after) return after;
   if (event.kind === 'session-ended') return containerSessionEnded(facts, counters, event);
   if (event.kind !== 'answer') return stay(counters, WAIT);
   const cur = counters.current;

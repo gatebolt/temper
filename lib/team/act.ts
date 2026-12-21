@@ -7,9 +7,9 @@ import { writePause } from '../vm/pause.ts';
 import { handBack, markBlocked } from '../watch/card-state.ts';
 import { baseOf } from '../watch/landing.ts';
 import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { COLUMN, LABEL, topOf } from '../workflow.ts';
 import { ensureWorktree, mergeBase, removeScratch, wipCommit } from './act-git.ts';
-import { blockedNote } from './display.ts';
+import { blockedNote, bugTitle } from './display.ts';
 import { startRole, type RoleSession, type RoleStep } from './role-session.ts';
 import type { AgentRunner } from './runner.ts';
 import type { Action, Event, Subject } from './types.ts';
@@ -81,13 +81,28 @@ function pause(a: Act, until: string | undefined) {
   a.o.post(`${a.card.ticket} watch: paused the watcher for every card; \`temper resume\` carries on`);
 }
 
+// The Initiative whose project the blocked card is in, if any: a Bug made for it goes in its tree, so it is built
+// onto the project branch like any card there.
+function projectOf(a: Act, ticket: string) {
+  const blocked = a.ctx.cards.find((c) => c.ticket === ticket);
+  const top = blocked && topOf(blocked, a.ctx.cards);
+  return top?.type === 'initiative' && top.column !== COLUMN.done ? top.id : undefined;
+}
+
 // Made once, however often the write is tried; linked once made.
 function bugCard(a: Act, action: Extract<Action, { kind: 'bug-card' }>) {
   const text = clean(a, action.text);
-  const title = text.split('\n')[0].trim().slice(0, 120) || `A bug found on ${a.card.ticket}`;
+  const title = bugTitle(text) || `A bug found on ${a.card.ticket}`;
+  const parent = projectOf(a, action.blocks);
   let made: Card | null = null;
   a.q.push(async () => {
-    made ??= await a.ctx.board.createCard({ type: 'bug', title, description: text, column: COLUMN.ready });
+    made ??= await a.ctx.board.createCard({
+      type: 'bug',
+      title,
+      description: text,
+      column: COLUMN.ready,
+      ...(parent ? { parent } : {}),
+    });
     await a.ctx.board.link(made.id, action.blocks, 'blocks');
   });
 }

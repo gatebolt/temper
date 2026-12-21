@@ -10,6 +10,8 @@ import { distrustedConfig, gitHead, isolatedGitEnv, ticketBranches } from '../sa
 import type { Event } from '../team/types.ts';
 import { COLUMN, topOf, treeOf } from '../workflow.ts';
 import { type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
+import { redact } from '../events.ts';
+import { prStore } from '../prs.ts';
 
 export type Landing = { cardId: string; event: Event };
 
@@ -36,8 +38,8 @@ const unmerged = (dir: string) => {
 };
 
 // GitHub's main merged into the project branch, in a scratch clone of the land's own kind, and pushed. A conflict
-// leaves the branch as it was.
-export function mergeMain(o: CycleOptions, ctx: Ctx, branch: string): 'merged' | 'up-to-date' | 'conflict' {
+// leaves the branch as it was, and gives the files that conflict.
+export function mergeMain(o: CycleOptions, ctx: Ctx, branch: string): 'merged' | 'up-to-date' | string[] {
   const landDir = o.paths.land;
   mkdirSync(landDir, { recursive: true });
   const dir = mkdtempSync(path.join(landDir, 'main-into-'));
@@ -54,8 +56,9 @@ export function mergeMain(o: CycleOptions, ctx: Ctx, branch: string): 'merged' |
       sg(['merge', '-q', '--no-edit', '--no-verify', `refs/remotes/origin/${ctx.main}`]);
     } catch (err) {
       if (!unmerged(dir)) throw err;
+      const files = sg(['diff', '--name-only', '--diff-filter=U']).split('\n').filter(Boolean);
       sg(['merge', '--abort']);
-      return 'conflict';
+      return files;
     }
     const after = sg(['rev-parse', 'HEAD']);
     if (after === before) return 'up-to-date';
@@ -76,22 +79,53 @@ function removeWorktrees(o: CycleOptions, ctx: Ctx, card: Card) {
   for (const branch of ticketBranches(ctx.clone, card.ticket)) removeWorktree({ clone: ctx.clone, host: ctx.host, step }, branch);
 }
 
-// After a land that went through: the events it leads to are queued on the memo for the Flow lead's next tick.
+const queueOn = (m: Memo, ctx: Ctx) => (l: Landing) => m.landings.push({ projectId: ctx.projectId, ...l });
+
+// Main into the project branch; a conflict is a main-conflict on the Initiative, which files a Bug for it.
+function takeInMain(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, who: string) {
+  try {
+    const merged = mergeMain(o, ctx, branch);
+    if (merged === 'merged') o.post(`${who} land: main — merged ${ctx.main} into ${branch}`);
+    if (!Array.isArray(merged)) return;
+    o.post(`${who} land: main — ${ctx.main} conflicts with ${branch} in ${merged.join(', ')}`);
+    queueOn(m, ctx)({ cardId: initiative.id, event: { kind: 'main-conflict', files: merged } });
+  } catch (err) {
+    o.post(`${who} watch: note — merging ${ctx.main} into ${branch} failed: ${firstLine(err)}`);
+  }
+}
+
+// After a land that went through: the events it leads to are queued on the memo for the Flow lead's next tick. A
+// project card's land also puts its project's PR back on CI, as the land pushed what fixes it.
 export async function afterLand(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, target: string, result: LandResult) {
   if (!result.ok) return;
   removeWorktrees(o, ctx, card);
-  const queue = (l: Landing) => m.landings.push({ projectId: ctx.projectId, ...l });
-  if (target !== ctx.main && card.type !== 'initiative') {
-    try {
-      const merged = mergeMain(o, ctx, target);
-      if (merged === 'merged') o.post(`${card.ticket} land: main — merged ${ctx.main} into ${target}`);
-      if (merged === 'conflict') {
-        o.post(`${card.ticket} land: main — ${ctx.main} conflicts with ${target}`);
-        queue({ cardId: card.id, event: { kind: 'landing-conflict' } });
-      }
-    } catch (err) {
-      o.post(`${card.ticket} watch: note — merging ${ctx.main} into ${target} failed: ${firstLine(err)}`);
-    }
+  const cards = await ctx.board.listCards();
+  const top = topOf(cards.find((c) => c.id === card.id) ?? card, cards);
+  if (target !== ctx.main && card.type !== 'initiative' && top.type === 'initiative') {
+    takeInMain(o, m, ctx, top, target, card.ticket);
+    const prs = prStore(o.paths.prs);
+    if (prs.get(top.id)?.phase === 'fixing') prs.update(top.id, { phase: 'ci', noneSeen: 0 });
   }
-  for (const l of landedEvents(await ctx.board.listCards(), card)) queue(l);
+  for (const l of landedEvents(cards, card)) queueOn(m, ctx)(l);
+}
+
+// A land the gates or git refused, on a card still In Progress: the reason goes to decide as Path B.
+export function landFailed(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, reason: string) {
+  const line = redact(reason.split('\n')[0], o.secrets());
+  queueOn(m, ctx)({ cardId: card.id, event: { kind: 'land-failed', reason: line } });
+}
+
+const LOG_LINES = 30;
+
+// A project PR that upkeep finds red or conflicting with main: each is a Bug card on the Initiative, not a session.
+export function projectPrTrouble(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, did: string) {
+  if (did === 'conflict') return takeInMain(o, m, ctx, initiative, branch, initiative.ticket);
+  if (did !== 'fix') return;
+  let log: string;
+  try {
+    log = ctx.host.failedLog(branch).split('\n').slice(-LOG_LINES).join('\n');
+  } catch (err) {
+    log = `(the failed run's log could not be read: ${firstLine(err)})`;
+  }
+  queueOn(m, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: redact(log, o.secrets()) } });
 }

@@ -35,6 +35,8 @@ export type CardFacts = {
   // The card's running total, including every session that has ended.
   costUsd: number;
   costLimitUsd: number | null;
+  // The titles of the open Bug cards that block this card.
+  openBugs: string[];
 };
 
 // What one session works on; an Investigator's subject is the session it investigates.
@@ -76,7 +78,12 @@ export type Event =
   | { kind: 'moved'; to: string }
   | { kind: 'resumed' }
   | { kind: 'landed'; epicDone: boolean; initiativeDone: boolean }
-  | { kind: 'landing-conflict' };
+  | { kind: 'landing-conflict' }
+  // reason: the gate's or git's one line, redacted by the shell.
+  | { kind: 'land-failed'; reason: string }
+  // On an Initiative: main conflicts with its project branch in these files, or its project PR's CI is red.
+  | { kind: 'main-conflict'; files: string[] }
+  | { kind: 'project-ci-red'; log: string };
 
 export type BlockQuestion = { text: string; options: string[]; recommendation: string };
 

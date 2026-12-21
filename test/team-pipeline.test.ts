@@ -40,6 +40,7 @@ const facts = (over: Partial<CardFacts> = {}): CardFacts => ({
   prChangesRequested: null,
   costUsd: 0,
   costLimitUsd: null,
+  openBugs: [],
   ...over,
 });
 
