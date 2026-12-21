@@ -322,6 +322,14 @@ test('github host: reviews reads every page of a pr\'s reviews, with string ids,
   assert.ok(call.includes('--paginate'));
 });
 
+test('github host: viewer is the login gh acts as, asked once', () => {
+  const { host, setState, calls } = ghFixture();
+  setState({ viewer: 'octo' });
+  assert.equal(host.viewer(), 'octo');
+  assert.equal(host.viewer(), 'octo');
+  assert.equal(calls().filter((c) => c[0] === 'api' && c[1] === 'user').length, 1);
+});
+
 test('github host: failedLog returns the last failed run log tail', () => {
   const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
   const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log } } });

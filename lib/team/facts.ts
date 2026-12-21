@@ -80,19 +80,20 @@ const openBugs = (ctx: Ctx, card: Card) =>
 const dependsOnBlocked = (ctx: Ctx, card: Card) =>
   card.blockedBy.some((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
 
-// A reviewer's verdict is their latest approval, change request or dismissal; a comment changes none.
+// A reviewer's verdict is their latest approval, change request or dismissal; a comment changes none. Only the user's
+// own reviews count (the account the watcher's gh acts as): anyone else's text would become an engineer's
+// instructions.
 const VERDICTS = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
-function currentChangeRequests(reviews: PrReview[]) {
-  const latest = new Map<string, PrReview>();
-  for (const r of reviews) if (VERDICTS.has(r.state)) latest.set(r.login || `review ${r.id}`, r);
-  return [...latest.values()].filter((r) => r.state === 'CHANGES_REQUESTED').map((r) => ({ id: r.id, text: r.body }));
+function currentChangeRequests(reviews: PrReview[], user: string) {
+  const latest = [...reviews].reverse().find((r) => r.login === user && VERDICTS.has(r.state));
+  return latest?.state === 'CHANGES_REQUESTED' ? [{ id: latest.id, text: latest.body }] : [];
 }
 
-// The change requests still standing on the card's PR while it waits on review, else null.
+// The user's change request still standing on the card's PR while it waits on review, else null.
 function changesRequested(o: CycleOptions, ctx: Ctx, card: Card): CardFacts['prChangesRequested'] {
   const rec = prStore(o.paths.prs).get(card.id);
   if (rec?.phase !== 'review') return null;
-  return currentChangeRequests(ctx.host.reviews(rec.number));
+  return currentChangeRequests(ctx.host.reviews(rec.number), ctx.host.viewer());
 }
 
 export async function gatherFacts(

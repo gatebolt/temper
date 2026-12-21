@@ -190,7 +190,7 @@ test('changes requested on a PR start a card-level engineer round with the revie
   await settle(t.opts);
   assert.equal(await t.column('s'), 'In Review');
   const asked = t.ghState();
-  asked.prs[0].reviews = [{ id: 7, state: 'CHANGES_REQUESTED', body: 'rename the flag', user: { login: 'alice' } }];
+  asked.prs[0].reviews = [{ id: 7, state: 'CHANGES_REQUESTED', body: 'rename the flag', user: { login: 'me' } }];
   writeFileSync(t.repos['o/app'].stateFile, JSON.stringify(asked));
   await settle(t.opts);
   const round = t.calls().find((c) => c.argv[1].startsWith('/temper:role-engineer KAN-1 task=card round=1 '));

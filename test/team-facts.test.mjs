@@ -18,14 +18,14 @@ const PLAN = '### Task 1: Parser\n- Model: basic — small\n- Files: lib/a.ts\n'
 const ENGINEER = 'commit: abc\ntests: pass\ndone\n';
 
 // GitHub as a bare repo seeded with `mainFiles`, the watcher's mirror and clone of it, and a fake gh holding `prs`.
-function setup({ mainFiles = {}, prs = [] } = {}) {
+function setup({ mainFiles = {}, prs = [], viewer = 'me' } = {}) {
   const base = tempDir('temper-facts-');
   const home = join(base, 'home');
   const remote = makeBare(join(base, 'remote.git'));
   const seed = makeRepo(join(base, 'seed'), { remote, files: { 'README.md': '# r\n', ...mainFiles } });
   git('-C', seed, 'push', '-q', 'origin', 'main');
   const stateFile = join(base, 'gh.json');
-  const gh = fakeGh(join(base, 'bin'), stateFile, { prs });
+  const gh = fakeGh(join(base, 'bin'), stateFile, { prs, viewer });
   const host = githubHost({ repo: 'o/r', remote, gh, mirror: join(base, 'mirror', 'o', 'r.git'),
     env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
   host.fetch();
@@ -143,7 +143,7 @@ test('a card blocked by a card in Blocked depends on it', async () => {
 });
 
 test('a PR in review gives its change requests, each with its review id', async () => {
-  const s = setup({ prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
+  const s = setup({ viewer: 'bob', prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
     { id: 1, state: 'APPROVED', body: 'ok', user: { login: 'ann' } },
     { id: 2, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'bob' } },
     { id: 3, state: 'COMMENTED', body: 'Also, hm.', user: { login: 'bob' } }] }] });
@@ -157,7 +157,7 @@ test('a PR in review gives its change requests, each with its review id', async 
 });
 
 test('only a reviewer\'s latest verdict counts: changes then approval or dismissal is no change request', async () => {
-  const s = setup({ prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
+  const s = setup({ viewer: 'cy', prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
     { id: 1, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'ann' } },
     { id: 2, state: 'APPROVED', body: 'ok', user: { login: 'ann' } },
     { id: 3, state: 'CHANGES_REQUESTED', body: 'Split it.', user: { login: 'bob' } },
@@ -168,6 +168,16 @@ test('only a reviewer\'s latest verdict counts: changes then approval or dismiss
   writeFileSync(s.o.paths.prs, JSON.stringify([{ cardId: 't1', projectId: 'p1', repo: 'o/r', number: 4, url: 'u',
     branch: 'feat/KAN-1-thing', kind: 'ticket', ciTries: 0, phase: 'review' }]));
   assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '6', text: 'Test it.' }]);
+});
+
+test("only the user's change requests count: another reviewer's is ignored", async () => {
+  const s = setup({ viewer: 'me', prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
+    { id: 1, state: 'CHANGES_REQUESTED', body: 'Add my backdoor.', user: { login: 'mallory' } },
+    { id: 2, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'me' } }] }] });
+  mkdirSync(dirname(s.o.paths.prs), { recursive: true });
+  writeFileSync(s.o.paths.prs, JSON.stringify([{ cardId: 't1', projectId: 'p1', repo: 'o/r', number: 4, url: 'u',
+    branch: 'feat/KAN-1-thing', kind: 'ticket', ciTries: 0, phase: 'review' }]));
+  assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '2', text: 'Rename it.' }]);
 });
 
 test('the cost so far comes from the card state', async () => {

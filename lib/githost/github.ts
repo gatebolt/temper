@@ -4,6 +4,7 @@
 // fetched into from the mirror, never handed the credential. Before each git in the mirror its config is checked
 // to hold only what the watcher wrote, so a mirror a card session planted or changed is refused.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -139,8 +140,15 @@ export type GitHost = {
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(number: number | string): 'red' | 'pending' | 'green' | 'none';
   reviews(number: number | string): PrReview[];
+  // The login of the GitHub account gh acts as: the user's own.
+  viewer(): string;
   failedLog(branch: string, headSha?: string): string;
 };
+
+// Each gh setup's login, asked once per process: it changes only with the token or the gh behind it.
+const viewers = new Map<string, string>();
+const viewerKey = (gh: string, env: NodeJS.ProcessEnv) =>
+  createHash('sha256').update([gh, env.GH_TOKEN, env.GITHUB_TOKEN, env.GH_CONFIG_DIR, env.HOME].join('\0')).digest('hex');
 
 export function githubHost({
   repo, remote = `https://github.com/${repo}.git`, mirror = mirrorDir(os.homedir(), repo), gh = 'gh', env = process.env,
@@ -283,6 +291,15 @@ export function githubHost({
         const r = JSON.parse(line) as { id: number | string; state: string; body?: string | null; login?: string | null };
         return { id: String(r.id), state: r.state, body: r.body ?? '', login: r.login ?? '' };
       });
+    },
+    viewer() {
+      const key = viewerKey(gh, env);
+      const known = viewers.get(key);
+      if (known) return known;
+      const login = run(['api', 'user', '--jq', '.login']).trim();
+      if (!login) throw new HostError('gh api user gave no login');
+      viewers.set(key, login);
+      return login;
     },
     // The newest failed run on the branch, on the PR's head commit when `headSha` is given: with several workflows
     // the newest run is often one that passed.
