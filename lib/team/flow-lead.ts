@@ -21,6 +21,7 @@ import {
   type StartAction,
 } from './flow-lead-events.ts';
 import { endedEvent, recordStart, type Running, sayDeleted, sayStopped } from './flow-lead-session.ts';
+import { loadPending, savePending, takeLandings } from './pending.ts';
 import type { RoleSession } from './role-session.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
 import type { TeamSettings } from './types.ts';
@@ -43,6 +44,8 @@ type State = {
   pauseUntil: number | null;
   q: WriteQueue | null;
   dropped: number;
+  // Whether the starts a stopped watcher left waiting have been taken up.
+  loaded: boolean;
 };
 
 // The queue's waits are its own, never cut short by a stop, and keep no process alive.
@@ -156,13 +159,19 @@ function pauseOver({ st, f }: Ctl): CardEvent[] {
   return st.paused.splice(0);
 }
 
+// A card is worked on In Progress; an Epic's or Initiative's QA on landed work runs whatever its column, Testing or
+// Done included, unless the card waits on the user.
+const stillWanted = (card: Card) =>
+  card.column === COLUMN.inProgress ||
+  ((card.type === 'epic' || card.type === 'initiative') && card.column !== COLUMN.blocked);
+
 // A start left waiting goes first, if its card is still being worked on. Returns whether there was one.
 async function startQueued(c: Ctl, ctxs: Ctx[]) {
   const next = c.st.queued.shift();
   if (!next) return false;
   const ctx = ctxs.find((x) => x.projectId === next.ctx.projectId) ?? next.ctx;
   const card = ctx.cards.find((x) => x.id === next.card.id);
-  if (!card || card.column !== COLUMN.inProgress) return true;
+  if (!card || !stillWanted(card)) return true;
   await startOrQueue(c, ctx, card, next.action).catch((err) =>
     c.f.o.noteOnce(`${card.ticket} watch: note — ${next.action.kind} not started: ${firstLine(err)}`),
   );
@@ -205,13 +214,32 @@ async function claim(f: Flow, ctxs: Ctx[], touched: Set<string>) {
   return true;
 }
 
-// What the cycle's landings led to: QA on a finished Epic or Initiative, or a conflict with main.
-function landings(f: Flow, ctxs: Ctx[]): CardEvent[] {
-  return f.m.landings.splice(0).flatMap(({ projectId, cardId, event }) => {
-    const ctx = ctxs.find((x) => x.projectId === projectId);
-    const card = ctx?.cards.find((x) => x.id === cardId);
-    return ctx && card ? [{ ctx, card, event }] : [];
+// The card a saved entry names, on a board read this cycle; a card gone is said once.
+function cardOf(f: Flow, ctxs: Ctx[], { projectId, cardId }: { projectId: string; cardId: string }) {
+  const ctx = ctxs.find((x) => x.projectId === projectId);
+  const card = ctx?.cards.find((x) => x.id === cardId);
+  if (!ctx || !card)
+    f.o.noteOnce(`watch: note — card ${cardId} waited for the Flow lead but is not on a board read now`);
+  return ctx && card ? { ctx, card } : null;
+}
+
+// What landings led to, from the state folder: QA on a finished Epic or Initiative, a conflict, a failed land.
+const landings = (f: Flow, ctxs: Ctx[]): CardEvent[] =>
+  takeLandings(f.o).flatMap((l) => {
+    const found = cardOf(f, ctxs, l);
+    return found ? [{ ...found, event: l.event }] : [];
   });
+
+// The starts a stopped watcher left waiting, taken up by the next.
+const restoreQueued = (f: Flow, ctxs: Ctx[]): Queued[] =>
+  loadPending(f.o).queued.flatMap((q) => {
+    const found = cardOf(f, ctxs, q);
+    return found ? [{ ...found, action: q.action }] : [];
+  });
+
+function saveQueued(o: CycleOptions, queued: Queued[]) {
+  const saved = queued.map((q) => ({ projectId: q.ctx.projectId, cardId: q.card.id, action: q.action }));
+  savePending(o, { ...loadPending(o), queued: saved });
 }
 
 // Waits for the board writes, unless the watcher stops; the writes dropped as refused for good are said once each.
@@ -235,6 +263,8 @@ async function flush({ st, f }: Ctl) {
 // decided and acted on, and a free slot goes to a waiting start or the next card.
 async function tickWith(c: Ctl, ctxs: Ctx[]) {
   const { st, f } = c;
+  if (!st.loaded) st.queued.push(...restoreQueued(f, ctxs));
+  st.loaded = true;
   const flag = readFlag(f, ctxs);
   const found = [...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
   found.push(...pauseOver(c), ...landings(f, ctxs), ...reviewTicks(f, ctxs));
@@ -253,6 +283,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   // The Initiative's time and cost, once what each session's end led to is on the board.
   for (const e of found.filter((x) => x.event.kind === 'session-ended'))
     await refreshTimeAndCost(f.o, f.m, e.ctx, e.card);
+  saveQueued(f.o, st.queued);
   return busy;
 }
 
@@ -262,11 +293,21 @@ async function stopAll(st: State, o: CycleOptions, m: Memo) {
     const p = r.session.poll(o.now());
     if (p.state === 'ended') await sayStopped(o, m, r, p);
   }
+  if (st.loaded) saveQueued(o, st.queued);
   showSession(m, st, o.now());
 }
 
 export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): FlowLead {
-  const st: State = { settings, running: [], queued: [], paused: [], pauseUntil: null, q: null, dropped: 0 };
+  const st: State = {
+    settings,
+    running: [],
+    queued: [],
+    paused: [],
+    pauseUntil: null,
+    q: null,
+    dropped: 0,
+    loaded: false,
+  };
   const ctlOf = (o: CycleOptions, m: Memo, hold: { held: boolean }): Ctl => {
     st.q ??= createWriteQueue({ perMinute: 100, now: Date.now, sleep: plainSleep, say: (l) => o.post(l) });
     const held = () => hold.held || st.pauseUntil !== null || !!o.signal?.aborted;

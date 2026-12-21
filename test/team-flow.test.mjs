@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
@@ -114,6 +114,11 @@ const landingParts = (t, cards = []) => ({
     cards },
 });
 
+// What waits in the state folder for the Flow lead: landings and starts left waiting.
+const pendingFile = (t) => join(t.state, 'flow.json');
+const pending = (t) => (existsSync(pendingFile(t)) ? JSON.parse(readFileSync(pendingFile(t), 'utf8'))
+  : { landings: [], queued: [] });
+
 const PROJECT = [
   { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
   { key: 'epic', type: 'epic', column: 'Testing', parent: 'init' },
@@ -145,7 +150,7 @@ test('main is merged into the project branch after a story lands', async () => {
   const main = t.onRemote('refs/heads/main');
   git(['--git-dir', t.repos['o/app'].remote, 'merge-base', '--is-ancestor', main, `refs/heads/${branch}`]);
   assert.ok(t.posted.includes(`KAN-3 land: main — merged main into ${branch}`), t.posted.join('\n'));
-  assert.deepEqual(m.landings.map((l) => l.event.kind), ['landed']);
+  assert.deepEqual(pending(t).landings.map((l) => l.event.kind), ['landed']);
 });
 
 test('a main-merge conflict after a landing is a main-conflict on the Initiative, naming the files', async () => {
@@ -165,7 +170,7 @@ test('a main-merge conflict after a landing is a main-conflict on the Initiative
   const { o, m, ctx } = landingParts(t);
   await afterLand(o, m, ctx, await t.card('a'), branch, { ok: true, merged: 'abc' });
   assert.equal(t.onRemote(`refs/heads/${branch}`), before, 'the project branch is left as it was');
-  assert.deepEqual(m.landings.filter((l) => l.event.kind !== 'landed'),
+  assert.deepEqual(pending(t).landings.filter((l) => l.event.kind !== 'landed'),
     [{ projectId: ctx.projectId, cardId: t.tasks.init.id, event: { kind: 'main-conflict', files: ['README.md'] } }]);
 });
 
@@ -184,7 +189,7 @@ test('a red project PR is a project-ci-red on its Initiative, with the failed lo
   o.secrets = () => [];
   ctx.host = { ...ctx.host, failedLog: () => 'FAIL test/a.test.ts' };
   await upkeepAll(o, m, [ctx]);
-  assert.deepEqual(m.landings, [{ projectId: ctx.projectId, cardId: t.tasks.init.id,
+  assert.deepEqual(pending(t).landings, [{ projectId: ctx.projectId, cardId: t.tasks.init.id,
     event: { kind: 'project-ci-red', log: 'FAIL test/a.test.ts' } }]);
 });
 
@@ -202,4 +207,32 @@ test("an epic's last landing starts QA L2 on the project branch", async () => {
   const d = decide(facts, freshCounters(), landings[0].event, DEFAULT_TEAM_SETTINGS);
   const start = d.actions.find((a) => a.kind === 'start');
   assert.deepEqual([start.role, start.task, start.level], ['qa', 'card', 2]);
+});
+
+const qaCalls = (t, ticket) => t.calls().filter((c) => c.argv[1].startsWith(`/temper:role-qa ${ticket} `));
+
+test('a landing waits in the state folder, so a new watcher still starts its QA', async () => {
+  const t = await setup({ cards: PROJECT, script: team() });
+  await runCycle(t.opts);
+  t.posted = [];
+  const { o, m, ctx } = landingParts(t);
+  await afterLand(o, m, ctx, await t.card('a'), 'project/KAN-1-ship-it', { ok: true, merged: 'abc' });
+  // A new watcher: a fresh options object, so nothing is remembered in memory.
+  const opts = { ...t.opts };
+  await waitFor(async () => (await runCycle(opts)) && qaCalls(t, 'KAN-2').length, 'the epic\'s QA');
+  assert.match(qaCalls(t, 'KAN-2')[0].note, /^QA level: 2/);
+  assert.deepEqual(pending(t).landings, []);
+});
+
+test('a start left waiting survives a restart', async () => {
+  const t = await setup({ cards: PROJECT, script: team() });
+  await runCycle(t.opts);
+  const action = { kind: 'start', role: 'qa', task: 'card', round: 1, tier: 'standard', reason: 'QA level 2', level: 2 };
+  writeFileSync(pendingFile(t), JSON.stringify({ landings: [],
+    queued: [{ projectId: t.tasks.epic.projectId, cardId: t.tasks.epic.id, action }] }));
+  const opts = { ...t.opts };
+  await waitFor(async () => (await runCycle(opts)) && qaCalls(t, 'KAN-2').length, 'the epic\'s QA');
+  assert.match(qaCalls(t, 'KAN-2')[0].note, /^QA level: 2/);
+  await settle(opts);
+  assert.deepEqual(pending(t).queued, []);
 });

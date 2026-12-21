@@ -12,6 +12,7 @@ import { COLUMN, topOf, treeOf } from '../workflow.ts';
 import { type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
 import { redact } from '../events.ts';
 import { prStore } from '../prs.ts';
+import { addLanding } from '../team/pending.ts';
 
 export type Landing = { cardId: string; event: Event };
 
@@ -79,7 +80,8 @@ function removeWorktrees(o: CycleOptions, ctx: Ctx, card: Card) {
   for (const branch of ticketBranches(ctx.clone, card.ticket)) removeWorktree({ clone: ctx.clone, host: ctx.host, step }, branch);
 }
 
-const queueOn = (m: Memo, ctx: Ctx) => (l: Landing) => m.landings.push({ projectId: ctx.projectId, ...l });
+// Into the state folder at once: the land is done, and what it leads to must outlive a restart.
+const queueOn = (o: CycleOptions, ctx: Ctx) => (l: Landing) => addLanding(o, { projectId: ctx.projectId, ...l });
 
 // Main into the project branch; a conflict is a main-conflict on the Initiative, which files a Bug for it.
 function takeInMain(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, who: string) {
@@ -88,7 +90,7 @@ function takeInMain(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch
     if (merged === 'merged') o.post(`${who} land: main — merged ${ctx.main} into ${branch}`);
     if (!Array.isArray(merged)) return;
     o.post(`${who} land: main — ${ctx.main} conflicts with ${branch} in ${merged.join(', ')}`);
-    queueOn(m, ctx)({ cardId: initiative.id, event: { kind: 'main-conflict', files: merged } });
+    queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'main-conflict', files: merged } });
   } catch (err) {
     o.post(`${who} watch: note — merging ${ctx.main} into ${branch} failed: ${firstLine(err)}`);
   }
@@ -106,13 +108,13 @@ export async function afterLand(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, 
     const prs = prStore(o.paths.prs);
     if (prs.get(top.id)?.phase === 'fixing') prs.update(top.id, { phase: 'ci', noneSeen: 0 });
   }
-  for (const l of landedEvents(cards, card)) queueOn(m, ctx)(l);
+  for (const l of landedEvents(cards, card)) queueOn(o, ctx)(l);
 }
 
 // A land the gates or git refused, on a card still In Progress: the reason goes to decide as Path B.
 export function landFailed(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, reason: string) {
   const line = redact(reason.split('\n')[0], o.secrets());
-  queueOn(m, ctx)({ cardId: card.id, event: { kind: 'land-failed', reason: line } });
+  queueOn(o, ctx)({ cardId: card.id, event: { kind: 'land-failed', reason: line } });
 }
 
 const LOG_LINES = 30;
@@ -127,5 +129,5 @@ export function projectPrTrouble(o: CycleOptions, m: Memo, ctx: Ctx, initiative:
   } catch (err) {
     log = `(the failed run's log could not be read: ${firstLine(err)})`;
   }
-  queueOn(m, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: redact(log, o.secrets()) } });
+  queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: redact(log, o.secrets()) } });
 }

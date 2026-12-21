@@ -127,6 +127,15 @@ test('a project card is landed onto its project branch', async () => {
   assert.deepEqual(bases(t), ['KAN-3 project/KAN-1-ship-it', 'KAN-4 project/KAN-1-ship-it']);
 });
 
+test('an epic\'s last landing starts QA L2 even when the epic is in Testing and another card is building', async () => {
+  const t = await setup({ cards: project([{ key: 't', type: 'story' }]), script: team() });
+  await settle(t.opts);
+  const qa = t.calls().filter((c) => c.argv[1].startsWith('/temper:role-qa KAN-2 '));
+  assert.equal(qa.length, 1, t.prompts().join('\n'));
+  assert.match(qa[0].note, /^QA level: 2/);
+  assert.equal(await t.column('epic'), 'Done');
+});
+
 test('a project\'s last landing runs QA L2 on its epic and L3 on its initiative, then opens the project PR', async () => {
   const t = await setup({ cards: project(), script: team() });
   await settle(t.opts);

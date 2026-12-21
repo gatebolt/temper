@@ -77,7 +77,7 @@ function memoOf(opts: WatchOptions): Memo {
     memos.set(opts, {
       waiting: new Map(), idle: false, untyped: new Set(), noted: new Set(), lastBoard: undefined,
       safetyNet: null, safetyNetProblem: null, current: null, flow: null, ctxs: null, timeEntries: new Map(),
-      lastPollAt: null, roleSession: null, droppedWrites: 0, landings: [],
+      lastPollAt: null, roleSession: null, droppedWrites: 0,
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version, watcherPaused: null,
       secrets: [], login: null, keys: null, started: false, rights: new Map(), skipped: new Map(),
       githubStamp: null,

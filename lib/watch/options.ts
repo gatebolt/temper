@@ -12,7 +12,6 @@ import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
 import type { SandboxType } from '../sandbox.ts';
 import type { FlowLead } from '../team/flow-lead.ts';
-import type { Event } from '../team/types.ts';
 import { timeAndCostTable } from '../time-cost.ts';
 import { upkeepPr } from '../upkeep.ts';
 import type { WatchList } from '../watch-list.ts';
@@ -88,8 +87,7 @@ export type Memo = {
   lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
   current: CurrentCard | null; flow: FlowLead | null; ctxs: Ctx[] | null;
   lastPollAt: string | null; roleSession: RoleSessionStatus | null; droppedWrites: number;
-  // What landings led to, for the Flow lead's next tick.
-  landings: { projectId: string; cardId: string; event: Event }[]; timeEntries: Parameters<typeof timeAndCostTable>[2];
+  timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null; watcherPaused: StatusFile['watcherPaused'];
   secrets: string[]; login: ReturnType<typeof readBotLogin> | null; keys: KeyManager | null; started: boolean;
   rights: Map<string, { result: RightsResult; at: number }>; skipped: Map<string, StatusFile['skipped'][number]>;
