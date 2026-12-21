@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { SANDBOX_OFF } from '../sandbox.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
-import { readWatchSettings } from '../watch/settings.ts';
+import { readWatchSettings, stallShown } from '../watch/settings.ts';
 import type { CurrentCard, StatusFile } from '../watch/options.ts';
 import type { AutoUpdate } from '../watch/settings.ts';
 import {
@@ -84,9 +84,7 @@ type LimitSettings = { stallMinutes: number | null; cardCostLimitUsd: number | n
 export function limitsLine(settings: LimitSettings | null): string {
   if (settings === null) return `Limits: unknown — ${WATCH_SHOWN} can't be read`;
   const { stallMinutes, cardCostLimitUsd } = settings;
-  if (stallMinutes === null && cardCostLimitUsd === null)
-    return 'Limits: stall off, cost off — temper limits sets them';
-  const stall = stallMinutes === null ? 'off' : `${stallMinutes} min`;
+  const stall = stallShown(stallMinutes);
   const cost = cardCostLimitUsd === null ? 'off' : `$${cardCostLimitUsd.toFixed(2)}`;
   return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;
 }

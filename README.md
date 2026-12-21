@@ -595,8 +595,9 @@ Run it again at any time to repair the setup.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
-- **`temper limits`** shows the stall time and the cost limit per card, both off by default.
-  `temper limits stall 30` stops a session after 30 minutes with no activity;
+- **`temper limits`** shows the stall time (15 minutes by default) and the cost limit per
+  card (none by default). `temper limits stall 30` lets a session go quiet for 30 minutes
+  before an Investigator looks at it;
   `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
   without a `$`); `off` removes either. A running watcher uses a change from its next
   card. See [Budgets](#budgets).
@@ -791,11 +792,12 @@ card, with no restart.
 There is no total time limit. A card goes to Blocked when it runs past a limit
 you set, or its fix rounds:
 
-- **No stall limit unless one is set.** `temper limits stall 30` stops a session
-  that goes 30 minutes without any event it streams (a command, a result or a
-  message), a commit or a card move. A running watcher picks the change up from
-  its next card. With no stall time, a session that truly hangs holds the watcher
-  until `temper stop`.
+- **A stall time of 15 minutes unless a longer one is set.** A session that goes
+  that long without any event it streams (a command, a result or a message) gets
+  an Investigator, which says whether it is still working or stuck; a stuck one
+  is stopped and retried once. `temper limits stall 30` sets it to 30 minutes;
+  below 15, or off, it is 15. A running watcher picks the change up on its next
+  cycle.
 - **No cost limit unless one is set.** `temper limits cost 40` caps a card at $40,
   summed over all its sessions. It is checked before each session starts, so one
   session can run past it. A running watcher picks the change up from its next

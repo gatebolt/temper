@@ -1,6 +1,6 @@
 import { UsageError } from '../cli.ts';
 import { appendEvent } from '../events.ts';
-import { readWatchSettings } from '../watch/settings.ts';
+import { readWatchSettings, stallShown } from '../watch/settings.ts';
 import type { Vm } from './context.ts';
 import { isLink } from './disk.ts';
 import { locked } from './lock.ts';
@@ -87,9 +87,10 @@ export const limits: Command = {
 Show the stall time and the cost limit per card, or set one.
 
   stall <minutes>  How long a session may go quiet before an Investigator looks at it.
-                   Below 15 minutes, or off, it is 15.
+                   Below 15 minutes, or off, it is 15, the default.
   cost <dollars>   Stops building a card once its sessions have cost that much.
-  off              Removes the limit. Both are off by default.
+  off              Removes the limit: stall goes back to 15 minutes, cost to none.
+                   There is no cost limit by default.
 
 Type the dollars without a $: in a shell, $40 is read as 0.
 
@@ -103,9 +104,7 @@ The watcher needs no restart. It uses a change from its next card.`,
         vm.err(current.message);
         return 1;
       }
-      vm.out(
-        `Stall: ${said('stall', current.stallMinutes)}. Cost per card: ${said('cost', current.cardCostLimitUsd)}.`,
-      );
+      vm.out(`Stall: ${stallShown(current.stallMinutes)}. Cost per card: ${said('cost', current.cardCostLimitUsd)}.`);
       return 0;
     }
     const [which, value, ...more] = args;

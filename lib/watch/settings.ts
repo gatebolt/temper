@@ -51,6 +51,9 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
 const QUIET_FLOOR_MINUTES = 15;
 export const quietMinutesOf = (stallMinutes: number | null) =>
   Math.max(QUIET_FLOOR_MINUTES, stallMinutes ?? QUIET_FLOOR_MINUTES);
+// The quiet time the watcher uses, as `temper limits` and `temper status` show it.
+export const stallShown = (stallMinutes: number | null) =>
+  stallMinutes === null ? `${QUIET_FLOOR_MINUTES} min (default)` : `${quietMinutesOf(stallMinutes)} min`;
 export const teamSettingsOf = (settings: { stallMinutes: number | null }): TeamSettings => ({
   ...DEFAULT_TEAM_SETTINGS,
   quietMinutes: quietMinutesOf(settings.stallMinutes),

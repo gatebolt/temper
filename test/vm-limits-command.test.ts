@@ -27,10 +27,11 @@ function vm({ settings = '{}' }: { settings?: string | null } = {}) {
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
 const LATER = 'A running watcher uses it from its next card.';
 
-test('no argument shows both off, and the values when set', async () => {
+test('no argument shows the default stall and no cost limit, and the values when set', async () => {
   for (const [settings, said] of [
-    ['{}', 'Stall: off. Cost per card: off.'],
-    [null, 'Stall: off. Cost per card: off.'],
+    ['{}', 'Stall: 15 min (default). Cost per card: off.'],
+    [null, 'Stall: 15 min (default). Cost per card: off.'],
+    ['{"stallMinutes": 10}', 'Stall: 15 min. Cost per card: off.'],
     ['{"stallMinutes": 30, "cardCostLimitUsd": 40}', 'Stall: 30 min. Cost per card: $40.00.'],
   ] as const) {
     const t = vm({ settings });

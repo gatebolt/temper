@@ -99,7 +99,7 @@ test('a healthy VM with a card building', async () => {
     text,
     `temper ${VERSION}   running since 09:12
 Auto-update: on — hasn't run yet; next run tomorrow 03:22
-Limits: stall off, cost off — temper limits sets them
+Limits: stall 15 min (default), cost off — temper limits changes them
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
@@ -133,8 +133,17 @@ describe('the Limits line', { concurrency: 4 }, () => {
   const limitsLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
     (await status(t)).text.split('\n').find((line) => line.startsWith('Limits:'));
 
-  test('status says both are off when nothing is set', async () => {
-    assert.equal(await limitsLine(await healthy()), 'Limits: stall off, cost off — temper limits sets them');
+  test('status shows the default stall and no cost limit when nothing is set', async () => {
+    assert.equal(
+      await limitsLine(await healthy()),
+      'Limits: stall 15 min (default), cost off — temper limits changes them',
+    );
+  });
+
+  test('status shows a stall under 15 minutes as the 15 the watcher uses', async () => {
+    const t = await healthy();
+    writeWatchKey(t.home, 'stallMinutes', 10);
+    assert.equal(await limitsLine(t), 'Limits: stall 15 min, cost off — temper limits changes them');
   });
 
   test('status shows the values when set', async () => {
