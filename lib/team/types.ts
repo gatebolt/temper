@@ -83,6 +83,8 @@ export type Event =
   | { kind: 'landing-conflict' }
   // reason: the gate's or git's one line, redacted by the shell.
   | { kind: 'land-failed'; reason: string }
+  // The card's own PR is red on CI; log: the failed run's last lines, redacted by the shell.
+  | { kind: 'ci-red'; log: string }
   // On an Initiative: main conflicts with its project branch in these files, or its project PR's CI is red.
   | { kind: 'main-conflict'; files: string[] }
   | { kind: 'project-ci-red'; log: string };

@@ -93,6 +93,18 @@ const conflict = (facts: CardFacts, counters: Counters) =>
 const landFailed = (facts: CardFacts, counters: Counters, e: Of<'land-failed'>) =>
   routeTrouble(facts, counters, { path: 'B', task: 'card', from: 'engineer' }, `the land failed: ${e.reason}`);
 
+// A red CI on the card's own PR is Path B as well, with the failed log; the card lands again once it is fixed.
+function ciRed(facts: CardFacts, counters: Counters, e: Of<'ci-red'>): Decision {
+  const d = routeTrouble(
+    facts,
+    counters,
+    { path: 'B', task: 'card', from: 'engineer' },
+    `the PR's CI is red:\n${e.log}`,
+  );
+  if (!facts.labels.includes('ready-to-land')) return d;
+  return { ...d, actions: [{ kind: 'unlabel', name: 'ready-to-land' }, ...d.actions] };
+}
+
 const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   claimed,
   tick,
@@ -107,6 +119,7 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   landed,
   'landing-conflict': conflict,
   'land-failed': landFailed,
+  'ci-red': ciRed,
   'main-conflict': (f, c) => noRule(f, c, 'a main conflict on a card that is no Initiative'),
   'project-ci-red': (f, c) => noRule(f, c, 'a project PR on a card that is no Initiative'),
 };

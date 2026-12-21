@@ -162,11 +162,13 @@ export function addFixRound(o: Options, card: Card, state: CardState) {
   return state.fixRounds > o.limits.fixRounds ? `${ordinal(state.fixRounds)} fix round` : null;
 }
 
-// A move back to In Progress the watcher made (a failed land, red CI, a conflict with main) is a fix round.
+// A move back to In Progress the watcher made (a failed land, red CI, a conflict with main) is a fix round. Returns
+// whether the budget Blocked the card instead.
 export async function watcherFixRound(o: Options, ctx: Ctx, card: Card, gotTo: string) {
   const state = loadCardState(o, { ...card, column: COLUMN.inProgress });
   const over = addFixRound(o, card, state);
   if (over) await block(o, ctx, card, `budget exceeded — ${over}`, gotTo);
+  return over !== null;
 }
 
 export const isForbidden = (err: unknown) => err instanceof KaneoError && err.status === 403;

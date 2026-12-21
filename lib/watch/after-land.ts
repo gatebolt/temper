@@ -119,15 +119,25 @@ export function landFailed(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, reaso
 
 const LOG_LINES = 30;
 
-// A project PR that upkeep finds red or conflicting with main: each is a Bug card on the Initiative, not a session.
-export function projectPrTrouble(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, did: string) {
-  if (did === 'conflict') return takeInMain(o, m, ctx, initiative, branch, initiative.ticket);
-  if (did !== 'fix') return;
+// The failed CI run's last lines on the branch, redacted.
+function failedLog(o: CycleOptions, ctx: Ctx, branch: string) {
   let log: string;
   try {
     log = ctx.host.failedLog(branch).split('\n').slice(-LOG_LINES).join('\n');
   } catch (err) {
     log = `(the failed run's log could not be read: ${firstLine(err)})`;
   }
-  queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: redact(log, o.secrets()) } });
+  return redact(log, o.secrets());
+}
+
+// A project PR that upkeep finds red or conflicting with main: each is a Bug card on the Initiative, not a session.
+export function projectPrTrouble(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card, branch: string, did: string) {
+  if (did === 'conflict') return takeInMain(o, m, ctx, initiative, branch, initiative.ticket);
+  if (did !== 'fix') return;
+  queueOn(o, ctx)({ cardId: initiative.id, event: { kind: 'project-ci-red', log: failedLog(o, ctx, branch) } });
+}
+
+// A card's own PR that upkeep finds red: a ci-red on the card, which the Flow lead routes to a fix round.
+export function ciRed(o: CycleOptions, ctx: Ctx, card: Card, branch: string) {
+  queueOn(o, ctx)({ cardId: card.id, event: { kind: 'ci-red', log: failedLog(o, ctx, branch) } });
 }

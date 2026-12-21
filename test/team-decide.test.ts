@@ -509,6 +509,17 @@ test('a failed land past the fix-round cap blocks the card', () => {
   assert.match(blockText(d.actions), /the land failed: gate failed: npm test/);
 });
 
+// A red CI on the card's own PR is Path B too: the fix round gets the failed log, and the card lands again after it.
+test("a red CI on the card's PR starts an engineer fix round with the failed log", () => {
+  const landed = facts({ handoffs: TASKS_DONE, labels: ['ready-to-land'] });
+  const d = run(landed, { kind: 'ci-red', log: 'FAIL test/a.test.ts' } as Event);
+  const s = only(d.actions, 'start');
+  assert.deepEqual([s.role, s.task, s.round], ['engineer', 'card', 1]);
+  assert.match(s.note ?? '', /the PR's CI is red/);
+  assert.match(s.note ?? '', /FAIL test\/a\.test\.ts/);
+  assert.deepEqual(only(d.actions, 'unlabel'), { kind: 'unlabel', name: 'ready-to-land' });
+});
+
 // A failure on the project branch after cards have landed is a new Bug card blocking the Initiative.
 const initiative = (over: Partial<CardFacts> = {}) =>
   facts({ type: 'initiative', plan: null, ticket: 'TEMPER-9', ...over });

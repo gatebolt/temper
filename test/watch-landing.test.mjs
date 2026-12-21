@@ -71,7 +71,7 @@ test('a failed land is fixed by the team: an engineer round with the reason, the
   assert.equal(t.cardState('KAN-1').fixRounds, 3, 'each failed land still counts a fix round');
 });
 
-test('a red CI sent back by upkeep counts a fix round', async () => {
+test('a red CI sent back by upkeep counts a fix round, which an engineer works on with the failed log', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story', column: 'In Review' }], script: team(),
     upkeep: async ({ rec, board, prs }) => {
@@ -86,8 +86,9 @@ test('a red CI sent back by upkeep counts a fix round', async () => {
     url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', ciTries: 0, phase: 'ci' }]));
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.cardState('KAN-1').fixRounds, 1);
-  await waitFor(() => t.calls().length, 'the tech lead');
-  assert.deepEqual(roles(t), ['/temper:role-tech-lead KAN-1 task=card round=1']);
+  await waitFor(() => t.calls().length, 'the engineer');
+  assert.deepEqual(roles(t), ['/temper:role-engineer KAN-1 task=card round=1']);
+  assert.match(t.calls()[0].note, /the PR's CI is red/);
 });
 
 test('an upkeep that throws is noted and the cycle goes on', async () => {
