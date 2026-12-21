@@ -59,6 +59,19 @@ test('an Investigator running alone keeps its card: nothing reruns beside it, an
     assert.equal(t.ghState().prs.length, 1);
   });
 
+test('a card moved to Backlog while its session runs is parked: the session stops and nothing more starts',
+  async () => {
+    const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+      script: team({ 'KAN-1:engineer@1': [{ sleep: 20_000 }, ...team().engineer] }) });
+    await waitFor(async () => (await runCycle(t.opts)) && t.calls().length === 2, 'the engineer running');
+    await t.move('s', 'Backlog');
+    await settle(t.opts);
+    assert.deepEqual(roles(t), FULL.slice(0, 2));
+    assert.equal(await t.column('s'), 'Backlog');
+    assert.equal(t.ghState().prs.length, 0);
+    assert.ok(t.comments('s').some((c) => /^🔧 temper: \*\*engineer\*\* · /.test(c)), t.comments('s').join('\n'));
+  });
+
 test('never waits: while a role session sleeps, the board is polled and status.json lastPollAt advances', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
     script: team({ 'tech-lead': [{ sleep: 30_000 }] }) });

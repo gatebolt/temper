@@ -17,7 +17,7 @@ import { pauseEnd } from './pause-time.ts';
 import { fillSummary, type Running } from './flow-lead-session.ts';
 import { withShots } from './qa-shots.ts';
 import type { AgentRunner } from './runner.ts';
-import type { Action, Event, TeamSettings } from './types.ts';
+import type { Action, Decision, Event, TeamSettings } from './types.ts';
 import { userEvents } from './user-moves.ts';
 import type { WriteQueue } from './write-queue.ts';
 
@@ -41,6 +41,15 @@ export type Flow = {
 };
 
 const isStart = (a: Action): a is StartAction => a.kind === 'start' || a.kind === 'investigate';
+
+// A card the user moved to Backlog (parked) or Done (closed) gets nothing more built: of what decide says, only the
+// ended session's comment, its wip commit and a usage-limit pause stand, and its counters stay as they were. An Epic's
+// or Initiative's QA on landed work runs whatever its column.
+const PARKED = new Set<string>([COLUMN.backlog, COLUMN.done]);
+export const isParked = (card: Card) => PARKED.has(card.column) && card.type !== 'epic' && card.type !== 'initiative';
+const KEPT_WHEN_PARKED = new Set<Action['kind']>(['comment', 'wip-commit', 'pause']);
+const parkedOr = (card: Card, d: Decision): Decision =>
+  isParked(card) ? { ...d, actions: d.actions.filter((a) => KEPT_WHEN_PARKED.has(a.kind)) } : d;
 
 export const flagFile = (o: CycleOptions) => path.join(o.paths.state, 'watchdog-flag.json');
 
@@ -162,14 +171,15 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
   const { o, m } = f;
   const facts = await gatherFacts(o, ctx, card, o.limits);
   const given = event.kind === 'session-ended' ? await withShots(ctx, card, facts, fillSummary(event, facts)) : event;
-  const d = decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings);
+  const d = parkedOr(card, decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings));
+  const parked = isParked(card);
   const rest = withUnblock(card, event, d.actions).filter((a) => !isStart(a));
   holdPr(f, card, event, d.actions);
   if (rest.some((a) => a.kind === 'pause')) f.paused.push({ ctx, card, event: { kind: 'resumed' } });
   const running = f.running.find((r) => r.card.id === card.id && r.started.role !== 'investigator');
   const acted = await act(o, m, ctx, card, rest, f.q, running?.session ?? null, f.runner);
   if (acted.pauseUntil) f.pauseUntil = pausedUntil(o, acted.pauseUntil);
-  saveCounters(o, ctx, card.ticket, d.counters);
+  if (!parked) saveCounters(o, ctx, card.ticket, d.counters);
   const did = d.actions.some((a) => a.kind !== 'wait');
   if (acted.events.length) {
     if (round >= MAX_ROUNDS) {

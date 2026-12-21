@@ -16,6 +16,7 @@ import {
   type CardEvent,
   type Flow,
   handleSafely,
+  isParked,
   readFlag,
   reviewTicks,
   type StartAction,
@@ -132,11 +133,21 @@ async function watchRunning(c: Ctl, r: Running, lastActivityAt: number, now: num
   return minutes === null ? null : { ctx: r.ctx, card: r.card, event: { kind: 'quiet', minutes } };
 }
 
+// A session whose card the user moved to Backlog or Done is stopped; its end is then decided as parked.
+async function stopIfParked(f: Flow, r: Running) {
+  const ctx = f.m.ctxs?.find((x) => x.projectId === r.ctx.projectId);
+  const card = ctx?.cards.find((x) => x.id === r.card.id);
+  if (!card || !isParked(card)) return;
+  f.o.post(`${card.ticket} watch: moved to ${card.column} — stopping its ${r.started.role}`);
+  await r.session.stop();
+}
+
 // Each session's end becomes an event, on its card as the board shows it now.
 async function pollAll(c: Ctl): Promise<CardEvent[]> {
   const { st, f } = c;
   const found: CardEvent[] = [];
   for (const r of [...st.running]) {
+    await stopIfParked(f, r);
     const now = f.o.now();
     const p = r.session.poll(now);
     if (p.state === 'running') {
