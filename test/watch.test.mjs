@@ -31,9 +31,7 @@ import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
-import {
-  FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick,
-} from '../lib/watch.ts';
+import { FIX_LINE, UNSANDBOXED_WARNING, readWatchSettings, runCycle, runWatcher, supervisionTick } from '../lib/watch.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { FIXTURE_FACTS, breakLineMidFile, installFixture } from './helpers/agent-tree-fixtures.ts';
 import { temperProcess } from './helpers/temper-process.ts';
