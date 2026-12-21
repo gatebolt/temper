@@ -80,27 +80,43 @@ export function supervisionTick(stallMs: number | null): number {
   return stallMs === null ? 30_000 : Math.min(30_000, stallMs / 4);
 }
 
+// A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
+function settingsOrRefusal(home: string) {
+  try {
+    return readWatchSettings({ home });
+  } catch (err) {
+    throw new WatchRefused((err as Error).message);
+  }
+}
+
+// A limit the caller gives wins over watch.json, null included.
+function limitsFrom(given: Partial<Limits> | undefined, settings: ReturnType<typeof readWatchSettings>): Limits {
+  const limits = { ...DEFAULT_LIMITS, ...given } as Limits;
+  const settingsStallMs = settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
+  limits.stallMs = given?.stallMs !== undefined ? given.stallMs : settingsStallMs;
+  limits.cardCostLimitUsd = given?.cardCostLimitUsd !== undefined ? given.cardCostLimitUsd : settings.cardCostLimitUsd;
+  limits.tickMs ??= supervisionTick(limits.stallMs);
+  limits.uploadLimitBytes ??= settings.uploadLimitBytes;
+  return limits;
+}
+
+// The watcher acts only as the bot: a client given in opts is never used.
+function actAsBot(o: Options, m: Memo) {
+  o.kaneo = { url: m.login?.url as string };
+  o.keys = m.started ? m.keys : null;
+  o.client = o.keys?.client() ?? null;
+  o.secrets = () => {
+    if (githubStampOf(o) !== m.githubStamp) readGithubTokens(o, m);
+    return m.secrets;
+  };
+  o.fetch = m.kaneoUntil.fetch;
+  o.post = (line: string) => appendEvent(line, { home: o.home, secrets: o.secrets() });
+}
+
 export function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
-  const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
-  let settings;
-  try {
-    settings = readWatchSettings({ home });
-  } catch (err) {
-    // A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
-    throw new WatchRefused((err as Error).message);
-  }
-  limits.stallMs =
-    opts.limits?.stallMs !== undefined
-      ? opts.limits.stallMs
-      : settings.stallMinutes === null
-        ? null
-        : settings.stallMinutes * 60_000;
-  limits.cardCostLimitUsd =
-    opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
-  limits.tickMs ??= supervisionTick(limits.stallMs);
-  limits.uploadLimitBytes ??= settings.uploadLimitBytes;
+  const settings = settingsOrRefusal(home);
   const o = {
     pluginDir: ROOT,
     env,
@@ -112,20 +128,11 @@ export function resolveOptions(opts: WatchOptions, m: Memo): Options {
     land: landCard,
     upkeep: upkeepPr,
     ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
-    limits,
+    limits: limitsFrom(opts.limits, settings),
   } as Options;
   o.watch = settings.watch;
   o.paths = statePaths(home);
-  // The watcher acts only as the bot: a client given in opts is never used.
-  o.kaneo = { url: m.login?.url as string };
-  o.keys = m.started ? m.keys : null;
-  o.client = o.keys?.client() ?? null;
-  o.secrets = () => {
-    if (githubStampOf(o) !== m.githubStamp) readGithubTokens(o, m);
-    return m.secrets;
-  };
-  o.fetch = m.kaneoUntil.fetch;
-  o.post = (line: string) => appendEvent(line, { home, secrets: o.secrets() });
+  actAsBot(o, m);
   return o;
 }
 
