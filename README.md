@@ -664,7 +664,8 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
   `watch.json` maps tiers to models: by default `basic` is Haiku, `standard`
   Sonnet and `strong` Opus.
 - **Points.** The Tech lead sizes each card in Fibonacci points; at over 5 it
-  plans nothing and the card waits for you to split it.
+  plans nothing and the card asks you. Answer with a split, and the Tech lead's
+  drafts become cards in Grilling under it, the card their epic, for your Go.
 - **QA.** QA runs the real product by the QA file, at three levels: L1 a card's
   criteria, L2 an Epic's journeys, L3 the whole regression list.
 - **Questions.** A role's questions go to the Tech lead first, then to you once

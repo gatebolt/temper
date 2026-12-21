@@ -261,6 +261,25 @@ test('board writes go through the write queue, with secrets redacted', async () 
   assert.ok(!card.labels.includes('role:engineer'));
 });
 
+test('act split makes the drafts in Grilling under the card, re-links its dependents and makes it an epic', async () => {
+  const s = await setup();
+  const dep = fake.state.addTask({ projectId: s.project.id, title: 'Later', column: 'Backlog', labels: ['type:story'] });
+  await s.board.link(s.task.id, dep.id, 'blocks');
+  const ctx = { ...s.ctx, cards: await s.board.listCards() };
+  await act(s.o, {}, ctx, s.card, [{ kind: 'split', drafts: ['Sign up — the form and its API', 'Log in'] }], s.q, null,
+    null);
+  await s.q.flush();
+  const cards = await s.board.listCards();
+  const drafts = cards.filter((c) => c.parentId === s.task.id);
+  assert.deepEqual(drafts.map((c) => [c.title, c.column, c.type]), [['Sign up', 'Grilling', 'story'],
+    ['Log in', 'Grilling', 'story']]);
+  assert.match(drafts[0].description, /the form and its API/);
+  assert.deepEqual(drafts[1].blockedBy, [drafts[0].id]);
+  assert.ok(cards.find((c) => c.id === dep.id).blockedBy.includes(drafts[1].id));
+  const card = cards.find((c) => c.id === s.task.id);
+  assert.deepEqual([card.type, card.column], ['epic', 'Backlog']);
+});
+
 test('act block moves the card to Blocked with one note, marks it blocked and hands it back', async () => {
   const s = await setup();
   mkdirSync(s.o.paths.cards, { recursive: true });

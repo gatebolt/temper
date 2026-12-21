@@ -18,6 +18,7 @@ export type Step =
   | { kind: 'ops' }
   | { kind: 'spike-answer' }
   | { kind: 'size-question'; points: number }
+  | { kind: 'split'; drafts: string[] }
   | { kind: 'done' };
 
 type Run = Extract<Step, { kind: 'run' }>;
@@ -82,6 +83,8 @@ function pointsOf(facts: CardFacts): number | null {
 // Planning: the tech lead until its handoff is whole, then the size check. Null means planning is done.
 function planning(facts: CardFacts): Step | null {
   const tl = latestTechLead(facts.handoffs);
+  const drafts = tl ? field(tl, 'drafts') : undefined;
+  if (Array.isArray(drafts) && drafts.length) return { kind: 'split', drafts };
   const points = pointsOf(facts);
   if (points !== null && points > MAX_POINTS) return { kind: 'size-question', points };
   const lead = (round: number, reason: string) => run('tech-lead', 'card', round, ROLE_TIER['tech-lead'], reason);

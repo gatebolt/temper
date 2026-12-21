@@ -1156,3 +1156,11 @@ test('the README tells how a Blocked card is cleared, and shows the single card 
   assert.match(r, /setup's pass 6/);
   assert.match(r, /size -- one card --> go/);
 });
+
+test('a tech lead told to split an oversize card writes its drafts, in build order', () => {
+  const size = between(role('tech-lead'), '## 2. Size it', '## 3.');
+  assert.match(size, /`plan: none — over 5 points`/);
+  assert.match(size, /the user's answer to that question asks for a split/);
+  assert.match(size, /`drafts:` items, one per card of 5 points or less, in build order, each `<title> — <scope>`/);
+  assert.match(size, /`plan: none — split into drafts`/);
+});

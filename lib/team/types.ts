@@ -122,6 +122,8 @@ export type Action =
   // record: the review record the shell writes on the card for its PR, from the committed handoffs.
   | { kind: 'ready-to-land'; record?: string }
   | { kind: 'bug-card'; blocks: string; text: string }
+  // The card grew past 5 points and the user chose to split it: the Tech lead's drafts, `<title> — <scope>`, in order.
+  | { kind: 'split'; drafts: string[] }
   // quiet: a pause in a streak already said once, which posts nothing more.
   | { kind: 'pause'; until?: string; quiet?: true }
   | { kind: 'wait' };

@@ -909,3 +909,17 @@ test('a project that names the card its QA file comes from passes the QA-file ga
   const named = facts({ qaFileOnMain: false, qaFileFrom: { ticket: 'KAN-3', done: false } });
   assert.equal(only(run(named, { kind: 'claimed' }).actions, 'start').role, 'tech-lead');
 });
+
+test("the tech lead's split after a size question becomes drafts, and nothing more starts", () => {
+  const over = h('card', 'tech-lead', 1, { points: '8', plan: 'none — over 5 points' });
+  const drafts = ['Sign up — the form and its API', 'Log in — the session'];
+  const split = h('card', 'tech-lead', 2, { points: '8', plan: 'none — split into drafts', drafts });
+  const lead: Current = { role: 'tech-lead', task: 'card', round: 2, tier: 'strong' };
+  const d = run(
+    facts({ points: 8, plan: null, handoffs: [over, split] }),
+    ended(split.sessionId),
+    counters({ current: lead }),
+  );
+  assert.deepEqual(only(d.actions, 'split').drafts, drafts);
+  assert.ok(!kinds(d.actions).some((k) => k === 'start' || k === 'block'), String(kinds(d.actions)));
+});

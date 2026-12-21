@@ -185,6 +185,8 @@ export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] 
     }
     case 'ops':
       return [{ kind: 'ready-to-land' }];
+    case 'split':
+      return [{ kind: 'split', drafts: step.drafts }];
     case 'spike-answer':
       return [spikeQuestion(facts)];
     case 'size-question': {

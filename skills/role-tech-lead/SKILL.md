@@ -35,6 +35,12 @@ Estimate the card in Fibonacci points, 1, 2, 3, 5, 8 or 13, even when it has a
 less. At over 5, plan nothing: write the handoff with your points and
 `plan: none — over 5 points`, and the Flow lead asks the user to split it.
 
+When the user's answer to that question asks for a split, plan nothing
+either: write `drafts:` items, one per card of 5 points or less, in build
+order, each `<title> — <scope>` on one line, with your total `points:` and
+`plan: none — split into drafts`. The Flow lead makes them cards in Grilling
+under this one, for the user's Go.
+
 Done when the card has a whole-number estimate.
 
 ## 3. Write the plan

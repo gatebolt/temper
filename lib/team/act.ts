@@ -111,6 +111,38 @@ function bugCard(a: Act, action: Extract<Action, { kind: 'bug-card' }>) {
   });
 }
 
+// The card becomes an epic in Backlog with the drafts as its children in Grilling, each blocking the next, for the
+// user's Go. Its dependents wait on the last draft as well; its own links stay, as the epic is Done only after them.
+function split(a: Act, action: Extract<Action, { kind: 'split' }>) {
+  const { board, cards } = a.ctx;
+  const card = a.card;
+  const type = ['bug', 'chore', 'improvement'].includes(card.type ?? '') ? (card.type as string) : 'story';
+  const dependents = cards.filter((c) => c.blockedBy.includes(card.id));
+  const made: Card[] = [];
+  a.q.push(async () => {
+    for (const [i, draft] of action.drafts.entries()) {
+      const [title, ...scope] = clean(a, draft).split(' — ');
+      made[i] ??= await board.createCard({
+        type,
+        title: title.trim(),
+        description: scope.join(' — ').trim(),
+        column: COLUMN.grilling,
+        parent: card.id,
+      });
+      if (i > 0) await board.link(made[i - 1].id, made[i].id, 'blocks');
+    }
+    const last = made.at(-1);
+    if (last) for (const dependent of dependents) await board.link(last.id, dependent.id, 'blocks');
+    if (card.type) await board.unlabel(card.id, `type:${card.type}`);
+    await board.label(card.id, 'type:epic');
+    const note = `Split into ${made.length} drafts in Grilling: move them to Ready to build them`;
+    await board.moveCard(card.id, COLUMN.backlog, note);
+  });
+}
+
+const newCards = (a: Act, action: Extract<Action, { kind: 'bug-card' | 'split' }>) =>
+  action.kind === 'split' ? split(a, action) : bugCard(a, action);
+
 // The review record goes on the card before the label, so the land that the label lets in reads it.
 function readyToLand(a: Act, wt: Parameters<typeof removeScratch>[0], record: string | undefined) {
   removeScratch(wt, a.card.ticket);
@@ -130,7 +162,10 @@ function git(a: Act, action: Extract<Action, { kind: 'merge-base' | 'wip-commit'
   } else readyToLand(a, wt, action.record);
 }
 
-function boardWrite(a: Act, action: Extract<Action, { kind: 'label' | 'unlabel' | 'comment' | 'move' }>) {
+type BoardWrite = Extract<Action, { kind: 'label' | 'unlabel' | 'comment' | 'move' | 'bug-card' | 'split' }>;
+
+function boardWrite(a: Act, action: BoardWrite) {
+  if (action.kind === 'bug-card' || action.kind === 'split') return newCards(a, action);
   const { board } = a.ctx;
   const id = a.card.id;
   if (action.kind === 'label') a.q.push(() => board.label(id, action.name));
@@ -149,8 +184,6 @@ async function one(a: Act, action: Action) {
       return a.running?.stop();
     case 'block':
       return block(a, action);
-    case 'bug-card':
-      return bugCard(a, action);
     case 'pause':
       return pause(a, action);
     case 'wait':
