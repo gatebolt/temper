@@ -511,6 +511,32 @@ test('a QA L2 pass on the landed work moves its epic to Done', () => {
   assert.deepEqual(only(d.actions, 'move'), { kind: 'move', column: 'Done' });
 });
 
+const QA_L2: Current = { role: 'qa', task: 'card', round: 1, tier: 'standard', level: 2 };
+const QA_L3: Current = { ...QA_L2, level: 3 };
+
+test("an epic's QA L2 stopped at shutdown resumes without a retry", () => {
+  const epic = facts({ type: 'epic', plan: null });
+  const stopped = { kind: 'died', interrupted: 'stopped' } as const;
+  const d = run(epic, ended('s-qa', stopped), counters({ current: QA_L2, retries: 1 }));
+  assert.deepEqual(kinds(d.actions).slice(0, 3), ['comment', 'wip-commit', 'start']);
+  const s = only(d.actions, 'start');
+  assert.deepEqual([s.role, s.task, s.level], ['qa', 'card', 2]);
+  assert.match(s.note ?? '', /interrupted by a restart/);
+  assert.equal(d.counters.retries, 1, 'no retry counted');
+  assert.ok(!kinds(run(epic, ended('s-qa2', stopped), d.counters).actions).includes('block'));
+});
+
+test('a crashed initiative QA L3 is retried once', () => {
+  const init = facts({ type: 'initiative', plan: null });
+  const crashed = { kind: 'died', interrupted: 'crashed' } as const;
+  const first = run(init, ended('s-qa', crashed), counters({ current: QA_L3 }));
+  assert.deepEqual([only(first.actions, 'start').role, only(first.actions, 'start').level], ['qa', 3]);
+  assert.equal(first.counters.retries, 1);
+  const second = run(init, ended('s-qa2', crashed), first.counters);
+  assert.match(blockText(second.actions), /died twice/);
+  assert.ok(!kinds(second.actions).includes('start'));
+});
+
 test('a QA L3 pass labels the initiative wrapped, so Ops opens its project PR', () => {
   const qa = h('card', 'qa', 1, { level: '3', result: 'pass', criteria: 'regressions pass', screenshots: 'y' });
   const d = run(facts({ type: 'initiative', plan: null, handoffs: [qa] }), ended(qa.sessionId));

@@ -229,12 +229,15 @@ const passed = (facts: CardFacts): Action =>
   facts.type === 'initiative' ? { kind: 'label', name: 'wrapped' } : { kind: 'move', column: 'Done' };
 
 // An Epic or Initiative only runs QA L2/L3 on landed work.
+// A died session (QA L2/L3, or the Tech lead it went to) runs again as on any card: once, or resumed with no retry
+// counted when the watcher itself stopped it at shutdown.
 export function containerSessionEnded(facts: CardFacts, counters: Counters, e: Ended): Decision {
   if (isLimit(e)) return stay(counters, endedComment(facts, counters, e), pause(e));
+  if (e.end.kind === 'died')
+    return withComment(died(facts, counters, e.end.interrupted), endedComment(facts, counters, e));
   const h = handoffFor(facts.handoffs, e.sessionId);
-  if (e.end.kind !== 'died' && h?.role === 'tech-lead')
-    return withComment(leadSettled(facts, counters, h), comment(facts, h, e));
-  if (e.end.kind === 'died' || !h || h.role !== 'qa') {
+  if (h?.role === 'tech-lead') return withComment(leadSettled(facts, counters, h), comment(facts, h, e));
+  if (!h || h.role !== 'qa') {
     const none = toUser(counters, 'the QA session on the landed work ended without a QA result');
     return withComment(none, h ? comment(facts, h, e) : endedComment(facts, counters, e));
   }
