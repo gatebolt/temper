@@ -211,8 +211,13 @@ function investigatorEnd(facts: CardFacts, { counters, h, role, said }: Ending, 
   return withComment(investigatorEnded(facts, h ? { ...c, retries: 0 } : c, h), said);
 }
 
+// A session that committed its handoff before it died or was interrupted finished its step: it ends as a normal end.
+const settled = (facts: CardFacts, e: Ended): Ended =>
+  e.end.kind === 'died' && handoffFor(facts.handoffs, e.sessionId) ? { ...e, end: { kind: 'ok' } } : e;
+
 // A session's end. The role that ended is its handoff's, else the one it was started as.
-export function sessionEnded(facts: CardFacts, before: Counters, e: Ended, settings: TeamSettings): Decision {
+export function sessionEnded(facts: CardFacts, before: Counters, ended: Ended, settings: TeamSettings): Decision {
+  const e = settled(facts, ended);
   const h = handoffFor(facts.handoffs, e.sessionId);
   const role = h?.role ?? e.ran.role;
   const counters = watchedEnded(before, role);
@@ -234,7 +239,8 @@ const passed = (facts: CardFacts): Action =>
 // An Epic or Initiative only runs QA L2/L3 on landed work.
 // A died session (QA L2/L3, or the Tech lead it went to) runs again as on any card: once, or resumed with no retry
 // counted when the watcher itself stopped it at shutdown.
-export function containerSessionEnded(facts: CardFacts, before: Counters, e: Ended): Decision {
+export function containerSessionEnded(facts: CardFacts, before: Counters, ended: Ended): Decision {
+  const e = settled(facts, ended);
   if (isLimit(e)) return stay(before, endedComment(facts, before, e), pause(e));
   if (e.end.kind === 'died') return withComment(died(facts, before, e.end.interrupted), endedComment(facts, before, e));
   const h = handoffFor(facts.handoffs, e.sessionId);

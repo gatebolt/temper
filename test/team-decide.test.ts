@@ -851,3 +851,21 @@ test('a QA or tech lead handoff on an epic clears the died count, so a later cra
   const d = run({ ...epic, handoffs: [lead] }, ended(lead.sessionId), counters({ current: leadAt, retries: 1 }));
   assert.equal(d.counters.retries, 0);
 });
+
+test('a session that committed its handoff before it died or was interrupted ends as a normal end', () => {
+  const eng = h(1, 'engineer', 1);
+  for (const end of [
+    { kind: 'died' },
+    { kind: 'died', interrupted: 'stopped' },
+    { kind: 'died', interrupted: 'crashed' },
+  ] as RunEnd[]) {
+    const d = run(facts({ handoffs: [TL, eng] }), ended(eng.sessionId, end), counters({ current: ENG1 }));
+    assert.deepEqual(started(d.actions), { role: 'reviewer', task: 1, round: 1, tier: 'strong' }, JSON.stringify(end));
+    assert.ok(!kinds(d.actions).includes('wip-commit'), JSON.stringify(end));
+    assert.equal(d.counters.retries, 0);
+  }
+  const epic = facts({ type: 'epic', plan: null });
+  const qa = h('card', 'qa', 1, { level: '2', result: 'pass', criteria: 'journeys pass', screenshots: 'y' });
+  const e = run({ ...epic, handoffs: [qa] }, ended(qa.sessionId, { kind: 'died' }), counters({ current: QA_L2 }));
+  assert.deepEqual(only(e.actions, 'move'), { kind: 'move', column: 'Done' });
+});
