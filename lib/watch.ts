@@ -17,15 +17,11 @@ import type { Board, Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
-import {
-  type AgentNode, type NowCall, clearTreeCache, drawTree, readTree, sessionBytes, TREE_LIMIT_BYTES,
-} from './agent-tree.ts';
+import { type AgentNode, type NowCall, clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
-import {
-  CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, containerName, prepare, remove, removeLeftovers,
-} from './card-container.ts';
+import { CONTAINER_RUN_MS, containerName, prepare, remove, removeLeftovers } from './card-container.ts';
 import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
@@ -55,26 +51,22 @@ import { SANDBOX_TYPES_TEXT, checksFor, isSandboxType, runProgram, unhandled } f
 import type { SandboxType } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
-import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
 import { upkeepPr } from './upkeep.ts';
 import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
-import { UPLOAD_LIMIT, findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
+import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
-import { parseWatchList, resolveWatchList } from './watch-list.ts';
+import { resolveWatchList } from './watch-list.ts';
 import type { WatchList } from './watch-list.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
   treeOf, wrapUpDue,
 } from './workflow.ts';
+import { type Limits, STOP_MS, DEFAULT_LIMITS, readWatchSettings } from './watch/settings.ts';
+export { readWatchSettings } from './watch/settings.ts';
 
-type Limits = {
-  stallMs: number | null; fixRounds: number; killGraceMs: number; endGraceMs: number; backoffMs: number;
-  backoffMaxMs: number; tickMs: number; cardCostLimitUsd: number | null;
-  refusalWaitMs: number; uploadLimitBytes: number; stopMs: number; treeLimitBytes: number; quietMs: number;
-};
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
 export type WatchOptions = {
@@ -183,31 +175,7 @@ export type StatusFile = {
 };
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
-// How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
-const STOP_MS = 60_000;
 const READABLE_TYPE = 'text/markdown';
-const DEFAULT_LIMITS = {
-  fixRounds: 3, killGraceMs: KILL_GRACE_MS, endGraceMs: 60_000,
-  backoffMs: 65_000, backoffMaxMs: 600_000, refusalWaitMs: 300_000, stopMs: STOP_MS,
-  treeLimitBytes: TREE_LIMIT_BYTES, quietMs: 5 * 60_000,
-};
-export type AutoUpdate = 'on' | 'off';
-export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
-const DEFAULT_SETTINGS: {
-  cardCostLimitUsd: number | null; stallMinutes: number | null; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
-  autoUpdate: AutoUpdate;
-} = {
-  cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
-  autoUpdate: 'on',
-};
-const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
-const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
-const LIMIT_CHECKS: Record<keyof SandboxLimits, [(v: unknown) => boolean, string]> = {
-  memory: [(v) => typeof v === 'string' && SIZE.test(v), 'a size such as "8GiB"'],
-  cpus: [positiveInt, 'a positive whole number'],
-  disk: [(v) => typeof v === 'string' && SIZE.test(v), 'a size such as "40GiB"'],
-  processes: [positiveInt, 'a positive whole number'],
-};
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
@@ -256,53 +224,6 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
     if (path.isAbsolute(file) && executable(file)) return file;
   }
   throw new ClaudeMissing('no claude on PATH');
-}
-
-function sandboxLimitsFrom(given: unknown): SandboxLimits {
-  if (given === undefined) return { ...DEFAULT_SANDBOX_LIMITS };
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error('~/.config/temper/watch.json: sandboxLimits must be an object');
-  }
-  for (const [key, value] of Object.entries(given)) {
-    if (!Object.hasOwn(LIMIT_CHECKS, key)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} isn't a limit`);
-    const [valid, wanted] = LIMIT_CHECKS[key as keyof SandboxLimits];
-    if (!valid(value)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} must be ${wanted}`);
-  }
-  return { ...DEFAULT_SANDBOX_LIMITS, ...given };
-}
-
-export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
-  const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS } };
-  let given;
-  try {
-    given = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    throw new Error(`~/.config/temper/watch.json is not valid JSON: ${(err as Error).message}`);
-  }
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error('~/.config/temper/watch.json must hold a JSON object');
-  }
-  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
-    watch: parseWatchList(given.watch) };
-  const limit = settings.cardCostLimitUsd;
-  if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
-    throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
-  }
-  if (settings.stallMinutes !== null && !(positiveInt(settings.stallMinutes) && Number.isSafeInteger(settings.stallMinutes))) {
-    throw new Error('~/.config/temper/watch.json: stallMinutes must be a positive whole number of minutes');
-  }
-  const upload = settings.uploadLimitBytes;
-  if (typeof upload !== 'number' || !(upload > 0)) {
-    throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
-  }
-  if (!isSandboxType(settings.sandbox)) {
-    throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${SANDBOX_TYPES_TEXT}`);
-  }
-  if (!isAutoUpdate(settings.autoUpdate)) {
-    throw new Error('~/.config/temper/watch.json: autoUpdate must be on or off');
-  }
-  return settings;
 }
 
 const firstLine = (err: unknown) => String((err as Failure | undefined)?.stderr || (err as Failure | undefined)?.message || err).trim().split('\n')[0];

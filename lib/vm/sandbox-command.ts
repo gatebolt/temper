@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { UsageError } from '../cli.ts';
 import { SANDBOX_TYPES, isSandboxType } from '../sandbox.ts';
 import type { SandboxType } from '../sandbox.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import { printChecks } from './checks.ts';
 import type { Check } from './checks.ts';
 import type { Vm } from './context.ts';

@@ -1,4 +1,4 @@
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import type { Check } from './checks.ts';
 import { checksFor } from '../sandbox.ts';
 import type { SandboxType } from '../sandbox.ts';

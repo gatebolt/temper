@@ -5,7 +5,8 @@ import { appendEvent, redact } from '../events.ts';
 import { githubHost } from '../githost/github.ts';
 import { readBotLogin, readKaneoKey } from '../keyfile.ts';
 import { checkGh } from '../preflight.cjs';
-import { UNSANDBOXED_WARNING, VersionChanged, readWatchSettings, runWatcher } from '../watch.ts';
+import { UNSANDBOXED_WARNING, VersionChanged, runWatcher } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 
 // The gh the watcher calls is new enough, or an Error saying how to get one.
 export function requireGh(run: (cmd: string, args: string[]) => string) {

@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { createBoard, linkedIn } from '../board.ts';
 import { UsageError } from '../cli.ts';
 import { createClient } from '../kaneo.ts';
-import { readWatchSettings } from '../watch.ts';
+import { readWatchSettings } from '../watch/settings.ts';
 import { parseWatchList, resolveWatchList, watchListText } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
