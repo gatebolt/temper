@@ -173,6 +173,19 @@ test('points over 5 from the tech lead is a size question', () => {
   assert.deepEqual(next([tl]), { kind: 'size-question', points: 8 });
 });
 
+test("the tech lead's re-estimate beats the card's points label, and over 5 is a size question", () => {
+  const over = h('card', 'tech-lead', 1, { points: '8', plan: 'none — over 5 points' });
+  assert.deepEqual(next([over], { points: 3, plan: null }), { kind: 'size-question', points: 8 });
+  const under = h('card', 'tech-lead', 1, { points: '2', plan: 'p' });
+  assert.equal(pick(next([under], { points: 8 })).role, 'engineer');
+});
+
+test('an answering tech lead with no points keeps the earlier estimate', () => {
+  const first = h('card', 'tech-lead', 1, { points: '8', plan: 'none — over 5 points' });
+  const answer = h('card', 'tech-lead', 2, { answer: 'split it' });
+  assert.deepEqual(next([first, answer], { points: 3, plan: null }), { kind: 'size-question', points: 8 });
+});
+
 test('a card with no handoffs resumes at the tech lead', () => {
   assert.deepEqual(pick(next([])), { role: 'tech-lead', task: 'card', round: 1, tier: 'strong' });
 });

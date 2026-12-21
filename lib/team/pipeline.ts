@@ -57,7 +57,7 @@ function latestTechLead(hs: Handoff[]): Handoff | undefined {
 // What the tech lead's handoff still lacks for this card, or null when it is complete.
 // Points over 5 are not a gap: that is the size question.
 export function planningGap(facts: CardFacts, tl: Handoff): string | null {
-  if (pointsOf(facts, tl) === null) return 'the tech lead gave no whole-number points';
+  if (pointsOf(facts) === null) return 'the tech lead gave no whole-number points';
   if (facts.type === 'bug' && !filled(field(tl, 'failing-test'))) return 'a bug needs a failing-test';
   if (facts.type === 'spike' && !(filled(field(tl, 'options')) && filled(field(tl, 'recommendation'))))
     return 'a spike needs options and a recommendation';
@@ -68,17 +68,20 @@ export function planningGap(facts: CardFacts, tl: Handoff): string | null {
   return null;
 }
 
-function pointsOf(facts: CardFacts, tl: Handoff | undefined): number | null {
-  if (facts.points !== null) return facts.points;
-  const raw = tl ? field(tl, 'points') : undefined;
-  const n = typeof raw === 'string' ? Number(raw.trim()) : NaN;
-  return Number.isInteger(n) ? n : null;
+// The latest finished tech lead's estimate wins over the card's points label, which stands in until there is one.
+function pointsOf(facts: CardFacts): number | null {
+  const estimates = facts.handoffs
+    .filter((x) => finished(x) && x.task === 'card' && x.role === 'tech-lead')
+    .sort((a, b) => a.round - b.round)
+    .map((x) => Number(String(field(x, 'points') ?? '').trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  return estimates.at(-1) ?? facts.points;
 }
 
 // Planning: the tech lead until its handoff is whole, then the size check. Null means planning is done.
 function planning(facts: CardFacts): Step | null {
   const tl = latestTechLead(facts.handoffs);
-  const points = pointsOf(facts, tl);
+  const points = pointsOf(facts);
   if (points !== null && points > MAX_POINTS) return { kind: 'size-question', points };
   const lead = (round: number, reason: string) => run('tech-lead', 'card', round, ROLE_TIER['tech-lead'], reason);
   if (!tl) return lead(1, 'the card has no plan yet; the tech lead is always strong');
