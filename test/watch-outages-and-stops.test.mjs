@@ -38,6 +38,34 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', asyn
   assert.equal(count(t.events(), 'watch: resumed\n'), 1);
 });
 
+test('a start-up sign-in that fails short of a refusal is tried again by the first cycle', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  // The first listing of the bot's keys fails once signed in: not a refused sign-in, so the watcher carries on.
+  let failed = false;
+  const fetch = async (url, init) => {
+    if (failed || !String(url).includes('/api/auth/api-key/list')) return globalThis.fetch(url, init);
+    failed = true;
+    return new Response(JSON.stringify({ code: 'BUSY' }), { status: 500 });
+  };
+  const controller = new AbortController();
+  await runWatcher({ ...t.opts, fetch, signal: controller.signal, pollMs: () => 1000, sleep: async (ms) => {
+    await sleep(Math.min(ms, 50));
+    if (ms === 1000) controller.abort();
+  } });
+  assert.equal(failed, true);
+  assert.doesNotMatch(t.events(), /watch: (refused|waiting)/);
+  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+});
+
+test('a 403 that ends a cycle is said as Kaneo refusing a request, and the watcher waits', async () => {
+  const t = await setup();
+  const controller = new AbortController();
+  const forbidden = () => new Response(JSON.stringify({ message: 'Forbidden' }), { status: 403 });
+  await runWatcher({ ...t.opts, fetch: failingFetch(forbidden), signal: controller.signal,
+    sleep: async () => controller.abort() });
+  assert.match(t.events(), /watch: waiting — Kaneo refused a request \(/);
+});
+
 const LISTS = { queue: ['KAN-4'], prs: [{ ticket: 'KAN-2', url: 'https://github.com/o/app/pull/9', phase: 'ci' }],
   blocked: ['KAN-1'], paused: ['KAN-5'] };
 const listsOf = ({ queue, prs, blocked, paused }) => ({ queue, prs, blocked, paused });

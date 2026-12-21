@@ -58,6 +58,15 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   assert.deepEqual(readdirSync(t.state).filter((name) => !isStateName(name)), [], 'temper uninstall would not know these');
 });
 
+test('with no plugin dir given, the card session gets the package that runs the watcher', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  const { pluginDir, ...opts } = t.opts;
+  assert.equal(await runCycle(opts), 'ran');
+  const { argv } = t.calls()[0];
+  assert.equal(argv[argv.indexOf('--plugin-dir') + 1], pluginDir);
+  assert.equal(pluginDir, ROOT);
+});
+
 test('the card session gets no GitHub token and a git config with only the user\'s identity', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
   writeFileSync(join(t.home, '.gitconfig'),
