@@ -65,15 +65,13 @@ function writeCardSettings(o: Options, m: Memo, ctx: Ctx, card: Card) {
   });
 }
 
-// Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.
+// The temper-board wrapper calls the watcher's Node by absolute path: a version manager's per-shell dir can disappear.
 function writeWrappers(o: Options) {
   const dir = wrapperDir(o.home);
   mkdirSync(dir, { recursive: true });
-  for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
-    const file = path.join(dir, name);
-    writeFileSync(file, `#!/bin/sh\nexec ${nodeCommand(path.join(o.pluginDir, 'bin', name))} "$@"\n`);
-    chmodSync(file, 0o755);
-  }
+  const file = path.join(dir, 'temper-board');
+  writeFileSync(file, `#!/bin/sh\nexec ${nodeCommand(path.join(o.pluginDir, 'bin', 'temper-board'))} "$@"\n`);
+  chmodSync(file, 0o755);
   return dir;
 }
 

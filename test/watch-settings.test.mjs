@@ -152,9 +152,10 @@ test('a role session gets its settings, wrappers and env, and never the Kaneo to
   const cards = join(t.state, 'cards');
   const wrappers = join(t.home, '.local', 'share', 'temper-watch', 'bin');
   assert.equal(call.env.PATH, `${wrappers}:${t.env.PATH}`);
-  for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
-    assert.equal(readFileSync(join(wrappers, name), 'utf8'),
-      `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'bin', name)}" "$@"\n`);
+  assert.equal(readFileSync(join(wrappers, 'temper-board'), 'utf8'),
+    `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'bin', 'temper-board')}" "$@"\n`);
+  for (const name of ['temper-gates', 'temper-review-plan']) {
+    assert.equal(existsSync(join(wrappers, name)), false, `no role uses ${name}`);
   }
   assert.equal(existsSync(join(wrappers, 'gh')), false, 'no gh shim: the watcher\'s cards use GitHub\'s gh');
   assert.ok(!wrappers.startsWith(t.state), 'Safety Net denies the state dir to card sessions');
