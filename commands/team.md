@@ -58,19 +58,19 @@ Done when both lines were found and every preflight check passed.
 
 ## 1. With no argument: resume
 
-Run `cards` and offer the Initiatives and single cards still in Grilling, and let
+Run `cards` and offer the Initiatives still in Grilling, and let
 the user pick one.
 
 - A grill in progress goes to section 2, step 2, with its record.
 - An Initiative still in Grilling with cards of its tree already in Ready had its
   "go" cut short: run `go` again (section 3).
 
-Done when the user has picked a card or an Initiative, or none is in Grilling and
+Done when the user has picked an Initiative, or none is in Grilling and
 you've said so.
 
 ## 2. With an ask: the grill
 
-1. If `cards` shows a card still in Grilling, ask whether to resume that grill
+1. If `cards` shows an Initiative still in Grilling, ask whether to resume that grill
    (step 2, with its record) or start a new one for this ask. For a new one,
    create an Initiative in Grilling, with its ask recorded:
    `card-create --json '{"type":"initiative","title":"…","description":"<ask>","column":"Grilling"}'`.
@@ -228,12 +228,15 @@ you've said so.
    with its reason. Test-first and the 90% changed-line coverage are never ruled out.
 
 9. **The size, decided once the grill is done.**
-   - **One card:** a bug, improvement or story becomes one card with no Initiative:
-     create it in Backlog with no `parent`, with the Story contents of step 5, its
-     points label and the grill record's Constraints. It is built on its own
-     branch and pull request to the default branch. Then move the grilling
-     Initiative to Done with the note *Became a single card* (`card-move`; the
-     watcher skips a Done Initiative with no cards under it).
+   - **One card:** a bug, improvement or story becomes one card with no Initiative,
+     and so does research or a narrow refactor: one card of its kind's type (Bug,
+     Improvement, Story, Chore or Spike) with no Initiative, per `temper:kinds` §2.
+     Create it in Backlog with no `parent`, with that type's contents from step 5,
+     its points label (a Spike takes no points) and the grill record's
+     Constraints. It is built on its own branch and pull request to the default
+     branch. Then move the grilling Initiative to Done with the note *Became a
+     single card* (`card-move`; the watcher skips a Done Initiative with no cards
+     under it).
    - **A project:** work past 5 points, or in pieces that ship on their own, is an
      Initiative tree on a project branch, as built above.
 
@@ -245,7 +248,8 @@ of 5 or less, and the cards sit in Backlog.
 ## 3. The "go"
 
 **The QA file.** The QA role checks every card against the repo's
-`.claude/skills/qa/SKILL.md`. When that file is missing on the default branch,
+`.claude/skills/qa/SKILL.md`. Run `git fetch`, then `git cat-file -e origin/<default>:.claude/skills/qa/SKILL.md`,
+so it isn't judged from the local tree. When that file is missing on the default branch,
 suggest `/temper:setup`, which offers a starter, and ask whether to go on once it
 is there. A new app may instead name its source: *the QA file comes from card
 <n>*, a card of the tree that writes it, linked as a blocker of every feature
@@ -254,7 +258,8 @@ epic. The "go" waits on one or the other.
 For an existing repo, add the gates Story first if the `Gates:` line falls short
 of the standard (a `- Gates: none` line always does), and a Docker Story, only
 when the app runs a service or needs one and there is no compose file, each with
-the Initiative as its `parent` (`"parent":"#1"`), the Story contents of step 5 and type `story`. Link each of them as a blocker
+the Initiative as its `parent` (`"parent":"#1"`), the Story contents of step 5 and type `story`.
+For one card, a single card has no Initiative: the Story is its blocker (`card-link`, `"type":"blocks"`, from the Story to the card), with no `parent`. Link each of them as a blocker
 of every feature epic (`card-link`, `"type":"blocks"`, from the Story to the
 epic), so no feature card starts before they are Done.
 
@@ -296,7 +301,7 @@ The command ends here. Tell the user:
   `temper pause` on the VM pauses every project.
 - **Blocked cards:** a Blocked card pauses the whole project, with the Initiative
   in Blocked and a note naming the card. Only your own `Answer:` comment on the
-  card unblocks it, and the project carries on.
+  card answers it: an `Answer:` comment answers and unblocks it, and a move to Ready retries. The project carries on.
 - **Follow-ups:** a comment on a Done card becomes a follow-up card in Backlog.
 - **Scope:** small edits go straight on the board; a scope change goes through a
   re-grill, recorded on the Initiative. Cards In Progress or later are never

@@ -1,6 +1,6 @@
 ---
 name: work-kaneo
-description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work or /temper:team tells you to."
+description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work tells you to."
 ---
 
 # Work: kaneo

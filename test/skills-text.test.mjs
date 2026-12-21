@@ -800,7 +800,7 @@ test('the four old commands are gone and live on as internal skills', () => {
   for (const name of ['work-feature', 'work-bug', 'work-refactor', 'work-kaneo']) {
     const s = skill(name);
     assert.match(s, new RegExp(`^name: ${name}$`, 'm'), name);
-    const tail = name === 'work-kaneo' ? /Load when \/temper:work or \/temper:team tells you to\./ : /Load when \/temper:work tells you to\./;
+    const tail = /Load when \/temper:work tells you to\./;
     assert.match(s, tail, name);
     assert.doesNotMatch(s, /\$ARGUMENTS|^argument-hint:/m, name);
   }
@@ -1088,8 +1088,9 @@ test('team proposes fibonacci points and builds only 5 or less', () => {
 
 test('team checks the QA file before Go', () => {
   const t = command('team').replace(/\s+/g, ' ');
-  const gate = t.indexOf('.claude/skills/qa/SKILL.md');
-  assert.ok(gate > -1 && gate < t.indexOf('## 3. The "go"') + 2000);
+  const three = t.slice(t.indexOf('## 3. The "go"'), t.indexOf('## 4. After the go'));
+  assert.ok(three.indexOf('.claude/skills/qa/SKILL.md') > -1 && three.indexOf('.claude/skills/qa/SKILL.md') < three.indexOf('*Go?*'));
+  assert.match(three, /`git fetch`, then `git cat-file -e origin\/<default>:\.claude\/skills\/qa\/SKILL\.md`/);
   assert.match(t, /missing on the default branch, suggest `\/temper:setup`/);
   assert.match(t, /the QA file comes from card/);
   assert.match(t, /No plan approval follows the go/);
@@ -1122,4 +1123,22 @@ test('the README describes the team, its points, QA levels and the watchdog', ()
   assert.match(r, /L1/);
   assert.match(r, /`Answer:` comment/);
   assert.doesNotMatch(r, /loads the `temper:card` skill/);
+});
+
+test('team makes one card of its kind\'s type, and a retry is a move to Ready', () => {
+  const t = command('team').replace(/\s+/g, ' ');
+  assert.match(t, /one card of its kind's type \(Bug, Improvement, Story, Chore or Spike\) with no Initiative/);
+  assert.match(t, /with that type's contents from step 5/);
+  assert.match(t, /a Spike takes no points/);
+  assert.match(t, /a single card has no Initiative: the Story is its blocker/i);
+  assert.match(t, /an `Answer:` comment answers and unblocks it, and a move to Ready retries/);
+  assert.doesNotMatch(t, /single cards still in Grilling/);
+});
+
+test('the README tells how a Blocked card is cleared, and shows the single card path', () => {
+  const r = readme();
+  assert.match(r, /Fix the cause and move the card out of Blocked: the watcher follows the PR again/);
+  assert.match(r, /an `Answer:` comment answers and unblocks it, and a move to Ready retries/);
+  assert.match(r, /setup's pass 6/);
+  assert.match(r, /size -- one card --> go/);
 });

@@ -707,7 +707,7 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
 - **A docs-only Chore** adds no tests and skips the live test, saying `Live test:
   skipped — docs only`, when `temper-review-plan` prints `docs only: yes`.
 - **A Blocked card** says why in its latest comment, which starts `Needs you:`.
-  Only your own `Answer:` comment on the card unblocks it.
+  Only your own `Answer:` comment on the card answers it: an `Answer:` comment answers and unblocks it, and a move to Ready retries.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
   Backlog.
 - **Between builds.** PR upkeep runs between card sessions, so a PR you merge or
@@ -753,8 +753,7 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
 - **Upkeep that keeps failing.** When following a PR fails the same way five
   times in a row over at least 15 minutes (a token missing a permission, say), its
   card goes to Blocked with a `Needs you:` comment naming the error, and the error
-  is no longer logged every cycle. Fix the cause and answer with an `Answer:`
-  comment: the watcher follows the PR again.
+  is no longer logged every cycle. Fix the cause and move the card out of Blocked: the watcher follows the PR again.
 - **Keeping PRs current.** When main moves, the watcher merges main into the PR's
   branch and pushes. It never rebases or force-pushes. A conflict sends the card
   back with a `Conflict:` comment naming the files, for a session to resolve; one
@@ -1113,12 +1112,16 @@ flowchart TD
     ready(["You answer Move it to Ready now?"]):::you
     init["An Initiative in Grilling"]:::temper
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
-    go(["You answer Go? once<br/>the tree moves to Ready"]):::you
+    size{"One card or a tree?<br/>decided after the grill"}:::temper
+    go(["You answer Go? once<br/>the card or tree moves to Ready"]):::you
     watch["The watcher builds it"]:::temper
 
     pre --> kind
-    kind -- ticket --> tgrill --> card --> ready --> watch
-    kind -- project --> init --> pgrill --> go --> watch
+    kind -- work kaneo --> tgrill --> card --> ready --> watch
+    kind -- team --> init --> pgrill --> size
+    size -- one card --> go
+    size -- tree --> go
+    go --> watch
     tgrill -. too big .-> init
 
     classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
@@ -1346,7 +1349,7 @@ temper/
 │   ├── baseline/            a refactor's before: the gates, caching off
 │   ├── reshape/             the pin, then the move in green steps
 │   ├── check/               gates, review panel, fixes, verify, the decision
-│   ├── standards/           setup's pass 5: offer missing lint, format and type tools
+│   ├── standards/           setup's pass 6: offer missing lint, format and type tools
 │   ├── stack-skills/        pick up to four installed skills for the repo's stack
 │   ├── finish/              clear .scratch, gate again, open the PR
 │   ├── kinds/               the ask's kind and its grill questions, for work and project
