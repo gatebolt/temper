@@ -11,6 +11,7 @@ import type { CycleOptions, Ctx } from '../watch/options.ts';
 import type { Limits } from '../watch/settings.ts';
 import { COLUMN } from '../workflow.ts';
 import { cardBranch } from './branch.ts';
+import { startedSessions } from './counters-store.ts';
 import { parseHandoff } from './handoff.ts';
 import { parsePlan } from './plan.ts';
 import type { CardFacts, CardType, Handoff } from './types.ts';
@@ -52,6 +53,14 @@ async function written(ctx: Ctx, ref: string, dir: string): Promise<Map<string, 
   return files;
 }
 
+// A handoff counts only from a session the Flow lead started for its exact task, role and round: one a session wrote
+// for another step (an engineer's own "review") or by a session no one started is ignored, and said once.
+function startedFor(o: CycleOptions, ctx: Ctx, ticket: string) {
+  const started = startedSessions(o, ctx, ticket);
+  return (h: Handoff) =>
+    started.some((s) => s.sessionId === h.sessionId && s.role === h.role && s.task === h.task && s.round === h.round);
+}
+
 // The plan and the committed handoffs under .scratch/<slug>/ on the card's branch.
 async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: string, slug: string): Promise<Scratch> {
   const dir = `.scratch/${slug}/`;
@@ -63,9 +72,12 @@ async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: strin
     plan = 'error' in parsed ? parsed : parsed.tasks;
   }
   const handoffs: Handoff[] = [];
+  const trusted = startedFor(o, ctx, ticket);
   for (const file of [...files.keys()].filter((f) => f.startsWith(`${dir}handoffs/`)).sort()) {
     const parsed = parseHandoff(file, await show(file));
     if ('error' in parsed) o.noteOnce(`${ticket} watch: note — skipped handoff ${file}: ${parsed.error}`);
+    else if (!trusted(parsed))
+      o.noteOnce(`${ticket} watch: note — ignored handoff ${file}: no session the watcher started wrote it`);
     else handoffs.push(parsed);
   }
   return { plan, handoffs };

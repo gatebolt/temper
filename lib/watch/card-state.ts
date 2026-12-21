@@ -18,6 +18,8 @@ export type CardState = {
 type BoardState = {
   blockedByRule?: string[]; handledComments?: string[]; doneCards?: string[]; scanCursor?: number;
   counters?: Record<string, unknown>;
+  // started: per ticket, the role sessions the Flow lead started, unchecked until counters-store.ts reads them.
+  started?: Record<string, unknown>;
 };
 
 export const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);

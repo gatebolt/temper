@@ -1,8 +1,9 @@
 // The Flow lead's counters for each card, kept in the board's state file beside the rest of its state. An entry
-// that is missing or can't be read gives fresh counters, and says so.
+// that is missing or can't be read gives fresh counters, and says so. Beside them, the role sessions it started on
+// each card, so only their handoffs count.
 import { loadBoardState, saveBoardState } from '../watch/card-state.ts';
 import type { Ctx, CycleOptions } from '../watch/options.ts';
-import type { Counters } from './types.ts';
+import type { Counters, Role, TaskRef } from './types.ts';
 
 export const freshCounters = (): Counters => ({
   trail: [],
@@ -51,4 +52,21 @@ export function loadCounters(o: CycleOptions, ctx: Ctx, ticket: string): Counter
 export function saveCounters(o: CycleOptions, ctx: Ctx, ticket: string, counters: Counters) {
   const state = loadBoardState(o, ctx);
   saveBoardState(o, ctx, { ...state, counters: { ...state.counters, [ticket]: counters } });
+}
+
+// A role session the Flow lead started: the only one whose handoff for this (task, role, round) counts.
+export type StartedSession = { sessionId: string; role: Role; task: TaskRef; round: number };
+
+const isStarted = (v: unknown): v is StartedSession =>
+  isObject(v) && typeof v.sessionId === 'string' && typeof v.role === 'string' && isNumber(v.round);
+
+export function startedSessions(o: CycleOptions, ctx: Ctx, ticket: string): StartedSession[] {
+  const saved = loadBoardState(o, ctx).started?.[ticket];
+  return Array.isArray(saved) ? saved.filter(isStarted) : [];
+}
+
+export function recordStarted(o: CycleOptions, ctx: Ctx, ticket: string, session: StartedSession) {
+  const state = loadBoardState(o, ctx);
+  const started = [...startedSessions(o, ctx, ticket), session];
+  saveBoardState(o, ctx, { ...state, started: { ...state.started, [ticket]: started } });
 }

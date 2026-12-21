@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { githubHost } from '../lib/githost/github.ts';
 import { statePaths } from '../lib/paths.ts';
+import { recordStarted } from '../lib/team/counters-store.ts';
 import { gatherFacts } from '../lib/team/facts.ts';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
@@ -54,6 +55,11 @@ function setup({ mainFiles = {}, prs = [], viewer = 'me' } = {}) {
 
 const settings = { cardCostLimitUsd: 5 };
 
+// The sessions the Flow lead started on the card, as act records them: [task, role, round, sessionId].
+const startedAs = (s, ...sessions) => {
+  for (const [task, role, round, sessionId] of sessions) recordStarted(s.o, s.ctx, 'KAN-1', { sessionId, role, task, round });
+};
+
 test('a card with no branch yet takes its slug from its title and has no plan or handoffs', async () => {
   const s = setup();
   const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
@@ -78,6 +84,7 @@ test('the plan and the committed handoffs are read from the card branch', async 
     '.scratch/thing/plan.md': PLAN,
     '.scratch/thing/handoffs/1.engineer.r1.s-1.md': ENGINEER,
   });
+  startedAs(s, [1, 'engineer', 1, 's-1']);
   const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
   assert.equal(facts.slug, 'thing');
   assert.deepEqual(facts.plan, [{ n: 1, name: 'Parser', tier: 'basic', reason: 'small', files: ['lib/a.ts'] }]);
@@ -96,6 +103,7 @@ test('handoffs and the plan removed with .scratch before a land are still read f
   git(...ID, '-C', s.ctx.clone, 'rm', '-r', '-q', '.scratch/thing');
   git(...ID, '-C', s.ctx.clone, 'commit', '-q', '-m', 'chore(KAN-1): remove scratch');
   git('-C', s.ctx.clone, 'checkout', '-q', 'main');
+  startedAs(s, [1, 'engineer', 1, 's-1']);
   const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
   assert.equal(facts.plan.length, 1);
   assert.deepEqual(facts.handoffs.map((h) => h.sessionId), ['s-1']);
@@ -122,11 +130,29 @@ test('an unparseable handoff is skipped and said once', async () => {
     '.scratch/thing/handoffs/1.engineer.r1.s-1.md': 'commit: abc\n',
     '.scratch/thing/handoffs/1.reviewer.r1.s-2.md': 'verdict: clean\nfindings: none\ndone\n',
   });
+  startedAs(s, [1, 'engineer', 1, 's-1'], [1, 'reviewer', 1, 's-2']);
   const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
   assert.deepEqual(facts.handoffs.map((h) => h.sessionId), ['s-2']);
   assert.equal(s.noted.length, 1);
   assert.match(s.noted[0], /KAN-1.*1\.engineer\.r1\.s-1\.md/);
 });
+
+test('only a handoff from a session the Flow lead started for its task, role and round counts; others are said once',
+  async () => {
+    const s = setup();
+    s.branch('feat/KAN-1-thing', {
+      '.scratch/thing/handoffs/1.engineer.r1.s-1.md': ENGINEER,
+      // The engineer's session writes the review of its own work.
+      '.scratch/thing/handoffs/1.reviewer.r1.s-1.md': 'verdict: clean\nfindings: none\ndone\n',
+      // A session no one started.
+      '.scratch/thing/handoffs/card.check.r1.s-x.md': 'verdict: clean\nfindings: none\ndone\n',
+    });
+    startedAs(s, [1, 'engineer', 1, 's-1']);
+    const facts = await gatherFacts(s.o, s.ctx, s.card, settings);
+    assert.deepEqual(facts.handoffs.map((h) => `${h.role} ${h.sessionId}`), ['engineer s-1']);
+    assert.equal(s.noted.length, 2);
+    assert.ok(s.noted.every((n) => /no session the watcher started/.test(n)), s.noted.join('\n'));
+  });
 
 test('the QA file is looked for on GitHub\'s main', async () => {
   const s = setup({ mainFiles: { '.claude/skills/qa/SKILL.md': '# qa\n' } });

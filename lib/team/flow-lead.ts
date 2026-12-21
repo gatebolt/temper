@@ -32,6 +32,7 @@ import {
   sayDeleted,
   sayStopped,
 } from './flow-lead-session.ts';
+import { recordStarted } from './counters-store.ts';
 import { loadPending, savePending, takeLandings } from './pending.ts';
 import type { RoleSession } from './role-session.ts';
 import { claudeCodeRunner } from './runners/claude-code.ts';
@@ -122,6 +123,8 @@ async function startOrQueue(c: Ctl, ctx: Ctx, card: Card, action: StartAction) {
   const started = startedOf(action);
   st.running.push({ session: acted.started, ctx, card, started, quietFor: null, lookedAt: null });
   recordStart(f.o, card, acted.started.sessionId);
+  const { role, task, round } = started;
+  recordStarted(f.o, ctx, card.ticket, { sessionId: acted.started.sessionId, role, task, round });
   f.o.post(
     `${card.ticket} watch: ${started.role} — task ${started.task}, round ${started.round}, ` +
       `${started.tier} (${acted.started.model})`,
