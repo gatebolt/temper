@@ -48,11 +48,12 @@ Agreed with the user at the start line. Any move away from it (a module added, m
   watch/keys    watch/card-state watch/status        │
   watch/settings watch/options  watch/refusals        ├─► team/facts.ts ──► lib/board.ts, git (safe-git)
                                                      ├─► team/act.ts ───► write-queue, lib/board.ts, git,
-                                                     │                    team/role-session.ts ──► lib/session.ts
+                                                     │                    team/role-session.ts ──► team/runner.ts (interface)
+                                                     │                       runners/claude-code.ts implements it ──► lib/session.ts
                                                      ├─► team/counters-store.ts
                                                      └─► team/decide.ts   ◄── PURE CORE (no I/O imports)
                                                             ├─ pipeline.ts  ├─ escalate.ts  ├─ user-moves.ts
-                                                            ├─ qa-levels.ts ├─ models.ts    ├─ exits.ts
+                                                            ├─ qa-levels.ts ├─ models.ts (tiers)
                                                             └─ handoff.ts, plan.ts, display.ts, types.ts
 ```
 
@@ -61,21 +62,22 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 ### Files: one line each (job, rough size)
 
 **Pure core, `lib/team/`:**
-- `types.ts`: the shared types (Role, Model, CardFacts, Handoff, PlanTask, Counters, Event, Action, Decision, TeamSettings). ~130
+- `types.ts`: the shared types (Role, Tier, CardFacts, Handoff, PlanTask, Counters, Event, Action, Decision, TeamSettings). ~130
 - `handoff.ts`: the handoff file name format, the body parser, the required fields per role, and the latest handoff per (task, role). ~120
 - `plan.ts`: parses the plan's fixed lines into `PlanTask[]`, or returns an error. ~70
-- `models.ts`: the Engineer model from the plan, the Reviewer model rule, and fix-round step-ups. ~60
+- `models.ts`: works in tiers (`basic|standard|strong`), never model names: the Engineer tier from the plan, the Reviewer tier rule, and fix-round step-ups. ~60
 - `pipeline.ts`: the next step for each card type, worked out from committed handoffs (the stage and the resume rule). ~170
 - `escalate.ts`: Paths A, B and C, the hops, the question caps, the fix-round exits, "still working" ×3, and retry once. ~160
 - `user-moves.ts`: turns the user's board actions (`Answer:`, Ready, Backlog, Done, `temper resume`) into events, with the eligibility rules. ~90
 - `qa-levels.ts`: when L2 and L3 are due, a failure after landing becoming a Bug card, and a second failure escalating. ~80
-- `exits.ts`: tells apart a usage limit, an outage, a dead session and an ok end, from the exit and the last lines. ~50
 - `display.ts`: the `role:`/`points:` labels, the task-count text, the role comment (model, reason, cost, running total), and the Blocked note. ~110
 - `decide.ts`: `decide()` composes the modules above into one decision. ~200
 
 **Shell, `lib/team/`:**
 - `facts.ts`: builds `CardFacts` from the board card and comments, plus git (handoffs committed on the branch, `plan.md`, the QA file on `origin/main`). ~150
-- `role-session.ts`: starts one role session without waiting on it (moved from `watch.ts`: settings, wrappers, keys, container, args), and `poll()` reports running, quiet, or ended with usage. ~260
+- `runner.ts`: the agent runner interface: `start(spec)` gives a run that reports its events (activity, usage, its end), `stop()`, and `classifyEnd(end)`, which recognises an ok end, a dead session, a usage limit or an outage. It holds no Claude-specific code. ~60
+- `runners/claude-code.ts`: the one runner in this PR. It builds the `claude -p` command (contract 1), maps a tier to a model name through the watcher's `modelTiers` setting, parses stream-json for activity and usage, and recognises usage-limit and outage exits. ~200
+- `role-session.ts`: starts one role session through a runner without waiting on it (moved from `watch.ts`: settings, wrappers, keys, container, args), and `poll()` reports running, quiet, or ended with usage. ~260
 - `act.ts`: carries out `Action[]`: board writes (through the write queue), git (the worktree, WIP commit, base merge, deleting `.scratch`), starting a role, Bug cards, pause. ~220
 - `write-queue.ts`: batches board writes to stay under the request rate (100 a minute), never dropping a write. ~80
 - `counters-store.ts`: loads and saves `Counters` in the board state file, atomically. ~70
@@ -108,7 +110,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### The contracts between modules
 
-1. **The role prompt.** `claude -p "/temper:role-<role> <TICKET> task=<n|card> round=<r> session=<id> base=<branch>" --model <haiku|sonnet|opus> --session-id <id> …` (today's other flags stay). The cwd is the card's worktree `.claude/worktrees/<TICKET>-<slug>` on `<kind>/<TICKET>-<slug>`, which code creates before the first role runs.
+1. **The role prompt.** The runner gets `{ role, ticket, task, round, sessionId, base, tier, cwd }`. The Claude Code runner turns that into `claude -p "/temper:role-<role> <TICKET> task=<n|card> round=<r> session=<id> base=<branch>" --model <modelTiers[tier]> --session-id <id> …` (today's other flags stay). The `modelTiers` setting defaults to `{ basic: 'haiku', standard: 'sonnet', strong: 'opus' }`. The cwd is the card's worktree `.claude/worktrees/<TICKET>-<slug>` on `<kind>/<TICKET>-<slug>`, which code creates before the first role runs.
 2. **A handoff file.** `.scratch/<slug>/handoffs/<task>.<role>.r<round>.<session-id>.md`. The body is `key: value` lines, with `- ` list items under a key. The last non-empty line is `done`. Required keys per role:
    - tech-lead: `points`, `plan`, plus `failing-test` for a Bug, or `options` and `recommendation` for a Spike;
    - engineer: `commit`, `tests`;
@@ -118,9 +120,9 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
    - investigator: `path` (`A|B|C`), `affects` (`this card|every card`), `cause`, `evidence`.
 
    Any role may add `question:` items, and `stuck:` with the raw error. A file with no `done` line is no handoff.
-3. **The plan's fixed lines.** `### Task N: <name>`, then `- Model: <Haiku|Sonnet|Opus> — <reason>`, then `- Files: <paths, comma-separated>`.
+3. **The plan's fixed lines.** `### Task N: <name>`, then `- Model: <basic|standard|strong> — <reason>`, then `- Files: <paths, comma-separated>`.
 4. **`decide`.** `decide(facts: CardFacts, counters: Counters, event: Event, settings: TeamSettings): Decision`, where `Decision = { actions: Action[]; counters: Counters }`. It is total: every (facts, event) gives a decision, and anything unknown becomes `{ kind: 'block', … }` with a reason.
-5. **`status.json`** gains `lastPollAt` (ISO) and `session: { ticket, role, task, round, model, startedAt, lastActivityAt } | null`.
+5. **`status.json`** gains `lastPollAt` (ISO) and `session: { ticket, role, task, round, tier, model, startedAt, lastActivityAt } | null`.
 6. **The watchdog flag.** `watchdog-flag.json` in the state folder: `{ raisedAt, kind: 'quiet-session' | 'watcher-frozen', ticket?, session? }`. The Flow lead deletes it once it has started the Investigator.
 
 ### Why this split, point by point against §10
@@ -131,7 +133,8 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - **Predictability:** `decide` is total, and an unknown state blocks with a reason, never a silent no-op. Each shell action reports its failure as the next event.
 - **Consistency:** ESLint caps sizes and complexity for `lib/team/**`, `lib/watch/**` and `lib/watchdog/**` (`max-lines` 400, `max-lines-per-function` 60, `complexity` 12) and keeps the core pure (`no-restricted-imports`). Prettier is unchanged.
 - **Separation of concerns:** the decisions know nothing of Kaneo, git or Claude. Changing how sessions run touches `role-session.ts` only.
-- **Coupling and cohesion:** the core talks to the shell only through `types.ts`. Board rules live in user-moves, session rules in exits and escalate, and so on.
+- **Coupling and cohesion:** the core talks to the shell only through `types.ts`. Board rules live in user-moves, session rules in escalate, and how an agent is run (and how its exits read) in the runner, and so on.
+- **Not hard-wired to Claude:** the core and the plan speak in tiers. Only `runners/claude-code.ts` and the `modelTiers` setting name Claude or its models, so another agent later is a new runner plus a setting.
 - **Boundaries and contracts:** the six contracts above are the only ways the parts talk.
 - **Resilience:** the write queue retries and never drops a write. Kaneo down means a back-off, and the watchdog logs locally. A dead session is retried once with WIP saved, and usage limits pause instead of failing.
 - **Right-sized:** one watcher process plus the watchdog. No queue service, no runners.
@@ -149,7 +152,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
 - Commit subjects are `<type>(TEMPER-98): <what>`, lowercase, at most 80 characters, with no body and no trailer: not even Co-Authored-By. One logical change per commit.
-- The decision core (`lib/team/{types,handoff,plan,models,pipeline,escalate,user-moves,qa-levels,exits,display,decide}.ts`) imports no `node:*` module and no I/O module.
+- The decision core (`lib/team/{types,handoff,plan,models,pipeline,escalate,user-moves,qa-levels,display,decide}.ts`) imports no `node:*` module and no I/O module.
 - No new file over 400 lines and no function over 60 lines in `lib/team/**`, `lib/watch/**` or `lib/watchdog/**` (lint-enforced from Task 3, with temporary ignores that Tasks 10, 12 and 17 remove).
 - Values from the card:
   - Points are 1, 2, 3, 5, 8 or 13, and a card is built only at 5 or less.
@@ -161,10 +164,11 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - Board writes stay at or below 100 a minute.
   - The poll runs every 30 to 60 s.
 - Models:
-  - Engineer: exact code is Haiku; described in words or several files is Sonnet; design or risky work is Opus; when unsure, Sonnet.
-  - Reviewer: Sonnet at least, Opus for large or risky tasks, and never the Engineer's model, except that an Opus Engineer gets an Opus Reviewer in a fresh session.
-  - Fix rounds: each one steps the Engineer up one model, and its Reviewer is one model up as well, Opus at most.
-  - Tech lead: Opus. QA and Investigator: Sonnet.
+  - Code and plans speak in tiers, `basic|standard|strong`. The watcher setting `modelTiers` maps each tier to a real model, by default basic=Haiku, standard=Sonnet, strong=Opus.
+  - Engineer: exact code is basic; described in words or several files is standard; design or risky work is strong; when unsure, standard.
+  - Reviewer: standard at least, strong for large or risky tasks, and never the Engineer's tier, except that a strong Engineer gets a strong Reviewer in a fresh session.
+  - Fix rounds: each one steps the Engineer up one tier, and its Reviewer is one tier up as well, strong at most.
+  - Tech lead: strong. QA and Investigator: standard.
 - Only the user's own comment that starts with `Answer:` unblocks a card: never the bot's, and never on a card labelled `watchdog`.
 - `/temper:work` and `temper limits` are unchanged.
 - AI never pushes, opens PRs, merges into main or fixes tools.
@@ -181,7 +185,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 1: split today's `lib/watch.ts` into `lib/watch/*`, move only
 
-- Model: Sonnet — a mechanical move, no behaviour change
+- Model: standard — a mechanical move, no behaviour change
 - Files: lib/watch/{settings,options,status,boards,card-state,landing,follow-ups,keys,refusals,cycle,card-spawn,card-run}.ts, lib/watch.ts, lib/vm/*.ts (imports only)
 
 **Interfaces:**
@@ -198,7 +202,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 2: split `test/watch.test.mjs` by area, move only
 
-- Model: Sonnet — a mechanical move
+- Model: standard — a mechanical move
 - Files: test/watch.test.mjs (deleted), test/helpers/watch-setup.mjs, test/watch-{build,landing,keys,boards,status-pause,sandbox,time-cost,settings}.test.mjs
 
 **Interfaces:**
@@ -212,7 +216,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 3: lint limits for the new code
 
-- Model: Haiku — exact config, given below
+- Model: basic — exact config, given below
 - Files: eslint.config.js, test/lint-limits.test.ts
 
 **Interfaces:**
@@ -234,16 +238,16 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 4: the handoff and plan contracts
 
-- Model: Sonnet — two parsers, described in words
+- Model: standard — two parsers, described in words
 - Files: lib/team/types.ts, lib/team/handoff.ts, lib/team/plan.ts, test/team-handoff.test.ts, test/team-plan.test.ts
 
 **Interfaces:**
 - Produces in `types.ts`:
   - `type Role = 'tech-lead'|'engineer'|'reviewer'|'qa'|'check'|'investigator'`
-  - `type Model = 'haiku'|'sonnet'|'opus'`
+  - `type Tier = 'basic'|'standard'|'strong'`
   - `type TaskRef = number | 'card'`
   - `type Handoff = { task: TaskRef; role: Role; round: number; sessionId: string; fields: Record<string, string|string[]>; questions: string[]; stuck: string|null }`
-  - `type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[] }`
+  - `type PlanTask = { n: number; name: string; tier: Tier; reason: string; files: string[] }`
   - plus the `CardFacts`, `Counters`, `Event`, `Action`, `Decision` and `TeamSettings` given in Task 9 (declare them all here, so later tasks only consume them).
 - Produces in `handoff.ts`:
   - `handoffName(task, role, round, sessionId): string`
@@ -260,9 +264,9 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `'an investigator report needs path A|B|C and affects'`: `path: D` gives an error, and `path: B` with `affects: every card` parses.
   - `'question and stuck items are collected'`.
   - `'only the handoff of the given session counts'`: two engineer handoffs for task 1 (r1 s-a, r2 s-b), and `handoffFor(list,'s-a')` is the r1 file even though r2 exists.
-  - `'a plan task carries its model, reason and files'`.
+  - `'a plan task carries its tier, reason and files'`.
   - `'a task line without a Model line is an error naming the task'`.
-  - `'an unknown model is an error'` (`- Model: GPT`).
+  - `'an unknown tier is an error'` (`- Model: Opus` is refused: plans name tiers, not models).
 - [ ] **Step 2: Run** `node --test test/team-handoff.test.ts test/team-plan.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** the signatures above. Models are matched case-insensitively. Files are split on commas and trimmed.
 - [ ] **Step 4: Run** the tests. Expected: PASS.
@@ -270,40 +274,40 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 5: model choice
 
-- Model: Haiku — exact rules from Global Constraints
+- Model: basic — exact rules from Global Constraints
 - Files: lib/team/models.ts, test/team-models.test.ts
 
 **Interfaces:**
 - Produces:
-  - `engineerModel(task: PlanTask, round: number): Model`: the plan's model, stepped up `round-1` times.
-  - `reviewerModel(task: PlanTask, round: number): Model`
-  - `stepUp(m: Model): Model`
-  - `ROLE_MODEL: Record<'tech-lead'|'qa'|'investigator'|'check', Model>`, set to `opus`, `sonnet`, `sonnet` and `sonnet`.
+  - `engineerTier(task: PlanTask, round: number): Tier`: the plan's tier, stepped up `round-1` times.
+  - `reviewerTier(task: PlanTask, round: number): Tier`
+  - `stepUp(t: Tier): Tier`
+  - `ROLE_TIER: Record<'tech-lead'|'qa'|'investigator'|'check', Tier>`, set to `strong`, `standard`, `standard` and `standard`.
 - The Reviewer rule:
-  - Round 1: `max(sonnet, the plan model + 1)` when the plan model is Haiku or Sonnet, which gives Haiku → Sonnet and Sonnet → Opus. Opus → Opus.
-  - Round r ≥ 2: one up from that round's Engineer model, Opus at most.
-  - "Large or risky" is the Tech lead's call, recorded as Opus in the plan, so it needs no separate flag.
+  - Round 1: one up from the plan's tier, which gives basic → standard and standard → strong. strong → strong.
+  - Round r ≥ 2: one up from that round's Engineer tier, strong at most.
+  - "Large or risky" is the Tech lead's call, recorded as strong in the plan, so it needs no separate flag.
 - [ ] **Step 1: Write the failing tests:**
-  - `'haiku engineer is reviewed by sonnet'`
-  - `'sonnet engineer is reviewed by opus'`
-  - `'opus engineer is reviewed by opus'`
-  - `'round 2 steps a haiku engineer to sonnet, reviewed by opus'`
-  - `'opus stays opus on every round'`
-  - `'the reviewer is never the engineer model below opus'`: a property loop over all models and rounds 1–4.
+  - `'a basic engineer is reviewed by standard'`
+  - `'a standard engineer is reviewed by strong'`
+  - `'a strong engineer is reviewed by strong'`
+  - `'round 2 steps a basic engineer to standard, reviewed by strong'`
+  - `'strong stays strong on every round'`
+  - `'the reviewer is never the engineer tier below strong'`: a property loop over all tiers and rounds 1–4.
 - [ ] **Step 2: Run** the test. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the test. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(TEMPER-98): engineer and reviewer model rules`.
+- [ ] **Step 5: Commit** `feat(TEMPER-98): engineer and reviewer model tiers`.
 
 ### Task 6: the pipeline: the next step from committed handoffs
 
-- Model: Opus — the core state machine
+- Model: strong — the core state machine
 - Files: lib/team/pipeline.ts, test/team-pipeline.test.ts
 
 **Interfaces:**
 - Consumes: `Handoff`, `PlanTask`, `parsePlan` and the `models.ts` functions.
 - Produces:
-  - `type Step = { kind: 'run'; role: Role; task: TaskRef; round: number; model: Model; reason: string } | { kind: 'merge-base' } | { kind: 'ops' } | { kind: 'spike-answer' } | { kind: 'size-question'; points: number } | { kind: 'done' }`
+  - `type Step = { kind: 'run'; role: Role; task: TaskRef; round: number; tier: Tier; reason: string } | { kind: 'merge-base' } | { kind: 'ops' } | { kind: 'spike-answer' } | { kind: 'size-question'; points: number } | { kind: 'done' }`
   - `nextStep(facts: CardFacts, counters: Counters): Step`
 - Order per type:
   - **Story/Improvement:** tech-lead(card) → then for each plan task, in order: engineer r → reviewer r, with round r+1 while the reviewer's verdict is `blocking` → merge-base → qa L1 → check → ops.
@@ -316,9 +320,9 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - A value over 5 gives `size-question`.
   - With no points, the Tech lead runs first.
 - [ ] **Step 1: Write the failing tests**, one per line below, built from small fixture handoffs:
-  - `'a fresh story starts with the tech lead on opus'`
-  - `'after the plan, task 1 engineer runs on the plan model'`
-  - `'a blocking review starts round 2 on a stepped-up model'`
+  - `'a fresh story starts with the tech lead on the strong tier'`
+  - `'after the plan, task 1 engineer runs on the plan tier'`
+  - `'a blocking review starts round 2 on a stepped-up tier'`
   - `'a clean review moves to the next task'`
   - `'after the last task the base is merged before QA'`
   - `'QA then check then ops'`
@@ -336,7 +340,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 7: user moves and unblocking
 
-- Model: Sonnet
+- Model: standard
 - Files: lib/team/user-moves.ts, test/team-user-moves.test.ts
 
 **Interfaces:**
@@ -355,14 +359,13 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the test. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): read answers and board moves on blocked cards`.
 
-### Task 8: escalation, guards and exits
+### Task 8: escalation and guards
 
-- Model: Opus — the loop guards are subtle
-- Files: lib/team/escalate.ts, lib/team/exits.ts, lib/team/qa-levels.ts, test/team-escalate.test.ts, test/team-exits.test.ts, test/team-qa-levels.test.ts
+- Model: strong — the loop guards are subtle
+- Files: lib/team/escalate.ts, lib/team/qa-levels.ts, test/team-escalate.test.ts, test/team-qa-levels.test.ts
 
 **Interfaces:**
 - Produces:
-  - `classifyExit({code, signal, lastLines: string[], result?: {is_error, subtype?}}): {kind: 'ok'|'died'|'usage-limit'|'outage'; resetAt?: string}`. A usage limit matches the exit texts that `lib/relay.ts` already sees, `/usage limit|rate limit|resets? at/i`. An outage matches `/overloaded|5\d\d|ECONNRESET|API Error/`.
   - `afterTrouble(state: {trail: Role[], counters}, trouble: {kind: 'stuck'|'question'|'findings'|'report', …}, settings): {to: 'engineer'|'tech-lead'|'user'|'pause-all'; counters}`. It applies:
     - Path A goes to the user, and to `pause-all` when it affects every card;
     - Path B: one Engineer fix round, then the Tech lead, then the user;
@@ -374,9 +377,6 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `quietVerdicts(looks: ('working'|'stuck')[]): 'look-again'|'stuck'`: the fourth look is stuck.
   - `qaFailure(level: 1|2|3, landed: boolean, priorFailures: number): {kind: 'fix-round'} | {kind: 'bug-card'} | {kind: 'escalate'}`.
 - [ ] **Step 1: Write the failing tests**, one per rule:
-  - `'a usage-limit exit is a pause, never a failure'`
-  - `'an overloaded API is an outage'`
-  - `'a non-zero exit without a result is died'`
   - `'path A affecting every card pauses all'`
   - `'path B gives one engineer round then the tech lead then the user'`
   - `'path C goes to the tech lead then the user'`
@@ -395,24 +395,24 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 9: `decide`, and what the card shows
 
-- Model: Opus — composes the whole core
+- Model: strong — composes the whole core
 - Files: lib/team/decide.ts, lib/team/display.ts, (types in lib/team/types.ts), test/team-decide.test.ts, test/team-display.test.ts
 
 **Interfaces (declared in `types.ts` in Task 4, implemented here):**
 - `CardFacts = { ticket; type; column; labels; points: number|null; slug; base; qaFileOnMain: boolean; plan: PlanTask[]|{error}|null; handoffs: Handoff[]; dependsOnBlocked: boolean; prChangesRequested: string[]|null; costUsd: number; costLimitUsd: number|null }`
 - `Counters = { trail: Role[]; questions: {perTask: Record<string,number>; card: number}; fixHistory: Record<string,{round:number; findingIds:string[]}[]>; retries: number; looks: ('working'|'stuck')[]; checkFailures: number; qaFailures: Record<'1'|'2'|'3', number> }`
 - `Event`:
-  - `{kind:'tick'} | {kind:'claimed'} | {kind:'session-ended'; sessionId; exit: ReturnType<typeof classifyExit>; costUsd}`
+  - `{kind:'tick'} | {kind:'claimed'} | {kind:'session-ended'; sessionId; end: RunEnd; costUsd}` with `RunEnd = {kind: 'ok'|'died'|'usage-limit'|'outage'; resetAt?: string}` (declared in `types.ts`; the runner produces it)`
   - `| {kind:'quiet'; minutes} | {kind:'look'; verdict:'working'|'stuck'} | {kind:'flag'}`
   - `| {kind:'answer'; text} | {kind:'moved'; to} | {kind:'resumed'} | {kind:'landed'; epicDone; initiativeDone} | {kind:'landing-conflict'}`
 - `Action`:
-  - `{kind:'start'; role; task; round; model; reason} | {kind:'investigate'; about: string}`
+  - `{kind:'start'; role; task; round; tier; reason} | {kind:'investigate'; about: string}`
   - `| {kind:'block'; questions: {text; options: string[]; recommendation: string}[]} | {kind:'label'|'unlabel'; name} | {kind:'comment'; text} | {kind:'move'; column}`
   - `| {kind:'merge-base'} | {kind:'wip-commit'} | {kind:'ready-to-land'} | {kind:'bug-card'; blocks: string; text} | {kind:'pause'; until?: string} | {kind:'wait'}`
 - `TeamSettings = { questionsPerTask: 3; questionsPerCard: 3; quietMinutes: 15; maxLooks: 3 }` (defaults).
 - `display.ts`:
   - `roleLabel(role)` gives `role:<role>`, and `pointsLabel(n)` gives `points:<n>`.
-  - `roleComment({role, model, reason, costUsd, totalUsd, summary})`
+  - `roleComment({role, tier, model, reason, costUsd, totalUsd, summary})`
   - `blockedNote(questions)`
   - `taskCount(done, total)` gives `tasks: <done>/<total>`.
 - [ ] **Step 1: Write the failing tests**, scenario by scenario. Each is facts plus counters plus an event, asserting the actions:
@@ -440,30 +440,42 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 10: role sessions that run without being awaited
 
-- Model: Opus — moves risky spawn code
-- Files: lib/watch/card-spawn.ts → lib/team/role-session.ts (git mv), lib/watch/card-run.ts (imports), eslint.config.js (drops the card-spawn ignore), test/helpers/fake-claude.mjs, test/team-role-session.test.mjs
+- Model: strong — moves risky spawn code
+- Files: lib/watch/card-spawn.ts → lib/team/role-session.ts (git mv), lib/team/runner.ts, lib/team/runners/claude-code.ts, lib/watch/card-run.ts (imports), lib/watch/settings.ts (`modelTiers`), eslint.config.js (drops the card-spawn ignore), test/helpers/fake-claude.mjs, test/team-role-session.test.mjs, test/team-claude-runner.test.ts
 
 **Interfaces:**
 - Consumes: `startSession` (`lib/session.ts`), `writeSessionSettings`, the keys, `card-container`, `transcripts`, `session-record` and `relay.parseStreamLine`.
 - Produces:
-  - `startRole(o: Options, ctx: Ctx, card: Card, step: {role, task, round, model, sessionId, base}, worktree: string): RoleSession`
-  - `type RoleSession = { sessionId; role; startedAt; poll(now): {state: 'running'; lastActivityAt} | {state: 'ended'; exit: {code, signal, lastLines, result}; usage: Usage|null}; stop(): Promise<void> }`
+  - In `runner.ts`:
+    - `type RunSpec = { role; ticket; task; round; sessionId; base; tier: Tier; cwd; env; pidFile; stderrLog }`
+    - `type RunEvent = { kind: 'activity'; at } | { kind: 'line'; text } | { kind: 'usage'; usage: Usage }`
+    - `interface AgentRunner { start(spec: RunSpec, onEvent: (e: RunEvent) => void): Run; classifyEnd(end: {code, signal, lastLines: string[], result?: unknown}): RunEnd }`
+    - `interface Run { ended(): {code, signal, lastLines, result} | null; stop(): Promise<void> }`
+  - In `runners/claude-code.ts`: `claudeCodeRunner({ claude, pluginDir, modelTiers, settingsFor }): AgentRunner`. It builds contract 1's command (with `--model modelTiers[tier]`), parses stream-json with `relay.parseStreamLine` into `RunEvent`s, and `classifyEnd` recognises a usage limit (`/usage limit|rate limit|resets? at/i`, reading a reset time when one is given) and an outage (`/overloaded|5\d\d|ECONNRESET|API Error/`).
+  - In `role-session.ts`: `startRole(o: Options, ctx: Ctx, card: Card, step: {role, task, round, tier, sessionId, base}, worktree: string, runner: AgentRunner): RoleSession`
+  - `type RoleSession = { sessionId; role; tier; startedAt; poll(now): {state: 'running'; lastActivityAt} | {state: 'ended'; end: RunEnd; usage: Usage|null}; stop(): Promise<void> }`
+  - The watcher setting `modelTiers` (in `lib/watch/settings.ts`) defaults to `{ basic: 'haiku', standard: 'sonnet', strong: 'opus' }`. Each value is a non-empty string.
   - `keepRecord(o, ctx, card, session): Promise<{readable?: string; links?}>`, which reuses the TEMPER-88 upload.
 - Moved unchanged first, in its own commit: `lib/watch/card-spawn.ts` becomes `lib/team/role-session.ts` with `git mv`, and only imports are updated (`refactor(TEMPER-98): move card spawning to lib/team`). This keeps `onVm`, `inContainer`, `claudeArgs`, `writeCardSettings`, `writeWrappers`, `writeHooks` and `writeCardGitConfig`, the quiet "still running" line, and per-session keys named `temper <ticket> <session id>`. The existing watcher tests pass unchanged after it.
-- Changed: the prompt becomes contract 1, and `--model` is added.
+- Changed: role sessions go through the runner interface. The old `claudeArgs` stays as it is for `runCard` until Task 12 deletes it.
 - [ ] **Step 1: Write the failing tests** (they spawn the fake claude from `test/helpers/fake-claude.mjs`, extended in this task to key on `<ticket>:<role>#<round>`, then `<ticket>:<role>`, then `<role>`, then `<ticket>`, then `*`, and given a `handoff: {task, role, round, fields}` action that writes and commits the handoff in its cwd):
   - `'startRole returns before the session ends'`: a script with `sleep: 500`; `poll` says running immediately.
-  - `'the role prompt and --model match contract 1'`
+  - `'the role prompt and --model match contract 1, with the tier mapped through modelTiers'`
+  - `'a modelTiers setting maps strong to another model name'`
+  - `'a usage-limit exit is classified usage-limit with its reset time'` (in `team-claude-runner.test.ts`)
+  - `'an overloaded API is an outage'`
+  - `'a non-zero exit without a result is died'`
+  - `'role-session.ts names no Claude model or claude flag'`: a grep test that only `runners/claude-code.ts` and `settings.ts` mention `haiku|sonnet|opus|--model`, among `lib/team/**`.
   - `'poll reports the end with usage from the result'`
   - `'the session key is deleted after the session ends'`
-- [ ] **Step 2: Run** `node --test test/team-role-session.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement `startRole` and `poll`** in a second commit, on top of the move. The old `runCard` keeps working through the unchanged functions until Task 12.
+- [ ] **Step 2: Run** `node --test test/team-role-session.test.mjs test/team-claude-runner.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Implement the runner interface, the Claude Code runner, and `startRole` and `poll`** in a second commit, on top of the move. The old `runCard` keeps working through the unchanged functions until Task 12.
 - [ ] **Step 4: Run** the test. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): role sessions that start without being awaited`.
 
 ### Task 11: facts, actions, the write queue and counters
 
-- Model: Sonnet — I/O described in words
+- Model: standard — I/O described in words
 - Files: lib/team/facts.ts, lib/team/act.ts, lib/team/write-queue.ts, lib/team/counters-store.ts, test/team-write-queue.test.ts, test/team-act.test.mjs
 
 **Interfaces:**
@@ -490,7 +502,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 12: the Flow lead takes over the cycle
 
-- Model: Opus — removes the old build
+- Model: strong — removes the old build
 - Files: lib/team/flow-lead.ts, lib/watch/cycle.ts, lib/watch/landing.ts, lib/watch/card-run.ts (deleted), lib/watch.ts (re-exports dropped), eslint.config.js (drops the card-run ignore), test/watch-build.test.mjs (deleted), test/watch-*.test.mjs (re-pointed), test/team-flow.test.mjs (seam 1b), test/version-manager.test.mjs
 
 **Interfaces:**
@@ -532,7 +544,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 13: the watchdog
 
-- Model: Sonnet
+- Model: standard
 - Files: lib/watchdog/{judge,ticket,run}.ts, lib/bin/temper.ts, lib/vm/{service,install,uninstall,status,logs,update,checks}.ts, lib/paths.ts, test/watchdog.test.ts, test/watchdog-run.test.mjs, test/vm-*.test.ts (unit expectations)
 
 **Interfaces:**
@@ -561,7 +573,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 14: the role skills
 
-- Model: Opus — skill text that drives every session
+- Model: strong — skill text that drives every session
 - Files:
   - Create: `skills/role-rules/SKILL.md` and `skills/role-{tech-lead,engineer,reviewer,qa,check,investigator}/SKILL.md`.
   - Delete: `skills/card/`.
@@ -604,7 +616,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 15: `/temper:team`, the QA-file offer and the references
 
-- Model: Sonnet
+- Model: standard
 - Files:
   - Rename `commands/project.md` to `commands/team.md`.
   - Change: `commands/setup.md`, `commands/work.md`, `skills/kinds/SKILL.md`, `skills/work-kaneo/SKILL.md`, `skills/work-refactor/SKILL.md`, `lib/safe-git.ts:121` (comment), `README.md`, `test/skills-text.test.mjs`, `test/credentials-text.test.mjs`.
@@ -630,7 +642,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 16: an eval case per role
 
-- Model: Sonnet
+- Model: standard
 - Files: `evals/role-<role>-<case>/{prompt.md,graders/*.md}` for six roles (two cases each), `README.md` (how to run), `test/evals-layout.test.ts`
 
 **Interfaces:**
@@ -645,7 +657,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ### Task 17: reshape the kept watcher functions over the limits, behaviour unchanged
 
-- Model: Sonnet — a refactor under existing tests
+- Model: standard — a refactor under existing tests
 - Files: the `lib/watch/*.ts` files still in Task 3's temporary ignores, and eslint.config.js (the last ignores removed)
 
 **Interfaces:** the exported names and behaviour are unchanged. Only the function bodies are split into named helpers in the same file, or moved to a new one-job file under `lib/watch/`. A new file is recorded as a ruling.
@@ -672,4 +684,5 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - 89 → Task 16
   - 90 → TEMPER-101
 - **Cost limit:** kept from today (`temper limits`), and now summed across role sessions (`facts.costUsd`).
+- **Not hard-wired to Claude (the user's ruling during Task 1):** plans and the core speak in tiers (`basic|standard|strong`), the `modelTiers` setting maps them to models, and sessions run through an agent runner interface with one Claude Code runner. Task 4 still had model names when Task 1 started, so it is written in tiers from the start; nothing already finished needs redoing.
 - **Order (the user's ruling at the start line):** move first (Tasks 1–2), then build (3–16), then reshape what was only moved (17). Moving and changing never share a task or a commit.
