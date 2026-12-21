@@ -5,7 +5,7 @@ import { fakeBin } from './fake-bin.mjs';
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'temper-board');
 const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 
-// A stand-in for `claude -p "/temper:card <ticket> [resume] base=<branch>"` and for a role session's
+// A stand-in for a role session's
 // `claude -p "/temper:role-<role> <ticket> task=<n|card> round=<r> session=<id> base=<branch>"`. It appends
 // {pid, argv, cwd, env} as one JSON line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file)
 // holds for it: for a role session the keys "<ticket>:<role>@<n>" (the n-th session of that role on the ticket),

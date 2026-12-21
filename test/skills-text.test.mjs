@@ -5,11 +5,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { CARD_TYPES, TYPES } from '../lib/conventional.ts';
+import { parseHandoff } from '../lib/team/handoff.ts';
+import { parsePlan } from '../lib/team/plan.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
 const command = (name) => readFileSync(join(ROOT, 'commands', `${name}.md`), 'utf8');
 const doc = (name) => (name === 'ticket' ? skill('work-kaneo') : ['feature', 'bug', 'refactor'].includes(name) ? skill(`work-${name}`) : command(name));
+const ROLES = ['tech-lead', 'engineer', 'reviewer', 'qa', 'check', 'investigator'];
+const role = (name) => skill(`role-${name}`).replace(/\n\s*/g, ' ');
+const between = (text, from, to) => text.slice(text.indexOf(from), to ? text.indexOf(to, text.indexOf(from)) : undefined);
 
 test('check keeps the full panel as its default and offers a light one', () => {
   const check = skill('check');
@@ -19,59 +24,124 @@ test('check keeps the full panel as its default and offers a light one', () => {
   assert.match(check.replace(/\n\s*/g, ' '), /`light` seats Standards, Spec, Architecture and[^.]*Quality/);
 });
 
-test('the card skill scales its review to the diff with temper-review-plan', () => {
-  const card = skill('card');
-  assert.match(card, /`temper-review-plan --cwd \.`/);
-  assert.match(card, /--whole-branch-reviewed/);
-  assert.match(card, /--reviewed/);
-  assert.match(card, /`Reviewed: </);
-  for (const line of card.split('\n').filter((l) => l.includes('Load `temper:check`'))) {
-    assert.doesNotMatch(line, /quality seat \*\*(yes|no)\*\*/, line);
+test('every role skill writes its handoff last and ends with done', () => {
+  const rules = role('rules');
+  assert.match(rules, /\.scratch\/<slug>\/handoffs\/<task>\.<role>\.r<round>\.<session>\.md/);
+  assert.match(rules, /The last line of the file is `done`/);
+  assert.match(rules, /commit it with the work/);
+  assert.match(rules, /The last line you print is the summary/);
+  for (const name of ROLES) {
+    const raw = skill(`role-${name}`);
+    const text = role(name);
+    assert.match(raw, new RegExp(`^name: role-${name}$`, 'm'), name);
+    assert.match(text, /`temper:role-rules`/, name);
+    assert.match(text, /`temper:progress`/, name);
+    assert.match(text, /task=<n\|card> round=<r> session=<id> base=<branch>/, name);
+    assert.match(text, /note=<file>/, name);
+    const sections = raw.split('\n').filter((l) => /^## \d+\. /.test(l));
+    assert.match(sections.at(-1), /handoff/i, name);
+    const example = /^```handoff\n([\s\S]*?)^```/m.exec(raw);
+    assert.ok(example, `${name}: a handoff example`);
+    const task = name === 'tech-lead' || name === 'check' || name === 'qa' ? 'card' : '2';
+    const parsed = parseHandoff(`${task}.${name}.r1.s-1.md`, example[1]);
+    assert.ok(!('error' in parsed), `${name}: ${parsed.error}`);
+    assert.equal(example[1].trimEnd().split('\n').at(-1), 'done', name);
   }
-  const all = card.replace(/\n\s*/g, ' ');
-  assert.doesNotMatch(all, /quality seat \*\*(yes|no)\*\*/);
 });
 
-test('the card skill says commit titles are conventional and the hook adds scope and trailers', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /`<type>: <what>`/);
-  assert.match(card, /feat, fix, refactor, chore, docs, test, perf, build, ci, style, revert/);
-  assert.match(card, /hook adds the card's ticket as the scope and the `Temper-Card` and `Temper-Sessions` trailers/);
+test('the tech lead writes the three fixed plan lines', () => {
+  const raw = skill('role-tech-lead');
+  const t = role('tech-lead');
+  assert.match(t, /`### Task N: <name>`/);
+  assert.match(t, /`- Model: <basic\|standard\|strong> — <reason>`/);
+  assert.match(t, /`- Files: <paths, comma-separated>`/);
+  const plan = /^```markdown\n([\s\S]*?)^```/m.exec(raw);
+  assert.ok(plan, 'a plan example');
+  const parsed = parsePlan(plan[1]);
+  assert.ok(!('error' in parsed), parsed.error);
+  assert.ok(parsed.tasks.length >= 2);
+  assert.match(t, /exact code is `basic`/);
+  assert.match(t, /described in words or touching several files is `standard`/);
+  assert.match(t, /design or risky work is `strong`/);
+  assert.match(t, /when unsure, `standard`/);
+  assert.match(t, /1, 2, 3, 5, 8 or 13/);
+  assert.match(t, /over 5/);
+  assert.match(t, /`superpowers:systematic-debugging`/);
+  assert.match(t, /`mattpocock-skills:research`/);
+  assert.match(t, /`failing-test:`/);
+  assert.match(t, /`options:`[^.]*`recommendation:`/);
+  for (const name of ['rules', ...ROLES]) assert.doesNotMatch(role(name), /\b(Haiku|Sonnet|Opus)\b/, name);
 });
 
-test("the card skill's branch kind for each card type is the type its PR title and commits get", () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  const m = /The \*\*kind\*\* is `feat` for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a Chore/
-    .exec(card);
+test("the reviewer never reruns the engineer's tests", () => {
+  const r = role('reviewer');
+  assert.match(r, /never reruns them/);
+  assert.match(r, /`tests:`/);
+  assert.match(r, /`blocking: <id> <text>`/);
+  assert.match(r, /`minor: <id> <text>`/);
+  assert.match(r, /`temper:stack-skills`' Reviewing section/);
+  assert.doesNotMatch(r, /`(node --test|npm test|pnpm test)/);
+});
+
+test('the investigator changes nothing', () => {
+  const i = role('investigator');
+  assert.match(i, /changes no file/);
+  assert.match(i, /commits only its handoff/);
+  assert.match(i, /`path: A\|B\|C`/);
+  assert.match(i, /`affects: this card\|every card`/);
+  assert.match(i, /anything outside the repo's tracked files/);
+  assert.doesNotMatch(i, /Writing section|git commit -a|git add -A/);
+});
+
+test('the check role only reports', () => {
+  const c = role('check');
+  assert.match(c, /only reports/);
+  assert.match(c, /`temper:check` in mode `review`/);
+  assert.match(c, /Panel `full`/);
+  assert.match(c, /quality seat yes/);
+  assert.match(c, /`temper:architecture-reviewer`/);
+  assert.doesNotMatch(c, /mode `build`/);
+  assert.match(c, /Constraints and Out of scope are binding/);
+  assert.match(c, /welcome extras/);
+  assert.match(c, /the repro and expected behaviour, its Out of scope and its Constraints/);
+});
+
+test('role-rules forbid push, PR, merge and tool fixes', () => {
+  const r = role('rules');
+  assert.match(r, /Never push, in any form/);
+  assert.match(r, /never open, approve or merge a pull request/);
+  assert.match(r, /never merge into the base branch/);
+  assert.match(r, /Never fix a tool/);
+  assert.match(r, /write only the raw error as `stuck:` and stop/);
+  assert.match(r, /A red test while you work is normal/);
+  assert.match(r, /Write only inside the card's worktree and `\$TMPDIR`/);
+  assert.match(r, /only through `temper-board`/);
+});
+
+test('no file mentions /temper:card', () => {
+  assert.ok(!existsSync(join(ROOT, 'skills', 'card')));
+  const walk = (dir) => readdirSync(join(ROOT, dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+  const files = [...walk('commands'), ...walk('skills'), ...walk('agents'), ...walk('lib'), ...walk('bin'), ...walk('test/helpers')];
+  for (const file of files) assert.doesNotMatch(readFileSync(join(ROOT, file), 'utf8'), /temper:card\b|skills\/card\b/, file);
+  assert.doesNotMatch(readFileSync(join(ROOT, 'README.md'), 'utf8'), /\/temper:card\b/);
+});
+
+test('role-rules say commit titles are conventional and the hook adds scope and trailers', () => {
+  const r = role('rules');
+  assert.match(r, /`<type>: <what>`/);
+  assert.match(r, /feat, fix, refactor, chore, docs, test, perf, build, ci, style, revert/);
+  assert.match(r, /hook adds the card's ticket as the scope and the `Temper-Card` and `Temper-Sessions` trailers/);
+});
+
+test("role-rules' branch kind for each card type is the type its PR title and commits get", () => {
+  const r = role('rules');
+  const m = /The \*\*kind\*\* is `feat` for a Story, an Improvement or an Epic, `fix` for a Bug and `refactor` for a Chore; a Spike's is `chore`/
+    .exec(r);
   assert.ok(m, 'the kind sentence');
-  const said = { story: 'feat', improvement: 'feat', epic: 'feat', bug: 'fix', chore: 'refactor' };
+  const said = { story: 'feat', improvement: 'feat', epic: 'feat', bug: 'fix', chore: 'refactor', spike: 'chore' };
   for (const [type, kind] of Object.entries(said)) assert.equal(CARD_TYPES[type], kind, type);
-  assert.match(card, /A commit that changes what the code does takes the card's kind/);
-});
-
-test('the card skill builds a plan of 3 tasks or fewer inline', () => {
-  const card = skill('card');
-  assert.match(card, /`superpowers:executing-plans`/);
-  assert.match(card, /3 `### Task` headings or fewer/);
-  assert.match(card, /`superpowers:subagent-driven-development`/);
-});
-
-test('a clean check records its sha, and later fixes are reviewed from it', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /clean verdict's comment ends with the line `Reviewed: <full sha of HEAD>`/);
-  const testing = card.slice(card.indexOf('## The Testing step'), card.indexOf('## The finish-equivalent'));
-  assert.match(testing, /--reviewed/);
-  const finish = card.slice(card.indexOf('## The finish-equivalent'), card.indexOf('## The Definition of Done'));
-  assert.match(finish, /--reviewed/);
-  assert.match(finish, /`Reviewed: <sha>`/);
-});
-
-test('a check fixed from --reviewed judges the fix against its finding, not the whole spec', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  const choosing = card.slice(card.indexOf('## Choosing the review'), card.indexOf('## The Testing step'));
-  assert.match(choosing, /fixed point came from `--reviewed`, the intent is the finding being fixed/);
-  assert.match(choosing, /already reviewed clean against the spec/);
-  assert.match(choosing, /fell back to the merge-base, the intent stays the spec/);
+  assert.match(r, /A commit that changes what the code does takes the card's kind/);
 });
 
 const project = () => command('project').replace(/\n\s*/g, ' ');
@@ -104,44 +174,36 @@ test('the grill can rule out a standard, but never test-first or coverage', () =
 });
 
 test('a card fixes a breach of its constraints or out of scope before landing', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /breaks a Constraint or adds an Out-of-scope item is a blocking finding/);
-  assert.match(card, /removed in this card before `ready-to-land`/);
-  assert.match(card, /never a follow-up card, never a question, never a `Needs you:` note/);
-  assert.match(card, /A breach of this card's Constraints or Out of scope is never such a change/);
-  assert.match(card, /A card with no `## Constraints` section has no constraints/);
+  const r = role('rules');
+  assert.match(r, /breaks a Constraint or adds an Out-of-scope item is a blocking finding/);
+  assert.match(r, /removed in this card before it lands/);
+  assert.match(r, /never a follow-up card, never a question/);
+  assert.match(r, /A card with no `## Constraints` section has no constraints/);
+  assert.match(role('reviewer'), /`temper:role-rules`' Constraints/);
 });
 
 test('the welcome extras are listed, limited, and never a breach', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
+  const r = role('rules');
   for (const extra of [/config and environment input/, /SIGINT\/SIGTERM/, /coverage thresholds/, /`--help` text/, /tests beyond the acceptance criteria/]) {
-    assert.match(card, extra);
+    assert.match(r, extra);
   }
-  assert.match(card, /never adds a dependency, a service, a deployment or infrastructure file/);
-  assert.match(card, /A card's Constraint beats an extra/);
-  assert.match(card, /An extra is never a breach/);
-  const choosing = card.slice(card.indexOf('## Choosing the review'), card.indexOf('## The Testing step'));
-  assert.match(choosing, /Constraints and Out of scope are binding/);
-  assert.match(choosing, /welcome extras/);
+  assert.match(r, /never adds a dependency, a service, a deployment or infrastructure file/);
+  assert.match(r, /A card's Constraint beats an extra/);
+  assert.match(r, /An extra is never a breach/);
+  for (const name of ['reviewer', 'check']) assert.match(role(name), /welcome extras/, name);
 });
 
 test('a No Docker card tests the built program directly, under $TMPDIR', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.doesNotMatch(card, /Every project needs a working `docker compose` setup/);
-  const testing = card.slice(card.indexOf('## The Testing step'), card.indexOf('## The finish-equivalent'));
-  assert.match(testing, /`No Docker` Constraint/);
-  assert.match(testing, /throwaway folder under `\$TMPDIR`/);
-  const epic = card.slice(card.indexOf('## Epic in Testing'), card.indexOf('## Initiative'));
-  assert.match(epic, /as in the Testing step/);
-  assert.match(epic, /`No Docker` Constraint[^.]*direct/);
-  const dod = card.slice(card.indexOf('## The Definition of Done'), card.indexOf('## The testing standard'));
-  assert.match(dod, /`No Docker` Constraint/);
-  const standard = card.slice(card.indexOf('## The testing standard'));
+  const qa = role('qa');
+  assert.doesNotMatch(qa, /Every project needs a working `docker compose` setup/);
+  assert.match(qa, /Without a `No Docker` Constraint/);
+  assert.match(qa, /With a `No Docker` Constraint on the card \(an epic included\)/);
+  assert.match(qa, /throwaway folder under `\$TMPDIR`/);
+  assert.match(qa, /from a container on the compose network/);
+  assert.match(qa, /Never from the host's `localhost`/);
+  const standard = between(role('tech-lead'), 'The testing standard');
   assert.match(standard, /runs a service or needs one to run against/);
   assert.match(standard, /`No Docker` Constraint[^.]*call the built program directly/);
-  assert.match(testing, /2\. Without a `No Docker` Constraint:/);
-  assert.match(testing, /3\. With a `No Docker` Constraint on the card \(an epic included\)/);
-  assert.ok(testing.indexOf('3. With a `No Docker`') < testing.indexOf('Live test log'));
   assert.match(standard, /the shipped program works for a real user/);
   assert.match(standard, /every story with a UI, API or CLI/);
 });
@@ -155,32 +217,25 @@ test('the Epic card carries Constraints, and the service decision is settled for
   assert.match(a, /For a new app, the first epic is Foundations/);
 });
 
-test('cards a session creates copy Constraints, and the epic check intent carries them', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /A card a session creates copies its parent's or source card's `## Constraints` word for word and gets its own `## Out of scope`/);
-  assert.match(card, /the epic's goal, scope and Constraints as the intent/);
+test('the project grill records No Docker, and the check intent carries Constraints', () => {
+  assert.match(role('check'), /its Out of scope and its Constraints/);
   assert.match(project(), /records it in the grill record as `No Docker: <reason>`/);
 });
 
-test('the bug review intent carries Out of scope and Constraints', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /the card's repro and expected behaviour, its Out of scope and its Constraints, as the intent/);
-});
-
 test('a breach is judged on what the branch changes, loses to no criterion, and blocks on budget', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /Anything this branch adds or changes that breaks a Constraint/);
-  assert.match(card, /If the fix-round budget runs out first, the watcher blocks the card/);
-  assert.doesNotMatch(card, /A Constraint beats a conflicting acceptance criterion/);
+  const r = role('rules');
+  assert.match(r, /Anything this branch adds or changes that breaks a Constraint/);
+  assert.match(r, /If the fix rounds run out first, the Flow lead blocks the card/);
+  assert.doesNotMatch(r, /A Constraint beats a conflicting acceptance criterion/);
 });
 
 test('the Gates format example is not compose-only, and compose is conditional', () => {
   const a = project();
-  const card = skill('card').replace(/\n\s*/g, ' ');
+  const e = role('engineer');
   assert.match(a, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
-  assert.match(card, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
+  assert.match(e, /`- Gates: npm ci; npm run build; npm test`: temper splits/);
   assert.doesNotMatch(a, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
-  assert.doesNotMatch(card, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
+  assert.doesNotMatch(e, /`- Gates: [^`]*docker compose run --rm e2e`: temper splits/);
   assert.match(a, /When the app runs a service or needs one, it needs a working `docker compose` setup\. In that case, the Story adds an `e2e` service/);
   assert.match(a, /In that case, the `Gates:` line runs those tests with `docker compose run --rm e2e`/);
 });
@@ -250,23 +305,13 @@ test('ticket offers Ready at once, and the switch to a project when the ask is t
   assert.match(t, /Switch to \/temper:project\?/);
 });
 
-test('the card skill branches from the base it is given and reads the watcher\'s comments', () => {
-  const card = skill('card');
-  assert.match(card, /base=/);
-  assert.match(card, /CI failed:/);
-  assert.match(card, /Conflict:/);
-  assert.match(card.replace(/\n\s*/g, ' '), new RegExp('If the merge can\'t be resolved, abort it and move the card to '
-    + 'Blocked with `Needs you: merge conflict with main in <files>`'));
-  assert.doesNotMatch(card, new RegExp('bare repo|plain git|TEMPER_' + 'ORIGIN', 'i'));
-});
-
-test('a watcher send-back is the fix round: the resumed session posts no second fixes line', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /The send-back is the round/);
-  assert.match(card, /`card: resume — fixing/);
-  assert.match(card, /no `fixes — round` line/);
-  assert.doesNotMatch(card, /Any fix below is a fix round/);
-  assert.doesNotMatch(card, /git merge origin\/<base>/);
+test('the engineer works from the base it is given and the note the Flow lead sends', () => {
+  const e = role('engineer');
+  assert.match(e, /base=/);
+  assert.match(e, /CI failed:/);
+  assert.match(e, /Conflict:/);
+  assert.match(e, /If the merge can't be resolved, abort it and write `stuck:` with the conflicting files/);
+  assert.doesNotMatch(e, new RegExp('bare repo|plain git|TEMPER_' + 'ORIGIN', 'i'));
 });
 
 test('no command or skill mentions /temper:auto', () => {
@@ -470,11 +515,11 @@ test('finish skips its re-gate only when git shows nothing but .scratch deletion
   assert.match(s, /`finish: gates — skipped/);
 });
 
-test('the local build and the card give the plan writer the same check rule, word for word', () => {
+test('the local build and the tech lead give the plan writer the same check rule, word for word', () => {
   const squash = (s) => s.replace(/\n\s*/g, ' ');
   const f = squash(skill('work-feature'));
   const b2b3 = f.slice(f.indexOf('### B2. Write the plan'), f.indexOf('### B4.'));
-  const c = squash(skill('card'));
+  const c = role('tech-lead');
   for (const phrase of [
     'the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e',
     'a test that does the setup twice, never a rerun of the stack',
@@ -482,9 +527,10 @@ test('the local build and the card give the plan writer the same check rule, wor
     'may run the compose e2e once, to see them pass, never twice',
   ]) {
     assert.ok(b2b3.includes(phrase), `work-feature: ${phrase}`);
-    assert.ok(c.includes(phrase), `card: ${phrase}`);
+    assert.ok(c.includes(phrase), `tech-lead: ${phrase}`);
   }
   assert.match(b2b3, /`## Global Constraints`/);
+  assert.match(c, /`## Global Constraints`/);
 });
 
 test('feature implementers test by reference; the controller runs the gates once at the end', () => {
@@ -566,16 +612,10 @@ test('check skips its first gate run whenever the main session\'s own run on HEA
   assert.doesNotMatch(check, /may be skipped/);
 });
 
-test('the card skill names the one gh call exactly as the guard allows it', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /`gh repo view --json defaultBranchRef -q \.defaultBranchRef\.name`/);
-  assert.match(card, /any other `gh` command, or another form of this one, is refused/i);
-});
-
-test('a resumed wrap-up adds only what the earlier one left out', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(card, /On a resume, read the existing `## Wrap-up` and the gap cards already in Backlog, and add only what is missing/);
-  assert.match(card, /one not yet labelled `wrapped` is a wrap-up run again/);
+test('role-rules name the one gh call exactly as the guard allows it', () => {
+  const r = role('rules');
+  assert.match(r, /`gh repo view --json defaultBranchRef -q \.defaultBranchRef\.name`/);
+  assert.match(r, /any other `gh` command, or another form of this one, is refused/i);
 });
 
 test('the grills make new code a story or improvement, never a chore, which runs the refactor process', () => {
@@ -628,7 +668,7 @@ test('check seats Architecture and judges standards against recognised tools and
 });
 
 test('every writer loads the stack skills before writing code', () => {
-  const writers = [['feature', skill('work-feature')], ['bug', skill('work-bug')], ['reshape', skill('reshape')], ['card', skill('card')]];
+  const writers = [['feature', skill('work-feature')], ['bug', skill('work-bug')], ['reshape', skill('reshape')], ['engineer', skill('role-engineer')]];
   for (const [name, text] of writers) assert.match(text.replace(/\n\s*/g, ' '), /`temper:stack-skills`' Writing section/, name);
   const f = skill('work-feature').replace(/\n\s*/g, ' ');
   const pinned = f.slice(f.indexOf('## Handing back to temper'), f.indexOf('### B4.'));
@@ -703,21 +743,6 @@ test('README names conventional titles with the ticket as scope and the trailers
   for (const t of ['feat(', 'Temper-Card', 'Temper-Sessions']) assert.ok(readme.includes(t), t);
 });
 
-test("an Epic's end-state move comes last and it stops its background work", () => {
-  const raw = skill('card');
-  const from = raw.indexOf('## Epic in Testing');
-  const section = raw.slice(from, raw.indexOf('\n## ', from + 1)).replace(/\n\s*/g, ' ');
-  const step5 = section.slice(section.indexOf(' 5. '), section.indexOf(' 6. '));
-  const step6 = section.slice(section.indexOf(' 6. '));
-  assert.ok(step5.includes('ExitWorktree'));
-  assert.ok(step5.indexOf('ExitWorktree') < step5.indexOf('move the epic to Done'));
-  const order = ['card-create', 'Commit', 'move the epic to In Progress', 'card-link'].map((t) => step6.indexOf(t));
-  assert.ok(order.every((i) => i !== -1), String(order));
-  assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.ok((section.match(/TaskStop/g) || []).length >= 2);
-  assert.match(section, /The step that puts the card in its end state \(Done, or the blocking link\) goes last/);
-});
-
 test("stack-skills routes tests to superpowers' test-driven-development, judged on the diff", () => {
   const s = skill('stack-skills').replace(/\n\s*/g, ' ');
   const writing = s.slice(s.indexOf('## Writing'), s.indexOf('## Reviewing'));
@@ -739,15 +764,13 @@ test("cleanup treats chore/ branches as temper's", () => {
   assert.match(r, /feat\/ fix\/ refactor\/ chore\/ worktree-/);
 });
 
-test('the card skill runs a docs-only Chore without tests or a live run', () => {
-  const chore = skill('card').split('## Chore')[1].split('\n## ')[0].replace(/\n\s*/g, ' ');
-  assert.match(chore, /`docs only: yes`/);
-  assert.match(chore, /no tests are added/);
-  assert.match(chore, /`Live test: skipped — docs only`/);
-  assert.match(chore, /baseline, `temper:check` and the finish-equivalent's fresh-clone gates still run/);
+test('a docs-only Chore plans only Markdown files and adds no tests', () => {
+  assert.match(role('tech-lead'), /A Chore that asks only for documentation[^.]*only `\.md` files/);
+  assert.match(role('tech-lead'), /QA is skipped/);
+  assert.match(role('engineer'), /`tests: none — docs only`/);
 });
-test('card sessions read docs/architecture.md before planning', () => {
-  assert.match(skill('card').replace(/\n\s*/g, ' '), /`docs\/architecture\.md` exists[^.]*read it before planning/);
+test('the tech lead reads docs/architecture.md before planning', () => {
+  assert.match(role('tech-lead'), /`docs\/architecture\.md` exists[^.]*read it before planning/);
 });
 
 test('every grill section the kinds skill points to exists', () => {
@@ -896,15 +919,6 @@ test('a board command that fails outright stops the run', () => {
   assert.match(text, /don't say any board was fixed[^.]*safe[^.]*finishes what is left/i);
 });
 
-test('the card skill budgets name no fixed stall or cost, and count any streamed event', () => {
-  const card = skill('card').replace(/\n\s*/g, ' ');
-  const budgets = card.slice(card.indexOf('**Budgets.**'), card.indexOf('A **fix round**'));
-  assert.ok(budgets.length > 20);
-  assert.doesNotMatch(budgets, /20\s+minutes|\$25/);
-  assert.match(budgets, /any event the session streams/);
-  assert.match(budgets, /temper limits/);
-});
-
 test('work picks its route: a typed word, then the Build line, then local', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
   assert.match(w, /first word is exactly `local` or `kaneo`, that word is the route and the rest is the ask/);
@@ -973,10 +987,10 @@ test('the README explains the work routes and the Build line', () => {
   assert.match(r, /`\/temper:work build`/);
 });
 
-test("start's and card's type lists equal TYPES", () => {
+test("start's and role-rules' type lists equal TYPES", () => {
   const list = TYPES.join(', ');
   assert.ok(skill('start').replace(/\n\s*/g, ' ').includes(list), 'start');
-  assert.ok(skill('card').replace(/\n\s*/g, ' ').includes(list), 'card');
+  assert.ok(role('rules').includes(list), 'role-rules');
 });
 test('the ticket keeps its exact case in subjects, titles and branches, local and watcher alike', () => {
   const s = skill('start').replace(/\n\s*/g, ' ');
@@ -988,11 +1002,10 @@ test('the ticket keeps its exact case in subjects, titles and branches, local an
   const two = s.slice(s.indexOf('## 2. Name the work'), s.indexOf('## 3.'));
   assert.match(two, /`<kind>\/<TICKET>-<slug>`/);
   assert.match(two, /git branch --list -i/);
-  const card = skill('card').replace(/\n\s*/g, ' ');
+  const card = role('rules');
   assert.match(card, /`feat\/KAN-12-health-endpoint`/);
   assert.match(card, /`project\/<initiative ticket>-<slug>`/);
   assert.doesNotMatch(card, /ticket, lowercase/);
-  assert.match(card, /git branch --list -i/);
 });
 test('the route skills and start name the ticketed branch as well as the plain one', () => {
   for (const [name, plain] of [['work-feature', 'feat'], ['work-bug', 'fix'], ['work-refactor', 'refactor']]) {
@@ -1014,7 +1027,7 @@ test('no Claude Code attribution anywhere', () => {
   const f = skill('finish').replace(/\n\s*/g, ' ');
   assert.match(f, /nothing after it/);
   assert.match(f, /Generated with Claude Code/);
-  assert.match(skill('card').replace(/\n\s*/g, ' '), /no `Co-Authored-By`/);
+  assert.match(role('rules'), /no `Co-Authored-By`/);
 });
 test('the bug and refactor routes commit the whole scratch folder', () => {
   assert.match(skill('work-bug').replace(/\n\s*/g, ' '), /commit `\.scratch\/<slug>\/`/);
@@ -1027,37 +1040,16 @@ test("the README's Titles and trailers covers both routes", () => {
   assert.match(r, /`feat\/KAN-12-health-endpoint`/);
 });
 
-test('the card tells the plan writer the Gates line runs once, after the last task', () => {
-  const c = skill('card').replace(/\n\s*/g, ' ');
-  const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
-  assert.match(story, /the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e/);
-  assert.match(story, /a test that does the setup twice, never a rerun of the stack/);
-  assert.match(story, /- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite\./);
-  assert.match(story, /may run the compose e2e once, to see them pass, never twice/);
-  assert.match(story, /This overrides "run the full suite once before committing"/);
-  assert.match(story, /`## Global Constraints`/);
+test('the check role runs every gate once, for the whole branch', () => {
+  assert.match(role('check'), /runs every gate once/);
+  assert.match(role('engineer'), /never a gate command or the full suite/);
 });
 
-test('the card controller runs every gate once after the last task, and check reuses it', () => {
-  const c = skill('card').replace(/\n\s*/g, ' ');
-  const story = c.slice(c.indexOf('## Story and Improvement'), c.indexOf('## Bug'));
-  assert.match(story, /run every gate command once yourself/);
-  assert.match(story, /before the final whole-branch review/);
-  assert.match(story, /`temper:check`'s first gate run reuses it while `HEAD` hasn't moved/);
-});
-
-test('every card writer checks narrowly; a reshape step keeps its gates', () => {
-  const c = skill('card').replace(/\n\s*/g, ' ');
-  const rules = c.slice(c.indexOf('## The rules of an unattended card'), c.indexOf('## 1. Read the card'));
-  assert.match(rules, /\*\*Checks while working\.\*\*/);
-  assert.match(rules, /you, an implementer, a fix agent or the Bug path/);
+test('every role that writes code checks narrowly', () => {
+  const rules = between(role('rules'), '**Checks while working.**', '**Commit titles');
   assert.match(rules, /run only the test files that mention it/);
   assert.match(rules, /the compose e2e at most once/);
-  assert.match(rules, /A reshape step keeps its own rule/);
+  assert.match(role('engineer'), /`temper:stack-skills`' Writing section/);
+  assert.match(role('engineer'), /after each move/);
 });
 
-test('the watcher\'s still-running lines are not progress', () => {
-  const c = skill('card').replace(/\n\s*/g, ' ');
-  assert.match(c, /`still running:` or `still working`/);
-  assert.match(c, /they are not progress/);
-});

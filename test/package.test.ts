@@ -41,7 +41,11 @@ test('an internal helper runs from inside node_modules', () => {
   assert.match(r.stdout, /^usage: temper-review-plan/);
 });
 
-test('the package carries what a card session loads', () => {
+test('the package carries what a role session loads', () => {
+  for (const role of ['rules', 'tech-lead', 'engineer', 'reviewer', 'qa', 'check', 'investigator']) {
+    assert.ok(existsSync(join(dist, 'skills', `role-${role}`, 'SKILL.md')), role);
+  }
+  assert.ok(!existsSync(join(dist, 'skills', 'card')), 'the card skill is gone');
   for (const dir of ['skills', 'agents', 'commands', 'bin']) {
     const listing = (from: string) => readdirSync(join(from, dir), { recursive: true }).map(String).sort();
     assert.deepEqual(listing(dist), listing(ROOT), dir);

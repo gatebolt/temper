@@ -118,7 +118,7 @@ export function cloneProblem(clone: string, main: string) {
   return null;
 }
 
-// A card's branches in the loop folder, named as skills/card names them: <kind>/<ticket>-<slug>, as in
+// A card's branches in the loop folder, named as lib/team/branch.ts names them: <kind>/<ticket>-<slug>, as in
 // feat/KAN-12-thing, never kan-12 or feat/kan-123-other.
 export function ticketBranches(loopFolder: string, ticket: string) {
   const own = new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i');
