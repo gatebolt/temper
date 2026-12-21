@@ -171,10 +171,12 @@ const withRecord = (facts: CardFacts, d: Decision): Decision => ({
   actions: d.actions.map((a) => (a.kind === 'ready-to-land' ? { ...a, record: reviewRecord(facts.handoffs) } : a)),
 });
 
-// A usage limit's pause: until its reset, or a fixed wait when the reset can't be read, which is said.
+// A usage limit's pause: until its reset, or a fixed wait when the reset can't be read, which is said. A reset already
+// past by now holds nothing, so its end is said at once.
 function pausedUntil(o: CycleOptions, until: string): number | null {
   const at = pauseEnd(until, o.now(), o.limits.backoffMaxMs);
-  if (!Number.isFinite(Date.parse(until)) && at !== null)
+  if (at === null) o.post('watch: pause ended — the usage limit has reset');
+  else if (!Number.isFinite(Date.parse(until)))
     o.post(`watch: note — the reset time "${until}" can't be read; trying again at ${new Date(at).toISOString()}`);
   return at;
 }
