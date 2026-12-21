@@ -20,7 +20,6 @@ import { appendSession } from './session-log.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage } from './relay.ts';
 import { globalGitConfig, runGitAsync, safeGit, ticketBranches, withoutSecrets } from './safe-git.ts';
-import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
 import { nodeCommand } from './shell-words.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
@@ -63,6 +62,7 @@ import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
 import { stopIfUpdated, updatedWarning, versionsLine } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
 import { deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
+import { safetyNetReady } from './watch/safety-net-ready.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -78,32 +78,6 @@ function formatLimit(ms: number) {
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
-
-// Safety Net's package and rules must be in place before any card session: without its rules the session would
-// run with no push ban. Tried again each cycle while it fails, and said once.
-function safetyNetReady(o: Options, m: Memo) {
-  if (m.safetyNet) return true;
-  try {
-    const pkgDir = ensureSafetyNet({ stateDir: o.paths.state, ...(o.npm ? { npm: o.npm } : {}) });
-    writeSafetyNetConfig({
-      dir: o.paths.safetyNet,
-      keyFile: keyFilePath(o.home),
-      botFile: botFilePath(o.home),
-      stateDir: o.paths.state,
-      mirrorsDir: mirrorsDir(o.home),
-      trashDir: trashDir(o.home),
-      home: o.home,
-    });
-    m.safetyNet = pkgDir;
-    m.safetyNetProblem = null;
-    return true;
-  } catch (err) {
-    const why = `no card session can start: ${firstLine(err)}`;
-    if (m.safetyNetProblem !== why) o.post(`watch: waiting — ${why}`);
-    m.safetyNetProblem = why;
-    return false;
-  }
-}
 
 // A card session's settings, env, context and pid files are named by its ticket; the wrappers are shared.
 const cardSettingsPath = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.settings.json`);
