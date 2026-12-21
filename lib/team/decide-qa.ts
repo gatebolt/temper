@@ -1,7 +1,9 @@
 // What a QA handoff leads to. Pure: no I/O.
 // Level 1 runs before landing: a first fail is a card-level fix round. Levels 2 and 3 run on landed
-// work, whatever card the handoff is on: a first fail files a Bug card. A second fail escalates.
-import { actOnNext, ask, block, escalateFix, fieldText, stay } from './decide-steps.ts';
+// work, whatever card the handoff is on: a first fail files a Bug card. A second fail escalates: to the
+// Tech lead, whose answer QA at that level runs again with, then to the user.
+import { actOnNext, ask, block, escalateFix, fieldText, nextRound, start, stay } from './decide-steps.ts';
+import { ROLE_TIER } from './models.ts';
 import { qaFailure } from './qa-levels.ts';
 import type { CardFacts, Counters, Decision, Handoff } from './types.ts';
 
@@ -34,7 +36,33 @@ function landedFailed(facts: CardFacts, counters: Counters, h: Handoff, level: L
       blocks: facts.ticket,
       text: `QA level ${level} failed on the landed work:\n${criteria}`,
     });
-  return stay(c, block(ask(`QA level ${level} failed again on the landed work:\n${criteria}`)));
+  const again = `QA level ${level} failed again on the landed work:\n${criteria}`;
+  if (c.trail.includes('tech-lead')) return stay(c, block(ask(again)));
+  // The level goes with the Tech lead, so its answer reruns QA at that level.
+  const round = nextRound(facts, 'card', 'tech-lead');
+  const reason = `QA level ${level} failed again: the tech lead decides`;
+  const lead = start(facts, {
+    role: 'tech-lead',
+    task: 'card',
+    round,
+    tier: ROLE_TIER['tech-lead'],
+    reason,
+    note: again,
+    level,
+  });
+  return stay({ ...c, trail: [...c.trail, 'tech-lead'] }, ...lead);
+}
+
+// The Tech lead's end on a landed QA failure: its answer reruns QA at the level that failed; what it can't settle
+// goes to the user.
+export function leadSettled(facts: CardFacts, counters: Counters, h: Handoff): Decision {
+  const level = counters.current?.level;
+  if (h.stuck !== null || h.questions.length > 0 || !level)
+    return stay(counters, block(...[h.stuck ?? '', ...h.questions].filter(Boolean).map((q) => ask(q))));
+  const answer = fieldText(h, 'answer');
+  const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
+  const reason = `QA level ${level} again with the tech lead's answer`;
+  return stay(counters, ...start(facts, { ...s, reason, level, ...(answer ? { note: answer } : {}) }));
 }
 
 // The decision for a QA handoff, or null when it passed and the caller goes on.

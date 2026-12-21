@@ -156,8 +156,9 @@ function container(facts: CardFacts, counters: Counters, event: Event): Decision
   if (after) return after;
   if (event.kind === 'session-ended') return containerSessionEnded(facts, counters, event);
   if (event.kind !== 'answer') return stay(counters, WAIT);
+  // The QA that failed, or the Tech lead it went to, carries its level.
   const cur = counters.current;
-  if (cur?.role !== 'qa' || !cur.level) return noRule(facts, counters, 'answer');
+  if (!cur?.level) return noRule(facts, counters, 'answer');
   const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
   const reason = `QA level ${cur.level} again after the user's answer`;
   return stay(resetOnAnswer(counters), ...start(facts, { ...s, reason, note: event.text, level: cur.level }));

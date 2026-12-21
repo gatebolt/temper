@@ -1,7 +1,7 @@
 // What the Flow lead does when a role session ends, goes quiet or is looked at. Pure: no I/O.
 // A handoff with stuck: or question: items never completes its step, so those are handled before
 // the pipeline is asked for the next step.
-import { qaResult } from './decide-qa.ts';
+import { leadSettled, qaResult } from './decide-qa.ts';
 import {
   actOnNext,
   ask,
@@ -228,6 +228,8 @@ const passed = (facts: CardFacts): Action =>
 export function containerSessionEnded(facts: CardFacts, counters: Counters, e: Ended): Decision {
   if (isLimit(e)) return stay(counters, endedComment(facts, counters, e), pause(e));
   const h = handoffFor(facts.handoffs, e.sessionId);
+  if (e.end.kind !== 'died' && h?.role === 'tech-lead')
+    return withComment(leadSettled(facts, counters, h), comment(facts, h, e));
   if (e.end.kind === 'died' || !h || h.role !== 'qa') {
     const none = toUser(counters, 'the QA session on the landed work ended without a QA result');
     return withComment(none, h ? comment(facts, h, e) : endedComment(facts, counters, e));

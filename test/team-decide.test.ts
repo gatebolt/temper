@@ -458,13 +458,38 @@ test('epics only act on a landing: QA L2 or L3 on the landed work', () => {
   assert.deepEqual(run(epic, { kind: 'landed', epicDone: false, initiativeDone: false }).actions, [{ kind: 'wait' }]);
 });
 
-test('a landed QA L2 fail files a bug card, the second escalates to the user', () => {
+test('a landed QA L2 fail files a bug card; the second goes to the tech lead, then the user', () => {
   const qa = h('card', 'qa', 1, { level: '2', result: 'fail', criteria: 'journey 2 broke', screenshots: 'y' });
   const epic = facts({ type: 'epic', plan: null, handoffs: [qa] });
   const d = run(epic, ended(qa.sessionId));
   assert.equal(only(d.actions, 'bug-card').blocks, 'TEMPER-1');
   assert.equal(d.counters.qaFailures['2'], 1);
-  assert.deepEqual(kinds(run(epic, ended(qa.sessionId), d.counters).actions).includes('block'), true);
+  const second = run(epic, ended(qa.sessionId), d.counters);
+  assert.ok(!kinds(second.actions).includes('bug-card'), 'no new Bug card');
+  const lead = only(second.actions, 'start');
+  assert.deepEqual([lead.role, lead.task, lead.level], ['tech-lead', 'card', 2]);
+  assert.match(lead.note ?? '', /journey 2 broke/);
+  // The tech lead settles it: QA L2 runs again with its answer.
+  const tl = h('card', 'tech-lead', 1, { points: '3', plan: 'none', answer: 'the journey needs a seeded user' });
+  const settled = run(facts({ type: 'epic', plan: null, handoffs: [qa, tl] }), ended(tl.sessionId), second.counters);
+  const rerun = only(settled.actions, 'start');
+  assert.deepEqual([rerun.role, rerun.level], ['qa', 2]);
+  assert.match(rerun.note ?? '', /seeded user/);
+  // A third fail, the tech lead having seen it, goes to the user.
+  const third = run(epic, ended(qa.sessionId), settled.counters);
+  assert.deepEqual(kinds(third.actions).includes('block'), true);
+  assert.ok(!kinds(third.actions).includes('start'));
+});
+
+test("a tech lead that can't settle a landed QA failure sends it to the user", () => {
+  const qa = h('card', 'qa', 1, { level: '2', result: 'fail', criteria: 'journey 2 broke', screenshots: 'y' });
+  const epic = facts({ type: 'epic', plan: null, handoffs: [qa] });
+  const second = run(epic, ended(qa.sessionId), counters({ qaFailures: { '1': 0, '2': 1, '3': 0 } }));
+  const tl = h('card', 'tech-lead', 1, { points: '3', plan: 'none' }, { questions: ['Is journey 2 still wanted?'] });
+  const d = run(facts({ type: 'epic', plan: null, handoffs: [qa, tl] }), ended(tl.sessionId), second.counters);
+  assert.match(blockText(d.actions), /Is journey 2 still wanted\?/);
+  const answered = run(epic, { kind: 'answer', text: 'drop journey 2' }, d.counters);
+  assert.deepEqual([only(answered.actions, 'start').role, only(answered.actions, 'start').level], ['qa', 2]);
 });
 
 test('a QA L2 pass on the landed work moves its epic to Done', () => {
