@@ -18,7 +18,7 @@ import { hooksDir, mirrorsDir, trashDir, wrapperDir } from './paths.ts';
 import { prStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
 import { parseStreamLine } from './relay.ts';
-import type { Usage, Versions } from './relay.ts';
+import type { Usage } from './relay.ts';
 import { globalGitConfig, runGitAsync, safeGit, ticketBranches, withoutSecrets } from './safe-git.ts';
 import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
@@ -31,7 +31,7 @@ import { sessionEntry } from './time-cost.ts';
 import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
-import { readVersion, versionText } from './version.ts';
+import { versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { COLUMN, LABEL, hasEnded, pickAcross, wrapUpDue } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
@@ -62,6 +62,7 @@ import { landAll } from './watch/landing.ts';
 import { followUps, sortByCreated } from './watch/follow-ups.ts';
 import { rollUpStart, rollUps } from './watch/roll-ups.ts';
 import { projectBlocks, resumeInitiatives } from './watch/initiatives.ts';
+import { stopIfUpdated, updatedWarning, versionsLine } from './watch/version-check.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -971,35 +972,6 @@ function sayIdle(o: Options, m: Memo, ctxs: Ctx[]) {
   m.idle = true;
   const blocked = ctxs.flatMap((c) => c.cards).filter((c) => c.column === COLUMN.blocked).length;
   o.post(`watch: idle — ${blocked ? `${blocked} Blocked, ` : ''}nothing Ready`);
-}
-
-// The version on disk, when it isn't the one this watcher started with. One that can't be read (npm may be halfway
-// through replacing it) is no change.
-function newVersion(o: Options, m: Memo) {
-  const onDisk = readVersion(o.pluginDir);
-  return onDisk === m.version ? null : onDisk;
-}
-
-function updatedWarning(o: Options, m: Memo) {
-  const to = newVersion(o, m);
-  return (
-    to &&
-    `⚠ temper was updated from ${versionText(m.version)} to ${to} while this session was running, so it may ` +
-      'have used files from both.'
-  );
-}
-
-const versionsLine = (m: Memo, v: Versions | null) =>
-  `temper ${versionText(m.version)}, ` +
-  `Claude Code ${versionText(v?.claude)}, Superpowers ${versionText(v?.superpowers)}, ` +
-  `Matt's skills ${versionText(v?.skills)}`;
-
-function stopIfUpdated(o: Options, m: Memo) {
-  const to = newVersion(o, m);
-  if (!to) return;
-  const changed = new VersionChanged(versionText(m.version), to);
-  o.post(`watch: ${changed.message}, restarting`);
-  throw changed;
 }
 
 // Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
