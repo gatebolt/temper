@@ -16,4 +16,13 @@ export default tseslint.config(
   },
   js.configs.recommended,
   tseslint.configs.recommended,
+  {
+    // The watcher's code stays readable in small pieces.
+    files: ['lib/watch.ts', 'lib/watch/**/*.ts', 'lib/team/**/*.ts', 'lib/watchdog/**/*.ts'],
+    rules: {
+      'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
+      'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
+      complexity: ['error', 12],
+    },
+  },
 );
