@@ -1,26 +1,24 @@
 // One card session at a time, across every linked board.
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createBoard, isTemperComment, listSeen, movedTo, sameColumn, whoSaidGo, workspaceOwner } from './board.ts';
 import type { Card, Comment, LinkedBoard } from './board.ts';
-import { appendEvent, redact } from './events.ts';
-import { MirrorRefusal, githubHost } from './githost/github.ts';
+import { redact } from './events.ts';
+import { MirrorRefusal } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
-import { clearTreeCache, drawTree, readTree, sessionBytes, TREE_LIMIT_BYTES } from './agent-tree.ts';
+import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
 import type { AgentNode, NowCall } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import type { KeyManager } from './keys.ts';
 import { botFilePath, keyFilePath } from './keyfile.ts';
-import { landCard, openProjectPr } from './land.ts';
+import { openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
-import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
+import { cloneDir, hooksDir, mirrorsDir, trashDir, wrapperDir } from './paths.ts';
 import { prStore } from './prs.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
@@ -46,9 +44,7 @@ import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
-import { KILL_GRACE_MS } from './reap.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
-import { upkeepPr } from './upkeep.ts';
 import { buildRecord, recordParts, redactRecord } from './session-record.ts';
 import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
@@ -69,7 +65,6 @@ import {
   wrapUpDue,
 } from './workflow.ts';
 import { firstLine } from './watch/text.ts';
-import { readWatchSettings } from './watch/settings.ts';
 import {
   ClaudeMissing,
   MacosRefused,
@@ -85,8 +80,6 @@ import type {
   Ctx,
   CycleOptions,
   Job,
-  KaneoUntil,
-  Limits,
   Memo,
   Moves,
   Options,
@@ -94,160 +87,17 @@ import type {
 } from './watch/types.ts';
 import { readJson, writeJson } from './watch/json-file.ts';
 import { asPicked, sessionGone, setCurrent, writeStatus } from './watch/status.ts';
-import { githubStampOf, readGithubTokens } from './watch/github-tokens.ts';
+import { readGithubTokens } from './watch/github-tokens.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
+import { memoOf, resolveOptions } from './watch/options.ts';
 
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
-
-const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
-// How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
-const STOP_MS = 60_000;
 const READABLE_TYPE = 'text/markdown';
-const DEFAULT_LIMITS = {
-  fixRounds: 3,
-  killGraceMs: KILL_GRACE_MS,
-  endGraceMs: 60_000,
-  backoffMs: 65_000,
-  backoffMaxMs: 600_000,
-  refusalWaitMs: 300_000,
-  stopMs: STOP_MS,
-  treeLimitBytes: TREE_LIMIT_BYTES,
-  quietMs: 5 * 60_000,
-};
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
-const memos = new WeakMap<WatchOptions, Memo>();
-
-function abortableSleep(signal?: AbortSignal) {
-  return (ms: number) =>
-    new Promise<void>((resolve) => {
-      if (signal?.aborted) return resolve();
-      const timer = setTimeout(done, ms);
-      function done() {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', done);
-        resolve();
-      }
-      signal?.addEventListener('abort', done, { once: true });
-    });
-}
-
-// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop.
-function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeof globalThis.fetch): KaneoUntil {
-  const late = new AbortController();
-  const begin = () => {
-    setTimeout(() => late.abort(new Error('the watcher is stopping')), ms).unref();
-  };
-  if (signal?.aborted) begin();
-  else signal?.addEventListener('abort', begin, { once: true });
-  return {
-    fetch: (input, init) =>
-      (fetch ?? globalThis.fetch)(input, {
-        ...init,
-        signal: AbortSignal.any([late.signal, ...(init?.signal ? [init.signal] : [])]),
-      }),
-    sleep: (wait) =>
-      new Promise((resolve, reject) => {
-        if (late.signal.aborted) return reject(late.signal.reason);
-        const stop = () => {
-          clearTimeout(timer);
-          reject(late.signal.reason);
-        };
-        const timer = setTimeout(() => {
-          late.signal.removeEventListener('abort', stop);
-          resolve();
-        }, wait);
-        late.signal.addEventListener('abort', stop, { once: true });
-      }),
-  };
-}
-
-/** How often supervise looks: every 30 s, or sooner when a stall time is set. */
-export function supervisionTick(stallMs: number | null): number {
-  return stallMs === null ? 30_000 : Math.min(30_000, stallMs / 4);
-}
-
-function resolveOptions(opts: WatchOptions, m: Memo): Options {
-  const env = opts.env ?? process.env;
-  const home = opts.home ?? os.homedir();
-  const limits = { ...DEFAULT_LIMITS, ...opts.limits } as Limits;
-  let settings;
-  try {
-    settings = readWatchSettings({ home });
-  } catch (err) {
-    // A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
-    throw new WatchRefused((err as Error).message);
-  }
-  limits.stallMs =
-    opts.limits?.stallMs !== undefined
-      ? opts.limits.stallMs
-      : settings.stallMinutes === null
-        ? null
-        : settings.stallMinutes * 60_000;
-  limits.cardCostLimitUsd =
-    opts.limits?.cardCostLimitUsd !== undefined ? opts.limits.cardCostLimitUsd : settings.cardCostLimitUsd;
-  limits.tickMs ??= supervisionTick(limits.stallMs);
-  limits.uploadLimitBytes ??= settings.uploadLimitBytes;
-  const o = {
-    pluginDir: ROOT,
-    env,
-    home,
-    pollMs: () => 30_000 + Math.floor(Math.random() * 30_000),
-    now: Date.now,
-    sleep: abortableSleep(opts.signal),
-    hostFor: (repo: string) => githubHost({ repo, env, mirror: mirrorDir(home, repo) }),
-    land: landCard,
-    upkeep: upkeepPr,
-    ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
-    limits,
-  } as Options;
-  o.watch = settings.watch;
-  o.paths = statePaths(home);
-  // The watcher acts only as the bot: a client given in opts is never used.
-  o.kaneo = { url: m.login?.url as string };
-  o.keys = m.started ? m.keys : null;
-  o.client = o.keys?.client() ?? null;
-  o.secrets = () => {
-    if (githubStampOf(o) !== m.githubStamp) readGithubTokens(o, m);
-    return m.secrets;
-  };
-  o.fetch = m.kaneoUntil.fetch;
-  o.post = (line: string) => appendEvent(line, { home, secrets: o.secrets() });
-  return o;
-}
-
-// `secrets` is shared by every cycle's options, so each key the manager makes is redacted from then on.
-function memoOf(opts: WatchOptions): Memo {
-  if (!memos.has(opts)) {
-    memos.set(opts, {
-      waiting: new Map(),
-      idle: false,
-      untyped: new Set(),
-      noted: new Set(),
-      lastBoard: undefined,
-      safetyNet: null,
-      safetyNetProblem: null,
-      current: null,
-      session: null,
-      ctxs: null,
-      timeEntries: new Map(),
-      version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version,
-      watcherPaused: null,
-      secrets: [],
-      login: null,
-      keys: null,
-      started: false,
-      rights: new Map(),
-      skipped: new Map(),
-      githubStamp: null,
-      kaneoUntil: untilStopped(opts.signal, opts.limits?.stopMs ?? STOP_MS, opts.fetch),
-    });
-  }
-  return memos.get(opts) as Memo;
-}
 const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
 const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
 const loadBoardState = (o: Options, ctx: Ctx) => readJson<BoardState>(o, boardFile(o, ctx), {});
