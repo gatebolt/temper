@@ -45,8 +45,9 @@ const run = (role: Role, task: TaskRef, round: number, tier: Tier, reason: strin
   ...extra,
 });
 
-const roundReason = (what: string, tier: Tier, round: number) =>
-  round > 1 ? `${what} tier ${tier}, round ${round} stepped up` : `${what} tier ${tier}`;
+// why: the plan task's own reason for its tier, posted with the Engineer's comment.
+const roundReason = (what: string, tier: Tier, round: number, why = '') =>
+  `${what} tier ${tier}${why ? ` — ${why}` : ''}${round > 1 ? `, round ${round} stepped up` : ''}`;
 
 function latestTechLead(hs: Handoff[]): Handoff | undefined {
   return hs
@@ -100,7 +101,7 @@ function fixLoop(hs: Handoff[], task: PlanTask, ref: TaskRef): { step: Run | nul
   );
   const engineer = (n: number) => {
     const eng = engineerTier(task, n);
-    return run('engineer', ref, n, eng, roundReason(what, eng, n));
+    return run('engineer', ref, n, eng, roundReason(what, eng, n, ref === 'card' ? '' : task.reason));
   };
   if (r === 0) return { step: engineer(1), round: 0 };
   const review = find(hs, ref, 'reviewer', r);

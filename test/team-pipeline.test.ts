@@ -87,6 +87,13 @@ test('a blocking review starts round 2 on a stepped-up tier', () => {
   assert.match(s.reason, /round 2/);
 });
 
+test("an engineer's reason is the plan task's own reason for its tier", () => {
+  const plan = [{ ...task(1, 'basic'), reason: 'the migration is written out in full' }];
+  assert.equal(run(next([TL], { plan })).reason, 'plan tier basic — the migration is written out in full');
+  const stepped = run(next([TL, h(1, 'engineer', 1), h(1, 'reviewer', 1, { verdict: 'blocking' })], { plan }));
+  assert.match(stepped.reason, /the migration is written out in full, round 2 stepped up/);
+});
+
 test('a clean review moves to the next task', () => {
   const s = next([TL, h(1, 'engineer', 1), h(1, 'reviewer', 1, { verdict: 'clean' })]);
   assert.deepEqual(pick(s), { role: 'engineer', task: 2, round: 1, tier: 'basic' });
