@@ -2,7 +2,7 @@ import { readWatchSettings } from '../watch.ts';
 import type { Check } from './checks.ts';
 import type { Vm } from './context.ts';
 
-// A watch.json that can't be read is a broken check.
+// The fix is picked by the message prefix lib/watch-list.ts writes (WHERE): change them together.
 export function settingsCheck(vm: Vm): Check[] {
   try {
     readWatchSettings({ home: vm.home });
