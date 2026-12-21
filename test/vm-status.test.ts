@@ -277,6 +277,15 @@ describe('the settings check', () => {
     assert.equal(code, 1);
   });
 
+  test('an unknown key is the broken settings check', async () => {
+    const t = await healthy();
+    settings(t, '{ "sandbox": "off" }');
+    const { code, text } = await status(t);
+    assert.match(checksOf(text), /✗ ~\/\.config\/temper\/watch\.json: sandbox isn't a setting temper knows/);
+    assert.match(checksOf(text), /\n {6}Fix: correct ~\/\.config\/temper\/watch\.json$/);
+    assert.equal(code, 1);
+  });
+
   test('a watch.json that reads gives no settings check', async () => {
     const t = await healthy();
     settings(t, '{"cardCostLimitUsd": 40}');

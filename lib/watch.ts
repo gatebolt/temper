@@ -190,6 +190,7 @@ const DEFAULT_SETTINGS: {
   cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, watch: null,
   autoUpdate: 'on',
 };
+export const KNOWN_SETTINGS: readonly string[] = Object.keys(DEFAULT_SETTINGS);
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -252,6 +253,11 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   }
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
+  }
+  const unknown = Object.keys(given).filter((key) => !KNOWN_SETTINGS.includes(key));
+  if (unknown.length > 0) {
+    const [what, remove] = unknown.length === 1 ? ["isn't a setting", 'it'] : ["aren't settings", 'them'];
+    throw new Error(`~/.config/temper/watch.json: ${unknown.join(', ')} ${what} temper knows; remove ${remove} (the settings are ${KNOWN_SETTINGS.join(', ')})`);
   }
   const settings = { ...DEFAULT_SETTINGS, ...given, watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;

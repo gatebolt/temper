@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { main } from '../lib/vm/main.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch.ts';
 import { enable, writeUnit } from '../lib/vm/service.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { refusal, saveBot, web } from './helpers/fake-web.ts';
@@ -346,4 +347,15 @@ test('the help says how entries are written', async () => {
   for (const said of ['<workspace>/<board>', '*', 'as Kaneo shows them on cards', '--all', '--yes', 'after the card']) {
     assert.ok(t.output().includes(said), said);
   }
+});
+
+test('every key boards writes to watch.json is one temper knows', async () => {
+  const t = await vm();
+  assert.equal(await t.boards('GateBolt/TEMPER', 'temper-rig/*'), 0, t.output());
+  const keys = Object.keys(JSON.parse(t.read()));
+  assert.deepEqual(
+    keys.filter((key) => !KNOWN_SETTINGS.includes(key)),
+    [],
+  );
+  assert.doesNotThrow(() => readWatchSettings({ home: t.home }));
 });

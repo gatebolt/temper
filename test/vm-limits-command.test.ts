@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../lib/watch.ts';
 import { fakeVm } from './helpers/fake-vm.ts';
 
 process.env.TZ = 'UTC';
@@ -153,4 +154,18 @@ test('an unreadable or linked watch.json changes nothing', async () => {
   assert.equal(await linked.limits('stall', '30'), 1);
   assert.match(linked.stderr(), /~\/\.config\/temper\/watch\.json is a link; nothing was changed\./);
   assert.equal(readFileSync(target, 'utf8'), '{}');
+});
+
+test('every key limits writes to watch.json is one temper knows', async () => {
+  const t = vm();
+  const assertKnown = () => {
+    const unknown = Object.keys(JSON.parse(t.read())).filter((key) => !KNOWN_SETTINGS.includes(key));
+    assert.deepEqual(unknown, []);
+    assert.doesNotThrow(() => readWatchSettings({ home: t.home }));
+  };
+  assert.equal(await t.limits('stall', '30'), 0, t.output());
+  assert.equal(await t.limits('cost', '5'), 0, t.output());
+  assertKnown();
+  assert.equal(await t.limits('stall', 'off'), 0, t.output());
+  assertKnown();
 });

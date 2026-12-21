@@ -946,6 +946,35 @@ test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad v
   }
 });
 
+const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, uploadLimitBytes, watch, autoUpdate)';
+function watchJsonReader(text) {
+  const base = tempDir('temper-watch-settings-');
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
+  return () => readWatchSettings({ home: base });
+}
+
+test('watch.json: a key temper does not know is refused, naming it and the file', () => {
+  for (const key of ['sandbox', 'stallMinute']) {
+    assert.throws(watchJsonReader(`{ "${key}": "off" }`),
+      { message: `~/.config/temper/watch.json: ${key} isn't a setting temper knows; remove it ${SETTINGS_LIST}` });
+  }
+});
+
+test('watch.json: several unknown keys are named together, in file order', () => {
+  assert.throws(watchJsonReader('{ "sandbox": "incus", "stallMinutes": 5, "sandboxLimits": {} }'),
+    { message: `~/.config/temper/watch.json: sandbox, sandboxLimits aren't settings temper knows; remove them ${SETTINGS_LIST}` });
+});
+
+test('watch.json: an unknown key is reported before a bad value', () => {
+  assert.throws(watchJsonReader('{ "stallMinutes": "abc", "sandbox": "off" }'), /: sandbox isn't a setting temper knows/);
+});
+
+test('watch.json: every known key together loads', () => {
+  const given = { cardCostLimitUsd: 12.5, stallMinutes: 30, uploadLimitBytes: 1000, watch: ['o/app'], autoUpdate: 'off' };
+  assert.deepEqual(watchJsonReader(JSON.stringify(given))(), given);
+});
+
 test('no total time limit', async () => {
   const t = await setup({
     cards: [{ key: 's', type: 'story' }], script: { '*': [...every5Min(36), ...ready] },
@@ -2640,6 +2669,14 @@ test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxe
   assert.equal(UNSANDBOXED_WARNING, 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM');
 });
 
+
+test('runWatcher refuses a watch.json with an unknown key and builds nothing', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story' }], watch: '{ "sandbox": "off" }' });
+  await assert.rejects(runWatcher({ ...t.opts, sleep: async () => {} }), {
+    name: 'WatchRefused', message: `~/.config/temper/watch.json: sandbox isn't a setting temper knows; remove it ${SETTINGS_LIST}`,
+  });
+  assert.equal(t.calls().length, 0);
+});
 
 // A plugin folder whose version a test can change, or take away with null.
 function pluginOf(t, version) {
