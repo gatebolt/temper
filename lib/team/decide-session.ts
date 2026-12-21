@@ -234,11 +234,12 @@ const passed = (facts: CardFacts): Action =>
 // An Epic or Initiative only runs QA L2/L3 on landed work.
 // A died session (QA L2/L3, or the Tech lead it went to) runs again as on any card: once, or resumed with no retry
 // counted when the watcher itself stopped it at shutdown.
-export function containerSessionEnded(facts: CardFacts, counters: Counters, e: Ended): Decision {
-  if (isLimit(e)) return stay(counters, endedComment(facts, counters, e), pause(e));
-  if (e.end.kind === 'died')
-    return withComment(died(facts, counters, e.end.interrupted), endedComment(facts, counters, e));
+export function containerSessionEnded(facts: CardFacts, before: Counters, e: Ended): Decision {
+  if (isLimit(e)) return stay(before, endedComment(facts, before, e), pause(e));
+  if (e.end.kind === 'died') return withComment(died(facts, before, e.end.interrupted), endedComment(facts, before, e));
   const h = handoffFor(facts.handoffs, e.sessionId);
+  // A handoff is a step done: an earlier death no longer counts towards the next.
+  const counters = h ? { ...before, retries: 0 } : before;
   if (h?.role === 'tech-lead') return withComment(leadSettled(facts, counters, h), comment(facts, h, e));
   if (!h || h.role !== 'qa') {
     const none = toUser(counters, 'the QA session on the landed work ended without a QA result');

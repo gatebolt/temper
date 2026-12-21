@@ -838,3 +838,16 @@ test('every block the code makes carries its options and a recommendation', () =
     }
   }
 });
+
+test('a QA or tech lead handoff on an epic clears the died count, so a later crash is retried again', () => {
+  const epic = facts({ type: 'epic', plan: null });
+  const qa = h('card', 'qa', 1, { level: '2', result: 'pass', criteria: 'journeys pass', screenshots: 'y' });
+  assert.equal(
+    run({ ...epic, handoffs: [qa] }, ended(qa.sessionId), counters({ current: QA_L2, retries: 1 })).counters.retries,
+    0,
+  );
+  const lead = h('card', 'tech-lead', 1, { answer: 'fixed in the bug card' });
+  const leadAt: Current = { role: 'tech-lead', task: 'card', round: 1, tier: 'strong', level: 2 };
+  const d = run({ ...epic, handoffs: [lead] }, ended(lead.sessionId), counters({ current: leadAt, retries: 1 }));
+  assert.equal(d.counters.retries, 0);
+});
