@@ -667,6 +667,10 @@ last poll is older than `watchdogFrozenMinutes` in `watch.json` (default 15).
   plans nothing and the card waits for you to split it.
 - **QA.** QA runs the real product by the QA file, at three levels: L1 a card's
   criteria, L2 an Epic's journeys, L3 the whole regression list.
+- **Questions.** A role's questions go to the Tech lead first, then to you once
+  a task has asked more than `questionsPerTask` or the card more than `questionsPerCard`
+  (both 3 by default in `watch.json`). A quiet session is looked at up to
+  `maxLooks` times (default 3) before it is stopped.
 
 - **Order.** A card already In Progress is resumed first. Then Ready cards, top of
   the column first: drag a card up to have it built sooner. Across boards, it

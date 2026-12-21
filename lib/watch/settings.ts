@@ -54,8 +54,11 @@ export const quietMinutesOf = (stallMinutes: number | null) =>
 // The quiet time the watcher uses, as `temper limits` and `temper status` show it.
 export const stallShown = (stallMinutes: number | null) =>
   stallMinutes === null ? `${QUIET_FLOOR_MINUTES} min (default)` : `${quietMinutesOf(stallMinutes)} min`;
-export const teamSettingsOf = (settings: { stallMinutes: number | null }): TeamSettings => ({
-  ...DEFAULT_TEAM_SETTINGS,
+type TeamCaps = Pick<TeamSettings, 'questionsPerTask' | 'questionsPerCard' | 'maxLooks'>;
+export const teamSettingsOf = (settings: { stallMinutes: number | null } & Partial<TeamCaps>): TeamSettings => ({
+  questionsPerTask: settings.questionsPerTask ?? DEFAULT_TEAM_SETTINGS.questionsPerTask,
+  questionsPerCard: settings.questionsPerCard ?? DEFAULT_TEAM_SETTINGS.questionsPerCard,
+  maxLooks: settings.maxLooks ?? DEFAULT_TEAM_SETTINGS.maxLooks,
   quietMinutes: quietMinutesOf(settings.stallMinutes),
 });
 export type AutoUpdate = 'on' | 'off';
@@ -74,7 +77,7 @@ const DEFAULT_SETTINGS: {
   watch: WatchList;
   autoUpdate: AutoUpdate;
   modelTiers: ModelTiers;
-} = {
+} & TeamCaps = {
   cardCostLimitUsd: null,
   stallMinutes: null,
   watchdogFrozenMinutes: 15,
@@ -84,6 +87,9 @@ const DEFAULT_SETTINGS: {
   watch: null,
   autoUpdate: 'on',
   modelTiers: DEFAULT_MODEL_TIERS,
+  questionsPerTask: DEFAULT_TEAM_SETTINGS.questionsPerTask,
+  questionsPerCard: DEFAULT_TEAM_SETTINGS.questionsPerCard,
+  maxLooks: DEFAULT_TEAM_SETTINGS.maxLooks,
 };
 const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -155,6 +161,13 @@ function checkCostAndTime(settings: Settings) {
   }
 }
 
+// The team's caps: questions per task and per card, and looks at a quiet session.
+function checkTeamCaps(settings: Settings) {
+  for (const key of ['questionsPerTask', 'questionsPerCard', 'maxLooks'] as const) {
+    if (!positiveInt(settings[key])) throw new Error(`~/.config/temper/watch.json: ${key} must be a positive whole number`);
+  }
+}
+
 function checkUploadSandboxUpdate(settings: Settings) {
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
@@ -186,6 +199,7 @@ export function readWatchSettings({ home = os.homedir() } = {}): Settings {
     modelTiers: modelTiersFrom(given.modelTiers),
   };
   checkCostAndTime(settings);
+  checkTeamCaps(settings);
   checkUploadSandboxUpdate(settings);
   return settings;
 }

@@ -60,6 +60,22 @@ test('watch.json: watchdogFrozenMinutes defaults to 15, is read, and a bad value
   }
 });
 
+test('watch.json: the team caps default to 3, are read into the team settings, and a bad value is refused', () => {
+  const base = tempDir('temper-watch-settings-');
+  const team = (home) => teamSettingsOf(readWatchSettings({ home }));
+  assert.deepEqual(team(base), { questionsPerTask: 3, questionsPerCard: 3, quietMinutes: 15, maxLooks: 3 });
+  mkdirSync(join(base, '.config', 'temper'), { recursive: true });
+  const write = (text) => writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
+  write('{"questionsPerTask": 2, "questionsPerCard": 5, "maxLooks": 4, "stallMinutes": 20}');
+  assert.deepEqual(team(base), { questionsPerTask: 2, questionsPerCard: 5, quietMinutes: 20, maxLooks: 4 });
+  for (const key of ['questionsPerTask', 'questionsPerCard', 'maxLooks']) {
+    for (const bad of ['0', '-1', '2.5', '"3"', 'null']) {
+      write(`{"${key}": ${bad}}`);
+      assert.throws(() => readWatchSettings({ home: base }), new RegExp(`${key} must be a positive whole number`), `${key} ${bad}`);
+    }
+  }
+});
+
 test('watch.json: missing gives limits that changing does not carry to the next read', () => {
   const base = tempDir('temper-watch-settings-');
   readWatchSettings({ home: base }).sandboxLimits.cpus = 99;
@@ -70,13 +86,13 @@ test('watch.json: missing gives the defaults, bad values a clear error', async (
   const base = tempDir('temper-watch-settings-');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, watchdogFrozenMinutes: 15, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on', sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 },
-    modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' } });
+    modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' }, questionsPerTask: 3, questionsPerCard: 3, maxLooks: 3 });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
   assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, watchdogFrozenMinutes: 15, uploadLimitBytes: 10 * 1024 * 1024, sandbox: 'off', watch: null,
     autoUpdate: 'on',
     sandboxLimits: { memory: '8GiB', cpus: 4, disk: '40GiB', processes: 2000 },
-    modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' } });
+    modelTiers: { basic: 'haiku', standard: 'sonnet', strong: 'opus' }, questionsPerTask: 3, questionsPerCard: 3, maxLooks: 3 });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
   assert.deepEqual(readWatchSettings({ home: base }).watch, ['GateBolt/*']);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": [] }');
