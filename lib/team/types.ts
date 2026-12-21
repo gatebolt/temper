@@ -30,11 +30,18 @@ export type CardFacts = {
   plan: PlanTask[] | { error: string } | null;
   handoffs: Handoff[];
   dependsOnBlocked: boolean;
-  prChangesRequested: string[] | null;
+  // The PR's change requests, each with the id of the review it came from.
+  prChangesRequested: { id: string; text: string }[] | null;
   // The card's running total, including every session that has ended.
   costUsd: number;
   costLimitUsd: number | null;
 };
+
+// What one session works on; an Investigator's subject is the session it investigates.
+export type Subject = { role: Role; task: TaskRef; round: number };
+
+// The session decide last started, so a died one is retried as it was.
+export type Current = Subject & { tier: Tier; note?: string; level?: 1 | 2 | 3; subject?: Subject };
 
 export type Counters = {
   trail: Role[];
@@ -44,6 +51,11 @@ export type Counters = {
   looks: ('working' | 'stuck')[];
   checkFailures: number;
   qaFailures: Record<'1' | '2' | '3', number>;
+  current: Current | null;
+  // Investigations since a pipeline step last completed or the user last answered.
+  investigations: number;
+  // Ids of the PR reviews whose change requests already got an engineer round.
+  handledReviews: string[];
 };
 
 export type SessionRan = { tier: Tier; model: string; reason: string; summary: string };
@@ -79,7 +91,7 @@ export type Action =
       level?: 1 | 2 | 3;
     }
   | { kind: 'stop' }
-  | { kind: 'investigate'; about: string }
+  | { kind: 'investigate'; about: string; subject: Subject }
   | { kind: 'block'; questions: BlockQuestion[] }
   | { kind: 'label' | 'unlabel'; name: string }
   | { kind: 'comment'; text: string }

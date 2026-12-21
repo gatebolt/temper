@@ -3,16 +3,18 @@
 import { dollars, roleLabel } from './display.ts';
 import { afterTrouble, type Trouble } from './escalate.ts';
 import { engineerTier, ROLE_TIER } from './models.ts';
-import { nextStep, type Step } from './pipeline.ts';
+import { nextStep, planningGap, type Step } from './pipeline.ts';
 import type {
   Action,
   BlockQuestion,
   CardFacts,
   Counters,
+  Current,
   Decision,
   Handoff,
   PlanTask,
   Role,
+  Subject,
   TaskRef,
 } from './types.ts';
 
@@ -20,8 +22,6 @@ type Start = Extract<Action, { kind: 'start' }>;
 
 // Card-level fix rounds run as a standard task, stepped up per round (as in the pipeline).
 const CARD_TASK: PlanTask = { n: 0, name: 'card', tier: 'standard', reason: 'card-level fix', files: [] };
-// The tech lead gets two tries at a usable plan; a third goes to the user.
-const MAX_LEAD_ROUND = 3;
 
 export const WAIT: Action = { kind: 'wait' };
 
@@ -65,15 +65,60 @@ export function relabel(labels: string[], prefix: string, name: string): Action[
   return labels.includes(name) ? stale : [...stale, { kind: 'label', name }];
 }
 
-export function start(facts: CardFacts, s: Omit<Start, 'kind'>, mergeBase = false): Action[] {
+// The block that replaces any new session once the card has spent its limit, or null.
+function overLimit(facts: CardFacts): Action | null {
   const limit = facts.costLimitUsd;
-  if (limit !== null && facts.costUsd >= limit) {
-    const text = `cost limit reached: ${dollars(facts.costUsd)} of ${dollars(limit)} spent on ${facts.ticket}`;
-    return [block(ask(text, ['raise the limit, then answer to continue', 'move the card to Backlog'], ''))];
-  }
+  if (limit === null || facts.costUsd < limit) return null;
+  const text = `cost limit reached: ${dollars(facts.costUsd)} of ${dollars(limit)} spent on ${facts.ticket}`;
+  return block(ask(text, ['raise the limit, then answer to continue', 'move the card to Backlog'], ''));
+}
+
+export function start(facts: CardFacts, s: Omit<Start, 'kind'>, mergeBase = false): Action[] {
+  const over = overLimit(facts);
+  if (over) return [over];
   const go: Action = { kind: 'start', ...s };
   const base: Action[] = mergeBase ? [{ kind: 'merge-base' }] : [];
   return [...base, go, ...relabel(facts.labels, 'role:', roleLabel(s.role))];
+}
+
+// Starts the Investigator on a subject. Bounded: one per trouble until a pipeline step completes or
+// the user answers; a retry after it died is not a new investigation.
+export function investigate(
+  facts: CardFacts,
+  counters: Counters,
+  about: string,
+  subject: Subject,
+  retry = false,
+): Decision {
+  const over = overLimit(facts);
+  if (over) return stay(counters, over);
+  if (!retry && counters.investigations >= 1)
+    return stay(counters, block(ask(`the trouble came back after an investigation: ${about}`)));
+  const investigations = counters.investigations + (retry ? 0 : 1);
+  return stay({ ...counters, investigations }, { kind: 'investigate', about, subject });
+}
+
+// Investigating from what is running: nothing running, or an Investigator itself, goes to the user.
+export function investigateCurrent(facts: CardFacts, counters: Counters, about: string): Decision {
+  const cur = counters.current;
+  if (!cur) return stay(counters, block(ask(`${about}, but nothing is recorded as running`)));
+  if (cur.role === 'investigator') return stay(counters, block(ask(`the investigation could not finish: ${about}`)));
+  return investigate(facts, counters, about, { role: cur.role, task: cur.task, round: cur.round });
+}
+
+// The session the decision starts becomes `current`, so a died one is retried as it was.
+export function track(facts: CardFacts, d: Decision): Decision {
+  const last = d.actions.findLast((a) => a.kind === 'start' || a.kind === 'investigate');
+  let current: Current;
+  if (last?.kind === 'start') {
+    const { role, task, round, tier, note, level } = last;
+    current = { role, task, round, tier, ...(note ? { note } : {}), ...(level ? { level } : {}) };
+  } else if (last?.kind === 'investigate') {
+    const { subject } = last;
+    const round = nextRound(facts, subject.task, 'investigator');
+    current = { role: 'investigator', task: subject.task, round, tier: ROLE_TIER.investigator, subject };
+  } else return d;
+  return { ...d, counters: { ...d.counters, current } };
 }
 
 export const leadAgain = (facts: CardFacts, note: string, reason: string) =>
@@ -86,10 +131,20 @@ export const leadAgain = (facts: CardFacts, note: string, reason: string) =>
     note,
   });
 
-function spikeQuestion(facts: CardFacts): Action {
-  const tl = facts.handoffs
+const finishedLeads = (facts: CardFacts) =>
+  facts.handoffs
     .filter((h) => finished(h) && h.task === 'card' && h.role === 'tech-lead')
-    .reduce<Handoff | undefined>((a, h) => (a && a.round > h.round ? a : h), undefined);
+    .sort((a, b) => a.round - b.round);
+
+// Path C to the user once the latest two tech-lead handoffs both left the planning incomplete.
+// An answer session that wrote valid planning fields does not count.
+function leadCapped(facts: CardFacts): boolean {
+  const last = finishedLeads(facts).slice(-2);
+  return last.length === 2 && last.every((h) => planningGap(facts, h) !== null);
+}
+
+function spikeQuestion(facts: CardFacts): Action {
+  const tl = finishedLeads(facts).at(-1);
   const options = tl ? fieldList(tl, 'options') : [];
   const recommendation = tl ? fieldText(tl, 'recommendation') : '';
   return block(ask(`the ${facts.ticket} spike's research is done: pick an option`, options, recommendation));
@@ -98,7 +153,7 @@ function spikeQuestion(facts: CardFacts): Action {
 export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] {
   switch (step.kind) {
     case 'run': {
-      if (step.role === 'tech-lead' && step.round >= MAX_LEAD_ROUND)
+      if (step.role === 'tech-lead' && leadCapped(facts))
         return [block(ask(`the plan still isn't usable after 2 tries: ${step.reason}`))];
       const { role, task, round, tier, reason, level } = step;
       const extra = { ...(note ? { note } : {}), ...(level ? { level } : {}) };
@@ -109,8 +164,9 @@ export function fromStep(facts: CardFacts, step: Step, note?: string): Action[] 
     case 'spike-answer':
       return [spikeQuestion(facts)];
     case 'size-question': {
-      const text = `the card is ${step.points} points: split it or confirm`;
-      return [block(ask(text, ['split it into cards of 5 points or less', 'confirm the size'], 'split it'))];
+      const text = `the card is ${step.points} points: set points:N (5 or less) or split the card`;
+      const options = ['set points:N with N of 5 or less', 'split the card into cards of 5 points or less'];
+      return [block(ask(text, options, 'split the card'))];
     }
     case 'done':
       return [WAIT];

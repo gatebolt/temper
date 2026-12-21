@@ -1,6 +1,7 @@
 // What the Flow lead does when a role session ends, goes quiet or is looked at. Pure: no I/O.
 // A handoff with stuck: or question: items never completes its step, so those are handled before
 // the pipeline is asked for the next step.
+import { qaResult } from './decide-qa.ts';
 import {
   actOnNext,
   ask,
@@ -8,25 +9,29 @@ import {
   escalateFix,
   fieldList,
   fieldText,
+  investigate,
+  investigateCurrent,
   leadAgain,
   relabel,
   routeTrouble,
+  start,
   stay,
   WAIT,
 } from './decide-steps.ts';
 import { pointsLabel, roleComment, taskCount } from './display.ts';
 import { afterDeath, afterQuestion, fixRoundExit, quietVerdict } from './escalate.ts';
 import { handoffFor } from './handoff.ts';
-import { checkFailure, qaFailure } from './qa-levels.ts';
-import type { Action, CardFacts, Counters, Decision, Event, Handoff, Role, TeamSettings } from './types.ts';
+import { checkFailure } from './qa-levels.ts';
+import type { Action, CardFacts, Counters, Decision, Event, Handoff, TeamSettings } from './types.ts';
 
 type Ended = Extract<Event, { kind: 'session-ended' }>;
-type Level = 1 | 2 | 3;
 
-const investigate = (about: string): Action => ({ kind: 'investigate', about });
+const PATHS = ['A', 'B', 'C'];
+const AFFECTS = ['this card', 'every card'];
+
 const isLimit = (e: Ended) => e.end.kind === 'usage-limit' || e.end.kind === 'outage';
 const pause = (e: Ended): Action => (e.end.resetAt ? { kind: 'pause', until: e.end.resetAt } : { kind: 'pause' });
-const levelOf = (h: Handoff): Level => (Number(fieldText(h, 'level')) || 1) as Level;
+const toUser = (counters: Counters, text: string) => stay(counters, block(ask(text)));
 
 const comment = (facts: CardFacts, h: Handoff, e: Ended): Action => ({
   kind: 'comment',
@@ -37,11 +42,26 @@ const comment = (facts: CardFacts, h: Handoff, e: Ended): Action => ({
 const blockingIds = (h: Handoff) =>
   fieldList(h, 'findings').flatMap((f) => /^blocking:\s*(\S+)/.exec(f)?.slice(1) ?? []);
 
+// A died session runs again exactly as it was started (an Investigator as the Investigator), once.
 export function died(facts: CardFacts, counters: Counters): Decision {
+  const cur = counters.current;
+  if (!cur || (cur.role === 'investigator' && !cur.subject))
+    return toUser(
+      counters,
+      `decide has no rule for a died session with nothing recorded as running in ${facts.column}`,
+    );
   if (afterDeath(counters.retries) === 'user')
     return stay(counters, block(ask('the session died twice', ['move the card to Ready to try once more'], '')));
-  const next = actOnNext(facts, { ...counters, retries: counters.retries + 1 });
-  return { ...next, actions: [{ kind: 'wip-commit' }, ...next.actions] };
+  const c = { ...counters, retries: counters.retries + 1 };
+  const { role, task, round, tier, note, level, subject } = cur;
+  const reason = 'the session died; once more';
+  const retry = subject
+    ? investigate(facts, c, `the investigation died; once more`, subject, true)
+    : stay(
+        c,
+        ...start(facts, { role, task, round, tier, reason, ...(note ? { note } : {}), ...(level ? { level } : {}) }),
+      );
+  return { ...retry, actions: [{ kind: 'wip-commit' }, ...retry.actions] };
 }
 
 function asked(facts: CardFacts, counters: Counters, h: Handoff, settings: TeamSettings): Decision {
@@ -51,23 +71,25 @@ function asked(facts: CardFacts, counters: Counters, h: Handoff, settings: TeamS
   return stay(r.counters, block(...h.questions.map((q) => ask(q))));
 }
 
-// The role the Investigator looked at: the latest stuck session on the task, else the last hop.
-function investigatedRole(facts: CardFacts, counters: Counters, h: Handoff): Role {
-  const stuck = facts.handoffs.findLast((x) => x.task === h.task && x.role !== 'investigator' && x.stuck !== null);
-  return stuck?.role ?? counters.trail.at(-1) ?? 'engineer';
-}
-
-function investigated(facts: CardFacts, counters: Counters, h: Handoff): Decision {
-  const path = fieldText(h, 'path') as 'A' | 'B' | 'C';
-  const affects = fieldText(h, 'affects') as 'this card' | 'every card';
-  const from = investigatedRole(facts, counters, h);
-  return routeTrouble(
-    facts,
-    counters,
-    { path, affects, task: h.task, from },
-    fieldText(h, 'cause'),
-    fieldList(h, 'options'),
-  );
+// The Investigator's report routes the trouble of the session it investigated (`current.subject`).
+function investigatorEnded(facts: CardFacts, counters: Counters, h: Handoff | null): Decision {
+  if (!h || h.role !== 'investigator')
+    return toUser(counters, 'the investigation could not finish: it ended without a report');
+  if (h.stuck !== null || h.questions.length > 0)
+    return toUser(counters, `the investigation could not finish: ${h.stuck ?? h.questions.join('; ')}`);
+  const path = fieldText(h, 'path');
+  const affects = fieldText(h, 'affects');
+  if (!PATHS.includes(path) || !AFFECTS.includes(affects))
+    return toUser(counters, `the investigator's report has no valid path: ${path || '-'}, ${affects || '-'}`);
+  const subject = counters.current?.subject;
+  if (!subject) return toUser(counters, "the investigator's report has no subject: nothing records what it looked at");
+  const trouble = {
+    path: path as 'A' | 'B' | 'C',
+    affects: affects as 'this card' | 'every card',
+    task: subject.task,
+    from: subject.role,
+  };
+  return routeTrouble(facts, counters, trouble, fieldText(h, 'cause'), fieldList(h, 'options'));
 }
 
 function reviewBlocked(facts: CardFacts, counters: Counters, h: Handoff): Decision {
@@ -76,14 +98,6 @@ function reviewBlocked(facts: CardFacts, counters: Counters, h: Handoff): Decisi
   const c = { ...counters, fixHistory: { ...counters.fixHistory, [key]: history } };
   if (fixRoundExit(history) === 'continue') return actOnNext(facts, c);
   return escalateFix(facts, c, h.task, `the review of task ${h.task} keeps blocking:\n${fieldText(h, 'findings')}`);
-}
-
-function qaFailed(facts: CardFacts, counters: Counters, h: Handoff): Decision {
-  const level = levelOf(h);
-  const out = qaFailure(level, false, counters.qaFailures[level]);
-  const c = { ...counters, qaFailures: { ...counters.qaFailures, [level]: counters.qaFailures[level] + 1 } };
-  if (out.kind !== 'escalate') return actOnNext(facts, c);
-  return escalateFix(facts, c, 'card', `QA level ${level} failed again:\n${fieldText(h, 'criteria')}`);
 }
 
 function checkBlocked(facts: CardFacts, counters: Counters, h: Handoff): Decision {
@@ -96,7 +110,7 @@ function failure(facts: CardFacts, counters: Counters, h: Handoff): Decision | n
   const blocking = fieldText(h, 'verdict') === 'blocking';
   if (h.role === 'reviewer' && blocking) return reviewBlocked(facts, counters, h);
   if (h.role === 'check' && blocking) return checkBlocked(facts, counters, h);
-  if (h.role === 'qa' && fieldText(h, 'result') === 'fail') return qaFailed(facts, counters, h);
+  if (h.role === 'qa') return qaResult(facts, counters, h);
   return null;
 }
 
@@ -113,12 +127,18 @@ function progressLabels(facts: CardFacts, h: Handoff): Action[] {
 }
 
 function afterHandoff(facts: CardFacts, counters: Counters, h: Handoff, settings: TeamSettings): Decision {
-  if (h.stuck !== null) return stay(counters, investigate(`${h.role} on task ${h.task} is stuck: ${h.stuck}`));
+  if (h.stuck !== null) {
+    const subject = { role: h.role, task: h.task, round: h.round };
+    return investigate(facts, counters, `${h.role} on task ${h.task} is stuck: ${h.stuck}`, subject);
+  }
   if (h.questions.length > 0) return asked(facts, counters, h, settings);
-  if (h.role === 'investigator') return investigated(facts, counters, h);
-  const failed = failure(facts, counters, h);
+  // A pipeline step completed: any earlier trouble is behind us.
+  const c = { ...counters, investigations: 0 };
+  const failed = failure(facts, c, h);
   if (failed) return failed;
-  const next = actOnNext(facts, counters);
+  // A tech lead answering a question or an escalation passes its `answer:` on to the next role.
+  const note = h.role === 'tech-lead' ? fieldText(h, 'answer') || undefined : undefined;
+  const next = actOnNext(facts, c, note);
   return { ...next, actions: [...progressLabels(facts, h), ...next.actions] };
 }
 
@@ -127,42 +147,35 @@ export function sessionEnded(facts: CardFacts, counters: Counters, e: Ended, set
   const c = { ...counters, looks: [] };
   if (e.end.kind === 'died') return died(facts, c);
   const h = handoffFor(facts.handoffs, e.sessionId);
-  if (!h) return stay(c, investigate('the session ended without a handoff'));
+  if (c.current?.role === 'investigator' || h?.role === 'investigator') {
+    const next = investigatorEnded(facts, h ? { ...c, retries: 0 } : c, h);
+    return h ? { ...next, actions: [comment(facts, h, e), ...next.actions] } : next;
+  }
+  if (!h) return investigateCurrent(facts, c, 'the session ended without a handoff');
   const next = afterHandoff(facts, { ...c, retries: 0 }, h, settings);
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }
 
-// An Epic or Initiative only runs QA L2/L3 on landed work: a first fail files a Bug card.
+// An Epic or Initiative only runs QA L2/L3 on landed work.
 export function containerSessionEnded(facts: CardFacts, counters: Counters, e: Ended): Decision {
   if (isLimit(e)) return stay(counters, pause(e));
   const h = handoffFor(facts.handoffs, e.sessionId);
   if (e.end.kind === 'died' || !h || h.role !== 'qa')
-    return stay(counters, block(ask('the QA session on the landed work ended without a QA result')));
-  if (fieldText(h, 'result') !== 'fail') return stay(counters, comment(facts, h, e));
-  const level = levelOf(h);
-  const c = { ...counters, qaFailures: { ...counters.qaFailures, [level]: counters.qaFailures[level] + 1 } };
-  const criteria = fieldText(h, 'criteria');
-  const out = qaFailure(level, true, counters.qaFailures[level]);
-  const next: Action =
-    out.kind === 'bug-card'
-      ? { kind: 'bug-card', blocks: facts.ticket, text: `QA level ${level} failed on the landed work:\n${criteria}` }
-      : block(ask(`QA level ${level} failed again on the landed work:\n${criteria}`));
-  return stay(c, comment(facts, h, e), next);
+    return toUser(counters, 'the QA session on the landed work ended without a QA result');
+  const next = qaResult(facts, counters, h) ?? stay(counters);
+  return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }
 
-export function quiet(counters: Counters, minutes: number, settings: TeamSettings): Decision {
+export function quiet(facts: CardFacts, counters: Counters, minutes: number, settings: TeamSettings): Decision {
   if (minutes < settings.quietMinutes) return stay(counters, WAIT);
-  return stay(counters, investigate(`the session has been quiet for ${minutes} minutes`));
+  return investigateCurrent(facts, counters, `the session has been quiet for ${minutes} minutes`);
 }
 
-export function look(
-  facts: CardFacts,
-  counters: Counters,
-  verdict: 'working' | 'stuck',
-  settings: TeamSettings,
-): Decision {
+// A stuck verdict only stops the session. The shell must then send the stopped session's
+// session-ended event (end died), and the died rules run on that: one retry, never two.
+export function look(counters: Counters, verdict: 'working' | 'stuck', settings: TeamSettings): Decision {
   const looks = [...counters.looks, verdict];
-  if (quietVerdict(looks, settings.maxLooks) === 'look-again') return stay({ ...counters, looks }, WAIT);
-  const d = died(facts, { ...counters, looks: [] });
-  return { ...d, actions: [{ kind: 'stop' }, ...d.actions] };
+  const c = { ...counters, looks };
+  if (quietVerdict(looks, settings.maxLooks) === 'look-again') return stay(c, WAIT);
+  return stay(c, { kind: 'stop' });
 }

@@ -44,9 +44,19 @@ export function afterQuestion(
   return { to, counters: { ...counters, questions } };
 }
 
-// The user's answer opens a fresh escalation: question caps and the trail start again.
+// The user's answer starts every loop fresh: caps, the trail, fix rounds, failures, retries and
+// investigations. What is running and the handled reviews stay.
 export function resetOnAnswer(counters: Counters): Counters {
-  return { ...counters, trail: [], questions: { perTask: {}, card: 0 } };
+  return {
+    ...counters,
+    trail: [],
+    questions: { perTask: {}, card: 0 },
+    fixHistory: {},
+    retries: 0,
+    checkFailures: 0,
+    qaFailures: { '1': 0, '2': 0, '3': 0 },
+    investigations: 0,
+  };
 }
 
 // Escalates on a finding seen in 2 rounds, or when round 3 still has findings.

@@ -22,6 +22,9 @@ function counters(over: Partial<Counters> = {}): Counters {
     looks: [],
     checkFailures: 0,
     qaFailures: { '1': 0, '2': 0, '3': 0 },
+    current: null,
+    investigations: 0,
+    handledReviews: [],
     ...over,
   };
 }
@@ -136,18 +139,25 @@ test('the user answer resets the caps', () => {
   assert.equal(afterQuestion('engineer', 1, reset, SETTINGS).to, 'tech-lead');
 });
 
-test('resetOnAnswer keeps fix history', () => {
-  const kept = counters({
+test('resetOnAnswer starts every loop fresh, keeping what is running and the handled reviews', () => {
+  const current = { role: 'engineer' as const, task: 1, round: 2, tier: 'strong' as const };
+  const looped = counters({
     fixHistory: { '1': [{ round: 1, findingIds: ['F1'] }] },
     retries: 1,
     checkFailures: 1,
-    qaFailures: { '1': 1, '2': 0, '3': 0 },
+    qaFailures: { '1': 1, '2': 1, '3': 0 },
+    investigations: 1,
+    current,
+    handledReviews: ['r1'],
   });
-  const reset = resetOnAnswer(kept);
-  assert.deepEqual(reset.fixHistory, kept.fixHistory);
-  assert.equal(reset.retries, 1);
-  assert.equal(reset.checkFailures, 1);
-  assert.deepEqual(reset.qaFailures, kept.qaFailures);
+  const reset = resetOnAnswer(looped);
+  assert.deepEqual(reset.fixHistory, {});
+  assert.equal(reset.retries, 0);
+  assert.equal(reset.checkFailures, 0);
+  assert.deepEqual(reset.qaFailures, { '1': 0, '2': 0, '3': 0 });
+  assert.equal(reset.investigations, 0);
+  assert.deepEqual(reset.current, current);
+  assert.deepEqual(reset.handledReviews, ['r1']);
 });
 
 test('the same finding after 2 rounds escalates', () => {

@@ -51,6 +51,9 @@ const counters: Counters = {
   looks: [],
   checkFailures: 0,
   qaFailures: { '1': 0, '2': 0, '3': 0 },
+  current: null,
+  investigations: 0,
+  handledReviews: [],
 };
 
 const next = (handoffs: Handoff[], over: Partial<CardFacts> = {}) => nextStep(facts({ handoffs, ...over }), counters);
@@ -208,4 +211,24 @@ test('a tech lead handoff with a question is not a finished plan', () => {
 test('an engineer round 2 is reviewed at the round 2 reviewer tier', () => {
   const hs = [TL, h(1, 'engineer', 1), h(1, 'reviewer', 1, { verdict: 'blocking' }), h(1, 'engineer', 2)];
   assert.deepEqual(pick(next(hs)), { role: 'reviewer', task: 1, round: 2, tier: reviewerTier(PLAN[0], 2) });
+});
+
+test('an investigated engineer fix round 3 on task 1 is reviewed at round 3, not r1 again', () => {
+  const stuck = { ...h(1, 'engineer', 1), stuck: 'boom' };
+  const hs = [TL, stuck, h(1, 'engineer', 3)];
+  assert.deepEqual(pick(next(hs)), { role: 'reviewer', task: 1, round: 3, tier: reviewerTier(PLAN[0], 3) });
+  const clean = [...hs, h(1, 'reviewer', 3, { verdict: 'clean' })];
+  assert.deepEqual(pick(next(clean)), { role: 'engineer', task: 2, round: 1, tier: 'basic' });
+});
+
+test('a card-level engineer round, whatever caused it, is reviewed then goes through QA and check', () => {
+  const fixed = [...TASKS_DONE, h('card', 'engineer', 1)];
+  assert.deepEqual(pick(next(fixed)), { role: 'reviewer', task: 'card', round: 1, tier: 'strong' });
+  const qa = run(next([...fixed, h('card', 'reviewer', 1, { verdict: 'clean' })]));
+  assert.deepEqual([qa.role, qa.round, qa.level, qa.mergeBase], ['qa', 2, 1, true]);
+});
+
+test('a blocking card-level review starts the next card round', () => {
+  const hs = [...TASKS_DONE, h('card', 'engineer', 1), h('card', 'reviewer', 1, { verdict: 'blocking' })];
+  assert.deepEqual(pick(next(hs)), { role: 'engineer', task: 'card', round: 2, tier: 'strong' });
 });

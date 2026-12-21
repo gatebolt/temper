@@ -55,7 +55,9 @@ function latestTechLead(hs: Handoff[]): Handoff | undefined {
 }
 
 // What the tech lead's handoff still lacks for this card, or null when it is complete.
-function techLeadGap(facts: CardFacts, tl: Handoff): string | null {
+// Points over 5 are not a gap: that is the size question.
+export function planningGap(facts: CardFacts, tl: Handoff): string | null {
+  if (pointsOf(facts, tl) === null) return 'the tech lead gave no whole-number points';
   if (facts.type === 'bug' && !filled(field(tl, 'failing-test'))) return 'a bug needs a failing-test';
   if (facts.type === 'spike' && !(filled(field(tl, 'options')) && filled(field(tl, 'recommendation'))))
     return 'a spike needs options and a recommendation';
@@ -80,24 +82,30 @@ function planning(facts: CardFacts): Step | null {
   if (points !== null && points > MAX_POINTS) return { kind: 'size-question', points };
   const lead = (round: number, reason: string) => run('tech-lead', 'card', round, ROLE_TIER['tech-lead'], reason);
   if (!tl) return lead(1, 'the card has no plan yet; the tech lead is always strong');
-  if (points === null) return lead(tl.round + 1, 'the tech lead gave no whole-number points');
-  const gap = techLeadGap(facts, tl);
+  const gap = planningGap(facts, tl);
   if (gap) return lead(tl.round + 1, gap);
   return facts.type === 'spike' ? { kind: 'spike-answer' } : null;
 }
 
-// Engineer then reviewer for one task, a new round while the review blocks. Null means the task is clean.
-function fixLoop(hs: Handoff[], task: PlanTask, ref: TaskRef, from = 1): { step: Run | null; round: number } {
+// Engineer then reviewer for one task at its current round: the highest finished engineer round,
+// whatever started it. A blocking review there starts the next round; a lower round never stands in.
+function fixLoop(hs: Handoff[], task: PlanTask, ref: TaskRef): { step: Run | null; round: number } {
   const what = ref === 'card' ? 'card-level fix' : 'plan';
-  for (let r = from; ; r++) {
-    const eng = engineerTier(task, r);
-    if (!find(hs, ref, 'engineer', r))
-      return { step: run('engineer', ref, r, eng, roundReason(what, eng, r)), round: r };
-    const review = find(hs, ref, 'reviewer', r);
-    const rev = reviewerTier(task, r);
-    if (!review) return { step: run('reviewer', ref, r, rev, `one tier above the engineer's ${eng}`), round: r };
-    if (!blocking(review)) return { step: null, round: r };
+  const r = Math.max(
+    0,
+    ...hs.filter((x) => finished(x) && x.task === ref && x.role === 'engineer').map((x) => x.round),
+  );
+  const engineer = (n: number) => {
+    const eng = engineerTier(task, n);
+    return run('engineer', ref, n, eng, roundReason(what, eng, n));
+  };
+  if (r === 0) return { step: engineer(1), round: 0 };
+  const review = find(hs, ref, 'reviewer', r);
+  if (!review) {
+    const why = `one tier above the engineer's ${engineerTier(task, r)}`;
+    return { step: run('reviewer', ref, r, reviewerTier(task, r), why), round: r };
   }
+  return { step: blocking(review) ? engineer(r + 1) : null, round: r };
 }
 
 function taskLoop(facts: CardFacts, plan: PlanTask[]): Run | null {
@@ -123,17 +131,21 @@ function cycleStep(hs: Handoff[], cycle: number, skipQa: boolean): Step | 'fix' 
   return blocking(check) ? 'fix' : { kind: 'ops' };
 }
 
-// After the tasks: QA L1 (base merged first) and check, each cycle; a QA fail or a blocking check
-// starts a card-level fix round, numbered across both causes.
+// After the tasks: a card-level engineer round, whatever started it, is reviewed first. Then QA L1
+// (base merged first) and check, one cycle per clean card-level round; a QA fail or a blocking
+// check starts the next card-level round.
 function cardLevel(facts: CardFacts, skipQa: boolean): Step {
-  let fixRound = 0;
-  for (let cycle = 1; ; cycle++) {
-    const step = cycleStep(facts.handoffs, cycle, skipQa);
-    if (step !== 'fix') return step;
-    const fix = fixLoop(facts.handoffs, CARD_TASK, 'card', fixRound + 1);
-    if (fix.step) return fix.step;
-    fixRound = fix.round;
-  }
+  const hs = facts.handoffs;
+  const fix = fixLoop(hs, CARD_TASK, 'card');
+  if (fix.round > 0 && fix.step) return fix.step;
+  const clean = hs.filter(
+    (x) => finished(x) && x.task === 'card' && x.role === 'reviewer' && x.round <= fix.round && !blocking(x),
+  );
+  const step = cycleStep(hs, new Set(clean.map((x) => x.round)).size + 1, skipQa);
+  if (step !== 'fix') return step;
+  const r = fix.round + 1;
+  const eng = engineerTier(CARD_TASK, r);
+  return run('engineer', 'card', r, eng, roundReason('card-level fix', eng, r));
 }
 
 // Counters are accepted for later use; the pipeline reads only the handoffs.

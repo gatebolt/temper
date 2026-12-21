@@ -5,6 +5,7 @@ import type {
   Action,
   CardFacts,
   Counters,
+  Current,
   Event,
   Handoff,
   PlanTask,
@@ -67,9 +68,22 @@ function counters(over: Partial<Counters> = {}): Counters {
     looks: [],
     checkFailures: 0,
     qaFailures: { '1': 0, '2': 0, '3': 0 },
+    current: null,
+    investigations: 0,
+    handledReviews: [],
     ...over,
   };
 }
+
+const ENG1: Current = { role: 'engineer', task: 1, round: 1, tier: 'standard' };
+const REV1: Current = { role: 'reviewer', task: 1, round: 1, tier: 'strong' };
+const investigating = (subject: Current['subject'] = { role: 'engineer', task: 1, round: 1 }): Current => ({
+  role: 'investigator',
+  task: 1,
+  round: 1,
+  tier: 'standard',
+  subject,
+});
 
 const RAN = { tier: 'strong' as const, model: 'model-x', reason: 'why', summary: 'did it' };
 const ended = (sessionId: string, end: RunEnd = { kind: 'ok' }): Event => ({
@@ -142,7 +156,7 @@ test('usage limit → pause until reset, no retry counted', () => {
 
 test('dead session → wip-commit then the same role again; second death → block', () => {
   const f = facts({ handoffs: [TL] });
-  const first = run(f, ended('s-dead', { kind: 'died' }));
+  const first = run(f, ended('s-dead', { kind: 'died' }), counters({ current: ENG1 }));
   assert.deepEqual(kinds(first.actions).slice(0, 2), ['wip-commit', 'start']);
   assert.deepEqual(started(first.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
   assert.equal(first.counters.retries, 1);
@@ -153,15 +167,19 @@ test('dead session → wip-commit then the same role again; second death → blo
 
 test('restart mid-session: a session-ended died event retries once', () => {
   const f = facts({ handoffs: [TL, h(1, 'engineer', 1)] });
-  const d = run(f, ended('s-before-restart', { kind: 'died' }));
+  const d = run(f, ended('s-before-restart', { kind: 'died' }), counters({ current: REV1 }));
   assert.deepEqual(kinds(d.actions), ['wip-commit', 'start', 'label']);
   assert.deepEqual(started(d.actions), { role: 'reviewer', task: 1, round: 1, tier: 'strong' });
 });
 
 test('quiet 15 minutes → investigate; flag → investigate', () => {
-  assert.deepEqual(kinds(run(facts(), { kind: 'quiet', minutes: 15 }).actions), ['investigate']);
-  assert.deepEqual(kinds(run(facts(), { kind: 'quiet', minutes: 14 }).actions), ['wait']);
-  assert.deepEqual(kinds(run(facts(), { kind: 'flag' }).actions), ['investigate']);
+  const c = counters({ current: ENG1 });
+  const quiet = run(facts(), { kind: 'quiet', minutes: 15 }, c);
+  assert.deepEqual(only(quiet.actions, 'investigate').subject, { role: 'engineer', task: 1, round: 1 });
+  assert.equal(quiet.counters.investigations, 1);
+  assert.deepEqual(quiet.counters.current, investigating());
+  assert.deepEqual(kinds(run(facts(), { kind: 'quiet', minutes: 14 }, c).actions), ['wait']);
+  assert.deepEqual(kinds(run(facts(), { kind: 'flag' }, c).actions), ['investigate']);
 });
 
 test('answer → the top role in the trail runs again and the caps reset', () => {
@@ -190,7 +208,11 @@ test('moved to Backlog → wait; Done → wait and nothing more is started', () 
 });
 
 test('PR changes requested → card-level engineer round', () => {
-  const f = facts({ handoffs: TASKS_DONE, prChangesRequested: ['rename foo', 'add a test'] });
+  const changes = [
+    { id: 'rv1', text: 'rename foo' },
+    { id: 'rv1', text: 'add a test' },
+  ];
+  const f = facts({ handoffs: TASKS_DONE, prChangesRequested: changes });
   const d = run(f, { kind: 'tick' });
   assert.deepEqual(started(d.actions), { role: 'engineer', task: 'card', round: 1, tier: 'standard' });
   assert.match(only(d.actions, 'start').note ?? '', /rename foo[\s\S]*add a test/);
@@ -258,7 +280,8 @@ test('unknown state → block with a reason, never a silent wait', () => {
 // The rulings the scenario list doesn't cover.
 
 test('a session that ends without a handoff is investigated', () => {
-  assert.deepEqual(kinds(run(facts({ handoffs: [TL] }), ended('s-none')).actions), ['investigate']);
+  const d = run(facts({ handoffs: [TL] }), ended('s-none'), counters({ current: ENG1 }));
+  assert.deepEqual(kinds(d.actions), ['investigate']);
 });
 
 test('a stuck handoff is investigated, never rerun', () => {
@@ -266,6 +289,7 @@ test('a stuck handoff is investigated, never rerun', () => {
   const d = run(facts({ handoffs: [TL, stuck] }), ended(stuck.sessionId));
   assert.ok(!kinds(d.actions).includes('start'));
   assert.match(only(d.actions, 'investigate').about, /tsc: command not found/);
+  assert.deepEqual(only(d.actions, 'investigate').subject, { role: 'engineer', task: 1, round: 1 });
 });
 
 test('a first question goes to the tech lead with the question as its note', () => {
@@ -280,13 +304,14 @@ test('the investigator routes: path B to an engineer fix round stepped up, path 
   const stuck = h(1, 'engineer', 1, {}, { stuck: 'boom' });
   const inv = (fields: Handoff['fields']) => h(1, 'investigator', 1, fields);
   const b = inv({ path: 'B', affects: 'this card', cause: 'a bad import', evidence: 'log' });
-  const d = run(facts({ handoffs: [TL, stuck, b] }), ended(b.sessionId));
+  const c = counters({ current: investigating(), investigations: 1 });
+  const d = run(facts({ handoffs: [TL, stuck, b] }), ended(b.sessionId), c);
   assert.deepEqual(started(d.actions), { role: 'engineer', task: 1, round: 2, tier: 'strong' });
   assert.equal(only(d.actions, 'start').note, 'a bad import');
   assert.deepEqual(d.counters.trail, ['engineer']);
 
   const a = inv({ path: 'A', affects: 'every card', cause: 'gh is logged out', evidence: 'log' });
-  const p = run(facts({ handoffs: [TL, stuck, a] }), ended(a.sessionId));
+  const p = run(facts({ handoffs: [TL, stuck, a] }), ended(a.sessionId), c);
   assert.ok(kinds(p.actions).includes('pause'));
   assert.ok(!kinds(p.actions).includes('start'));
 });
@@ -335,10 +360,11 @@ test('QA L1 starts with the base merged first, and a clean check readies the car
   assert.ok(kinds(done.actions).includes('ready-to-land'));
 });
 
-test('a stuck look stops the session and treats it as died; working looks look again', () => {
+test('a stuck look only stops the session; working looks look again', () => {
   const f = facts({ handoffs: [TL] });
   const stuck = run(f, { kind: 'look', verdict: 'stuck' });
-  assert.deepEqual(kinds(stuck.actions).slice(0, 3), ['stop', 'wip-commit', 'start']);
+  assert.deepEqual(stuck.actions, [{ kind: 'stop' }]);
+  assert.deepEqual(stuck.counters.looks, ['stuck']);
   const working = run(f, { kind: 'look', verdict: 'working' });
   assert.deepEqual(working.actions, [{ kind: 'wait' }]);
   assert.deepEqual(working.counters.looks, ['working']);
@@ -368,13 +394,148 @@ test('a landed QA L2 fail files a bug card, the second escalates to the user', (
 });
 
 test('decide never mutates its inputs', () => {
-  const f = facts({ handoffs: [TL, h(1, 'reviewer', 1, { verdict: 'blocking', findings: 'blocking: F1 x' })] });
-  const c = counters({ looks: ['working'] });
+  const asking = h(1, 'engineer', 2, {}, { questions: ['Which?'], sessionId: 's-ask' });
+  const qa = h('card', 'qa', 1, { level: '1', result: 'fail', criteria: 'x', screenshots: 'y' });
+  const reviewer = h(1, 'reviewer', 1, { verdict: 'blocking', findings: 'blocking: F1 x' });
+  const f = facts({ handoffs: [TL, h(1, 'engineer', 1), reviewer, asking, qa] });
+  const c = counters({
+    looks: ['working'],
+    questions: { perTask: { '1': 1 }, card: 1 },
+    fixHistory: { '1': [{ round: 1, findingIds: ['F0'] }] },
+    current: ENG1,
+  });
   const fCopy = structuredClone(f);
   const cCopy = structuredClone(c);
   run(f, ended('s-1-reviewer-1'), c);
+  run(f, ended('s-ask'), c);
+  run(f, ended(qa.sessionId), c);
+  run(f, ended('s-gone', { kind: 'died' }), c);
   run(f, { kind: 'look', verdict: 'working' }, c);
   run(f, { kind: 'answer', text: 'x' }, c);
   assert.deepEqual(f, fCopy);
   assert.deepEqual(c, cCopy);
+});
+
+// Fix round 1.
+
+test('a died investigator is retried as the investigator, then goes to the user', () => {
+  const f = facts({ handoffs: [TL] });
+  const d = run(f, ended('s-inv', { kind: 'died' }), counters({ current: investigating(), investigations: 1 }));
+  assert.deepEqual(kinds(d.actions), ['wip-commit', 'investigate']);
+  assert.deepEqual(only(d.actions, 'investigate').subject, { role: 'engineer', task: 1, round: 1 });
+  assert.equal(d.counters.retries, 1);
+  const again = run(f, ended('s-inv-2', { kind: 'died' }), d.counters);
+  assert.deepEqual(kinds(again.actions), ['block']);
+});
+
+test('a stuck investigator goes to the user', () => {
+  const inv = h(1, 'investigator', 1, {}, { stuck: 'no network' });
+  const c = counters({ current: investigating(), investigations: 1 });
+  const d = run(facts({ handoffs: [TL, inv] }), ended(inv.sessionId), c);
+  assert.ok(!kinds(d.actions).includes('investigate'));
+  assert.match(blockText(d.actions), /the investigation could not finish/);
+  const bad = h(1, 'investigator', 1, { path: 'D', affects: 'this card', cause: 'x', evidence: 'y' });
+  const b = run(facts({ handoffs: [TL, bad] }), ended(bad.sessionId), c);
+  assert.match(blockText(b.actions), /has no valid path/);
+});
+
+test('a second investigation for the same trouble goes to the user', () => {
+  const d = run(facts(), { kind: 'flag' }, counters({ current: ENG1, investigations: 1 }));
+  assert.deepEqual(kinds(d.actions), ['block']);
+});
+
+test('an investigation is blocked by the cost limit', () => {
+  const d = run(facts({ costUsd: 5, costLimitUsd: 5 }), { kind: 'flag' }, counters({ current: ENG1 }));
+  assert.deepEqual(kinds(d.actions), ['block']);
+  assert.match(blockText(d.actions), /cost limit reached/);
+});
+
+test("a stuck look then the stopped session's died event retries once, not twice", () => {
+  const f = facts({ handoffs: [TL] });
+  const looked = run(f, { kind: 'look', verdict: 'stuck' }, counters({ current: ENG1 }));
+  assert.equal(looked.counters.retries, 0);
+  const d = run(f, ended('s-stopped', { kind: 'died' }), looked.counters);
+  assert.deepEqual(kinds(d.actions).slice(0, 2), ['wip-commit', 'start']);
+  assert.equal(d.counters.retries, 1);
+});
+
+test('an answer after a repeated-finding escalation starts the loops fresh', () => {
+  const c = counters({
+    trail: ['engineer', 'tech-lead'],
+    fixHistory: {
+      '1': [
+        { round: 1, findingIds: ['F1'] },
+        { round: 2, findingIds: ['F1'] },
+      ],
+    },
+    retries: 1,
+    checkFailures: 1,
+    qaFailures: { '1': 1, '2': 0, '3': 0 },
+    investigations: 1,
+  });
+  const d = run(facts({ handoffs: [TL] }), { kind: 'answer', text: 'drop F1' }, c);
+  assert.deepEqual(d.counters.fixHistory, {});
+  assert.equal(d.counters.retries, 0);
+  assert.equal(d.counters.checkFailures, 0);
+  assert.deepEqual(d.counters.qaFailures, { '1': 0, '2': 0, '3': 0 });
+  assert.equal(d.counters.investigations, 0);
+});
+
+test("a story card's QA L2 fail files a bug card", () => {
+  const qa = h('card', 'qa', 1, { level: '2', result: 'fail', criteria: 'journey broke', screenshots: 'y' });
+  const d = run(facts({ handoffs: [...TASKS_DONE, qa] }), ended(qa.sessionId));
+  assert.equal(only(d.actions, 'bug-card').blocks, 'TEMPER-1');
+  assert.ok(!kinds(d.actions).includes('start'));
+});
+
+test('a QA handoff with no valid level blocks', () => {
+  const qa = h('card', 'qa', 1, { level: '7', result: 'fail', criteria: 'x', screenshots: 'y' });
+  const d = run(facts({ handoffs: [...TASKS_DONE, qa] }), ended(qa.sessionId));
+  assert.match(blockText(d.actions), /no valid level/);
+});
+
+test('a tech-lead answer session without an answer: field is not counted as a planning rerun', () => {
+  const bug = (round: number, fields: Handoff['fields']) => h('card', 'tech-lead', round, fields);
+  const r1 = bug(1, { points: '2', plan: 'p' });
+  const r2 = bug(2, { points: '2', plan: 'p', 'failing-test': 't' });
+  const r3 = bug(3, { points: '2', plan: 'p' });
+  const d = run(facts({ type: 'bug', handoffs: [r1, r2, r3] }), ended(r3.sessionId));
+  assert.deepEqual(started(d.actions), { role: 'tech-lead', task: 'card', round: 4, tier: 'strong' });
+  assert.equal(only(d.actions, 'start').note, undefined);
+});
+
+test("the tech lead's answer reaches the engineer as its note", () => {
+  const tl2 = h('card', 'tech-lead', 2, { points: '3', plan: 'plan.md', answer: 'use REST' });
+  const c = counters({ current: { role: 'tech-lead', task: 'card', round: 2, tier: 'strong', note: 'Which API?' } });
+  const d = run(facts({ handoffs: [TL, tl2] }), ended(tl2.sessionId), c);
+  assert.deepEqual(started(d.actions), { role: 'engineer', task: 1, round: 1, tier: 'standard' });
+  assert.equal(only(d.actions, 'start').note, 'use REST');
+});
+
+test('a died PR-changes engineer is retried with its note', () => {
+  const f = facts({ handoffs: TASKS_DONE, prChangesRequested: [{ id: 'rv1', text: 'rename foo' }] });
+  const ticked = run(f, { kind: 'tick' });
+  const d = run(f, ended('s-pr', { kind: 'died' }), ticked.counters);
+  assert.deepEqual(started(d.actions), { role: 'engineer', task: 'card', round: 1, tier: 'standard' });
+  assert.equal(only(d.actions, 'start').note, 'rename foo');
+});
+
+test('a PR review id is handled once', () => {
+  const f = facts({ handoffs: TASKS_DONE, prChangesRequested: [{ id: 'rv1', text: 'rename foo' }] });
+  const first = run(f, { kind: 'tick' });
+  assert.deepEqual(first.counters.handledReviews, ['rv1']);
+  assert.deepEqual(run(f, { kind: 'tick' }, first.counters).actions, [{ kind: 'wait' }]);
+});
+
+test('an answer on an epic reruns its QA at the level that failed, else blocks', () => {
+  const epic = facts({ type: 'epic', plan: null, handoffs: [h('card', 'qa', 1, { level: '2', result: 'fail' })] });
+  const qa: Current = { role: 'qa', task: 'card', round: 1, tier: 'standard', level: 2 };
+  const d = run(epic, { kind: 'answer', text: 'fixed' }, counters({ current: qa }));
+  assert.deepEqual(started(d.actions), { role: 'qa', task: 'card', round: 2, tier: 'standard' });
+  assert.equal(only(d.actions, 'start').level, 2);
+  assert.match(blockText(run(epic, { kind: 'answer', text: 'x' }).actions), /no rule/);
+});
+
+test('a died session with nothing recorded as running blocks with a reason', () => {
+  assert.match(blockText(run(facts(), ended('s', { kind: 'died' })).actions), /no rule/);
 });

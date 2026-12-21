@@ -7,11 +7,13 @@ import {
   ask,
   block,
   fromStep,
+  investigateCurrent,
   leadAgain,
   nextRound,
   routeTrouble,
   start,
   stay,
+  track,
   WAIT,
 } from './decide-steps.ts';
 import { resetOnAnswer } from './escalate.ts';
@@ -42,13 +44,15 @@ function claimed(facts: CardFacts, counters: Counters): Decision {
 }
 
 // Changes requested on the pull request become a card-level engineer round.
+// Each review's change requests get one round: its id is then handled.
 function tick(facts: CardFacts, counters: Counters): Decision {
-  const asked = facts.prChangesRequested;
-  if (!asked?.length) return stay(counters, WAIT);
+  const asked = (facts.prChangesRequested ?? []).filter((x) => !counters.handledReviews.includes(x.id));
+  if (!asked.length) return stay(counters, WAIT);
+  const c = { ...counters, handledReviews: [...counters.handledReviews, ...new Set(asked.map((x) => x.id))] };
   const round = nextRound(facts, 'card', 'engineer');
   const tier = engineerTier({ n: 0, name: 'card', tier: 'standard', reason: '', files: [] }, round);
   const s = { role: 'engineer' as const, task: 'card' as const, round, tier, reason: 'changes requested on the PR' };
-  return stay(counters, ...start(facts, { ...s, note: asked.join('\n') }));
+  return stay(c, ...start(facts, { ...s, note: asked.map((x) => x.text).join('\n') }));
 }
 
 // The answer resets the caps and goes to the top role: the tech lead if it saw the problem.
@@ -84,9 +88,9 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
   claimed,
   tick,
   'session-ended': sessionEnded,
-  quiet: (_f, c, e, s) => quiet(c, e.minutes, s),
-  look: (f, c, e, s) => look(f, c, e.verdict, s),
-  flag: (_f, c) => stay(c, { kind: 'investigate', about: 'the watchdog raised a flag' }),
+  quiet: (f, c, e, s) => quiet(f, c, e.minutes, s),
+  look: (_f, c, e, s) => look(c, e.verdict, s),
+  flag: (f, c) => investigateCurrent(f, c, 'the watchdog raised a flag'),
   answer: answered,
   moved,
   resumed: (f, c) => actOnNext(f, c),
@@ -95,10 +99,16 @@ const HANDLERS: { [K in Event['kind']]: Handler<K> } = {
 };
 
 // An Epic or Initiative never goes through the pipeline: only its landings and their QA apply.
+// An answer on one reruns its QA at the level that failed.
 function container(facts: CardFacts, counters: Counters, event: Event): Decision {
   if (event.kind === 'landed') return landed(facts, counters, event);
   if (event.kind === 'session-ended') return containerSessionEnded(facts, counters, event);
-  return stay(counters, WAIT);
+  if (event.kind !== 'answer') return stay(counters, WAIT);
+  const cur = counters.current;
+  if (cur?.role !== 'qa' || !cur.level) return noRule(facts, counters, 'answer');
+  const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
+  const reason = `QA level ${cur.level} again after the user's answer`;
+  return stay(resetOnAnswer(counters), ...start(facts, { ...s, reason, note: event.text, level: cur.level }));
 }
 
 // Every open question goes in one block, where the first block stood.
@@ -116,5 +126,6 @@ export function decide(facts: CardFacts, counters: Counters, event: Event, setti
     const handler = HANDLERS[event.kind] as Handler<Event['kind']> | undefined;
     d = handler ? handler(facts, counters, event, settings) : noRule(facts, counters, String(event.kind));
   }
-  return { ...d, actions: oneBlock(d.actions) };
+  const tracked = track(facts, d);
+  return { ...tracked, actions: oneBlock(tracked.actions) };
 }
