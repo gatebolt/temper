@@ -7,7 +7,7 @@ import { ESLint } from 'eslint';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const eslint = new ESLint({ cwd: ROOT });
 
-// The rules each message came from, for `code` linted as if it were the file at `filePath`.
+// Lints `code` as if it were the file at `filePath`, so that path's config applies.
 async function rulesBroken(code: string, filePath: string) {
   const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, filePath) });
   return result.messages.map((m) => m.ruleId);
@@ -27,6 +27,7 @@ test('the pure core may not import Kaneo, sessions or git', async () => {
   for (const from of [
     '../../board.ts',
     '../../kaneo.ts',
+    '../../kaneo-auth.ts',
     '../../session.ts',
     '../../safe-git.ts',
     '../../githost/github.ts',
@@ -42,6 +43,7 @@ test('the pure core may import their types, and its own modules', async () => {
     [],
   );
   assert.deepEqual(await rulesBroken("import { decide } from './decide.ts';\nexport const used = decide;\n", CORE), []);
+  assert.deepEqual(await rulesBroken("import { x } from './session.ts';\nexport const used = x;\n", CORE), []);
   assert.deepEqual(
     await rulesBroken("import { COLUMN } from '../../workflow.ts';\nexport const used = COLUMN;\n", CORE),
     [],
