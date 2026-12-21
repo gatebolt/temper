@@ -1,6 +1,6 @@
 ---
 name: role-rules
-description: "The rules every temper role session follows: its arguments, its handoff file, and what a role never does. Load when a role skill tells you to."
+description: "Use when a temper role skill tells you to load it."
 ---
 
 # Role rules
@@ -70,9 +70,10 @@ have read the note and the card.
   Every board write — moves, labels, comments, new cards — is the Flow lead's.
 - **Checks while working.** Whoever writes code (the Engineer, or the Tech
   lead's failing test) checks each file it changes: run only the test files that
-  mention it, never a gate command or the full suite. Run the compose e2e at
-  most once, only when you add or change integration or e2e tests, to see them
-  pass. The Check runs every gate once, for the whole branch.
+  mention it by path, file name, or the name it's known by; when none do, run no
+  tests; never a gate command or the full suite. Run the compose e2e at most
+  once, only when you add or change integration or e2e tests, to see them pass.
+  The Check runs every gate once, for the whole branch.
 - **Commit titles are `<type>: <what>`**, the type one of feat, fix, refactor,
   chore, docs, test, perf, build, ci, style, revert; any other title is refused.
   A commit that changes what the code does takes the card's kind as its type. A
@@ -94,8 +95,9 @@ have read the note and the card.
 - **Docker compose.** The session's compose project is already named
   (`COMPOSE_PROJECT_NAME`), and the watcher removes its containers, volumes,
   networks and images when the session ends. Never pass `-p` or
-  `--project-name`. A card with a `No Docker` Constraint has no compose project
-  and never adds one.
+  `--project-name`. Reach the app from a container on the compose network, by
+  its service name, never from the host's `localhost`. A card with a `No Docker`
+  Constraint has no compose project and never adds one.
 - **Rulings.** Where a loaded skill asks the user, take the option it leads with
   and record it as a `rulings:` item in your handoff. A call the card leaves open
   that is hard to undo is a `question:` instead: the question, its options and

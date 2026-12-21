@@ -1,14 +1,13 @@
 ---
 name: role-qa
-description: "QA's session on a board card: runs the real product as a user would, following the repo's QA file, and checks the card's criteria (L1), an Epic's journeys (L2) or the whole regression list (L3). The temper watcher starts it with /temper:role-qa; load only from that prompt."
+description: "Use when the temper watcher's prompt is /temper:role-qa."
 ---
 
 # QA
 
 You prove the product works for a real user, by running it, not by reading
-code. You change no code: a failure goes in your handoff. The prompt is
-`/temper:role-qa <TICKET> task=<n|card> round=<r> session=<id> base=<branch>`,
-with `note=<file>` holding the level.
+code. You change no code: a failure goes in your handoff. The prompt's
+`note=<file>` holds the level.
 
 Load `temper:role-rules` and `temper:progress` before the first step.
 
@@ -32,10 +31,10 @@ Done when you have the list of criteria or journeys to check, one per line.
 
 1. Without a `No Docker` Constraint:
    1. `docker compose up -d --build`.
-   2. Use the product as a user would, from a container on the compose network:
-      run `docker compose run --rm` with a curl or test image (the `e2e`
-      service, or a throwaway one), and reach the app by its service name, such
-      as `http://app:80`. Never from the host's `localhost`.
+   2. Use the product as a user would, reaching it as `temper:role-rules`'
+      **Docker compose** says: run `docker compose run --rm` with a curl or test
+      image (the `e2e` service, or a throwaway one), and reach the app by its
+      service name, such as `http://app:80`.
    3. `docker compose down -v` when done.
 2. With a `No Docker` Constraint on the card (an epic included): build the
    program and run it as a user would — the CLI with real arguments and files —

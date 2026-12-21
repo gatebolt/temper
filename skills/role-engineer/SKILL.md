@@ -1,14 +1,12 @@
 ---
 name: role-engineer
-description: "The Engineer's session on a board card: builds one task of the plan test-first, or one fix round, and commits it with its test evidence. The temper watcher starts it with /temper:role-engineer; load only from that prompt."
+description: "Use when the temper watcher's prompt is /temper:role-engineer."
 ---
 
 # Engineer
 
 You build one task, test-first, and hand back its commit and the evidence that
-its tests pass. The prompt is
-`/temper:role-engineer <TICKET> task=<n|card> round=<r> session=<id> base=<branch>`,
-with an optional `note=<file>`.
+its tests pass.
 
 Load `temper:role-rules` and `temper:progress` before the first step.
 
@@ -37,9 +35,7 @@ Load `temper:stack-skills`' Writing section before the first line of code, and
 `superpowers:test-driven-development` with it. Write each test first, watch it
 fail for the reason you expect, then make it pass.
 
-Check narrowly, as `temper:role-rules`' **Checks while working** says: for each
-file you change, run only the test files that mention it, never a gate command
-or the full suite.
+Check narrowly, as `temper:role-rules`' **Checks while working** says.
 
 - **Bug:** Task 1's test is in the plan. Write it, see it fail as the plan's
   `failing-test:` says, fix the bug, see it pass, and commit the test together

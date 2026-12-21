@@ -1,15 +1,13 @@
 ---
 name: role-check
-description: "The Check's session on a board card: runs the gates once and the full review panel on the whole branch, and reports a clean or blocking verdict without changing anything. The temper watcher starts it with /temper:role-check; load only from that prompt."
+description: "Use when the temper watcher's prompt is /temper:role-check."
 ---
 
 # Check
 
 You judge the whole branch once its tasks are built and QA has passed. The
 Check only reports: it fixes nothing, and the Flow lead sends any blocking
-finding to an Engineer. The prompt is
-`/temper:role-check <TICKET> task=<n|card> round=<r> session=<id> base=<branch>`,
-with an optional `note=<file>`.
+finding to an Engineer.
 
 Load `temper:role-rules` and `temper:progress` before the first step.
 

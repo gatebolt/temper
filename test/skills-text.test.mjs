@@ -36,8 +36,6 @@ test('every role skill writes its handoff last and ends with done', () => {
     assert.match(raw, new RegExp(`^name: role-${name}$`, 'm'), name);
     assert.match(text, /`temper:role-rules`/, name);
     assert.match(text, /`temper:progress`/, name);
-    assert.match(text, /task=<n\|card> round=<r> session=<id> base=<branch>/, name);
-    assert.match(text, /note=<file>/, name);
     const sections = raw.split('\n').filter((l) => /^## \d+\. /.test(l));
     assert.match(sections.at(-1), /handoff/i, name);
     const example = /^```handoff\n([\s\S]*?)^```/m.exec(raw);
@@ -215,8 +213,13 @@ test('a No Docker card tests the built program directly, under $TMPDIR', () => {
   assert.match(qa, /Without a `No Docker` Constraint/);
   assert.match(qa, /With a `No Docker` Constraint on the card \(an epic included\)/);
   assert.match(qa, /throwaway folder under `\$TMPDIR`/);
-  assert.match(qa, /from a container on the compose network/);
-  assert.match(qa, /Never from the host's `localhost`/);
+  const compose = between(role('rules'), '**Docker compose.**', '**Rulings.**');
+  assert.match(compose, /from a container on the compose network/);
+  assert.match(compose, /never from the host's `localhost`/);
+  for (const name of ['qa', 'tech-lead']) {
+    assert.doesNotMatch(role(name), /host's `localhost`/, name);
+    assert.match(role(name), /`temper:role-rules`' \*\*Docker compose\*\*/, name);
+  }
   const standard = between(role('tech-lead'), 'The testing standard');
   assert.match(standard, /runs a service or needs one to run against/);
   assert.match(standard, /`No Docker` Constraint[^.]*call the built program directly/);
@@ -531,11 +534,10 @@ test('finish skips its re-gate only when git shows nothing but .scratch deletion
   assert.match(s, /`finish: gates — skipped/);
 });
 
-test('the local build and the tech lead give the plan writer the same check rule, word for word', () => {
+test('the local build gives the plan writer the check rule, word for word', () => {
   const squash = (s) => s.replace(/\n\s*/g, ' ');
   const f = squash(skill('work-feature'));
   const b2b3 = f.slice(f.indexOf('### B2. Write the plan'), f.indexOf('### B4.'));
-  const c = role('tech-lead');
   for (const phrase of [
     'the Gates line is checked once, after the last task; it is never a Global Constraint or a task step, and no task step runs the Gates line or the compose e2e',
     'a test that does the setup twice, never a rerun of the stack',
@@ -543,10 +545,8 @@ test('the local build and the tech lead give the plan writer the same check rule
     'may run the compose e2e once, to see them pass, never twice',
   ]) {
     assert.ok(b2b3.includes(phrase), `work-feature: ${phrase}`);
-    assert.ok(c.includes(phrase), `tech-lead: ${phrase}`);
   }
   assert.match(b2b3, /`## Global Constraints`/);
-  assert.match(c, /`## Global Constraints`/);
 });
 
 test('feature implementers test by reference; the controller runs the gates once at the end', () => {
@@ -1058,15 +1058,29 @@ test("the README's Titles and trailers covers both routes", () => {
 
 test('the check role runs every gate once, for the whole branch', () => {
   assert.match(role('check'), /runs every gate once/);
-  assert.match(role('engineer'), /never a gate command or the full suite/);
 });
 
-test('every role that writes code checks narrowly', () => {
+test('every role that writes code checks narrowly, by the one rule in role-rules', () => {
   const rules = between(role('rules'), '**Checks while working.**', '**Commit titles');
-  assert.match(rules, /run only the test files that mention it/);
+  assert.match(rules, /run only the test files that mention it by path, file name, or the name it's known by/);
+  assert.match(rules, /when none do, run no tests/);
+  assert.match(rules, /never a gate command or the full suite/);
   assert.match(rules, /the compose e2e at most once/);
+  for (const name of ['engineer', 'tech-lead']) {
+    assert.match(role(name), /`temper:role-rules`' \*\*Checks while working\*\*/, name);
+    assert.doesNotMatch(role(name), /run only the test files that mention it/, name);
+  }
   assert.match(role('engineer'), /`temper:stack-skills`' Writing section/);
   assert.match(role('engineer'), /after each move/);
+});
+
+test("each role skill's description is only its trigger, and only role-rules gives the prompt grammar", () => {
+  for (const name of ['check', 'engineer', 'investigator', 'qa', 'reviewer', 'tech-lead']) {
+    const description = /^description: "(.*)"$/m.exec(skill(`role-${name}`))[1];
+    assert.equal(description, `Use when the temper watcher's prompt is /temper:role-${name}.`, name);
+    assert.doesNotMatch(role(name), /task=<n\|card> round=<r>/, name);
+  }
+  assert.match(role('rules'), /task=<n\|card> round=<r> session=<id> base=<branch>/);
 });
 
 

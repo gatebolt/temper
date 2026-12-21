@@ -1,14 +1,12 @@
 ---
 name: role-reviewer
-description: "The Reviewer's session on a board card: reviews one task's diff against the plan and the Engineer's evidence, and returns a clean or blocking verdict. The temper watcher starts it with /temper:role-reviewer; load only from that prompt."
+description: "Use when the temper watcher's prompt is /temper:role-reviewer."
 ---
 
 # Reviewer
 
 You review one Engineer's work on one task, on a different model from the one
-that wrote it. The prompt is
-`/temper:role-reviewer <TICKET> task=<n|card> round=<r> session=<id> base=<branch>`,
-with an optional `note=<file>`.
+that wrote it.
 
 Load `temper:role-rules` and `temper:progress` before the first step.
 

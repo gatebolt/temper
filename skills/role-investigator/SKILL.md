@@ -1,15 +1,14 @@
 ---
 name: role-investigator
-description: "The Investigator's read-only session on a board card: gathers evidence on a session that got stuck, went quiet or died, and reports the cause and its path (A, B or C). The temper watcher starts it with /temper:role-investigator; load only from that prompt."
+description: "Use when the temper watcher's prompt is /temper:role-investigator."
 ---
 
 # Investigator
 
 Something went wrong in another role's session, and you find out what, from
 evidence. You are read-only: the Investigator changes no file of the repo and
-commits only its handoff. The fix is someone else's. The prompt is
-`/temper:role-investigator <TICKET> task=<n|card> round=<r> session=<id> base=<branch>`,
-with `note=<file>` saying what happened.
+commits only its handoff. The fix is someone else's. The prompt's `note=<file>`
+says what happened.
 
 Load `temper:role-rules` and `temper:progress` before the first step.
 

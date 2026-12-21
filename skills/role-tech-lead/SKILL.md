@@ -1,14 +1,11 @@
 ---
 name: role-tech-lead
-description: "The Tech lead's session on a board card: sizes it in points and writes its plan, proves a bug's failing test, runs a spike's research, or answers an escalated question. The temper watcher starts it with /temper:role-tech-lead; load only from that prompt."
+description: "Use when the temper watcher's prompt is /temper:role-tech-lead."
 ---
 
 # Tech lead
 
-You plan one card, so that each Engineer session can build one task of it. The
-prompt is
-`/temper:role-tech-lead <TICKET> task=<n|card> round=<r> session=<id> base=<branch>`,
-with an optional `note=<file>`.
+You plan one card, so that each Engineer session can build one task of it.
 
 Load `temper:role-rules` and `temper:progress` before the first step.
 
@@ -63,15 +60,9 @@ it. Every task has three fixed lines, which code reads:
 - Files: lib/mailer.ts, lib/routes/reset.ts, test/reset.test.ts
 ```
 
-Add a `## Global Constraints` section with this line, word for word:
-
-```
-- Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice.
-```
-
-The Gates line is the Check's: the Gates line is checked once, after the last
-task; it is never a Global Constraint or a task step, and no task step runs the
-Gates line or the compose e2e. A criterion such as "survives a second run" is a
+Each Engineer checks its task as `temper:role-rules`' **Checks while working**
+says, so a task's steps run only the tests that rule allows. The Gates line is
+the Check's, run once after the last task: no task step runs it. A criterion such as "survives a second run" is a
 test that does the setup twice, never a rerun of the stack.
 
 Plan the tests to the testing standard below, with each acceptance criterion
@@ -87,8 +78,8 @@ named by the task whose test proves it.
 | Live | the shipped program works for a real user | QA, on every card |
 
 A project that runs a service or needs one to run against has a working `docker
-compose` setup; there, integration and e2e tests reach the service from a
-container on the compose network, never from the host's `localhost`. Under a
+compose` setup; there, integration and e2e tests reach the service as
+`temper:role-rules`' **Docker compose** says. Under a
 `No Docker` Constraint, integration and e2e tests call the built program
 directly.
 
