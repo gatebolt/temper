@@ -29,6 +29,7 @@ import {
   unitPath,
   updateUnitPath,
   removeTimer,
+  watchdogUnitPath,
 } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -403,6 +404,10 @@ async function removeService(vm: Vm, { hasUnit, isRunning, card }: Found) {
   } else if (isRunning) {
     await switchService(own, 'stop');
     vm.out('Stopped the watcher, whose service file was gone already.');
+  }
+  if (!hasUnit && existsSync(watchdogUnitPath(vm.home))) {
+    await removeUnit(own);
+    vm.out("Removed the watchdog's service, which its watcher had lost.");
   }
   if (other) vm.out(`It ran another copy of temper, which stays: ${other}`);
   if (card) vm.out(`${card.ticket} was cut off, and stays where it is on its board in Kaneo.`);

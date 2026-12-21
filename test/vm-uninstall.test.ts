@@ -11,6 +11,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -218,6 +219,16 @@ describe('temper uninstall', { concurrency: 4 }, () => {
 
   test('uninstall removes the watchdog unit and stops its service', async () => {
     const t = vm({ answers: ['n'] });
+    writeFileSync(watchdogUnitPath(t.home), '[Service]\n');
+    t.service.watchdog = 'enabled';
+    assert.equal(await t.uninstall(), 0, t.output());
+    assert.ok(!existsSync(watchdogUnitPath(t.home)));
+    assert.equal(t.service.watchdog, 'disabled');
+  });
+
+  test('uninstall removes a watchdog unit left without its watcher', async () => {
+    const t = vm({ answers: ['n'] });
+    rmSync(unitPath(t.home));
     writeFileSync(watchdogUnitPath(t.home), '[Service]\n');
     t.service.watchdog = 'enabled';
     assert.equal(await t.uninstall(), 0, t.output());

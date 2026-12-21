@@ -299,9 +299,13 @@ export function strayWatcher(home: string): number | null {
 // For a while only: unlike `disable`, the service still comes back after a reboot.
 export const switchService = (vm: Vm, how: 'start' | 'stop' | 'restart'): Promise<void> => systemctl(vm, how, UNIT);
 
+// The watcher's unit and its watchdog's, either of which may be there without the other: a watchdog left on alone
+// would call the stopped watcher frozen on every board.
 export async function removeUnit(vm: Vm): Promise<void> {
-  if (!existsSync(unitPath(vm.home))) return;
-  await disable(vm);
+  const hasWatcher = existsSync(unitPath(vm.home));
+  if (!hasWatcher && !hasWatchdog(vm)) return;
+  if (hasWatcher) await systemctl(vm, 'disable', '--now', UNIT);
+  await disableWatchdog(vm);
   rmSync(unitPath(vm.home), { force: true });
   rmSync(watchdogUnitPath(vm.home), { force: true });
   await systemctl(vm, 'daemon-reload');

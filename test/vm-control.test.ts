@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loopAlive } from '../lib/loop-lock.ts';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
-import { enable, readStatus, removeUnit, serviceState, unitText, writeUnit } from '../lib/vm/service.ts';
+import {
+  enable,
+  readStatus,
+  removeUnit,
+  serviceState,
+  unitText,
+  watchdogUnitPath,
+  writeUnit,
+} from '../lib/vm/service.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
 import { GONE, NOON, ROOT, fakeVm, installed, putPrograms } from './helpers/fake-vm.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
@@ -387,6 +395,14 @@ test('removeUnit switches the service off and removes it, and does nothing the s
   const calls = t.calls('systemctl').length;
   await removeUnit(t.vm);
   assert.equal(t.calls('systemctl').length, calls);
+});
+
+test('removeUnit removes a watchdog left without its watcher', async () => {
+  const t = await running();
+  rmSync(t.unit);
+  await removeUnit(t.vm);
+  assert.equal(existsSync(watchdogUnitPath(t.home)), false);
+  assert.equal(t.state.watchdog, 'disabled');
 });
 
 test('the service is running while systemd has it on, starting or reloading', async () => {
