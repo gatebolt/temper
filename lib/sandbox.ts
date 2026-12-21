@@ -1,4 +1,4 @@
-// The checks that a VM is ready to run cards in Incus containers. Nothing from lib/vm is imported, so that lib/watch.ts,
+// The checks that a VM is ready to run cards in Incus containers. Nothing from lib/vm is imported, so that lib/watch/*,
 // which lib/vm imports, can use them too.
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync, statSync } from 'node:fs';

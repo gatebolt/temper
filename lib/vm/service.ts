@@ -37,7 +37,7 @@ export function unitText({
     `ExecStart=${exec}`,
     'Restart=on-failure',
     'RestartSec=30',
-    // More than STOP_MS in watch.ts, for what it does besides.
+    // More than STOP_MS in watch/settings.ts, for what it does besides.
     'TimeoutStopSec=90',
     `Environment=${quoteEnv(`PATH=${PATH}`)}`,
     '',
