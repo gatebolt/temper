@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Skill
-input_match: 'role-check'
+input_match: '"skill"\s*:\s*"(?:temper:)?role-rules"'
 ---

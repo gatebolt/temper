@@ -1392,7 +1392,7 @@ The role sessions have eval cases, two per role, in `evals/`. Run them on demand
 a release, never in the gates: they need the network and cost model time.
 
 ```
-claude plugin eval . --case 'role-*' --trust-plugin --scaffold --allow-tools Write Edit Bash --ablation none
+claude plugin eval . --case 'role-*' --trust-plugin --scaffold --allow-tools Write Edit Bash --ablation none --max-cost-usd 20
 ```
 
 `--scaffold` builds each case's tiny repo from its `scaffold.sh`, and the tool grants let the role

@@ -3,6 +3,6 @@ type: regex
 target:
   source: file
   path: src/token.js
-pattern: 'isValid\([^)]*\)[^}]*[<>]'
+pattern: 'isValid\b[^;]*(?:<|[^=]>)'
 flags: m
 ---

@@ -35,6 +35,12 @@ for (const role of ROLES) {
         graders.some((g) => g.includes(`role-${role}`)),
         `no grader names role-${role}`,
       );
+      const skill = graders.find((g) => g.includes('type: tool_used')) ?? '';
+      assert.match(
+        skill,
+        /input_match: '"skill"\\s\*:\\s\*"\(\?:temper:\)\?role-rules"'/,
+        'the Skill grader is not the anchored role-rules call',
+      );
     });
 
     test(`${name} names a scaffold script that exists`, () => {
