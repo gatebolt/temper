@@ -518,9 +518,7 @@ sessions run on the same machine. Limit what that token can reach:
   only the review of each pull request stands between the watcher and main.
 - **Card sessions share the watcher's Linux user.** The guards below keep a card
   from the token and from the watcher's own files by matching commands, which a
-  script can get past: give the VM nothing that user shouldn't have. Sandboxing
-  has a setting and a setup, in [docs/sandbox.md](docs/sandbox.md), but cards
-  can't run in it yet.
+  script can get past: give the VM nothing that user shouldn't have.
 
 ### The `temper` command
 
@@ -580,10 +578,6 @@ Run it again at any time to repair the setup.
   first, then run this soon: the old one stops working at once. The watcher restarts
   after the card being built, or at once with `--now`. To change the Kaneo URL or the
   email instead, run `rm ~/.config/temper/kaneo-bot`, then `temper install`.
-- **`temper sandbox incus`** or **`off`** sets the sandbox cards run in, `incus` after
-  the same checks as `temper install`. The watcher restarts for it after the card being
-  built, or at once with `--now`. `temper sandbox` says which is set. See
-  [docs/sandbox.md](docs/sandbox.md).
 - **`temper boards`** ([limit a watcher](#limit-a-watcher-to-some-boards)) shows the boards the watcher can see and which it builds from.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
@@ -791,9 +785,9 @@ Moving a card out of Blocked resets its budgets.
 
 **Run the watcher only on a dedicated Linux VM.** Card sessions run unsandboxed,
 with your rights, so a card can do anything your user can. The watcher refuses
-macOS. Sandboxing (TEMPER-1) is being built: [docs/sandbox.md](docs/sandbox.md)
-sets up the VM and the image, but cards can't run in it yet, and the watcher refuses
-to start while the sandbox is set to `incus`. What temper does about it:
+macOS. Sandboxing is TEMPER-1; its earlier code is kept on the
+`archive/sandbox-container` branch.
+What temper does about it:
 
 - **CC Safety Net** ([kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net),
   pinned at 2.9.6, in strict mode) guards every card session's commands. The
@@ -1225,7 +1219,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)), and `sandbox` (`"off"` or `"incus"`, default `"off"`, see [docs/sandbox.md](docs/sandbox.md)) |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
@@ -1291,8 +1285,6 @@ not run. These can only be settled by a real run:
 5. `EnterWorktree` works when called from inside a plugin command.
 6. A run posts its progress lines unprompted. `/temper:review` on any branch is
    the cheapest check.
-7. The sandbox setup in `docs/sandbox.md` works. Its steps haven't been run end to
-   end.
 
 ## Not supported
 
@@ -1339,8 +1331,6 @@ temper/
 ├── agents/
 │   ├── architecture-reviewer.md
 │   └── comments-reviewer.md
-├── docs/
-│   └── sandbox.md           the sandbox VM and the image cards' containers start from
 ├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
 │   └── vm/                  the temper command: install, status, update and the rest
 ├── bin/                     temper, and the helpers temper-board, temper-gates and others

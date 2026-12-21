@@ -31,7 +31,7 @@ test('a pause is read back as it was written, and is gone once cleared', () => {
 });
 
 test('a pause by a command names its process, so a wait whose command died can be told from a live one', () => {
-  for (const by of ['update', 'rotate', 'sandbox', 'prune'] as const) {
+  for (const by of ['update', 'rotate', 'prune'] as const) {
     const home = newHome();
     assert.deepEqual(
       writePause(home, by, () => NOON),
@@ -39,6 +39,11 @@ test('a pause by a command names its process, so a wait whose command died can b
     );
     assert.equal(readPause(home)?.pid, process.pid);
   }
+});
+
+test('a pause file left by: "sandbox" reads as the user\'s pause', () => {
+  const home = saved('{"since":"2026-12-17T12:00:00.000Z","by":"sandbox","pid":1}');
+  assert.equal(readPause(home)?.by, 'user');
 });
 
 test('an unreadable pause file is a pause by the user, with the same start each time it is read', () => {

@@ -27,7 +27,6 @@ import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
 import { findClaude, limited } from './programs.ts';
-import { sandboxSetting, sandboxSurvey } from './sandbox-setting.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
 import {
@@ -41,6 +40,7 @@ import {
   whyFailed,
   writeUnit,
 } from './service.ts';
+import { settingsCheck } from './settings-check.ts';
 import { Cancelled } from './terminal.ts';
 import { syncTimer } from './timer-sync.ts';
 
@@ -86,15 +86,13 @@ async function serviceProblems(vm: Vm, { state, problem }: ServiceFacts): Promis
 }
 
 async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; facts: ServiceFacts }> {
-  const { sandbox, problem } = sandboxSetting(vm);
-  const [tools, plugins, facts, keyring, isolation] = await Promise.all([
-    toolChecks(vm, { ...INSTALLING, sandbox }),
+  const [tools, plugins, facts, keyring] = await Promise.all([
+    toolChecks(vm, INSTALLING),
     readPlugins(vm, INSTALLING),
     serviceFacts(vm),
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
-    sandboxSurvey(vm, sandbox, INSTALLING),
   ]);
-  const checks = [...problem, ...tools, ...isolation, ...keyring, ...(await serviceProblems(vm, facts))];
+  const checks = [...settingsCheck(vm), ...tools, ...keyring, ...(await serviceProblems(vm, facts))];
   if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))

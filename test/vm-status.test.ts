@@ -108,7 +108,6 @@ Checks
   ✓ ${KANEO_OK}
   ✓ Builds from: all boards
   ✓ ${GITHUB_OK}
-  ✓ sandbox — off: cards run on the VM as the watcher's user
 
 Now
   Building:  LINK-20 (tests), 12 min
@@ -244,11 +243,56 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
   ✓ ${KANEO_OK}
   ✓ Builds from: all boards
   ✓ ${GITHUB_OK}
-  ✓ sandbox — off: cards run on the VM as the watcher's user
   ✗ gatebolt/new-app: the GitHub token can't read this repo
       Fix: add it to the token at ${TOKENS}, with ${PERMISSIONS}
   ! Docker isn't installed. Only needed for repos whose tests use it.`,
   );
+});
+
+describe('the settings check', () => {
+  const settings = (t: Awaited<ReturnType<typeof healthy>>, text: string) =>
+    writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), text);
+
+  test('a bad watch key is fixed with temper boards', async () => {
+    const t = await healthy();
+    settings(t, '{"watch": []}');
+    const { code, text } = await status(t);
+    assert.ok(
+      checksOf(text).includes(
+        '  ✗ ~/.config/temper/watch.json: watch must list at least one entry\n      Fix: correct the watch list with temper boards',
+      ),
+      text,
+    );
+    assert.equal(code, 1);
+  });
+
+  test('another bad value is fixed in watch.json', async () => {
+    const t = await healthy();
+    settings(t, '{"stallMinutes": "abc"}');
+    const { code, text } = await status(t);
+    assert.match(
+      checksOf(text),
+      /\n {2}✗ ~\/\.config\/temper\/watch\.json: [^\n]*\n {6}Fix: correct ~\/\.config\/temper\/watch\.json$/,
+    );
+    assert.equal(code, 1);
+  });
+
+  test('an unknown key is the broken settings check', async () => {
+    const t = await healthy();
+    settings(t, '{ "sandbox": "off" }');
+    const { code, text } = await status(t);
+    assert.match(checksOf(text), /✗ ~\/\.config\/temper\/watch\.json: sandbox isn't a setting temper knows/);
+    assert.match(checksOf(text), /\n {6}Fix: correct ~\/\.config\/temper\/watch\.json$/);
+    assert.equal(code, 1);
+  });
+
+  test('a watch.json that reads gives no settings check', async () => {
+    const t = await healthy();
+    settings(t, '{"cardCostLimitUsd": 40}');
+    const { code, text } = await status(t);
+    assert.doesNotMatch(checksOf(text), /watch\.json/);
+    assert.equal(code, 0, text);
+  });
 });
 
 const TWO: Space[] = [
@@ -705,7 +749,7 @@ const WARNINGS: [string, Options, RegExp][] = [
   [
     'GitHub failing for one repo',
     { github: (path) => (path === '/repos/gatebolt/links' ? json({}, 502) : undefined) },
-    /✓ GitHub token works \(read .*\)\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
+    /✓ GitHub token works \(read .*\)\n {2}! gatebolt\/links: can't tell whether the GitHub token can read it: GitHub answered 502\n/,
   ],
   [
     'the rate limit reached',
@@ -748,7 +792,7 @@ const WARNINGS: [string, Options, RegExp][] = [
           ? json({}, 200, { 'github-authentication-token-expiration': '2026-12-30 12:00:00 UTC' })
           : undefined,
     },
-    /✓ GitHub token works \(read .*\)\n {2}✓ sandbox — off: cards run on the VM as the watcher's user\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
+    /✓ GitHub token works \(read .*\)\n {2}! The GitHub token expires on 2026-12-30, in 13 days\n {6}Fix: temper rotate github\n/,
   ],
 ];
 

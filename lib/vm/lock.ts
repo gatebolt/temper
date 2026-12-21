@@ -7,8 +7,7 @@ import { statePaths } from '../paths.ts';
 import type { Vm } from './context.ts';
 import { writeWhole } from './disk.ts';
 
-export type LockedBy =
-  'update' | 'rotate' | 'sandbox' | 'boards' | 'auto-update' | 'limits' | 'prune' | 'install' | 'uninstall';
+export type LockedBy = 'update' | 'rotate' | 'boards' | 'auto-update' | 'limits' | 'prune' | 'install' | 'uninstall';
 // `by` is null when the command hasn't written its name yet.
 export type Holder = { by: LockedBy | null; pid: number };
 
@@ -18,17 +17,7 @@ type Child = { pid: number; started: string | null };
 type LockRecord = { by: LockedBy; pid: number; children: Child[] };
 
 const POLL_MS = 2000;
-const VERBS = [
-  'update',
-  'finish-update',
-  'rotate',
-  'sandbox',
-  'boards',
-  'auto-update',
-  'prune',
-  'install',
-  'uninstall',
-];
+const VERBS = ['update', 'finish-update', 'rotate', 'boards', 'auto-update', 'prune', 'install', 'uninstall'];
 const lockFile = (home: string) => path.join(statePaths(home).state, 'command.pid');
 const recordFile = (home: string) => path.join(statePaths(home).state, 'command.json');
 const recordTemp = (home: string) => `${recordFile(home)}.tmp`;

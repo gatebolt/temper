@@ -4,7 +4,7 @@ import { statePaths } from '../paths.ts';
 import { writeWhole } from './disk.ts';
 import { lockHolder } from './lock.ts';
 
-const BY = ['user', 'update', 'rotate', 'sandbox', 'prune', 'install'] as const;
+const BY = ['user', 'update', 'rotate', 'prune', 'install'] as const;
 
 // `pid` is the waiting command's process, for every `by` but the user's.
 export type Pause = { since: string; by: (typeof BY)[number]; pid?: number };

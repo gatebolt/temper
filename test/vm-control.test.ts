@@ -255,7 +255,7 @@ test('when systemctl can not answer, every switch says why and how to fix it, an
 });
 
 test('resume and start refuse while another command is at work, and stop and pause do not', async (ctx) => {
-  for (const by of ['update', 'rotate', 'sandbox', 'prune', 'install'] as const) {
+  for (const by of ['update', 'rotate', 'prune', 'install'] as const) {
     const t = await running();
     const other = await temperProcess(ctx, by);
     const file = statePaths(t.home).pause;

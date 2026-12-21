@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { createBoard, linkedIn } from '../board.ts';
 import { UsageError } from '../cli.ts';
 import { createClient } from '../kaneo.ts';
-import { readWatchSettings } from '../watch.ts';
+import { KNOWN_SETTINGS, readWatchSettings } from '../watch.ts';
 import { parseWatchList, resolveWatchList, watchListText } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
@@ -27,7 +27,7 @@ function readList(vm: Vm): WatchList | Error {
   }
 }
 
-// Whether watch.json is a JSON object whose `watch` key alone is wrong.
+// Whether watch.json is a JSON object of known keys whose `watch` key alone is wrong.
 function isWatchWrong(home: string) {
   let given;
   try {
@@ -36,6 +36,7 @@ function isWatchWrong(home: string) {
     return false;
   }
   if (typeof given !== 'object' || given === null || Array.isArray(given)) return false;
+  if (Object.keys(given).some((key) => !KNOWN_SETTINGS.includes(key))) return false;
   try {
     parseWatchList(given.watch);
     return false;
