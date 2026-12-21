@@ -5,10 +5,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'no
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createBoard, isTemperComment, listSeen, movedTo } from './board.ts';
-import type { Card, Comment, LinkedBoard } from './board.ts';
+import type { Card, Comment } from './board.ts';
 import { redact } from './events.ts';
-import { MirrorRefusal } from './githost/github.ts';
-import type { GitHost } from './githost/github.ts';
 import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
 import type { AgentNode, NowCall } from './agent-tree.ts';
 import { KaneoError } from './kaneo.ts';
@@ -17,14 +15,13 @@ import type { KeyManager } from './keys.ts';
 import { botFilePath, keyFilePath } from './keyfile.ts';
 import { openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
-import { cloneDir, hooksDir, mirrorsDir, trashDir, wrapperDir } from './paths.ts';
+import { hooksDir, mirrorsDir, trashDir, wrapperDir } from './paths.ts';
 import { prStore } from './prs.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
 import { parseStreamLine } from './relay.ts';
 import type { Usage, Versions } from './relay.ts';
 import {
-  cloneProblem,
   distrustedConfig,
   globalGitConfig,
   runGit,
@@ -32,11 +29,10 @@ import {
   safeGit,
   ticketBranches,
   withoutSecrets,
-  worktreesDirProblem,
 } from './safe-git.ts';
 import { ensureSafetyNet, writeSafetyNetConfig } from './safety-net.ts';
 import { writeSessionSettings } from './settings.ts';
-import { nodeCommand, shellWord } from './shell-words.ts';
+import { nodeCommand } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { reapLeftover, startSession } from './session.ts';
@@ -91,9 +87,9 @@ import { forbidden, isForbidden, onBoard, skip } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block, watcherFixRound } from './watch/block.ts';
 import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
+import { openClone } from './watch/clone.ts';
+import type { Cloned } from './watch/clone.ts';
 
-type Cloned = { host: GitHost; clone: string; main: string };
-type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -104,67 +100,6 @@ function formatLimit(ms: number) {
   if (ms % 60_000 === 0) return `${ms / 60_000} min`;
   if (ms % 1000 === 0) return `${ms / 1000} s`;
   return `${ms} ms`;
-}
-
-function hasOwnCommits(clone: string, main: string) {
-  try {
-    return safeGit(clone, ['rev-list', '--count', `refs/remotes/origin/${main}..refs/heads/${main}`]) !== '0';
-  } catch {
-    return false;
-  }
-}
-
-// The board's clone, checked, fetched and fast-forwarded: { host, clone, main }, or why not. GitHub is fetched
-// into the host's mirror, and the clone from the mirror once its config is checked: a card session may have put a
-// command there.
-function openClone(o: Options, project: LinkedBoard): Opened {
-  let clone: string;
-  let host: GitHost;
-  try {
-    clone = cloneDir(o.home, project.github);
-    host = o.hostFor(project.github);
-  } catch (err) {
-    return { problem: firstLine(err), fix: "correct the GitHub: line in the project's description in Kaneo" };
-  }
-  let main: string;
-  try {
-    host.fetch();
-    main = host.defaultBranch();
-  } catch (err) {
-    if (err instanceof MirrorRefusal) return { problem: err.message };
-    return { problem: `could not fetch: ${firstLine(err)}`, passes: true };
-  }
-  try {
-    host.ensureClone(clone, main);
-    const risky = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
-    if (risky) return { problem: `clone ${risky}; remove it` };
-    host.fetchInto(clone);
-  } catch (err) {
-    return { problem: firstLine(err) };
-  }
-  const inClone = `git -C ${shellWord(clone)}`;
-  const why = cloneProblem(clone, main);
-  if (why) {
-    const fix =
-      why === 'has uncommitted changes'
-        ? `${inClone} status shows them: move them elsewhere, or undo them`
-        : `${inClone} switch ${main}`;
-    return { problem: `clone ${why}`, fix };
-  }
-  try {
-    safeGit(clone, ['merge', '-q', '--ff-only', `refs/remotes/origin/${main}`]);
-  } catch (err) {
-    const problem = `clone's ${main} does not fast-forward to origin/${main}: ${firstLine(err)}`;
-    // A lock that a killed git left fails the merge too, and nothing is to be thrown away for that.
-    if (!hasOwnCommits(clone, main)) return { problem };
-    return {
-      problem,
-      fix:
-        `${inClone} log origin/${main}..${main} shows what only it has: save that elsewhere, then ` +
-        `${inClone} reset --hard origin/${main}`,
-    };
-  }
-  return { host, clone, main };
 }
 
 function noteUntyped(o: Options, m: Memo, cards: Card[]) {
