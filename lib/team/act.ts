@@ -1,0 +1,153 @@
+// Carries out decide's actions on one card: board writes through the write queue, git through act-git.ts, and role
+// sessions through startRole. Returns the events that came back, the session it started, and a pause's end.
+import { randomUUID } from 'node:crypto';
+import type { Card } from '../board.ts';
+import { redact } from '../events.ts';
+import { writePause } from '../vm/pause.ts';
+import { handBack, markBlocked } from '../watch/card-state.ts';
+import { baseOf } from '../watch/landing.ts';
+import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
+import { COLUMN, LABEL } from '../workflow.ts';
+import { ensureWorktree, mergeBase, removeScratch, wipCommit } from './act-git.ts';
+import { blockedNote } from './display.ts';
+import { startRole, type RoleSession, type RoleStep } from './role-session.ts';
+import type { AgentRunner } from './runner.ts';
+import type { Action, Event, Subject } from './types.ts';
+import type { WriteQueue } from './write-queue.ts';
+
+export type Acted = { events: Event[]; started: RoleSession | null; pauseUntil?: string };
+
+type Act = {
+  o: CycleOptions;
+  m: Memo;
+  ctx: Ctx;
+  card: Card;
+  q: WriteQueue;
+  running: RoleSession | null;
+  runner: AgentRunner | null;
+  out: Acted;
+};
+
+const clean = (a: Act, text: string) => redact(text, a.o.secrets(), '[redacted]');
+
+const subjectLine = (s: Subject) => `Investigate: ${s.role} on task ${s.task}, round ${s.round}.`;
+
+async function startStep(a: Act, step: Omit<RoleStep, 'sessionId' | 'base'>) {
+  if (!a.runner) throw new Error(`${a.card.ticket}: no runner to start the ${step.role} with`);
+  const base = baseOf(a.o, a.ctx, a.card);
+  const wt = ensureWorktree(a.ctx, a.card, base);
+  const full: RoleStep = { ...step, sessionId: randomUUID(), base };
+  a.out.started = await startRole(a.o, a.m, a.ctx, a.card, full, wt.dir, a.runner);
+}
+
+// The QA level reaches the role in its note: the prompt has no word for it.
+function startNote(action: Extract<Action, { kind: 'start' }>) {
+  const lines = [action.level ? `QA level: ${action.level}` : '', action.note ?? ''].filter(Boolean);
+  return lines.length ? lines.join('\n\n') : undefined;
+}
+
+async function start(a: Act, action: Extract<Action, { kind: 'start' }>) {
+  const { role, task, round, tier } = action;
+  const note = startNote(action);
+  await startStep(a, { role, task, round, tier, ...(note ? { note } : {}) });
+}
+
+async function investigate(a: Act, action: Extract<Action, { kind: 'investigate' }>) {
+  const note = `${action.about}\n\n${subjectLine(action.subject)}`;
+  await startStep(a, { role: 'investigator', task: action.subject.task, round: 1, tier: 'standard', note });
+}
+
+// One move with one note; the card is marked Blocked and handed to whoever it waits on once the move is made.
+function block(a: Act, action: Extract<Action, { kind: 'block' }>) {
+  const { ctx, card } = a;
+  a.q.push(() => ctx.board.moveCard(card.id, COLUMN.blocked, clean(a, blockedNote(action.questions))));
+  a.q.push(async () => {
+    markBlocked(a.o, card);
+    await handBack(a.o, ctx, card);
+  });
+  a.o.post(`${card.ticket} watch: blocked — ${action.questions.length} question(s) for you`);
+}
+
+function pause(a: Act, until: string | undefined) {
+  if (until) {
+    a.out.pauseUntil = until;
+    a.o.post(`${a.card.ticket} watch: paused until ${until}`);
+    return;
+  }
+  writePause(a.o.home, 'user', a.o.now);
+  a.o.post(`${a.card.ticket} watch: paused the watcher for every card; \`temper resume\` carries on`);
+}
+
+// Made once, however often the write is tried; linked once made.
+function bugCard(a: Act, action: Extract<Action, { kind: 'bug-card' }>) {
+  const text = clean(a, action.text);
+  const title = text.split('\n')[0].trim().slice(0, 120) || `A bug found on ${a.card.ticket}`;
+  let made: Card | null = null;
+  a.q.push(async () => {
+    made ??= await a.ctx.board.createCard({ type: 'bug', title, description: text, column: COLUMN.ready });
+    await a.ctx.board.link(made.id, action.blocks, 'blocks');
+  });
+}
+
+function git(a: Act, kind: 'merge-base' | 'wip-commit' | 'ready-to-land') {
+  const base = baseOf(a.o, a.ctx, a.card);
+  const wt = ensureWorktree(a.ctx, a.card, base);
+  if (kind === 'wip-commit') wipCommit(wt, a.card.ticket);
+  else if (kind === 'merge-base') {
+    if (mergeBase(wt, base) === 'conflict') a.out.events.push({ kind: 'landing-conflict' });
+  } else {
+    removeScratch(wt, a.card.ticket);
+    a.q.push(() => a.ctx.board.label(a.card.id, LABEL.readyToLand));
+  }
+}
+
+// The board writes that are one call each, queued.
+function boardWrite(a: Act, action: Extract<Action, { kind: 'label' | 'unlabel' | 'comment' | 'move' }>) {
+  const { board } = a.ctx;
+  const id = a.card.id;
+  if (action.kind === 'label') a.q.push(() => board.label(id, action.name));
+  else if (action.kind === 'unlabel') a.q.push(() => board.unlabel(id, action.name));
+  else if (action.kind === 'comment') a.q.push(() => board.comment(id, clean(a, action.text)));
+  else if (action.kind === 'move') a.q.push(() => board.moveCard(id, action.column));
+}
+
+async function one(a: Act, action: Action) {
+  switch (action.kind) {
+    case 'start':
+      return start(a, action);
+    case 'investigate':
+      return investigate(a, action);
+    case 'stop':
+      return a.running?.stop();
+    case 'block':
+      return block(a, action);
+    case 'bug-card':
+      return bugCard(a, action);
+    case 'pause':
+      return pause(a, action.until);
+    case 'wait':
+      return;
+    case 'merge-base':
+    case 'wip-commit':
+    case 'ready-to-land':
+      return git(a, action.kind);
+    default:
+      return boardWrite(a, action);
+  }
+}
+
+// Actions run in order; a git or start failure is thrown for the Flow lead to report, and board writes wait in `q`.
+export async function act(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  card: Card,
+  actions: Action[],
+  q: WriteQueue,
+  running: RoleSession | null,
+  runner: AgentRunner | null,
+): Promise<Acted> {
+  const a: Act = { o, m, ctx, card, q, running, runner, out: { events: [], started: null } };
+  for (const action of actions) await one(a, action);
+  return a.out;
+}

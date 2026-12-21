@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { afterEach, test } from 'node:test';
+import { createBoard } from '../lib/board.ts';
+import { githubHost } from '../lib/githost/github.ts';
+import { createClient } from '../lib/kaneo.ts';
+import { statePaths } from '../lib/paths.ts';
+import { act } from '../lib/team/act.ts';
+import { createWriteQueue } from '../lib/team/write-queue.ts';
+import { readPause } from '../lib/vm/pause.ts';
+import { IDENTITY } from './helpers/board-fixture.mjs';
+import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
+import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
+import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
+import { ROOT } from './helpers/watch-setup.mjs';
+
+sealProcessEnv();
+// Commits act makes take the identity from the environment's git config, as the watcher's own do.
+Object.assign(process.env, IDENTITY);
+
+const TOKEN = 'tok-ACT-SECRET';
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
+const git = (...args) => String(hermeticGit(args) ?? '').trim();
+
+let fake;
+afterEach(async () => {
+  await fake?.close();
+  fake = undefined;
+});
+
+// A real board on a fake Kaneo, GitHub as a bare repo with the watcher's mirror and clone, and the card KAN-1.
+async function setup() {
+  fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
+  const base = tempDir('temper-act-');
+  const home = join(base, 'home');
+  const client = createClient({ url: fake.url, token: TOKEN, perMinute: Infinity });
+  const project = fake.state.addProject({ slug: 'kan', name: 'KAN' });
+  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
+  await board.ensureColumns();
+  const task = fake.state.addTask({ projectId: project.id, title: 'The thing', column: 'In Progress',
+    labels: ['type:story'] });
+  const epic = fake.state.addTask({ projectId: project.id, title: 'The epic', column: 'In Progress',
+    labels: ['type:epic'] });
+  const remote = makeBare(join(base, 'remote.git'));
+  const seed = makeRepo(join(base, 'seed'), { remote, files: { 'README.md': '# r\n', 'shared.txt': 'one\n' } });
+  git('-C', seed, 'push', '-q', 'origin', 'main');
+  const stateFile = join(base, 'gh.json');
+  const host = githubHost({ repo: 'o/r', remote, gh: fakeGh(join(base, 'bin'), stateFile), mirror: join(base, 'mirror.git'),
+    env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
+  host.fetch();
+  const clone = join(base, 'clone');
+  host.ensureClone(clone, 'main');
+  const posted = [];
+  const keys = {
+    sessionKey: async ({ sessionId }) => {
+      const file = join(base, 'keys', sessionId);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'key');
+      return { file, record: {} };
+    },
+    endSession: async () => [],
+    botUser: () => null,
+  };
+  const o = {
+    paths: statePaths(home), home, pluginDir: ROOT, sandbox: 'off', kaneo: { url: fake.url }, client, keys,
+    env: { PATH: process.env.PATH, HOME: home, ...IDENTITY }, limits: { killGraceMs: 300, cardCostLimitUsd: null },
+    now: () => Date.now(), post: (l) => posted.push(l), noteOnce: (l) => posted.push(l), secrets: () => [TOKEN],
+  };
+  const m = { safetyNet: join(base, 'safety-net-pkg') };
+  const card = await board.getCard(task.id);
+  const ctx = { projectId: project.id, workspaceId: 'ws1', clone, main: 'main', host, board, cards: [card] };
+  const q = createWriteQueue({ perMinute: 100, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    say: (l) => posted.push(l) });
+  const started = [];
+  const runner = {
+    command: () => ({ command: 'x', args: [] }),
+    model: () => 'model-x',
+    start: (spec) => {
+      started.push(spec);
+      return { ended: () => null, stop: async () => {} };
+    },
+    classifyEnd: () => ({ kind: 'ok' }),
+  };
+  const run = (actions, running = null) => act(o, m, ctx, card, actions, q, running, runner);
+  const worktree = join(clone, '.claude', 'worktrees', 'KAN-1-the-thing');
+  const branch = 'feat/KAN-1-the-thing';
+  const head = (ref = branch) => git('-C', clone, 'log', '-1', '--format=%s', ref);
+  const comments = () => fake.state.comments.filter((c) => c.taskId === task.id).map((c) => c.content);
+  return { o, ctx, card, q, run, worktree, branch, head, posted, started, board, task, epic, comments, seed, host,
+    clone, project };
+}
+
+// GitHub's main moves on, and the clone sees it, as a cycle's fetch would.
+function pushToMain(s, file, text) {
+  writeFileSync(join(s.seed, file), text);
+  git(...ID, '-C', s.seed, 'commit', '-q', '-am', `change ${file}`);
+  git('-C', s.seed, 'push', '-q', 'origin', 'main');
+  s.host.fetch();
+  s.host.fetchInto(s.clone);
+}
+
+function commitIn(dir, file, text, message = 'work') {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), text);
+  git(...ID, '-C', dir, 'add', '-A');
+  git(...ID, '-C', dir, 'commit', '-q', '-m', message);
+}
+
+test('act start makes the card worktree from the base and starts the role there with its note', async () => {
+  const s = await setup();
+  const { started } = await s.run([{ kind: 'start', role: 'engineer', task: 2, round: 1, tier: 'standard',
+    reason: 'r', note: 'Use the second option.' }]);
+  assert.ok(started);
+  assert.equal(git('-C', s.worktree, 'branch', '--show-current'), s.branch);
+  assert.equal(git('-C', s.worktree, 'rev-parse', 'HEAD'), git('-C', s.clone, 'rev-parse', 'refs/remotes/origin/main'));
+  const [spec] = s.started;
+  assert.equal(spec.cwd, s.worktree);
+  assert.deepEqual([spec.role, spec.task, spec.round, spec.tier, spec.base], ['engineer', 2, 1, 'standard', 'main']);
+  assert.equal(spec.note, join(s.o.paths.cards, `KAN-1.${spec.sessionId}.note.md`));
+  assert.equal(readFileSync(spec.note, 'utf8'), 'Use the second option.\n');
+});
+
+test('act start reuses a worktree that is there', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'tech-lead', task: 'card', round: 1, tier: 'strong', reason: 'r' }]);
+  commitIn(s.worktree, 'a.txt', 'a\n');
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  assert.equal(s.head(), 'work');
+  assert.equal(s.started.length, 2);
+});
+
+test('act investigate starts the investigator at standard with the finding and its subject in the note', async () => {
+  const s = await setup();
+  const subject = { role: 'engineer', task: 2, round: 3 };
+  const { started } = await s.run([{ kind: 'investigate', about: 'quiet for 20 minutes', subject }]);
+  assert.ok(started);
+  const [spec] = s.started;
+  assert.deepEqual([spec.role, spec.task, spec.round, spec.tier], ['investigator', 2, 1, 'standard']);
+  const note = readFileSync(spec.note, 'utf8');
+  assert.match(note, /quiet for 20 minutes/);
+  assert.match(note, /engineer.*task 2.*round 3/);
+});
+
+test('act stop stops the running session', async () => {
+  const s = await setup();
+  let stopped = 0;
+  await s.run([{ kind: 'stop' }], { stop: async () => void stopped++ });
+  await s.run([{ kind: 'stop' }], null);
+  assert.equal(stopped, 1);
+});
+
+test('act wip-commit commits only when dirty', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  const before = git('-C', s.clone, 'rev-parse', s.branch);
+  await s.run([{ kind: 'wip-commit' }]);
+  assert.equal(git('-C', s.clone, 'rev-parse', s.branch), before);
+  writeFileSync(join(s.worktree, 'half.txt'), 'half done\n');
+  await s.run([{ kind: 'wip-commit' }]);
+  assert.equal(s.head(), 'chore(KAN-1): wip before retry');
+  assert.equal(git('-C', s.worktree, 'status', '--porcelain'), '');
+});
+
+test('act merge-base merges the base in', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  commitIn(s.worktree, 'mine.txt', 'mine\n');
+  pushToMain(s, 'README.md', '# moved on\n');
+  const { events } = await s.run([{ kind: 'merge-base' }]);
+  assert.deepEqual(events, []);
+  assert.equal(readFileSync(join(s.worktree, 'README.md'), 'utf8'), '# moved on\n');
+});
+
+test('act merge-base that conflicts aborts the merge and returns landing-conflict', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  commitIn(s.worktree, 'shared.txt', 'mine\n');
+  pushToMain(s, 'shared.txt', 'theirs\n');
+  const { events } = await s.run([{ kind: 'merge-base' }]);
+  assert.deepEqual(events, [{ kind: 'landing-conflict' }]);
+  assert.equal(git('-C', s.worktree, 'status', '--porcelain'), '');
+  assert.equal(readFileSync(join(s.worktree, 'shared.txt'), 'utf8'), 'mine\n');
+});
+
+test('act ready-to-land removes .scratch before labelling', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  commitIn(s.worktree, '.scratch/the-thing/plan.md', 'plan\n');
+  commitIn(s.worktree, 'feature.txt', 'done\n');
+  // What the branch holds when the label is written.
+  let treeAtLabel = null;
+  const q = { push: (w) => s.q.push(async () => {
+    treeAtLabel ??= git('-C', s.clone, 'ls-tree', '-r', '--name-only', s.branch);
+    await w();
+  }), flush: () => s.q.flush() };
+  await act(s.o, { safetyNet: 'x' }, s.ctx, s.card, [{ kind: 'ready-to-land' }], q, null, null);
+  await q.flush();
+  assert.equal(s.head(), 'chore(KAN-1): remove scratch');
+  assert.ok(!treeAtLabel.includes('.scratch/'), treeAtLabel);
+  assert.ok(treeAtLabel.includes('feature.txt'));
+  assert.ok(!existsSync(join(s.worktree, '.scratch', 'the-thing')));
+  assert.ok((await s.board.getCard(s.task.id)).labels.includes('ready-to-land'));
+});
+
+test('board writes go through the write queue, with secrets redacted', async () => {
+  const s = await setup();
+  const pushed = [];
+  const q = { push: (w) => pushed.push(w), flush: async () => {} };
+  await act(s.o, {}, s.ctx, s.card, [
+    { kind: 'label', name: 'role:engineer' },
+    { kind: 'comment', text: `said ${TOKEN}` },
+    { kind: 'move', column: 'Testing' },
+    { kind: 'unlabel', name: 'role:engineer' },
+  ], q, null, null);
+  assert.equal(pushed.length, 4);
+  assert.deepEqual(s.comments(), []);
+  for (const w of pushed.slice(0, 2)) await w();
+  let card = await s.board.getCard(s.task.id);
+  assert.ok(card.labels.includes('role:engineer'));
+  assert.equal(s.comments().length, 1);
+  assert.ok(!s.comments()[0].includes(TOKEN));
+  for (const w of pushed.slice(2)) await w();
+  card = await s.board.getCard(s.task.id);
+  assert.equal(card.column, 'Testing');
+  assert.ok(!card.labels.includes('role:engineer'));
+});
+
+test('act block moves the card to Blocked with one note, marks it blocked and hands it back', async () => {
+  const s = await setup();
+  mkdirSync(s.o.paths.cards, { recursive: true });
+  const stateFile = join(s.o.paths.cards, 'KAN-1.json');
+  writeFileSync(stateFile, JSON.stringify({ fixRounds: 0, startedAt: 'x', elapsedMs: 0, tokens: { input: 0, output: 0 },
+    sessions: [] }));
+  const question = { text: 'Which way?', options: ['left', 'right'], recommendation: 'left' };
+  await s.run([{ kind: 'block', questions: [question] }]);
+  await s.q.flush();
+  const card = await s.board.getCard(s.task.id);
+  assert.equal(card.column, 'Blocked');
+  assert.equal(s.comments().length, 1);
+  assert.match(s.comments()[0], /Which way\?/);
+  assert.match(s.comments()[0], /Recommendation: left/);
+  assert.equal(JSON.parse(readFileSync(stateFile, 'utf8')).blocked, true);
+  assert.equal(card.assigneeId, 'u_owner');
+});
+
+test('act pause until a time returns it and writes no pause file', async () => {
+  const s = await setup();
+  const until = '2026-12-21T15:00:00.000Z';
+  const out = await s.run([{ kind: 'pause', until }]);
+  assert.equal(out.pauseUntil, until);
+  assert.equal(readPause(s.o.home), null);
+  assert.equal(s.posted.filter((l) => l.includes('paused')).length, 1);
+});
+
+test('act pause with no time pauses the watcher as the user would', async () => {
+  const s = await setup();
+  const out = await s.run([{ kind: 'pause' }]);
+  assert.equal(out.pauseUntil, undefined);
+  assert.equal(readPause(s.o.home)?.by, 'user');
+  assert.equal(s.posted.filter((l) => l.includes('paused')).length, 1);
+});
+
+test('act bug-card makes a Bug in Ready that blocks the named card', async () => {
+  const s = await setup();
+  await s.run([{ kind: 'bug-card', blocks: 'KAN-1', text: 'The parser drops tabs\n\nSeen in task 2.' }]);
+  await s.q.flush();
+  const cards = await s.board.listCards();
+  const bug = cards.find((c) => c.type === 'bug');
+  assert.ok(bug);
+  assert.equal(bug.column, 'Ready');
+  assert.equal(bug.title, 'The parser drops tabs');
+  assert.match(bug.description, /Seen in task 2/);
+  assert.deepEqual(cards.find((c) => c.id === s.epic.id).blockedBy, []);
+  assert.deepEqual(cards.find((c) => c.id === s.task.id).blockedBy, [bug.id]);
+});
