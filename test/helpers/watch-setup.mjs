@@ -198,15 +198,11 @@ export const blockedPr = (t, key, phase = 'blocked') => {
     phase }]));
 };
 
-// --- Budgets ---------------------------------------------------------------------------------------------------
-
 // The fake claude moves the fake clock on; the watcher's `now` reads it.
 export const every5Min = (n) => Array.from({ length: n },
   (_, i) => [{ emit: `build: task ${i + 1}/${n} — step` }, { sleep: 40 }, { advanceClock: 5 * MIN }]).flat();
 
 export const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, uploadLimitBytes, watch, autoUpdate)';
-
-// --- Projects --------------------------------------------------------------------------------------------------
 
 export const project = (extra = []) => [
   { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
