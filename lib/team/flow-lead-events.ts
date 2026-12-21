@@ -14,6 +14,7 @@ import { loadCounters, saveCounters } from './counters-store.ts';
 import { decide } from './decide.ts';
 import { gatherFacts } from './facts.ts';
 import { fillSummary, type Running } from './flow-lead-session.ts';
+import { withShots } from './qa-shots.ts';
 import type { AgentRunner } from './runner.ts';
 import type { Action, Event, TeamSettings } from './types.ts';
 import { userEvents } from './user-moves.ts';
@@ -137,7 +138,7 @@ function holdPr(f: Flow, card: Card, event: Event, actions: Action[]) {
 export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1): Promise<boolean> {
   const { o, m } = f;
   const facts = await gatherFacts(o, ctx, card, o.limits);
-  const given = event.kind === 'session-ended' ? fillSummary(event, facts) : event;
+  const given = event.kind === 'session-ended' ? await withShots(ctx, card, facts, fillSummary(event, facts)) : event;
   const d = decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings);
   const rest = withUnblock(card, event, d.actions).filter((a) => !isStart(a));
   holdPr(f, card, event, d.actions);

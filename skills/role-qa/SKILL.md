@@ -46,7 +46,9 @@ cases. Throwaway scripts live under `$TMPDIR`.
 
 Save every screenshot under `.scratch/<slug>/shots/`, which you keep out of git:
 create it with a `.gitignore` holding `*`. Name each one for its criterion, such
-as `shots/c2-reset-form.png`.
+as `shots/c2-reset-form.png`. The Flow lead uploads the ones your handoff lists
+to the card and links them in your comment; a path outside that folder is
+refused.
 
 Done when every item on the list has passed or failed on the running product,
 and the stack is down.
