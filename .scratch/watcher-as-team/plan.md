@@ -56,7 +56,7 @@ Agreed with the user at the start line. Any move away from it (a module added, m
                                                             └─ handoff.ts, plan.ts, display.ts, types.ts
 ```
 
-Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.ts`, `lib/session.ts` or git helpers. An ESLint `no-restricted-imports` block enforces this (Task 1).
+Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.ts`, `lib/session.ts` or git helpers. An ESLint `no-restricted-imports` block enforces this (Task 3).
 
 ### Files: one line each (job, rough size)
 
@@ -95,7 +95,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - `lib/watch.ts`: the entry point only: `runWatcher`, `runCycle` and the back-off loop. ~130
 
 **Watchdog, `lib/watchdog/`:**
-- `judge.ts` (pure): issues from status age, session activity, the flag already raised, and now. ~90
+- `judge.ts` (pure): issues from status age (frozen after `watchdogFrozenMinutes`, default 15), session activity, the flag already raised, and now. ~90
 - `ticket.ts` (pure): the checklist text, open, update, close, and never reopen. ~90
 - `run.ts`: a 60-second loop that reads `status.json`, writes the flag, writes the ticket through `lib/board.ts`, and falls back to `events.log` when Kaneo is down. ~150
 
@@ -139,17 +139,18 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 ### What happens to `lib/watch.ts`
 
 - **Deleted:** the build path, about 1,000 lines (`runCard`, `buildOne`, `wrapUp`'s session, `supervise`, `verdict`, `sessionOutcome`, `startCard`, `watchMoves`, `endState`, `FIX_LINE`, `PROGRESS_LINE`, `supervisionTick`, the stall kill and the end-state grace).
-- **Moved:** the session spawn plumbing (`onVm`, `inContainer`, `claudeArgs`, settings, wrappers, hooks, git config, keys per session) goes to `team/role-session.ts`. The transcript keeping and readable-record upload (TEMPER-88) and the quiet "still running" line (TEMPER-92) move with it and are kept per role session.
-- **Split:** the rest is split, unchanged, into the `lib/watch/*` files above.
+- **Order:** first, the whole file is split move-only into `lib/watch/*` (Task 1), with the build path parked in `lib/watch/card-run.ts` and the spawn plumbing in `lib/watch/card-spawn.ts`. Every existing test passes unchanged after each move. Only then is the team built on top (Tasks 4–12), and the old build path deleted (Task 12). Moving and changing never share a task.
+- **Moved:** the session spawn plumbing (`onVm`, `inContainer`, `claudeArgs`, settings, wrappers, hooks, git config, keys per session) goes to `team/role-session.ts`, by a move-only commit before any change (Task 10). The transcript keeping and readable-record upload (TEMPER-88) and the quiet "still running" line (TEMPER-92) move with it and are kept per role session.
+- **Split:** the rest is split, unchanged, into the `lib/watch/*` files above (Task 1). Until Task 12, `lib/watch.ts` re-exports the names today's tests import, and Task 12 points those tests at the new homes and drops the re-exports.
 - **What's left:** `lib/watch.ts` keeps only the entry point. Every importer (`lib/vm/*`, the tests) imports from the new homes, with no re-export facade.
-- **Tests:** `test/watch.test.mjs` is split by area to match, the single-session tests are deleted with their code, and tests of kept behaviour that drove `/temper:card` are re-pointed at a role session.
+- **Tests:** `test/watch.test.mjs` is split by area to match, move-only (Task 2), the single-session tests are deleted with their code, and tests of kept behaviour that drove `/temper:card` are re-pointed at a role session.
 
 ## Global Constraints
 
 - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
 - Commit subjects are `<type>(TEMPER-98): <what>`, lowercase, at most 80 characters, with no body and no trailer: not even Co-Authored-By. One logical change per commit.
 - The decision core (`lib/team/{types,handoff,plan,models,pipeline,escalate,user-moves,qa-levels,exits,display,decide}.ts`) imports no `node:*` module and no I/O module.
-- No new file over 400 lines and no function over 60 lines in `lib/team/**`, `lib/watch/**` or `lib/watchdog/**` (lint-enforced from Task 1).
+- No new file over 400 lines and no function over 60 lines in `lib/team/**`, `lib/watch/**` or `lib/watchdog/**` (lint-enforced from Task 3, with temporary ignores that Tasks 10, 12 and 17 remove).
 - Values from the card:
   - Points are 1, 2, 3, 5, 8 or 13, and a card is built only at 5 or less.
   - Question caps are 3 per task and 3 per card (settings `questionsPerTask`, `questionsPerCard`), reset by the user's `Answer:`.
@@ -170,22 +171,55 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 
 ## Review Focus
 
-1. **A handoff from an older round, or a file with no `done` line, beside a fresh one:** only the session that just ran counts, and a half-written file is not a handoff. Tested in Task 2 (`handoff.test.ts`) and Task 4 (`pipeline.test.ts`).
-2. **A watcher restart while a role session is still running:** the session is reaped, leftover work is committed as WIP, and the role is retried once, never twice. Tested in Task 7 (`decide.test.ts`, "restart mid-session") and Task 10 (seam 1b "dead session retried").
-3. **An `Answer:` written by the bot, on a card that isn't Blocked, or on a watchdog ticket:** ignored. Tested in Task 5 (`user-moves.test.ts`).
-4. **Kaneo rate-limits or fails during a batch of board writes:** writes are kept and retried in order, and the decision is not repeated. Tested in Task 9 (`write-queue.test.ts`).
-5. **A plan with a malformed task line (no model, or an unknown model):** Path C to the Tech lead, never a crash or a default model. Tested in Task 2 (`plan.test.ts`) and Task 7.
+1. **A handoff from an older round, or a file with no `done` line, beside a fresh one:** only the session that just ran counts, and a half-written file is not a handoff. Tested in Task 4 (`handoff.test.ts`) and Task 6 (`pipeline.test.ts`).
+2. **A watcher restart while a role session is still running:** the session is reaped, leftover work is committed as WIP, and the role is retried once, never twice. Tested in Task 9 (`decide.test.ts`, "restart mid-session") and Task 12 (seam 1b "dead session retried").
+3. **An `Answer:` written by the bot, on a card that isn't Blocked, or on a watchdog ticket:** ignored. Tested in Task 7 (`user-moves.test.ts`).
+4. **Kaneo rate-limits or fails during a batch of board writes:** writes are kept and retried in order, and the decision is not repeated. Tested in Task 11 (`write-queue.test.ts`).
+5. **A plan with a malformed task line (no model, or an unknown model):** Path C to the Tech lead, never a crash or a default model. Tested in Task 4 (`plan.test.ts`) and Task 9.
 
 ---
 
-### Task 1: lint limits for the new code
+### Task 1: split today's `lib/watch.ts` into `lib/watch/*`, move only
+
+- Model: Sonnet — a mechanical move, no behaviour change
+- Files: lib/watch/{settings,options,status,boards,card-state,landing,follow-ups,keys,refusals,cycle,card-spawn,card-run}.ts, lib/watch.ts, lib/vm/*.ts (imports only)
+
+**Interfaces:**
+- Every function, type and constant keeps its name, signature and body. Only its module changes:
+  - the kept groups go to their homes in the Code design;
+  - the spawn plumbing (`onVm`, `inContainer`, `claudeArgs`, the settings, wrappers, hooks and git config writers) goes to `lib/watch/card-spawn.ts`;
+  - the old build path (`runCard`, `buildOne`, `wrapUp`, `supervise`, `verdict`, `sessionOutcome`, the transcript and comment helpers, `FIX_LINE`, `PROGRESS_LINE`, `supervisionTick`) goes to `lib/watch/card-run.ts`, to be deleted in Task 12.
+- `lib/vm/*` importers point at the new homes.
+- `lib/watch.ts` keeps the entry point, plus re-exports of exactly the names the tests import today (`FIX_LINE`, `SANDBOX_NOT_BUILT`, `SANDBOX_UNFINISHED_WARNING`, `UNSANDBOXED_WARNING`, `readWatchSettings`, `runCycle`, `runWatcher`, `supervisionTick`), so that no test changes.
+
+- [ ] **Step 1:** Move one group per commit, in this order: settings, options, status, keys, refusals, card-state, boards, landing, follow-ups, card-spawn, card-run, cycle. Each is a cut and paste, plus imports and exports, and nothing else.
+- [ ] **Step 2: After each move**, run `pnpm typecheck` and `node --test test/watch.test.mjs test/version-manager.test.mjs`, plus the `test/vm-*.test.ts` files that import the moved names. Expected: PASS, with no test file changed (`git diff --stat -- test` is empty).
+- [ ] **Step 3: Commit each move** as `refactor(TEMPER-98): move <group> out of watch.ts`.
+
+### Task 2: split `test/watch.test.mjs` by area, move only
+
+- Model: Sonnet — a mechanical move
+- Files: test/watch.test.mjs (deleted), test/helpers/watch-setup.mjs, test/watch-{build,landing,keys,boards,status-pause,sandbox,time-cost,settings}.test.mjs
+
+**Interfaces:**
+- The shared setup (lines 1–212 today, plus the helpers further down) moves to `test/helpers/watch-setup.mjs`.
+- Each test moves word for word into its area file, with `watch-build.test.mjs` holding the single-session tests that Task 12 deletes.
+- The total test count is unchanged, and so is each test's body.
+
+- [ ] **Step 1: Move the setup**, then the tests, area by area.
+- [ ] **Step 2: Run** `node --test test/watch-*.test.mjs`. Expected: PASS, with the same count as `test/watch.test.mjs` had (239).
+- [ ] **Step 3: Commit** `test(TEMPER-98): split the watcher tests by area`.
+
+### Task 3: lint limits for the new code
 
 - Model: Haiku — exact config, given below
 - Files: eslint.config.js, test/lint-limits.test.ts
 
-**Interfaces:** Produces lint rules that every later task must pass. Run as part of `pnpm lint`.
+**Interfaces:**
+- Produces lint rules that every later task must pass, run as part of `pnpm lint`.
+- `lib/watch/card-run.ts` and `lib/watch/card-spawn.ts` are listed in a temporary `ignores` for the size rules. Task 10 removes the `card-spawn.ts` entry and Task 12 the `card-run.ts` entry.
 
-- [ ] **Step 1: Write the failing test** `test/lint-limits.test.ts`, using ESLint's `Linter`/`ESLint` API on `eslint.config.js`:
+- [ ] **Step 1: Write the failing test** `test/lint-limits.test.ts`, using ESLint's `ESLint` API on `eslint.config.js`:
   - `'a 401-line file under lib/team is refused'`: lint text of 401 lines at the path `lib/team/x.ts` and assert a `max-lines` message.
   - `'the decision core cannot import node:fs'`: `import fs from 'node:fs';` at `lib/team/decide.ts` gives a `no-restricted-imports` message.
   - `'lib/land.ts is not limited'`: 401 lines at `lib/land.ts` give no `max-lines` message.
@@ -194,11 +228,11 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - For `files: ['lib/team/**/*.ts','lib/watch/**/*.ts','lib/watchdog/**/*.ts','lib/watch.ts']`: `max-lines: ['error', {max: 400, skipBlankLines: true, skipComments: true}]`, `max-lines-per-function: ['error', {max: 60, skipBlankLines: true, skipComments: true}]`, `complexity: ['error', 12]`.
   - For the core files listed in Global Constraints: `no-restricted-imports` with patterns `node:*`, `**/board.ts`, `**/kaneo.ts`, `**/session.ts`, `**/safe-git.ts`, `**/land.ts`.
 
-  Until Task 11, `lib/watch.ts` is still too long, so add it to the first block only in Task 11.
-- [ ] **Step 4: Run** the test. Expected: PASS.
+  A moved file from Task 1 that breaks a size, function-size or complexity rule is not reshaped here. List it in the temporary ignores with a comment naming the task that fixes it: Task 12 for `card-run.ts`, and Task 17 for the kept watcher files.
+- [ ] **Step 4: Run** the test and `pnpm exec eslint lib/watch lib/watch.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `chore(TEMPER-98): lint size, complexity and purity limits for team code`.
 
-### Task 2: the handoff and plan contracts
+### Task 4: the handoff and plan contracts
 
 - Model: Sonnet — two parsers, described in words
 - Files: lib/team/types.ts, lib/team/handoff.ts, lib/team/plan.ts, test/team-handoff.test.ts, test/team-plan.test.ts
@@ -210,7 +244,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `type TaskRef = number | 'card'`
   - `type Handoff = { task: TaskRef; role: Role; round: number; sessionId: string; fields: Record<string, string|string[]>; questions: string[]; stuck: string|null }`
   - `type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[] }`
-  - plus the `CardFacts`, `Counters`, `Event`, `Action`, `Decision` and `TeamSettings` given in Task 7 (declare them all here, so later tasks only consume them).
+  - plus the `CardFacts`, `Counters`, `Event`, `Action`, `Decision` and `TeamSettings` given in Task 9 (declare them all here, so later tasks only consume them).
 - Produces in `handoff.ts`:
   - `handoffName(task, role, round, sessionId): string`
   - `parseHandoffName(file): {task, role, round, sessionId} | null`
@@ -234,7 +268,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): handoff and plan contracts for role sessions`.
 
-### Task 3: model choice
+### Task 5: model choice
 
 - Model: Haiku — exact rules from Global Constraints
 - Files: lib/team/models.ts, test/team-models.test.ts
@@ -261,7 +295,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the test. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): engineer and reviewer model rules`.
 
-### Task 4: the pipeline: the next step from committed handoffs
+### Task 6: the pipeline: the next step from committed handoffs
 
 - Model: Opus — the core state machine
 - Files: lib/team/pipeline.ts, test/team-pipeline.test.ts
@@ -300,7 +334,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the test. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): role pipeline per card type from committed handoffs`.
 
-### Task 5: user moves and unblocking
+### Task 7: user moves and unblocking
 
 - Model: Sonnet
 - Files: lib/team/user-moves.ts, test/team-user-moves.test.ts
@@ -321,7 +355,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the test. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): read answers and board moves on blocked cards`.
 
-### Task 6: escalation, guards and exits
+### Task 8: escalation, guards and exits
 
 - Model: Opus — the loop guards are subtle
 - Files: lib/team/escalate.ts, lib/team/exits.ts, lib/team/qa-levels.ts, test/team-escalate.test.ts, test/team-exits.test.ts, test/team-qa-levels.test.ts
@@ -359,12 +393,12 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): escalation paths, loop guards and exit kinds`.
 
-### Task 7: `decide`, and what the card shows
+### Task 9: `decide`, and what the card shows
 
 - Model: Opus — composes the whole core
 - Files: lib/team/decide.ts, lib/team/display.ts, (types in lib/team/types.ts), test/team-decide.test.ts, test/team-display.test.ts
 
-**Interfaces (declared in `types.ts` in Task 2, implemented here):**
+**Interfaces (declared in `types.ts` in Task 4, implemented here):**
 - `CardFacts = { ticket; type; column; labels; points: number|null; slug; base; qaFileOnMain: boolean; plan: PlanTask[]|{error}|null; handoffs: Handoff[]; dependsOnBlocked: boolean; prChangesRequested: string[]|null; costUsd: number; costLimitUsd: number|null }`
 - `Counters = { trail: Role[]; questions: {perTask: Record<string,number>; card: number}; fixHistory: Record<string,{round:number; findingIds:string[]}[]>; retries: number; looks: ('working'|'stuck')[]; checkFailures: number; qaFailures: Record<'1'|'2'|'3', number> }`
 - `Event`:
@@ -404,10 +438,10 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): the flow lead's decide and card display`.
 
-### Task 8: role sessions that run without being awaited
+### Task 10: role sessions that run without being awaited
 
 - Model: Opus — moves risky spawn code
-- Files: lib/team/role-session.ts, lib/watch.ts (removes the moved code), test/team-role-session.test.mjs
+- Files: lib/watch/card-spawn.ts → lib/team/role-session.ts (git mv), lib/watch/card-run.ts (imports), eslint.config.js (drops the card-spawn ignore), test/helpers/fake-claude.mjs, test/team-role-session.test.mjs
 
 **Interfaces:**
 - Consumes: `startSession` (`lib/session.ts`), `writeSessionSettings`, the keys, `card-container`, `transcripts`, `session-record` and `relay.parseStreamLine`.
@@ -415,9 +449,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `startRole(o: Options, ctx: Ctx, card: Card, step: {role, task, round, model, sessionId, base}, worktree: string): RoleSession`
   - `type RoleSession = { sessionId; role; startedAt; poll(now): {state: 'running'; lastActivityAt} | {state: 'ended'; exit: {code, signal, lastLines, result}; usage: Usage|null}; stop(): Promise<void> }`
   - `keepRecord(o, ctx, card, session): Promise<{readable?: string; links?}>`, which reuses the TEMPER-88 upload.
-- Moved unchanged:
-  - from `watch.ts`: `onVm`, `inContainer`, `claudeArgs`, `writeCardSettings`, `writeWrappers`, `writeHooks`, `writeCardGitConfig`, and the quiet "still running" line;
-  - per-session keys, named `temper <ticket> <session id>`.
+- Moved unchanged first, in its own commit: `lib/watch/card-spawn.ts` becomes `lib/team/role-session.ts` with `git mv`, and only imports are updated (`refactor(TEMPER-98): move card spawning to lib/team`). This keeps `onVm`, `inContainer`, `claudeArgs`, `writeCardSettings`, `writeWrappers`, `writeHooks` and `writeCardGitConfig`, the quiet "still running" line, and per-session keys named `temper <ticket> <session id>`. The existing watcher tests pass unchanged after it.
 - Changed: the prompt becomes contract 1, and `--model` is added.
 - [ ] **Step 1: Write the failing tests** (they spawn the fake claude from `test/helpers/fake-claude.mjs`, extended in this task to key on `<ticket>:<role>#<round>`, then `<ticket>:<role>`, then `<role>`, then `<ticket>`, then `*`, and given a `handoff: {task, role, round, fields}` action that writes and commits the handoff in its cwd):
   - `'startRole returns before the session ends'`: a script with `sleep: 500`; `poll` says running immediately.
@@ -425,11 +457,11 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `'poll reports the end with usage from the result'`
   - `'the session key is deleted after the session ends'`
 - [ ] **Step 2: Run** `node --test test/team-role-session.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Move the code, then implement `startRole` and `poll`.**
+- [ ] **Step 3: Implement `startRole` and `poll`** in a second commit, on top of the move. The old `runCard` keeps working through the unchanged functions until Task 12.
 - [ ] **Step 4: Run** the test. Expected: PASS.
-- [ ] **Step 5: Commit** `refactor(TEMPER-98): move session spawning into role sessions run unawaited`.
+- [ ] **Step 5: Commit** `feat(TEMPER-98): role sessions that start without being awaited`.
 
-### Task 9: facts, actions, the write queue and counters
+### Task 11: facts, actions, the write queue and counters
 
 - Model: Sonnet — I/O described in words
 - Files: lib/team/facts.ts, lib/team/act.ts, lib/team/write-queue.ts, lib/team/counters-store.ts, test/team-write-queue.test.ts, test/team-act.test.mjs
@@ -456,10 +488,10 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): flow lead facts, actions, write queue and counters`.
 
-### Task 10: the Flow lead takes over the cycle
+### Task 12: the Flow lead takes over the cycle
 
 - Model: Opus — removes the old build
-- Files: lib/team/flow-lead.ts, lib/watch.ts, test/watch.test.mjs (old single-session tests deleted), test/team-flow.test.mjs (seam 1b), test/version-manager.test.mjs
+- Files: lib/team/flow-lead.ts, lib/watch/cycle.ts, lib/watch/landing.ts, lib/watch/card-run.ts (deleted), lib/watch.ts (re-exports dropped), eslint.config.js (drops the card-run ignore), test/watch-build.test.mjs (deleted), test/watch-*.test.mjs (re-pointed), test/team-flow.test.mjs (seam 1b), test/version-manager.test.mjs
 
 **Interfaces:**
 - Produces: `createFlowLead(o): { tick(m: Memo, ctxs: Ctx[]): Promise<void>; running(): RoleSession|null; stopAll(): Promise<void> }`.
@@ -481,42 +513,30 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `'an epic's last landing starts QA L2 on the project branch'`
 
   These go in `test/team-flow.test.mjs` as facts-level tests of `act`/landing, not whole-process tests.
-- [ ] **Step 1: Write the five seam 1b tests** in `test/team-flow.test.mjs`, reusing `watch.test.mjs`'s `setup` (moved to `test/helpers/watch-setup.mjs`):
+- [ ] **Step 1: Write the five seam 1b tests** in `test/team-flow.test.mjs`, reusing `test/helpers/watch-setup.mjs` (from Task 2):
   - `'claim to PR: tech lead, one task engineer and reviewer, QA, check, then landed as a PR'`
   - `'a dead session is retried once with its work saved as WIP'`
   - `'never waits: while a role session sleeps, the board is polled and status.json lastPollAt advances'`
   - `'Blocked, then the user Answer:, then the card continues with the top role'`
   - `'a usage-limit exit pauses the watcher and posts one line'`
 - [ ] **Step 2: Run** `node --test test/team-flow.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement `flow-lead.ts`.** Wire it into `cycle`, then delete from `watch.ts` the build path listed in the Code design.
-- [ ] **Step 4: Rework `test/watch.test.mjs`:**
-  - **Delete** the tests the map marks OLD-BUILD: fix lines, stall, still-running and transcript, session comment, verdict, linger, late progress line, and `/temper:card` resume wording.
+- [ ] **Step 3: Implement `flow-lead.ts`.** Wire it into `cycle` in place of `buildOne`, then delete `lib/watch/card-run.ts`, its lint ignore, and the re-exports in `lib/watch.ts`.
+- [ ] **Step 4: Rework the watcher tests:**
+  - **Delete** `test/watch-build.test.mjs`, which holds the tests the map marks OLD-BUILD: fix lines, stall, still-running and transcript, session comment, verdict, linger, late progress line, and `/temper:card` resume wording.
   - **Re-point** the VIA tests at a role session. The prompt assertions become `/temper:role-tech-lead <T> task=card round=1 session=… base=<b>`. Tests that needed a built branch use a `handoff` + `commit` script, or seed the branch and label directly.
+  - **Re-point** imports of `lib/watch.ts` at the new homes.
   - **Keep** the DIRECT tests unchanged.
   - **`version-manager.test.mjs`:** update its `cardScript` the same way.
-- [ ] **Step 5: Run** `node --test test/team-flow.test.mjs test/watch.test.mjs test/version-manager.test.mjs`. Expected: PASS.
+- [ ] **Step 5: Run** `node --test test/team-flow.test.mjs test/watch-*.test.mjs test/version-manager.test.mjs` and `pnpm exec eslint lib/watch lib/watch.ts lib/team`. Expected: PASS, with no lint ignores left.
 - [ ] **Step 6: Commit** `feat(TEMPER-98): the flow lead runs cards as role sessions and never waits`.
 
-### Task 11: split what remains of `watch.ts`
-
-- Model: Sonnet — a move-only refactor
-- Files: lib/watch/{settings,options,status,boards,card-state,landing,follow-ups,keys,refusals,cycle}.ts, lib/watch.ts, lib/vm/*.ts (imports), test/watch-*.test.mjs (split from test/watch.test.mjs by area), eslint.config.js (adds lib/watch.ts to the limits)
-
-**Interfaces:** the exported names are unchanged. Only their modules change, as listed in the Code design.
-
-- [ ] **Step 1: Move each group into its file**, behaviour unchanged. Update every importer (`lib/vm/*`, `lib/team/*`, the tests). Add no re-exports.
-- [ ] **Step 2: Split `test/watch.test.mjs`** into `watch-landing`, `watch-keys`, `watch-boards`, `watch-status-pause`, `watch-sandbox`, `watch-time-cost` and `watch-settings` `.test.mjs` files, each under 1,000 lines, sharing `test/helpers/watch-setup.mjs`.
-- [ ] **Step 3: Run** `node --test test/watch-*.test.mjs` and `pnpm typecheck`. Expected: PASS, with the same test count as before the split.
-- [ ] **Step 4: Run** `pnpm exec eslint lib/watch lib/watch.ts lib/team`. Expected: no errors.
-- [ ] **Step 5: Commit** `refactor(TEMPER-98): split the watcher into one-job modules`.
-
-### Task 12: the watchdog
+### Task 13: the watchdog
 
 - Model: Sonnet
 - Files: lib/watchdog/{judge,ticket,run}.ts, lib/bin/temper.ts, lib/vm/{service,install,uninstall,status,logs,update,checks}.ts, lib/paths.ts, test/watchdog.test.ts, test/watchdog-run.test.mjs, test/vm-*.test.ts (unit expectations)
 
 **Interfaces:**
-- `judge({status, now, quietMinutes, flagRaised}): Issue[]`, where `Issue = {kind: 'watcher-frozen'|'quiet-session'; since; ticket?}`. The watcher is frozen when `now - lastPollAt > 5 × 60 s`. A session is quiet when `now - session.lastActivityAt ≥ quietMinutes`.
+- `judge({status, now, quietMinutes, frozenMinutes, flagRaised}): Issue[]`, where `Issue = {kind: 'watcher-frozen'|'quiet-session'; since; ticket?}`. The watcher is frozen when `now - lastPollAt > frozenMinutes` (a setting, `watchdogFrozenMinutes`, default 15). A session is quiet when `now - session.lastActivityAt ≥ quietMinutes`.
 - `ticketText(open: Issue[], resolved: Issue[]): string`, and `ticketMove(existing: {column}|null, open: Issue[]): 'create'|'update'|'close'|'none'`. A closed ticket is never reopened: a new issue creates a new ticket.
 - `runWatchdog(o: {home, client, now, sleep, signal}): Promise<void>`, with a 60-second loop.
 - A hidden `temper watchdog` verb, like `run`.
@@ -525,7 +545,8 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
   - `temper logs` shows both units.
   - `STATE_FILES` allows `watchdog-flag.json` and `watchdog.json`.
 - [ ] **Step 1: Write the failing tests:**
-  - `'a poll older than 5 minutes is a frozen watcher'`
+  - `'a poll older than 15 minutes is a frozen watcher, and 14 minutes is not'`
+  - `'the frozen threshold follows the watchdogFrozenMinutes setting'`
   - `'a 15-minute quiet session raises the flag once'`
   - `'one ticket per board with a checklist'`
   - `'all resolved closes the ticket'`
@@ -538,7 +559,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** those tests and `node --test test/vm-install.test.ts test/vm-uninstall.test.ts test/vm-status.test.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): a separate watchdog service with one ticket per board`.
 
-### Task 13: the role skills
+### Task 14: the role skills
 
 - Model: Opus — skill text that drives every session
 - Files:
@@ -581,7 +602,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): one skill per role, replacing the card skill`.
 
-### Task 14: `/temper:team`, the QA-file offer and the references
+### Task 15: `/temper:team`, the QA-file offer and the references
 
 - Model: Sonnet
 - Files:
@@ -607,7 +628,7 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-98): /temper:team for every size with points and a qa file gate`.
 
-### Task 15: an eval case per role
+### Task 16: an eval case per role
 
 - Model: Sonnet
 - Files: `evals/role-<role>-<case>/{prompt.md,graders/*.md}` for six roles (two cases each), `README.md` (how to run), `test/evals-layout.test.ts`
@@ -622,20 +643,33 @@ Rule: nothing under the pure core imports `node:*`, `lib/board.ts`, `lib/kaneo.t
 - [ ] **Step 4: Run** the test. Expected: PASS.
 - [ ] **Step 5: Commit** `test(TEMPER-98): eval cases per role, run on demand`.
 
+### Task 17: reshape the kept watcher functions over the limits, behaviour unchanged
+
+- Model: Sonnet — a refactor under existing tests
+- Files: the `lib/watch/*.ts` files still in Task 3's temporary ignores, and eslint.config.js (the last ignores removed)
+
+**Interfaces:** the exported names and behaviour are unchanged. Only the function bodies are split into named helpers in the same file, or moved to a new one-job file under `lib/watch/`. A new file is recorded as a ruling.
+
+- [ ] **Step 1:** Run `pnpm exec eslint lib/watch` with the ignores removed, and list the failures.
+- [ ] **Step 2:** Reshape one function per commit. After each, run the `test/watch-*.test.mjs` file for that area. Expected: PASS, with no test changed.
+- [ ] **Step 3:** Run `pnpm exec eslint lib/watch lib/watch.ts lib/team lib/watchdog`. Expected: no errors, and no ignores left in `eslint.config.js`.
+- [ ] **Step 4: Commit** each reshape as `refactor(TEMPER-98): split <function> into named steps`.
+
 ## Self-review notes
 
 - **Spec coverage:**
-  - Stories 1–12 → Task 14
-  - 13–22 → Tasks 4, 7, 9 and 10
-  - 23–31 → Tasks 4, 7 and 13
-  - 32–39 → Tasks 3, 4, 6 and 13
-  - 40–48 → Tasks 4, 6, 9 and 13
-  - 49–51 → Tasks 4, 7 and 13
-  - 52–64 → Tasks 6, 7, 8, 9 and 10
-  - 65–76 → Tasks 5, 7 and 9
-  - 77–79 → Tasks 6, 7 and 9 (main is merged into the project branch at each landing by `watch/landing.ts`, changed in Task 10)
-  - 80–84 → Task 12
-  - 85–88 → the Code design and Tasks 1 and 11
-  - 89 → Task 15
+  - Stories 1–12 → Task 15
+  - 13–22 → Tasks 6, 9, 11 and 12
+  - 23–31 → Tasks 6, 9 and 14
+  - 32–39 → Tasks 5, 6, 8 and 14
+  - 40–48 → Tasks 6, 8, 11 and 14
+  - 49–51 → Tasks 6, 9 and 14
+  - 52–64 → Tasks 8, 9, 10, 11 and 12
+  - 65–76 → Tasks 7, 9 and 11
+  - 77–79 → Tasks 8, 11 and 12
+  - 80–84 → Task 13
+  - 85–88 → the Code design and Tasks 1, 2, 3 and 17
+  - 89 → Task 16
   - 90 → TEMPER-101
 - **Cost limit:** kept from today (`temper limits`), and now summed across role sessions (`facts.costUsd`).
+- **Order (the user's ruling at the start line):** move first (Tasks 1–2), then build (3–16), then reshape what was only moved (17). Moving and changing never share a task or a commit.
