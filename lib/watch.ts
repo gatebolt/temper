@@ -4,7 +4,7 @@ import type { Transcript, TreeText } from './session-comment.ts';
 import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { createBoard, isTemperComment, listSeen, movedTo } from './board.ts';
+import { isTemperComment, movedTo } from './board.ts';
 import type { Card, Comment } from './board.ts';
 import { redact } from './events.ts';
 import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
@@ -43,7 +43,6 @@ import type { SessionRecord, Summary } from './session-record.ts';
 import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonForms } from './transcripts.ts';
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
-import { resolveWatchList } from './watch-list.ts';
 import {
   COLUMN,
   LABEL,
@@ -82,13 +81,11 @@ import {
   saveBoardState,
   sessionsOf,
 } from './watch/card-state.ts';
-import { rightsProblem } from './watch/bot-rights.ts';
-import { forbidden, isForbidden, onBoard, skip } from './watch/forbidden.ts';
+import { forbidden, isForbidden, onBoard } from './watch/forbidden.ts';
 import { assignBot, handBack, handBackLeftovers } from './watch/assignment.ts';
 import { block, watcherFixRound } from './watch/block.ts';
 import { logTime, refreshTimeAndCost } from './watch/time-entries.ts';
-import { openClone } from './watch/clone.ts';
-import type { Cloned } from './watch/clone.ts';
+import { noteUntyped, openBoards, refresh } from './watch/boards.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -102,76 +99,8 @@ function formatLimit(ms: number) {
   return `${ms} ms`;
 }
 
-function noteUntyped(o: Options, m: Memo, cards: Card[]) {
-  for (const c of cards.filter((x) => x.type === null && x.column === COLUMN.ready && !m.untyped.has(x.id))) {
-    m.untyped.add(c.id);
-    o.post(`watch: note — card ${c.ticket} is in Ready without a type: label; it won't be built`);
-  }
-}
-
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
-
-// A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
-async function openBoards(o: CycleOptions, m: Memo) {
-  const ctxs: Ctx[] = [];
-  const seen = new Set();
-  const { boards, problems } = resolveWatchList(o.watch, await listSeen(o.client));
-  for (const problem of problems) o.post(`watch: bad entry — ${problem}`);
-  if (problems.length) {
-    const n = problems.length;
-    throw new WatchRefused(
-      `the watch list in ~/.config/temper/watch.json has ${n} bad ${n === 1 ? 'entry' : 'entries'}; ` +
-        'fix it with temper boards',
-    );
-  }
-  for (const project of boards) {
-    seen.add(project.id);
-    const name = `${project.name} (${project.github})`;
-    const why = await rightsProblem(o, m, project.workspaceId);
-    if (why) {
-      skip(o, m, project.id, name, why);
-      continue;
-    }
-    const opened = openClone(o, project);
-    if (opened.problem) {
-      if (m.waiting.get(project.id) !== opened.problem) o.post(`watch: waiting — ${name}: ${opened.problem}`);
-      m.waiting.set(project.id, opened.problem);
-      m.skipped.set(project.id, {
-        name,
-        reason: redact(opened.problem, o.secrets()),
-        passes: opened.passes ?? false,
-        fix: opened.fix ?? null,
-      });
-      continue;
-    }
-    m.waiting.delete(project.id);
-    const board = createBoard({
-      client: o.client,
-      projectId: project.id,
-      workspaceId: project.workspaceId,
-      events: o.post,
-      fetch: o.fetch,
-    });
-    let cards: Card[];
-    try {
-      cards = await board.listCards();
-    } catch (err) {
-      if (!isForbidden(err)) throw err;
-      forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
-      continue;
-    }
-    m.skipped.delete(project.id);
-    ctxs.push({ projectId: project.id, workspaceId: project.workspaceId, name, board, ...(opened as Cloned), cards });
-  }
-  for (const id of m.waiting.keys()) if (!seen.has(id)) m.waiting.delete(id);
-  for (const id of m.skipped.keys()) if (!seen.has(id)) m.skipped.delete(id);
-  return ctxs;
-}
-
-async function refresh(ctx: Ctx) {
-  ctx.cards = await ctx.board.listCards();
-}
 
 // An Initiative put back in Ready (from Blocked, say) is picked up again.
 async function resumeInitiatives(ctx: Ctx) {
