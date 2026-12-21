@@ -2,18 +2,18 @@
 // branch is read in the clone by its ref, never by git inside the card's worktree; GitHub's main is read in the
 // watcher's mirror, which no card session can write.
 import type { Card } from '../board.ts';
-import type { PrReview } from '../githost/github.ts';
 import { prStore } from '../prs.ts';
 import { runGitAsync } from '../safe-git.ts';
 import { loadCardState } from '../watch/card-state.ts';
 import { baseOf } from '../watch/landing.ts';
-import type { CycleOptions, Ctx } from '../watch/options.ts';
+import { type CycleOptions, type Ctx, firstLine } from '../watch/options.ts';
 import type { Limits } from '../watch/settings.ts';
 import { COLUMN } from '../workflow.ts';
 import { cardBranch } from './branch.ts';
 import { startedSessions } from './counters-store.ts';
 import { parseHandoff } from './handoff.ts';
 import { parsePlan } from './plan.ts';
+import { changeRequests } from './pr-feedback.ts';
 import type { CardFacts, CardType, Handoff } from './types.ts';
 
 const QA_FILE = '.claude/skills/qa/SKILL.md';
@@ -92,20 +92,36 @@ const openBugs = (ctx: Ctx, card: Card) =>
 const dependsOnBlocked = (ctx: Ctx, card: Card) =>
   card.blockedBy.some((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
 
-// A reviewer's verdict is their latest approval, change request or dismissal; a comment changes none. Only the user's
-// own reviews count (the account the watcher's gh acts as): anyone else's text would become an engineer's
-// instructions.
-const VERDICTS = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
-function currentChangeRequests(reviews: PrReview[], user: string) {
-  const latest = [...reviews].reverse().find((r) => r.login === user && VERDICTS.has(r.state));
-  return latest?.state === 'CHANGES_REQUESTED' ? [{ id: latest.id, text: latest.body }] : [];
+// The user's login, or null while gh can't say: the review check is then skipped, said once per failure streak.
+const viewerFailing = new Set<string>();
+function viewerOf(o: CycleOptions, ctx: Ctx): string | null {
+  try {
+    const login = ctx.host.viewer();
+    viewerFailing.delete(ctx.host.repo);
+    return login;
+  } catch (err) {
+    if (!viewerFailing.has(ctx.host.repo))
+      o.post(`watch: note — PR review check skipped on ${ctx.host.repo}: gh can't say who you are (${firstLine(err)})`);
+    viewerFailing.add(ctx.host.repo);
+    return null;
+  }
 }
 
-// The user's change request still standing on the card's PR while it waits on review, else null.
+// The feedback on the card's PR that asks for a change while it waits on review (pr-feedback.ts), else null.
 function changesRequested(o: CycleOptions, ctx: Ctx, card: Card): CardFacts['prChangesRequested'] {
   const rec = prStore(o.paths.prs).get(card.id);
   if (rec?.phase !== 'review') return null;
-  return currentChangeRequests(ctx.host.reviews(rec.number), ctx.host.viewer());
+  const viewer = viewerOf(o, ctx);
+  if (viewer === null) return null;
+  const { host } = ctx;
+  const n = rec.number;
+  return changeRequests({
+    reviews: host.reviews(n),
+    comments: host.comments(n),
+    viewer,
+    pushedAt: host.pushedAt(n),
+    canWrite: (login) => host.canWrite(login),
+  });
 }
 
 export async function gatherFacts(

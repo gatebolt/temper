@@ -37,7 +37,17 @@ else if (a === 'api') {
   const shaOf = (p) => p.headSha ?? String(p.number).padStart(40, '0');
   const route = b.split('?')[0].split('/').slice(3);
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
+  const lines = (list) => out(list.map((c) => JSON.stringify({ id: c.id, body: c.body, login: c.user?.login ?? null,
+    at: c.created_at }) + '\\n').join(''));
   if (b === 'user') out(argv.includes('--jq') ? (state.viewer ?? 'me') + '\\n' : { login: state.viewer ?? 'me' });
+  // state.permissions: { login: 'admin'|'write'|'read' }; anyone else is no collaborator, a 404 as GitHub gives.
+  else if (route[0] === 'collaborators') {
+    const p = (state.permissions ?? {})[route[1]];
+    if (!p) { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
+    out(p + '\\n');
+  } else if (route[0] === 'pulls' && route[2] === 'comments') lines(state.prs.find((x) => x.number === Number(route[1]))?.comments ?? []);
+  else if (route[0] === 'issues' && route[2] === 'comments') lines(state.prs.find((x) => x.number === Number(route[1]))?.issueComments ?? []);
+  else if (route[0] === 'commits' && route[2] === undefined) out((bySha(route[1])?.pushedAt ?? '2000-01-01T00:00:00Z') + '\\n');
   else if (route[0] === 'pulls' && route[2] === 'reviews') {
     // A pr's reviews as GitHub gives them ({ id, state, body, user }, the id a number). Asked with --jq, as the
     // host asks, each comes out as one line of JSON, as \`.[] | @json\` makes gh print them.

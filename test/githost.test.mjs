@@ -330,6 +330,30 @@ test('github host: viewer is the login gh acts as, asked once', () => {
   assert.equal(calls().filter((c) => c[0] === 'api' && c[1] === 'user').length, 1);
 });
 
+test("github host: comments reads a pr's review and issue comments, each id marked with its kind", () => {
+  const { host, setState } = ghFixture();
+  setState({ prs: [pr({
+    comments: [{ id: 21, body: 'Typo.', user: { login: 'me' }, created_at: '2026-12-21T11:00:00Z' }],
+    issueComments: [{ id: 22, body: 'Still blue.', user: null, created_at: '2026-12-21T12:00:00Z' }] })] });
+  assert.deepEqual(host.comments(7), [
+    { id: 'comment:21', body: 'Typo.', login: 'me', at: '2026-12-21T11:00:00Z' },
+    { id: 'issue-comment:22', body: 'Still blue.', login: '', at: '2026-12-21T12:00:00Z' }]);
+});
+
+test("github host: pushedAt is when the pr's head commit was made", () => {
+  const { host, setState } = ghFixture();
+  setState({ prs: [pr({ pushedAt: '2026-12-21T10:00:00Z' })] });
+  assert.equal(host.pushedAt(7), '2026-12-21T10:00:00Z');
+});
+
+test('github host: canWrite says whether a login may push to the repo, asked once per login', () => {
+  const { host, setState, calls } = ghFixture();
+  setState({ permissions: { colleague: 'write', boss: 'admin', reader: 'read' } });
+  assert.deepEqual(['colleague', 'boss', 'reader', 'stranger', 'colleague'].map((l) => host.canWrite(l)),
+    [true, true, false, false, true]);
+  assert.equal(calls().filter((c) => c[1]?.includes('/collaborators/colleague/')).length, 1);
+});
+
 test('github host: failedLog returns the last failed run log tail', () => {
   const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
   const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log } } });

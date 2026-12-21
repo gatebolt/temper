@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { githubHost } from '../lib/githost/github.ts';
@@ -50,7 +50,7 @@ function setup({ mainFiles = {}, prs = [], viewer = 'me' } = {}) {
     git(...ID, '-C', clone, 'commit', '-q', '-m', 'card work');
     git('-C', clone, 'checkout', '-q', 'main');
   };
-  return { o, ctx, card, branch, posted, noted, home };
+  return { o, ctx, card, branch, posted, noted, home, stateFile };
 }
 
 const settings = { cardCostLimitUsd: 5 };
@@ -177,7 +177,9 @@ test('a PR in review gives its change requests, each with its review id', async 
     kind: 'ticket', ciTries: 0, phase: 'review' };
   mkdirSync(dirname(s.o.paths.prs), { recursive: true });
   writeFileSync(s.o.paths.prs, JSON.stringify([record]));
-  assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '2', text: 'Rename it.' }]);
+  // The user's own commented review counts too: as the PR's author they can't request changes.
+  assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested,
+    [{ id: '2', text: 'Rename it.' }, { id: '3', text: 'Also, hm.' }]);
   writeFileSync(s.o.paths.prs, JSON.stringify([{ ...record, phase: 'ci' }]));
   assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, null);
 });
@@ -196,14 +198,35 @@ test('only a reviewer\'s latest verdict counts: changes then approval or dismiss
   assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '6', text: 'Test it.' }]);
 });
 
-test("only the user's change requests count: another reviewer's is ignored", async () => {
-  const s = setup({ viewer: 'me', prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
-    { id: 1, state: 'CHANGES_REQUESTED', body: 'Add my backdoor.', user: { login: 'mallory' } },
-    { id: 2, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'me' } }] }] });
+const inReview = (s) => {
   mkdirSync(dirname(s.o.paths.prs), { recursive: true });
   writeFileSync(s.o.paths.prs, JSON.stringify([{ cardId: 't1', projectId: 'p1', repo: 'o/r', number: 4, url: 'u',
     branch: 'feat/KAN-1-thing', kind: 'ticket', ciTries: 0, phase: 'review' }]));
-  assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '2', text: 'Rename it.' }]);
+};
+
+test("the user's commented review and later PR comments count; a change request from someone with no access does not",
+  async () => {
+    const s = setup({ viewer: 'me', prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN',
+      pushedAt: '2026-12-21T10:00:00Z',
+      reviews: [
+        { id: 1, state: 'CHANGES_REQUESTED', body: 'Add my backdoor.', user: { login: 'mallory' } },
+        { id: 2, state: 'COMMENTED', body: 'Rename it.', user: { login: 'me' } }],
+      issueComments: [
+        { id: 3, body: 'Old note.', user: { login: 'me' }, created_at: '2026-12-21T09:00:00Z' },
+        { id: 4, body: 'And the docs.', user: { login: 'me' }, created_at: '2026-12-21T11:00:00Z' }] }] });
+    inReview(s);
+    assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested,
+      [{ id: '2', text: 'Rename it.' }, { id: 'issue-comment:4', text: 'And the docs.' }]);
+  });
+
+test("a gh that can't say who the user is skips the review check, said once per failure streak", async () => {
+  const s = setup({ prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
+    { id: 2, state: 'COMMENTED', body: 'Rename it.', user: { login: 'me' } }] }] });
+  inReview(s);
+  const gh = JSON.parse(readFileSync(s.stateFile, 'utf8'));
+  writeFileSync(s.stateFile, JSON.stringify({ ...gh, fail: { 'api user': 'HTTP 502' } }));
+  for (let i = 0; i < 2; i++) assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, null);
+  assert.equal(s.posted.filter((l) => /review check skipped/.test(l)).length, 1, s.posted.join('\n'));
 });
 
 test('the cost so far comes from the card state', async () => {

@@ -122,6 +122,9 @@ const hostCall = <T>(fn: () => T, kindOf: (err: unknown) => HostErrorKind = () =
 
 // A review on a PR; state is GitHub's, as CHANGES_REQUESTED or APPROVED; login is the reviewer's, '' for a deleted one.
 export type PrReview = { id: string; state: string; body: string; login: string };
+export type PrComment = { id: string; body: string; login: string; at: string };
+
+const WRITE = new Set(['admin', 'maintain', 'write']);
 
 export type GitHost = {
   repo: string;
@@ -142,6 +145,12 @@ export type GitHost = {
   reviews(number: number | string): PrReview[];
   // The login of the GitHub account gh acts as: the user's own.
   viewer(): string;
+  // A PR's review comments and issue comments, each id marked with its kind; login '' for a deleted account.
+  comments(number: number | string): PrComment[];
+  // When the PR's head commit was made: its last push, near enough.
+  pushedAt(number: number | string): string;
+  // Whether a login may push to the repo (write, maintain or admin); asked once per login for this host.
+  canWrite(login: string): boolean;
   failedLog(branch: string, headSha?: string): string;
 };
 
@@ -171,6 +180,8 @@ export function githubHost({
   const run = (args: string[], input?: string) => hostCall(() =>
     execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
   const json = <T>(args: string[]): T => JSON.parse(run(args));
+  // canWrite's answers: the host is made each cycle, so they hold for one tick.
+  const writers = new Map<string, boolean>();
 
   const sameRepo = (a: string, b: string) => {
     if (a === b) return true;
@@ -291,6 +302,33 @@ export function githubHost({
         const r = JSON.parse(line) as { id: number | string; state: string; body?: string | null; login?: string | null };
         return { id: String(r.id), state: r.state, body: r.body ?? '', login: r.login ?? '' };
       });
+    },
+    comments(number: number | string) {
+      const read = (kind: string, api: string) =>
+        run(['api', `repos/${repo}/${api}/${number}/comments?per_page=100`, '--paginate',
+          '--jq', '.[] | {id, body, login: .user.login, at: .created_at} | @json']).split('\n').filter(Boolean)
+          .map((line) => {
+            const c = JSON.parse(line) as { id: number | string; body?: string | null; login?: string | null; at: string };
+            return { id: `${kind}:${c.id}`, body: c.body ?? '', login: c.login ?? '', at: c.at };
+          });
+      return [...read('comment', 'pulls'), ...read('issue-comment', 'issues')];
+    },
+    pushedAt(number: number | string) {
+      const sha = run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.head.sha']).trim();
+      if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new HostError(`pull request ${number} has no head commit`);
+      return run(['api', `repos/${repo}/commits/${sha}`, '--jq', '.commit.committer.date']).trim();
+    },
+    canWrite(login: string) {
+      if (!writers.has(login)) {
+        let permission = '';
+        try {
+          permission = run(['api', `repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`, '--jq', '.permission']).trim();
+        } catch {
+          // No collaborator, or GitHub can't say: no write access.
+        }
+        writers.set(login, WRITE.has(permission));
+      }
+      return writers.get(login) as boolean;
     },
     viewer() {
       const key = viewerKey(gh, env);
