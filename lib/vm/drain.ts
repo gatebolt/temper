@@ -4,7 +4,7 @@ import { atWork } from './control.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
+import { UNIT, activity, bringWatchdog, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;
@@ -114,6 +114,7 @@ export async function bringUp(given: Vm, how: 'start' | 'restart'): Promise<Outc
     if (!wasEnabled && (how === 'start' || state === 'stopped')) return { state: 'off', lines };
     const problem = unfit(vm.home);
     if (problem) return { state: 'down', lines: [problem] };
+    await bringWatchdog(vm, how);
     await switchService(vm, how);
     // One that ends by itself stays `activating` for the unit's 30 s before its restart, so none is missed here.
     for (let n = 0; n < UP_SECONDS && !lines.length; n++) {

@@ -63,6 +63,8 @@ case "$*" in
     [ "$active" != active ] || echo 'Thu 2026-12-17 09:12:00 UTC' ;;
   '--user show temper-watch -p ExecMainStatus --value') echo "$exit" ;;
   '--user enable --now temper-watchdog') [ -e "$HOME/.config/systemd/user/temper-watchdog.service" ] || { echo "Unit file temper-watchdog.service does not exist." >&2; exit 1; }; watchdog=enabled; save ;;
+  '--user enable temper-watchdog') [ -e "$HOME/.config/systemd/user/temper-watchdog.service" ] || { echo "Unit file temper-watchdog.service does not exist." >&2; exit 1; }; watchdog=enabled; save ;;
+  '--user restart temper-watchdog') [ -e "$HOME/.config/systemd/user/temper-watchdog.service" ] || { echo "Unit file temper-watchdog.service does not exist." >&2; exit 1; }; echo restarted >> "$here/watchdog.restarts" ;;
   '--user disable --now temper-watchdog') watchdog=disabled; save ;;
   '--user is-active temper-watchdog') [ "$watchdog" = enabled ] && echo active || { echo inactive; exit 3; } ;;
   '--user is-enabled temper-watchdog') echo "$watchdog"; [ "$watchdog" = enabled ] || exit 1 ;;

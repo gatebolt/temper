@@ -115,7 +115,9 @@ function bare(options: Options = {}) {
     open: net.open,
     unit: unitPath(t.home),
     token: () => readFileSync(join(t.home, 'gh-token'), 'utf8').trim(),
-    did: () => t.order().filter((call) => !reads.test(call)),
+    // The watchdog's switching goes with the watcher's, and has its tests of its own.
+    did: () => t.order().filter((call) => !reads.test(call) && !call.endsWith(' temper-watchdog')),
+    switching: () => t.order().filter((call) => /^systemctl --user (enable|restart)/.test(call)),
     files: () => readdirSync(t.home, { recursive: true }).map(String).toSorted(),
   };
 }
@@ -317,7 +319,6 @@ Done. temper status shows how it's doing.`,
       'systemctl --user daemon-reload',
       'systemctl --user enable --now temper-update.timer',
       'systemctl --user enable --now temper-watch',
-      'systemctl --user enable --now temper-watchdog',
       'systemctl --user start temper-watch',
     ]);
     assert.equal(readFileSync(t.bot, 'utf8'), botText());
@@ -336,7 +337,21 @@ Done. temper status shows how it's doing.`,
     assert.match(watchdog, /^Restart=on-failure$/m);
     assert.ok(watchdog.includes(`ExecStart="${process.execPath}" "${ROOT}/bin/temper" "watchdog"`), watchdog);
     assert.equal(t.state.watchdog, 'enabled');
-    assert.ok(t.did().includes('systemctl --user enable --now temper-watchdog'), t.did().join('\n'));
+    assert.ok(t.switching().includes('systemctl --user enable --now temper-watchdog'));
+  });
+
+  test('install restarts the watchdog of a running watcher with it', async () => {
+    const t = await running();
+    t.state.watchdog = 'disabled';
+    // A service file that differs, so that install does not find all in order and leave it.
+    writeFileSync(t.unit, readFileSync(t.unit, 'utf8').replace('RestartSec=30', 'RestartSec=5'));
+    assert.equal(await install(t), 0, t.output());
+    assert.equal(t.state.watchdog, 'enabled');
+    assert.deepEqual(t.switching().slice(-3), [
+      'systemctl --user enable temper-watchdog',
+      'systemctl --user restart temper-watchdog',
+      'systemctl --user restart temper-watch',
+    ]);
   });
 
   test('install creates and enables the timer', async () => {
@@ -1063,7 +1078,6 @@ Done. temper status shows how it's doing.`,
       'systemctl --user daemon-reload',
       'systemctl --user daemon-reload',
       'systemctl --user enable --now temper-update.timer',
-      'systemctl --user enable --now temper-watchdog',
       'systemctl --user restart temper-watch',
     ]);
     assert.deepEqual([readFileSync(clone, 'utf8'), readFileSync(card, 'utf8')], ['kept', 'kept']);

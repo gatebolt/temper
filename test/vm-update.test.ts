@@ -87,6 +87,19 @@ describe('temper update', { concurrency: 4 }, () => {
     assert.equal(readPause(t.home), null);
   });
 
+  test('the watchdog is enabled and restarted wherever the watcher is brought up', async () => {
+    const t = await running({ latest: 'echo 0.17.0' });
+    t.report({ version: '0.16.9', current: null, watcherPaused: { since: SINCE, idle: true } });
+    t.state.watchdog = 'disabled';
+    assert.equal(await update(t), 0);
+    assert.equal(t.state.watchdog, 'enabled');
+    assert.deepEqual(t.all().filter((c) => /^systemctl --user (enable|restart)/.test(c)), [
+      'systemctl --user enable temper-watchdog',
+      'systemctl --user restart temper-watchdog',
+      SWITCH('restart'),
+    ]);
+  });
+
   test('a watcher stopped while the update waits stays stopped, on every path', async () => {
     const starts = [
       ['still on an older version', { latest: 'echo 0.17.0' }, '0.16.9'],

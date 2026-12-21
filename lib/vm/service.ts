@@ -262,6 +262,15 @@ export const enableWatchdog = async (vm: Vm): Promise<void> => {
   if (hasWatchdog(vm)) await systemctl(vm, 'enable', '--now', WATCHDOG);
 };
 
+// Where the watcher is started or restarted, so is its watchdog: switched on if it never was, and restarted so that it
+// runs the code now on disk.
+export async function bringWatchdog(vm: Vm, how: 'start' | 'restart'): Promise<void> {
+  if (!hasWatchdog(vm)) return;
+  if (how === 'start') return systemctl(vm, 'enable', '--now', WATCHDOG);
+  await systemctl(vm, 'enable', WATCHDOG);
+  await systemctl(vm, 'restart', WATCHDOG);
+}
+
 // The watchdog goes with the watcher: left on, it would call a stopped watcher frozen.
 export const disableWatchdog = async (vm: Vm): Promise<void> => {
   if (hasWatchdog(vm)) await systemctl(vm, 'disable', '--now', WATCHDOG);

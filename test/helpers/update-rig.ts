@@ -118,8 +118,11 @@ export async function running({
       t
         .order()
         .slice(start)
+        // The watchdog's own switching goes with the watcher's, and has its tests of its own.
         .filter(
-          (c) => !/^(journalctl|systemctl --user (is-|show)|npm (prefix|view)|claude .*--(version|json))/.test(c),
+          (c) =>
+            !/^(journalctl|systemctl --user (is-|show)|npm (prefix|view)|claude .*--(version|json))/.test(c) &&
+            !c.endsWith(' temper-watchdog'),
         ),
     all: () => t.order().slice(start),
   };
