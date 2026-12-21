@@ -4,8 +4,8 @@ import type { Transcript, TreeText } from './session-comment.ts';
 import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { isTemperComment, movedTo } from './board.ts';
-import type { Card, Comment } from './board.ts';
+import { movedTo } from './board.ts';
+import type { Card } from './board.ts';
 import { redact } from './events.ts';
 import { clearTreeCache, drawTree, readTree, sessionBytes } from './agent-tree.ts';
 import type { AgentNode, NowCall } from './agent-tree.ts';
@@ -77,6 +77,7 @@ import { baseOf } from './watch/project-branch.ts';
 import { upkeepAll } from './watch/pr-upkeep.ts';
 import { openProjectPrFor, projectPrs } from './watch/project-prs.ts';
 import { landAll } from './watch/landing.ts';
+import { followUps, sortByCreated } from './watch/follow-ups.ts';
 
 const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
@@ -120,60 +121,6 @@ async function projectBlocks(o: Options, ctx: Ctx) {
   if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
     saveBoardState(o, ctx, { ...state, blockedByRule: kept });
   }
-}
-
-const sortByCreated = (comments: Comment[]) =>
-  [...comments].sort((a, b) => (Date.parse(a.createdAt as string) || 0) - (Date.parse(b.createdAt as string) || 0));
-const quoted = (text: string) =>
-  text
-    .split('\n')
-    .map((l) => `> ${l}`)
-    .join('\n');
-
-// Done-card comments after "Moved to Done" are follow-ups; one known Done card is re-read per cycle to spare the
-// rate limit.
-async function followUps(o: Options, ctx: Ctx) {
-  const state = loadBoardState(o, ctx);
-  const handled = new Set(state.handledComments ?? []);
-  const known = new Set(state.doneCards ?? []);
-  const done = ctx.cards.filter((c) => c.column === COLUMN.done && c.type !== null && c.type !== 'initiative');
-  const fresh = done.filter((c) => !known.has(c.id));
-  const old = done.filter((c) => known.has(c.id));
-  const cursor = state.scanCursor ?? 0;
-  const toRead = [...fresh, ...(old.length ? [old[cursor % old.length]] : [])];
-  const save = () =>
-    saveBoardState(o, ctx, {
-      ...loadBoardState(o, ctx),
-      handledComments: [...handled],
-      doneCards: [...known],
-      scanCursor: old.length ? (cursor + 1) % old.length : 0,
-    });
-
-  for (const card of toRead) {
-    const comments = sortByCreated(await ctx.board.comments(card));
-    if (!known.has(card.id)) {
-      const doneAt = comments.findLastIndex((c) => movedTo(c.content) === COLUMN.done);
-      for (const c of doneAt >= 0 ? comments.slice(0, doneAt) : comments) handled.add(c.id);
-      known.add(card.id);
-      save();
-    }
-    for (const c of comments) {
-      const text = String(c.content ?? '').trim();
-      if (handled.has(c.id) || isTemperComment(text) || !text) continue;
-      const gist = text.split('\n')[0].slice(0, 60);
-      const made = await ctx.board.createCard({
-        type: 'improvement',
-        title: `Follow-up to ${card.ticket}: ${gist}`,
-        description: `From a comment on ${card.ticket} (${card.title}):\n\n${quoted(text)}`,
-        column: COLUMN.backlog,
-      });
-      await ctx.board.link(card.id, made.id, 'blocks');
-      handled.add(c.id);
-      ctx.dirty = true;
-      save();
-    }
-  }
-  save();
 }
 
 // Land rolls an epic up to Testing after its last story; this catches Spikes and hand moves.
