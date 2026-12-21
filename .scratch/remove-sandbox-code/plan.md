@@ -190,10 +190,10 @@ git commit -m "feat(TEMPER-104): remove the sandbox command, checks, pause and l
 
 **Files:**
 - Modify: `lib/watch.ts` (beside `DEFAULT_SETTINGS` and in `readWatchSettings`)
-- Test: `test/watch.test.mjs`, `test/vm-status.test.ts`
+- Test: `test/watch.test.mjs`, `test/vm-status.test.ts`, `test/vm-limits-command.test.ts`, `test/vm-auto-update-command.test.ts`, `test/vm-boards-command.test.ts`
 
 **Interfaces:**
-- Produces: `readWatchSettings` throws `Error` with exactly this text, for keys not in `KNOWN_SETTINGS`, in file order, before any value check:
+- Produces: `export const KNOWN_SETTINGS: readonly string[]` from `lib/watch.ts`. `readWatchSettings` throws `Error` with exactly this text, for keys not in `KNOWN_SETTINGS`, in file order, before any value check:
   - one key: `~/.config/temper/watch.json: sandbox isn't a setting temper knows; remove it (the settings are cardCostLimitUsd, stallMinutes, uploadLimitBytes, watch, autoUpdate)`
   - several: `~/.config/temper/watch.json: sandbox, sandboxLimits aren't settings temper knows; remove them (the settings are cardCostLimitUsd, stallMinutes, uploadLimitBytes, watch, autoUpdate)`
 - `KNOWN_SETTINGS` is derived from `DEFAULT_SETTINGS`'s keys, so the list lives in one place.
@@ -220,6 +220,17 @@ test('runWatcher refuses a watch.json with an unknown key and builds nothing', a
   // the existing runWatcher harness with watch '{ "sandbox": "off" }': events include `watch: refused — ~/.config/temper/watch.json: sandbox isn't a setting temper knows; remove it (…)`, and no card is claimed
 });
 ```
+
+A join test for every command that writes watch.json (the user's addition at the start line). In each of `test/vm-limits-command.test.ts`, `test/vm-auto-update-command.test.ts` and `test/vm-boards-command.test.ts`, using that file's own harness:
+
+```ts
+test('every key <command> writes to watch.json is one temper knows', async () => {
+  // run the command so it writes (limits: `stall 30` then `cost 5`, and `stall off`; auto-update: `off`; boards: set a watch list),
+  // then: Object.keys(JSON.parse(watch.json)).every((k) => KNOWN_SETTINGS.includes(k)), and readWatchSettings({ home }) doesn't throw
+});
+```
+
+`KNOWN_SETTINGS` is exported from `lib/watch.ts` for these tests.
 
 In `test/vm-status.test.ts`:
 
