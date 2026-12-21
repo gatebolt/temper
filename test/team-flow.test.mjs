@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { runWatcher } from '../lib/watch.ts';
+import { statePaths } from '../lib/paths.ts';
+import { freshCounters } from '../lib/team/counters-store.ts';
+import { decide } from '../lib/team/decide.ts';
+import { gatherFacts } from '../lib/team/facts.ts';
+import { runCycle, runWatcher } from '../lib/watch.ts';
+import { afterLand, landedEvents } from '../lib/watch/after-land.ts';
+import { DEFAULT_TEAM_SETTINGS } from '../lib/watch/settings.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { blockedNote, count, git, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
+import { ID, blockedNote, count, git, roles, settle, setup, sleep, team } from './helpers/watch-setup.mjs';
 
 const FULL = [
   '/temper:role-tech-lead KAN-1 task=card round=1',
@@ -81,4 +87,83 @@ test('a usage-limit exit pauses the watcher and posts one line', async () => {
   assert.match(t.events(), /^KAN-1 watch: paused until 2030-01-01T00:00:00\.000Z$/m);
   assert.equal(t.calls().length, 1);
   assert.equal(await t.column('s'), 'In Progress');
+});
+
+// The landing's own steps, driven directly against the fixture's GitHub, clone and board.
+const landingParts = (t, cards = []) => ({
+  o: { paths: statePaths(t.home), post: (l) => t.posted.push(l), noteOnce: (l) => t.posted.push(l), now: Date.now },
+  m: { landings: [] },
+  ctx: { projectId: t.tasks.init.projectId, clone: t.clone(), host: t.hosts['o/app'], main: 'main', board: t.kan.board,
+    cards },
+});
+
+const PROJECT = [
+  { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+  { key: 'epic', type: 'epic', column: 'Testing', parent: 'init' },
+  { key: 'a', type: 'story', column: 'Done', parent: 'epic' },
+  { key: 'b', type: 'story', column: 'Done', parent: 'epic' },
+  { key: 'later', type: 'epic', column: 'Backlog', parent: 'init' },
+  { key: 'c', type: 'story', column: 'Backlog', parent: 'later' },
+];
+
+// A project branch on GitHub, and main moved on since it was made with a commit touching `file`.
+function mainMovesOn(t, branch, file = 'new.txt') {
+  const { seed } = t.repos['o/app'];
+  git(['-C', seed, 'push', '-q', 'origin', `main:refs/heads/${branch}`]);
+  writeFileSync(join(seed, file), 'from main\n');
+  git([...ID, '-C', seed, 'add', '-A']);
+  git([...ID, '-C', seed, 'commit', '-q', '-m', 'main moves on']);
+  git(['-C', seed, 'push', '-q', 'origin', 'main']);
+}
+
+test('main is merged into the project branch after a story lands', async () => {
+  const t = await setup({ cards: PROJECT });
+  await runCycle(t.opts);
+  t.posted = [];
+  const branch = 'project/KAN-1-ship-it';
+  mainMovesOn(t, branch);
+  const { o, m, ctx } = landingParts(t);
+  const story = await t.card('a');
+  await afterLand(o, m, ctx, story, branch, { ok: true, merged: 'abc' });
+  const main = t.onRemote('refs/heads/main');
+  git(['--git-dir', t.repos['o/app'].remote, 'merge-base', '--is-ancestor', main, `refs/heads/${branch}`]);
+  assert.ok(t.posted.includes(`KAN-3 land: main — merged main into ${branch}`), t.posted.join('\n'));
+  assert.deepEqual(m.landings.map((l) => l.event.kind), ['landed']);
+});
+
+test('a conflict merging main into the project branch is a landing-conflict for the card that landed', async () => {
+  const t = await setup({ cards: PROJECT });
+  await runCycle(t.opts);
+  t.posted = [];
+  const branch = 'project/KAN-1-ship-it';
+  const { remote } = t.repos['o/app'];
+  mainMovesOn(t, branch, 'README.md');
+  // The project branch changed the same line of README.md.
+  const side = join(t.base, 'side');
+  git(['clone', '-q', '-b', branch, remote, side]);
+  writeFileSync(join(side, 'README.md'), 'from the project\n');
+  git([...ID, '-C', side, 'commit', '-q', '-am', 'project change']);
+  git(['-C', side, 'push', '-q', 'origin', branch]);
+  const before = t.onRemote(`refs/heads/${branch}`);
+  const { o, m, ctx } = landingParts(t);
+  await afterLand(o, m, ctx, await t.card('a'), branch, { ok: true, merged: 'abc' });
+  assert.equal(t.onRemote(`refs/heads/${branch}`), before, 'the project branch is left as it was');
+  assert.deepEqual(m.landings.find((l) => l.event.kind === 'landing-conflict'),
+    { projectId: ctx.projectId, cardId: t.tasks.a.id, event: { kind: 'landing-conflict' } });
+});
+
+test("an epic's last landing starts QA L2 on the project branch", async () => {
+  const t = await setup({ cards: PROJECT });
+  await runCycle(t.opts);
+  t.posted = [];
+  const cards = await t.kan.board.listCards();
+  const landings = landedEvents(cards, cards.find((c) => c.id === t.tasks.a.id));
+  assert.deepEqual(landings, [{ cardId: t.tasks.epic.id, event: { kind: 'landed', epicDone: true, initiativeDone: false } }]);
+  const epic = cards.find((c) => c.id === t.tasks.epic.id);
+  const { o, ctx } = landingParts(t, cards);
+  const facts = await gatherFacts(o, ctx, epic, { cardCostLimitUsd: null });
+  assert.equal(facts.base, 'project/KAN-1-ship-it');
+  const d = decide(facts, freshCounters(), landings[0].event, DEFAULT_TEAM_SETTINGS);
+  const start = d.actions.find((a) => a.kind === 'start');
+  assert.deepEqual([start.role, start.task, start.level], ['qa', 'card', 2]);
 });

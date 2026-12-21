@@ -172,7 +172,8 @@ test('each repo gets its own clone under ~/.local/share/temper-watch/repos and t
     assert.equal(git(['-C', t.clone(repo), 'config', '--get', 'remote.origin.url']), t.repos[repo].remote);
   }
   const app = t.calls().find((c) => c.argv[1].includes(' APP-1 '));
-  assert.ok(realpathSync(app.cwd).startsWith(realpathSync(t.clone('o/other'))), app.cwd);
+  assert.ok(app.cwd.startsWith(realpathSync(t.clone('o/other'))), app.cwd);
+  assert.equal(existsSync(app.cwd), false, 'the landed card\'s worktree is removed');
   assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
   // ~/.claude is the (fake) claude's own, where it keeps its transcripts.
   assert.deepEqual(readdirSync(t.home).sort(), ['.claude', '.config', '.local']);

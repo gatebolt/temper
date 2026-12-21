@@ -11,6 +11,7 @@ import {
   logTime, refreshTimeAndCost, loadCardState, sessionsOf, handBack, markBlocked, watcherFixRound, isForbidden,
 } from './card-state.ts';
 import { forbidden } from './boards.ts';
+import { afterLand } from './after-land.ts';
 
 export const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
@@ -154,6 +155,7 @@ export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
       const how = landingOutcome(result);
       if (how) await log(landStart, how);
       if (o.signal?.aborted) return;
+      if (result) await afterLand(o, m, ctx, card, target, result);
       const after = await ctx.board.getCard(card.id);
       // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
       if (after.column === COLUMN.blocked) {

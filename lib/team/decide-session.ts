@@ -156,13 +156,17 @@ export function sessionEnded(facts: CardFacts, counters: Counters, e: Ended, set
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }
 
+// What a pass leads to: the Epic is Done; the Initiative is wrapped, and Ops opens its project PR.
+const passed = (facts: CardFacts): Action =>
+  facts.type === 'initiative' ? { kind: 'label', name: 'wrapped' } : { kind: 'move', column: 'Done' };
+
 // An Epic or Initiative only runs QA L2/L3 on landed work.
 export function containerSessionEnded(facts: CardFacts, counters: Counters, e: Ended): Decision {
   if (isLimit(e)) return stay(counters, pause(e));
   const h = handoffFor(facts.handoffs, e.sessionId);
   if (e.end.kind === 'died' || !h || h.role !== 'qa')
     return toUser(counters, 'the QA session on the landed work ended without a QA result');
-  const next = qaResult(facts, counters, h) ?? stay(counters);
+  const next = qaResult(facts, counters, h) ?? stay(counters, passed(facts));
   return { ...next, actions: [comment(facts, h, e), ...next.actions] };
 }
 

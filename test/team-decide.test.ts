@@ -393,6 +393,19 @@ test('a landed QA L2 fail files a bug card, the second escalates to the user', (
   assert.deepEqual(kinds(run(epic, ended(qa.sessionId), d.counters).actions).includes('block'), true);
 });
 
+test('a QA L2 pass on the landed work moves its epic to Done', () => {
+  const qa = h('card', 'qa', 1, { level: '2', result: 'pass', criteria: 'journeys work', screenshots: 'y' });
+  const d = run(facts({ type: 'epic', plan: null, handoffs: [qa] }), ended(qa.sessionId));
+  assert.deepEqual(only(d.actions, 'move'), { kind: 'move', column: 'Done' });
+});
+
+test('a QA L3 pass labels the initiative wrapped, so Ops opens its project PR', () => {
+  const qa = h('card', 'qa', 1, { level: '3', result: 'pass', criteria: 'regressions pass', screenshots: 'y' });
+  const d = run(facts({ type: 'initiative', plan: null, handoffs: [qa] }), ended(qa.sessionId));
+  assert.deepEqual(only(d.actions, 'label'), { kind: 'label', name: 'wrapped' });
+  assert.equal(d.actions.some((a) => a.kind === 'move'), false);
+});
+
 test('decide never mutates its inputs', () => {
   const asking = h(1, 'engineer', 2, {}, { questions: ['Which?'], sessionId: 's-ask' });
   const qa = h('card', 'qa', 1, { level: '1', result: 'fail', criteria: 'x', screenshots: 'y' });

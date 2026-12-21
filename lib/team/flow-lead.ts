@@ -195,6 +195,15 @@ async function claim(f: Flow, ctxs: Ctx[], touched: Set<string>) {
   return true;
 }
 
+// What the cycle's landings led to: QA on a finished Epic or Initiative, or a conflict with main.
+function landings(f: Flow, ctxs: Ctx[]): CardEvent[] {
+  return f.m.landings.splice(0).flatMap(({ projectId, cardId, event }) => {
+    const ctx = ctxs.find((x) => x.projectId === projectId);
+    const card = ctx?.cards.find((x) => x.id === cardId);
+    return ctx && card ? [{ ctx, card, event }] : [];
+  });
+}
+
 // Waits for the board writes, unless the watcher stops; the writes dropped as refused for good are said once each.
 async function flush({ st, f }: Ctl) {
   const q = f.q;
@@ -215,7 +224,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
   const { st, f } = c;
   const flag = readFlag(f, ctxs);
   const found = [...(flag.found ? [flag.found] : []), ...(await pollAll(c)), ...(await answers(f, ctxs))];
-  found.push(...pauseOver(c));
+  found.push(...pauseOver(c), ...landings(f, ctxs));
   let busy = found.length > 0;
   const touched = new Set<string>();
   for (const e of found) {

@@ -10,7 +10,8 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 // {pid, argv, cwd, env} as one JSON line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file)
 // holds for it: for a role session the keys "<ticket>:<role>@<n>" (the n-th session of that role on the ticket),
 // "<ticket>:<role>#<round>", "<ticket>:<role>" and "<role>" first; then
-// "<ticket>#<n>" (the ticket's n-th run), "<ticket>", and "*". Actions:
+// "<ticket>#<n>" (the ticket's n-th run), "<ticket>", and "*". A role's note (note=<file>) is logged with its call, as the
+// file is gone once the session ends. Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
 //   {result: usage}         a result event carrying that usage
@@ -54,7 +55,9 @@ const base = argv[1].match(/ base=(\S+)/)?.[1];
 const log = process.env.FAKE_CLAUDE_LOG;
 const previous = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
 const run = previous.filter((c) => c.argv[1].split(' ')[1] === ticket).length + 1;
-appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
+const noteFile = argv[1].match(/ note=(\\S+)/)?.[1];
+const note = noteFile && existsSync(noteFile) ? readFileSync(noteFile, 'utf8') : undefined;
+appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env, note }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
 const [command] = argv[1].split(' ');
 const role = command.startsWith('/temper:role-') ? command.slice('/temper:role-'.length) : undefined;

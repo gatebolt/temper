@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MOVE_MARKER } from '../lib/board.ts';
 import { mirrorDir } from '../lib/paths.ts';
@@ -122,8 +122,25 @@ test('a project card is landed onto its project branch', async () => {
   const lands = git(['--git-dir', t.repos['o/app'].remote, 'log', '--format=%(trailers:only,unfold)%x00',
     'project/KAN-1-ship-it']).split('\0').map((x) => x.trim()).filter(Boolean);
   assert.ok(lands.some((x) => /^Temper-Card: KAN-3\nTemper-Sessions: .+\nTemper-Branch-Tip: [0-9a-f]+$/.test(x)), lands.join('\n--\n'));
-  assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
+  assert.deepEqual(t.ghState().prs.map((pr) => [pr.head, pr.base]), [['project/KAN-1-ship-it', 'main']],
+    'no PR per project card: the one PR is the project\'s');
   assert.deepEqual(bases(t), ['KAN-3 project/KAN-1-ship-it', 'KAN-4 project/KAN-1-ship-it']);
+});
+
+test('a project\'s last landing runs QA L2 on its epic and L3 on its initiative, then opens the project PR', async () => {
+  const t = await setup({ cards: project(), script: team() });
+  await settle(t.opts);
+  const qa = t.calls().filter((c) => c.argv[1].startsWith('/temper:role-qa '))
+    .map((c) => `${c.argv[1].split(' ')[1]} ${/ base=(\S+)/.exec(c.argv[1])[1]} ${c.note.split('\n')[0]}`);
+  assert.deepEqual(qa, ['KAN-3', 'KAN-4', 'KAN-2', 'KAN-1'].map((ticket, i) =>
+    `${ticket} project/KAN-1-ship-it QA level: ${[1, 1, 2, 3][i]}`));
+  assert.equal(await t.column('epic'), 'Done');
+  assert.ok((await t.card('init')).labels.includes('wrapped'));
+  const [pr] = t.ghState().prs;
+  assert.deepEqual([pr.head, pr.base], ['project/KAN-1-ship-it', 'main']);
+  assert.match(t.events(), /^KAN-1 watch: project PR — https:\/\/github\.com\/o\/app\/pull\/1$/m);
+  assert.deepEqual(readdirSync(join(t.clone(), '.claude', 'worktrees')).filter((d) => /^KAN-[34]-/.test(d)), [],
+    'no worktree is left for a landed card');
 });
 
 test('a gap card under a Done Initiative is built and landed as a ticket, with its own PR to main', async () => {

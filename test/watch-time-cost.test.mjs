@@ -94,8 +94,12 @@ test("the Initiative's description adds up the time and cost of its whole tree",
   table = tableOf(text);
   const pick = (ticket) => [2, 3, 5, 6].map((i) => table[ticket][i]);
   assert.deepEqual(pick('KAN-3'), ['Done', '6 + 1 landing', '6,000 / 60', '$2.25']);
+  // The epic's QA L2 and the initiative's QA L3 on the landed work are one session each; the epic's row holds its
+  // story's too.
+  assert.deepEqual(pick('KAN-2'), ['Done', '7 + 1 landing', '7,000 / 70', '$2.50']);
+  assert.deepEqual(pick('KAN-1').slice(1), ['1', '1,000 / 10', '$0.25']);
   assert.deepEqual(table['**Total**'].slice(3, 4).concat(table['**Total**'].slice(5)),
-    ['6 + 1 landing', '6,000 / 60', '$2.25']);
+    ['8 + 1 landing', '8,000 / 80', '$2.75']);
   const seconds = fake.state.timeEntries.reduce((sum, e) => sum + e.duration, 0);
   assert.ok(seconds >= 60);
   assert.equal(table['**Total**'][4], `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
@@ -115,7 +119,7 @@ test('time and cost that cannot be read is a note, and the card goes on', async 
   await settle(t.opts);
   assert.match(t.events(), /watch: note — time and cost of KAN-1 failed: time entries are down/);
   assert.equal(await t.column('s'), 'Done');
-  assert.equal((await t.card('init')).description, 'The ask.');
+  assert.doesNotMatch((await t.card('init')).description, /Time and cost/);
 });
 
 test("a move by PR upkeep shows in the section's statuses", async () => {
