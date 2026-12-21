@@ -136,6 +136,15 @@ test('act start reuses a worktree that is there', async () => {
   assert.equal(s.started.length, 2);
 });
 
+test("act start logs the worktree's git status before the session, clean or not", async () => {
+  const s = await setup();
+  await s.run([{ kind: 'start', role: 'tech-lead', task: 'card', round: 1, tier: 'strong', reason: 'r' }]);
+  assert.ok(s.posted.includes('KAN-1 watch: git status before tech-lead — clean'), s.posted.join('\n'));
+  writeFileSync(join(s.worktree, 'left.txt'), 'x\n');
+  await s.run([{ kind: 'start', role: 'engineer', task: 1, round: 1, tier: 'basic', reason: 'r' }]);
+  assert.ok(s.posted.includes('KAN-1 watch: git status before engineer — ?? left.txt'), s.posted.join('\n'));
+});
+
 test('act investigate starts the investigator at standard with the finding and its subject in the note', async () => {
   const s = await setup();
   const subject = { role: 'engineer', task: 2, round: 3 };

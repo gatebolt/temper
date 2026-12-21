@@ -39,6 +39,17 @@ const isDirty = (dir: string) => {
   return Boolean(out || cut);
 };
 
+const STATUS_SHOWN = 20;
+
+// The worktree's `git status --porcelain` as one log line: clean, or its entries, the first 20 of them.
+export function statusLine(dir: string): string {
+  const { out, cut } = gitHead(dir, ['status', '--porcelain', '--untracked-files=all'], isolatedGitEnv());
+  const lines = out.split('\n').filter(Boolean);
+  if (!lines.length && !cut) return 'clean';
+  const more = lines.length > STATUS_SHOWN || cut ? '; and more' : '';
+  return lines.slice(0, STATUS_SHOWN).join('; ') + more;
+}
+
 // Whatever a stopped session left uncommitted, kept on the branch so the retry starts from it.
 export function wipCommit(wt: Worktree & { git: Git }, ticket: string) {
   if (!isDirty(wt.dir)) return false;

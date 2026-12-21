@@ -9,7 +9,7 @@ import { handBack, markBlocked } from '../watch/card-state.ts';
 import { baseOf } from '../watch/landing.ts';
 import type { CycleOptions, Ctx, Memo } from '../watch/options.ts';
 import { COLUMN, LABEL, topOf } from '../workflow.ts';
-import { ensureWorktree, mergeBase, removeScratch, wipCommit } from './act-git.ts';
+import { ensureWorktree, mergeBase, removeScratch, statusLine, wipCommit } from './act-git.ts';
 import { blockedNote, bugTitle } from './display.ts';
 import { startRole, type RoleSession, type RoleStep } from './role-session.ts';
 import type { AgentRunner } from './runner.ts';
@@ -38,6 +38,7 @@ async function startStep(a: Act, step: Omit<RoleStep, 'sessionId' | 'base'>) {
   if (!a.runner) throw new Error(`${a.card.ticket}: no runner to start the ${step.role} with`);
   const base = baseOf(a.o, a.ctx, a.card);
   const wt = ensureWorktree(a.ctx, a.card, base);
+  a.o.post(clean(a, `${a.card.ticket} watch: git status before ${step.role} — ${statusLine(wt.dir)}`));
   const full: RoleStep = { ...step, sessionId: randomUUID(), base };
   a.out.started = await startRole(a.o, a.m, a.ctx, a.card, full, wt.dir, a.runner);
 }
