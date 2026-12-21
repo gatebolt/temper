@@ -298,19 +298,12 @@ test('temper run exits 0 when it is told to stop', async () => {
   assert.doesNotMatch(r.events, /watch: stopped/);
 });
 
-test('temper run warns that cards run unsandboxed only while sandboxing is off', async () => {
-  const off = await copyOf();
-  const warned = await off.run([], (child) => child.kill('SIGTERM'));
-  assert.match(warned.stderr, /cards run unsandboxed/);
-  const on = await copyOf();
-  writeFileSync(join(on.config, 'watch.json'), '{ "sandbox": "incus" }');
-  const quiet = await on.run();
-  assert.doesNotMatch(quiet.stderr, /unsandboxed/);
-  // Only "off" runs cards on the VM: anything else is refused, never taken for it.
-  const unknown = await copyOf();
-  writeFileSync(join(unknown.config, 'watch.json'), '{ "sandbox": "proxmox" }');
-  const refused = await unknown.run();
-  assert.doesNotMatch(refused.stderr, /unsandboxed/);
+test('temper run warns that cards run unsandboxed, whatever watch.json says', async () => {
+  const none = await copyOf();
+  assert.match((await none.run([], (child) => child.kill('SIGTERM'))).stderr, /cards run unsandboxed/);
+  const unreadable = await copyOf();
+  writeFileSync(join(unreadable.config, 'watch.json'), '{ nope');
+  assert.match((await unreadable.run([], (child) => child.kill('SIGTERM'))).stderr, /cards run unsandboxed/);
 });
 
 test('temper run exits 75 on a new version, so systemd starts it again', async () => {

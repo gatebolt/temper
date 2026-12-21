@@ -23,10 +23,6 @@ import {
 import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
-import {
-  CONTAINER_RUN_MS, DEFAULT_SANDBOX_LIMITS, containerName, prepare, remove, removeLeftovers,
-} from './card-container.ts';
-import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
 import type { KeyManager, KeyRecord } from './keys.ts';
@@ -51,8 +47,6 @@ import { writeSessionSettings } from './settings.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
-import { SANDBOX_TYPES_TEXT, checksFor, isSandboxType, runProgram, unhandled } from './sandbox.ts';
-import type { SandboxType } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { KILL_GRACE_MS } from './reap.ts';
@@ -96,13 +90,9 @@ export type WatchOptions = {
   npm?: string;
   fetch?: typeof globalThis.fetch;
   perMinute?: number;
-  // Left out, watch.json says.
-  sandbox?: SandboxType;
 };
 
 type Options = {
-  sandbox: SandboxType;
-  sandboxLimits: SandboxLimits;
   watch: WatchList;
   // Null until the watcher has signed in as the bot.
   client: Client | null;
@@ -194,20 +184,13 @@ const DEFAULT_LIMITS = {
 export type AutoUpdate = 'on' | 'off';
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
 const DEFAULT_SETTINGS: {
-  cardCostLimitUsd: number | null; stallMinutes: number | null; uploadLimitBytes: number; sandbox: SandboxType; sandboxLimits: SandboxLimits; watch: WatchList;
+  cardCostLimitUsd: number | null; stallMinutes: number | null; uploadLimitBytes: number; watch: WatchList;
   autoUpdate: AutoUpdate;
 } = {
-  cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, sandbox: 'off', sandboxLimits: DEFAULT_SANDBOX_LIMITS, watch: null,
+  cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: UPLOAD_LIMIT, watch: null,
   autoUpdate: 'on',
 };
-const SIZE = /^\d+(\.\d+)?(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)$/;
 const positiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
-const LIMIT_CHECKS: Record<keyof SandboxLimits, [(v: unknown) => boolean, string]> = {
-  memory: [(v) => typeof v === 'string' && SIZE.test(v), 'a size such as "8GiB"'],
-  cpus: [positiveInt, 'a positive whole number'],
-  disk: [(v) => typeof v === 'string' && SIZE.test(v), 'a size such as "40GiB"'],
-  processes: [positiveInt, 'a positive whole number'],
-};
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
@@ -258,22 +241,9 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
   throw new ClaudeMissing('no claude on PATH');
 }
 
-function sandboxLimitsFrom(given: unknown): SandboxLimits {
-  if (given === undefined) return { ...DEFAULT_SANDBOX_LIMITS };
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error('~/.config/temper/watch.json: sandboxLimits must be an object');
-  }
-  for (const [key, value] of Object.entries(given)) {
-    if (!Object.hasOwn(LIMIT_CHECKS, key)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} isn't a limit`);
-    const [valid, wanted] = LIMIT_CHECKS[key as keyof SandboxLimits];
-    if (!valid(value)) throw new Error(`~/.config/temper/watch.json: sandboxLimits.${key} must be ${wanted}`);
-  }
-  return { ...DEFAULT_SANDBOX_LIMITS, ...given };
-}
-
 export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
   const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS } };
+  if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
   let given;
   try {
     given = JSON.parse(readFileSync(file, 'utf8'));
@@ -283,8 +253,7 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
-  const settings = { ...DEFAULT_SETTINGS, ...given, sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
-    watch: parseWatchList(given.watch) };
+  const settings = { ...DEFAULT_SETTINGS, ...given, watch: parseWatchList(given.watch) };
   const limit = settings.cardCostLimitUsd;
   if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
@@ -295,9 +264,6 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
     throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
-  }
-  if (!isSandboxType(settings.sandbox)) {
-    throw new Error(`~/.config/temper/watch.json: sandbox must be one of ${SANDBOX_TYPES_TEXT}`);
   }
   if (!isAutoUpdate(settings.autoUpdate)) {
     throw new Error('~/.config/temper/watch.json: autoUpdate must be on or off');
@@ -368,8 +334,6 @@ function resolveOptions(opts: WatchOptions, m: Memo): Options {
     ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     limits,
   } as Options;
-  o.sandbox = opts.sandbox ?? settings.sandbox;
-  o.sandboxLimits = settings.sandboxLimits;
   o.watch = settings.watch;
   o.paths = statePaths(home);
   // The watcher acts only as the bot: a client given in opts is never used.
@@ -1255,20 +1219,6 @@ async function reapLeftovers(o: Options) {
   }
 }
 
-const runIncus = (o: Options) => runProgram(withoutSecrets(o.env), CONTAINER_RUN_MS);
-
-async function deleteContainers(o: Options) {
-  try {
-    const { deleted, failed } = await removeLeftovers(runIncus(o));
-    if (deleted.length) {
-      o.post(`watch: deleted ${deleted.length} card container${deleted.length === 1 ? '' : 's'} that a killed watcher left`);
-    }
-    for (const { name, why } of failed) o.post(`watch: note — could not delete the card container ${name}: ${why}`);
-  } catch (err) {
-    o.post(`watch: note — could not look for card containers that a killed watcher left: ${firstLine(err)}`);
-  }
-}
-
 // What can't be deleted must not keep the watcher from starting.
 async function deleteLeftovers(o: Options) {
   let problems: Awaited<ReturnType<typeof clearScratch>>['problems'] = [];
@@ -1371,17 +1321,6 @@ function onVm(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, prompt: string, ru
   };
 }
 
-// The session runs on the VM through `incus exec`.
-async function inContainer(o: Options, ctx: Ctx, card: Card, prompt: string, run: CardRun,
-  { name, base, branch }: { name: string; base: string; branch?: string }): Promise<Spawn> {
-  const tmpDir = path.join(o.paths.cards, `${card.ticket}.container`);
-  mkdirSync(tmpDir, { recursive: true });
-  const { command, args } = await prepare(runIncus(o), { name, ticket: card.ticket, limits: o.sandboxLimits,
-    pause: o.sleep, pluginDir: o.pluginDir, clone: ctx.clone, main: ctx.main, base, branch, remote: ctx.host.remote,
-    tmpDir, sessionId: run.sessionId, claudeArgs: claudeArgs(prompt, run, []) });
-  return { command, args, cwd: o.paths.cards, env: withoutSecrets(o.env) };
-}
-
 function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: CardState, how: Spawn) {
   const session = startSession({
     ...how, pidFile: cardPidFile(o, card.ticket),
@@ -1426,8 +1365,7 @@ async function supervise(o: Options, ctx: Ctx, { card, session, run, moves }: Jo
     if (o.signal?.aborted) { await session.stop(); break; }
     await o.keys?.maybeSwapSessionKey(run.sessionId);
     await o.keys?.maybeSwapWatcherKey();
-    // A container's commits are not in the clone.
-    const nowHead = containersOn(o) ? null : await headOf(ctx, card.ticket);
+    const nowHead = await headOf(ctx, card.ticket);
     if (nowHead && nowHead !== head) { head = nowHead; run.lastProgress = o.now(); }
     if (await moves.read().catch(() => false)) run.lastProgress = o.now();
     const t = o.now();
@@ -1579,7 +1517,7 @@ function tooLarge(o: Options, file: string, what: 'draw' | 'read'): string | nul
   return bytes > o.limits.treeLimitBytes ? `session too large to ${what} (${Math.round(bytes / 1024 / 1024)} MB)` : null;
 }
 
-// The session's final agent tree, or null with no session file (the sandbox). Never throws: a tree that can't be
+// The session's final agent tree, or null with no session file. Never throws: a tree that can't be
 // read is a note, and so is one that can't be drawn, when sessionComment draws it. The tree cache is cleared, as in
 // the long-running watcher it would otherwise hold every log's parsed lines.
 function sessionTree(o: Options, run: CardRun): TreeText | null {
@@ -1673,8 +1611,6 @@ async function postSessionComment(o: Options, ctx: Ctx, { card, run, checked, st
 // carry, or null when they were not written: no session started, the watcher is stopping, or the card was deleted.
 async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
   { base, resume }: { base?: string; resume?: boolean } = {}): Promise<{ warning: string | null } | null> {
-  const contained = containersOn(o);
-  if (contained) o.post(`${given.ticket} ${SANDBOX_UNFINISHED_WARNING}`);
   let card = given;
   const isInitiative = card.type === 'initiative';
   const branches = isInitiative ? [] : ticketBranches(ctx.clone, card.ticket);
@@ -1711,27 +1647,11 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     keyEnded ??= o.keys.endSession(run.sessionId).then((records) => { run.keys = records; });
     return keyEnded;
   };
-  let container: string | null = null;
   setCurrent(o, m, { ticket: card.ticket, phase: 'starting', startedAt: new Date(o.now()).toISOString() });
   readGithubTokens(o, m);
   try {
-    let how: Spawn;
-    if (contained) {
-      // Named before the launch, so the finally deletes what a launch that failed part-way left.
-      container = containerName(card.ticket, run.sessionId);
-      try {
-        how = await inContainer(o, ctx, card, prompt, run, { name: container, base: base as string, branch: branches[0] });
-      } catch (err) {
-        // A stop kills the incus client too: the card is left for the next watcher, as after any stop.
-        if (!o.signal?.aborted) await block(o, ctx, card, firstLine(err), false);
-        return null;
-      }
-      if (o.signal?.aborted) return null;
-    } else {
-      const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId,
-        projectId: ctx.projectId });
-      how = onVm(o, m, ctx, card, prompt, run, file);
-    }
+    const { file } = await o.keys.sessionKey({ ticket: card.ticket, sessionId: run.sessionId, projectId: ctx.projectId });
+    const how = onVm(o, m, ctx, card, prompt, run, file);
     const session = startCard(o, m, card, run, state, how);
     m.session = session;
     const job = { card, session, run, moves };
@@ -1757,19 +1677,18 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     const checked = moves.checkResult().catch(() => null);
     await endKey();
     const warning = updatedWarning(o, m);
-    const commentWarning = [contained && SANDBOX_UNFINISHED_WARNING, warning].filter(Boolean).join('\n') || null;
     const kept = keepSessionTranscript(o, card, run);
     // Stopped by a shutdown: said on the card before all else, with no upload, as the stop has a limit.
     const sayStopped = async () => {
       const transcript = kept?.file ? { note: `on the VM at ${kept.file}` } : kept as Transcript | null;
       await postSessionComment(o, ctx, { card, run, checked, state, stopped: true, base, ms, transcript,
-        versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning })
+        versions: versionsLine(m, run.versions), temper: m.version, warning })
         .catch((err) => o.post(`${card.ticket} watch: note — could not post the session comment: ${firstLine(err)}`));
     };
     over ??= run.over ?? moves.over;
     const isStopped = !!o.signal?.aborted && !over;
     if (isStopped) await sayStopped();
-    if (!contained) removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+    removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
 
     let last: Card | null = null;
     let deleted = false;
@@ -1813,7 +1732,7 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
     const transcript = await uploadTranscript(o, ctx, card, kept, readable);
     const summary = readable && 'record' in readable ? readable.record.summary : null;
     await postSessionComment(o, ctx, { card, run, checked, state, last, why, over, exit: session.exit, base, ms, transcript, summary,
-      versions: versionsLine(m, run.versions), temper: m.version, warning: commentWarning });
+      versions: versionsLine(m, run.versions), temper: m.version, warning });
     return { warning };
   } finally {
     // Still there only when something above threw: no cycle may leave a session running behind it.
@@ -1827,10 +1746,6 @@ async function runCard(o: CycleOptions, m: Memo, ctx: Ctx, given: Card,
       }
     }
     await endKey();
-    if (container) {
-      await remove(runIncus(o), container).catch((err) =>
-        o.post(`${card.ticket} watch: note — could not delete the container ${container}: ${firstLine(err)}`));
-    }
     if (sessionGone(m)) setCurrent(o, m, null);
   }
 }
@@ -1857,12 +1772,8 @@ async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   const prs = prStore(o.paths.prs);
   const startable = (c: Card) => c.column === COLUMN.inProgress && !c.labels.includes(LABEL.paused)
     && !c.labels.includes(LABEL.readyToLand);
-  // Before the claim: Incus not ready, or a project branch that can't be made or pushed, leaves the card where it was.
-  const baseFor = async (ctx: Ctx, card: Card) => {
-    if (containersOn(o)) {
-      const why = await incusNotReady(o);
-      if (why) throw new WatchRefused(why);
-    }
+  // Before the claim: a project branch that can't be made or pushed leaves the card where it was.
+  const baseFor = (ctx: Ctx, card: Card) => {
     try { return baseOf(o, ctx, card); } catch (err) {
       o.post(`watch: note — ${card.ticket} can't start: its base branch on ${ctx.host.repo}: ${firstLine(err)}`);
       return null;
@@ -1876,19 +1787,19 @@ async function buildOne(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   for (const ctx of ctxs) {
     const due = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && !c.labels.includes(LABEL.wrapped)
       && wrapUpDue(ctx.cards, c));
-    const base = due && await baseFor(ctx, due);
+    const base = due && baseFor(ctx, due);
     if (base) return run(ctx, due, () => wrapUp(o, m, ctx, due, base));
   }
   for (const ctx of ctxs) {
     const fixing = ctx.cards.find((c) => c.type === 'initiative' && startable(c) && prs.get(c.id)?.phase === 'fixing');
-    const base = fixing && await baseFor(ctx, fixing);
+    const base = fixing && baseFor(ctx, fixing);
     if (base) return run(ctx, fixing, () => runCard(o, m, ctx, fixing, { base, resume: true }));
   }
   const picked = pickAcross(ctxs.map((c) => ({ projectId: c.projectId, cards: asPicked(o, c.cards) })), m.lastBoard);
   if (!picked) return false;
   m.lastBoard = picked.projectId;
   const ctx = ctxs.find((c) => c.projectId === picked.projectId) as Ctx;
-  const base = await baseFor(ctx, picked.card);
+  const base = baseFor(ctx, picked.card);
   if (!base) return false;
   return run(ctx, picked.card, async () => {
     await rollUpStart(ctx, picked.card);
@@ -1993,7 +1904,7 @@ async function cycle(o: CycleOptions, m: Memo) {
 export async function runCycle(opts: WatchOptions) {
   const m = memoOf(opts);
   const o = resolveOptions(opts, m) as CycleOptions;
-  const claude = claudeFor(o, opts.claude);
+  const claude = resolveClaude(opts.claude, o.env);
   if (claude) o.claude = claude;
   await startKeys(o, m);
   // A role changed since a check passed shows no 403 until the bot tries what it lost or gained: each new key asks
@@ -2021,38 +1932,8 @@ async function backOff(o: Options, m: Memo, ms: number) {
 }
 
 export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
-export const SANDBOX_NOT_BUILT =
-  "the sandbox is set to incus, but the network wall and login proxy (TEMPER-1 step 3) aren't built yet: run temper sandbox off to run cards on the VM";
-export const SANDBOX_UNFINISHED_WARNING = 'watch: warning — TEMPER_SANDBOX_UNFINISHED is set: cards run in containers '
-  + 'with no network wall and no login proxy; for the step-2 live check only';
-// An operator switch for the step-2 live check, past the refusal until the wall and proxy exist.
-const containersOn = (o: Options) => o.sandbox === 'incus' && o.env.TEMPER_SANDBOX_UNFINISHED === '1';
-// In container mode the claude that runs is the container's own.
-const claudeFor = (o: Options, given?: string) => (containersOn(o) ? given : resolveClaude(given, o.env));
 export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
-}
-
-async function incusNotReady(o: Options) {
-  const broken = (await checksFor('incus', runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
-  return broken.length
-    ? `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`
-    : null;
-}
-
-// Why no card may run with the sandbox set as it is, or null for "off". Strict: a value given past watch.json's own check
-// is refused too, never taken for "off".
-async function sandboxRefusal(o: Options): Promise<string | null> {
-  const type: unknown = o.sandbox;
-  if (!isSandboxType(type)) return `the sandbox is set to ${JSON.stringify(type)}, which isn't one of ${SANDBOX_TYPES_TEXT}`;
-  switch (type) {
-    case 'off':
-      return null;
-    case 'incus':
-      return (await incusNotReady(o)) ?? (containersOn(o) ? null : SANDBOX_NOT_BUILT);
-    default:
-      return unhandled(type);
-  }
 }
 
 // Waits before stopping, so systemd's restarts don't hammer Kaneo's sign-in.
@@ -2087,22 +1968,12 @@ export async function runWatcher(given: WatchOptions) {
   const opts = { ...given };
   const m = memoOf(opts);
   const o = resolveOptions(opts, m);
-  opts.claude = claudeFor(o, given.claude);
+  opts.claude = resolveClaude(given.claude, o.env);
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
     o.post(`watch: started — temper ${versionText(m.version)}`);
-    const why = await sandboxRefusal(o);
-    if (why) {
-      await refuse(o, m, new WatchRefused(why));
-      return;
-    }
-    if (containersOn(o)) {
-      o.post(SANDBOX_UNFINISHED_WARNING);
-      await deleteContainers(o);
-    } else {
-      o.post(UNSANDBOXED_WARNING);
-    }
+    o.post(UNSANDBOXED_WARNING);
     await reapLeftovers(o);
     await deleteLeftovers(o);
     // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
