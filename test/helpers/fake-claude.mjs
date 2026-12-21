@@ -35,7 +35,8 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {tree: {file, dir}}     the session's transcript is a copy of `file`, and `dir` is copied beside it as <session id>/
 //   {transcript: text}      the session's transcript is exactly this text, from now on
 //   {plan: text}            writes .scratch/<slug>/plan.md in the worktree, for the next commit or handoff to commit
-//   {handoff: {task, role, round, fields}}  writes the handoff .scratch/<slug>/handoffs/<task>.<role>.r<round>.<session>.md
+//   {handoff: {task, role, round, fields}}  writes the handoff .scratch/<slug>/handoffs/<task>.<role>.r<round>.<session>.md;
+//                           a field value {HEAD} is the worktree's HEAD sha
 //                           in the worktree and commits it; task, role and round default to the prompt's, and the slug
 //                           is the worktree folder's name without its "<ticket>-"
 // Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
@@ -112,6 +113,8 @@ for (const a of actions) {
     const h = { task: given('task'), role, round: given('round'), ...a.handoff };
     const slug = basename(worktree).slice(ticket.length + 1);
     const dir = join(worktree, '.scratch', slug, 'handoffs');
+    const head = () => hermeticGit(['-C', worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    for (const [k, v] of Object.entries(h.fields ?? {})) if (v === '{HEAD}') h.fields[k] = head();
     const body = Object.entries(h.fields ?? {}).flatMap(([k, v]) => Array.isArray(v) ? [k + ':', ...v.map((i) => '- ' + i)] : [k + ': ' + v]);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, h.task + '.' + h.role + '.r' + h.round + '.' + sessionId + '.md'), [...body, 'done', ''].join('\\n'));

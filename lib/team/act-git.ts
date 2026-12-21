@@ -50,6 +50,24 @@ export function statusLine(dir: string): string {
   return lines.slice(0, STATUS_SHOWN).join('; ') + more;
 }
 
+const SHA = /^[0-9a-f]{7,40}$/i;
+
+// The lines the commits changed, summed from their diffstats, as a note line: recorded, never a trigger. Null when
+// no sha is named; a sha git can't show makes it unknown.
+export function linesChanged(clone: string, shas: string[]): string | null {
+  const named = shas.map((s) => s.trim()).filter((s) => SHA.test(s));
+  if (!named.length) return null;
+  let out: string;
+  try {
+    out = gitHead(clone, ['show', '--shortstat', '--format=', ...named], isolatedGitEnv()).out;
+  } catch {
+    return 'Lines changed: unknown';
+  }
+  const sum = (what: RegExp) => [...out.matchAll(what)].reduce((n, m) => n + Number(m[1]), 0);
+  const files = sum(/(\d+) files? changed/g);
+  return `Lines changed: +${sum(/(\d+) insertions?/g)} −${sum(/(\d+) deletions?/g)} in ${files} file${files === 1 ? '' : 's'}`;
+}
+
 // Whatever a stopped session left uncommitted, kept on the branch so the retry starts from it.
 export function wipCommit(wt: Worktree & { git: Git }, ticket: string) {
   if (!isDirty(wt.dir)) return false;

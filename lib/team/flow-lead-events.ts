@@ -15,7 +15,7 @@ import { decide } from './decide.ts';
 import { reviewRecord } from './display.ts';
 import { gatherFacts } from './facts.ts';
 import { isInstant, pauseEnd } from './pause-time.ts';
-import { fillSummary, type Running } from './flow-lead-session.ts';
+import { fillSummary, type Running, withLines } from './flow-lead-session.ts';
 import { withShots } from './qa-shots.ts';
 import type { AgentRunner } from './runner.ts';
 import type { Action, CardFacts, Decision, Event, TeamSettings } from './types.ts';
@@ -188,7 +188,10 @@ function pausedUntil(o: CycleOptions, until: string, quiet: boolean): number | n
 export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1): Promise<boolean> {
   const { o, m } = f;
   const facts = await gatherFacts(o, ctx, card, o.limits);
-  const given = event.kind === 'session-ended' ? await withShots(ctx, card, facts, fillSummary(event, facts)) : event;
+  const given =
+    event.kind === 'session-ended'
+      ? await withShots(ctx, card, facts, withLines(ctx, facts, fillSummary(event, facts)))
+      : event;
   const d = withRecord(facts, parkedOr(card, decide(facts, loadCounters(o, ctx, card.ticket), given, f.settings)));
   const parked = isParked(card);
   const rest = withUnblock(card, event, d.actions).filter((a) => !isStart(a));

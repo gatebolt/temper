@@ -18,6 +18,7 @@ import { type Kept, keepOnly, keepRecord } from './keep-record.ts';
 import type { PendingRunning } from './pending.ts';
 import type { RoleEnd, RoleSession } from './role-session.ts';
 import type { CardFacts, Event, Role, TaskRef, Tier } from './types.ts';
+import { linesChanged } from './act-git.ts';
 
 // What a session was started as, kept for its comment and for the status file.
 export type Started = { role: Role; task: TaskRef; round: number; tier: Tier; reason: string };
@@ -156,6 +157,14 @@ export function fillSummary(event: Ended, facts: CardFacts): Ended {
   const [first] = h ? Object.entries(h.fields) : [];
   const line = printed || (first ? `${first[0]}: ${[first[1]].flat().join(', ')}` : '');
   return { ...event, ran: { ...event.ran, summary: line || 'the session printed no summary' } };
+}
+
+// An Engineer's comment records the lines its commits changed.
+export function withLines(ctx: Ctx, facts: CardFacts, event: Ended): Ended {
+  const h = handoffFor(facts.handoffs, event.sessionId);
+  if (h?.role !== 'engineer') return event;
+  const line = linesChanged(ctx.clone, [h.fields.commit ?? []].flat());
+  return line ? { ...event, ran: { ...event.ran, notes: [line, ...(event.ran.notes ?? [])] } } : event;
 }
 
 // A card deleted from the board while its session ran: nothing is left to record on, so its end is only logged.

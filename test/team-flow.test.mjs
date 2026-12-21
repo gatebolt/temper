@@ -35,6 +35,15 @@ test('claim to PR: tech lead, one task engineer and reviewer, QA, check, then la
   assert.ok(comments.some((c) => /^🔧 temper: \*\*check\*\* · /.test(c)), comments.join('\n'));
 });
 
+test("an engineer's comment records the lines its commit changed", async () => {
+  const engineer = [{ sh: 'printf "a\\nb\\nc\\n" > three.txt' }, { commit: 'feat: three lines' },
+    { handoff: { fields: { commit: '{HEAD}', tests: ['it passes'] } } }, result()];
+  const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }], script: team({ engineer }) });
+  await settle(t.opts);
+  const comment = t.comments('s').find((c) => /\*\*engineer\*\*/.test(c)) ?? '';
+  assert.match(comment, /^Lines changed: \+4 −0 in 2 files$/m, comment);
+});
+
 test('a dead session is retried once with its work saved as WIP', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
     script: team({ 'KAN-1:engineer@1': [{ sh: 'echo half > half.txt' }, { exit: 3 }] }) });

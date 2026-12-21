@@ -191,7 +191,8 @@ you've said so.
    `card-label --json '{"ref":"#5","name":"points:3"}'`. The watcher reads the
    `points:<n>` label, and the Tech lead's own estimate when it plans the card
    still stands. A call that is hard to undo becomes a Spike, decided before the
-   cards that depend on it. A hard ceiling of 2,000 lines applies to any card.
+   cards that depend on it. Lines of code are recorded on each Engineer's
+   comment, never used to size or stop a card.
 8. For every ask, a new app or an existing repo, the grill settles and records one
    decision first: whether the app runs a service (a server, API or UI reached
    over the network) or needs one to run against (a database, queue or cache). If
