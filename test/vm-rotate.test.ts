@@ -49,7 +49,13 @@ async function running({ repos = LINKED, kaneo, github, login, programs, ...opti
     bot,
     asked: net.asked,
     token: () => readFileSync(join(t.home, 'gh-token'), 'utf8').trim(),
-    switched: () => t.order().filter((call) => /^systemctl --user (start|stop|restart|enable|disable) /.test(call) && !call.endsWith(' temper-watchdog')),
+    switched: () =>
+      t
+        .order()
+        .filter(
+          (call) =>
+            /^systemctl --user (start|stop|restart|enable|disable) /.test(call) && !call.endsWith(' temper-watchdog'),
+        ),
   };
 }
 type Running = Awaited<ReturnType<typeof running>>;

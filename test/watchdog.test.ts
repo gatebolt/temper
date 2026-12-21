@@ -27,7 +27,10 @@ test('a stale poll from before the watchdog started is not a frozen watcher unti
   assert.equal(at(NOW, NOW - 16 * MIN).length, 1);
   // A poll after the start that then goes old is frozen at once.
   const own = { lastPollAt: ago(16), roleSession: null };
-  assert.equal(judge({ status: own, now: NOW, quietMinutes: 15, frozenMinutes: 15, startedAt: NOW - 30 * MIN }).length, 1);
+  assert.equal(
+    judge({ status: own, now: NOW, quietMinutes: 15, frozenMinutes: 15, startedAt: NOW - 30 * MIN }).length,
+    1,
+  );
 });
 
 test('no poll yet, or no status at all, is not a frozen watcher', () => {

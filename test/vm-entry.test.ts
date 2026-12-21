@@ -214,7 +214,10 @@ test('temper run --help prints help on any platform', () => {
 
 test('the hidden temper watchdog verb runs the watchdog, which needs the user key file', () => {
   const home = tempDir('temper-watchdog-entry-');
-  const r = spawnSync(process.execPath, [TEMPER, 'watchdog'], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const r = spawnSync(process.execPath, [TEMPER, 'watchdog'], {
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home },
+  });
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /\.config\/temper\/kaneo/);
 });

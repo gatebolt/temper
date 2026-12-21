@@ -93,11 +93,10 @@ describe('temper update', { concurrency: 4 }, () => {
     t.state.watchdog = 'disabled';
     assert.equal(await update(t), 0);
     assert.equal(t.state.watchdog, 'enabled');
-    assert.deepEqual(t.all().filter((c) => /^systemctl --user (enable|restart)/.test(c)), [
-      'systemctl --user enable temper-watchdog',
-      'systemctl --user restart temper-watchdog',
-      SWITCH('restart'),
-    ]);
+    assert.deepEqual(
+      t.all().filter((c) => /^systemctl --user (enable|restart)/.test(c)),
+      ['systemctl --user enable temper-watchdog', 'systemctl --user restart temper-watchdog', SWITCH('restart')],
+    );
   });
 
   test('a watcher stopped while the update waits stays stopped, on every path', async () => {

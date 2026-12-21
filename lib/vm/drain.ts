@@ -4,7 +4,17 @@ import { atWork } from './control.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, bringWatchdog, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
+import {
+  UNIT,
+  activity,
+  bringWatchdog,
+  isEnabled,
+  readStatus,
+  serviceState,
+  stateOf,
+  switchService,
+  unfit,
+} from './service.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;

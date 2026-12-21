@@ -251,7 +251,8 @@ describe('temper logs --no-follow', { concurrency: 4 }, () => {
     await t.print();
     await t.print('LINK-2');
     const [all, one] = t.calls('journalctl').map((c) => c.args.join(' '));
-    for (const args of [all, one]) assert.match(args, /^--user -u temper-watch -u temper-watchdog --no-pager .*-o json .*-n 50/);
+    for (const args of [all, one])
+      assert.match(args, /^--user -u temper-watch -u temper-watchdog --no-pager .*-o json .*-n 50/);
     assert.match(one, /--grep \S*LINK-2/);
   });
 

@@ -1097,7 +1097,10 @@ test('a watcher that keeps failing, or restarts on a new version, is not said to
 test('systemd is asked once whether the watcher runs', async () => {
   const t = await healthy();
   await status(t);
-  assert.equal(t.calls('systemctl').filter((c) => c.args.includes('is-active') && c.args.at(-1) === 'temper-watch').length, 1);
+  assert.equal(
+    t.calls('systemctl').filter((c) => c.args.includes('is-active') && c.args.at(-1) === 'temper-watch').length,
+    1,
+  );
 });
 
 test('paused by the user', async () => {
