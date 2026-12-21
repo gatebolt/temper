@@ -73,23 +73,23 @@ import {
   WatchRefused,
   resolveClaude,
 } from './watch/refusals.ts';
-import type {
-  BoardState,
-  CardRun,
-  CardState,
-  Ctx,
-  CycleOptions,
-  Job,
-  Memo,
-  Moves,
-  Options,
-  WatchOptions,
-} from './watch/types.ts';
-import { readJson, writeJson } from './watch/json-file.ts';
+import type { CardRun, CardState, Ctx, CycleOptions, Job, Memo, Moves, Options, WatchOptions } from './watch/types.ts';
+import { writeJson } from './watch/json-file.ts';
 import { asPicked, sessionGone, setCurrent, writeStatus } from './watch/status.ts';
 import { readGithubTokens } from './watch/github-tokens.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
 import { memoOf, resolveOptions } from './watch/options.ts';
+import {
+  addFixRound,
+  cardFile,
+  costOver,
+  loadBoardState,
+  loadCardState,
+  markBlocked,
+  resetAnswered,
+  saveBoardState,
+  sessionsOf,
+} from './watch/card-state.ts';
 
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
@@ -98,10 +98,6 @@ const READABLE_TYPE = 'text/markdown';
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
-const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
-const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
-const loadBoardState = (o: Options, ctx: Ctx) => readJson<BoardState>(o, boardFile(o, ctx), {});
-const saveBoardState = (o: Options, ctx: Ctx, state: BoardState) => writeJson(boardFile(o, ctx), state);
 
 function formatLimit(ms: number) {
   if (ms % 3_600_000 === 0) return `${ms / 3_600_000} h`;
@@ -109,13 +105,6 @@ function formatLimit(ms: number) {
   if (ms % 1000 === 0) return `${ms / 1000} s`;
   return `${ms} ms`;
 }
-
-function ordinal(n: number) {
-  const teen = n % 100 >= 11 && n % 100 <= 13;
-  return `${n}${teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th')}`;
-}
-
-const dollars = (n: number) => `$${n.toFixed(2)}`;
 
 // A time entry is a courtesy to the board: a refusal is a note, never a block, and is not retried.
 async function logTime(o: Options, m: Memo, ctx: Ctx, card: Card, start: number, end: number, description: string) {
@@ -146,31 +135,6 @@ async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { id: str
     o.post(`watch: note — time and cost of ${top.ticket} failed: ${firstLine(err)}`);
   }
 }
-
-const costOver = (o: Options, state: CardState) =>
-  o.limits.cardCostLimitUsd !== null && (state.costUsd ?? 0) >= o.limits.cardCostLimitUsd
-    ? `cost ${dollars(state.costUsd ?? 0)} of ${dollars(o.limits.cardCostLimitUsd)}`
-    : null;
-
-// A card back in Ready starts its budget afresh, but keeps the list of every session it has had.
-function loadCardState(o: Options, card: Card): CardState {
-  const fresh: CardState = {
-    fixRounds: 0,
-    startedAt: new Date(o.now()).toISOString(),
-    elapsedMs: 0,
-    tokens: { input: 0, output: 0 },
-    costUsd: 0,
-    sessions: [],
-  };
-  const saved = readJson(o, cardFile(o, card.ticket), fresh);
-  if (card.column === COLUMN.ready) return { ...fresh, sessions: saved.sessions ?? [] };
-  return { ...fresh, ...saved };
-}
-
-const sessionsOf = (o: Options, ctx: Ctx, cardId: string) => {
-  const card = ctx.cards.find((c) => c.id === cardId);
-  return card ? loadCardState(o, card).sessions : [];
-};
 
 async function block(
   o: Options,
@@ -232,39 +196,6 @@ async function handBackLeftovers(o: Options, ctx: Ctx) {
   }
 }
 const assignBot = (o: Options, ctx: Ctx, card: Card) => assignTo(o, ctx, card, async () => o.keys?.botUser()?.id);
-
-// Moving a card out of Blocked answers it, so its budgets start again; state records that it was Blocked.
-function markBlocked(o: Options, card: Card) {
-  const file = cardFile(o, card.ticket);
-  if (!existsSync(file)) return;
-  const state = readJson<CardState | null>(o, file, null);
-  if (state && !state.blocked) writeJson(file, { ...state, blocked: true });
-}
-
-function resetAnswered(o: Options, cards: Card[]) {
-  const prs = prStore(o.paths.prs);
-  for (const card of cards) {
-    if (!card.ticket) continue;
-    const file = cardFile(o, card.ticket);
-    if (!existsSync(file)) continue;
-    const state = readJson<CardState | null>(o, file, null);
-    if (!state) continue;
-    if (card.column === COLUMN.blocked) {
-      if (!state.blocked) writeJson(file, { ...state, blocked: true });
-    } else if (state.blocked) {
-      writeJson(file, loadCardState(o, { ...card, column: COLUMN.ready }));
-      // Its PR, if it has one, is being worked on again; the next land puts it back on CI.
-      if (prs.get(card.id)) prs.update(card.id, { phase: 'fixing', noneSeen: 0 });
-      o.post(`${card.ticket} watch: budget reset — moved out of Blocked to ${card.column}`);
-    }
-  }
-}
-
-function addFixRound(o: Options, card: Card, state: CardState) {
-  state.fixRounds += 1;
-  writeJson(cardFile(o, card.ticket), state);
-  return state.fixRounds > o.limits.fixRounds ? `${ordinal(state.fixRounds)} fix round` : null;
-}
 
 // A move back to In Progress the watcher made (a failed land, red CI, a conflict with main) is a fix round.
 async function watcherFixRound(o: Options, ctx: Ctx, card: Card, gotTo: string) {
