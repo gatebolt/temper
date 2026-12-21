@@ -1,17 +1,7 @@
 // One card session at a time, across every linked board.
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
@@ -108,6 +98,7 @@ import type {
   StatusFile,
   WatchOptions,
 } from './watch/types.ts';
+import { readJson, writeJson } from './watch/json-file.ts';
 
 type Skipped = { reason: string; passes: boolean };
 type Cloned = { host: GitHost; clone: string; main: string };
@@ -364,28 +355,6 @@ async function stopKeys(o: Options, m: Memo) {
   } catch (err) {
     o.post(`watch: note — could not delete the watcher's key: ${firstLine(err)}`);
   }
-}
-
-// A file a crash cut short is set aside as <file>.corrupt and said once; the watcher carries on from `fallback`.
-function readJson<T>(o: Options, file: string, fallback: T): T {
-  if (!existsSync(file)) return fallback;
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    renameSync(file, `${file}.corrupt`);
-    o.post(
-      `watch: note — ${path.relative(o.paths.state, file)} was unreadable (${(err as Error).message.split('\n')[0]}); ` +
-        `kept as ${path.basename(file)}.corrupt and started afresh`,
-    );
-    return fallback;
-  }
-}
-// Written whole or not at all: a crash mid-write leaves the old file.
-function writeJson(file: string, value: unknown) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(temp, file);
 }
 const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
 const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
