@@ -1,4 +1,4 @@
-export function HelloPage(_props: { workspaceId: string }) {
+export function HelloPage() {
   return (
     <div>
       <h1>Console</h1>
