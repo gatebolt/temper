@@ -253,9 +253,6 @@ test('an Initiative sent back to fix its project PR is resumed on its project br
   assert.equal(await runCycle({ ...t.opts, upkeep: async () => 'skipped' }), 'ran');
   assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=project/kan-1-ship-it']);
 });
-
-// --- Follow-ups and roll-ups -----------------------------------------------------------------------------------
-
 test('a hand-written comment on a Done card becomes one Backlog follow-up', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Done', title: 'Health endpoint' }] });
   fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });

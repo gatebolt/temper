@@ -30,7 +30,7 @@ export async function followUps(o: Options, ctx: Ctx) {
   for (const card of toRead) {
     const comments = sortByCreated(await ctx.board.comments(card));
     if (!known.has(card.id)) {
-      handleUpToDone(comments, handled);
+      markBuildCommentsHandled(comments, handled);
       known.add(card.id);
       save();
     }
@@ -46,7 +46,6 @@ export async function followUps(o: Options, ctx: Ctx) {
   save();
 }
 
-// Every Done card new to the board, and one known Done card in turn.
 function doneCardsToRead(ctx: Ctx, known: Set<string>, cursor: number) {
   const done = ctx.cards.filter((c) => c.column === COLUMN.done && c.type !== null && c.type !== 'initiative');
   const fresh = done.filter((c) => !known.has(c.id));
@@ -58,12 +57,11 @@ function doneCardsToRead(ctx: Ctx, known: Set<string>, cursor: number) {
 }
 
 // The comments of a card new to the scan, up to its last move to Done, are its build, not follow-ups.
-function handleUpToDone(comments: Comment[], handled: Set<string>) {
+function markBuildCommentsHandled(comments: Comment[], handled: Set<string>) {
   const doneAt = comments.findLastIndex((c) => movedTo(c.content) === COLUMN.done);
   for (const c of doneAt >= 0 ? comments.slice(0, doneAt) : comments) handled.add(c.id);
 }
 
-// A person's comment not yet followed up, or null.
 function followUpText(c: Comment, handled: Set<string>) {
   const text = String(c.content ?? '').trim();
   return handled.has(c.id) || isTemperComment(text) || !text ? null : text;

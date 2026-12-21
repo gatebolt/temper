@@ -11,6 +11,7 @@ import { KILL_GRACE_MS } from '../reap.ts';
 import { upkeepPr } from '../upkeep.ts';
 import { readVersion } from '../version.ts';
 import { readWatchSettings } from './settings.ts';
+import type { WatchSettings } from './settings.ts';
 import { WatchRefused } from './refusals.ts';
 import type { KaneoUntil, Limits, Memo, Options, WatchOptions } from './types.ts';
 import { githubStampOf, readGithubTokens } from './github-tokens.ts';
@@ -90,7 +91,7 @@ function settingsOrRefusal(home: string) {
 }
 
 // A limit the caller gives wins over watch.json, null included.
-function limitsFrom(given: Partial<Limits> | undefined, settings: ReturnType<typeof readWatchSettings>): Limits {
+function limitsFrom(given: Partial<Limits> | undefined, settings: WatchSettings): Limits {
   const limits = { ...DEFAULT_LIMITS, ...given } as Limits;
   const settingsStallMs = settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
   limits.stallMs = given?.stallMs !== undefined ? given.stallMs : settingsStallMs;
@@ -100,8 +101,9 @@ function limitsFrom(given: Partial<Limits> | undefined, settings: ReturnType<typ
   return limits;
 }
 
-// The watcher acts only as the bot: a client given in opts is never used.
-function actAsBot(o: Options, m: Memo) {
+// Kaneo, keys, secrets and the event log all come from the memo: the watcher acts only as the bot, so a client given
+// in opts is never used.
+function bindToMemo(o: Options, m: Memo) {
   o.kaneo = { url: m.login?.url as string };
   o.keys = m.started ? m.keys : null;
   o.client = o.keys?.client() ?? null;
@@ -132,7 +134,7 @@ export function resolveOptions(opts: WatchOptions, m: Memo): Options {
   } as Options;
   o.watch = settings.watch;
   o.paths = statePaths(home);
-  actAsBot(o, m);
+  bindToMemo(o, m);
   return o;
 }
 

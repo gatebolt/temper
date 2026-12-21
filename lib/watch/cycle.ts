@@ -88,8 +88,8 @@ async function refreshIfDirty(ctx: Ctx) {
   ctx.dirty = false;
 }
 
-// Before any PR is followed: answers to Blocked cards are read, and Initiatives picked up or Blocked.
-async function readMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
+// Before any PR is followed.
+async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   noteUntyped(o, m, ctx.cards);
   resetAnswered(o, ctx.cards);
   await resumeInitiatives(ctx);
@@ -124,7 +124,7 @@ async function cycle(o: CycleOptions, m: Memo) {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
     dropRefused();
   };
-  await eachBoard((ctx) => readMoves(o, m, ctx));
+  await eachBoard((ctx) => respondToBoardMoves(o, m, ctx));
   writeStatus(o, m);
   await upkeepAll(o, m, ctxs);
   dropRefused();

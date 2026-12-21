@@ -5,9 +5,6 @@ import { join } from 'node:path';
 import { waitFor } from './helpers/wait-for.mjs';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { done, setup } from './helpers/watch-setup.mjs';
-
-// --- Status and events -----------------------------------------------------------------------------------------
-
 test('writes status.json and timestamped events', async () => {
   const t = await setup({
     cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }, { key: 'c', type: 'story', column: 'Blocked' },

@@ -8,9 +8,6 @@ import { readVersion } from '../lib/version.ts';
 import { FIX_LINE } from '../lib/watch/card-spawn.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { ROOT, blockedNote, done, failingLand, git, ready, setup } from './helpers/watch-setup.mjs';
-
-// --- Claiming and picking --------------------------------------------------------------------------------------
-
 test('claims a Ready ticket by moving it to In Progress and starts /temper:card with base=main', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready } });
   assert.equal(await runCycle(t.opts), 'ran');
@@ -83,9 +80,6 @@ test('a ticket with two branches is Blocked, and no session starts', async () =>
   assert.equal(await t.column('s'), 'Blocked');
   assert.ok(blockedNote(t, 's', 'Needs you: several branches for KAN-1: feat/kan-1-thing, fix/kan-1-other'));
 });
-
-// --- Fix rounds ------------------------------------------------------------------------------------------------
-
 test('the card skill words its fix lines as the watcher matches them', () => {
   const skill = readFileSync(join(ROOT, 'skills', 'card', 'SKILL.md'), 'utf8');
   const examples = [...skill.matchAll(/`([a-z][\w-]*: fixes — round[^`]*)`/g)].map((m) => m[1]);

@@ -1,4 +1,4 @@
-// One card session at a time, across every linked board.
+// The watcher's run loop: starts it, retries failed cycles, and stops it cleanly.
 import { KaneoError } from './kaneo.ts';
 import type { KeyManager } from './keys.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
@@ -95,20 +95,19 @@ async function startUp(o: Options, m: Memo) {
   if (!o.signal?.aborted) safetyNetReady(o, m);
 }
 
-// How the run of failed cycles so far stands: the back-off now, and whether the watcher's key was just renewed.
-type Retry = { backoff: number; renewed: boolean };
+type FailureStreak = { backoff: number; renewed: boolean };
 
 async function cycleUntilStopped(opts: WatchOptions, o: Options, m: Memo) {
-  const retry: Retry = { backoff: 0, renewed: false };
+  const streak: FailureStreak = { backoff: 0, renewed: false };
   while (!o.signal?.aborted) {
     let status;
     try {
       status = await runCycle(opts);
-      if (retry.backoff) o.post('watch: resumed');
-      retry.backoff = 0;
-      retry.renewed = false;
+      if (streak.backoff) o.post('watch: resumed');
+      streak.backoff = 0;
+      streak.renewed = false;
     } catch (err) {
-      if ((await afterFailedCycle(o, m, err, retry)) === 'stop') return;
+      if ((await recoverFromFailedCycle(o, m, err, streak)) === 'stop') return;
       continue;
     }
     // A cycle that ran a card goes straight on to the next.
@@ -116,8 +115,13 @@ async function cycleUntilStopped(opts: WatchOptions, o: Options, m: Memo) {
   }
 }
 
-// Stops the watcher (by throwing, or 'stop'), or waits as long as the failure needs before the next cycle.
-async function afterFailedCycle(o: Options, m: Memo, err: unknown, retry: Retry): Promise<'stop' | 'retry'> {
+// 'stop' (or a throw) ends the watcher; 'retry' runs the next cycle.
+async function recoverFromFailedCycle(
+  o: Options,
+  m: Memo,
+  err: unknown,
+  streak: FailureStreak,
+): Promise<'stop' | 'retry'> {
   if (o.signal?.aborted) return 'stop';
   if (err instanceof VersionChanged) throw err;
   if (err instanceof WatchRefused) {
@@ -125,15 +129,16 @@ async function afterFailedCycle(o: Options, m: Memo, err: unknown, retry: Retry)
     return 'stop';
   }
   if ((err as KaneoError).status === 401) {
-    if (retry.renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
-    retry.renewed = true;
+    if (streak.renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
+    streak.renewed = true;
     await renewWatcherKey(o, m);
     return 'retry';
   }
   if (err instanceof ClaudeMissing) stopFor(o, m, err);
-  if (!retry.backoff) o.post(`watch: waiting — ${waitingReason(err)}`);
-  retry.backoff = retry.backoff ? Math.min(retry.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
-  await backOff(o, m, retry.backoff);
+  const reason = waitingReason(err);
+  if (!streak.backoff) o.post(`watch: waiting — ${reason}`);
+  streak.backoff = streak.backoff ? Math.min(streak.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;
+  await backOff(o, m, streak.backoff);
   return 'retry';
 }
 
