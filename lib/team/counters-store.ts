@@ -56,7 +56,7 @@ export function saveCounters(o: CycleOptions, ctx: Ctx, ticket: string, counters
 }
 
 // A role session the Flow lead started: the only one whose handoff for this (task, role, round) counts.
-export type StartedSession = { sessionId: string; role: Role; task: TaskRef; round: number };
+type StartedSession = { sessionId: string; role: Role; task: TaskRef; round: number };
 
 const isStarted = (v: unknown): v is StartedSession =>
   isObject(v) && typeof v.sessionId === 'string' && typeof v.role === 'string' && isNumber(v.round);

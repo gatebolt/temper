@@ -41,7 +41,7 @@ const executable = (file: string) => {
 };
 
 // An executable file, never a shell alias: the session is spawned without a shell.
-export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.env) {
+function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.env) {
   if (given !== undefined) {
     if (!path.isAbsolute(given) || !executable(given)) throw new ClaudeMissing(`${given} is not an executable file`);
     return given;
@@ -112,7 +112,7 @@ export class MacosRefused extends Error {
   constructor() { super(PLATFORM_REFUSAL); this.name = 'MacosRefused'; }
 }
 
-export async function incusNotReady(o: Options) {
+async function incusNotReady(o: Options) {
   const broken = (await checksFor('incus', runProgram(o.env), o.env)).filter((c) => c.result === 'broken');
   return broken.length
     ? `the sandbox is set to incus but isn't ready: ${broken.map((c) => c.found).join('; ')}. temper status says how to fix it`

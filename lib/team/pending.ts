@@ -5,8 +5,8 @@ import path from 'node:path';
 import { type Options, readJson, writeJson } from '../watch/options.ts';
 import type { Action, Event, Role, TaskRef, Tier } from './types.ts';
 
-export type PendingLanding = { projectId: string; cardId: string; event: Event };
-export type PendingStart = {
+type PendingLanding = { projectId: string; cardId: string; event: Event };
+type PendingStart = {
   projectId: string;
   cardId: string;
   action: Extract<Action, { kind: 'start' | 'investigate' }>;

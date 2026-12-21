@@ -17,7 +17,7 @@ import type { Action, Event, Subject } from './types.ts';
 import type { WriteQueue } from './write-queue.ts';
 
 // pauseQuiet: the pause is one more in a streak already said.
-export type Acted = { events: Event[]; started: RoleSession | null; pauseUntil?: string; pauseQuiet?: boolean };
+type Acted = { events: Event[]; started: RoleSession | null; pauseUntil?: string; pauseQuiet?: boolean };
 
 type Act = {
   o: CycleOptions;

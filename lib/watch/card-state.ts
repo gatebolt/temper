@@ -158,7 +158,7 @@ export function resetAnswered(o: Options, cards: Card[]) {
   }
 }
 
-export function addFixRound(o: Options, card: Card, state: CardState) {
+function addFixRound(o: Options, card: Card, state: CardState) {
   state.fixRounds += 1;
   writeJson(cardFile(o, card.ticket), state);
   return state.fixRounds > o.limits.fixRounds ? `${ordinal(state.fixRounds)} fix round` : null;

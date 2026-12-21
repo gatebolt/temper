@@ -2,7 +2,7 @@
 import { COLUMN } from '../workflow.ts';
 import type { Event } from './types.ts';
 
-export type UserCard = {
+type UserCard = {
   column: string;
   labels: string[];
   comments: { authorId: string; text: string; createdAt: string }[];

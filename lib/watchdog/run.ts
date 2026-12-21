@@ -19,10 +19,10 @@ import { issueKey, judge, newIssues } from './judge.ts';
 import type { Issue } from './judge.ts';
 import { WATCHDOG_TITLE, issueText, ticketMove, ticketText } from './ticket.ts';
 
-export const LOOP_MS = MINUTE_MS;
-export const WATCHDOG_LABEL = 'watchdog';
+const LOOP_MS = MINUTE_MS;
+const WATCHDOG_LABEL = 'watchdog';
 
-export type WatchdogOptions = {
+type WatchdogOptions = {
   home: string;
   client: Client;
   now: () => number;

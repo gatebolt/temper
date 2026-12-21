@@ -104,7 +104,7 @@ export type Memo = {
   githubStamp: string | null; kaneoUntil: KaneoUntil;
 };
 
-export type RoleSessionStatus = {
+type RoleSessionStatus = {
   ticket: string; role: string; task: number | 'card'; round: number; tier: string; model: string; startedAt: string;
   lastActivityAt: string;
 };

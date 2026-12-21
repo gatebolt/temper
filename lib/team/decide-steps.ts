@@ -53,7 +53,7 @@ export function fieldList(h: Handoff, key: string): string[] {
 
 const finished = (h: Handoff) => h.stuck === null && h.questions.length === 0;
 
-export function planTask(facts: CardFacts, task: TaskRef): PlanTask {
+function planTask(facts: CardFacts, task: TaskRef): PlanTask {
   if (task === 'card' || !Array.isArray(facts.plan)) return CARD_TASK;
   return facts.plan.find((t) => t.n === task) ?? CARD_TASK;
 }

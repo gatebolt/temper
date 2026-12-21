@@ -10,7 +10,7 @@ const LAST_RETRY_MS = MINUTE_MS;
 
 export type Write = () => Promise<void>;
 
-export type FailedWrite = { at: number; error: string };
+type FailedWrite = { at: number; error: string };
 
 export type WriteQueue = {
   push(write: Write): void;

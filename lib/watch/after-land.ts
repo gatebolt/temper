@@ -13,7 +13,7 @@ import { redact } from '../events.ts';
 import { prStore } from '../prs.ts';
 import { addLanding } from '../team/pending.ts';
 
-export type Landing = { cardId: string; event: Event };
+type Landing = { cardId: string; event: Event };
 
 const isDone = (c: Card) => c.column === COLUMN.done;
 

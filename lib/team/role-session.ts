@@ -146,7 +146,7 @@ export type RoleStep = {
 
 // lastLine: the last line the session printed, for its summary.
 export type RoleEnd = { end: RunEnd; usage: Usage | null; versions: Versions | null; lastLine: string | null };
-export type RolePoll = { state: 'running'; lastActivityAt: number } | ({ state: 'ended' } & RoleEnd);
+type RolePoll = { state: 'running'; lastActivityAt: number } | ({ state: 'ended' } & RoleEnd);
 
 // poll never waits: a session is `running` until it, its leftovers and its key are gone.
 export type RoleSession = {

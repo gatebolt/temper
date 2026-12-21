@@ -64,7 +64,7 @@ export const teamSettingsOf = (settings: { stallMinutes: number | null } & Parti
 export type AutoUpdate = 'on' | 'off';
 // The real model each tier runs as; plans and the team speak only in tiers.
 export type ModelTiers = Record<Tier, string>;
-export const DEFAULT_MODEL_TIERS: ModelTiers = { basic: 'haiku', standard: 'sonnet', strong: 'opus' };
+const DEFAULT_MODEL_TIERS: ModelTiers = { basic: 'haiku', standard: 'sonnet', strong: 'opus' };
 export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v === 'off';
 const DEFAULT_SETTINGS: {
   cardCostLimitUsd: number | null;

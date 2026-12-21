@@ -11,7 +11,7 @@ export type Saved = Pick<Pending, 'queued' | 'running'>;
 // What a watcher holds of the saved entries: the starts it queued, and what still waits for a board to be read.
 type Held = { queued: Queued[]; saved: Saved | null };
 // A died event for a session an earlier watcher left running, with the record it came from.
-export type TakenUp = CardEvent & { record?: PendingRunning };
+type TakenUp = CardEvent & { record?: PendingRunning };
 
 // The card a saved entry names, on a board read this cycle; a card gone is said once.
 function cardOf(f: Flow, ctxs: Ctx[], ref: { projectId: string; cardId: string }) {

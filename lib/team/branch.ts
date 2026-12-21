@@ -5,7 +5,7 @@ import type { Card } from '../board.ts';
 import { cardType, slugOf } from '../conventional.ts';
 import { ticketBranches } from '../safe-git.ts';
 
-export type CardBranch = { branch: string; slug: string; exists: boolean };
+type CardBranch = { branch: string; slug: string; exists: boolean };
 
 // Of several branches for the ticket, the one of the card's own kind, else the first by name.
 export function cardBranch(clone: string, card: Pick<Card, 'ticket' | 'title' | 'type'>): CardBranch {

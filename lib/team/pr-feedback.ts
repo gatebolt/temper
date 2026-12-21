@@ -17,7 +17,7 @@ export type Feedback = {
   canWrite: (login: string) => boolean;
 };
 
-export type ChangeRequest = { id: string; text: string };
+type ChangeRequest = { id: string; text: string };
 
 const said = (body: string) => body.trim() !== '';
 const OWN_REVIEW = new Set(['CHANGES_REQUESTED', 'COMMENTED']);

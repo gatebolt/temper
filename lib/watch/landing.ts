@@ -212,7 +212,7 @@ export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
 
 const hasPrLine = (card: Card) => /^PR: /m.test(card.description);
 
-export async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card) {
+async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card) {
   try {
     const branch = projectBranchOf(o, ctx, initiative);
     if (!branch) {

@@ -65,7 +65,7 @@ export type Counters = {
 
 // notes: the shell's lines for the role comment (versions, keys, the transcript), passed through as they are.
 // role: the role the session was started as, for its comment when it left no handoff.
-export type SessionRan = { role: Role; tier: Tier; model: string; reason: string; summary: string; notes?: string[] };
+type SessionRan = { role: Role; tier: Tier; model: string; reason: string; summary: string; notes?: string[] };
 
 // interrupted: a died session found gone by the next watcher; 'stopped' when the watcher stopped it at shutdown (no
 // retry counted), 'crashed' when it went with no stop (a crash, a kill, a reboot).

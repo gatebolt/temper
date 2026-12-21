@@ -55,12 +55,12 @@ type Ended = Extract<Event, { kind: 'session-ended' }>;
 // The role's own lines take a few hundred characters; the notes get the rest of Kaneo's comment.
 const NOTES_ROOM = COMMENT_MAX - 1_000;
 
-export const versionsLine = (m: Memo, v: Versions | null) =>
+const versionsLine = (m: Memo, v: Versions | null) =>
   `temper ${versionText(m.version)}, ` +
   `Claude Code ${versionText(v?.claude)}, Superpowers ${versionText(v?.superpowers)}, ` +
   `Matt's skills ${versionText(v?.skills)}`;
 
-export function updatedWarning(o: Options, m: Memo) {
+function updatedWarning(o: Options, m: Memo) {
   const to = newVersion(o, m);
   return (
     to &&
