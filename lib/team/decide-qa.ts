@@ -80,7 +80,7 @@ export function leadSettled(facts: CardFacts, counters: Counters, h: Handoff): D
   const answer = fieldText(h, 'answer');
   const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
   const reason = `QA level ${level} again with the tech lead's answer`;
-  return stay(counters, ...start(facts, { ...s, reason, level, ...(answer ? { note: answer } : {}) }));
+  return stay(counters, ...start(facts, { ...s, reason, level, ...(answer ? { note: answer } : {}) }, true));
 }
 
 // The decision for a QA handoff, or null when it passed and the caller goes on.

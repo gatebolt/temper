@@ -74,12 +74,13 @@ function answered(facts: CardFacts, counters: Counters, e: Of<'answer'>): Decisi
   return stay(c, ...fromStep(facts, step, e.text));
 }
 
+// QA L2 and L3 test what will merge: every start of theirs merges the project branch's tip into the worktree first.
 function landed(facts: CardFacts, counters: Counters, e: Of<'landed'>): Decision {
   const level = qaDue(e);
   if (level === null) return stay(counters, WAIT);
   const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa') };
   const reason = `QA level ${level} on the landed ${level === 3 ? 'initiative' : 'epic'}`;
-  return stay(counters, ...start(facts, { ...s, tier: ROLE_TIER.qa, reason, level }));
+  return stay(counters, ...start(facts, { ...s, tier: ROLE_TIER.qa, reason, level }, true));
 }
 
 const conflict = (facts: CardFacts, counters: Counters) =>
@@ -149,13 +150,17 @@ function container(facts: CardFacts, counters: Counters, event: Event): Decision
   const after = afterLanding(facts, counters, event);
   if (after) return after;
   if (event.kind === 'session-ended') return containerSessionEnded(facts, counters, event);
+  if (event.kind === 'landing-conflict') {
+    const text = `merging the project branch into the ${facts.type}'s worktree conflicts, so its QA can't start`;
+    return stay(counters, block(ask(text, [ANSWER, RETRY], ANSWER)));
+  }
   if (event.kind !== 'answer') return stay(counters, WAIT);
   // The QA that failed, or the Tech lead it went to, carries its level.
   const cur = counters.current;
   if (!cur?.level) return noRule(facts, counters, 'answer');
   const s = { role: 'qa' as const, task: 'card' as const, round: nextRound(facts, 'card', 'qa'), tier: ROLE_TIER.qa };
   const reason = `QA level ${cur.level} again after the user's answer`;
-  return stay(resetOnAnswer(counters), ...start(facts, { ...s, reason, note: event.text, level: cur.level }));
+  return stay(resetOnAnswer(counters), ...start(facts, { ...s, reason, note: event.text, level: cur.level }, true));
 }
 
 // Every open question goes in one block, where the first block stood.

@@ -882,3 +882,22 @@ test('a usage limit hit again in the same pause streak posts nothing new; any ot
   assert.ok(!on.counters.limited);
   assert.deepEqual(kinds(run(facts({ handoffs: [TL, eng] }), limit, on.counters).actions), ['comment', 'pause']);
 });
+
+test("every QA L2 or L3 start first brings the epic's worktree up to the project branch's tip", () => {
+  const epic = facts({ type: 'epic', plan: null });
+  const landed = run(epic, { kind: 'landed', epicDone: true, initiativeDone: false });
+  const answered = run(epic, { kind: 'answer', text: 'fixed' }, counters({ current: QA_L2 }));
+  const lead = h('card', 'tech-lead', 1, { answer: 'the bug card fixed it' });
+  const leadAt: Current = { role: 'tech-lead', task: 'card', round: 1, tier: 'strong', level: 2 };
+  const settled = run({ ...epic, handoffs: [lead] }, ended(lead.sessionId), counters({ current: leadAt }));
+  for (const [name, d] of [
+    ['landed', landed],
+    ['answered', answered],
+    ['tech lead', settled],
+  ] as const) {
+    const at = kinds(d.actions);
+    assert.ok(at.indexOf('merge-base') !== -1 && at.indexOf('merge-base') < at.indexOf('start'), `${name}: ${at}`);
+  }
+  const conflict = run(epic, { kind: 'landing-conflict' }, counters({ current: QA_L2 }));
+  assert.match(blockText(conflict.actions), /merging the project branch into the epic's worktree conflicts/);
+});
