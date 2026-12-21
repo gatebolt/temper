@@ -89,7 +89,7 @@ import {
   sessionsOf,
 } from './watch/card-state.ts';
 import { rightsProblem } from './watch/bot-rights.ts';
-import type { Skipped } from './watch/bot-rights.ts';
+import { forbidden, isForbidden, onBoard, skip } from './watch/forbidden.ts';
 
 type Cloned = { host: GitHost; clone: string; main: string };
 type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
@@ -273,38 +273,6 @@ function noteUntyped(o: Options, m: Memo, cards: Card[]) {
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
-
-function skip(o: Options, m: Memo, projectId: string, name: string, { reason, passes }: Skipped) {
-  if (m.skipped.get(projectId)?.reason !== reason) o.post(`watch: skipped — ${name}: ${reason}`);
-  m.skipped.set(projectId, { name, reason, passes });
-}
-
-const isForbidden = (err: unknown) => err instanceof KaneoError && err.status === 403;
-
-// A 403 means the bot's rights changed under it: the board waits a cycle, and its workspace is checked again.
-function forbidden(
-  o: CycleOptions,
-  m: Memo,
-  { projectId, workspaceId, name }: Pick<Ctx, 'projectId' | 'workspaceId' | 'name'>,
-) {
-  m.rights.delete(workspaceId);
-  const reason = `Kaneo refused a request (403); checking ${o.keys.botUser()!.name}'s rights again next cycle`;
-  skip(o, m, projectId, name, { reason, passes: true });
-}
-
-// Runs one board's part of the cycle; false when Kaneo refused it, and the board is marked refused and left out of
-// the rest of the cycle.
-async function onBoard(o: CycleOptions, m: Memo, ctx: Ctx, fn: () => Promise<void>) {
-  try {
-    await fn();
-    return true;
-  } catch (err) {
-    if (!isForbidden(err)) throw err;
-    ctx.refused = true;
-    forbidden(o, m, ctx);
-    return false;
-  }
-}
 
 // A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
 async function openBoards(o: CycleOptions, m: Memo) {
