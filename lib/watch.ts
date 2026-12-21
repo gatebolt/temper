@@ -2,9 +2,7 @@
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
 import {
-  accessSync,
   chmodSync,
-  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -36,7 +34,6 @@ import { KeyFileError, botFilePath, keyFilePath, readBotLogin, readKaneoKey } fr
 import { landCard, openProjectPr } from './land.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
 import { cloneDir, mirrorDir, hooksDir, mirrorsDir, statePaths, trashDir, wrapperDir } from './paths.ts';
-import { PLATFORM_REFUSAL } from './preflight.cjs';
 import { prStore } from './prs.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { appendSession } from './session-log.ts';
@@ -88,6 +85,14 @@ import {
 } from './workflow.ts';
 import { firstLine, oneLine } from './watch/text.ts';
 import { readWatchSettings } from './watch/settings.ts';
+import {
+  ClaudeMissing,
+  MacosRefused,
+  UNSANDBOXED_WARNING,
+  VersionChanged,
+  WatchRefused,
+  resolveClaude,
+} from './watch/refusals.ts';
 
 type Limits = {
   stallMs: number | null;
@@ -269,57 +274,6 @@ const DEFAULT_LIMITS = {
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
-
-// The bot login can't be used: the watcher says why, waits, and stops rather than act as anyone else.
-export class WatchRefused extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'WatchRefused';
-  }
-}
-
-// Without claude no card can run, so the watcher stops instead of Blocking every card in turn.
-export class ClaudeMissing extends Error {
-  declare detail: string;
-  constructor(detail: string) {
-    super('claude not found');
-    this.name = 'ClaudeMissing';
-    this.detail = detail;
-  }
-}
-
-export class VersionChanged extends Error {
-  declare from: string;
-  declare to: string;
-  constructor(from: string, to: string) {
-    super(`installed version changed from ${from} to ${to}`);
-    this.name = 'VersionChanged';
-    this.from = from;
-    this.to = to;
-  }
-}
-
-const executable = (file: string) => {
-  try {
-    accessSync(file, constants.X_OK);
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-};
-
-// An executable file, never a shell alias: the session is spawned without a shell.
-export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.env) {
-  if (given !== undefined) {
-    if (!path.isAbsolute(given) || !executable(given)) throw new ClaudeMissing(`${given} is not an executable file`);
-    return given;
-  }
-  for (const dir of (env.PATH ?? '').split(':').filter(Boolean)) {
-    const file = path.join(dir, 'claude');
-    if (path.isAbsolute(file) && executable(file)) return file;
-  }
-  throw new ClaudeMissing('no claude on PATH');
-}
 const memos = new WeakMap<WatchOptions, Memo>();
 
 function abortableSleep(signal?: AbortSignal) {
@@ -2399,14 +2353,6 @@ async function backOff(o: Options, m: Memo, ms: number) {
     const nap = Math.min(left, o.pollMs());
     await o.sleep(nap);
     left -= nap;
-  }
-}
-
-export const UNSANDBOXED_WARNING = 'watch: warning — cards run unsandboxed: run the watcher only on a dedicated VM';
-export class MacosRefused extends Error {
-  constructor() {
-    super(PLATFORM_REFUSAL);
-    this.name = 'MacosRefused';
   }
 }
 
