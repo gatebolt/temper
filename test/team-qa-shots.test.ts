@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { roleComment } from '../lib/team/display.ts';
@@ -100,6 +100,33 @@ test('a screenshot path outside shots/ is refused', async () => {
   const refused = (e.ran.notes ?? []).filter((n) => /refused/.test(n));
   assert.equal(refused.length, 1, 'said once');
   for (const p of shots.slice(0, 4)) assert.ok(refused[0].includes(p), p);
+});
+
+test('a shots folder that is a symlink out of the worktree is refused, whatever it holds', async () => {
+  const c = clone();
+  const outside = tempDir('qa-shots-outside-');
+  writeFileSync(join(outside, 'id_rsa.png'), 'private key');
+  rmSync(c.shots, { recursive: true });
+  symlinkSync(outside, c.shots);
+  const b = board();
+  const shots = [`.scratch/${SLUG}/shots/id_rsa.png`];
+  const e = await withShots({ clone: c.dir, board: b.board }, CARD, { slug: SLUG, handoffs: [qa(shots)] }, ended);
+  assert.equal(b.sent.length, 0);
+  assert.ok((e.ran.notes ?? []).some((n) => /refused/.test(n) && n.includes(shots[0])));
+});
+
+test('only image files go up: any other file in shots/ is refused', async () => {
+  const c = clone();
+  writeFileSync(join(c.shots, 'dump.txt'), 'text');
+  writeFileSync(join(c.shots, 'ok.webp'), 'webp');
+  const b = board();
+  const shots = [`.scratch/${SLUG}/shots/dump.txt`, `.scratch/${SLUG}/shots/ok.webp`];
+  const e = await withShots({ clone: c.dir, board: b.board }, CARD, { slug: SLUG, handoffs: [qa(shots)] }, ended);
+  assert.deepEqual(
+    b.sent.map((s) => s.name),
+    ['ok.webp'],
+  );
+  assert.ok((e.ran.notes ?? []).some((n) => /refused/.test(n) && n.includes(shots[0])));
 });
 
 test('a failed screenshot upload is noted, never fatal', async () => {

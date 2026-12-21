@@ -1,7 +1,8 @@
 // QA's screenshots (spec story 41): uploaded to the card its session checked and linked in its role comment. Only
-// files inside the card worktree's .scratch/<slug>/shots/ go up; any other path is refused and said once. A failed
-// upload is noted, never fatal.
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+// image files inside the card worktree's .scratch/<slug>/shots/ go up, and only while that folder is a real folder
+// inside the worktree: a session could make it a symlink to anywhere. Any other path is refused and said once. A
+// failed upload is noted, never fatal.
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { Board, Card } from '../board.ts';
 import { worktreeOf } from './branch.ts';
@@ -27,10 +28,19 @@ const real = (p: string) => {
   }
 };
 
-// The screenshot's real path when it is a file inside the shots folder, else null.
+// The shots folder's real path when it is a real folder, no symlink, inside the worktree; else null.
+function shotsFolder(worktree: string, slug: string): string | null {
+  const dir = path.join(worktree, '.scratch', slug, 'shots');
+  const top = real(worktree);
+  const shots = real(dir);
+  if (!top || !shots || !shots.startsWith(top + path.sep)) return null;
+  return lstatSync(dir).isDirectory() ? shots : null;
+}
+
+// The screenshot's real path when it is an image file inside the shots folder, else null.
 function inside(shots: string | null, worktree: string, given: string): string | null {
   const file = real(path.resolve(worktree, given));
-  if (!shots || !file || !file.startsWith(shots + path.sep)) return null;
+  if (!shots || !file || !file.startsWith(shots + path.sep) || !IMAGE[path.extname(file).toLowerCase()]) return null;
   try {
     return statSync(file).isFile() ? file : null;
   } catch {
@@ -47,8 +57,7 @@ function listed(facts: Pick<CardFacts, 'handoffs'>, sessionId: string): string[]
 
 async function send(where: Where, card: Pick<Card, 'id'>, file: string) {
   const name = path.basename(file);
-  const contentType = IMAGE[path.extname(file).toLowerCase()];
-  const sent = { name, bytes: readFileSync(file), ...(contentType ? { contentType } : {}) };
+  const sent = { name, bytes: readFileSync(file), contentType: IMAGE[path.extname(file).toLowerCase()] };
   return (await where.board.upload(card.id, sent)).url;
 }
 
@@ -62,7 +71,7 @@ export async function withShots(
   const given = listed(facts, event.sessionId);
   if (!given.length) return event;
   const worktree = worktreeOf(where.clone, card.ticket, facts.slug);
-  const shots = real(path.join(worktree, '.scratch', facts.slug, 'shots'));
+  const shots = shotsFolder(worktree, facts.slug);
   const links: string[] = [];
   const refused: string[] = [];
   const failed: string[] = [];
@@ -78,7 +87,7 @@ export async function withShots(
   const lines = [
     ...(links.length ? [`Screenshots: ${links.join(', ')}`] : []),
     ...(refused.length
-      ? [`Screenshots refused (missing, or outside .scratch/${facts.slug}/shots/): ${refused.join(', ')}`]
+      ? [`Screenshots refused (missing, no image, or outside .scratch/${facts.slug}/shots/): ${refused.join(', ')}`]
       : []),
     ...failed,
   ];
