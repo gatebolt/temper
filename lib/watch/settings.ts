@@ -116,15 +116,9 @@ function modelTiersFrom(given: unknown): ModelTiers {
   return { ...DEFAULT_MODEL_TIERS, ...given };
 }
 
-export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_SETTINGS {
-  const file = path.join(home, '.config', 'temper', 'watch.json');
-  if (!existsSync(file)) {
-    return {
-      ...DEFAULT_SETTINGS,
-      sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS },
-      modelTiers: { ...DEFAULT_MODEL_TIERS },
-    };
-  }
+type Settings = typeof DEFAULT_SETTINGS;
+
+function readGiven(file: string) {
   let given;
   try {
     given = JSON.parse(readFileSync(file, 'utf8'));
@@ -134,13 +128,11 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     throw new Error('~/.config/temper/watch.json must hold a JSON object');
   }
-  const settings = {
-    ...DEFAULT_SETTINGS,
-    ...given,
-    sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
-    watch: parseWatchList(given.watch),
-    modelTiers: modelTiersFrom(given.modelTiers),
-  };
+  return given;
+}
+
+// The cost and time limits: each is null (no limit) or a positive number.
+function checkCostAndTime(settings: Settings) {
   const limit = settings.cardCostLimitUsd;
   if (limit !== null && (typeof limit !== 'number' || !(limit > 0) || !Number.isFinite(limit))) {
     throw new Error('~/.config/temper/watch.json: cardCostLimitUsd must be a positive number of US dollars');
@@ -154,6 +146,9 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (!positiveInt(settings.watchdogFrozenMinutes)) {
     throw new Error('~/.config/temper/watch.json: watchdogFrozenMinutes must be a positive whole number of minutes');
   }
+}
+
+function checkUploadSandboxUpdate(settings: Settings) {
   const upload = settings.uploadLimitBytes;
   if (typeof upload !== 'number' || !(upload > 0)) {
     throw new Error('~/.config/temper/watch.json: uploadLimitBytes must be a positive number of bytes');
@@ -164,5 +159,26 @@ export function readWatchSettings({ home = os.homedir() } = {}): typeof DEFAULT_
   if (!isAutoUpdate(settings.autoUpdate)) {
     throw new Error('~/.config/temper/watch.json: autoUpdate must be on or off');
   }
+}
+
+export function readWatchSettings({ home = os.homedir() } = {}): Settings {
+  const file = path.join(home, '.config', 'temper', 'watch.json');
+  if (!existsSync(file)) {
+    return {
+      ...DEFAULT_SETTINGS,
+      sandboxLimits: { ...DEFAULT_SANDBOX_LIMITS },
+      modelTiers: { ...DEFAULT_MODEL_TIERS },
+    };
+  }
+  const given = readGiven(file);
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    ...given,
+    sandboxLimits: sandboxLimitsFrom(given.sandboxLimits),
+    watch: parseWatchList(given.watch),
+    modelTiers: modelTiersFrom(given.modelTiers),
+  };
+  checkCostAndTime(settings);
+  checkUploadSandboxUpdate(settings);
   return settings;
 }
