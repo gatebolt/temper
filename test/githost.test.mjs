@@ -309,13 +309,17 @@ test('github host: checks reads the buckets', () => {
   }
 });
 
-test('github host: reviews lists a pr\'s reviews with string ids, state and body', () => {
+test('github host: reviews reads every page of a pr\'s reviews, with string ids, state, body and reviewer', () => {
   const { host, setState, calls } = ghFixture();
-  setState({ prs: [pr({ reviews: [{ id: 11, state: 'APPROVED', body: '' },
-    { id: 12, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'x' } }] })] });
-  assert.deepEqual(host.reviews(7), [{ id: '11', state: 'APPROVED', body: '' },
-    { id: '12', state: 'CHANGES_REQUESTED', body: 'Rename it.' }]);
-  assert.deepEqual(calls().at(-1).slice(0, 2), ['api', 'repos/o/r/pulls/7/reviews?per_page=100']);
+  setState({ prs: [pr({ reviews: [{ id: 11, state: 'APPROVED', body: '', user: { login: 'ann' } },
+    { id: 12, state: 'CHANGES_REQUESTED', body: 'Rename ][ it.\nNow.', user: { login: 'bob' } },
+    { id: 13, state: 'COMMENTED', body: null, user: null }] })] });
+  assert.deepEqual(host.reviews(7), [{ id: '11', state: 'APPROVED', body: '', login: 'ann' },
+    { id: '12', state: 'CHANGES_REQUESTED', body: 'Rename ][ it.\nNow.', login: 'bob' },
+    { id: '13', state: 'COMMENTED', body: '', login: '' }]);
+  const call = calls().at(-1);
+  assert.deepEqual(call.slice(0, 2), ['api', 'repos/o/r/pulls/7/reviews?per_page=100']);
+  assert.ok(call.includes('--paginate'));
 });
 
 test('github host: failedLog returns the last failed run log tail', () => {

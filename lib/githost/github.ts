@@ -119,8 +119,8 @@ const hostCall = <T>(fn: () => T, kindOf: (err: unknown) => HostErrorKind = () =
   try { return fn(); } catch (err) { throw new HostError(err, kindOf(err)); }
 };
 
-// A review on a PR; state is GitHub's, as CHANGES_REQUESTED or APPROVED.
-export type PrReview = { id: string; state: string; body: string };
+// A review on a PR; state is GitHub's, as CHANGES_REQUESTED or APPROVED; login is the reviewer's, '' for a deleted one.
+export type PrReview = { id: string; state: string; body: string; login: string };
 
 export type GitHost = {
   repo: string;
@@ -275,10 +275,14 @@ export function githubHost({
       const { statuses = [] } = json<{ statuses?: { state: string }[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
       return ciOutcome([...newestRuns(runs).map(runBucket), ...statuses.map((s) => STATUS_BUCKET[s.state])]);
     },
+    // Every page, each review as one line of JSON: `--paginate` alone prints one array per page, run together.
     reviews(number: number | string) {
-      const list = json<{ id: number | string; state: string; body?: string | null }[]>(
-        ['api', `repos/${repo}/pulls/${number}/reviews?per_page=100`]);
-      return list.map((r) => ({ id: String(r.id), state: r.state, body: r.body ?? '' }));
+      const lines = run(['api', `repos/${repo}/pulls/${number}/reviews?per_page=100`, '--paginate',
+        '--jq', '.[] | {id, state, body, login: .user.login} | @json']).split('\n').filter(Boolean);
+      return lines.map((line) => {
+        const r = JSON.parse(line) as { id: number | string; state: string; body?: string | null; login?: string | null };
+        return { id: String(r.id), state: r.state, body: r.body ?? '', login: r.login ?? '' };
+      });
     },
     // The newest failed run on the branch, on the PR's head commit when `headSha` is given: with several workflows
     // the newest run is often one that passed.

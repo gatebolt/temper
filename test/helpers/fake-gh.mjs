@@ -38,8 +38,11 @@ else if (a === 'api') {
   const route = b.split('?')[0].split('/').slice(3);
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
   if (route[0] === 'pulls' && route[2] === 'reviews') {
-    // A pr's reviews as GitHub gives them: { id, state, body }, the id a number.
-    out(state.prs.find((x) => x.number === Number(route[1]))?.reviews ?? []);
+    // A pr's reviews as GitHub gives them ({ id, state, body, user }, the id a number). Asked with --jq, as the
+    // host asks, each comes out as one line of JSON, as \`.[] | @json\` makes gh print them.
+    const reviews = state.prs.find((x) => x.number === Number(route[1]))?.reviews ?? [];
+    if (!argv.includes('--jq')) out(reviews);
+    else out(reviews.map((r) => JSON.stringify({ id: r.id, state: r.state, body: r.body, login: r.user?.login ?? null }) + '\\n').join(''));
   } else if (route[0] === 'pulls') {
     const p = state.prs.find((x) => x.number === Number(route[1]));
     out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });

@@ -2,6 +2,7 @@
 // branch is read in the clone by its ref, never by git inside the card's worktree; GitHub's main is read in the
 // watcher's mirror, which no card session can write.
 import type { Card } from '../board.ts';
+import type { PrReview } from '../githost/github.ts';
 import { prStore } from '../prs.ts';
 import { runGitAsync } from '../safe-git.ts';
 import { loadCardState } from '../watch/card-state.ts';
@@ -63,14 +64,19 @@ async function readScratch(o: CycleOptions, ctx: Ctx, ticket: string, ref: strin
 const dependsOnBlocked = (ctx: Ctx, card: Card) =>
   card.blockedBy.some((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
 
-// The change requests on the card's PR while it waits on review, else null.
+// A reviewer's verdict is their latest approval, change request or dismissal; a comment changes none.
+const VERDICTS = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
+function currentChangeRequests(reviews: PrReview[]) {
+  const latest = new Map<string, PrReview>();
+  for (const r of reviews) if (VERDICTS.has(r.state)) latest.set(r.login || `review ${r.id}`, r);
+  return [...latest.values()].filter((r) => r.state === 'CHANGES_REQUESTED').map((r) => ({ id: r.id, text: r.body }));
+}
+
+// The change requests still standing on the card's PR while it waits on review, else null.
 function changesRequested(o: CycleOptions, ctx: Ctx, card: Card): CardFacts['prChangesRequested'] {
   const rec = prStore(o.paths.prs).get(card.id);
   if (rec?.phase !== 'review') return null;
-  return ctx.host
-    .reviews(rec.number)
-    .filter((r) => r.state === 'CHANGES_REQUESTED')
-    .map((r) => ({ id: r.id, text: r.body }));
+  return currentChangeRequests(ctx.host.reviews(rec.number));
 }
 
 export async function gatherFacts(

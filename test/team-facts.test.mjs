@@ -121,7 +121,9 @@ test('a card blocked by a card in Blocked depends on it', async () => {
 
 test('a PR in review gives its change requests, each with its review id', async () => {
   const s = setup({ prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
-    { id: 1, state: 'APPROVED', body: 'ok' }, { id: 2, state: 'CHANGES_REQUESTED', body: 'Rename it.' }] }] });
+    { id: 1, state: 'APPROVED', body: 'ok', user: { login: 'ann' } },
+    { id: 2, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'bob' } },
+    { id: 3, state: 'COMMENTED', body: 'Also, hm.', user: { login: 'bob' } }] }] });
   const record = { cardId: 't1', projectId: 'p1', repo: 'o/r', number: 4, url: 'u', branch: 'feat/KAN-1-thing',
     kind: 'ticket', ciTries: 0, phase: 'review' };
   mkdirSync(dirname(s.o.paths.prs), { recursive: true });
@@ -129,6 +131,20 @@ test('a PR in review gives its change requests, each with its review id', async 
   assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '2', text: 'Rename it.' }]);
   writeFileSync(s.o.paths.prs, JSON.stringify([{ ...record, phase: 'ci' }]));
   assert.equal((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, null);
+});
+
+test('only a reviewer\'s latest verdict counts: changes then approval or dismissal is no change request', async () => {
+  const s = setup({ prs: [{ number: 4, head: 'feat/KAN-1-thing', state: 'OPEN', reviews: [
+    { id: 1, state: 'CHANGES_REQUESTED', body: 'Rename it.', user: { login: 'ann' } },
+    { id: 2, state: 'APPROVED', body: 'ok', user: { login: 'ann' } },
+    { id: 3, state: 'CHANGES_REQUESTED', body: 'Split it.', user: { login: 'bob' } },
+    { id: 4, state: 'DISMISSED', body: '', user: { login: 'bob' } },
+    { id: 5, state: 'APPROVED', body: 'ok', user: { login: 'cy' } },
+    { id: 6, state: 'CHANGES_REQUESTED', body: 'Test it.', user: { login: 'cy' } }] }] });
+  mkdirSync(dirname(s.o.paths.prs), { recursive: true });
+  writeFileSync(s.o.paths.prs, JSON.stringify([{ cardId: 't1', projectId: 'p1', repo: 'o/r', number: 4, url: 'u',
+    branch: 'feat/KAN-1-thing', kind: 'ticket', ciTries: 0, phase: 'review' }]));
+  assert.deepEqual((await gatherFacts(s.o, s.ctx, s.card, settings)).prChangesRequested, [{ id: '6', text: 'Test it.' }]);
 });
 
 test('the cost so far comes from the card state', async () => {
