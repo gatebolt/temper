@@ -1,0 +1,203 @@
+import type { Card, Comment } from '../board.ts';
+import { openProjectPr } from '../land.ts';
+import { prStore } from '../prs.ts';
+import type { PrRecord, PrStore } from '../prs.ts';
+import { distrustedConfig, runGit } from '../safe-git.ts';
+import { landingEntry } from '../time-cost.ts';
+import { COLUMN, LABEL, isTicket, topOf } from '../workflow.ts';
+import { type Options, type CycleOptions, type Ctx, type Memo, firstLine } from './options.ts';
+import { setCurrent } from './status.ts';
+import {
+  logTime, refreshTimeAndCost, loadCardState, sessionsOf, handBack, markBlocked, watcherFixRound, isForbidden,
+} from './card-state.ts';
+import { forbidden } from './boards.ts';
+
+const slugOf = (title: string) => String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
+
+// The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
+// can write. It is found by its ticket, so renaming the Initiative keeps it.
+function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
+  const prefix = `project/${initiative.ticket}-`.toLowerCase();
+  const found = runGit(['--git-dir', ctx.host.mirror, 'for-each-ref', '--format=%(refname:lstrip=3)',
+    'refs/remotes/origin/project/']).trim().split('\n').filter((b) => b.toLowerCase().startsWith(prefix)).sort();
+  if (found.length > 1) {
+    o.noteOnce(`watch: note — ${initiative.ticket} has several project branches on ${ctx.host.repo}: `
+      + `${found.join(', ')}; using ${found[0]}`);
+  }
+  return found[0] ?? null;
+}
+
+// Made from GitHub's <main> and pushed when the project's first card starts.
+function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
+  const have = projectBranchOf(o, ctx, initiative);
+  if (have) return have;
+  const branch = `project/${initiative.ticket}-${slugOf(initiative.title)}`;
+  ctx.host.createBranch(ctx.main, branch);
+  ctx.host.fetch();
+  // A card session may have put a command in the clone's config since openClone checked it.
+  const risky = distrustedConfig(ctx.clone, ctx.host.remote);
+  if (risky) throw new Error(`clone ${risky}; remove it`);
+  ctx.host.fetchInto(ctx.clone);
+  o.post(`${initiative.ticket} watch: project branch — ${branch} from ${ctx.main}`);
+  return branch;
+}
+
+// Where a card lands and branches from: main for a ticket, or its Initiative's project branch. A card under a Done
+// Initiative (a gap found after its project PR merged) is a ticket: its project branch gets no PR again.
+export function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
+  if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
+  if (isTicket(card)) return ctx.main;
+  const top = topOf(card, ctx.cards);
+  return top.type === 'initiative' && top.column !== COLUMN.done ? ensureProjectBranch(o, ctx, top) : ctx.main;
+}
+
+// The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
+// can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
+const UPKEEP_TRIES = 5;
+const UPKEEP_FAILING_MS = 15 * 60_000;
+
+// Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
+// cycle goes on to the next.
+export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
+  const prs = prStore(o.paths.prs);
+  for (let rec of prs.all()) {
+    const ctx = ctxs.find((c) => c.projectId === rec.projectId);
+    if (!ctx || ctx.refused || o.signal?.aborted) continue;
+    try {
+      if (rec.failure?.blocked) rec = await resumeAfterFailures(o, ctx, prs, rec);
+      const did = await o.upkeep({ rec, sessions: sessionsOf(o, ctx, rec.cardId), board: ctx.board, host: ctx.host, clone: ctx.clone, prs, home: o.home,
+        events: o.post, handBack: (card) => handBack(o, ctx, card) });
+      if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
+      if (['waiting', 'skipped'].includes(did)) continue;
+      ctx.dirty = true;
+      if (['blocked', 'fix', 'conflict'].includes(did)) {
+        const card = await ctx.board.getCard(rec.cardId);
+        if (did === 'blocked') markBlocked(o, card);
+        if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
+        if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
+      }
+      // The PR moved its card, and the section shows each card's status.
+      await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+    } catch (err) {
+      if (isForbidden(err)) {
+        ctx.refused = true;
+        forbidden(o, m, ctx);
+        continue;
+      }
+      ctx.dirty = true;
+      await upkeepFailed(o, ctx, prs, rec, firstLine(err));
+    }
+  }
+}
+
+// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once.
+async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
+  const prev = rec.failure?.message === message ? rec.failure : null;
+  const failure = { message, count: (prev?.count ?? 0) + 1, since: prev?.since ?? o.now(),
+    blocked: !!rec.failure?.blocked };
+  prs.update(rec.cardId, { failure });
+  if (failure.blocked) return;
+  o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
+  if (failure.count < UPKEEP_TRIES || o.now() - failure.since < UPKEEP_FAILING_MS) return;
+  try {
+    const card = await ctx.board.getCard(rec.cardId);
+    await ctx.board.moveCard(card.id, COLUMN.blocked, `Needs you: upkeep of ${rec.url} failed ${failure.count} `
+      + `times in a row: ${message}. Fix the cause, then move this card out of Blocked and the watcher follows the PR `
+      + 'again.');
+    prs.update(rec.cardId, { phase: 'blocked', failure: { ...failure, blocked: true } });
+    markBlocked(o, card);
+    await handBack(o, ctx, card);
+    o.post(`${card.ticket} watch: blocked — upkeep of ${rec.url} failed ${failure.count} times`);
+  } catch (err) {
+    o.post(`watch: note — could not block the card of ${rec.url}: ${firstLine(err)}`);
+  }
+}
+
+// A card Blocked for failing upkeep and moved out of Blocked goes back to waiting on CI.
+async function resumeAfterFailures(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
+  const card = await ctx.board.getCard(rec.cardId);
+  if (card.column === COLUMN.blocked) return rec;
+  o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
+  return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
+}
+
+// What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
+function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean; aborted?: boolean } | null) {
+  if (!result || result.skip) return null;
+  if (result.aborted) return 'stopped with the watcher';
+  return result.ok ? 'landed' : `failed: ${result.reason}`;
+}
+
+export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
+  const prs = prStore(o.paths.prs);
+  for (const card of ctx.cards.filter((c) => c.type !== null && c.labels.includes(LABEL.readyToLand))) {
+    if (o.signal?.aborted) return;
+    let logged = false;
+    const log = async (start: number, how: string) => {
+      logged = true;
+      await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
+    };
+    try {
+      const target = baseOf(o, ctx, card);
+      const landStart = o.now();
+      setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
+      const result = await o.land({
+        card, board: ctx.board, clone: ctx.clone, host: ctx.host, target, projectId: ctx.projectId, prs,
+        sessions: loadCardState(o, card).sessions, version: m.version,
+        home: o.home, events: o.post, signal: o.signal, env: o.env, killGraceMs: o.limits.killGraceMs,
+      }).catch(async (err) => {
+        await log(landStart, `failed: ${firstLine(err)}`);
+        throw err;
+      });
+      ctx.dirty = true;
+      const how = landingOutcome(result);
+      if (how) await log(landStart, how);
+      if (o.signal?.aborted) return;
+      const after = await ctx.board.getCard(card.id);
+      // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
+      if (after.column === COLUMN.blocked) {
+        markBlocked(o, card);
+        await handBack(o, ctx, after);
+      }
+      const failed = result && !result.ok && !result.aborted && !result.skip;
+      if (failed && after.column === COLUMN.inProgress) {
+        await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
+      }
+    } catch (err) {
+      ctx.dirty = true;
+      o.post(`watch: note — landing ${card.ticket} failed: ${firstLine(err)}`);
+    } finally {
+      setCurrent(o, m, null);
+    }
+    if (logged && !o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
+  }
+}
+
+const hasPrLine = (card: Card) => /^PR: /m.test(card.description);
+
+export async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card) {
+  try {
+    const branch = projectBranchOf(o, ctx, initiative);
+    if (!branch) {
+      o.noteOnce(`watch: note — ${initiative.ticket} is wrapped, but ${ctx.host.repo} has no project branch for it`);
+      return;
+    }
+    const pr = await openProjectPr({ initiative, board: ctx.board, host: ctx.host, branch, prs: prStore(o.paths.prs),
+      projectId: ctx.projectId, sessions: loadCardState(o, initiative).sessions, version: m.version });
+    o.post(`${initiative.ticket} watch: project PR — ${pr.url}`);
+    ctx.dirty = true;
+  } catch (err) {
+    o.post(`watch: note — opening the project PR for ${initiative.ticket} failed: ${firstLine(err)}`);
+  }
+}
+
+export async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx) {
+  const wrapped = ctx.cards.filter((c) => c.type === 'initiative' && c.column !== COLUMN.done
+    && c.labels.includes(LABEL.wrapped) && !hasPrLine(c));
+  for (const initiative of wrapped) await openProjectPrFor(o, m, ctx, initiative);
+}
+
+export const sortByCreated = (comments: Comment[]) =>
+  [...comments].sort((a, b) => (Date.parse(a.createdAt as string) || 0) - (Date.parse(b.createdAt as string) || 0));
+export const quoted = (text: string) => text.split('\n').map((l) => `> ${l}`).join('\n');
