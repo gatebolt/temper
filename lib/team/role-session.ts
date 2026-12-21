@@ -279,6 +279,9 @@ export type RoleSession = {
   sessionId: string;
   role: Role;
   tier: Tier;
+  // The model the tier ran as, and every Kaneo key the session held, filled in as it ends.
+  model: string;
+  keys: KeyRecord[];
   startedAt: number;
   poll(now: number): RolePoll;
   stop(): Promise<void>;
@@ -338,6 +341,8 @@ function roleSpec(
     pidFile: roleFile(o, card.ticket, step.sessionId, 'pid'),
     stderrLog: roleFile(o, card.ticket, step.sessionId, 'stderr.log'),
     settings: settingsPath,
+    secrets: o.secrets,
+    killGraceMs: o.limits.killGraceMs,
     ...(note ? { note } : {}),
   };
 }
@@ -373,18 +378,21 @@ function roleSession(
   const end = () =>
     (ending ??= (async () => {
       const exit = run.ended();
-      await keys
-        .endSession(step.sessionId)
-        .catch((err) => o.post(`${card.ticket} watch: note — key not ended: ${firstLine(err)}`));
+      session.keys = await keys.endSession(step.sessionId).catch((err) => {
+        o.post(`${card.ticket} watch: note — key not ended: ${firstLine(err)}`);
+        return [];
+      });
       ended = {
         end: exit ? runner.classifyEnd(exit) : { kind: 'died' },
         usage: usageAfter(o, card, step.sessionId, live.usage),
       };
     })());
-  return {
+  const session: RoleSession = {
     sessionId: step.sessionId,
     role: step.role,
     tier: step.tier,
+    model: runner.model(step.tier),
+    keys: [],
     startedAt,
     poll() {
       if (ended) return { state: 'ended', ...ended };
@@ -396,6 +404,7 @@ function roleSession(
       await end();
     },
   };
+  return session;
 }
 
 // Starts a role session in the card's worktree and returns once it runs, never waiting for its end. The session
@@ -425,7 +434,9 @@ export async function startRole(
     const run = runner.start(roleSpec(o, m, ctx, card, step, worktree, keyFile), onEvent);
     return roleSession(o, card, step, startedAt, live, run, runner, keys);
   } catch (err) {
-    await keys.endSession(sessionId);
+    await keys
+      .endSession(sessionId)
+      .catch((e) => o.post(`${card.ticket} watch: note — key not ended: ${firstLine(e)}`));
     throw err;
   }
 }

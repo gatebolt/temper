@@ -18,17 +18,22 @@ export type RunSpec = {
   stderrLog: string;
   settings?: string;
   note?: string;
+  // Redacted from what the session writes to its stderr log and its lines.
+  secrets?: () => string[];
+  killGraceMs?: number;
 };
 
 // line: a progress line to relay, starting with the ticket.
 export type RunEvent =
   { kind: 'activity'; at: number } | { kind: 'line'; text: string } | { kind: 'usage'; usage: Usage };
 
-// How the process ended: result is the agent's own final report, when it gave one.
+// How the process ended. lastLines: its last words, for display; errorLines: those that were errors (stderr, an
+// error result), the only ones an end is classified from; result: the agent's own final report, when it gave one.
 export type RunExit = {
   code: number | string | null;
   signal: NodeJS.Signals | null;
   lastLines: string[];
+  errorLines: string[];
   result?: unknown;
 };
 
@@ -40,6 +45,8 @@ export interface Run {
 
 export interface AgentRunner {
   command(spec: RunSpec): { command: string; args: string[] };
+  // The model name a tier runs as.
+  model(tier: Tier): string;
   start(spec: RunSpec, onEvent: (e: RunEvent) => void): Run;
   classifyEnd(end: RunExit): RunEnd;
 }

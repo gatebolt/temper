@@ -68,33 +68,57 @@ const end = (over: {
   code?: number | null;
   signal?: NodeJS.Signals | null;
   lastLines?: string[];
+  errorLines?: string[];
   result?: unknown;
 }) => ({
   code: 1,
   signal: null,
   lastLines: [],
+  errorLines: [],
   ...over,
 });
 
 test('a usage-limit exit is classified usage-limit with its reset time', () => {
   const r = runner();
-  assert.deepEqual(r.classifyEnd(end({ lastLines: ['Claude AI usage limit reached|1767225600'] })), {
+  assert.deepEqual(r.classifyEnd(end({ errorLines: ['Claude AI usage limit reached|1767225600'] })), {
     kind: 'usage-limit',
     resetAt: '2026-01-01T00:00:00.000Z',
   });
-  assert.deepEqual(r.classifyEnd(end({ lastLines: ['Usage limit reached · resets at 3pm (Europe/London)'] })), {
+  assert.deepEqual(r.classifyEnd(end({ errorLines: ['Usage limit reached · resets at 3pm (Europe/London)'] })), {
     kind: 'usage-limit',
     resetAt: '3pm (Europe/London)',
   });
-  assert.deepEqual(r.classifyEnd(end({ lastLines: ['API rate limit exceeded'] })), { kind: 'usage-limit' });
+  assert.deepEqual(r.classifyEnd(end({ errorLines: ['API rate limit exceeded'] })), { kind: 'usage-limit' });
 });
 
 test('an overloaded API is an outage', () => {
   const r = runner();
-  assert.deepEqual(r.classifyEnd(end({ lastLines: ['API Error: 529 {"type":"overloaded_error"}'] })), {
+  assert.deepEqual(r.classifyEnd(end({ errorLines: ['API Error: 529 {"type":"overloaded_error"}'] })), {
     kind: 'outage',
   });
-  assert.deepEqual(r.classifyEnd(end({ lastLines: ['read ECONNRESET'] })), { kind: 'outage' });
+  assert.deepEqual(r.classifyEnd(end({ errorLines: ['read ECONNRESET'] })), { kind: 'outage' });
+});
+
+test('a 503 status is an outage, and so is an error result about one', () => {
+  const r = runner();
+  assert.deepEqual(r.classifyEnd(end({ errorLines: ['request failed with status 503'] })), { kind: 'outage' });
+  const result = { type: 'result', is_error: true, result: 'API Error: 500 Internal server error' };
+  assert.deepEqual(r.classifyEnd(end({ result })), { kind: 'outage' });
+});
+
+test('a died run whose assistant text mentions rate limit is died', () => {
+  assert.deepEqual(runner().classifyEnd(end({ lastLines: ['I will add a rate limit to the API'] })), { kind: 'died' });
+});
+
+test('a died run mentioning TEMPER-512 is died', () => {
+  const lines = ['TEMPER-512 build: task 1 — wrote the 500 error page'];
+  assert.deepEqual(runner().classifyEnd(end({ lastLines: lines, errorLines: ['fatal: TEMPER-512 not found'] })), {
+    kind: 'died',
+  });
+});
+
+test('a note path with whitespace is refused, as the role splits its prompt on spaces', () => {
+  assert.throws(() => runner().command(spec({ note: '/state/my cards/n.md' })), /note path .* has whitespace/);
 });
 
 test('a non-zero exit without a result is died', () => {

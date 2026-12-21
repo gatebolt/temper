@@ -18,7 +18,7 @@ const CARD = { id: 'c7', ticket: TICKET, title: 'Thing', type: 'story', column: 
 const STEP = { role: 'engineer', task: 2, round: 1, tier: 'standard', sessionId: 'sess-1', base: 'main' };
 
 // A clone with the card's worktree, a fake claude running the given script, and a key manager that records its calls.
-function setup(script, { modelTiers = { basic: 'haiku', standard: 'sonnet', strong: 'opus' } } = {}) {
+function setup(script, { modelTiers = { basic: 'haiku', standard: 'sonnet', strong: 'opus' }, secrets = [] } = {}) {
   const base = tempDir('temper-role-session-');
   const home = join(base, 'home');
   mkdirSync(home, { recursive: true });
@@ -54,7 +54,7 @@ function setup(script, { modelTiers = { basic: 'haiku', standard: 'sonnet', stro
     kaneo: { url: 'http://127.0.0.1:9' },
     limits: { killGraceMs: 300, uploadLimitBytes: 10_000_000, treeLimitBytes: 50_000_000 },
     sandbox: 'off',
-    secrets: () => [],
+    secrets: () => secrets,
     post: (line) => posted.push(line),
     now: () => Date.now(),
     keys,
@@ -62,7 +62,14 @@ function setup(script, { modelTiers = { basic: 'haiku', standard: 'sonnet', stro
   const m = { safetyNet: join(base, 'safety-net-pkg') };
   const board = { upload: async (id, part) => (uploads.push({ id, part }), { url: `https://kaneo/${part.name}` }) };
   const ctx = { clone, projectId: 'p1', board };
-  const runner = claudeCodeRunner({ claude, pluginDir: o.pluginDir, modelTiers, now: () => Date.now() });
+  const real = claudeCodeRunner({ claude, pluginDir: o.pluginDir, modelTiers, now: () => Date.now() });
+  // The real runner, recording the spec it started and the exit it classified.
+  const seen = { spec: null, exit: null };
+  const runner = {
+    ...real,
+    start: (spec, onEvent) => real.start((seen.spec = spec), onEvent),
+    classifyEnd: (exit) => real.classifyEnd((seen.exit = exit)),
+  };
   const calls = () =>
     existsSync(log)
       ? readFileSync(log, 'utf8')
@@ -71,7 +78,7 @@ function setup(script, { modelTiers = { basic: 'haiku', standard: 'sonnet', stro
           .map((l) => JSON.parse(l))
       : [];
   const start = (step = STEP) => startRole(o, m, ctx, CARD, step, worktree, runner);
-  return { o, home, worktree, start, calls, keyCalls, posted, uploads, ctx };
+  return { o, home, worktree, start, calls, keyCalls, posted, uploads, ctx, seen, keys, runner };
 }
 
 const endOf = async (session) => {
@@ -164,4 +171,35 @@ test('keepRecord uploads the transcript and its readable record to the card', as
   assert.ok(kept.links.length >= 2, JSON.stringify(kept));
   assert.ok(s.uploads.every((u) => u.id === 'c7'));
   assert.ok(existsSync(join(s.o.paths.state, 'transcripts', TICKET)));
+});
+
+test('role session stderr is redacted in its log and in the lines its end is classified from', async () => {
+  const s = setup({ '*': [{ stderr: 'token s3cret-value leaked' }, { exit: 1 }] }, { secrets: ['s3cret-value'] });
+  await endOf(await s.start());
+  const log = readFileSync(s.seen.spec.stderrLog, 'utf8');
+  assert.ok(log.includes('token *** leaked'), log);
+  assert.ok(!JSON.stringify(s.seen.exit).includes('s3cret-value'), JSON.stringify(s.seen.exit));
+  assert.ok(s.seen.exit.errorLines.includes('token *** leaked'));
+});
+
+test('the role session gets the kill grace, and keeps its model and key records', async () => {
+  const s = setup({ '*': [{ result: {} }] }, { modelTiers: { basic: 'b', standard: 'model-s', strong: 'c' } });
+  s.keys.endSession = async () => [{ name: 'temper TEMPER-7 sess-1' }];
+  const session = await s.start();
+  assert.equal(s.seen.spec.killGraceMs, 300);
+  assert.equal(session.model, 'model-s');
+  assert.deepEqual(session.keys, []);
+  await endOf(session);
+  assert.deepEqual(session.keys, [{ name: 'temper TEMPER-7 sess-1' }]);
+});
+
+test('a start that fails keeps its own error when ending the key fails too', async () => {
+  const s = setup({ '*': [] });
+  s.runner.start = () => {
+    throw new Error('spawn went wrong');
+  };
+  s.keys.endSession = async () => {
+    throw new Error('Kaneo is down');
+  };
+  await assert.rejects(s.start(), /spawn went wrong/);
 });

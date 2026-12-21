@@ -1,4 +1,5 @@
 // The Claude Code runner: `claude -p` with contract 1's role prompt, read through its stream-json output.
+import { redact } from '../../events.ts';
 import { parseStreamLine } from '../../relay.ts';
 import { startSession } from '../../session.ts';
 import type { ModelTiers } from '../../watch/settings.ts';
@@ -7,13 +8,16 @@ import type { AgentRunner, Run, RunEvent, RunExit, RunSpec } from '../runner.ts'
 
 const LAST_LINES = 20;
 const USAGE_LIMIT = /usage limit|rate limit|resets? at/i;
-const OUTAGE = /overloaded|5\d\d|ECONNRESET|API Error/;
+// A 5xx only with a status or an error beside it: a bare number such as TEMPER-512 is no outage.
+const OUTAGE = /overloaded|ECONNRESET|API Error|\bstatus(?: code)?[: ]+5\d\d\b|\b5\d\d\b[^\n]*\b(?:error|status)\b/i;
 
-type Options = { claude: string; pluginDir: string; modelTiers: ModelTiers; now?: () => number; killGraceMs?: number };
+type Options = { claude: string; pluginDir: string; modelTiers: ModelTiers; now?: () => number };
 
 // Only the user's settings and the generated ones: a project's .claude/settings.json or .mcp.json, which a landed card
 // could have changed, would run its hooks and servers. A note goes as a path, never as free text in argv.
 function args(o: Options, s: RunSpec) {
+  if (s.note && /\s/.test(s.note))
+    throw new Error(`the note path ${s.note} has whitespace, which the role's prompt can't carry`);
   const prompt = `/temper:role-${s.role} ${s.ticket} task=${s.task} round=${s.round} session=${s.sessionId} base=${s.base}`;
   return [
     '-p',
@@ -38,26 +42,28 @@ function args(o: Options, s: RunSpec) {
 
 const commandLine = (o: Options, spec: RunSpec) => ({ command: o.claude, args: args(o, spec) });
 
-// The words a line carries: an assistant's text, a result's text, or the line itself when it is not JSON.
-function wordsOf(line: string): string[] {
-  let event: { type?: string; result?: unknown; message?: { content?: { type?: string; text?: unknown }[] } };
+type Event = {
+  type?: string;
+  is_error?: boolean;
+  result?: unknown;
+  message?: { content?: { type?: string; text?: unknown }[] };
+};
+
+// What a stdout line says: its text for display; whether that text is an error's, which alone can classify an end
+// (an assistant writing "add a rate limit" is no limit); and the result event, when it is one.
+function readLine(line: string): { words: string[]; error: boolean; result?: Event } {
+  let event: Event;
   try {
     event = JSON.parse(line);
   } catch {
-    return [line];
+    return { words: [line], error: true };
   }
-  if (event?.type === 'result' && typeof event.result === 'string') return [event.result];
-  if (event?.type !== 'assistant') return [];
-  return (event.message?.content ?? []).filter((c) => c?.type === 'text').map((c) => String(c.text));
-}
-
-function resultOf(line: string): unknown {
-  try {
-    const event = JSON.parse(line);
-    return event?.type === 'result' ? event : undefined;
-  } catch {
-    return undefined;
+  if (event?.type === 'result') {
+    return { words: typeof event.result === 'string' ? [event.result] : [], error: !!event.is_error, result: event };
   }
+  if (event?.type !== 'assistant') return { words: [], error: false };
+  const words = (event.message?.content ?? []).filter((c) => c?.type === 'text').map((c) => String(c.text));
+  return { words, error: false };
 }
 
 // An epoch after `|`, as Claude Code prints it, or the words after "resets".
@@ -67,10 +73,13 @@ function resetAt(text: string): string | undefined {
   return /\bresets?(?: at)? ([^\n]+)/i.exec(text)?.[1].trim();
 }
 
+// An error result's own words, which can name the limit or the outage.
+const failedText = (result?: Event) => (result?.is_error && typeof result.result === 'string' ? [result.result] : []);
+
 export function classifyEnd(end: RunExit): RunEnd {
-  const result = end.result as { is_error?: boolean } | undefined;
+  const result = end.result as Event | undefined;
   if (end.code === 0 && result && !result.is_error) return { kind: 'ok' };
-  const text = end.lastLines.join('\n');
+  const text = [...end.errorLines, ...failedText(result)].join('\n');
   if (USAGE_LIMIT.test(text)) {
     const at = resetAt(text);
     return at ? { kind: 'usage-limit', resetAt: at } : { kind: 'usage-limit' };
@@ -80,21 +89,29 @@ export function classifyEnd(end: RunExit): RunEnd {
   return { kind: 'ok' };
 }
 
+const keepLast = (lines: string[], more: string[]) =>
+  lines.splice(0, Infinity, ...[...lines, ...more].slice(-LAST_LINES));
+
 function start(o: Options, spec: RunSpec, onEvent: (e: RunEvent) => void): Run {
   const now = o.now ?? Date.now;
+  const secrets = spec.secrets ?? (() => []);
   const lines: string[] = [];
-  let result: unknown;
+  const errorLines: string[] = [];
+  let result: Event | undefined;
   const session = startSession({
     ...commandLine(o, spec),
     cwd: spec.cwd,
     env: spec.env,
     pidFile: spec.pidFile,
     stderrLog: spec.stderrLog,
-    ...(o.killGraceMs ? { killGraceMs: o.killGraceMs } : {}),
+    secrets,
+    ...(spec.killGraceMs ? { killGraceMs: spec.killGraceMs } : {}),
     onLine: (text) => {
-      lines.push(...wordsOf(text));
-      lines.splice(0, Math.max(0, lines.length - LAST_LINES));
-      result = resultOf(text) ?? result;
+      const read = readLine(text);
+      const words = read.words.map((w) => redact(w, secrets()));
+      keepLast(lines, words);
+      if (read.error) keepLast(errorLines, words);
+      result = read.result ?? result;
       const parsed = parseStreamLine(text, spec.ticket);
       if (parsed.activity) onEvent({ kind: 'activity', at: now() });
       for (const line of parsed.lines) onEvent({ kind: 'line', text: line });
@@ -102,11 +119,18 @@ function start(o: Options, spec: RunSpec, onEvent: (e: RunEvent) => void): Run {
     },
   });
   let ended: RunExit | null = null;
-  // The end is said only once whatever the session left running in its group is gone too.
+  // The end is said only once whatever the session left running in its group is gone too. The stderr line is
+  // already redacted in its log.
   const reaped = session.exited.then(async (exit) => {
     await session.reap();
     const stderr = session.lastStderrLine();
-    ended = { ...exit, lastLines: stderr ? [...lines, stderr] : [...lines], ...(result ? { result } : {}) };
+    const more = stderr ? [stderr] : [];
+    ended = {
+      ...exit,
+      lastLines: [...lines, ...more],
+      errorLines: [...errorLines, ...more],
+      ...(result ? { result } : {}),
+    };
   });
   return {
     ended: () => ended,
@@ -120,6 +144,7 @@ function start(o: Options, spec: RunSpec, onEvent: (e: RunEvent) => void): Run {
 export function claudeCodeRunner(o: Options): AgentRunner {
   return {
     command: (spec) => commandLine(o, spec),
+    model: (tier) => o.modelTiers[tier],
     start: (spec, onEvent) => start(o, spec, onEvent),
     classifyEnd,
   };
