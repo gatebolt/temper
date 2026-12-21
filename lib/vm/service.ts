@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { loopAlive } from '../loop-lock.ts';
 import { statePaths } from '../paths.ts';
-import type { StatusFile } from '../watch.ts';
+import type { StatusFile } from '../watch/options.ts';
 import type { RunResult, Vm } from './context.ts';
 import { findClaude, limited, locate, sameFile, toolFolders } from './programs.ts';
 import { Cancelled } from './terminal.ts';

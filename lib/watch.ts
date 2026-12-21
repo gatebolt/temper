@@ -2,8 +2,7 @@
 import { checkResult, sessionComment } from './session-comment.ts';
 import type { Transcript, TreeText } from './session-comment.ts';
 import {
-  accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync,
-  statSync, writeFileSync,
+  accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   createBoard, isTemperComment, listSeen, movedTo, sameColumn, whoSaidGo, workspaceOwner,
 } from './board.ts';
-import type { Board, Card, Comment, LinkedBoard } from './board.ts';
+import type { Card, Comment, LinkedBoard } from './board.ts';
 import { appendEvent, redact } from './events.ts';
 import { MirrorRefusal, githubHost } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
@@ -22,7 +21,6 @@ import { KaneoError } from './kaneo.ts';
 import type { Client } from './kaneo.ts';
 import { BotLoginError } from './kaneo-auth.ts';
 import { CONTAINER_RUN_MS, containerName, prepare, remove, removeLeftovers } from './card-container.ts';
-import type { SandboxLimits } from './card-container.ts';
 import { cardHookEnv, writeCardHooks } from './card-hooks.ts';
 import { keyManager } from './keys.ts';
 import type { KeyManager, KeyRecord } from './keys.ts';
@@ -48,7 +46,6 @@ import { nodeCommand, shellWord } from './shell-words.ts';
 import { clearScratch } from './scratch.ts';
 import { composeProjectFor, removeComposeProject } from './docker-cleanup.ts';
 import { SANDBOX_TYPES_TEXT, checksFor, isSandboxType, runProgram, unhandled } from './sandbox.ts';
-import type { SandboxType } from './sandbox.ts';
 import { reapLeftover, startSession } from './session.ts';
 import type { Session } from './session.ts';
 import { landingEntry, sessionEntry, timeAndCostTable, withTimeAndCost } from './time-cost.ts';
@@ -59,87 +56,16 @@ import { findTranscript, keepTranscript, transcriptUsage, uploadParts, withJsonF
 import { readVersion, versionText } from './version.ts';
 import { readPause } from './vm/pause.ts';
 import { resolveWatchList } from './watch-list.ts';
-import type { WatchList } from './watch-list.ts';
 import {
   COLUMN, LABEL, buildQueue, epicRollUp, firstStarted, hasEnded, isTicket, pickAcross, projectBlockMove, topOf,
   treeOf, wrapUpDue,
 } from './workflow.ts';
 import { type Limits, STOP_MS, DEFAULT_LIMITS, readWatchSettings } from './watch/settings.ts';
+import {
+  type CurrentCard, type WatchOptions, type Options, type CycleOptions, type Ctx, type Skipped, type Cloned,
+  type Opened, type Memo, type StatusFile, firstLine, abortableSleep, untilStopped, oneLine, readJson, writeJson,
+} from './watch/options.ts';
 export { readWatchSettings } from './watch/settings.ts';
-
-export type CurrentCard = { ticket: string; phase: string; startedAt: string };
-
-export type WatchOptions = {
-  hostFor?: (repo: string) => GitHost;
-  pluginDir?: string;
-  // The version of the code that runs, null when it couldn't be read; left out, it is read from pluginDir.
-  version?: string | null;
-  claude?: string;
-  signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv;
-  home?: string;
-  limits?: Partial<Limits>;
-  pollMs?: () => number;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  land?: typeof landCard;
-  upkeep?: typeof upkeepPr;
-  platform?: string;
-  npm?: string;
-  fetch?: typeof globalThis.fetch;
-  perMinute?: number;
-  // Left out, watch.json says.
-  sandbox?: SandboxType;
-};
-
-type Options = {
-  sandbox: SandboxType;
-  sandboxLimits: SandboxLimits;
-  watch: WatchList;
-  // Null until the watcher has signed in as the bot.
-  client: Client | null;
-  keys: KeyManager | null;
-  fetch: typeof globalThis.fetch;
-  perMinute?: number;
-  pluginDir: string;
-  env: NodeJS.ProcessEnv;
-  home: string;
-  pollMs: () => number;
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
-  hostFor: (repo: string) => GitHost;
-  land: typeof landCard;
-  upkeep: typeof upkeepPr;
-  signal?: AbortSignal;
-  npm?: string;
-  limits: Limits;
-  paths: ReturnType<typeof statePaths>;
-  kaneo: { url: string };
-  // Every secret known by now, to be asked for anew at each use: the GitHub token can be rotated at any time.
-  secrets: () => string[];
-  post: (line: string) => void;
-};
-type CycleOptions = Options & {
-  claude: string; noteOnce: (line: string) => void; client: Client; keys: KeyManager;
-};
-
-type Ctx = {
-  projectId: string; workspaceId: string; name: string; board: Board; host: GitHost; clone: string; main: string;
-  cards: Card[]; dirty?: boolean; refused?: boolean;
-};
-type Skipped = { reason: string; passes: boolean };
-type Cloned = { host: GitHost; clone: string; main: string };
-type Opened = { problem: string; passes?: boolean; fix?: string } | (Cloned & { problem?: undefined });
-
-type Memo = {
-  waiting: Map<string, string>; idle: boolean; untyped: Set<string>; noted: Set<string>;
-  lastBoard: string | undefined; safetyNet: string | null; safetyNetProblem: string | null;
-  current: CurrentCard | null; session: Session | null; ctxs: Ctx[] | null; timeEntries: Parameters<typeof timeAndCostTable>[2];
-  version: string | null; watcherPaused: StatusFile['watcherPaused'];
-  secrets: string[]; login: ReturnType<typeof readBotLogin> | null; keys: KeyManager | null; started: boolean;
-  rights: Map<string, { result: RightsResult; at: number }>; skipped: Map<string, StatusFile['skipped'][number]>;
-  githubStamp: string | null; kaneoUntil: KaneoUntil;
-};
 
 type CardState = {
   fixRounds: number; startedAt: string; elapsedMs: number; tokens: { input: number; output: number };
@@ -157,22 +83,6 @@ type CardRun = {
 };
 type Moves = { over: string | null; checkResult(): Promise<string | null>; read(): Promise<boolean> };
 type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
-
-export type StatusFile = {
-  updatedAt: string;
-  version: string | null;
-  current: CurrentCard | null;
-  queue: string[];
-  prs: { ticket: string | null; url: string; phase: PrRecord['phase'] }[];
-  blocked: string[];
-  paused: string[];
-  watcherPaused: { since: string; idle: true } | null;
-  kaneoRequestsLastMinute: number;
-  actingAs: { name: string; email: string } | null;
-  // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything.
-  // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
-  skipped: { name: string; reason: string; passes?: boolean; fix?: string | null }[];
-};
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..');
 const READABLE_TYPE = 'text/markdown';
@@ -226,38 +136,7 @@ export function resolveClaude(given?: string, env: NodeJS.ProcessEnv = process.e
   throw new ClaudeMissing('no claude on PATH');
 }
 
-const firstLine = (err: unknown) => String((err as Failure | undefined)?.stderr || (err as Failure | undefined)?.message || err).trim().split('\n')[0];
-type Failure = { stderr?: unknown; message?: unknown };
 const memos = new WeakMap<WatchOptions, Memo>();
-
-function abortableSleep(signal?: AbortSignal) {
-  return (ms: number) => new Promise<void>((resolve) => {
-    if (signal?.aborted) return resolve();
-    const timer = setTimeout(done, ms);
-    function done() { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); }
-    signal?.addEventListener('abort', done, { once: true });
-  });
-}
-
-type KaneoUntil = { fetch: typeof globalThis.fetch; sleep: (ms: number) => Promise<void> };
-
-// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop.
-function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeof globalThis.fetch): KaneoUntil {
-  const late = new AbortController();
-  const begin = () => { setTimeout(() => late.abort(new Error('the watcher is stopping')), ms).unref(); };
-  if (signal?.aborted) begin();
-  else signal?.addEventListener('abort', begin, { once: true });
-  return {
-    fetch: (input, init) => (fetch ?? globalThis.fetch)(input, { ...init,
-      signal: AbortSignal.any([late.signal, ...(init?.signal ? [init.signal] : [])]) }),
-    sleep: (wait) => new Promise((resolve, reject) => {
-      if (late.signal.aborted) return reject(late.signal.reason);
-      const stop = () => { clearTimeout(timer); reject(late.signal.reason); };
-      const timer = setTimeout(() => { late.signal.removeEventListener('abort', stop); resolve(); }, wait);
-      late.signal.addEventListener('abort', stop, { once: true });
-    }),
-  };
-}
 
 /** How often supervise looks: every 30 s, or sooner when a stall time is set. */
 export function supervisionTick(stallMs: number | null): number {
@@ -352,8 +231,6 @@ function readGithubTokens(o: Options, m: Memo) {
   for (const token of githubTokens(o.env)) if (!m.secrets.includes(token)) m.secrets.push(token);
 }
 
-const oneLine = (text: string) => String(text).split('\n').map((l) => l.trim()).filter(Boolean).join(' ');
-
 // Signs in as the bot once per memo: accepts its invites, clears leftover keys and makes the watcher's key. A bot
 // file or login that can't be used is a WatchRefused.
 async function startKeys(o: Options, m: Memo) {
@@ -407,25 +284,6 @@ async function stopKeys(o: Options, m: Memo) {
   }
 }
 
-// A file a crash cut short is set aside as <file>.corrupt and said once; the watcher carries on from `fallback`.
-function readJson<T>(o: Options, file: string, fallback: T): T {
-  if (!existsSync(file)) return fallback;
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    renameSync(file, `${file}.corrupt`);
-    o.post(`watch: note — ${path.relative(o.paths.state, file)} was unreadable (${(err as Error).message.split('\n')[0]}); `
-      + `kept as ${path.basename(file)}.corrupt and started afresh`);
-    return fallback;
-  }
-}
-// Written whole or not at all: a crash mid-write leaves the old file.
-function writeJson(file: string, value: unknown) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(temp, file);
-}
 const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.json`);
 const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
 const loadBoardState = (o: Options, ctx: Ctx) => readJson<BoardState>(o, boardFile(o, ctx), {});

@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import type { CurrentCard } from '../watch.ts';
+import type { CurrentCard } from '../watch/options.ts';
 import type { Vm } from './context.ts';
 import { readMark, writeMark } from './install-mark.ts';
 import { lockHolder, runningText } from './lock.ts';

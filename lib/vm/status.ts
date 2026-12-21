@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { SANDBOX_OFF } from '../sandbox.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import { readWatchSettings } from '../watch/settings.ts';
-import type { CurrentCard, StatusFile } from '../watch.ts';
+import type { CurrentCard, StatusFile } from '../watch/options.ts';
 import type { AutoUpdate } from '../watch/settings.ts';
 import {
   LOGOUT_FIX,
