@@ -42,6 +42,7 @@ type State = {
   queued: Queued[];
   paused: CardEvent[];
   pauseUntil: number | null;
+  pauseQuiet: boolean;
   q: WriteQueue | null;
   dropped: number;
   // What an earlier watcher left in flow.json for cards on boards not read yet; null until flow.json is read.
@@ -164,7 +165,7 @@ function pauseOver({ st, f }: Ctl): CardEvent[] {
     // Both copies: the tick's own would otherwise put the ended pause back after its next event.
     st.pauseUntil = null;
     f.pauseUntil = null;
-    f.o.post('watch: pause ended — the usage limit has reset');
+    if (!st.pauseQuiet) f.o.post('watch: pause ended — the usage limit has reset');
   }
   if (st.pauseUntil !== null || readPause(f.o.home)) return [];
   return st.paused.splice(0);
@@ -257,6 +258,7 @@ async function tickWith(c: Ctl, ctxs: Ctx[]) {
     touched.add(e.card.id);
     busy = (await handleSafely(f, e, () => putBack(st, e))) || busy;
     st.pauseUntil = f.pauseUntil;
+    st.pauseQuiet = f.pauseQuiet;
   }
   flag.done();
   const free = () => !c.held() && !st.running.some(isBuilding);
@@ -291,6 +293,7 @@ export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): 
     queued: [],
     paused: [],
     pauseUntil: null,
+    pauseQuiet: false,
     q: null,
     dropped: 0,
     saved: null,
@@ -311,6 +314,7 @@ export function createFlowLead(settings: TeamSettings = DEFAULT_TEAM_SETTINGS): 
       running: st.running,
       paused: st.paused,
       pauseUntil: st.pauseUntil,
+      pauseQuiet: st.pauseQuiet,
       start: (ctx, card, action) => startOrQueue(c, ctx, card, action),
     };
     return c;

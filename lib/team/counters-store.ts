@@ -35,6 +35,7 @@ const FIELDS: Record<keyof Counters, (v: unknown) => boolean> = {
   current: (v) => v === null || (isObject(v) && typeof v.role === 'string' && isNumber(v.round)),
   investigations: isNumber,
   handledReviews: isStrings,
+  limited: (v) => v === undefined || typeof v === 'boolean',
 };
 
 const isCounters = (v: unknown): v is Counters =>

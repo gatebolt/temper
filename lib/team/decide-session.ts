@@ -33,7 +33,11 @@ const PATHS = ['A', 'B', 'C'];
 const AFFECTS = ['this card', 'every card'];
 
 const isLimit = (e: Ended) => e.end.kind === 'usage-limit' || e.end.kind === 'outage';
-const pause = (e: Ended): Action => (e.end.resetAt ? { kind: 'pause', until: e.end.resetAt } : { kind: 'pause' });
+const pause = (e: Ended, quiet: boolean): Action => ({
+  kind: 'pause',
+  ...(e.end.resetAt ? { until: e.end.resetAt } : {}),
+  ...(quiet ? { quiet: true as const } : {}),
+});
 const ONCE_MORE = 'move the card to Ready to try once more';
 const toUser = (counters: Counters, text: string) => stay(counters, block(ask(text, [RETRY, PARK], RETRY)));
 
@@ -211,6 +215,14 @@ function investigatorEnd(facts: CardFacts, { counters, h, role, said }: Ending, 
   return withComment(investigatorEnded(facts, h ? { ...c, retries: 0 } : c, h), said);
 }
 
+// A limit pauses the watcher, said once per streak: hit again at its recheck, it pauses again with nothing posted.
+function limitEnd(facts: CardFacts, counters: Counters, e: Ended): Decision {
+  if (counters.limited) return stay(counters, pause(e, true));
+  return stay({ ...counters, limited: true }, endedComment(facts, counters, e), pause(e, false));
+}
+
+const unlimited = (c: Counters): Counters => (c.limited ? { ...c, limited: false } : c);
+
 // A session that committed its handoff before it died or was interrupted finished its step: it ends as a normal end.
 const settled = (facts: CardFacts, e: Ended): Ended =>
   e.end.kind === 'died' && handoffFor(facts.handoffs, e.sessionId) ? { ...e, end: { kind: 'ok' } } : e;
@@ -220,9 +232,9 @@ export function sessionEnded(facts: CardFacts, before: Counters, ended: Ended, s
   const e = settled(facts, ended);
   const h = handoffFor(facts.handoffs, e.sessionId);
   const role = h?.role ?? e.ran.role;
-  const counters = watchedEnded(before, role);
+  if (isLimit(e)) return limitEnd(facts, watchedEnded(before, role), e);
+  const counters = unlimited(watchedEnded(before, role));
   const noHandoff = endedComment(facts, counters, e);
-  if (isLimit(e)) return stay(counters, noHandoff, pause(e));
   const c = { ...counters, looks: [] };
   if (e.end.kind === 'died') return withComment(died(facts, c, e.end.interrupted), noHandoff);
   if (role === 'investigator' || c.current?.role === 'investigator')
@@ -239,9 +251,10 @@ const passed = (facts: CardFacts): Action =>
 // An Epic or Initiative only runs QA L2/L3 on landed work.
 // A died session (QA L2/L3, or the Tech lead it went to) runs again as on any card: once, or resumed with no retry
 // counted when the watcher itself stopped it at shutdown.
-export function containerSessionEnded(facts: CardFacts, before: Counters, ended: Ended): Decision {
+export function containerSessionEnded(facts: CardFacts, limited: Counters, ended: Ended): Decision {
   const e = settled(facts, ended);
-  if (isLimit(e)) return stay(before, endedComment(facts, before, e), pause(e));
+  if (isLimit(e)) return limitEnd(facts, limited, e);
+  const before = unlimited(limited);
   if (e.end.kind === 'died') return withComment(died(facts, before, e.end.interrupted), endedComment(facts, before, e));
   const h = handoffFor(facts.handoffs, e.sessionId);
   // A handoff is a step done: an earlier death no longer counts towards the next.

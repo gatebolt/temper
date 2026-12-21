@@ -148,7 +148,7 @@ test('usage limit → pause until reset, no retry counted', () => {
   const c = counters({ retries: 0 });
   const d = run(facts({ handoffs: [TL] }), ended('s-x', { kind: 'usage-limit', resetAt: '2026-12-21T18:00:00Z' }), c);
   assert.deepEqual(d.actions.slice(1), [{ kind: 'pause', until: '2026-12-21T18:00:00Z' }]);
-  assert.deepEqual(d.counters, c);
+  assert.deepEqual(d.counters, { ...c, limited: true });
   const outage = run(facts({ handoffs: [TL] }), ended('s-x', { kind: 'outage' }), c);
   assert.deepEqual(kinds(outage.actions), ['comment', 'pause']);
 });
@@ -868,4 +868,17 @@ test('a session that committed its handoff before it died or was interrupted end
   const qa = h('card', 'qa', 1, { level: '2', result: 'pass', criteria: 'journeys pass', screenshots: 'y' });
   const e = run({ ...epic, handoffs: [qa] }, ended(qa.sessionId, { kind: 'died' }), counters({ current: QA_L2 }));
   assert.deepEqual(only(e.actions, 'move'), { kind: 'move', column: 'Done' });
+});
+
+test('a usage limit hit again in the same pause streak posts nothing new; any other end ends the streak', () => {
+  const limit = ended('s-1', { kind: 'usage-limit' });
+  const first = run(facts({ handoffs: [TL] }), limit, counters({ current: ENG1 }));
+  assert.deepEqual(kinds(first.actions), ['comment', 'pause']);
+  assert.equal(only(first.actions, 'pause').quiet, undefined);
+  const again = run(facts({ handoffs: [TL] }), ended('s-2', { kind: 'usage-limit' }), first.counters);
+  assert.deepEqual(again.actions, [{ kind: 'pause', quiet: true }]);
+  const eng = h(1, 'engineer', 1, {}, { sessionId: 's-3' });
+  const on = run(facts({ handoffs: [TL, eng] }), ended('s-3'), again.counters);
+  assert.ok(!on.counters.limited);
+  assert.deepEqual(kinds(run(facts({ handoffs: [TL, eng] }), limit, on.counters).actions), ['comment', 'pause']);
 });

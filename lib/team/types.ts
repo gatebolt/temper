@@ -57,6 +57,8 @@ export type Counters = {
   investigations: number;
   // Ids of the PR reviews whose change requests already got an engineer round.
   handledReviews: string[];
+  // A usage limit or outage paused the card's last session; cleared by any other end.
+  limited?: boolean;
 };
 
 // notes: the shell's lines for the role comment (versions, keys, the transcript), passed through as they are.
@@ -118,7 +120,8 @@ export type Action =
   // record: the review record the shell writes on the card for its PR, from the committed handoffs.
   | { kind: 'ready-to-land'; record?: string }
   | { kind: 'bug-card'; blocks: string; text: string }
-  | { kind: 'pause'; until?: string }
+  // quiet: a pause in a streak already said once, which posts nothing more.
+  | { kind: 'pause'; until?: string; quiet?: true }
   | { kind: 'wait' };
 
 export type Decision = { actions: Action[]; counters: Counters };

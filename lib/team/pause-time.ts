@@ -1,6 +1,10 @@
 // When a usage-limit pause ends. The agent may give its reset as a clock time ("3pm", "3:30pm", "15:00", each maybe
-// with a time zone in brackets); that is the next such instant. A reset nothing can read pauses for a fixed wait, so
-// a pause always ends, and one already past holds nothing.
+// with a time zone in brackets); that is the next such instant. Any other reset, a dated one included, rechecks after
+// a fixed wait, so a pause always ends, and one already past holds nothing.
+
+export const RECHECK_MS = 30 * 60_000;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T/;
+export const isInstant = (until: string) => INSTANT.test(until);
 
 // hours, optional :minutes, optional am|pm, optional (Zone/Name).
 const CLOCK = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([^)]+)\))?$/i;
@@ -57,9 +61,10 @@ export function clockReset(words: string, now: number): string | undefined {
   return undefined;
 }
 
-// The pause's end in ms: the reset when it is still to come, a fixed wait when it can't be read, null when it is past.
-export function pauseEnd(until: string, now: number, fallbackMs: number): number | null {
-  const at = Date.parse(until);
-  if (!Number.isFinite(at)) return now + fallbackMs;
+// The pause's end in ms: the reset instant when it is still to come, the recheck when the reset is words, null when
+// it is past.
+export function pauseEnd(until: string, now: number): number | null {
+  const at = isInstant(until) ? Date.parse(until) : NaN;
+  if (!Number.isFinite(at)) return now + RECHECK_MS;
   return at > now ? at : null;
 }

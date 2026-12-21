@@ -14,7 +14,7 @@ import { loadCounters, saveCounters } from './counters-store.ts';
 import { decide } from './decide.ts';
 import { reviewRecord } from './display.ts';
 import { gatherFacts } from './facts.ts';
-import { pauseEnd } from './pause-time.ts';
+import { isInstant, pauseEnd } from './pause-time.ts';
 import { fillSummary, type Running } from './flow-lead-session.ts';
 import { withShots } from './qa-shots.ts';
 import type { AgentRunner } from './runner.ts';
@@ -38,6 +38,8 @@ export type Flow = {
   // Cards whose session ended in a pause, told `resumed` once it is over.
   paused: CardEvent[];
   pauseUntil: number | null;
+  // The pause is one more in a streak already said: its end is not said either.
+  pauseQuiet: boolean;
   start(ctx: Ctx, card: Card, action: StartAction): Promise<void>;
 };
 
@@ -171,12 +173,13 @@ const withRecord = (facts: CardFacts, d: Decision): Decision => ({
   actions: d.actions.map((a) => (a.kind === 'ready-to-land' ? { ...a, record: reviewRecord(facts.handoffs) } : a)),
 });
 
-// A usage limit's pause: until its reset, or a fixed wait when the reset can't be read, which is said. A reset already
-// past by now holds nothing, so its end is said at once.
-function pausedUntil(o: CycleOptions, until: string): number | null {
-  const at = pauseEnd(until, o.now(), o.limits.backoffMaxMs);
+// A usage limit's pause: until its reset, or a fixed recheck when the reset is words, which is said. A reset already
+// past by now holds nothing, so its end is said at once. A quiet pause says neither.
+function pausedUntil(o: CycleOptions, until: string, quiet: boolean): number | null {
+  const at = pauseEnd(until, o.now());
+  if (quiet) return at;
   if (at === null) o.post('watch: pause ended — the usage limit has reset');
-  else if (!Number.isFinite(Date.parse(until)))
+  else if (!isInstant(until))
     o.post(`watch: note — the reset time "${until}" can't be read; trying again at ${new Date(at).toISOString()}`);
   return at;
 }
@@ -193,7 +196,10 @@ export async function handle(f: Flow, { ctx, card, event }: CardEvent, round = 1
   if (rest.some((a) => a.kind === 'pause')) f.paused.push({ ctx, card, event: { kind: 'resumed' } });
   const running = f.running.find((r) => r.card.id === card.id && r.started.role !== 'investigator');
   const acted = await act(o, m, ctx, card, rest, f.q, running?.session ?? null, f.runner);
-  if (acted.pauseUntil) f.pauseUntil = pausedUntil(o, acted.pauseUntil);
+  if (acted.pauseUntil) {
+    f.pauseQuiet = Boolean(acted.pauseQuiet);
+    f.pauseUntil = pausedUntil(o, acted.pauseUntil, f.pauseQuiet);
+  }
   if (!parked) saveCounters(o, ctx, card.ticket, d.counters);
   const did = d.actions.some((a) => a.kind !== 'wait');
   if (acted.events.length) {

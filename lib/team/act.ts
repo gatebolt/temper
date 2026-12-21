@@ -16,7 +16,8 @@ import type { AgentRunner } from './runner.ts';
 import type { Action, Event, Subject } from './types.ts';
 import type { WriteQueue } from './write-queue.ts';
 
-export type Acted = { events: Event[]; started: RoleSession | null; pauseUntil?: string };
+// pauseQuiet: the pause is one more in a streak already said.
+export type Acted = { events: Event[]; started: RoleSession | null; pauseUntil?: string; pauseQuiet?: boolean };
 
 type Act = {
   o: CycleOptions;
@@ -72,14 +73,15 @@ function block(a: Act, action: Extract<Action, { kind: 'block' }>) {
   });
 }
 
-function pause(a: Act, until: string | undefined) {
+function pause(a: Act, { until, quiet }: { until?: string; quiet?: true }) {
+  if (quiet) a.out.pauseQuiet = true;
   if (until) {
     a.out.pauseUntil = until;
-    a.o.post(`${a.card.ticket} watch: paused until ${until}`);
+    if (!quiet) a.o.post(`${a.card.ticket} watch: paused until ${until}`);
     return;
   }
   writePause(a.o.home, 'user', a.o.now);
-  a.o.post(`${a.card.ticket} watch: paused the watcher for every card; \`temper resume\` carries on`);
+  if (!quiet) a.o.post(`${a.card.ticket} watch: paused the watcher for every card; \`temper resume\` carries on`);
 }
 
 // The Initiative whose project the blocked card is in, if any: a Bug made for it goes in its tree, so it is built
@@ -149,7 +151,7 @@ async function one(a: Act, action: Action) {
     case 'bug-card':
       return bugCard(a, action);
     case 'pause':
-      return pause(a, action.until);
+      return pause(a, action);
     case 'wait':
       return;
     case 'merge-base':

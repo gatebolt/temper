@@ -182,6 +182,23 @@ test('a usage-limit exit pauses the watcher and posts one line', async () => {
   assert.equal(await t.column('s'), 'In Progress');
 });
 
+test('a usage limit hit again at its recheck says nothing new: one line, one note and one comment per pause', async () => {
+  const limit = [{ stderr: 'Claude AI usage limit reached. Your limit resets Jan 5 at 3pm' }, { exit: 1 }];
+  const t = await setup({ cards: [{ key: 's', type: 'story', title: 'Thing' }],
+    script: team({ 'KAN-1:tech-lead@1': limit, 'KAN-1:tech-lead@2': limit }) });
+  await settle(t.opts);
+  for (const minutes of [31, 62]) {
+    writeFileSync(t.clockFile, String(minutes * 60_000));
+    await settle(t.opts);
+  }
+  assert.equal(roles(t).filter((r) => r === FULL[0]).length, 3, 'rechecked every 30 minutes, then on');
+  assert.equal(count(t.events(), 'watch: paused until'), 1, t.events());
+  assert.equal(count(t.events(), "can't be read"), 1, t.events());
+  assert.equal(count(t.events(), 'watch: pause ended'), 1, t.events());
+  assert.equal(t.comments('s').filter((c) => c.includes('the usage limit was reached')).length, 1);
+  assert.equal(t.ghState().prs.length, 1);
+});
+
 test('a usage-limit pause ends once: said once, then the card goes on', async () => {
   const reset = Math.ceil(Date.now() / 1000) + 2;
   const limit = [{ stderr: `Claude AI usage limit reached|${reset}` }, { exit: 1 }];
