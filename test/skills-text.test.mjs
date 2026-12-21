@@ -1063,9 +1063,10 @@ test('the watcher\'s still-running lines are not progress', () => {
 });
 
 test('nothing names a removed sandbox piece', () => {
-  const removed = /sandbox\.ts|card-container|sandbox-command|sandbox-setting|docs\/sandbox\.md|temper sandbox|sandboxLimits|TEMPER_SANDBOX_UNFINISHED/;
+  const removed = /sandbox\.ts|card-container|sandbox-command|sandbox-setting|docs\/sandbox\.md|temper sandbox|sandboxLimits|TEMPER_SANDBOX_UNFINISHED|serviceGroups|SANDBOX_/;
   const files = spawnSync('git', ['ls-files', 'lib', 'skills', 'commands', 'docs', 'scripts', 'README.md', 'package.json'], { cwd: ROOT, encoding: 'utf8' })
     .stdout.split('\n').filter((f) => f && existsSync(join(ROOT, f)));
+  assert.ok(files.length > 0);
   const hits = files.filter((f) => removed.test(readFileSync(join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, []);
 });
