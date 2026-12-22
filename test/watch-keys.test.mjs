@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitFor } from './helpers/wait-for.mjs';
+import { keyManager } from '../lib/keys.ts';
 import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
-import { MIN, NAMES, ROOT, TAG, bearerOf, done, esc, fake, keepKeys, ready, sessionIdOf, setup, watcherKeys } from './helpers/watch-setup.mjs';
+import { BOT_EMAIL, BOT_PASSWORD, MIN, NAMES, ROOT, TAG, bearerOf, done, esc, fake, keepKeys, ready, sessionIdOf, setup, watcherKeys } from './helpers/watch-setup.mjs';
 
 test('the watcher key is deleted when runWatcher stops', async () => {
   const t = await setup();
@@ -173,4 +174,54 @@ test('a key swap uses the watcher\'s clock', async () => {
   const id = sessionIdOf(t.calls()[0]);
   assert.equal(made.filter((k) => k.name === NAMES.session('KAN-1', id)).length, 2);
   assert.ok(t.comments('s').some((c) => c.includes('Key swapped')));
+});
+
+test('endSession deletes a key whose file could not be written, and the half-written file', async () => {
+  const t = await setup();
+  const keysDir = join(t.base, 'keys');
+  const lines = [];
+  const keys = keyManager({ login: { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD }, secrets: [], keysDir,
+    post: (line) => lines.push(line), board: () => undefined });
+  // A folder in the key file's place: the .tmp file is written and can't be renamed over it.
+  mkdirSync(join(keysDir, 'abcdef12-x'), { recursive: true });
+  await assert.rejects(keys.sessionKey({ ticket: 'KAN-1', sessionId: 'abcdef12-x', projectId: 'p' }), { syscall: 'rename' });
+  assert.equal(sessionKeysLeft().length, 1);
+  const [record] = await keys.endSession('abcdef12-x');
+  assert.ok(record.deletedAt);
+  assert.deepEqual(sessionKeysLeft(), []);
+  assert.equal(existsSync(join(keysDir, 'abcdef12-x.tmp')), false);
+  assert.ok(lines.some((line) => line.startsWith("watch: note — could not delete ")), lines.join('\n'));
+  assert.deepEqual(await keys.endSession('abcdef12-x'), []);
+});
+
+test('endSession deletes the key in Kaneo and every file it can, though nothing can be posted', async () => {
+  const t = await setup();
+  const keysDir = join(t.base, 'keys');
+  let isDiskFull = false;
+  const post = () => {
+    if (isDiskFull) throw new Error('the disk is full');
+  };
+  const keys = keyManager({ login: { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD }, secrets: [], keysDir,
+    post, board: () => undefined });
+  const { file } = await keys.sessionKey({ ticket: 'KAN-1', sessionId: 'abcdef12-y', projectId: 'p' });
+  rmSync(file);
+  mkdirSync(file);
+  writeFileSync(`${file}.tmp`, 'half');
+  isDiskFull = true;
+  await assert.rejects(keys.endSession('abcdef12-y'), /the disk is full/);
+  assert.deepEqual(sessionKeysLeft(), []);
+  assert.equal(existsSync(`${file}.tmp`), false);
+});
+
+test('a card session whose key file can not be written fails its cycle and leaves no key', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const made = keepKeys();
+  rmSync(join(t.state, 'keys'), { recursive: true, force: true });
+  writeFileSync(join(t.state, 'keys'), 'a file in the place of the folder');
+  await t.move('s', 'Ready');
+  await assert.rejects(runCycle(t.opts), { syscall: 'mkdir' });
+  assert.equal(made.filter((k) => k.name.startsWith(`${TAG} KAN-1 `)).length, 1);
+  assert.deepEqual(sessionKeysLeft(), []);
+  assert.deepEqual(t.calls(), []);
 });
