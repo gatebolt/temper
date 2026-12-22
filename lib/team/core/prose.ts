@@ -4,7 +4,7 @@ export type ProseProblem = { kind: 'long-sentence' | 'banned-word' | 'unclosed-f
 
 export const LONGEST_SENTENCE = 25;
 
-const INFLECTING = [
+const BANNED_IN_ANY_FORM = [
   'delve',
   'tapestry',
   'testament to',
@@ -56,7 +56,7 @@ const FIXED_PHRASES = [
 ];
 
 // Tier 1 of https://github.com/wshobson/agents/blob/9b7e23a38c2224c4e5d04bcda73b690a529f9e97/plugins/avoid-ai-writing/skills/avoid-ai-writing/references/word-tiers.md (MIT, Conor Bronsdon); qualified and context-dependent entries are left out on purpose.
-export const BANNED_WORDS: readonly string[] = [...INFLECTING, ...FIXED_PHRASES];
+export const BANNED_WORDS: readonly string[] = [...BANNED_IN_ANY_FORM, ...FIXED_PHRASES];
 
 const TRAILING_PARTICLES: readonly string[] = ['as', 'into', 'to'];
 const BANNED = new RegExp(`(?<![\\w-])(?:${BANNED_WORDS.map(phrasePattern).join('|')})(?![\\w-])`, 'gi');
