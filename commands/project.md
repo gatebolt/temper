@@ -1,5 +1,5 @@
 ---
-description: "Grill an ask into an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher to build into GitHub pull requests."
+description: "Grill an ask into one card or an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher to build into GitHub pull requests."
 argument-hint: "[ask]"
 ---
 
@@ -7,11 +7,12 @@ argument-hint: "[ask]"
 
 The ask: $ARGUMENTS
 
-This command grills the ask into an Initiative tree (an Initiative, its Epics and
-their cards) on the Kaneo board this repo is linked to. Its "go" moves the tree to
-Ready, and the command ends there. The temper watcher (an always-on service on the
-dev VM) builds every card and opens the pull requests on GitHub. This command never
-builds anything, and it runs anywhere, macOS included.
+This command grills the ask into one card on the Kaneo board this repo is linked
+to, or into an Initiative tree (an Initiative, its Epics and their cards) when the
+work is bigger than one card. A tree's "go" moves it to Ready, and the command
+ends there. The temper watcher (an always-on service on the dev VM) builds every
+card and opens the pull requests on GitHub. This command never builds anything,
+and it runs anywhere, macOS included.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -26,16 +27,12 @@ these it runs `git`.
 
 ## 0. Startup
 
-1. If the first word of the ask is `local`, say *A project needs a board: it's built
-   by the watcher. For local work, use `/temper:work local`.* and stop, whatever the
-   `- Build:` line says. A first word of `kaneo` is dropped. This command never
-   reads the `- Build:` line.
-2. Read `.claude/temper.md`. Take the project id from its
+1. Read `.claude/temper.md`. Take the project id from its
    `- Board: kaneo project <id>` line and the repo from its
    `- GitHub: <owner>/<repo>` line. With either line missing, say
    *This repo isn't linked to a board yet: run /temper:setup first.* and stop.
    Linking happens only in `/temper:setup`.
-3. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
+2. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
    show its message and stop. `temper-board` reads the Kaneo URL and key from
    `~/.config/temper/kaneo` itself. The key never goes into chat, a command, a
    file, a card, a comment or a log. When `creds` says the file is missing or too
@@ -73,7 +70,7 @@ said so.
    grill (step 2, with its record) or start a new Initiative for this ask. For a
    new one, create the Initiative in Grilling, with its ask recorded:
    `card-create --json '{"type":"initiative","title":"…","description":"<ask>","column":"Grilling"}'`.
-   Arriving from `/temper:work kaneo`'s switch, the Initiative already exists, with
+   Arriving from `temper:project-card`'s switch, the Initiative already exists, with
    the grill record so far: start at step 2 with that record.
 2. Load `temper:kinds` first. It settles the ask's kind as question 1 of round
    1, says which questions that kind asks, and says whether the design step
@@ -84,13 +81,20 @@ said so.
    card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
    the old one, then `card-label` the new.
 
-   A kind with a "—" in `temper:kinds`' `/temper:project` column (a bug, an
-   improvement or research) has no tree. Say so, then switch to the ticket flow:
-   move the Initiative to Done with the note *Became a single card via
-   /temper:work kaneo* (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`;
-   the watcher skips a Done Initiative, and it has no cards under it). Then load
-   `temper:work-kaneo` and follow it from its section 2,
-   with the grill record, so the kind isn't asked again. This command ends there.
+   **One card or a tree.** Settle which before any draft card is created.
+   `temper:kinds`' one-card test decides it. A bug, an improvement or research is
+   one card unless it fails that test, so settle it right after the kind; a feature
+   or refactor is one card when it passes it, so settle it once the kind's
+   questions show which.
+
+   An ask that fits one card has no tree. Say so, move the Initiative to Done with
+   the note *Became a single card*
+   (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`; the
+   watcher skips a Done Initiative, and it has no cards under it), then load
+   `temper:project-card` and follow it from its section 1 with the Initiative's
+   ref and the grill record, so the kind isn't asked again. This command ends
+   there. The one-card call doesn't apply to an Initiative whose grill record has a
+   `Tree: sent back from one card` line.
 
    Grill the ask in rounds. Ask the questions yourself, in this shape, rather
    than loading `mattpocock-skills:grilling`. Each round lists every open
@@ -152,8 +156,8 @@ said so.
    Done when the user has said yes to the design, or the kind doesn't need one.
 5. After each round, update the Initiative's grill record
    (`card-update --json '{"ref":"#1","description":"<grill record>"}'`), keeping
-   its `## Design` section when it has one. Then create or update the draft
-   cards in Backlog, once the design is OK when step 4 runs
+   its `## Design` section when it has one. Once the ask is a tree, create or
+   update the draft cards in Backlog, after the design is OK when step 4 runs
    (`card-create … '{"type":"story","title":"…","description":"…","column":"Backlog","parent":"#2"}'`). Fill each card's contents for its type:
    - **Initiative:** ask, grill record, scope, out-of-scope, wrap-up.
    - **Epic:** goal, scope, Constraints, child stories, integration and live-test results.

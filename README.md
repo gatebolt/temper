@@ -33,7 +33,7 @@ never edit.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
-- **For `/temper:work kaneo`, `/temper:project` and `/temper:board`:** Node 22.21+ or
+- **For `/temper:project` and `/temper:board`:** Node 22.21+ or
   24+, a Kaneo board and its key file (see [Board work](#board-work)). They run
   anywhere, macOS included. `/temper:board` needs the key file and no watcher.
 - **For the watcher:** a dedicated Linux VM with systemd, and on it:
@@ -178,9 +178,9 @@ renames To Do to Backlog when there is no Backlog, adds the temper columns it
 lacks, orders every column by flow with the project's own after them, offers to
 delete an empty To Do left beside a Backlog, and never moves a card. A column of
 the project's own marked final is left as it is, and setup names it. Then it
-writes the file. It asks once where `/temper:work` builds by default, suggests
-`local`, and writes `- Build: local` or `- Build: kaneo`. Its last pass,
-`temper:standards`, is described below the example.
+writes the file. It proposes removing an existing `- Build:` line, since temper
+no longer reads it. Its last pass, `temper:standards`, is described below the
+example.
 
 ```markdown
 # temper
@@ -189,7 +189,6 @@ writes the file. It asks once where `/temper:work` builds by default, suggests
 - Risky paths: packages/auth/** (the ledger skill); packages/db/drizzle/** (none)
 - Verify: pnpm test:live
 - Commits: lowercase description only, at most 80 characters
-- Build: local
 - Board: kaneo project <id>
 - GitHub: <owner>/<repo>
 ```
@@ -221,26 +220,26 @@ writing side before they build.
 
 ## How to use it
 
-One command does one piece of work: **`/temper:work [local|kaneo] <ask>`**.
-`local` builds it in this session and ends in a pull request. `kaneo` grills it
-into a card on the board, and the watcher builds it. Leave the word out and the
-repo's `- Build:` line in `.claude/temper.md` decides; with no such line it is
-`local`. `/temper:setup` asks once which to write. Locally it first asks what
-kind of work it is, then takes the feature, bug or refactor route below.
+One command does one piece of work: **`/temper:work <ask>`**. It builds it in
+this session and ends in a pull request. It first asks what kind of work it is,
+then takes the feature, bug or refactor route below. To put work on the board
+instead, use `/temper:project`, which writes one card or an Initiative tree.
+`/temper:work` refuses a `.claude/temper.md` with a `- Build:` line, since temper
+no longer reads it: delete the line.
 
 **Start every command from the repo's main checkout, on `main`, with a clean
 tree** — except `/temper:review`, which runs inside the worktree it's reviewing,
 and `/temper:cleanup`, which runs from the main checkout on any branch or from
 inside the worktree you want gone. temper creates the worktree and the branch
-itself. `/temper:work kaneo` and `/temper:project` only write cards, so they make no
-worktree: see [Board work](#board-work).
+itself. `/temper:project` only writes cards, so it makes no worktree: see
+[Board work](#board-work).
 `/temper:board` runs from anywhere, on any branch, and makes no worktree either;
 `fix` needs you to be inside the repo.
 
 ### Build something new
 
 ```
-/temper:work local add CSV export to the audit page
+/temper:work add CSV export to the audit page
 ```
 
 1. Confirm the name it proposes. That becomes the worktree, the branch
@@ -257,7 +256,7 @@ worktree: see [Board work](#board-work).
 ### Fix a bug
 
 ```
-/temper:work local the drift score inverts on renames
+/temper:work the drift score inverts on renames
 ```
 
 Four questions — the symptom, what should happen, how to reach it, what's out —
@@ -268,7 +267,7 @@ not a bug, and it says so.
 ### Reshape code without changing what it does
 
 ```
-/temper:work local pull the scoring rules out of reconcile.ts
+/temper:work pull the scoring rules out of reconcile.ts
 ```
 
 It checks first that the tests pass, then grills you about the seam. Before
@@ -346,10 +345,10 @@ run `/temper:cleanup` from inside it to remove it and its branch.
 
 ## Board work
 
-For work you hand off and walk away from. Two commands grill the work and write it
-as cards on a Kaneo board (an open-source kanban you host). They never build
-anything, and they run anywhere, macOS included. The watcher, a service on a Linux
-VM, is the only builder: it turns the board's Ready cards into GitHub pull
+For work you hand off and walk away from. `/temper:project` grills the work and
+writes it as cards on a Kaneo board (an open-source kanban you host). It never
+builds anything, and it runs anywhere, macOS included. The watcher, a service on a
+Linux VM, is the only builder: it turns the board's Ready cards into GitHub pull
 requests. Merging them is always yours.
 
 ### Before you start
@@ -369,9 +368,9 @@ requests. Merging them is always yours.
 
 ### The key file
 
-On your own machine, `/temper:setup`, `/temper:work kaneo`, `/temper:project` and
-`/temper:board` act as you. They read the Kaneo URL and your API key from `~/.config/temper/kaneo`, two
-lines:
+On your own machine, `/temper:setup`, `/temper:project` and `/temper:board` act
+as you. They read the Kaneo URL and your API key from `~/.config/temper/kaneo`,
+two lines:
 
 ```
 url=https://kaneo.example.com
@@ -413,51 +412,47 @@ before changing it to `ai-snr-dev` (`temper-board bot-role`); until then the
 watcher skips that workspace's boards. It never changes an owner's role. The
 watcher accepts `ai-snr-dev` invites when it signs in.
 
-### `/temper:work`
-
-```
-/temper:work kaneo add a health endpoint
-```
-
-The `kaneo` route. With `- Build: kaneo` in `.claude/temper.md`, the word can be
-left out: `/temper:work add a health endpoint`. The `local` route is described
-under [How to use it](#how-to-use-it).
-
-Grills one piece of work into one card: a Story, Bug, Chore, Improvement or Spike, with
-no parent.
-
-1. **The grill.** It asks in rounds. Each round lists every open question at
-   once, numbered, each with a recommended answer. Answer by number; a number you
-   skip takes its recommendation, and "yes" takes them all. Facts it can find in
-   the repo or a library's docs, it finds itself.
-2. **The card.** It writes the card in Backlog: acceptance criteria,
-   Constraints, Out of scope, and the rest its type needs.
-3. **Ready?** It asks once whether to move the card to Ready. In Ready, the
-   watcher builds it on its next poll. In Backlog, it waits until you move it.
-
-It first settles the ask's kind (bug, improvement, feature, refactor, new app or
-research) and asks that kind's questions, and switches kind if the grill shows it
-was something else.
-
-If the grill shows the work is too big for one card (past about 400 hand-written
-lines, or pieces that could ship on their own), or its kind needs a project (a
-new app, a wide refactor, or a feature that needs the design step), it offers to
-switch to `/temper:project` and carries on there with the grill so far.
-
 ### `/temper:project`
 
 ```
+/temper:project add a health endpoint
 /temper:project a small service that shortens links, with an admin page
 ```
 
-It refuses `local`: a project is built by the watcher, so it needs the board.
+It grills an ask into one card or an Initiative tree, and settles which before it
+drafts any card. It first settles the ask's kind (bug, improvement, feature,
+refactor, new app or research) and asks that kind's questions, and switches kind
+if the grill shows it was something else.
 
-For work bigger than one pull request. It grills the ask into an Initiative tree:
-an Initiative, its Epics and their cards.
+The grill asks in rounds. Each round lists every open question at once,
+numbered, each with a recommended answer. Answer by number; a number you skip
+takes its recommendation, and "yes" takes them all. Facts it can find in the
+repo or a library's docs, it finds itself.
 
-1. **The grill.** The same numbered rounds as `/temper:work kaneo`, by the ask's kind.
-   The Initiative sits in Grilling with the grill record and is labelled
-   `kind:<kind>`; the draft cards appear in Backlog as you go.
+With no argument it resumes a grill still in Grilling.
+
+#### One card
+
+An ask fits one card when it runs to about 400 hand-written lines or less,
+doesn't split into pieces that could ship on their own, and needs no design step.
+An ask that passes that test, most often a bug, an improvement or research,
+becomes one card: a Story, Bug, Chore, Improvement or Spike, with no parent. The
+Initiative the grill started in moves to Done, noted *Became a single card*.
+
+1. **The card.** It writes the card in Backlog: acceptance criteria,
+   Constraints, Out of scope, and the rest its type needs.
+2. **Ready?** It asks once whether to move the card to Ready. In Ready, the
+   watcher builds it on its next poll. In Backlog, it waits until you move it.
+
+If the grill then shows the work is too big for one card, it offers to grill it
+as an Initiative tree instead, and reuses the same Initiative.
+
+#### An Initiative tree
+
+For work bigger than one card: an Initiative, its Epics and their cards.
+
+1. **The grill.** The Initiative sits in Grilling with the grill record and is
+   labelled `kind:<kind>`; the draft cards appear in Backlog as you go.
 2. **The design.** A new app, a wide refactor, or a feature that changes the data
    model, a public API or a cross-module interface gets a design step first: a
    `## Design` section on the Initiative and an explicit "Design OK?". Its first
@@ -470,9 +465,9 @@ A wide refactor is planned here as Chores on one project branch: add the new sha
 beside the old, move callers in batches, delete the old. It ends in one pull
 request.
 
-With no argument it resumes a grill still in Grilling. A new app's first epic is
-Foundations, whose first card brings the `Gates:` line up to standard. An existing
-repo gets that Story too when its `Gates:` line falls short.
+A new app's first epic is Foundations, whose first card brings the `Gates:` line
+up to standard. An existing repo gets that Story too when its `Gates:` line falls
+short.
 
 ### `/temper:board`
 
@@ -911,7 +906,7 @@ Uninstalling leaves every repo's own files as they were. In each one:
 Purple is Matt's skills or Claude Code's own, orange is Superpowers, green is
 you, grey is temper. Where a step can end the run or send work back, its box says so.
 
-### `/temper:work local`: a feature or an improvement
+### `/temper:work`: a feature or an improvement
 
 ```mermaid
 flowchart TD
@@ -950,7 +945,7 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `/temper:work local`: a bug
+### `/temper:work`: a bug
 
 ```mermaid
 flowchart TD
@@ -982,7 +977,7 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `/temper:work local`: a refactor
+### `/temper:work`: a refactor
 
 ```mermaid
 flowchart TD
@@ -1074,26 +1069,26 @@ flowchart TD
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-### `/temper:work kaneo` and `/temper:project`
+### `/temper:project`
 
-They only write cards. Nothing is built until the watcher picks a card up.
+It only writes cards. Nothing is built until the watcher picks a card up.
 
 ```mermaid
 flowchart TD
     pre["Startup<br/>Board: and GitHub: lines, Node, the Kaneo key file"]:::temper
-    kind{"Which command?"}:::temper
-    tgrill["The grill, in numbered rounds<br/>can offer a switch to /temper:project"]:::temper
+    init["An Initiative in Grilling<br/>then the ask's kind"]:::temper
+    kind{"One card or a tree?"}:::temper
+    tgrill["The grill, in numbered rounds<br/>can offer an Initiative tree instead"]:::temper
     card["One card in Backlog<br/>Story, Bug, Chore, Improvement or Spike"]:::temper
     ready(["You answer Move it to Ready now?"]):::you
-    init["An Initiative in Grilling"]:::temper
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
     go(["You answer Go? once<br/>the tree moves to Ready"]):::you
     watch["The watcher builds it"]:::temper
 
-    pre --> kind
-    kind -- ticket --> tgrill --> card --> ready --> watch
-    kind -- project --> init --> pgrill --> go --> watch
-    tgrill -. too big .-> init
+    pre --> init --> kind
+    kind -- one card --> tgrill --> card --> ready --> watch
+    kind -- tree --> pgrill --> go --> watch
+    tgrill -. too big .-> pgrill
 
     classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
@@ -1140,7 +1135,7 @@ flowchart TD
 
 ### Side by side
 
-| | local feature | local bug | local refactor | `/review` | `/cleanup` | kaneo | `/project` |
+| | local feature | local bug | local refactor | `/review` | `/cleanup` | `/project`, one card | `/project`, tree |
 |---|---|---|---|---|---|---|---|
 | Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `<kind>/<ticket>-<slug>` per card |
 | You type a command | `/to-spec` | — | — | — | — | — | — |
@@ -1265,7 +1260,7 @@ It never merges.
 Superpowers reinjects its own rules at the start of every session and after
 every compaction, and its build loop ends by handing off to its own finish —
 which asks you whether to merge, open a PR or keep the branch. temper guards
-that hand-off three ways: `/temper:work local` tells the feature build loop to hand back;
+that hand-off three ways: `/temper:work` tells the feature build loop to hand back;
 temper pins the same rule into the plan file, which the build loop's ledger points
 a recovering session back to; and Superpowers is enabled only in repos that use
 temper.
@@ -1295,8 +1290,8 @@ not run. These can only be settled by a real run:
   where tickets live, how status is recorded, how `code-review` finds the spec,
   and what gets deleted before the PR.
 - **Chores, outside the board.** A docs or config change doesn't need a
-  `/temper:work local` pipeline. A Chore card, from `/temper:work kaneo`
-  or `/temper:project`, is the exception.
+  `/temper:work` pipeline. A Chore card, from `/temper:project`, is the
+  exception.
 - **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
 - **Merging by temper.** The watcher never merges a pull request into the default
   branch, and it doesn't rework a PR after your review.
@@ -1310,8 +1305,8 @@ temper/
 │   ├── setup.md
 │   ├── review.md
 │   ├── cleanup.md
-│   ├── work.md              /temper:work: one piece of work, local or on the board
-│   ├── project.md           /temper:project: grill an Initiative tree onto the board
+│   ├── work.md              /temper:work: one piece of work, built here
+│   ├── project.md           /temper:project: grill one card or an Initiative tree onto the board
 │   └── board.md             /temper:board: check and fix a board's columns
 ├── skills/
 │   ├── start/               worktree from main, branch named for the work
@@ -1326,7 +1321,7 @@ temper/
 │   ├── work-feature/        a local feature or improvement: grill, then build after /to-spec
 │   ├── work-bug/            a local bug: short grill, root cause, fix test-first
 │   ├── work-refactor/       a local refactor: baseline, grill the seam, small moves
-│   ├── work-kaneo/          one card on the board for the watcher
+│   ├── project-card/        one card on the board for the watcher, from /temper:project
 │   └── card/                one board card, built unattended
 ├── agents/
 │   ├── architecture-reviewer.md
