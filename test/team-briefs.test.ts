@@ -280,3 +280,10 @@ test("the reviewer sees the task's tests fail at the commit before it, in a work
   assert.match(reviewer, /Then remove the worktree/);
   assert.match(reviewer, /You change no file in the card's worktree/);
 });
+
+test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
+  assert.match(
+    brief('tech-lead'),
+    /The docs belong to the Tech writer, who runs after the tasks, so no task is only docs\./,
+  );
+});
