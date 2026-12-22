@@ -1,10 +1,14 @@
 import { itemsOf } from '../handoff-lines.ts';
+import { missingProblem } from '../key-shape.ts';
 import { DASH } from '../proof.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import { STORY_FACTS } from './example-facts.ts';
 import { commitProblem } from './field-checks.ts';
 
+const COMMIT: KeyRule = { key: 'commit', shape: 'value-or-list', required: false };
+
 const KEYS: readonly KeyRule[] = [
-  { key: 'commit', shape: 'value-or-list', required: false },
+  COMMIT,
   { key: 'docs', shape: 'value-or-list', required: true },
   { key: 'findings', shape: 'list', required: false },
 ];
@@ -12,13 +16,14 @@ const KEYS: readonly KeyRule[] = [
 const NO_DOCS = new RegExp(`^none ${DASH} .+$`);
 const DOC_FILE = /\.md$|^(?:docs|examples)\//;
 
-function noDocsProblem(docs: string, { commit }: Fields): string | null {
+function noDocsProblem(docs: string, { commit }: Fields, changedFiles: readonly string[]): string | null {
   if (!NO_DOCS.test(docs)) return 'docs: expected "docs:" then "- <path>" lines, or "docs: none — <why>"';
-  return commit === undefined ? null : 'commit: leave it out when docs is "none — <why>"';
+  if (commit !== undefined) return 'commit: leave it out when docs is "none — <why>"';
+  return changedFiles.length === 0 ? null : `docs: "none — <why>" says nothing changed, but ${changedFiles[0]} did`;
 }
 
 function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): string | null {
-  if (fields.commit === undefined) return 'commit is missing, expected "commit: <sha>"';
+  if (fields.commit === undefined) return missingProblem(COMMIT);
   const unchanged = itemsOf(fields.docs).find((path) => !changedFiles.includes(path));
   return unchanged === undefined ? commitProblem(fields) : `docs: ${unchanged} is not among the changed files`;
 }
@@ -30,19 +35,11 @@ function docFileProblem(changedFiles: readonly string[]): string | null {
 
 function check({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
   const { docs } = fields;
-  const docsProblem = typeof docs === 'string' ? noDocsProblem(docs, fields) : writtenDocsProblem(fields, changedFiles);
+  const docsProblem = typeof docs === 'string' ? noDocsProblem(docs, fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
   return docFileProblem(changedFiles) ?? docsProblem;
 }
 
-const storyFacts: HandoffFacts = {
-  cardType: 'story',
-  criteria: ['C1', 'C2'],
-  note: null,
-  designFiles: ['lib/export/csv.ts', 'lib/export/rows.ts', 'test/export-csv.test.ts'],
-  changedFiles: ['README.md', 'docs/export.md'],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
-};
+const docsFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: ['README.md', 'docs/export.md'] };
 
 const writtenHandoff = ['commit: c07d5e9', 'docs:', '- README.md', '- docs/export.md', 'done', ''].join('\n');
 
@@ -55,7 +52,7 @@ export const techWriter: RoleSpec = {
   keys: () => KEYS,
   check,
   examples: [
-    { text: writtenHandoff, facts: storyFacts },
-    { text: nothingToWrite, facts: { ...storyFacts, changedFiles: [] } },
+    { text: writtenHandoff, facts: docsFacts },
+    { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },
   ],
 };

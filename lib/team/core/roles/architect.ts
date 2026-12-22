@@ -1,4 +1,5 @@
 import type { HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import { STORY_FACTS } from './example-facts.ts';
 import { positiveCountProblem } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [
@@ -6,15 +7,7 @@ const KEYS: readonly KeyRule[] = [
   { key: 'files', shape: 'value', required: true },
 ];
 
-const storyFacts: HandoffFacts = {
-  cardType: 'story',
-  criteria: ['C1', 'C2'],
-  note: null,
-  designFiles: null,
-  changedFiles: ['.scratch/export-csv/design.md'],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
-};
+const designFacts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: ['.scratch/export-csv/design.md'] };
 
 export const architect: RoleSpec = {
   role: 'architect',
@@ -22,5 +15,5 @@ export const architect: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   check: ({ fields }) => positiveCountProblem(fields, 'files'),
-  examples: [{ text: ['design: .scratch/export-csv/design.md', 'files: 4', 'done', ''].join('\n'), facts: storyFacts }],
+  examples: [{ text: ['design: .scratch/export-csv/design.md', 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
 };

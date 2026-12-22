@@ -124,6 +124,11 @@ test('Reviewer: a blocking finding in an unchanged file is refused', () => {
   assertReviewRefused(read, 'findings: R1 is in lib/rows.ts, which the reviewed range does not change');
 });
 
+test('Reviewer: a finding location written with ./ matches the changed file', () => {
+  const read = review([`diff: ${RANGE}`, 'verdict: blocking', 'findings:', '- blocking: R1 ./lib/csv.ts:3 wrong']);
+  assert.equal('kind' in read, true);
+});
+
 test('Reviewer: previous missing an id from the note is refused', () => {
   const finding = { severity: 'blocking', location: 'lib/csv.ts:3', text: 'wrong' } as const;
   const note: Note = { reason: 'review-blocking', task: 1, round: 1, findings: [{ id: 'R1', ...finding }, { id: 'R2', ...finding }] };
@@ -168,7 +173,12 @@ test('Tech writer: a docs path that was not changed is refused', () => {
 });
 
 test('Tech writer: docs without a commit is refused', () => {
-  assertWriterRefused(writer(['docs:', '- README.md'], ['README.md']), 'commit is missing, expected "commit: <sha>"');
+  assertWriterRefused(writer(['docs:', '- README.md'], ['README.md']), 'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines');
+});
+
+test('Tech writer: docs none with a changed file is refused naming the first', () => {
+  const read = writer([NOTHING], ['README.md', 'docs/cli.md']);
+  assertWriterRefused(read, 'docs: "none — <why>" says nothing changed, but README.md did');
 });
 
 test('Tech writer: a commit beside docs none is refused', () => {

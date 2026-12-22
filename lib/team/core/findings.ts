@@ -3,13 +3,14 @@ import type { Finding, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
 type FindingPrefix = NonNullable<RoleSpec['findingPrefix']>;
 
+export const NO_FINDINGS = 'none';
 const FINDING = /^(blocking|minor): +(\S+) +(.+)$/;
 const LOCATED = /^([^\s:]+:\d+) +(.+)$/;
 const ANSWER = new RegExp(`^(\\S+) +(?:fixed|still +${DASH} +(.+))$`);
 const BLOCKING_SHAPE = '"blocking: <id> <file:line> <what>"';
 
 export function readFindings(items: readonly string[], prefix: FindingPrefix): Finding[] | Refusal {
-  if (items.length === 1 && items[0] === 'none') return [];
+  if (items.length === 1 && items[0] === NO_FINDINGS) return [];
   const findings = new Map<string, Finding>();
   for (const item of items) {
     const finding = readFinding(item, prefix);

@@ -3,6 +3,7 @@ import type { Refusal } from './types.ts';
 export const DASH = '[—–]';
 
 const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
+const LEADING_DOT_SLASH = /^\.\//;
 
 export function readProofItem(item: string): { command: string; result: string } | Refusal {
   const match = PROOF_ITEM.exec(item.trim());
@@ -12,7 +13,11 @@ export function readProofItem(item: string): { command: string; result: string }
   return { command, result };
 }
 
+export function repoPath(path: string): string {
+  return path.replace(LEADING_DOT_SLASH, '');
+}
+
 export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
-  const named = new Set(command.split(/\s+/).map((token) => token.replace(/^\.\//, '')));
+  const named = new Set(command.split(/\s+/).map(repoPath));
   return [...named].filter((token) => changedFiles.includes(token));
 }

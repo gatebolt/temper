@@ -1,5 +1,6 @@
 import { testFilesIn } from '../proof.ts';
 import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
+import { STORY_FACTS } from './example-facts.ts';
 import { commitProblem } from './field-checks.ts';
 
 const COMMIT: KeyRule = { key: 'commit', shape: 'value-or-list', required: true };
@@ -26,16 +27,6 @@ function check({ fields, proof }: DoneHandoff, facts: HandoffFacts): string | nu
   return commitProblem(fields) ?? redProblem(proof, facts.changedFiles) ?? designProblem(facts);
 }
 
-const storyFacts: HandoffFacts = {
-  cardType: 'story',
-  criteria: ['C1', 'C2'],
-  note: null,
-  designFiles: ['lib/export/csv.ts', 'lib/export/rows.ts', 'test/export-csv.test.ts'],
-  changedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
-};
-
 const storyHandoff = [
   'commit: 4f1c2ab',
   'red:',
@@ -52,5 +43,5 @@ export const engineer: RoleSpec = {
   findingPrefix: null,
   keys,
   check,
-  examples: [{ text: storyHandoff, facts: storyFacts }],
+  examples: [{ text: storyHandoff, facts: STORY_FACTS }],
 };

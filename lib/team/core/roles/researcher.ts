@@ -1,6 +1,7 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../proof.ts';
 import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import { STORY_FACTS } from './example-facts.ts';
 
 const KEYS: readonly KeyRule[] = [
   { key: 'topic', shape: 'value', required: true },
@@ -22,13 +23,11 @@ function optionsProblem(fields: Fields): string | null {
 }
 
 const spikeFacts: HandoffFacts = {
+  ...STORY_FACTS,
   cardType: 'spike',
   criteria: ['C1'],
-  note: null,
   designFiles: null,
   changedFiles: ['docs/research/job-queue.md'],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
 };
 
 const spikeHandoff = [

@@ -1,5 +1,6 @@
-import { readFindings, readPrevious } from './findings.ts';
+import { NO_FINDINGS, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
+import { missingProblem, shapeOf } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
 import { readProofItem } from './proof.ts';
 import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffName, KeyRule, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
@@ -8,7 +9,7 @@ export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fiel
   const noteIds = findingIdsOf(facts.note);
   const roleRules = spec.keys(facts);
   const rules = [...roleRules, ...findingRules(spec, roleRules, noteIds)];
-  const fields = written.findings === NONE ? { ...written, findings: [NONE] } : written;
+  const fields = written.findings === NO_FINDINGS ? { ...written, findings: [NO_FINDINGS] } : written;
   const problem = firstRuleProblem(fields, rules);
   if (problem !== null) return { refused: problem };
   const proof = readProof(rules, fields);
@@ -19,8 +20,6 @@ export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fiel
   const refusal = spec.check(handoff, facts);
   return refusal === null ? handoff : { refused: refusal };
 }
-
-const NONE = 'none';
 
 function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {
   if (spec.findingPrefix === null) return [];
@@ -41,7 +40,7 @@ function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string |
 }
 
 function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string | null {
-  if (value === undefined) return rule.required ? `${rule.key} is missing, expected ${shapeOf(rule)}` : null;
+  if (value === undefined) return rule.required ? missingProblem(rule) : null;
   if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
   const { choices } = rule;
   if (choices === undefined) return null;
@@ -51,13 +50,6 @@ function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string |
 
 function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {
   return shape === 'value-or-list' || (typeof value === 'string') === (shape === 'value');
-}
-
-function shapeOf({ key, shape }: KeyRule): string {
-  const asValue = `"${key}: <value>"`;
-  const asList = `"${key}:" then "- <item>" lines`;
-  if (shape === 'value') return asValue;
-  return shape === 'list' ? asList : `${asValue} or ${asList}`;
 }
 
 function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
