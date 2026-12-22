@@ -22,6 +22,8 @@ Write the plan at the path your rules give, and commit it. Use the fixed task li
 
 Every task's files come from the design. Every acceptance criterion on the card is covered by at least one task. Code checks both. Order the tasks so each one builds on work already done, and the tests pass after each.
 
+Plan code and tests only. The docs belong to the Tech writer, who runs after the tasks, so no task is only docs.
+
 Leave the code out of the plan. Say what each task must do and how to know it works, and let the Engineer write it test first.
 
 ## Where you stop
