@@ -438,6 +438,12 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
       '      Fix: claude plugin update mattpocock-skills@claude-plugins-official',
   ],
   [
+    'a pinned plugin whose marketplace is gone',
+    marketplaces([MARKETPLACES[0], MARKETPLACES[2]]),
+    null,
+    "  ✗ Plain English's marketplace OpenHands/extensions isn't added\n      Fix: temper install",
+  ],
+  [
     'a pinned plugin from its marketplace at another commit',
     marketplaces([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'b'.repeat(40) }, MARKETPLACES[2]]),
     null,

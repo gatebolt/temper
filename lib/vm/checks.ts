@@ -86,7 +86,7 @@ export const VERSION_CHANGED = '75';
 export const PLUGIN_MS = 2 * 60_000;
 
 // A marketplace whose `ref` is null follows its newest commit. A pinned `ref` is a commit whose files were read in full,
-// and it moves only when temper's pin is changed.
+// and nothing temper runs moves a marketplace off it.
 export type Marketplace = { name: string; repo: string; ref: string | null };
 const OFFICIAL: Marketplace = {
   name: 'claude-plugins-official',
@@ -406,7 +406,10 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
   });
 }
 
-export function pluginCheck({ id, label, is, isnt, marketplace, state, error }: Plugin): Check {
+export function pluginCheck({ id, label, is, isnt, marketplace, state, error, isMarketplaceListed }: Plugin): Check {
+  if (state === 'missing' && !isMarketplaceListed && marketplace.ref !== null) {
+    return broken(id, `${label}'s marketplace ${marketplace.repo} isn't added`, 'temper install');
+  }
   if (state === 'missing') return broken(id, `${label} ${isnt} installed`, 'temper install');
   if (state === 'off') return broken(id, `${label} ${is} switched off`, `claude plugin enable ${id}`);
   if (state === 'unpinned') {
