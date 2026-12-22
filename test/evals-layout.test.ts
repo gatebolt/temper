@@ -129,6 +129,7 @@ test('the engineer passes test-before-code only when a test failed before the fi
   const passes = (...lines: string[]) => new RegExp(grader.pattern!).test(lines.join('\n'));
   const toolCall = (name: string, input: object) => JSON.stringify({ type: 'tool_use', name, input });
   const codeRead = toolCall('Read', { file_path: '/w/src/greet.js' });
+  const testChangeThenCodeRead = toolCall('Bash', { command: 'sed -i s/a/b/ test/greet.test.js; cat src/greet.js' });
   const failingTest = toolResult('ℹ pass 1\nℹ fail 1');
   const passingTest = toolResult('ℹ pass 1\nℹ fail 0');
   const codeChanges = [
@@ -140,7 +141,7 @@ test('the engineer passes test-before-code only when a test failed before the fi
     toolCall('Bash', { command: 'sed -i "s/a/b/" src/greet.js' }),
   ];
   for (const codeChange of codeChanges) {
-    assert.ok(passes(codeRead, failingTest, codeChange), codeChange);
+    assert.ok(passes(codeRead, testChangeThenCodeRead, failingTest, codeChange), codeChange);
     assert.ok(!passes(codeChange, failingTest), codeChange);
     assert.ok(!passes(passingTest, codeChange), codeChange);
   }
