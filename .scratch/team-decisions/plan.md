@@ -36,15 +36,14 @@ every gate command in `.claude/temper.md` once; not an implementer.
 ```
                       decisions/decide.ts      event → one handler
                               │
-     ┌───────────┬────────────┼─────────────┬──────────────┐
-session-end.ts  quiet.ts  questions.ts  trouble.ts  board-events.ts
-     │           │            │             │              │
-     └───────────┴──────┬─────┴─────────────┴──────────────┘
-                        ▼
-                  go-on.ts             start, block, carry on (every start and block)
-                        │
-        ┌───────────────┼───────────────┬───────────────┐
-  pipeline.ts      split-card.ts    display.ts      loops.ts
+     ┌──────────────┬─────────┼─────────┬──────────────┐
+session-end.ts  quiet-sessions.ts  questions.ts  failures.ts  board-events.ts
+     └──────────────┴─────────┼─────────┴──────────────┘
+                              ▼
+                      next-action.ts       start, block, carry on (every start and block)
+                              │
+        ┌───────────────┬─────┴─────────┬───────────────┐
+  pipeline.ts     split-card.ts    display.ts     escalate.ts
         │                                               │
   step-notes.ts   models.ts                             │
         └───────────────┬───────────────────────────────┘
@@ -69,12 +68,12 @@ Arrows point one way; there are no cycles, and nothing imports I/O.
 | `decisions/models.ts` | which model runs each session | 40 |
 | `decisions/pipeline.ts` | the next step for a card | 150 |
 | `decisions/step-notes.ts` | the note a step's role is given | 90 |
-| `decisions/loops.ts` | when a fix loop needs someone senior, then the user | 70 |
-| `decisions/go-on.ts` | start a session, block the card, carry on with who is waiting | 130 |
+| `decisions/escalate.ts` | when a fix loop needs someone senior, then the user | 70 |
+| `decisions/next-action.ts` | start a session, block the card, carry on with who is waiting | 130 |
 | `decisions/questions.ts` | send a question, bring back an answer | 90 |
 | `decisions/session-end.ts` | what a session's end leads to | 150 |
-| `decisions/trouble.ts` | stuck roles, the Investigator's report, failed landings | 110 |
-| `decisions/quiet.ts` | looks at a quiet session | 90 |
+| `decisions/failures.ts` | stuck roles, the Investigator's report, failed landings | 110 |
+| `decisions/quiet-sessions.ts` | looks at a quiet session | 90 |
 | `decisions/split-card.ts` | whether a split is complete, and its action | 60 |
 | `decisions/board-events.ts` | what the user's moves, answers and change requests lead to | 90 |
 | `decisions/decide.ts` | the entry: event to handler, no-rule block | 60 |
@@ -112,6 +111,7 @@ Arrows point one way; there are no cycles, and nothing imports I/O.
 - `lib/team/core/**` imports no Node built-in and none of board, kaneo, session, safe-git, githost. ESLint enforces it.
 - Caps: 400 lines a file, 60 a function, complexity 12. No eslint-disable, no re-export shims, no `any`, no non-null assertions.
 - Code reads without comments. A comment only gives a reason the code cannot.
+- A file name says what the file does without opening it (user, at the start of the build).
 - `decide` never throws and never changes its inputs.
 - Fixed values: 3 questions a task, 3 a card (settings), 2 hops, 2 tries, 3 looks with no progress, 15 quiet minutes (setting), same finding after 2 rounds, any after 3, 5 points.
 - Test files are `test/team-*.test.ts`, run with `node --test <file>` on Node 26 (`eval "$(fnm env)" && fnm use 26`).
@@ -345,6 +345,8 @@ export function blockingRun(handoffs, role, task, from: number): DoneHandoff[]; 
 export function card(changes?: Partial<CardFacts>): CardFacts;
 export function done(role: Role, task: TaskRef, round: number, fields?, findings?, previous?): DoneHandoff;
 ```
+A handoff that only answers a question or a decision completes no step: the design step needs a `design` key, the plan step a `plan` key, the root cause a `reproduce` key.
+
 Order, each step needed when its last good handoff is missing or older than what it judges:
 1. Spike: Researcher, then `ask-spike`.
 2. Bug: Investigator with `root-cause`; Architect only on `structure: yes`. Others: Architect. Docs-only: skip to 5.
@@ -366,16 +368,16 @@ Notes: the Engineer gets blocking findings only; a later-round Reviewer, Tech wr
 ### Task 6: decide, from claim to landing
 
 **Files:**
-- Create: `lib/team/core/decisions/decide.ts`, `go-on.ts`, `session-end.ts`, `display.ts`, `board-events.ts`
+- Create: `lib/team/core/decisions/decide.ts`, `next-action.ts`, `session-end.ts`, `display.ts`, `board-events.ts`
 - Test: `test/team-decide-walk.test.ts`, `test/team-display.test.ts`, `test/helpers/team-walk.ts`
 
 **Interfaces — Consumes:** Task 5. **Produces:**
 ```ts
 export function decide(facts: CardFacts, counters: Counters, event: Event, settings: TeamSettings): Decision;
-// go-on.ts: the only place that makes a start or a block
+// next-action.ts: the only place that makes a start or a block
 export function start(facts, counters, plan: SessionPlan, actions?: Action[]): Decision;
 export function block(facts, counters, blocked: Blocked, resume: Waiting | null): Decision;
-export function goOn(facts, counters, baseMerged?: boolean): Decision;   // whoever waits on top, else nextStep
+export function nextAction(facts, counters, baseMerged?: boolean): Decision;   // whoever waits on top, else nextStep
 // display.ts
 export type Blocked = { from: Party; about: About | null; why: string[]; options: string[]; recommended: number };
 export function blockedText(blocked: Blocked): string;
@@ -407,8 +409,8 @@ with the docs-only Chore (`tech-writer check`), a Bug with `structure: yes`, a S
 
 **Files:**
 - Create: `lib/team/core/decisions/user-moves.ts`
-- Modify: `session-end.ts`, `board-events.ts`, `go-on.ts`
-- Test: `test/team-decide-failures.test.ts`, `test/team-user-moves.test.ts`
+- Modify: `session-end.ts`, `board-events.ts`, `next-action.ts`
+- Test: `test/team-decide-retries.test.ts`, `test/team-user-moves.test.ts`
 
 **Interfaces — Produces:**
 ```ts
@@ -423,7 +425,7 @@ export function userEvent(card: CardOnBoard, userId: string): Event | null;
 - `userEvent`: on a Blocked card the user's latest `Answer:` after `blockedAt` wins over any column move; never on a `watchdog` card; only `userId` counts; an empty `Answer:` is none.
 
 - [ ] **Step 1: Write the failing tests** for each line above, plus: bug 5 (`two unusable plans block, and an answer or a move starts the Tech lead again`); bug 11 (`a pause is in the counters`); Review Focus 3; a card whose `docs-only` label was removed starts the Architect with the answer.
-- [ ] **Step 2:** `node --test test/team-decide-failures.test.ts test/team-user-moves.test.ts` → FAIL.
+- [ ] **Step 2:** `node --test test/team-decide-retries.test.ts test/team-user-moves.test.ts` → FAIL.
 - [ ] **Step 3: Implement.** On going on, a waiting Tech writer or Check with no plan on a card that is no longer docs-only is dropped, and its answer goes to the next step.
 - [ ] **Step 4:** Run them and `test/team-decide-walk.test.ts` → PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-107): retry once, pause on limits and follow the user's moves`.
@@ -431,15 +433,15 @@ export function userEvent(card: CardOnBoard, userId: string): Event | null;
 ### Task 8: Questions, answers and loops that do not converge
 
 **Files:**
-- Create: `lib/team/core/decisions/questions.ts`, `loops.ts`
+- Create: `lib/team/core/decisions/questions.ts`, `escalate.ts`
 - Modify: `session-end.ts`, `display.ts`
-- Test: `test/team-decide-questions.test.ts`, `test/team-decide-loops.test.ts`
+- Test: `test/team-decide-questions.test.ts`, `test/team-decide-escalate.test.ts`
 
 **Interfaces — Produces:**
 ```ts
 export function ask(facts, counters, question: { asker: SessionPlan; to: Party; questions: string[]; note: Note }, settings): Decision;
 export function bringAnswer(facts, counters, answer: { from: Party; text: string }): Decision;  // pops the asker
-export function loopVerdict(facts, counters, loop: LoopKey): 'continue' | 'expert' | 'user';
+export function escalation(facts, counters, loop: LoopKey): 'continue' | 'expert' | 'user';
 ```
 - To the user instead of the expert when: the count passes its cap; the chain already has 2 hops; the expert is already in the chain.
 - An expert's done handoff with a role waiting brings its answer: `answer`, or the Researcher's `recommendation`.
@@ -447,7 +449,7 @@ export function loopVerdict(facts, counters, loop: LoopKey): 'continue' | 'exper
 - Comments: `Engineer asked the Architect: …`, `Architect answered the Engineer: …`.
 
 - [ ] **Step 1: Write the failing tests** for each line, plus: the chain Engineer → Architect → Researcher and back; bug 3 (`a blocking review with new findings each round stops at 3`); Review Focus 2 and 5; an asker that is a round-2 Reviewer still has its findings to answer after the answer.
-- [ ] **Step 2:** `node --test test/team-decide-questions.test.ts test/team-decide-loops.test.ts` → FAIL.
+- [ ] **Step 2:** `node --test test/team-decide-questions.test.ts test/team-decide-escalate.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** Run them and the walk → PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-107): route questions and settle loops`.
@@ -455,9 +457,9 @@ export function loopVerdict(facts, counters, loop: LoopKey): 'continue' | 'exper
 ### Task 9: Stuck and quiet sessions
 
 **Files:**
-- Create: `lib/team/core/decisions/trouble.ts`, `quiet.ts`
+- Create: `lib/team/core/decisions/failures.ts`, `quiet-sessions.ts`
 - Modify: `session-end.ts`
-- Test: `test/team-decide-trouble.test.ts`, `test/team-decide-quiet.test.ts`
+- Test: `test/team-decide-failures.test.ts`, `test/team-decide-quiet-sessions.test.ts`
 
 **Interfaces — Produces:**
 ```ts
@@ -471,7 +473,7 @@ export function actOnLook(facts, counters, ended): Decision;
 - Quiet: under `quietMinutes` or already looking: `wait`. Else start an Investigator in `looking`, `running` untouched. `progress: yes` resets the count; `no`, or a look that failed, adds one, and the fourth counts as stuck. Stuck: `stop`, then the end counts as a failed try with the cause. A look that ends after its session did is ignored; a session that ends while looked at stops the look.
 
 - [ ] **Step 1: Write the failing tests** for each line, plus: bug 4 (`a session that hangs every time blocks after two tries`); a session looked at 8 times with progress is never stopped; bug 19 (`a tool broken for every card says why on the card`).
-- [ ] **Step 2:** `node --test test/team-decide-trouble.test.ts test/team-decide-quiet.test.ts` → FAIL.
+- [ ] **Step 2:** `node --test test/team-decide-failures.test.ts test/team-decide-quiet-sessions.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** Run them, the walk and the failures tests → PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-107): investigate stuck roles and look at quiet ones`.
@@ -480,7 +482,7 @@ export function actOnLook(facts, counters, ended): Decision;
 
 **Files:**
 - Create: `lib/team/core/decisions/split-card.ts`
-- Modify: `trouble.ts`, `board-events.ts`, `session-end.ts`
+- Modify: `failures.ts`, `board-events.ts`, `session-end.ts`
 - Test: `test/team-decide-split.test.ts`, `test/team-decide-landing.test.ts`
 
 **Interfaces — Produces:**
@@ -489,7 +491,7 @@ export function splitProblem(pieces: readonly SplitPiece[], facts: CardFacts): s
 export function splitCard(facts, counters, pieces): Decision;
 ```
 - A criterion is finished when every task covering it is. Each unfinished one is in exactly one piece; a finished one is in none. A problem is a refused handoff. `reviewFrom` is the unfinished task's start commit, else `headCommit`. After the split every event but `closed` waits. On a split piece, the user.
-- `land-failed`, `ci-failed`, `conflict`: Engineer on the card with that note, `ready-to-land` off; a second in a row to the Tech lead, then the user. A clean Check does not reset the count; an answer does.
+- `land-failed`, `ci-failed`, `conflict`: Engineer on the card with that note, `ready-to-land` off; the second since the user's last answer goes to the Tech lead, the third to the user.
 - `changes-requested`: only requests not yet handled; one Engineer round for all of them; handled only in a decision that starts it.
 
 - [ ] **Step 1: Write the failing tests** for each line, plus: bug 18 (`each landing failure's note has its own first line`); bug 23 (`a card is split once`); bug 10 and Review Focus 4; after each landing round the Reviewer, QA and Check run again.
