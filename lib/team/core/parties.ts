@@ -1,14 +1,19 @@
 import type { About, HandoffName, Note, Party, Role, RoleContext, TaskRef } from './types.ts';
 
-export const HEADER_KEYS = ['from', 'to', 'about'] as const;
-export type HeaderKey = (typeof HEADER_KEYS)[number];
+export const HEADER_SHAPES = {
+  from: '<your role>',
+  to: '<who reads it>',
+  about: '<the whole card or task n>, round <r>',
+} as const;
+export type HeaderKey = keyof typeof HEADER_SHAPES;
+export const HEADER_KEYS = Object.keys(HEADER_SHAPES) as HeaderKey[];
 
 export const STUCK_READER: Party = 'watcher';
 
 // These notes are about someone's work, which need not be the session's own.
 const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = ['question', 'investigate', 'quiet-session'];
 
-export function headerLine(key: HeaderKey, value: string): string {
+export function headerLine(key: string, value: string): string {
   return `${key}: ${value}`;
 }
 

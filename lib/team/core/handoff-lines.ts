@@ -1,4 +1,4 @@
-import { HEADER_KEYS, type HeaderKey } from './parties.ts';
+import { headerLine, HEADER_SHAPES, type HeaderKey } from './parties.ts';
 import type { Fields, Refusal } from './types.ts';
 
 type Header = Record<HeaderKey, string>;
@@ -20,7 +20,8 @@ const STUCK_KEY = `${STUCK}:`;
 export const SUMMARY = 'summary';
 const SUMMARY_PLACEHOLDER = '<one plain sentence: what you did and how it came out, then each ruling on the same line>';
 export const SUMMARY_LINE = `${SUMMARY}: ${SUMMARY_PLACEHOLDER}`;
-const STARTING_KEYS: readonly string[] = [...HEADER_KEYS, SUMMARY];
+const STARTING_SHAPES = { ...HEADER_SHAPES, [SUMMARY]: SUMMARY_PLACEHOLDER };
+const STARTING_KEYS: readonly string[] = Object.keys(STARTING_SHAPES);
 
 export function readLines(text: string): HandoffLines | Refusal {
   const lines = withoutTrailingBlankLines(text.split('\n'));
@@ -60,18 +61,14 @@ function readEntries(lines: string[]): Entry[] | Refusal {
 }
 
 function readStartingEntries(entries: readonly Entry[]): { header: Header; summary: string } | Refusal {
-  if (STARTING_KEYS.some((key, index) => entries[index]?.key !== key))
-    return { refused: `a handoff starts with ${STARTING_KEYS.join(', ')}` };
-  const [from, to, about] = entries.map(headerValue);
-  const summary = entries[HEADER_KEYS.length];
-  if (['', SUMMARY_PLACEHOLDER].includes(summary.value) || summary.items.length > 0)
-    return { refused: `${SUMMARY}: expected "${SUMMARY_LINE}"` };
-  return { header: { from, to, about }, summary: summary.value };
-}
-
-// A list is read as one value, so two names on a to: line are refused as one unknown name.
-function headerValue({ value, items }: Entry): string {
-  return [value, ...items].filter((part) => part !== '').join(', ');
+  for (const [index, [key, shape]] of Object.entries(STARTING_SHAPES).entries()) {
+    const entry = entries[index];
+    if (entry?.key !== key) return { refused: `line ${index + 1} of a handoff is "${headerLine(key, shape)}"` };
+    if (entry.items.length > 0) return { refused: `${key}: expected "${headerLine(key, shape)}"` };
+  }
+  const [from, to, about, summary] = entries.map(({ value }) => value);
+  if (['', SUMMARY_PLACEHOLDER].includes(summary)) return { refused: `${SUMMARY}: expected "${SUMMARY_LINE}"` };
+  return { header: { from, to, about }, summary };
 }
 
 function collectEntries(entries: Entry[]): { fields: Fields; questions: string[] } | Refusal {

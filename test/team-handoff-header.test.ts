@@ -32,27 +32,42 @@ function engineerTo(to: string): string[] {
   return [FROM, `to: ${to}`, ABOUT_LINE, SUMMARY];
 }
 
-const WRONG_ORDER = 'a handoff starts with from, to, about, summary';
+const FROM_SHAPE = 'from: <your role>';
+const TO_SHAPE = 'to: <who reads it>';
+const ABOUT_SHAPE = 'about: <the whole card or task n>, round <r>';
 const EXPECTED_ABOUT = `about: expected "about: ${ABOUT}"`;
 const EXPECTED_TO = 'to: expected "to: watcher"';
 const EXPECTED_SUMMARY = `summary: expected "${SUMMARY_LINE}"`;
 const MAY = 'to: engineer may ask one of architect, tech-lead, researcher, user, not';
 
 const REFUSED: [what: string, lines: string[], reason: string][] = [
-  ['no from', [TO, ABOUT_LINE, SUMMARY, ...KEYS], WRONG_ORDER],
-  ['the starting lines in another order', [TO, FROM, ABOUT_LINE, SUMMARY, ...KEYS], WRONG_ORDER],
-  ['no summary', [FROM, TO, ABOUT_LINE, ...KEYS], WRONG_ORDER],
+  ['no from', [TO, ABOUT_LINE, SUMMARY, ...KEYS], `line 1 of a handoff is "${FROM_SHAPE}"`],
+  [
+    'the starting lines in another order',
+    [FROM, ABOUT_LINE, TO, SUMMARY, ...KEYS],
+    `line 2 of a handoff is "${TO_SHAPE}"`,
+  ],
+  ['no about', [FROM, TO, SUMMARY, ...KEYS], `line 3 of a handoff is "${ABOUT_SHAPE}"`],
+  ['no summary', [FROM, TO, ABOUT_LINE, ...KEYS], `line 4 of a handoff is "${SUMMARY_LINE}"`],
+  ['nothing but done', [], `line 1 of a handoff is "${FROM_SHAPE}"`],
+  [
+    'from written as an item',
+    ['from:', '- engineer', TO, ABOUT_LINE, SUMMARY, ...KEYS],
+    `from: expected "${FROM_SHAPE}"`,
+  ],
+  ['to written as an item', [FROM, 'to:', '- watcher', ABOUT_LINE, SUMMARY, ...KEYS], `to: expected "${TO_SHAPE}"`],
+  [
+    'about written as an item',
+    [FROM, TO, 'about:', `- ${ABOUT}`, SUMMARY, ...KEYS],
+    `about: expected "${ABOUT_SHAPE}"`,
+  ],
   ["another role's from", ['from: reviewer', TO, ABOUT_LINE, SUMMARY, ...KEYS], 'from: expected "from: engineer"'],
   ['another task', [FROM, TO, 'about: task 3, round 1', SUMMARY, ...KEYS], EXPECTED_ABOUT],
   ['another round', [FROM, TO, 'about: task 2, round 2', SUMMARY, ...KEYS], EXPECTED_ABOUT],
   ['a finished handoff to the user', [...engineerTo('user'), ...KEYS], EXPECTED_TO],
   ['a stuck handoff to the user', [...engineerTo('user'), ...STUCK], EXPECTED_TO],
   ['a question to someone the role may not ask', [...engineerTo('qa'), ...ASKING], `${MAY} "qa"`],
-  [
-    'a question to two people',
-    [FROM, 'to:', '- architect', '- user', ABOUT_LINE, SUMMARY, ...ASKING],
-    `${MAY} "architect, user"`,
-  ],
+  ['a question to two people', [...engineerTo('architect, user'), ...ASKING], `${MAY} "architect, user"`],
   ['a question to nobody', [FROM, 'to:', ABOUT_LINE, SUMMARY, ...ASKING], `${MAY} ""`],
   ['an empty summary', [FROM, TO, ABOUT_LINE, 'summary:', ...KEYS], EXPECTED_SUMMARY],
   ['the summary placeholder copied', [FROM, TO, ABOUT_LINE, SUMMARY_LINE, ...KEYS], EXPECTED_SUMMARY],
