@@ -4,7 +4,9 @@ import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, RoleContext, Rol
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT, commitProblem } from './field-checks.ts';
 
-const RED: KeyRule = { key: 'red', shape: 'list', required: true, proof: 'fail' };
+export const RED_TEST_FILE = 'test file this task changes';
+
+export const RED: KeyRule = { key: 'red', shape: 'list', required: true, proof: 'fail' };
 const TESTS: KeyRule = { key: 'tests', shape: 'list', required: true, proof: 'pass' };
 
 // A chore changes no behaviour, so it has no test that could fail first.
@@ -14,7 +16,7 @@ function keys({ cardType }: RoleContext): readonly KeyRule[] {
 
 function redProblem(proof: readonly CommandProof[], changedFiles: readonly string[]): string | null {
   const untested = proof.find(({ key, command }) => key === RED.key && testFilesIn(command, changedFiles).length === 0);
-  return untested === undefined ? null : `red: the command names no test file this task changed: ${untested.command}`;
+  return untested === undefined ? null : `${RED.key}: the command names no ${RED_TEST_FILE}: ${untested.command}`;
 }
 
 function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {

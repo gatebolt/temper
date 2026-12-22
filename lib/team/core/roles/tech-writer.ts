@@ -13,13 +13,15 @@ const KEYS: readonly KeyRule[] = [
   { key: 'findings', shape: 'list', required: false },
 ];
 
-const NO_DOCS = new RegExp(`^none ${DASH} .+$`);
+const NONE = 'none';
+export const NO_DOCS_VALUE = `${NONE} — <why>`;
+const NO_DOCS = new RegExp(`^${NONE} ${DASH} .+$`);
 const DOC_FILE = /\.md$|^(?:docs|examples)\//;
 
 function noDocsProblem(docs: string, { commit }: Fields, changedFiles: readonly string[]): string | null {
-  if (!NO_DOCS.test(docs)) return 'docs: expected "docs:" then "- <path>" lines, or "docs: none — <why>"';
-  if (commit !== undefined) return 'commit: leave it out when docs is "none — <why>"';
-  return changedFiles.length === 0 ? null : `docs: "none — <why>" says nothing changed, but ${changedFiles[0]} did`;
+  if (!NO_DOCS.test(docs)) return `docs: expected "docs:" then "- <path>" lines, or "docs: ${NO_DOCS_VALUE}"`;
+  if (commit !== undefined) return `commit: leave it out when docs is "${NO_DOCS_VALUE}"`;
+  return changedFiles.length === 0 ? null : `docs: "${NO_DOCS_VALUE}" says nothing changed, but ${changedFiles[0]} did`;
 }
 
 function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): string | null {
@@ -42,13 +44,15 @@ function check({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string 
 
 const docsFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: ['README.md', 'docs/export.md'] };
 
+const HELP_TEXT_FINDING = 'the --help text does not mention the export flag';
+
 const writtenHandoff = [
   'commit: c07d5e9',
   'docs:',
   '- README.md',
   '- docs/export.md',
   'findings:',
-  '- blocking: W1 lib/cli.ts:40 the --help text does not mention the export flag',
+  `- blocking: W1 lib/cli.ts:40 ${HELP_TEXT_FINDING}`,
   'done',
   '',
 ].join('\n');
@@ -60,9 +64,7 @@ const fixRoundFacts: HandoffFacts = {
   changedFiles: ['README.md'],
   note: {
     reason: 'docs-blocking',
-    findings: [
-      { id: 'W1', severity: 'blocking', location: 'README.md:12', text: 'the start step names no real script' },
-    ],
+    findings: [{ id: 'W1', severity: 'blocking', location: 'lib/cli.ts:40', text: HELP_TEXT_FINDING }],
   },
 };
 

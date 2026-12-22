@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { handoffKeyRules } from '../lib/team/core/done-handoff.ts';
+import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES, type Note } from '../lib/team/core/note.ts';
@@ -69,10 +69,8 @@ function situationOf({ cardType, note }: HandoffFacts): string {
   return `${cardType} ${note?.reason ?? 'no note'}`;
 }
 
-function keyNames(role: Role, context: RoleContext): string {
-  return handoffKeyRules(ROLE_SPECS[role], context)
-    .map(({ key }) => key)
-    .join(' ');
+function keyNamesOf(role: Role, context: RoleContext): string {
+  return keyNames(handoffKeyRules(ROLE_SPECS[role], context));
 }
 
 function shownExamples(role: Role, message: string): Example[] {
@@ -90,9 +88,13 @@ function mentions(text: string, pattern: RegExp): string[] {
   return [...text.matchAll(pattern)].map(([, name]) => name);
 }
 
+function escapedForRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // A prefix typed as plain text counts too: it starts like a real one and runs to a colon.
 function typedPrefixes(text: string): string[] {
-  const leads = PREFIX_HEADS.map((head) => head.split(/ <|:/)[0]);
+  const leads = PREFIX_HEADS.map((head) => escapedForRegExp(head.split(/ <|:/)[0]));
   const plain = leads.flatMap((lead) =>
     [...text.matchAll(new RegExp(`\\b${lead}\\b[^\\n:]{0,30}:`, 'g'))].map(([found]) => found),
   );
@@ -130,7 +132,7 @@ test("each start message shows exactly one example, written for the session's ke
     for (const context of contextsOf(role)) {
       const shown = shownExamples(role, messageFor(role, context));
       assert.equal(shown.length, 1, `${role} in ${situationOf(context)} shows ${shown.length} examples`);
-      assert.equal(keyNames(role, shown[0].facts), keyNames(role, context), `${role} in ${situationOf(context)}`);
+      assert.equal(keyNamesOf(role, shown[0].facts), keyNamesOf(role, context), `${role} in ${situationOf(context)}`);
     }
   }
 });
@@ -144,6 +146,17 @@ test('every example is shown in the situation it was written for, unless an earl
       assert.ok(messageFor(role, facts).includes(text.trimEnd()), `${role} example ${index} is never shown`);
     });
   }
+});
+
+test('the Tech writer is told the nothing-to-change form, and that it takes no commit', () => {
+  const message = messageFor('tech-writer', STORY_FACTS);
+  assert.ok(message.includes('"docs: none — <why>", and no commit'));
+});
+
+test('an Engineer with red proof is told each red command names a test file this task changes', () => {
+  const rule = 'Each red command names a test file this task changes.';
+  assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
+  assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
 });
 
 test('a start message names only keys its role may write', () => {

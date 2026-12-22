@@ -1,13 +1,13 @@
-import { handoffKeyRules } from './done-handoff.ts';
+import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, NO_FINDINGS } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
 import { findingIdsOf, NOTE_PREFIXES } from './note.ts';
-import { ROLE_NAMES, roleFormats } from './role-formats.ts';
+import { roleFormats } from './role-formats.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import type { HandoffFacts, Invocation, KeyRule, RoleSpec, TaskRef } from './types.ts';
+import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
@@ -126,10 +126,6 @@ function bestExample(spec: RoleSpec, invocation: Invocation, rules: readonly Key
 
 function noteReason({ note }: Pick<HandoffFacts, 'note'>): string | null {
   return note?.reason ?? null;
-}
-
-function keyNames(rules: readonly KeyRule[]): string {
-  return rules.map(({ key }) => key).join(' ');
 }
 
 function exampleSection({ text }: Example): string {

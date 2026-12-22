@@ -12,6 +12,17 @@ export const ROLES = [
   'investigator',
 ] as const;
 export type Role = (typeof ROLES)[number];
+export const ROLE_NAMES: Record<Role, string> = {
+  researcher: 'Researcher',
+  architect: 'Architect',
+  'tech-lead': 'Tech lead',
+  engineer: 'Engineer',
+  reviewer: 'Reviewer',
+  'tech-writer': 'Tech writer',
+  qa: 'QA',
+  check: 'Check',
+  investigator: 'Investigator',
+};
 export type TaskRef = number | 'card';
 export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike';
 export type Model = 'Haiku' | 'Sonnet' | 'Opus';

@@ -83,7 +83,7 @@ test('Engineer: red on a chore is refused', () => {
 
 test('Engineer: a red command naming no changed test file is refused', () => {
   const read = engineer([COMMIT, ...RED, '- pnpm test — 1 fail', ...TESTS]);
-  assertEngineerRefused(read, 'red: the command names no test file this task changed: pnpm test');
+  assertEngineerRefused(read, 'red: the command names no test file this task changes: pnpm test');
 });
 
 test('Engineer: a red command with a pipe is refused', () => {
