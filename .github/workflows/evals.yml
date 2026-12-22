@@ -43,20 +43,10 @@ jobs:
           claude plugin install plain-english-content@openhands-extensions
           claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97
           claude plugin install avoid-ai-writing@claude-code-workflows
-      - name: Set up the sandbox
+      - name: Install the sandbox's programs
         run: |
           sudo apt-get update
           sudo apt-get install --yes bubblewrap socat
-          sudo tee /etc/apparmor.d/bwrap <<'PROFILE'
-          abi <abi/4.0>,
-          include <tunables/global>
-
-          profile bwrap /usr/bin/bwrap flags=(unconfined) {
-            userns,
-            include if exists <local/bwrap>
-          }
-          PROFILE
-          sudo systemctl reload apparmor
       # The nested unshare matters: a plain bwrap passes on a machine where Claude Code's sandbox fails.
       - name: Check the sandbox starts
         run: bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare --user --map-root-user true
