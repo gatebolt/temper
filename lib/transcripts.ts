@@ -41,12 +41,12 @@ export function keepTranscript({ from, stateDir, ticket, sessionId }: {
 function isRegular(file: string) {
   try { return lstatSync(file).isFile(); } catch { return false; }
 }
-function requireRegular(file: string) {
+export function requireRegular(file: string) {
   if (!isRegular(file)) throw new Error(`${file} is not a regular file`);
 }
 
 // The subagents' transcripts sit beside the main one, in <session id>/subagents/.
-function subagentFiles(file: string) {
+export function subagentFiles(file: string) {
   return subagentEntries(file, /^agent-.*\.jsonl$/);
 }
 
