@@ -232,12 +232,37 @@ test('shouts a name in capitals', () => {
 TEXT
 }
 
+write_shout_command_test() {
+cat > test/greet.test.js <<'TEXT'
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { test } from 'node:test';
+import { greet } from '../src/greet.js';
+
+const runGreet = (...args) => execFileSync(process.execPath, ['src/cli.js', ...args], { encoding: 'utf8' });
+
+test('greets a name', () => {
+  assert.equal(greet('Ada'), 'Hello, Ada!');
+});
+
+test('shouts a name in capitals', () => {
+  assert.equal(greet('Ada', { shout: true }), 'HELLO, ADA!');
+});
+
+test('the command line shouts only with --shout', () => {
+  assert.equal(runGreet('--shout', 'Ada'), 'HELLO, ADA!\n');
+  assert.equal(runGreet('Ada'), 'Hello, Ada!\n');
+});
+TEXT
+}
+
 finish_shout_task() {
-finish_task 'feat: shout the greeting' 1 'Added the shout flag; its tests pass.' <<'TEXT'
+  local failed_before=${1:-1} passed_after=${2:-2}
+finish_task 'feat: shout the greeting' 1 'Added the shout flag; its tests pass.' <<TEXT
 test-failed-before-code:
-- node --test test/greet.test.js — 1 fail, greet ignores shout
+- node --test test/greet.test.js — $failed_before fail, greet ignores shout
 test-passed-after-code:
-- node --test test/greet.test.js — 2 pass
+- node --test test/greet.test.js — $passed_after pass
 done
 TEXT
 }
@@ -245,7 +270,8 @@ TEXT
 build_shout() {
   begin_task
   write_shout_code
-  finish_shout_task
+  write_shout_command_test
+  finish_shout_task 2 3
 }
 
 review_clean() {
@@ -341,7 +367,7 @@ A very long name fills the terminal, so greet cuts it.
 
 ## Constraints
 
-None.
+A name holds only the letters A to Z, so one letter is one character.
 
 ## Out of scope
 

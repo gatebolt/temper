@@ -321,16 +321,22 @@ test('the shared brief shows how to call temper-board, and no brief sends a role
   }
 });
 
-test("the reviewer sees the task's tests fail at the commit before it, in a worktree it removes", () => {
+test("the reviewer sees the task's tests fail at the commit before it, in a folder it removes", () => {
   const reviewer = brief('reviewer');
   // A card session has no TMPDIR: the live test's Reviewer got /rev-red and was stuck.
   assert.match(
     reviewer,
-    /make a temporary folder with `mktemp -d`, and add a worktree there at the commit before the task/,
+    /make a temporary folder with `mktemp -d`, and unpack the commit before the task there with `git archive <commit> \| tar -x -C <folder>`/,
   );
   assert.doesNotMatch(reviewer, /\$TMPDIR/);
   assert.match(reviewer, /copy in the task's test files, run them, and see them fail for the reason the task states/);
-  assert.match(reviewer, /Then remove the worktree/);
+  assert.match(
+    reviewer,
+    /a file or a dependency the task did not add is missing, copy it into the folder and run them again/,
+  );
+  assert.match(reviewer, /Then remove the folder/);
+  // Claude Code's sandbox keeps .git/worktrees read-only.
+  assert.doesNotMatch(reviewer, /git worktree/);
   assert.match(reviewer, /You change no file in the card's worktree/);
 });
 

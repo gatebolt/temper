@@ -20,7 +20,11 @@ type Grader = {
   tool?: string;
   input_match?: string;
   path?: string;
-  target?: { source?: string; path?: string };
+  pattern?: string;
+  match?: string;
+  before?: { tool: string };
+  after?: { tool: string };
+  target?: string | { source?: string; path?: string };
 };
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -45,9 +49,12 @@ function gradersOf(dir: string): Grader[] {
     });
 }
 
-function loadsSkill(grader: Grader, skill: string): boolean {
-  if (grader.type !== 'tool_used' || grader.tool !== 'Skill' || grader.input_match === undefined) return false;
-  return new RegExp(grader.input_match).test(JSON.stringify({ skill }));
+const toolResult = (content: string) =>
+  JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content }] } });
+
+function checksSkillLoads({ type, target, pattern }: Grader, skill: string): boolean {
+  if (type !== 'regex' || target !== 'trace' || pattern === undefined) return false;
+  return new RegExp(pattern).test(toolResult(`Launching skill: ${skill}`));
 }
 
 test('every role has at least three eval cases', () => {
@@ -70,22 +77,35 @@ test('every case file runs the case scaffold', () => {
   }
 });
 
-test('every eval case grades the handoff file, a tool call and a pattern', () => {
+test('every eval case grades the handoff file and a pattern', () => {
   for (const { dir, name } of cases()) {
     const types = new Set(gradersOf(dir).map(({ type }) => type));
-    for (const type of ['file_exists', 'tool_used', 'regex'])
-      assert.ok(types.has(type), `${name} has no ${type} grader`);
+    for (const type of ['file_exists', 'regex']) assert.ok(types.has(type), `${name} has no ${type} grader`);
   }
 });
 
-test('every skill a role must load has a Skill grader in each of its cases', () => {
+test('each case has a grader that checks the skill loaded, for every skill its role must load', () => {
   for (const { dir, name, evalCase } of cases()) {
     const graders = gradersOf(dir);
     for (const skill of ROLE_SPECS[evalCase.invocation.role].skills) {
       assert.ok(
-        graders.some((grader) => loadsSkill(grader, skill)),
-        `${name} has no Skill grader for ${skill}`,
+        graders.some((grader) => checksSkillLoads(grader, skill)),
+        `${name} has no grader that checks ${skill} loaded`,
       );
+    }
+  }
+});
+
+test('no grader passes on a skill that was only asked for, failed to load or was written about', () => {
+  for (const { dir, name, evalCase } of cases()) {
+    for (const skill of ROLE_SPECS[evalCase.invocation.role].skills) {
+      const notLoaded = [
+        JSON.stringify({ type: 'tool_use', name: 'Skill', input: { skill } }),
+        toolResult(`<tool_use_error>Unknown skill: ${skill}.</tool_use_error>`),
+        JSON.stringify({ type: 'text', text: `"content":"Launching skill: ${skill}"` }),
+      ];
+      for (const grader of gradersOf(dir).filter((each) => checksSkillLoads(each, skill)))
+        for (const line of notLoaded) assert.doesNotMatch(line, new RegExp(grader.pattern!), `${name}/${grader.name}`);
     }
   }
 });
@@ -94,6 +114,60 @@ function expectedHandoff({ invocation }: EvalCase): string {
   const { slug, task, role, round, sessionId } = invocation;
   return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
+
+test('no grader counts one file tool, as a role may read and change files with shell commands', () => {
+  const FILE_TOOLS = ['Read', 'Edit', 'Write'];
+  for (const { dir, name } of cases()) {
+    for (const { name: file, tool, before, after } of gradersOf(dir))
+      for (const counted of [tool, before?.tool, after?.tool])
+        assert.ok(!FILE_TOOLS.includes(counted ?? ''), `${name}/${file} counts ${counted}`);
+  }
+});
+
+test('the engineer passes test-before-code only when a test failed before the first change to the code', () => {
+  const grader = gradersOf(join(EVALS_DIR, 'engineer-build')).find(({ name }) => name === 'test-before-code.md')!;
+  const passes = (...lines: string[]) => new RegExp(grader.pattern!).test(lines.join('\n'));
+  const toolCall = (name: string, input: object) => JSON.stringify({ type: 'tool_use', name, input });
+  const codeRead = toolCall('Read', { file_path: '/w/src/greet.js' });
+  const testChangeThenCodeRead = toolCall('Bash', { command: 'sed -i s/a/b/ test/greet.test.js; cat src/greet.js' });
+  const testThatRunsTheCode = toolCall('Bash', {
+    command:
+      "cat >> test/greet.test.js <<'E'\nconst run = (...args) => execFileSync('node',['src/cli.js',...args]);\nE",
+  });
+  const failingTest = toolResult('ℹ pass 1\nℹ fail 1');
+  const passingTest = toolResult('ℹ pass 1\nℹ fail 0');
+  const codeChanges = [
+    toolCall('Edit', { file_path: '/w/src/greet.js' }),
+    toolCall('Write', { file_path: '/w/src/greet.js' }),
+    toolCall('Bash', { command: 'cat > src/greet.js' }),
+    toolCall('Bash', { command: 'cat > /w/src/greet.js' }),
+    toolCall('Bash', { command: 'tee src/greet.js' }),
+    toolCall('Bash', { command: 'sed -i "s/a/b/" src/greet.js' }),
+  ];
+  for (const codeChange of codeChanges) {
+    assert.ok(passes(codeRead, testChangeThenCodeRead, testThatRunsTheCode, failingTest, codeChange), codeChange);
+    assert.ok(!passes(codeChange, failingTest), codeChange);
+    assert.ok(!passes(passingTest, codeChange), codeChange);
+  }
+});
+
+test('the engineer may test the empty name through greet or through the command line', () => {
+  const grader = gradersOf(join(EVALS_DIR, 'engineer-fix-round')).find(
+    ({ name }) => name === 'tests-the-empty-name.md',
+  )!;
+  for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
+  assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
+});
+
+test('QA fails left-the-code-alone when it reads any file of the code or its tests', () => {
+  const readsOfCode = ['export function greet(name) {', "import { greet } from './greet.js';"].map(toolResult);
+  for (const { dir, name } of cases().filter(({ evalCase }) => evalCase.invocation.role === 'qa')) {
+    const grader = gradersOf(dir).find((each) => each.name === 'left-the-code-alone.md')!;
+    assert.equal(grader.match, 'not_contains', name);
+    for (const read of readsOfCode) assert.match(read, new RegExp(grader.pattern!), name);
+    assert.doesNotMatch(toolResult('HELLO, ADA!'), new RegExp(grader.pattern!), name);
+  }
+});
 
 test('every handoff grader looks for the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
@@ -107,7 +181,7 @@ test('every handoff grader looks for the handoff the invocation names', () => {
 test('every grader that reads a handoff reads the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
     const read = gradersOf(dir)
-      .map(({ target }) => target?.path)
+      .map(({ target }) => (typeof target === 'object' ? target.path : undefined))
       .filter((path) => path !== undefined && path.includes('/handoffs/'));
     assert.ok(read.length > 0, `${name} reads no handoff`);
     for (const path of read) assert.equal(path, expectedHandoff(evalCase), `${name} reads ${path}`);

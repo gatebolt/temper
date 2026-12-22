@@ -1,5 +1,5 @@
 ---
-type: tool_used
-tool: Skill
-input_match: '"skill"\s*:\s*"(?:plain-english-content:)?plain-english-content"'
+type: regex
+target: trace
+pattern: '"content"\s*:\s*"Launching skill: (?:plain-english-content:)?plain-english-content"'
 ---
