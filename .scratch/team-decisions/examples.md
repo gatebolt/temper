@@ -1,3 +1,5 @@
+> **Later decision (user, 2026-12-22), binding over every example here and in examples-2.md:** each handoff's fourth line, after `about:`, is `summary: <one plain sentence, then each ruling>`. The Engineer's `red:` is `test-failed-before-code:` and its `tests:` is `test-passed-after-code:`.
+
 # Slice 4: every grill decision, with its examples (user, 2026-12-22)
 
 This is the full record in its final form. It replaces the shorter decision comments above where they differ. The rule behind all of it, in the user's words: "It needs to be explicit. No guessing."

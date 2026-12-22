@@ -254,6 +254,30 @@ export function readSplit(items: readonly string[], criteria: readonly string[])
 - [ ] **Step 4:** Regenerate the eval prompts; run the team and eval tests → PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-107): add the answer, ask, look and split keys`.
 
+### Task 12: Clearer test keys, and a summary on every handoff (built straight after Task 3)
+
+Asked for by the user on 2026-12-22, for slice 5.
+
+**Files:**
+- Modify: `lib/team/core/types.ts`, `header.ts`, `handoff-lines.ts`, `handoff-header.ts`, `handoff.ts`, `rules.ts`, `roles/*.ts`, `lib/team/briefs/*.md`, `evals/**` (scaffold helpers, graders, prompts), `scripts/eval-*.ts` where they name the keys
+- Test: every `test/team-*.test.ts` and eval test that names the keys
+
+**Interfaces — Produces:**
+```ts
+export type HandoffName = { task: TaskRef; role: Role; round: number; sessionId: string };      // unchanged
+// DoneHandoff, StuckHandoff and QuestionHandoff each gain:  summary: string
+```
+- The Engineer's `red:` is now `test-failed-before-code:` and `tests:` is now `test-passed-after-code:`. Same shapes, proofs and checks. The start message says beside each key what it means: "this test was run before the code was written, and it failed"; "this test was run after the code was written, and it passed".
+- `summary:` is the fourth line of every handoff, done, stuck or question: one plain sentence saying what the role did and how it came out, then each ruling on the same line. Missing, empty or written as a list is refused, saying what is expected.
+- It replaces "the last line you print is your summary" in `shared.md`, and "Say anything else in your summary line" in `rules.ts` points at the key.
+- No old name is left, and no old name is accepted: `red:` and `tests:` are unknown keys.
+
+- [ ] **Step 1: Write the failing tests:** each kind of handoff without `summary` is refused; each kind returns it; an Engineer's handoff with `red:` or `tests:` is refused as an unknown key; the rules block shows both meanings and the summary line; every role example has a summary.
+- [ ] **Step 2:** `node --test test/team-handoff.test.ts test/team-roles-build.test.ts` → FAIL.
+- [ ] **Step 3: Implement.** Rename grader files that carry an old key's name. Check with a search of `lib/team`, `evals`, `scripts` and `test/team-*` that neither old key is left.
+- [ ] **Step 4:** Regenerate the eval prompts; run the team and eval tests → PASS.
+- [ ] **Step 5: Commit** `feat(TEMPER-107): name the test keys clearly and add a summary line`.
+
 ### Task 4: Decision types, models and how a session ended
 
 **Files:**
@@ -292,7 +316,7 @@ export type SessionEnd = { kind: 'finished' } | { kind: 'died'; error: string } 
   | { kind: 'usage-limit'; resetsAt: number | null } | { kind: 'outage' } | { kind: 'no-access'; error: string };
 export type Event =
   | { kind: 'claimed' } | { kind: 'moved-to-ready' } | { kind: 'answered'; answer: string } | { kind: 'parked' } | { kind: 'closed' }
-  | { kind: 'session-ended'; sessionId: string; end: SessionEnd; result: Handoff | Refusal | null; savedCommit: string | null; costUsd: number; summary: string | null }
+  | { kind: 'session-ended'; sessionId: string; end: SessionEnd; result: Handoff | Refusal | null; savedCommit: string | null; costUsd: number }
   | { kind: 'quiet'; minutes: number; runningNow: string | null; log: string }
   | { kind: 'base-merged' } | { kind: 'conflict'; files: [string, ...string[]] }
   | { kind: 'land-failed'; detail: string } | { kind: 'ci-failed'; log: string }
@@ -388,6 +412,7 @@ export function labelChanges(labels: readonly string[], prefix: string, name: st
 - `start` checks the cost limit first, records `running` with `facts.freshSessionId`, the task's start commit when a fix loop opens, and the `role:` label. `block` clears that label. A handler with no rule blocks with `decide has no rule for <event>: <why>`.
 - `claimed`: a missing QA file blocks a card whose steps include QA; a card that depends on a Blocked one waits; a running session waits.
 - An ended session id that is neither `running` nor `looking` is a `wait`. A good handoff counts however the process ended, and is added to `facts.handoffs` when the caller has not yet.
+- The role comment's `summary` is the handoff's `summary:` line, or null when there is no readable handoff.
 - Labels: `role:<role>`, `tasks:<finished>/<total>`, `points:<n>`.
 
 - [ ] **Step 1: Write the failing tests.** `team-walk.ts` gives `walk(card, script)`: it feeds each start's own `ROLE_SPECS` example text through `readHandoff` and back into `decide`, and returns the sessions started. Then:
