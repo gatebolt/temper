@@ -142,7 +142,6 @@ test("every Reviewer case names an Engineer's handoff that its scaffold commits"
   for (const { dir, name, evalCase } of cases()) {
     const { engineerHandoff, reviewRange } = evalCase.invocation;
     if (engineerHandoff === null) continue;
-    assert.ok(reviewRange !== null, `${name} has no range to review`);
     const workspace = scaffolded(dir);
     const facts = handoffFacts(evalCase, changedFiles(workspace, reviewRange));
     const read = readHandoff(engineerHandoff, readFileSync(join(workspace, engineerHandoff), 'utf8'), facts);

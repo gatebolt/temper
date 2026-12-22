@@ -35,7 +35,7 @@ function wordCount(text: string): number {
 type Example = RoleSpec['examples'][number];
 
 function invocationFor(role: Role, facts: HandoffFacts): Invocation {
-  const { cardType, note, reviewRange, gates } = facts;
+  const { cardType, note, gates } = facts;
   const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
   return {
     ...roleInput(role),
@@ -47,7 +47,6 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     base: 'main',
     cardType,
     ...noteFile,
-    reviewRange,
     gates,
   };
 }

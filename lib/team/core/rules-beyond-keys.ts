@@ -10,7 +10,7 @@ import type { Invocation, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 
-const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string>> = {
+const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
   architect: () => `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
   'tech-lead': () =>
@@ -29,17 +29,14 @@ const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string
     const shots = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
-  reviewer: ({ engineerHandoff, reviewRange }) =>
-    [
-      ...(engineerHandoff === null ? [] : [`The Engineer's handoff is at \`${engineerHandoff}\`.`]),
-      ...(reviewRange === null
-        ? []
-        : [`The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly.`]),
-    ].join(' '),
   check: ({ gates }) =>
     `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {
+  if (invocation.role === 'reviewer') {
+    const { engineerHandoff, reviewRange } = invocation;
+    return `The Engineer's handoff is at \`${engineerHandoff}\`. The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly.`;
+  }
   return RULES_BEYOND_KEYS[invocation.role]?.(invocation) ?? '';
 }

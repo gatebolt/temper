@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { ROLES, type CardType, type HandoffFacts, type Invocation } from '../lib/team/core/types.ts';
+import { ROLES, type CardType, type HandoffFacts, type Invocation, type RoleInput } from '../lib/team/core/types.ts';
 import {
   isNote,
   isObject,
@@ -73,7 +73,8 @@ function caseProblem(value: unknown): string | null {
     fieldsProblem('invocation', invocation, INVOCATION_CHECKS) ??
     fieldsProblem('facts', facts, FACTS_CHECKS) ??
     notePathProblem(invocation) ??
-    engineerHandoffProblem(invocation)
+    reviewerKeyProblem(invocation, 'engineerHandoff') ??
+    reviewerKeyProblem(invocation, 'reviewRange')
   );
 }
 
@@ -95,8 +96,8 @@ function notePathProblem({ note, notePath }: JsonObject): string | null {
   return (note === null) === (notePath === null) ? null : 'invocation.notePath is set exactly when there is a note';
 }
 
-function engineerHandoffProblem({ role, engineerHandoff }: JsonObject): string | null {
-  return (role === 'reviewer') === (engineerHandoff !== null)
+function reviewerKeyProblem(invocation: JsonObject, key: keyof RoleInput): string | null {
+  return (invocation.role === 'reviewer') === (invocation[key] !== null)
     ? null
-    : 'invocation.engineerHandoff is set exactly when the role is reviewer';
+    : `invocation.${key} is set exactly when the role is reviewer`;
 }

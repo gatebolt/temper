@@ -357,15 +357,6 @@ describe('the result of an ended session', { concurrency: true }, () => {
     });
   });
 
-  test('a Reviewer started with no range is a broken tool', async () => {
-    const t = project();
-    const handoff = handOver(text(`diff: a..b`, `${VERDICT.key}: clean`, 'findings: none'));
-    const session = await endedSession(t, [...skillsOf('reviewer'), LOOK, handoff, RESULT], t.orderFor({ role: 'reviewer' }));
-    assert.deepEqual(resultOf(t, session), {
-      kind: 'broken-tool', reason: 'temper could not judge this session: the Reviewer was started with no range to review',
-    });
-  });
-
   test('a Check whose gate left a file is told to delete it, and is accepted once it has', async () => {
     const LEFTOVER = 'coverage/lcov.info';
     const [COVERAGE, LINT] = ['sh gates/coverage.sh', 'sh gates/lint.sh'];

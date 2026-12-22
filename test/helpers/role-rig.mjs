@@ -68,7 +68,7 @@ export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
   const orderFor = ({ note = null, ...changes } = {}) => {
     const named = { slug: 'export-csv', task: 1, role: 'engineer', round: 1, sessionId: randomUUID() };
     const invocation = {
-      ...named, ...roleInput(changes.role ?? named.role), ticket: 'KAN-12', base: 'main', cardType: 'story', reviewRange: null, gates: [],
+      ...named, ...roleInput(changes.role ?? named.role), ticket: 'KAN-12', base: 'main', cardType: 'story', gates: [],
       note, notePath: note && notePathFor(named), ...changes,
     };
     const startCommit = hermeticGit(['-C', worktree, 'rev-parse', 'HEAD']).trim();

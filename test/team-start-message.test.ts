@@ -4,7 +4,7 @@ import { handoffPath } from '../lib/team/core/card-files.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES, type Invocation, type Note, type NoteFile, type Role, type RoleInput } from '../lib/team/core/types.ts';
-import { ENGINEER_HANDOFF, roleInput } from './helpers/role-input.ts';
+import { ENGINEER_HANDOFF, REVIEW_RANGE, roleInput } from './helpers/role-input.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile | keyof RoleInput>> & (NoteFile | Record<never, never>);
 
@@ -20,7 +20,6 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     cardType: 'story',
     note: null,
     notePath: null,
-    reviewRange: null,
     gates: ['pnpm typecheck', 'pnpm test'],
     ...changes,
   };
@@ -266,7 +265,8 @@ test('the Tech lead is told which files go under tests, and when none may', () =
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {
-  assert.match(rulesBlock(invocation('reviewer', { reviewRange: '9b2e0d1..4f1c2ab' })), /`9b2e0d1\.\.4f1c2ab`/);
+  const told = `The commits to review are \`${REVIEW_RANGE}\`. Give that range as the diff, exactly.`;
+  assert.ok(rulesBlock(invocation('reviewer')).includes(told));
 });
 
 test('the Check is given the gate commands its proof is checked against', () => {

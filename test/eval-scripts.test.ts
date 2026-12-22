@@ -97,6 +97,18 @@ test("a case gives the Engineer's handoff to a reviewer, and to no other role", 
   }
 });
 
+test('a case gives the range to review to a reviewer, and to no other role', () => {
+  const { reviewRange } = reviewerCase.invocation;
+  const without = { ...reviewerCase, invocation: { ...reviewerCase.invocation, reviewRange: null } };
+  const unneeded = { ...engineerCase, invocation: { ...engineerCase.invocation, reviewRange } };
+  for (const wrong of [without, unneeded]) {
+    const file = caseFile(wrong);
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.reviewRange is set exactly when the role is reviewer`,
+    });
+  }
+});
+
 function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
   const evals = tempDir('evals-');
   const dir = join(evals, 'architect-one');

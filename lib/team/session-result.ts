@@ -88,7 +88,6 @@ function filesToJudge(
     return changedFilesNotOnlyByOthers(worktree, sinceStart, [sessionId, ...earlierSessionIds]);
   }
   if (role !== 'reviewer') return changedFiles(worktree, sinceStart);
-  if (reviewRange === null) throw new Error('the Reviewer was started with no range to review');
   return changedFiles(worktree, reviewRange);
 }
 

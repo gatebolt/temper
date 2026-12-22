@@ -9,6 +9,10 @@ export const ENGINEER_HANDOFF = handoffPath({
   sessionId: 'built',
 });
 
+export const REVIEW_RANGE = '9b2e0d1..4f1c2ab';
+
 export function roleInput(role: Role): RoleInput {
-  return role === 'reviewer' ? { role, engineerHandoff: ENGINEER_HANDOFF } : { role, engineerHandoff: null };
+  return role === 'reviewer'
+    ? { role, engineerHandoff: ENGINEER_HANDOFF, reviewRange: REVIEW_RANGE }
+    : { role, engineerHandoff: null, reviewRange: null };
 }
