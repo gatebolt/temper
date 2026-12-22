@@ -11,13 +11,6 @@ the point in each finding.
 A documented repo standard overrides a point where the two disagree. A convention the repo writes
 down, such as a style guide or a contributing file, is the user's choice for that repo.
 
-## The first failing test
-
-When the task has a first failing test, its recorded result shows the failure the task describes. A
-typo, a missing import or a wrong path is not that failure, so the test proved nothing yet. A first
-failing test that failed for another reason is blocking, under Done and efficient. A Chore has no
-first failing test.
-
 ## Out of scope
 
 Formatting belongs to the linter, which runs as a gate. Horizontal and vertical scaling are design
@@ -30,6 +23,11 @@ them, so leave both alone.
 
 Test: does it do what the task says, without waste that grows with the input or a repeated query?
 Look at data structures, queries in loops and caching.
+
+When the task has a first failing test, its recorded result shows the failure the task describes. A
+typo, a missing import or a wrong path is not that failure, so the test proved nothing yet. A first
+failing test that failed for another reason is blocking. A Chore has no
+first failing test.
 
 ```js
 // task: list the names of the given users
