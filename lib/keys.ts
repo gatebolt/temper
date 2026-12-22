@@ -127,10 +127,9 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
     renameSync(temp, file);
   }
 
-  // One that can't be deleted is said: the key in it still has to end.
-  function deleteKeyFile(file: string, name: string) {
+  function deleteKeyFile(file: string, name: string, say: (line: string) => void) {
     try { rmSync(file, { force: true }); } catch (err) {
-      post(`watch: note — could not delete ${name}'s key file: ${(err as Error).message}`);
+      say(`watch: note — could not delete ${name}'s key file: ${(err as Error).message}`);
     }
   }
 
@@ -244,14 +243,18 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       if (!held) return [];
       sessions.delete(sessionId);
       const last = held.current;
-      for (const file of [held.file, halfWritten(held.file)]) deleteKeyFile(file, last.name);
+      // Posted once all is deleted: a full disk makes post throw, and that must leave no key behind.
+      const lines: string[] = [];
+      const say = (line: string) => lines.push(line);
       try {
-        await session((s) => s.deleteKey(last.id));
+        await session((s) => s.deleteKey(last.id), say);
         last.deletedAt = now();
-        post(keyLine('deleted', last));
+        say(keyLine('deleted', last));
       } catch (err) {
-        post(`watch: note — could not delete ${last.name}'s key: ${(err as Error).message}`);
+        say(`watch: note — could not delete ${last.name}'s key: ${(err as Error).message}`);
       }
+      for (const file of [held.file, halfWritten(held.file)]) deleteKeyFile(file, last.name, say);
+      for (const line of lines) post(line);
       return held.used.map(record);
     },
     async stop() {
