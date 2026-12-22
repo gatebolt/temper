@@ -16,6 +16,7 @@ import {
   ROLES,
   type HandoffFacts,
   type Invocation,
+  type KeyRule,
   type Note,
   type Role,
   type RoleContext,
@@ -202,6 +203,46 @@ test('every value and item format the parser holds a key to is printed in the st
         for (const format of [rule.valueFormat, rule.itemFormat]) {
           if (format !== undefined) assert.ok(message.includes(format.shape), `${role} never shows ${format.shape}`);
         }
+      }
+    }
+  }
+});
+
+const CHOICE_LINE = /^- ([a-z-]+)\b.*, one of ([^;\n]+)$/gm;
+
+function shownChoices(message: string): [string, string[]][] {
+  return [...message.matchAll(CHOICE_LINE)].map(([, key, choices]) => [key, choices.split('|')]);
+}
+
+// A key that depends on another is read only when the other key has a value that calls for it.
+function withKey(text: string, rules: readonly KeyRule[], key: string, value: string): string {
+  const required = rules.find((rule) => rule.key === key)?.required;
+  const base = typeof required === 'object' ? withKey(text, rules, required.key, required.values[0]) : text;
+  const line = `${key}: ${value}`;
+  const written = new RegExp(`^${key}: .*$`, 'm');
+  return written.test(base) ? base.replace(written, line) : base.replace(/^done$/m, `${line}\ndone`);
+}
+
+test('the parser refuses no choice a start message lists', () => {
+  for (const role of ROLES) {
+    for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
+      const rules = handoffKeyRules(ROLE_SPECS[role], facts);
+      const shown = shownChoices(messageFor(role, facts));
+      const keysWithChoices = rules.filter(({ choices }) => choices !== undefined).map(({ key }) => key);
+      assert.deepEqual(
+        shown.map(([key]) => key),
+        keysWithChoices,
+        `${role} in ${situationOf(facts)}`,
+      );
+      const refusalOf = (key: string, value: string): string => {
+        const name = handoffName({ task, role, round, sessionId: 's1' });
+        const read = readHandoff(name, withKey(text, rules, key, value), facts);
+        return 'refused' in read ? read.refused : '';
+      };
+      for (const [key, choices] of shown) {
+        // A word outside the list shows that the parser gets as far as this key's choices.
+        assert.match(refusalOf(key, 'neither'), new RegExp(`${key}: neither is not one of`), `${role} ${key}`);
+        for (const choice of choices) assert.doesNotMatch(refusalOf(key, choice), /is not one of/, `${role} ${key}`);
       }
     }
   }

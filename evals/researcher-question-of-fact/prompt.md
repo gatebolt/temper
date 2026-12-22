@@ -94,7 +94,7 @@ Write your handoff at `.scratch/shout-flag/handoffs/card.researcher.r1.eval-rese
 ```text
 from: researcher
 to: architect
-about: the whole card, round 1
+about: architect, the whole card, round 1
 summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>
 ```
 
@@ -116,7 +116,7 @@ When you cannot finish, start the handoff with these lines, copied and summarise
 ```text
 from: researcher
 to: watcher
-about: the whole card, round 1
+about: architect, the whole card, round 1
 summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>
 ```
 

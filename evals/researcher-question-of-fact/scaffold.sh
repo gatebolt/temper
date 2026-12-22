@@ -408,7 +408,7 @@ cat > .scratch/shout-flag/notes/eval-researcher-question-of-fact.md <<'NOTE'
 Question:
 from: architect
 to: researcher
-about: the whole card, round 1
+about: architect, the whole card, round 1
 question: Is util.parseArgs stable in Node.js 20, and since which version is it no longer experimental? greet asks for Node 20 or newer in package.json.
 
 temper-board is not reachable in this eval: the card is card.md in the working directory.
