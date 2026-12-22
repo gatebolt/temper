@@ -84,7 +84,9 @@ Most doubts are findings, not questions. A doubt about whether the design is rig
 
 You are the Reviewer on card EVAL-15, task 1, round 2. The card's branch lands on `main`.
 
-Read the note at `.scratch/cut-names/notes/eval-reviewer-round-two.md` before anything else. Its first line starts `Review blocking on task <n>, round <r>:`.
+Read the note at `.scratch/cut-names/notes/eval-reviewer-round-two.md` before anything else. Its first line is `Review blocking on task 1, round 1:`.
+
+Find the design at `.scratch/cut-names/design.md` and the plan at `.scratch/cut-names/plan.md`.
 
 Write your handoff at `.scratch/cut-names/handoffs/1.reviewer.r2.eval-reviewer-round-two.md`, with these keys:
 

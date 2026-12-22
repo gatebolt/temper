@@ -7,7 +7,7 @@ With no name given, greet should greet the person at the keyboard by their first
 
 ## Acceptance criteria
 
-- C1 Notes in docs/research/first-name.md say what Node.js offers, with official sources, and recommend a way forward.
+- C1 The notes say what Node.js offers, with official sources, and recommend a way forward.
 
 ## Constraints
 

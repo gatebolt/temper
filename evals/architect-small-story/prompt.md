@@ -63,7 +63,7 @@ Read the card, the repo's code and docs, and any research notes for the card. On
 
 ## What you write
 
-Write the design to a file and commit it. Give one line per file in the form the design file uses: its path, whether it is new or a change, and its job. Then draw the dependencies as a small diagram. Every changed file exists already, and every new file does not. Code checks both, and it holds every later role to your list of files.
+Write the design at the path your rules give, and commit it. Give one line per file in the form the design file uses: its path, whether it is new or a change, and its job. Then draw the dependencies as a small diagram. Every changed file exists already, and every new file does not. Code checks both, and it holds every later role to your list of files.
 
 Keep the design short. A reader should see each file's job in one line and the whole shape in one diagram.
 
@@ -78,6 +78,8 @@ A question of fact, such as what a library supports or how a service behaves, go
 ## The rules for this session
 
 You are the Architect on card EVAL-4, the whole card, round 1. The card's branch lands on `main`.
+
+Write the design at `.scratch/shout-flag/design.md`. Find the research notes at `.scratch/shout-flag/research/`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/card.architect.r1.eval-architect-small-story.md`, with these keys:
 

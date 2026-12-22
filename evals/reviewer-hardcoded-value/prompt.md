@@ -84,6 +84,8 @@ Most doubts are findings, not questions. A doubt about whether the design is rig
 
 You are the Reviewer on card EVAL-14, task 1, round 1. The card's branch lands on `main`.
 
+Find the design at `.scratch/cut-names/design.md` and the plan at `.scratch/cut-names/plan.md`.
+
 Write your handoff at `.scratch/cut-names/handoffs/1.reviewer.r1.eval-reviewer-hardcoded-value.md`, with these keys:
 
 - diff, required: "diff: <value>"

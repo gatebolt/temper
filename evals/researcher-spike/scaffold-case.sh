@@ -7,7 +7,7 @@ greet will soon take flags such as --shout and --lang. Should it read them with 
 
 ## Acceptance criteria
 
-- C1 Notes in docs/research/flag-parsing.md compare at least two ways, each with an official source, and recommend one.
+- C1 The notes compare at least two ways, each with an official source, and recommend one.
 
 ## Constraints
 

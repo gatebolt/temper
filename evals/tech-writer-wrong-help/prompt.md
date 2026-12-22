@@ -85,10 +85,12 @@ A doubt about how the change is meant to work goes to the Architect. A question 
 
 You are the Tech writer on card EVAL-18, the whole card, round 1. The card's branch lands on `main`.
 
+Find the design at `.scratch/shout-help/design.md`.
+
 Write your handoff at `.scratch/shout-help/handoffs/card.tech-writer.r1.eval-tech-writer-wrong-help.md`, with these keys:
 
 - commit, optional: "commit: <value>" or "commit:" then "- <item>" lines
-- docs, required: "docs: <value>" or "docs:" then "- <item>" lines
+- docs, required: "docs: none — <why>" or "docs:" then "- <path>" lines
 - findings, optional: "findings:" then "- <item>" lines
 
 The last line is `done`, alone.

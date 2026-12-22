@@ -65,7 +65,7 @@ Read the card, the design, any research notes, and on a bug the root cause with 
 
 ## What you write
 
-Write the plan to a file and commit it. Use the fixed task lines the plan format needs: a heading per task, then its model with the reason, its files and its criteria. Code reads these lines, so keep each one to its shape.
+Write the plan at the path your rules give, and commit it. Use the fixed task lines the plan format needs: a heading per task, then its model with the reason, its files and its criteria. Code reads these lines, so keep each one to its shape.
 
 Every task's files come from the design. Every acceptance criterion on the card is covered by at least one task. Code checks both. Order the tasks so each one builds on work already done, and the tests pass after each.
 
@@ -82,6 +82,8 @@ A doubt about the design goes to the Architect. A question of fact goes to the R
 ## The rules for this session
 
 You are the Tech lead on card EVAL-7, the whole card, round 1. The card's branch lands on `main`.
+
+Write the plan at `.scratch/shout-flag/plan.md`. Find the design at `.scratch/shout-flag/design.md` and the research notes at `.scratch/shout-flag/research/`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/card.tech-lead.r1.eval-tech-lead-small-story.md`, with these keys:
 

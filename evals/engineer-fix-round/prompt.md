@@ -88,7 +88,9 @@ A doubt about the design goes to the Architect. A doubt about the task, its orde
 
 You are the Engineer on card EVAL-11, task 1, round 2. The card's branch lands on `main`.
 
-Read the note at `.scratch/shout-flag/notes/eval-engineer-fix-round.md` before anything else. Its first line starts `Review blocking on task <n>, round <r>:`.
+Read the note at `.scratch/shout-flag/notes/eval-engineer-fix-round.md` before anything else. Its first line is `Review blocking on task 1, round 1:`.
+
+Find the design at `.scratch/shout-flag/design.md` and the plan at `.scratch/shout-flag/plan.md`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/1.engineer.r2.eval-engineer-fix-round.md`, with these keys:
 

@@ -114,7 +114,8 @@ write_card() {
 }
 
 write_shout_card() {
-write_card 'greet can shout' <<'TEXT'
+  {
+cat <<'TEXT'
 Type: Story
 
 As a user, I can ask greet to shout the greeting.
@@ -123,6 +124,9 @@ As a user, I can ask greet to shout the greeting.
 
 - C1 `node src/cli.js --shout Ada` prints `HELLO, ADA!`.
 - C2 `node src/cli.js Ada` still prints `Hello, Ada!`.
+TEXT
+    if [ -n "${1:-}" ]; then printf -- '- %s\n' "$1"; fi
+cat <<'TEXT'
 
 ## Constraints
 
@@ -136,6 +140,7 @@ Other flags, other languages.
 
 None.
 TEXT
+  } | write_card 'greet can shout'
 }
 
 commit_design() {
@@ -379,7 +384,7 @@ greet will soon take flags such as --shout and --lang. Should it read them with 
 
 ## Acceptance criteria
 
-- C1 Notes in docs/research/flag-parsing.md compare at least two ways, each with an official source, and recommend one.
+- C1 The notes compare at least two ways, each with an official source, and recommend one.
 
 ## Constraints
 

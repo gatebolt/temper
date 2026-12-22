@@ -89,7 +89,7 @@ A question of fact goes to the Researcher. A doubt about the design goes to the 
 
 You are the Investigator on card EVAL-26, the whole card, round 1. The card's branch lands on `main`.
 
-Read the note at `.scratch/shout-flag/notes/eval-investigator-broken-tool.md` before anything else. Its first line starts `Investigate:`.
+Read the note at `.scratch/shout-flag/notes/eval-investigator-broken-tool.md` before anything else. Its first line is `Investigate:`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/card.investigator.r1.eval-investigator-broken-tool.md`, with these keys:
 

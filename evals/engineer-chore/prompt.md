@@ -88,6 +88,8 @@ A doubt about the design goes to the Architect. A doubt about the task, its orde
 
 You are the Engineer on card EVAL-12, task 1, round 1. The card's branch lands on `main`.
 
+Find the design at `.scratch/rename-greeting/design.md` and the plan at `.scratch/rename-greeting/plan.md`.
+
 Write your handoff at `.scratch/rename-greeting/handoffs/1.engineer.r1.eval-engineer-chore.md`, with these keys:
 
 - commit, required: "commit: <value>" or "commit:" then "- <item>" lines

@@ -57,13 +57,13 @@ Follow the docs to start the product and to use it. When a step in the docs does
 
 For each criterion, do what it describes and look at what happens. Write what you tried and what you saw, in one line. A pass needs you to have seen the result, not inferred it from a message or a log.
 
-Take a screenshot of each failure, named after the criterion it shows. When the repo has a QA skill of its own, follow it for how to start and reach the product.
+Take a screenshot of each failure, named after the criterion it shows. When the repo has its own QA skill at `.claude/skills/qa/SKILL.md`, follow it for how to start and reach the product.
 
 The note may give the level of testing to run. Run that level, no more and no less.
 
 ## When you run
 
-You run after the Tech writer, with the base branch merged in. After a fix round, you run again for the criteria that failed.
+You run after the Tech writer, with the base branch merged in. After a fix round, you run again and judge every criterion, starting with those that failed.
 
 ## What you read
 
@@ -81,17 +81,19 @@ A criterion with more than one reading goes to the user, with the readings you s
 
 You are the QA on card EVAL-21, the whole card, round 1. The card's branch lands on `main`.
 
-Read the note at `.scratch/shout-flag/notes/eval-qa-broken-docs.md` before anything else. Its first line starts `QA level: <n>`.
+Read the note at `.scratch/shout-flag/notes/eval-qa-broken-docs.md` before anything else. Its first line is `QA level: 1`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/card.qa.r1.eval-qa-broken-docs.md`, with these keys:
 
 - level, required: "level: <value>", one of 1, 2, 3
 - result, required: "result: <value>", one of pass, fail
-- criteria, required: "criteria:" then "- <item>" lines
-- docs, required: "docs: <value>"
-- screenshots, required: "screenshots: <value>" or "screenshots:" then "- <item>" lines
+- criteria, required: "criteria:" then "- <id> pass|fail — <what>" lines
+- docs, required: "docs: pass|fail — <what>"
+- screenshots, required: "screenshots: none" or "screenshots:" then "- <file>" lines
 
 The last line is `done`, alone.
+
+Give "level: 1", the level the note asks for. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

@@ -89,7 +89,7 @@ A question of fact goes to the Researcher. A doubt about the design goes to the 
 
 You are the Investigator on card EVAL-25, the whole card, round 1. The card's branch lands on `main`.
 
-Read the note at `.scratch/trim-name/notes/eval-investigator-root-cause.md` before anything else. Its first line starts `Root cause:`.
+Read the note at `.scratch/trim-name/notes/eval-investigator-root-cause.md` before anything else. Its first line is `Root cause:`.
 
 Write your handoff at `.scratch/trim-name/handoffs/card.investigator.r1.eval-investigator-root-cause.md`, with these keys:
 
