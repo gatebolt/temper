@@ -1,0 +1,140 @@
+import { cardFilesSection, scratchDir } from './card-files.ts';
+import { handoffKeyRules, keyNames } from './done-handoff.ts';
+import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
+import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
+import { QUESTION, STUCK } from './handoff-lines.ts';
+import { handoffName } from './handoff-name.ts';
+import { shapeOf } from './key-shape.ts';
+import { fencedText } from './markdown.ts';
+import { findingIdsOf, noteFirstLine } from './note.ts';
+import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
+import { ROLE_SPECS } from './role-table.ts';
+import { rulesBeyondKeys } from './rules-beyond-keys.ts';
+import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
+
+type Example = RoleSpec['examples'][number];
+
+const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
+  fail: 'must fail',
+  pass: 'must pass',
+  any: 'may pass or fail',
+};
+
+export function rulesBlock(invocation: Invocation): string {
+  const spec = ROLE_SPECS[invocation.role];
+  const rules = handoffKeyRules(spec, invocation);
+  const sections = [
+    sessionSection(invocation),
+    noteSection(invocation),
+    cardFilesSection(invocation.role, invocation.slug),
+    keysSection(invocation, rules),
+    findingsSection(spec, invocation, rules),
+    rulesBeyondKeys(invocation),
+    otherEndingsSection(),
+    skillsSection(spec),
+    exampleSection(bestExample(spec, invocation, rules)),
+  ];
+  return sections.filter((section) => section !== '').join('\n\n');
+}
+
+function sessionSection({ role, ticket, task, round, base }: Invocation): string {
+  return [
+    '## The rules for this session',
+    '',
+    `You are the ${ROLE_NAMES[role]} on card ${ticket}, ${workOn(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
+  ].join('\n');
+}
+
+function workOn(task: TaskRef): string {
+  return task === 'card' ? 'the whole card' : `task ${task}`;
+}
+
+function noteSection({ note, notePath }: Invocation): string {
+  if (note === null) return '';
+  return `Read the note at \`${notePath}\` before anything else. Its first line is \`${noteFirstLine(note)}\`.`;
+}
+
+function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {
+  return [
+    `Write your handoff at \`${handoffPath(invocation)}\`, with these keys:`,
+    '',
+    ...rules.map(keyLine),
+    '',
+    'The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.',
+    'The last line is `done`, alone.',
+    ...(rules.some(({ proof }) => proof !== undefined)
+      ? ['', `Run and write each proof command ${BARE_COMMAND}. Its exit code in the session log is the proof.`]
+      : []),
+  ].join('\n');
+}
+
+function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
+  return `${scratchDir(slug)}handoffs/${handoffName({ task, role, round, sessionId })}`;
+}
+
+function keyLine(rule: KeyRule): string {
+  const parts = [`- ${rule.key}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
+  if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
+  if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
+  if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));
+  return parts.join('');
+}
+
+function keyShape(rule: KeyRule): string {
+  return rule.proof === undefined ? shapeOf(rule) : shapeOf(rule, PROOF_ITEM_SHAPE);
+}
+
+function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<KeyRule['proof']>): string {
+  const exit = `${shape === 'value' ? '; the command' : '; each command'} ${MUST_EXIT[mustExit]}`;
+  return allowsLocations === true ? `${exit}; an item may be "${LOCATION_ITEM_SHAPE}"` : exit;
+}
+
+function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>): string {
+  return `, or ${MUST_EXIT[proof]} when ${key} is ${value}`;
+}
+
+function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {
+  if (findingPrefix === null) return '';
+  const optional = rules.some(({ key, required }) => key === FINDINGS_KEY && !required);
+  const lines = [
+    `Each finding is ${FINDING_SHAPES}, ids ${findingPrefix}1, ${findingPrefix}2 and on.`,
+    `With none, write "${FINDINGS_KEY}: ${NO_FINDINGS}"${optional ? ', or leave it out' : ''}.`,
+  ];
+  const noteIds = findingIdsOf(note);
+  if (noteIds.length > 0) {
+    lines.push(`The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS_KEY}, as ${ANSWER_SHAPES}.`);
+  }
+  return lines.join(' ');
+}
+
+function otherEndingsSection(): string {
+  const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
+  return [
+    `When you cannot finish, the handoff has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
+    'The error may run over many lines, up to the done line.',
+    `A handoff that asks has only ${question}, one question each, with its options and your recommendation.`,
+  ].join(' ');
+}
+
+function skillsSection({ skills }: RoleSpec): string {
+  if (skills.length === 0) return '';
+  return `Load these skills before you start: ${skills.map((skill) => `\`${skill}\``).join(', ')}.`;
+}
+
+// Keys come first: an example written for other keys would teach a key this session may not write.
+function bestExample(spec: RoleSpec, invocation: Invocation, rules: readonly KeyRule[]): Example {
+  const keys = keyNames(rules);
+  const score = ({ facts }: Example): number =>
+    (keyNames(handoffKeyRules(spec, facts)) === keys ? 4 : 0) +
+    (noteReason(facts) === noteReason(invocation) ? 2 : 0) +
+    (facts.cardType === invocation.cardType ? 1 : 0);
+  return spec.examples.reduce((best, example) => (score(example) > score(best) ? example : best));
+}
+
+function noteReason({ note }: Pick<HandoffFacts, 'note'>): string | null {
+  return note?.reason ?? null;
+}
+
+function exampleSection({ text }: Example): string {
+  return `A finished handoff looks like this:\n\n${fencedText(text.trimEnd())}`;
+}

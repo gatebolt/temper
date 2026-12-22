@@ -9,14 +9,18 @@ import { appendEvent } from '../events.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import {
   PLUGINS,
+  inWords,
   PLUGIN_MS,
   npmFolderCheck,
   otherCopyCheck,
   otherVersion,
+  pluginCheck,
   printChecks,
+  readPlugins,
   serviceFacts,
+  warning,
 } from './checks.ts';
-import type { ServiceFacts } from './checks.ts';
+import type { Check, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
 import { isLink } from './disk.ts';
@@ -24,6 +28,7 @@ import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain
 import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
+import { DONE, needsSetup, setUpPlugins } from './plugin-setup.ts';
 import { limited, readNpm, sameFile } from './programs.ts';
 import {
   activity,
@@ -52,8 +57,15 @@ const NPM_LIMITS = {
   npm_config_fetch_retry_mintimeout: '2000',
   npm_config_fetch_retry_maxtimeout: '5000',
 };
-// More than all that finish-update does can take.
-const FINISH_UPDATE_MS = 20 * 60_000;
+// A pinned plugin is never updated: it stays at the commit temper pins.
+const following = PLUGINS.filter((p) => p.marketplace.ref === null);
+// The most `claude plugin` commands finish-update runs that change something: setting up each plugin and its
+// marketplace, then updating each one that follows its marketplace's newest commit.
+const marketplacesOf = (plugins: typeof PLUGINS) => new Set(plugins.map((p) => p.marketplace.name)).size;
+const MOST_PLUGIN_COMMANDS = marketplacesOf(PLUGINS) + PLUGINS.length + marketplacesOf(following) + following.length;
+// Renewing the unit and the timer, and starting the watcher again.
+const REST_MS = 14 * 60_000;
+const FINISH_UPDATE_MS = MOST_PLUGIN_COMMANDS * PLUGIN_MS + REST_MS;
 // finish-update's own exit code: all is done, but the watcher doesn't stay up, and it has said why.
 const DOWN = 3;
 
@@ -264,10 +276,13 @@ export const update: Command = {
 
 Install the newest temper, and its plugins with it, after the current card.
 
-It waits for the card being built, switches the watcher off, installs the new
-version and the newest Superpowers and Matt's skills, and switches the watcher
-back on. A paused or stopped watcher stays so. When temper is the newest already,
-the plugins are left as they are.
+It waits for the card being built, switches the watcher off and installs the new
+version. It adds a plugin that is missing and switches on one that is switched
+off. It never moves the Tech writer's two plugins: one at another commit than
+temper pins is a warning with the commands to run. Then it updates Superpowers
+and Matt's skills and switches the watcher back on. A paused or stopped watcher
+stays so. When temper is the newest already, the plugins are left as they are:
+temper status says what is wrong with them and how to put it right.
 
 --now doesn't wait: the card is cut off and built again later. An update that
 was cut off is finished by the next one.`,
@@ -350,20 +365,40 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   return idle(() => restart(vm, version));
 }
 
+// A newer temper can need plugins the VM doesn't have yet.
+async function setUpMissing(vm: Vm): Promise<Check[]> {
+  const plugins = await readPlugins(vm);
+  if (!Array.isArray(plugins)) return [{ ...plugins, fix: 'temper install' }];
+  // A pinned plugin at another commit is left for the user: moving it would remove its marketplace.
+  const stale = plugins
+    .filter((p) => p.state === 'unpinned')
+    .map((p): Check => ({ ...pluginCheck(p), result: 'warning' }));
+  const unset = needsSetup(plugins);
+  if (!unset.length) return stale;
+  const problem = await setUpPlugins(asService(vm), plugins);
+  if (problem) return [...stale, warning('plugin', problem.found, problem.fix)];
+  for (const [state, done] of Object.entries(DONE)) {
+    const these = unset.filter((p) => p.state === state);
+    if (these.length) vm.out(`  ✓ ${inWords(these.map((p) => p.label))} ${done}`);
+  }
+  return stale;
+}
+
 async function updatePlugins(vm: Vm) {
   const service = asService(vm);
-  const problems: string[][] = [];
+  const setupProblems = await setUpMissing(vm);
+  const failedUpdates: Check[] = [];
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
-    if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);
+    if (r.status !== 0)
+      failedUpdates.push(warning('plugin', `${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`));
   };
-  await claude("Claude Code's list of plugins", ['plugin', 'marketplace', 'update', 'claude-plugins-official']);
-  for (const { id } of PLUGINS) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
-  if (!problems.length) vm.out("  ✓ Superpowers and Matt's skills are up to date");
-  printChecks(
-    vm,
-    problems.map(([found, fix]) => ({ name: 'plugin', result: 'warning', found, fix })),
-  );
+  for (const name of new Set(following.map((p) => p.marketplace.name))) {
+    await claude(`The marketplace ${name}`, ['plugin', 'marketplace', 'update', name]);
+  }
+  for (const { id } of following) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
+  if (!failedUpdates.length) vm.out(`  ✓ ${inWords(following.map((p) => p.label))} are up to date`);
+  printChecks(vm, [...setupProblems, ...failedUpdates]);
 }
 
 // Left out of the help. The service is off when it runs, and an earlier version waits for it and holds the pause.

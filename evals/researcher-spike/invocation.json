@@ -1,0 +1,20 @@
+{
+  "invocation": {
+    "role": "researcher",
+    "ticket": "EVAL-1",
+    "slug": "flag-parsing",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-researcher-spike",
+    "base": "main",
+    "cardType": "spike",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": null
+  }
+}

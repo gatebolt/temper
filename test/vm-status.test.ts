@@ -18,6 +18,7 @@ import {
   GIT,
   GONE,
   IN_KEYRING,
+  MARKETPLACES,
   NOON,
   NPM,
   PLUGINS,
@@ -84,6 +85,9 @@ const without = <T extends object>(calls: T, changes: Partial<Record<keyof T, st
 const plugins = (list: object[]) => ({
   programs: { claude: without(CLAUDE, { 'plugin list --json': `printf '%s' '${JSON.stringify(list)}'` }) },
 });
+const marketplaces = (list: object[]) => ({
+  programs: { claude: without(CLAUDE, { 'plugin marketplace list --json': `printf '%s' '${JSON.stringify(list)}'` }) },
+});
 
 async function status(t: Awaited<ReturnType<typeof healthy>>) {
   const code = await main(['status'], t.vm);
@@ -103,7 +107,7 @@ Limits: stall off, cost off — temper limits sets them
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
-  ✓ Superpowers and Matt's skills installed
+  ✓ Superpowers, Matt's skills, Plain English, and Avoid AI writing installed
   ✓ Service on, and stays on after you log out
   ✓ ${KANEO_OK}
   ✓ Builds from: all boards
@@ -238,7 +242,7 @@ test('what is broken comes after what is fine, with its fix, then the warnings',
     checksOf(text),
     `Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
-  ✓ Superpowers and Matt's skills installed
+  ✓ Superpowers, Matt's skills, Plain English, and Avoid AI writing installed
   ✓ Service on, and stays on after you log out
   ✓ ${KANEO_OK}
   ✓ Builds from: all boards
@@ -372,6 +376,12 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     "  ✗ Claude Code isn't installed\n      Fix: curl -fsSL https://claude.ai/install.sh | bash",
   ],
   [
+    'an old claude',
+    { programs: { claude: without(CLAUDE, { '--version': "echo '2.1.323 (Claude Code)'" }) } },
+    null,
+    '  ✗ Claude Code is 2.1.323, and temper needs 2.1.324 or newer\n      Fix: claude update',
+  ],
+  [
     'claude signed out',
     { programs: { claude: without(CLAUDE, { 'auth status': 'exit 1' }) } },
     null,
@@ -426,6 +436,28 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     null,
     "  ✗ Matt's skills can't be loaded: bad manifest\n" +
       '      Fix: claude plugin update mattpocock-skills@claude-plugins-official',
+  ],
+  [
+    'a pinned plugin whose marketplace is gone',
+    marketplaces([MARKETPLACES[0], MARKETPLACES[2]]),
+    null,
+    "  ✗ Plain English's marketplace OpenHands/extensions isn't added\n      Fix: temper install",
+  ],
+  [
+    'a pinned plugin from its marketplace at another commit',
+    marketplaces([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'b'.repeat(40) }, MARKETPLACES[2]]),
+    null,
+    "  ✗ Plain English isn't at the commit temper pins (a98e22f)\n" +
+      '      Fix: claude plugin marketplace remove openhands-extensions\n' +
+      '           temper install',
+  ],
+  [
+    'a pinned plugin from its marketplace with no pin',
+    marketplaces([MARKETPLACES[0], MARKETPLACES[1], { ...MARKETPLACES[2], ref: undefined }]),
+    null,
+    "  ✗ Avoid AI writing isn't at the commit temper pins (9b7e23a)\n" +
+      '      Fix: claude plugin marketplace remove claude-code-workflows\n' +
+      '           temper install',
   ],
   [
     'a service that would not come back after a reboot',
@@ -945,7 +977,7 @@ describe('as the service sees it', { concurrency: 4 }, () => {
     });
     const { code, text } = await status(t);
     assert.equal(code, 0, text);
-    assert.ok(checksOf(text).includes('  ✓ Superpowers and Matt'), text);
+    assert.ok(checksOf(text).includes('  ✓ Superpowers, Matt'), text);
   });
 
   test('the claude and the node that the unit names are the ones checked', async () => {

@@ -1,0 +1,32 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-11",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 2,
+    "sessionId": "eval-engineer-fix-round",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "review-blocking",
+      "task": 1,
+      "round": 1,
+      "findings": [
+        {
+          "id": "R1",
+          "severity": "blocking",
+          "location": "src/greet.js:1",
+          "text": "an empty name prints \"Hello, !\" instead of greeting the world, as C3 asks"
+        }
+      ]
+    },
+    "notePath": ".scratch/shout-flag/notes/eval-engineer-fix-round.md",
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

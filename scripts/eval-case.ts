@@ -1,0 +1,94 @@
+import { readFileSync } from 'node:fs';
+import { ROLES, type CardType, type HandoffFacts, type Invocation } from '../lib/team/core/types.ts';
+import {
+  isNote,
+  isObject,
+  isOneOf,
+  isText,
+  isTextList,
+  isWholeAboveZero,
+  type JsonObject,
+  type Test,
+} from './eval-shapes.ts';
+
+export type CaseFacts = Pick<HandoffFacts, 'criteria' | 'designFiles'>;
+export type EvalCase = { invocation: Invocation; facts: CaseFacts };
+
+type Check = { test: Test; is: string };
+
+const CARD_TYPES: readonly CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike'];
+const REVIEW_RANGE = /^\S+\.\.\S+$/;
+
+const orNull =
+  (test: Test): Test =>
+  (value) =>
+    value === null || test(value);
+
+const TEXT: Check = { test: isText, is: 'a non-empty string' };
+const TEXT_LIST: Check = { test: isTextList, is: 'a list of non-empty strings' };
+
+const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
+  role: { test: isOneOf(ROLES), is: `one of ${ROLES.join(', ')}` },
+  ticket: TEXT,
+  slug: TEXT,
+  task: { test: (value) => value === 'card' || isWholeAboveZero(value), is: '"card" or a whole number above 0' },
+  round: { test: isWholeAboveZero, is: 'a whole number above 0' },
+  sessionId: { test: (value) => isText(value) && !String(value).includes('.'), is: 'a string with no dot' },
+  base: TEXT,
+  cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
+  note: { test: orNull(isNote), is: "null or a note with its reason's fields" },
+  notePath: { test: orNull(isText), is: 'null or a path' },
+  reviewRange: {
+    test: orNull((value) => typeof value === 'string' && REVIEW_RANGE.test(value)),
+    is: 'null or a range <from>..<to>',
+  },
+  gates: TEXT_LIST,
+};
+
+const FACTS_CHECKS: Record<keyof CaseFacts, Check> = {
+  criteria: TEXT_LIST,
+  designFiles: { test: orNull(isTextList), is: 'null or a list of paths' },
+};
+
+export function readEvalCase(file: string): EvalCase {
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  const problem = caseProblem(parsed);
+  if (problem !== null) throw new Error(`${file}: ${problem}`);
+  return parsed as EvalCase;
+}
+
+export function handoffFacts({ invocation, facts }: EvalCase, changedFiles: string[]): HandoffFacts {
+  const { cardType, note, reviewRange, gates } = invocation;
+  return { ...facts, cardType, note, reviewRange, gates, changedFiles };
+}
+
+function caseProblem(value: unknown): string | null {
+  if (!isObject(value)) return 'expected an object with invocation and facts';
+  const topKeys = keysProblem('the case', value, ['invocation', 'facts']);
+  if (topKeys !== null) return topKeys;
+  const { invocation, facts } = value;
+  if (!isObject(invocation) || !isObject(facts)) return 'invocation and facts must be objects';
+  return (
+    fieldsProblem('invocation', invocation, INVOCATION_CHECKS) ??
+    fieldsProblem('facts', facts, FACTS_CHECKS) ??
+    notePathProblem(invocation)
+  );
+}
+
+function keysProblem(where: string, value: JsonObject, keys: readonly string[]): string | null {
+  const unknown = Object.keys(value).find((key) => !keys.includes(key));
+  if (unknown !== undefined) return `${where} has an unknown key ${unknown}`;
+  const missing = keys.find((key) => !Object.hasOwn(value, key));
+  return missing === undefined ? null : `${where} has no ${missing}`;
+}
+
+function fieldsProblem(where: string, value: JsonObject, checks: Record<string, Check>): string | null {
+  const keys = keysProblem(where, value, Object.keys(checks));
+  if (keys !== null) return keys;
+  const wrong = Object.entries(checks).find(([key, { test }]) => !test(value[key]));
+  return wrong === undefined ? null : `${where}.${wrong[0]} is not ${wrong[1].is}`;
+}
+
+function notePathProblem({ note, notePath }: JsonObject): string | null {
+  return (note === null) === (notePath === null) ? null : 'invocation.notePath is set exactly when there is a note';
+}

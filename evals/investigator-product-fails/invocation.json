@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "investigator",
+    "ticket": "EVAL-27",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-investigator-product-fails",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "investigate",
+      "about": "QA could not start greet: node src/cli.js --shout Ada failed. Its handoff is .scratch/shout-flag/handoffs/card.qa.r1.scaffold.md."
+    },
+    "notePath": ".scratch/shout-flag/notes/eval-investigator-product-fails.md",
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

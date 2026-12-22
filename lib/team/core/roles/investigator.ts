@@ -1,0 +1,61 @@
+import type { HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
+import { STORY_FACTS } from './example-facts.ts';
+
+const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
+const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
+
+const ROOT_CAUSE_KEYS: readonly KeyRule[] = [
+  CAUSE,
+  { key: 'reproduce', shape: 'value', required: true, proof: 'fail' },
+  EVIDENCE,
+  { key: 'structure', shape: 'value', required: true, choices: ['yes', 'no'] },
+];
+
+const INVESTIGATE_KEYS: readonly KeyRule[] = [
+  { key: 'path', shape: 'value', required: true, choices: ['A', 'B', 'C'] },
+  { key: 'affects', shape: 'value', required: true, choices: ['this card', 'every card'] },
+  CAUSE,
+  EVIDENCE,
+];
+
+function keys({ note }: RoleContext): readonly KeyRule[] {
+  return note?.reason === 'root-cause' ? ROOT_CAUSE_KEYS : INVESTIGATE_KEYS;
+}
+
+const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };
+
+const rootCauseHandoff = [
+  'cause: toCsv joins fields with a comma and never quotes them',
+  'reproduce: node --test test/export-csv.test.ts — 1 fail, two columns became three',
+  'evidence:',
+  '- lib/export/csv.ts:12 — the fields are joined as they are',
+  '- git log --oneline -1 -- lib/export/csv.ts — unchanged since the export was added',
+  'structure: no',
+  'done',
+  '',
+].join('\n');
+
+const investigateHandoff = [
+  'path: B',
+  'affects: every card',
+  'cause: the gate runs before the dependencies are installed',
+  'evidence:',
+  '- pnpm typecheck — tsc: command not found',
+  'done',
+  '',
+].join('\n');
+
+export const investigator: RoleSpec = {
+  role: 'investigator',
+  skills: ['superpowers:systematic-debugging'],
+  findingPrefix: null,
+  keys,
+  validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
+  examples: [
+    { text: rootCauseHandoff, facts: { ...bugFacts, note: { reason: 'root-cause' } } },
+    {
+      text: investigateHandoff,
+      facts: { ...bugFacts, note: { reason: 'investigate', about: 'the typecheck gate fails on every card' } },
+    },
+  ],
+};

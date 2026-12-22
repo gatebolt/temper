@@ -1,0 +1,20 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-13",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-reviewer-clean",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": "review-from..review-to",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

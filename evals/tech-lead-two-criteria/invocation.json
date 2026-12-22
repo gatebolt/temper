@@ -1,0 +1,20 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-8",
+    "slug": "greet-languages",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-two-criteria",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/languages.js", "src/greet.js", "src/cli.js", "test/languages.test.js", "test/greet.test.js"]
+  }
+}

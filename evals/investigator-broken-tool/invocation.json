@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "investigator",
+    "ticket": "EVAL-26",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-investigator-broken-tool",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "investigate",
+      "about": "The Engineer got stuck on task 1: the gate node scripts/lint.js failed. Its handoff is .scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md."
+    },
+    "notePath": ".scratch/shout-flag/notes/eval-investigator-broken-tool.md",
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

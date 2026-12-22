@@ -1,0 +1,83 @@
+import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import { STORY_FACTS } from './example-facts.ts';
+import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
+
+// A Check that finds a red gate reports it, so a blocking verdict may carry a gate that fails.
+const GATES: KeyRule = {
+  key: 'gates',
+  shape: 'list',
+  required: true,
+  proof: 'pass',
+  proofWhen: { key: VERDICT.key, value: 'blocking', proof: 'any' },
+};
+
+const KEYS: readonly KeyRule[] = [VERDICT, GATES];
+
+function firstUnmatched(commands: readonly string[], counterparts: readonly string[]): string | undefined {
+  const unclaimed = [...counterparts];
+  return commands.find((command) => {
+    const at = unclaimed.indexOf(command);
+    if (at === -1) return true;
+    unclaimed.splice(at, 1);
+    return false;
+  });
+}
+
+function gatesProblem({ proof }: DoneHandoff, { gates }: HandoffFacts): string | null {
+  const run = proof.filter(({ key }) => key === GATES.key).map(({ command }) => command);
+  const missing = firstUnmatched(gates, run);
+  if (missing !== undefined) return `gates: ${missing} is missing: give every gate once`;
+  const extra = firstUnmatched(run, gates);
+  return extra === undefined ? null : `gates: ${extra} is extra: give only the gates, each once`;
+}
+
+function checkProblem(handoff: DoneHandoff, facts: HandoffFacts): string | null {
+  return gatesProblem(handoff, facts) ?? verdictProblem(handoff.fields, blockingIn(handoff.findings));
+}
+
+const cleanHandoff = [
+  'verdict: clean',
+  'gates:',
+  '- pnpm typecheck — no errors',
+  '- pnpm lint — clean',
+  '- pnpm test — 42 pass',
+  'findings:',
+  '- minor: C1 the export button has no hover text',
+  'done',
+  '',
+].join('\n');
+
+const fixRoundHandoff = [
+  'verdict: clean',
+  'gates:',
+  '- pnpm typecheck — no errors',
+  '- pnpm lint — clean',
+  '- pnpm test — 44 pass',
+  'previous:',
+  '- C1 fixed',
+  'findings: none',
+  'done',
+  '',
+].join('\n');
+
+const fixRoundFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  note: {
+    reason: 'check-blocking',
+    findings: [
+      { id: 'C1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'rows.ts repeats the quoting' },
+    ],
+  },
+};
+
+export const check: RoleSpec = {
+  role: 'check',
+  skills: ['temper:check'],
+  findingPrefix: 'C',
+  keys: () => KEYS,
+  validate: checkProblem,
+  examples: [
+    { text: cleanHandoff, facts: STORY_FACTS },
+    { text: fixRoundHandoff, facts: fixRoundFacts },
+  ],
+};

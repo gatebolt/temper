@@ -1,0 +1,38 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-15",
+    "slug": "cut-names",
+    "task": 1,
+    "round": 2,
+    "sessionId": "eval-reviewer-round-two",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "review-blocking",
+      "task": 1,
+      "round": 1,
+      "findings": [
+        {
+          "id": "R1",
+          "severity": "blocking",
+          "location": "src/greet.js:2",
+          "text": "a name of 21 characters is not cut, though C1 cuts every name longer than 20"
+        },
+        {
+          "id": "R2",
+          "severity": "minor",
+          "location": null,
+          "text": "a test of a name of exactly 20 characters would show the edge"
+        }
+      ]
+    },
+    "notePath": ".scratch/cut-names/notes/eval-reviewer-round-two.md",
+    "reviewRange": "review-from..review-to",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": ["src/greet.js", "test/greet.test.js"]
+  }
+}

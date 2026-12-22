@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "qa",
+    "ticket": "EVAL-19",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-qa-pass",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "qa-level",
+      "level": 1
+    },
+    "notePath": ".scratch/shout-flag/notes/eval-qa-pass.md",
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

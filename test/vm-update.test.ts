@@ -21,7 +21,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { recorded } from '../lib/vm/update-outcome.ts';
 import { incompleteFile, timerPath, unitPath } from '../lib/vm/service.ts';
-import { NOON, ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
+import { CLAUDE, MARKETPLACES, NOON, PLUGINS, ROOT, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { saveBot, web } from './helpers/fake-web.ts';
 import {
   AWAY,
@@ -176,6 +176,65 @@ Updated to temper 0.18.0.`,
     assert.match(t.output(), /No watcher is installed on this VM: run temper install\./);
   });
 
+  test('the plugins a newer temper needs are added, with their marketplaces at the pinned commits', async () => {
+    const pinned = MARKETPLACES.slice(1).map(({ repo, ref }) => `plugin marketplace add ${repo}@${ref}`);
+    const installs = PLUGINS.slice(2).map(({ id }) => `plugin install ${id} --scope user`);
+    const before = knows({
+      ...CLAUDE,
+      'plugin list --json': `echo '${JSON.stringify(PLUGINS.slice(0, 2))}'`,
+      'plugin marketplace list --json': `echo '${JSON.stringify(MARKETPLACES.slice(0, 1))}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+      ...Object.fromEntries([...pinned, ...installs].map((call) => [call, 'true'])),
+    });
+    const t = await running({ programs: { claude: before } });
+    assert.equal(await update(t), 0, t.output());
+    const added = t.did().filter((call) => /^claude plugin (marketplace add|install) /.test(call));
+    assert.deepEqual(
+      added,
+      [...pinned, ...installs].map((call) => `claude ${call}`),
+    );
+    assert.match(t.output(), / {2}✓ Plain English and Avoid AI writing installed\n/);
+    assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
+  });
+
+  test('a pinned plugin at another commit is a warning with the commands to run, and nothing is removed', async () => {
+    const stale = [MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'b'.repeat(40) }, MARKETPLACES[2]];
+    const before = knows({
+      ...CLAUDE,
+      'plugin marketplace list --json': `echo '${JSON.stringify(stale)}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+    });
+    const t = await running({ programs: { claude: before } });
+    assert.equal(await update(t), 0, t.output());
+    assert.match(
+      t.output(),
+      / {2}! Plain English isn't at the commit temper pins \(a98e22f\)\n {6}Fix: claude plugin marketplace remove openhands-extensions\n {11}temper install\n/,
+    );
+    assert.ok(!t.did().some((call) => call.includes('marketplace remove')));
+    assert.match(t.output(), / {2}✓ Superpowers and Matt's skills are up to date\n/);
+  });
+
+  test('a plugin that was switched off is switched on, and said so rather than installed', async () => {
+    const off = PLUGINS.map((p, n) => (n === 2 ? { ...p, enabled: false } : p));
+    const before = knows({
+      ...CLAUDE,
+      'plugin list --json': `echo '${JSON.stringify(off)}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+      'plugin enable plain-english-content@openhands-extensions --scope user': 'true',
+    });
+    const t = await running({ programs: { claude: before } });
+    assert.equal(await update(t), 0, t.output());
+    assert.ok(t.did().includes('claude plugin enable plain-english-content@openhands-extensions --scope user'));
+    assert.match(t.output(), / {2}✓ Plain English switched on\n/);
+    assert.doesNotMatch(t.output(), /Plain English installed/);
+  });
+
   test('a plugin that can not be updated is a warning with the command to run', async () => {
     const t = await running({ programs: { claude: claude("echo 'no network' >&2; exit 1") } });
     assert.equal(await update(t), 0);
@@ -185,6 +244,21 @@ Updated to temper 0.18.0.`,
     );
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
     assert.equal(t.state.active, 'active');
+  });
+
+  test('a marketplace that can not be updated is named in the warning', async () => {
+    const offline = knows({
+      ...CLAUDE,
+      'plugin marketplace update claude-plugins-official': "echo 'no network' >&2; exit 1",
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+    });
+    const t = await running({ programs: { claude: offline } });
+    assert.equal(await update(t), 0);
+    assert.match(
+      t.output(),
+      / {2}! The marketplace claude-plugins-official couldn't be updated: no network\n {6}Fix: claude plugin marketplace update claude-plugins-official\n/,
+    );
   });
 
   test('a failed npm install starts the old version again', async () => {

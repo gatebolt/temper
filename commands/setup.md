@@ -15,6 +15,8 @@ Check your available skills for every one of these:
 |---|---|
 | `mattpocock-skills` | `grilling`, `research`, `code-review`, `codebase-design` |
 | `superpowers` | `writing-plans`, `subagent-driven-development`, `systematic-debugging`, `requesting-code-review`, `test-driven-development`, `verification-before-completion` |
+| `plain-english-content` | `plain-english-content` |
+| `avoid-ai-writing` | `avoid-ai-writing` |
 
 `/to-spec` and `/to-tickets` are absent from that list by design — only a person
 can run them — and they ship in the same plugin as `grilling`, so finding
@@ -25,14 +27,24 @@ If any skill is missing, stop. Name each missing one and give the install lines:
 ```
 /plugin install mattpocock-skills@claude-plugins-official
 /plugin install superpowers@claude-plugins-official
+/plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7
+/plugin install plain-english-content@openhands-extensions
+/plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97
+/plugin install avoid-ai-writing@claude-code-workflows
 ```
 
 Then tell the user to start a new session before running setup again. temper
-declares both plugins as dependencies, so a missing skill means a dependency didn't
-install or was turned off — temper came from a marketplace that doesn't allow
-dependencies from other marketplaces, or someone disabled one. A temper command
-whose skill is missing improvises the method in its place; stopping here is what
-prevents that.
+declares all four plugins as dependencies, so a missing skill means a dependency
+didn't install or was turned off — temper came from a marketplace that doesn't
+allow dependencies from other marketplaces, a marketplace was never added, or
+someone disabled one. A temper command whose skill is missing improvises the method
+in its place; stopping here is what prevents that.
+
+The last two plugins are pinned: each marketplace is added at the commit whose
+files were read in full, and nothing updates it. Run
+`claude plugin marketplace list --json`. When `openhands-extensions` or
+`claude-code-workflows` shows a `ref` other than the commit above, stop. Give
+the fix: `claude plugin marketplace remove <name>`, then its two lines above.
 
 Four more checks:
 

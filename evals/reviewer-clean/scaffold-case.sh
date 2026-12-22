@@ -1,0 +1,7 @@
+write_base_repo
+start_branch
+design_shout
+plan_shout
+build_shout
+tag_review_range
+write_shout_card

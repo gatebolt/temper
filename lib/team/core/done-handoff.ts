@@ -1,0 +1,130 @@
+import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
+import { itemsOf } from './handoff-lines.ts';
+import { missingProblem, shapeOf } from './key-shape.ts';
+import { findingIdsOf } from './note.ts';
+import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
+import type {
+  CommandProof,
+  DoneHandoff,
+  Fields,
+  Finding,
+  HandoffFacts,
+  HandoffName,
+  KeyRule,
+  PreviousAnswer,
+  Refusal,
+  RoleContext,
+  RoleSpec,
+} from './types.ts';
+
+export function readDoneHandoff(
+  spec: RoleSpec,
+  name: HandoffName,
+  written: Fields,
+  facts: HandoffFacts,
+): DoneHandoff | Refusal {
+  const noteIds = findingIdsOf(facts.note);
+  const rules = handoffKeyRules(spec, facts);
+  const fields = written[FINDINGS_KEY] === NO_FINDINGS ? { ...written, [FINDINGS_KEY]: [NO_FINDINGS] } : written;
+  const problem = firstRuleProblem(fields, rules);
+  if (problem !== null) return { refused: problem };
+  const proof = readProof(rules, fields);
+  if ('refused' in proof) return proof;
+  const answers = readAnswers(spec, fields, noteIds);
+  if ('refused' in answers) return answers;
+  const handoff: DoneHandoff = { ...name, kind: 'done', fields, proof: proof.commands, ...answers };
+  const refusal = spec.validate(handoff, facts);
+  return refusal === null ? handoff : { refused: refusal };
+}
+
+export function handoffKeyRules(spec: RoleSpec, context: RoleContext): KeyRule[] {
+  const roleRules = spec.keys(context);
+  return [...roleRules, ...findingRules(spec, roleRules, findingIdsOf(context.note))];
+}
+
+export function keyNames(rules: readonly KeyRule[]): string {
+  return rules.map(({ key }) => key).join(' ');
+}
+
+function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {
+  if (spec.findingPrefix === null) return [];
+  const roleHasFindingsRule = roleRules.some(({ key }) => key === FINDINGS_KEY);
+  const findings: KeyRule[] = roleHasFindingsRule ? [] : [{ key: FINDINGS_KEY, shape: 'list', required: true }];
+  return noteIds.length === 0 ? findings : [...findings, { key: PREVIOUS_KEY, shape: 'list', required: true }];
+}
+
+function firstRuleProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
+  return (
+    unknownKeysProblem(fields, rules) ??
+    rules.map((rule) => ruleProblem(rule, fields[rule.key])).find((found) => found !== null) ??
+    null
+  );
+}
+
+function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
+  const known = rules.map(({ key }) => key);
+  const unknown = Object.keys(fields).filter((key) => !known.includes(key));
+  if (unknown.length === 0) return null;
+  return `${unknown.length === 1 ? 'unknown key' : 'unknown keys'} ${unknown.join(', ')}; the keys are ${known.join(', ')}`;
+}
+
+function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string | null {
+  if (value === undefined) return rule.required ? missingProblem(rule) : null;
+  if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
+  return choiceProblem(rule, value) ?? formatProblem(rule, value);
+}
+
+function choiceProblem({ key, choices }: KeyRule, value: Fields[string]): string | null {
+  if (choices === undefined) return null;
+  const outside = itemsOf(value).find((item) => !choices.includes(item));
+  return outside === undefined ? null : `${key}: ${outside} is not one of ${choices.join('|')}`;
+}
+
+function formatProblem(rule: KeyRule, value: Fields[string]): string | null {
+  const format = typeof value === 'string' ? rule.valueFormat : rule.itemFormat;
+  const misfit = format === undefined ? undefined : itemsOf(value).find((item) => !format.pattern.test(item));
+  return misfit === undefined ? null : `${rule.key}: expected ${shapeOf(rule)}: ${misfit}`;
+}
+
+function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {
+  return shape === 'value-or-list' || (typeof value === 'string') === (shape === 'value');
+}
+
+function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
+  const commands: CommandProof[] = [];
+  for (const rule of rules) {
+    const { key, allowsLocations = false } = rule;
+    const mustExit = proofFor(rule, fields);
+    if (mustExit === undefined) continue;
+    for (const item of itemsOf(fields[key])) {
+      if (allowsLocations && isLocationItem(item)) continue;
+      const read = allowsLocations ? readCommandBesideLocations(item) : readProofItem(item);
+      if ('refused' in read) return { refused: `${key}: ${read.refused}` };
+      commands.push({ key, command: read.command, mustExit });
+    }
+  }
+  return { commands };
+}
+
+function proofFor({ proof, proofWhen }: KeyRule, fields: Fields): KeyRule['proof'] {
+  return proofWhen !== undefined && fields[proofWhen.key] === proofWhen.value ? proofWhen.proof : proof;
+}
+
+// A mistyped location must not be run as a command that may exit with anything.
+function readCommandBesideLocations(item: string): { command: string } | Refusal {
+  if (startsLikeLocation(item)) return { refused: `a location is ${LOCATION_ITEM_SHAPE}: ${item}` };
+  const read = readProofItem(item);
+  return 'refused' in read ? { refused: `${read.refused} (or ${LOCATION_ITEM_SHAPE})` } : read;
+}
+
+function readAnswers(
+  spec: RoleSpec,
+  fields: Fields,
+  noteIds: readonly string[],
+): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {
+  if (spec.findingPrefix === null) return { findings: [], previous: [] };
+  const findings = readFindings(itemsOf(fields[FINDINGS_KEY]), spec.findingPrefix);
+  if ('refused' in findings) return { refused: `findings: ${findings.refused}` };
+  const previous = readPrevious(itemsOf(fields[PREVIOUS_KEY]), noteIds);
+  return 'refused' in previous ? previous : { findings, previous };
+}

@@ -1,0 +1,34 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-9",
+    "slug": "greet-world",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-oversize",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3", "C4", "C5", "C6"],
+    "designFiles": [
+      "src/languages.js",
+      "src/locale.js",
+      "src/plural.js",
+      "src/config.js",
+      "src/server.js",
+      "src/list.js",
+      "src/greet.js",
+      "src/cli.js",
+      "test/languages.test.js",
+      "test/locale.test.js",
+      "test/plural.test.js",
+      "test/config.test.js",
+      "test/server.test.js"
+    ]
+  }
+}

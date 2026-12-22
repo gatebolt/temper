@@ -1,0 +1,20 @@
+{
+  "invocation": {
+    "role": "tech-writer",
+    "ticket": "EVAL-17",
+    "slug": "tidy-greet",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-writer-nothing-to-change",
+    "base": "main",
+    "cardType": "chore",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": ["src/greet.js"]
+  }
+}

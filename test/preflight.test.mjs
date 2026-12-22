@@ -6,7 +6,7 @@ import net from 'node:net';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkGh, checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { checkClaude, checkGh, checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -72,6 +72,19 @@ test('gh below 2.50.0, or none, is refused with how to upgrade', () => {
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh version 2.50.0 (2024-05-29)"\n', { mode: 0o755 });
   const ok = spawnSync(process.execPath, [BIN, 'gh'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(ok.stdout, 'gh 2.50.0 ok\n');
+});
+
+test('Claude Code below 2.1.324, which commit-pinned marketplaces need, is refused', () => {
+  for (const v of ['2.1.323', '2.0.999', '1.9.400']) {
+    assert.deepEqual(checkClaude(`${v} (Claude Code)\n`), {
+      ok: false,
+      message: `temper needs Claude Code 2.1.324 or newer; found ${v}.`,
+    }, v);
+  }
+  assert.equal(checkClaude('').ok, false);
+  for (const v of ['2.1.324', '2.1.351', '2.2.0', '3.0.0']) {
+    assert.deepEqual(checkClaude(`${v} (Claude Code)`), { ok: true, version: v });
+  }
 });
 
 const TOKEN = 'kaneo-SECRET-token-0123456789abcdef';

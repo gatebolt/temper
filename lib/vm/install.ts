@@ -6,7 +6,8 @@ import { BOT_FILE_REL, botFilePath } from '../keyfile.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
-  PLUGIN_MS,
+  PLUGINS,
+  inWords,
   keyringChecks,
   otherVersion,
   pluginCheck,
@@ -26,27 +27,17 @@ import { clearMark, readMark, writeMark } from './install-mark.ts';
 import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
+import { setUpPlugins } from './plugin-setup.ts';
 import { findClaude, limited } from './programs.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
-import {
-  activityNow,
-  asService,
-  enable,
-  isUnitCurrent,
-  strayWatcher,
-  unfit,
-  unitPath,
-  whyFailed,
-  writeUnit,
-} from './service.ts';
+import { activityNow, asService, enable, isUnitCurrent, strayWatcher, unfit, unitPath, writeUnit } from './service.ts';
 import { settingsCheck } from './settings-check.ts';
 import { Cancelled } from './terminal.ts';
 import { syncTimer } from './timer-sync.ts';
 
 const INSTALLING = { installing: true };
-const MARKETPLACE = 'claude-plugins-official';
-const PLUGINS_FINE = "  ✓ Superpowers and Matt's skills installed";
+const PLUGINS_FINE = `  ✓ ${inWords(PLUGINS.map((p) => p.label))} installed`;
 
 // Ends the command before anything was changed. `lines` are printed as they are.
 class NotNow extends Error {
@@ -93,7 +84,8 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
   ]);
   const checks = [...settingsCheck(vm), ...tools, ...keyring, ...(await serviceProblems(vm, facts))];
-  if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));
+  const stopsInstall = (p: Plugin) => p.state === 'failing' || p.state === 'unpinned';
+  if (Array.isArray(plugins)) checks.push(...plugins.filter(stopsInstall).map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))
     checks.push({ ...plugins, result: 'broken' });
@@ -217,36 +209,14 @@ async function mark(vm: Vm, paused: boolean, { token = false } = {}) {
 
 // False when a plugin couldn't be put there, which is said.
 async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
-  const service = asService(vm, INSTALLING);
-  const change = async (what: string, args: string[]) => {
-    const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
-    if (vm.signal.aborted) throw new Cancelled();
-    if (r.status === 0) return true;
-    printChecks(vm, [broken('plugin', `${what}: ${whyFailed(r)}`, `claude ${args.join(' ')}`)]);
+  const problem = await setUpPlugins(asService(vm, INSTALLING), plugins);
+  if (problem) {
+    printChecks(vm, [broken('plugin', problem.found, problem.fix)]);
     vm.out('No password or token was saved. Once that command works, run temper install again.');
     return false;
-  };
-  if (plugins.some((p) => p.state === 'missing')) {
-    const listed = await service.run(service.claude, ['plugin', 'marketplace', 'list', '--json']);
-    const add = ['plugin', 'marketplace', 'add', `anthropics/${MARKETPLACE}`];
-    const isThere = hasMarketplace(listed.stdout);
-    if (!isThere && !(await change("Claude Code's official marketplace couldn't be added", add))) return false;
-  }
-  for (const { id, label, state } of plugins) {
-    if (state === 'ok') continue;
-    const [verb, done] = state === 'off' ? ['enable', 'switched on'] : ['install', 'installed'];
-    if (!(await change(`${label} couldn't be ${done}`, ['plugin', verb, id, '--scope', 'user']))) return false;
   }
   vm.out(PLUGINS_FINE);
   return true;
-}
-
-function hasMarketplace(printed: string): boolean {
-  try {
-    return JSON.parse(printed).some((m: { name?: string }) => m.name === MARKETPLACE);
-  } catch {
-    return false;
-  }
 }
 
 function pauseIfAsked({ home, now }: Vm, paused: boolean) {
@@ -400,8 +370,9 @@ Set up this VM, or check and repair that setup. Safe to run twice.
 It checks the tools first and changes nothing until all are right. It installs
 no tools itself: it says how to. Then it asks for the email and password of
 AI Snr Dev, the Kaneo account the watcher acts as, and for the GitHub token,
-unless those that are stored work, and tests them. Last it adds the plugins
-that are missing, saves what you gave and starts the watcher.
+unless those that are stored work, and tests them. Last it adds a plugin that
+is missing and switches on one that is switched off. Then it saves what you gave
+and starts the watcher.
 
 A watcher that runs already finishes its card first. --now cuts the card off,
 and it is built again later. One that temper stop switched off stays off.

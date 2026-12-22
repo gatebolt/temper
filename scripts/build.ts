@@ -22,6 +22,7 @@ try {
   );
 
   cpSync(join(root, 'lib', 'preflight.cjs'), join(work, 'lib', 'preflight.cjs'));
+  cpSync(join(root, 'lib', 'team', 'briefs'), join(work, 'lib', 'team', 'briefs'), { recursive: true });
   for (const dir of ['skills', 'agents', 'commands', '.claude-plugin']) {
     cpSync(join(root, dir), join(work, dir), { recursive: true });
   }
