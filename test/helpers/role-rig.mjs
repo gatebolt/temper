@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyManager } from '../../lib/keys.ts';
-import { statePaths } from '../../lib/paths.ts';
+import { hooksDir, statePaths, wrapperDir } from '../../lib/paths.ts';
 import { notePathFor } from '../../lib/team/core/card-files.ts';
 import { startRole } from '../../lib/team/role-session.ts';
 import { IDENTITY } from './board-fixture.mjs';
@@ -21,12 +21,15 @@ const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
 let kaneo;
 let claude;
+let sharedHome;
 const running = new Set();
 
 export async function openRoleRigs() {
   sealProcessEnv();
-  // On macOS a new program's first run takes a quarter of a second longer, so every rig shares this one.
+  // On macOS a new program's first run takes a quarter of a second longer, and new programs wait for each other, so
+  // every rig shares these.
   claude = fakeClaude(tempDir('temper-fake-claude-'));
+  sharedHome = tempDir('temper-shared-scripts-');
   kaneo = await startFakeKaneo({ token: 'tok-owner', keyRequestsPerMinute: Infinity });
 }
 
@@ -42,10 +45,19 @@ function fakeSafetyNet(base) {
   return join(base, 'safety-net');
 }
 
+function shareScripts(home) {
+  for (const scriptsDir of [hooksDir, wrapperDir]) {
+    mkdirSync(scriptsDir(sharedHome), { recursive: true });
+    mkdirSync(dirname(scriptsDir(home)), { recursive: true });
+    symlinkSync(scriptsDir(sharedHome), scriptsDir(home));
+  }
+}
+
 // Each rig has its own repo, home, fake claude script and log.
 export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
   const base = tempDir('temper-role-');
   const home = join(base, 'home');
+  shareScripts(home);
   const clone = makeRepo(join(base, 'clone'), { files: { '.gitignore': '.scratch/\n', ...files } });
   const worktree = join(clone, '.claude', 'worktrees', 'export-csv');
   hermeticGit(['-C', clone, 'worktree', 'add', '-q', '-b', 'feat/KAN-12-export-csv', worktree]);
