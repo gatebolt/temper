@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyManager } from '../../lib/keys.ts';
 import { statePaths } from '../../lib/paths.ts';
-import { notePathFor } from '../../lib/team/role-command.ts';
+import { notePathFor } from '../../lib/team/core/card-files.ts';
 import { startRole } from '../../lib/team/role-session.ts';
 import { IDENTITY } from './board-fixture.mjs';
 import { fakeClaude } from './fake-claude.mjs';

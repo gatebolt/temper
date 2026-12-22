@@ -34,6 +34,10 @@ export function handoffPath({ slug, ...name }: HandoffName & { slug: string }): 
   return `${scratchDir(slug)}handoffs/${handoffName(name)}`;
 }
 
+export function notePathFor({ slug, ...name }: HandoffName & { slug: string }): string {
+  return `${scratchDir(slug)}notes/${handoffName(name)}`;
+}
+
 export function designPath(slug: string): string {
   return `${scratchDir(slug)}design.md`;
 }

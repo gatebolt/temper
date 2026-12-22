@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { sessionSpawn, type Spawn } from '../watch/session-environment.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
-import { scratchDir } from './core/card-files.ts';
-import { handoffName } from './core/handoff-name.ts';
 import { startMessage } from './core/start-message.ts';
 import type { Invocation, Model } from './core/types.ts';
 
@@ -30,10 +28,6 @@ export function sessionFiles(options: Pick<Options, 'paths'>, sessionId: string)
     stderr: file('stderr.log'),
     snapshots: file('snapshots.jsonl'),
   };
-}
-
-export function notePathFor(invocation: Pick<Invocation, 'slug' | 'task' | 'role' | 'round' | 'sessionId'>): string {
-  return `${scratchDir(invocation.slug)}notes/${handoffName(invocation)}`;
 }
 
 export function roleCommand(

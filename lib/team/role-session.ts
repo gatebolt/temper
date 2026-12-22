@@ -11,10 +11,11 @@ import { sessionUsage } from '../transcripts.ts';
 import { missingClaude } from '../watch/refusals.ts';
 import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
+import { notePathFor } from './core/card-files.ts';
 import type { ContextSize } from './core/context-size.ts';
 import { noteText } from './core/note.ts';
 import { readOutput, type OutputReader, type ProcessEnd } from './core/session-output.ts';
-import { notePathFor, roleCommand, sessionFiles, type RoleContext, type RoleOrder } from './role-command.ts';
+import { roleCommand, sessionFiles, type RoleContext, type RoleOrder } from './role-command.ts';
 
 export type SessionEnded = {
   state: 'ended';
