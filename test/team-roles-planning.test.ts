@@ -2,17 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts } from '../lib/team/core/types.ts';
 
-const facts: HandoffFacts = {
-  cardType: 'story',
-  criteria: ['C1', 'C2'],
-  note: null,
-  designFiles: null,
-  changedFiles: [],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
-};
+const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
 
 function handoff(...lines: string[]): string {
   return [...lines, 'done'].join('\n');

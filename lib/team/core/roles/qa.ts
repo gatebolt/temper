@@ -1,6 +1,6 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../proof.ts';
-import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import type { DoneHandoff, Fields, HandoffFacts, KeyRule, Refusal, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
 const KEYS: readonly KeyRule[] = [
@@ -14,20 +14,20 @@ const KEYS: readonly KeyRule[] = [
 const CRITERION = new RegExp(`^(\\S+) +(pass|fail) +${DASH} +.+$`);
 const DOCS = new RegExp(`^(pass|fail) +${DASH} +.+$`);
 
-type Criterion = { id: string; failed: boolean };
-
-function readCriteria(items: readonly string[], ids: readonly string[]): Criterion[] | string {
-  const criteria = new Map<string, Criterion>();
+function readFailedIds(items: readonly string[], ids: readonly string[]): string[] | Refusal {
+  const judged = new Set<string>();
+  const failedIds: string[] = [];
   for (const item of items) {
     const match = CRITERION.exec(item);
-    if (!match) return `criteria: an item is <id> pass|fail — <what>: ${item}`;
+    if (!match) return { refused: `criteria: an item is <id> pass|fail — <what>: ${item}` };
     const [, id, result] = match;
-    if (!ids.includes(id)) return `criteria: ${id} is not one of the card's criteria`;
-    if (criteria.has(id)) return `criteria: ${id} has two lines`;
-    criteria.set(id, { id, failed: result === 'fail' });
+    if (!ids.includes(id)) return { refused: `criteria: ${id} is not one of the card's criteria` };
+    if (judged.has(id)) return { refused: `criteria: ${id} has two lines` };
+    judged.add(id);
+    if (result === 'fail') failedIds.push(id);
   }
-  const unjudged = ids.find((id) => !criteria.has(id));
-  return unjudged === undefined ? [...criteria.values()] : `criteria: ${unjudged} has no line`;
+  const unjudged = ids.find((id) => !judged.has(id));
+  return unjudged === undefined ? failedIds : { refused: `criteria: ${unjudged} has no line` };
 }
 
 function levelProblem({ level }: Fields, { note }: HandoffFacts): string | null {
@@ -52,11 +52,10 @@ function screenshotsProblem(screenshots: Fields[string], failedIds: readonly str
 }
 
 function check({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
-  const criteria = readCriteria(itemsOf(fields.criteria), facts.criteria);
-  if (typeof criteria === 'string') return criteria;
+  const failedIds = readFailedIds(itemsOf(fields.criteria), facts.criteria);
+  if ('refused' in failedIds) return failedIds.refused;
   const docs = DOCS.exec(String(fields.docs));
   if (!docs) return 'docs: expected "docs: pass|fail — <what>"';
-  const failedIds = criteria.filter(({ failed }) => failed).map(({ id }) => id);
   return levelProblem(fields, facts) ?? resultProblem(fields.result, failedIds, docs[1] === 'fail') ?? screenshotsProblem(fields.screenshots, failedIds);
 }
 

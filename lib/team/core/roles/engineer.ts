@@ -1,9 +1,8 @@
 import { testFilesIn } from '../proof.ts';
 import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { commitProblem } from './field-checks.ts';
+import { COMMIT, commitProblem } from './field-checks.ts';
 
-const COMMIT: KeyRule = { key: 'commit', shape: 'value-or-list', required: true };
 const RED: KeyRule = { key: 'red', shape: 'list', required: true, proof: 'fail' };
 const TESTS: KeyRule = { key: 'tests', shape: 'list', required: true, proof: 'pass' };
 

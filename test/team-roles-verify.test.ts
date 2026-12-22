@@ -3,17 +3,10 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import type { Note } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts } from '../lib/team/core/types.ts';
 
-const facts: HandoffFacts = {
-  cardType: 'story',
-  criteria: ['C1', 'C2'],
-  note: null,
-  designFiles: null,
-  changedFiles: [],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
-};
+const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
 
 type Read = ReturnType<typeof readHandoff>;
 
@@ -44,10 +37,12 @@ function qa(changes: Qa, note: Note | null = null): Read {
 
 const C2_FAILED = ['C1 pass — ok', 'C2 fail — empty file'];
 
-test('QA: a failed criterion with its screenshot is read', () => {
-  const result = qa({ result: 'fail', criteria: C2_FAILED, screenshots: ['.scratch/x/qa/C2-empty.png'] });
-  assert.equal('kind' in result, true);
-});
+for (const fileName of ['C2-empty.png', 'c2-empty.png']) {
+  test(`QA: the id in the screenshot name ${fileName} matches whatever its case`, () => {
+    const result = qa({ result: 'fail', criteria: C2_FAILED, screenshots: [`.scratch/x/qa/${fileName}`] });
+    assert.equal('kind' in result, true);
+  });
+}
 
 test('QA: failed docs make the result fail with no screenshot', () => {
   assert.equal('kind' in qa({ result: 'fail', docs: 'fail — the flag is not there' }), true);
@@ -133,9 +128,24 @@ test('Investigator: a root cause runs the reproduction and each command in the e
   ]);
 });
 
+function evidence(item: string): Read {
+  return investigator(['path: A', 'affects: this card', 'cause: x', 'evidence:', `- ${item}`], INVESTIGATE);
+}
+
 test('Investigator: evidence that is neither a location nor a command is refused', () => {
-  const result = investigator(['path: A', 'affects: this card', 'cause: x', 'evidence:', '- lib/csv.ts:3 - raw'], INVESTIGATE);
-  assertRefused(result, 'investigator', 'evidence: a proof item is <command> — <result>: lib/csv.ts:3 - raw (or <file>:<line> — <what>)');
+  const reason = 'evidence: a proof item is <command> — <result>: the comma is raw (or <file>:<line> — <what>)';
+  assertRefused(evidence('the comma is raw'), 'investigator', reason);
+});
+
+for (const item of ['lib/a.ts:3-9 — x', 'lib/a.ts:3:4 — x', 'lib/a.ts:3 - x', 'lib/a.ts:3']) {
+  test(`Investigator: the near-miss location "${item}" is refused, not run`, () => {
+    assertRefused(evidence(item), 'investigator', `evidence: a location is <file>:<line> — <what>: ${item}`);
+  });
+}
+
+test('Investigator: a bare path before the dash is read as a command', () => {
+  const result = evidence('lib/a.ts — x');
+  assert.deepEqual('proof' in result && result.proof, [{ key: 'evidence', command: 'lib/a.ts', mustExit: 'any' }]);
 });
 
 test('Investigator: root-cause keys are refused under an investigate note', () => {

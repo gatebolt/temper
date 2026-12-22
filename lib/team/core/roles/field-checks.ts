@@ -6,6 +6,8 @@ const COMMIT_SHA = /^[0-9a-f]{7,40}$/;
 
 export const VERDICT: KeyRule = { key: 'verdict', shape: 'value', required: true, choices: ['clean', 'blocking'] };
 
+export const COMMIT: KeyRule = { key: 'commit', shape: 'value-or-list', required: true };
+
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {
   return findings.filter((finding) => finding.severity === 'blocking');
 }

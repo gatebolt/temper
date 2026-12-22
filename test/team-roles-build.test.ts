@@ -3,16 +3,14 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import type { Note } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts } from '../lib/team/core/types.ts';
 
 const facts: HandoffFacts = {
-  cardType: 'story',
+  ...STORY_FACTS,
   criteria: ['C1'],
-  note: null,
   designFiles: ['lib/csv.ts', 'test/csv.test.ts'],
   changedFiles: ['lib/csv.ts', 'test/csv.test.ts'],
-  reviewRange: null,
-  gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
 };
 
 function handoff(...lines: string[]): string {
@@ -160,6 +158,10 @@ for (const nothing of [NOTHING, 'docs: none – nothing user-facing changed']) {
 test('Tech writer: a W finding is read', () => {
   const read = writer([NOTHING, 'findings:', '- minor: W1 the flag has no help text'], []);
   assert.deepEqual('findings' in read && read.findings.map(({ id }) => id), ['W1']);
+});
+
+test('Tech writer: a docs path written with ./ matches the changed file', () => {
+  assert.equal('kind' in writer([COMMIT, 'docs:', '- ./README.md'], ['README.md']), true);
 });
 
 test('Tech writer: a changed source file is refused', () => {

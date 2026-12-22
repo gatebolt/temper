@@ -4,6 +4,7 @@ export const DASH = '[—–]';
 
 const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
 const LOCATION_ITEM = new RegExp(`^[^\\s:]+:\\d+ ${DASH} .+$`);
+const STARTS_WITH_LOCATION = /^[^\s:]+:\d+/;
 const LEADING_DOT_SLASH = /^\.\//;
 
 export function readProofItem(item: string): { command: string; result: string } | Refusal {
@@ -16,6 +17,10 @@ export function readProofItem(item: string): { command: string; result: string }
 
 export function isLocationItem(item: string): boolean {
   return LOCATION_ITEM.test(item.trim());
+}
+
+export function startsLikeLocation(item: string): boolean {
+  return STARTS_WITH_LOCATION.test(item.trim());
 }
 
 export function repoPath(path: string): string {

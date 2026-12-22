@@ -2,7 +2,7 @@ import { NO_FINDINGS, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { missingProblem, shapeOf } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
-import { isLocationItem, readProofItem } from './proof.ts';
+import { isLocationItem, readProofItem, startsLikeLocation } from './proof.ts';
 import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffName, KeyRule, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
 export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
@@ -58,12 +58,19 @@ function readProof(rules: readonly KeyRule[], fields: Fields): { commands: Comma
     if (mustExit === undefined) continue;
     for (const item of itemsOf(fields[key])) {
       if (allowsLocations && isLocationItem(item)) continue;
-      const read = readProofItem(item);
-      if ('refused' in read) return { refused: `${key}: ${read.refused}${allowsLocations ? ' (or <file>:<line> — <what>)' : ''}` };
+      const read = allowsLocations ? readCommandBesideLocations(item) : readProofItem(item);
+      if ('refused' in read) return { refused: `${key}: ${read.refused}` };
       commands.push({ key, command: read.command, mustExit });
     }
   }
   return { commands };
+}
+
+// A mistyped location must not be run as a command that may exit with anything.
+function readCommandBesideLocations(item: string): { command: string } | Refusal {
+  if (startsLikeLocation(item)) return { refused: `a location is <file>:<line> — <what>: ${item}` };
+  const read = readProofItem(item);
+  return 'refused' in read ? { refused: `${read.refused} (or <file>:<line> — <what>)` } : read;
 }
 
 function readAnswers(spec: RoleSpec, fields: Fields, noteIds: readonly string[]): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {

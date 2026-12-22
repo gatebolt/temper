@@ -1,14 +1,14 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { missingProblem } from '../key-shape.ts';
-import { DASH } from '../proof.ts';
+import { DASH, repoPath } from '../proof.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { commitProblem } from './field-checks.ts';
+import { COMMIT, commitProblem } from './field-checks.ts';
 
-const COMMIT: KeyRule = { key: 'commit', shape: 'value-or-list', required: false };
+const OPTIONAL_COMMIT: KeyRule = { ...COMMIT, required: false };
 
 const KEYS: readonly KeyRule[] = [
-  COMMIT,
+  OPTIONAL_COMMIT,
   { key: 'docs', shape: 'value-or-list', required: true },
   { key: 'findings', shape: 'list', required: false },
 ];
@@ -23,8 +23,8 @@ function noDocsProblem(docs: string, { commit }: Fields, changedFiles: readonly 
 }
 
 function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): string | null {
-  if (fields.commit === undefined) return missingProblem(COMMIT);
-  const unchanged = itemsOf(fields.docs).find((path) => !changedFiles.includes(path));
+  if (fields.commit === undefined) return missingProblem(OPTIONAL_COMMIT);
+  const unchanged = itemsOf(fields.docs).find((path) => !changedFiles.includes(repoPath(path)));
   return unchanged === undefined ? commitProblem(fields) : `docs: ${unchanged} is not among the changed files`;
 }
 
