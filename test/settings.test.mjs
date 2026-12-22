@@ -1,7 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -120,6 +120,25 @@ test('the hook command quotes paths with spaces and shell characters', async () 
   const command = s.hooks.PreToolUse[1].hooks[0].command;
   const words = execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(words, [join(odd, 'node'), join(odd, 'temper-guard'), '--context', join(odd, 'ctx.json')]);
+});
+
+test('a session given snapshots runs the snapshot hook before Bash commands, and never blocks on it', async () => {
+  const options = { clone: loop, projectId: 'proj-1', boardAccess: 'write', kaneoUrl: 'http://localhost:1337',
+    stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, out: join(base, 'with', 'role.json') };
+  const worktree = join(loop, '.claude', 'worktrees', 'a $card');
+  const file = join(stateDir, 'cards', 's1.snapshots.jsonl');
+  const hooksOf = (more) => JSON.parse(readFileSync(writeSessionSettings({ ...options, ...more }).settingsPath, 'utf8')).hooks;
+
+  const without = hooksOf({});
+  const { PreToolUse, ...otherHooks } = hooksOf({ snapshots: { worktree, file } });
+
+  assert.deepEqual(otherHooks, {});
+  assert.deepEqual(PreToolUse.slice(0, -1), without.PreToolUse);
+  const { matcher, hooks: [{ command, ...hook }, ...more] } = PreToolUse.at(-1);
+  assert.deepEqual([matcher, hook, more], ['Bash', { type: 'command' }, []]);
+  const words = execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(words, [process.execPath, join(realpathSync(ROOT), 'bin', 'temper-worktree-snapshot'),
+    '--worktree', worktree, '--file', file]);
 });
 
 test('context file holds the watcher facts', async () => {

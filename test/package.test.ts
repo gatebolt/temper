@@ -6,6 +6,8 @@ import { before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Linter } from 'eslint';
 import { readVersion } from '../lib/version.ts';
+import { makeRepo } from './helpers/git-fixture.mjs';
+import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
@@ -91,6 +93,20 @@ test('the compiled guard itself allows and refuses', () => {
   assert.equal(refused.status, 0, refused.stderr);
   const reason = JSON.parse(refused.stdout).hookSpecificOutput.permissionDecisionReason;
   assert.equal(reason, "temper guard: temper is the watcher's, never a card session's");
+});
+
+test('the compiled snapshot hook records a tree', () => {
+  const worktree = makeRepo(join(base, 'snapshot-repo'));
+  const file = join(base, 'snapshots.jsonl');
+  const hook = join(dist, 'bin', 'temper-worktree-snapshot');
+  const r = spawnSync(process.execPath, [hook, '--worktree', worktree, '--file', file], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_use_id: 'toolu_1' }),
+    env: hermeticEnv(base),
+    encoding: 'utf8',
+  });
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+  const tree = hermeticGit(['-C', worktree, 'rev-parse', 'HEAD^{tree}']).trim();
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { toolUseId: 'toolu_1', tree });
 });
 
 test('no launcher names a .ts file', () => {

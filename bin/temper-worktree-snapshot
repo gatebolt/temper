@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+try {
+  await import('../lib/bin/temper-worktree-snapshot.ts');
+} catch (err) {
+  const reason = err instanceof Error ? err.message : String(err);
+  process.stderr.write(`temper worktree snapshot: ${reason.trim().replace(/\s*\n\s*/g, ' ')}\n`);
+}
