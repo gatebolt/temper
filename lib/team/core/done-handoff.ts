@@ -6,7 +6,8 @@ import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffN
 
 export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
   const noteIds = findingIdsOf(facts.note);
-  const rules = [...spec.keys(facts), ...findingRules(spec, noteIds)];
+  const roleRules = spec.keys(facts);
+  const rules = [...roleRules, ...findingRules(spec, roleRules, noteIds)];
   const fields = written.findings === NONE ? { ...written, findings: [NONE] } : written;
   const problem = firstRuleProblem(fields, rules);
   if (problem !== null) return { refused: problem };
@@ -21,10 +22,11 @@ export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fiel
 
 const NONE = 'none';
 
-function findingRules(spec: RoleSpec, noteIds: readonly string[]): KeyRule[] {
+function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {
   if (spec.findingPrefix === null) return [];
-  const findings: KeyRule = { key: 'findings', shape: 'list', required: true };
-  return noteIds.length === 0 ? [findings] : [findings, { key: 'previous', shape: 'list', required: true }];
+  const roleHasFindingsRule = roleRules.some(({ key }) => key === 'findings');
+  const findings: KeyRule[] = roleHasFindingsRule ? [] : [{ key: 'findings', shape: 'list', required: true }];
+  return noteIds.length === 0 ? findings : [...findings, { key: 'previous', shape: 'list', required: true }];
 }
 
 function firstRuleProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
@@ -40,15 +42,22 @@ function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string |
 
 function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string | null {
   if (value === undefined) return rule.required ? `${rule.key} is missing, expected ${shapeOf(rule)}` : null;
-  if ((typeof value === 'string') !== (rule.shape === 'value')) return `${rule.key}: expected ${shapeOf(rule)}`;
+  if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
   const { choices } = rule;
   if (choices === undefined) return null;
   const outside = itemsOf(value).find((item) => !choices.includes(item));
   return outside === undefined ? null : `${rule.key}: ${outside} is not one of ${choices.join('|')}`;
 }
 
+function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {
+  return shape === 'value-or-list' || (typeof value === 'string') === (shape === 'value');
+}
+
 function shapeOf({ key, shape }: KeyRule): string {
-  return shape === 'value' ? `"${key}: <value>"` : `"${key}:" then "- <item>" lines`;
+  const asValue = `"${key}: <value>"`;
+  const asList = `"${key}:" then "- <item>" lines`;
+  if (shape === 'value') return asValue;
+  return shape === 'list' ? asList : `${asValue} or ${asList}`;
 }
 
 function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
