@@ -80,7 +80,7 @@ Give each blocking finding the file and line where it sits, and say what is wron
 
 ## Where you stop
 
-You change no file. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
+You change no file. To see the first test fail before the change, check out the commit before it in a temporary worktree under `$TMPDIR` with `git worktree add`. Remove that worktree when you are done, and never edit the card's worktree. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
 
 ## Your questions
 
@@ -101,6 +101,7 @@ Write your handoff at `.scratch/cut-names/handoffs/1.reviewer.r2.eval-reviewer-r
 - findings, required: "findings:" then "- <item>" lines
 - previous, required: "previous:" then "- <item>" lines
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>".

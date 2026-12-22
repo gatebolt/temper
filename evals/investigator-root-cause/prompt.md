@@ -104,9 +104,10 @@ Write your handoff at `.scratch/trim-name/handoffs/card.investigator.r1.eval-inv
 - evidence, required: "evidence:" then "- <command> — <result>" lines; each command may pass or fail; an item may be "<file>:<line> — <what>"
 - structure, required: "structure: <value>", one of yes, no
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
-Write each proof command bare, with no backticks and no pipe.
+Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

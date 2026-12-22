@@ -99,6 +99,7 @@ Write your handoff at `.scratch/tidy-greet/handoffs/card.tech-writer.r1.eval-tec
 - docs, required: "docs: none — <why>" or "docs:" then "- <path>" lines
 - findings, optional: "findings:" then "- <item>" lines
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids W1, W2 and on. With none, write "findings: none", or leave it out.

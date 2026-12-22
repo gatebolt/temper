@@ -99,13 +99,14 @@ Write your handoff at `.scratch/shout-flag/handoffs/card.check.r1.eval-check-red
 - gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking
 - findings, required: "findings:" then "- <item>" lines
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
-Write each proof command bare, with no backticks and no pipe.
+Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids C1, C2 and on. With none, write "findings: none".
 
-The gates are `node --test`, `node scripts/lint.js`. Run each once and give each under gates.
+The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

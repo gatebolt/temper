@@ -92,6 +92,7 @@ Write your handoff at `.scratch/help-flag/handoffs/card.architect.r1.eval-archit
 - design, required: "design: <value>"
 - files, required: "files: <value>"
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
 In the design, give each file one line: "<path> — new|change — <job>".

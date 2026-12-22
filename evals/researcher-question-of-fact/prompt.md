@@ -97,6 +97,7 @@ Write your handoff at `.scratch/shout-flag/handoffs/card.researcher.r1.eval-rese
 - options, required: "options:" then "- <item>" lines
 - recommendation, required: "recommendation: <value>"
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
 Give at least 2 options.

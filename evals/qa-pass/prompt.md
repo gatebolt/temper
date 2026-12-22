@@ -97,6 +97,7 @@ Write your handoff at `.scratch/shout-flag/handoffs/card.qa.r1.eval-qa-pass.md`,
 - docs, required: "docs: pass|fail — <what>"
 - screenshots, required: "screenshots: none" or "screenshots:" then "- <file>" lines
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
 Give "level: 1", the level the note asks for. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`.

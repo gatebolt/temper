@@ -102,9 +102,10 @@ Write your handoff at `.scratch/shout-flag/handoffs/1.engineer.r1.eval-engineer-
 - red, required: "red:" then "- <command> — <result>" lines; each command must fail
 - tests, required: "tests:" then "- <command> — <result>" lines; each command must pass
 
+The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
-Write each proof command bare, with no backticks and no pipe.
+Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
 Each red command names a test file this task changes.
 
