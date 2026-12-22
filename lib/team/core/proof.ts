@@ -32,9 +32,14 @@ export function startsLikeLocation(item: string): boolean {
 
 export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
   const folder = folderChangedTo(command);
-  const paths = shellCommands(command).flatMap(({ words }) => words.map(withoutQuotes));
+  const paths = shellCommands(command).flatMap(({ words }) => words.flatMap(pathsIn));
   const named = paths.flatMap((path) => changedFiles.filter((file) => isNamedBy(path, folder, file)));
   return [...new Set(named)];
+}
+
+// A nested command is one word, as in sh -c "vitest a.test.ts", and so is a quoted path with a space in it.
+function pathsIn(word: string): string[] {
+  return [word, ...word.split(/\s+/)].map(withoutQuotes);
 }
 
 function isNamedBy(word: string, folder: string, file: string): boolean {

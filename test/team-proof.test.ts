@@ -88,6 +88,16 @@ for (const [what, command, planned] of [
   });
 }
 
+for (const [what, command] of [
+  ['a container', 'docker compose exec app sh -c "cd /app && vitest a.test.ts --run"'],
+  ['another shell', 'bash -c "vitest a.test.ts --run"'],
+  ['brackets', '(vitest a.test.ts --run)'],
+] as const) {
+  test(`testFilesIn: a file is found in a command nested in ${what}`, () => {
+    assert.deepEqual(testFilesIn(command, ['lib/a.ts', 'a.test.ts']), ['a.test.ts']);
+  });
+}
+
 for (const [what, command, planned] of [
   ['another package', 'cd other && node --test test/a.test.js', 'pkg/test/a.test.js'],
   ['another package, by its absolute folder', 'cd /work/other && node --test test/a.test.js', 'pkg/test/a.test.js'],
