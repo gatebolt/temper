@@ -31,6 +31,9 @@ const noteHeader: NoteHeader = {
 };
 
 const rootCauseHandoff = [
+  'from: investigator',
+  'to: watcher',
+  'about: the whole card, round 1',
   'cause: toCsv joins fields with a comma and never quotes them',
   'reproduce: node --test test/export-csv.test.ts — 1 fail, two columns became three',
   'evidence:',
@@ -42,6 +45,9 @@ const rootCauseHandoff = [
 ].join('\n');
 
 const investigateHandoff = [
+  'from: investigator',
+  'to: watcher',
+  'about: the whole card, round 1',
   'path: B',
   'affects: every card',
   'cause: the gate runs before the dependencies are installed',
@@ -58,8 +64,15 @@ export const investigator: RoleSpec = {
   keys,
   validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
   examples: [
-    { text: rootCauseHandoff, facts: { ...bugFacts, note: { ...noteHeader, reason: 'root-cause' } } },
     {
+      task: 'card',
+      round: 1,
+      text: rootCauseHandoff,
+      facts: { ...bugFacts, note: { ...noteHeader, reason: 'root-cause' } },
+    },
+    {
+      task: 'card',
+      round: 1,
       text: investigateHandoff,
       facts: {
         ...bugFacts,

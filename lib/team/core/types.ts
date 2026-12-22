@@ -79,7 +79,7 @@ export type DoneHandoff = HandoffName & {
   previous: PreviousAnswer[];
 };
 export type StuckHandoff = HandoffName & { kind: 'stuck'; command: string; error: string; commit: string | null };
-export type QuestionHandoff = HandoffName & { kind: 'question'; questions: string[] };
+export type QuestionHandoff = HandoffName & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
 type ReviewRange = `${string}..${string}`;
@@ -112,7 +112,7 @@ export type RoleSpec = {
   findingPrefix: 'R' | 'C' | 'W' | null;
   keys: (context: RoleContext) => readonly KeyRule[];
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
-  examples: readonly { text: string; facts: HandoffFacts }[];
+  examples: readonly { task: TaskRef; round: number; text: string; facts: HandoffFacts }[];
 };
 export type NoteFile =
   | { note: null; restarts: readonly []; notePath: null }

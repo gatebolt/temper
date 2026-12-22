@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { HandoffFacts, Invocation, Note, NoteFile, NoteHeader, Restart, Role } from '../lib/team/core/types.ts';
+import {
+  ROLES,
+  type HandoffFacts,
+  type Invocation,
+  type Note,
+  type NoteFile,
+  type NoteHeader,
+  type Restart,
+  type Role,
+} from '../lib/team/core/types.ts';
 
 type Changes = Partial<Pick<HandoffFacts, 'cardType'>> & (NoteFile | Record<never, never>);
 
@@ -69,6 +78,44 @@ test('the rules say who the session is and where the card lands', () => {
   const block = rulesBlock(invocation('engineer'));
   assert.match(block, /You are the Engineer on card KAN-12, task 2, round 1/);
   assert.match(block, /`main`/);
+});
+
+for (const role of ROLES) {
+  test(`${role}: the rules print the three lines its handoff starts with, done or stuck`, () => {
+    const lines = `\nfrom: ${role}\nto: watcher\nabout: task 2, round 1\n`;
+    assert.equal(rulesBlock(invocation(role)).split(lines).length - 1, 2);
+  });
+}
+
+test('a session that answers is told to write to the asker, about what the question is about, and to the watcher when stuck', () => {
+  const question: Note = {
+    from: 'engineer',
+    to: 'architect',
+    about: { role: null, task: 4, round: 3 },
+    reason: 'question',
+    questions: ['which port?'],
+  };
+  const block = rulesBlock(invocation('architect', noteFile(question)));
+  assert.match(block, /^from: architect\nto: engineer\nabout: task 4, round 3$/m);
+  assert.match(block, /^from: architect\nto: watcher\nabout: task 4, round 3$/m);
+});
+
+test("a spike's Researcher is told to write to the user", () => {
+  const block = rulesBlock(invocation('researcher', { cardType: 'spike' }));
+  assert.match(block, /^from: researcher\nto: user\nabout: task 2, round 1$/m);
+});
+
+test('a role is told the to line of each person it may ask, and of no one else', () => {
+  assert.match(
+    rulesBlock(invocation('reviewer')),
+    /the one person you ask: `to: architect`, `to: tech-lead`, `to: researcher`\./,
+  );
+  assert.match(rulesBlock(invocation('researcher')), /the one person you ask: `to: user`\./);
+});
+
+test("the example is marked as another session's, so a role keeps its own first three lines", () => {
+  const block = rulesBlock(invocation('engineer'));
+  assert.match(block, /The example below is another session's, so keep your own first three lines\./);
 });
 
 test('each key is listed with its shape and whether it is required', () => {
@@ -305,7 +352,7 @@ test('the rules say the handoff holds only its keys, and anything else goes in t
   for (const role of ['check', 'architect'] as const) {
     assert.match(
       rulesBlock(invocation(role)),
-      /The handoff holds only these keys and their `- ` items, nothing else\. Say anything else in your summary line\./,
+      /After its first three lines, the handoff holds only these keys and their `- ` items, nothing else\. Say anything else in your summary line\./,
       role,
     );
   }

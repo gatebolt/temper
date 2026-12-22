@@ -1,6 +1,9 @@
+import { HEADER_KEYS } from './header.ts';
+import { shapeOf } from './key-shape.ts';
 import type { Fields, Refusal } from './types.ts';
 
-export type HandoffLines = { fields: Fields; questions: string[]; stuck: { error: string } | null };
+type Header = Record<(typeof HEADER_KEYS)[number], string>;
+export type HandoffLines = { header: Header; fields: Fields; questions: string[]; stuck: { error: string } | null };
 
 type Entry = { key: string; value: string; items: string[] };
 
@@ -19,9 +22,13 @@ export function readLines(text: string): HandoffLines | Refusal {
   if ('refused' in entries) return entries;
   const collected = collectEntries(entries);
   if ('refused' in collected) return collected;
-  if (stuckAt === -1) return { ...collected, stuck: null };
+  const header = readHeaderEntries(entries);
+  if ('refused' in header) return header;
+  const { fields, questions } = collected;
+  const read = { header, fields: withoutHeader(fields), questions };
+  if (stuckAt === -1) return { ...read, stuck: null };
   const error = stuckError(lines.slice(stuckAt));
-  return error === '' ? { refused: 'stuck is empty' } : { ...collected, stuck: { error } };
+  return error === '' ? { refused: 'stuck is empty' } : { ...read, stuck: { error } };
 }
 
 function readEntries(lines: string[]): Entry[] | Refusal {
@@ -42,6 +49,20 @@ function readEntries(lines: string[]): Entry[] | Refusal {
     entries.push({ key, value, items: [] });
   }
   return entries;
+}
+
+function readHeaderEntries(entries: readonly Entry[]): Header | Refusal {
+  if (HEADER_KEYS.some((key, index) => entries[index]?.key !== key))
+    return { refused: 'a handoff starts with from, to and about' };
+  const [from, to, about] = entries;
+  const listed = [from, to, about].find(({ value }) => value === '');
+  if (listed !== undefined)
+    return { refused: `${listed.key}: expected ${shapeOf({ key: listed.key, shape: 'value', required: true })}` };
+  return { from: from.value, to: to.value, about: about.value };
+}
+
+function withoutHeader(fields: Fields): Fields {
+  return Object.fromEntries(Object.entries(fields).filter(([key]) => !HEADER_KEYS.some((known) => known === key)));
 }
 
 function collectEntries(entries: Entry[]): { fields: Fields; questions: string[] } | Refusal {

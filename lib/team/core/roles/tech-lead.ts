@@ -18,6 +18,20 @@ export const techLead: RoleSpec = {
   keys: () => KEYS,
   validate: ({ fields }) => positiveCountProblem(fields, 'tasks'),
   examples: [
-    { text: ['points: 3', `plan: ${planPath('export-csv')}`, 'tasks: 2', 'done', ''].join('\n'), facts: planFacts },
+    {
+      task: 'card',
+      round: 1,
+      text: [
+        'from: tech-lead',
+        'to: watcher',
+        'about: the whole card, round 1',
+        'points: 3',
+        `plan: ${planPath('export-csv')}`,
+        'tasks: 2',
+        'done',
+        '',
+      ].join('\n'),
+      facts: planFacts,
+    },
   ],
 };

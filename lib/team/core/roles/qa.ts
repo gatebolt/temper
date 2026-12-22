@@ -84,6 +84,9 @@ function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
 }
 
 const failedHandoff = [
+  'from: qa',
+  'to: watcher',
+  'about: the whole card, round 1',
   'level: 2',
   'result: fail',
   'criteria:',
@@ -110,5 +113,7 @@ export const qa: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   validate,
-  examples: [{ text: failedHandoff, facts: { ...STORY_FACTS, note: levelNote, changedFiles: [] } }],
+  examples: [
+    { task: 'card', round: 1, text: failedHandoff, facts: { ...STORY_FACTS, note: levelNote, changedFiles: [] } },
+  ],
 };

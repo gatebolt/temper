@@ -20,5 +20,20 @@ export const architect: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   validate: ({ fields }) => positiveCountProblem(fields, 'files'),
-  examples: [{ text: [`design: ${designPath('export-csv')}`, 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
+  examples: [
+    {
+      task: 'card',
+      round: 1,
+      text: [
+        'from: architect',
+        'to: watcher',
+        'about: the whole card, round 1',
+        `design: ${designPath('export-csv')}`,
+        'files: 4',
+        'done',
+        '',
+      ].join('\n'),
+      facts: designFacts,
+    },
+  ],
 };

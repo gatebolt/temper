@@ -6,6 +6,7 @@ import { findingIdsOf, noteFirstLine, noteText } from '../lib/team/core/note.ts'
 import { restartText } from '../lib/team/core/restart.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { Finding, HandoffFacts, Note, NoteHeader, Restart } from '../lib/team/core/types.ts';
+import { handoffText } from './helpers/handoff-text.ts';
 
 const toEngineer: NoteHeader = { from: 'watcher', to: 'engineer', about: { role: 'engineer', task: 2, round: 2 } };
 const toInvestigator: NoteHeader = {
@@ -197,9 +198,12 @@ function reply(previous: readonly string[]): ReturnType<typeof readHandoff> {
     'findings: none',
     'previous:',
     ...previous.map((answer) => `- ${answer}`),
-    'done',
   ];
-  return readHandoff('2.reviewer.r2.s1.md', lines.join('\n'), replyFacts);
+  return readHandoff(
+    '2.reviewer.r2.s1.md',
+    handoffText({ from: 'reviewer', about: 'task 2, round 2' }, lines),
+    replyFacts,
+  );
 }
 
 test('a review reply that answers every finding of the note is read', () => {

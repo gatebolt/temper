@@ -4,6 +4,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note } from '../lib/team/core/types.ts';
+import { handoffText } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = {
   ...STORY_FACTS,
@@ -12,9 +13,7 @@ const facts: HandoffFacts = {
   changedFiles: ['lib/csv.ts', 'test/csv.test.ts'],
 };
 
-function handoff(...lines: string[]): string {
-  return [...lines, 'done'].join('\n');
-}
+const TASK_ONE = 'task 1, round 1';
 
 test('the building roles load their skills', () => {
   assert.deepEqual(ROLE_SPECS.engineer.skills, ['superpowers:test-driven-development', 'temper:stack-skills']);
@@ -30,7 +29,10 @@ const RED = ['red:', '- node --test test/csv.test.ts — 1 fail'];
 const TESTS = ['tests:', '- node --test test/csv.test.ts — 3 pass'];
 
 function engineer(lines: string[], changes: Partial<HandoffFacts> = {}): ReturnType<typeof readHandoff> {
-  return readHandoff('1.engineer.r1.s1.md', handoff(...lines), { ...facts, ...changes });
+  return readHandoff('1.engineer.r1.s1.md', handoffText({ from: 'engineer', about: TASK_ONE }, lines), {
+    ...facts,
+    ...changes,
+  });
 }
 
 function assertEngineerRefused(read: ReturnType<typeof readHandoff>, reason: string): void {
@@ -110,7 +112,11 @@ const RANGE = 'aaaaaaa..bbbbbbb';
 const BLOCKING = '- blocking: R1 lib/csv.ts:3 the separator is hard-coded';
 
 function review(lines: string[], note: Note | null = null): ReturnType<typeof readHandoff> {
-  return readHandoff('1.reviewer.r1.s1.md', handoff(...lines), { ...facts, reviewRange: RANGE, note });
+  return readHandoff('1.reviewer.r1.s1.md', handoffText({ from: 'reviewer', about: TASK_ONE }, lines), {
+    ...facts,
+    reviewRange: RANGE,
+    note,
+  });
 }
 
 function assertReviewRefused(read: ReturnType<typeof readHandoff>, reason: string): void {
@@ -168,7 +174,10 @@ test('Reviewer: previous missing an id from the note is refused', () => {
 const NOTHING = 'docs: none — nothing user-facing changed';
 
 function writer(lines: string[], changedFiles: string[]): ReturnType<typeof readHandoff> {
-  return readHandoff('card.tech-writer.r1.s1.md', handoff(...lines), { ...facts, changedFiles });
+  return readHandoff('card.tech-writer.r1.s1.md', handoffText({ from: 'tech-writer' }, lines), {
+    ...facts,
+    changedFiles,
+  });
 }
 
 function assertWriterRefused(read: ReturnType<typeof readHandoff>, reason: string): void {

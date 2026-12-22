@@ -4,22 +4,41 @@ import { readDoneHandoff } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Fields, HandoffFacts, HandoffName, Note, RoleSpec } from '../lib/team/core/types.ts';
+import {
+  PARTIES,
+  ROLES,
+  type Fields,
+  type HandoffFacts,
+  type HandoffName,
+  type Note,
+  type Party,
+  type Role,
+  type RoleSpec,
+} from '../lib/team/core/types.ts';
+import { handoffText } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, criteria: ['C1'], designFiles: null, changedFiles: [] };
 
-function handoff(...lines: string[]): string {
-  return [...lines, 'done'].join('\n');
-}
+const AGREED_TO_ASK: Record<Role, readonly Party[]> = {
+  researcher: ['user'],
+  architect: ['researcher', 'user'],
+  'tech-lead': ['architect', 'researcher', 'user'],
+  engineer: ['architect', 'tech-lead', 'researcher', 'user'],
+  reviewer: ['architect', 'tech-lead', 'researcher'],
+  'tech-writer': ['architect', 'researcher', 'user'],
+  qa: ['architect', 'researcher', 'user'],
+  check: ['architect', 'tech-lead', 'researcher'],
+  investigator: ['architect', 'researcher'],
+};
 
 for (const spec of Object.values(ROLE_SPECS)) {
   test(`${spec.role}: has an example`, () => {
     assert.ok(spec.examples.length > 0);
   });
 
-  spec.examples.forEach(({ text, facts: exampleFacts }, index) => {
+  spec.examples.forEach(({ task, round, text, facts: exampleFacts }, index) => {
     test(`${spec.role}: example ${index + 1} reads back as done`, () => {
-      const read = readHandoff(`card.${spec.role}.r1.a1b2.md`, text, exampleFacts);
+      const read = readHandoff(`${task}.${spec.role}.r${round}.a1b2.md`, text, exampleFacts);
       assert.equal('refused' in read ? read.refused : read.kind, 'done');
     });
   });
@@ -28,7 +47,11 @@ for (const spec of Object.values(ROLE_SPECS)) {
     const error = ['ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/x: Not Found', 'version: 2.0.0', '', 'done'].join(
       '\n',
     );
-    const read = readHandoff(`3.${spec.role}.r2.a1b2.md`, handoff('command: pnpm install', `stuck: ${error}`), facts);
+    const text = handoffText({ from: spec.role, about: 'task 3, round 2' }, [
+      'command: pnpm install',
+      `stuck: ${error}`,
+    ]);
+    const read = readHandoff(`3.${spec.role}.r2.a1b2.md`, text, facts);
     assert.deepEqual(read, {
       task: 3,
       role: spec.role,
@@ -44,7 +67,11 @@ for (const spec of Object.values(ROLE_SPECS)) {
   test(`${spec.role}: a handoff of questions alone is a question handoff`, () => {
     const read = readHandoff(
       `card.${spec.role}.r1.a1b2.md`,
-      handoff('question:', '- which port?', '- keep the old flag?'),
+      handoffText({ from: spec.role, to: AGREED_TO_ASK[spec.role][0] }, [
+        'question:',
+        '- which port?',
+        '- keep the old flag?',
+      ]),
       facts,
     );
     assert.deepEqual(read, {
@@ -53,13 +80,109 @@ for (const spec of Object.values(ROLE_SPECS)) {
       round: 1,
       sessionId: 'a1b2',
       kind: 'question',
+      to: AGREED_TO_ASK[spec.role][0],
       questions: ['which port?', 'keep the old flag?'],
     });
   });
 }
 
+for (const role of ROLES) {
+  for (const party of PARTIES) {
+    const allowed = AGREED_TO_ASK[role].includes(party);
+    test(`${role}: a question to ${party} is ${allowed ? 'accepted' : 'refused'}`, () => {
+      const text = handoffText({ from: role, to: party }, ['question: which port?']);
+      assert.equal('kind' in readHandoff(`card.${role}.r1.a1b2.md`, text, facts), allowed);
+    });
+  }
+}
+
+const askedByArchitect: Note = {
+  from: 'architect',
+  to: 'engineer',
+  about: { role: 'check', task: 5, round: 3 },
+  reason: 'question',
+  questions: ['which port?'],
+};
+const STUCK_LINES = ['command: pnpm test', 'stuck: boom'];
+
+for (const [what, from, header, lines, note, reason] of [
+  [
+    'a from other than the role of the file',
+    'engineer',
+    { from: 'architect' },
+    STUCK_LINES,
+    null,
+    "from: architect, but this is the engineer's handoff",
+  ],
+  ['a done handoff to someone else', 'engineer', { to: 'user' }, [], null, 'to: expected "to: watcher"'],
+  [
+    'a stuck handoff to the asker',
+    'engineer',
+    { to: 'architect' },
+    STUCK_LINES,
+    askedByArchitect,
+    'to: expected "to: watcher"',
+  ],
+  ['an answer to anyone but the asker', 'engineer', {}, [], askedByArchitect, 'to: expected "to: architect"'],
+  [
+    'a done handoff about another round',
+    'engineer',
+    { about: 'task 2, round 2' },
+    [],
+    null,
+    'about: expected "about: task 2, round 1"',
+  ],
+  [
+    'a stuck handoff about another task',
+    'engineer',
+    { about: 'task 3, round 1' },
+    STUCK_LINES,
+    null,
+    'about: expected "about: task 2, round 1"',
+  ],
+  [
+    'a question about the whole card',
+    'engineer',
+    { to: 'user', about: 'the whole card, round 1' },
+    ['question: why?'],
+    null,
+    'about: expected "about: task 2, round 1"',
+  ],
+  [
+    'an answer about anything but the question',
+    'engineer',
+    { to: 'architect' },
+    [],
+    askedByArchitect,
+    'about: expected "about: check, task 5, round 3"',
+  ],
+  [
+    'a question to someone the role may not ask',
+    'reviewer',
+    { to: 'user' },
+    ['question: why?'],
+    null,
+    'to: a reviewer asks one of architect, tech-lead, researcher: user',
+  ],
+  [
+    'a question to the watcher',
+    'engineer',
+    {},
+    ['question: why?'],
+    null,
+    'to: an engineer asks one of architect, tech-lead, researcher, user: watcher',
+  ],
+] satisfies [string, Role, Partial<Parameters<typeof handoffText>[0]>, string[], Note | null, string][]) {
+  test(`readHandoff: ${what} is refused`, () => {
+    const text = handoffText({ from, about: 'task 2, round 1', ...header }, lines);
+    assert.deepEqual(readHandoff(`2.${from}.r1.a1b2.md`, text, { ...facts, note }), {
+      refused: `${from} handoff: ${reason}`,
+    });
+  });
+}
+
 function architect(...lines: string[]): ReturnType<typeof readHandoff> {
-  return readHandoff('card.architect.r1.a1b2.md', handoff(...lines), facts);
+  return readHandoff('card.architect.r1.a1b2.md', handoffText({ from: 'architect' }, lines), facts);
 }
 
 test('a stuck handoff may name the commit it saved', () => {
@@ -98,11 +221,6 @@ for (const [what, lines, reason] of [
     'commit: expected "commit: <sha>"',
   ],
   [
-    'a question beside other keys',
-    ['design: d.md', 'files: 2', 'question: why?'],
-    'question: a handoff that asks a question has no other keys',
-  ],
-  [
     'an unknown key',
     ['design: d.md', 'files: 2', 'notes: x', 'extra: y'],
     'unknown keys notes, extra; the keys are design, files',
@@ -116,8 +234,15 @@ for (const [what, lines, reason] of [
   });
 }
 
+test('readHandoff: a question beside other keys is refused', () => {
+  const text = handoffText({ from: 'architect', to: 'user' }, ['design: d.md', 'files: 2', 'question: why?']);
+  assert.deepEqual(readHandoff('card.architect.r1.a1b2.md', text, facts), {
+    refused: 'architect handoff: question: a handoff that asks a question has no other keys',
+  });
+});
+
 test('readHandoff: a bad file name is refused by its name', () => {
-  assert.deepEqual(readHandoff('card.architect.md', handoff('files: 2'), facts), {
+  assert.deepEqual(readHandoff('card.architect.md', handoffText({ from: 'architect' }, ['files: 2']), facts), {
     refused: 'card.architect.md: a handoff is named <task>.<role>.r<round>.<session>.md, task a number or card',
   });
 });

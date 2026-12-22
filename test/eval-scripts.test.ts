@@ -231,7 +231,7 @@ function keptHandoff(repo: string, name: string, text: string): string {
 }
 
 const ENGINEER_HANDOFF =
-  'commit: abc1234\nred:\n- node --test test/greet.test.js — 1 fail\ntests:\n- node --test test/greet.test.js — 2 pass\ndone\n';
+  'from: engineer\nto: watcher\nabout: task 1, round 1\ncommit: abc1234\nred:\n- node --test test/greet.test.js — 1 fail\ntests:\n- node --test test/greet.test.js — 2 pass\ndone\n';
 
 test("an engineer's red test is held to the files the run really changed", () => {
   const kept = tempDir('kept-');
@@ -263,7 +263,7 @@ test("a reviewer's findings are held to the files of the range it reviewed", () 
   const handoff = keptHandoff(
     repo,
     '1.reviewer.r1.eval-reviewer.md',
-    'diff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
+    'from: reviewer\nto: watcher\nabout: task 1, round 1\ndiff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
   );
   assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), { lines: [`ok ${handoff}`], refused: false });
 });

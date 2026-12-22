@@ -84,7 +84,7 @@ function shownExamples(role: Role, message: string): Example[] {
 }
 
 const PROOF_RULES = [BARE_COMMAND, PROOF_ITEM_SHAPE];
-const ALWAYS_ALLOWED_KEYS = ['question', 'stuck', 'command', 'commit', 'done'];
+const ALWAYS_ALLOWED_KEYS = ['from', 'to', 'about', 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
 const SKILL_MENTION = /`([a-z0-9-]+:[a-z0-9-]+)`/g;
@@ -131,8 +131,8 @@ test('every role has a spec and a brief, and every brief is a role or the shared
 
 test('every example parses under its facts', () => {
   for (const role of ROLES) {
-    ROLE_SPECS[role].examples.forEach(({ text, facts }, index) => {
-      const read = readHandoff(handoffName({ task: 1, role, round: 1, sessionId: 's1' }), text, facts);
+    ROLE_SPECS[role].examples.forEach(({ task, round, text, facts }, index) => {
+      const read = readHandoff(handoffName({ task, role, round, sessionId: 's1' }), text, facts);
       assert.ok(!('refused' in read), `${role} example ${index}: ${'refused' in read ? read.refused : ''}`);
     });
   }

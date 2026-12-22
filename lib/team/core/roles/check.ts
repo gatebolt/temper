@@ -36,6 +36,9 @@ function checkProblem(handoff: DoneHandoff, facts: HandoffFacts): string | null 
 }
 
 const cleanHandoff = [
+  'from: check',
+  'to: watcher',
+  'about: the whole card, round 1',
   'verdict: clean',
   'gates:',
   '- pnpm typecheck — no errors',
@@ -48,6 +51,9 @@ const cleanHandoff = [
 ].join('\n');
 
 const fixRoundHandoff = [
+  'from: check',
+  'to: watcher',
+  'about: the whole card, round 2',
   'verdict: clean',
   'gates:',
   '- pnpm typecheck — no errors',
@@ -80,7 +86,7 @@ export const check: RoleSpec = {
   keys: () => KEYS,
   validate: checkProblem,
   examples: [
-    { text: cleanHandoff, facts: STORY_FACTS },
-    { text: fixRoundHandoff, facts: fixRoundFacts },
+    { task: 'card', round: 1, text: cleanHandoff, facts: STORY_FACTS },
+    { task: 'card', round: 2, text: fixRoundHandoff, facts: fixRoundFacts },
   ],
 };

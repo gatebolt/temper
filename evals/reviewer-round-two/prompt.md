@@ -39,7 +39,7 @@ When you start containers, the compose project already has its name, and the wat
 
 A tool is anything outside the repo's tracked files: a binary, a key, the network, Docker, a hook or the machine itself. When a tool fails, you leave it as it is and end your session stuck, with the command and its raw error. A fix to a tool hides the fault from the person who can mend it for every card. Do the same for anything else outside your job that stops you. Give the raw error, not a guess or a workaround. A failing test while you build is normal work, not a reason to stop.
 
-When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and name who should answer it, as your role text says. A question ends your session, so first look for the answer in the card, the repo and its docs.
+When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation. Put the one person who should answer it on the `to` line, as your role text says. A question ends your session, so first look for the answer in the card, the repo and its docs.
 
 Nobody can answer here. Where a loaded skill would ask the user, take its first option and record it as a ruling in your summary line.
 
@@ -94,27 +94,48 @@ Read the note at `.scratch/cut-names/notes/eval-reviewer-round-two.md` before an
 
 When the card has a design, it is at `.scratch/cut-names/design.md`. The plan is at `.scratch/cut-names/plan.md`.
 
-Write your handoff at `.scratch/cut-names/handoffs/1.reviewer.r2.eval-reviewer-round-two.md`, with these keys:
+Write your handoff at `.scratch/cut-names/handoffs/1.reviewer.r2.eval-reviewer-round-two.md`. Copy these three lines to its start, exactly:
+
+```text
+from: reviewer
+to: watcher
+about: task 1, round 2
+```
+
+Then give these keys:
 
 - diff, required: "diff: <value>"
 - verdict, required: "verdict: <value>", one of clean, blocking
 - findings, required: "findings:" then "- <item>" lines
 - previous, required: "previous:" then "- <item>" lines
 
-The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
+After its first three lines, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>".
 
 The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
 
-When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
+When you cannot finish, the handoff starts with these three lines instead:
+
+```text
+from: reviewer
+to: watcher
+about: task 1, round 2
+```
+
+Then it has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line.
+
+A handoff that asks starts with the same three lines, with the second one naming the one person you ask: `to: architect`, `to: tech-lead`, `to: researcher`. Then it has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 
 Load these skills before you start: `temper:review-checklist`, `temper:stack-skills`.
 
-A finished handoff looks like this:
+The example below is another session's, so keep your own first three lines. A finished handoff looks like this:
 
 ```text
+from: reviewer
+to: watcher
+about: task 1, round 2
 diff: 4f1c2ab..7a3c9e2
 verdict: clean
 previous:

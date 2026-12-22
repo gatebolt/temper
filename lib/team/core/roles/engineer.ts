@@ -31,6 +31,9 @@ function validate({ proof }: DoneHandoff, facts: HandoffFacts): string | null {
 }
 
 const storyHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 1',
   'commit: 4f1c2ab',
   'red:',
   '- node --test test/export-csv.test.ts — 1 fail, toCsv is not defined',
@@ -40,11 +43,21 @@ const storyHandoff = [
   '',
 ].join('\n');
 
-const choreHandoff = ['commit: 2d8e4a1', 'tests:', '- node --test test/export-csv.test.ts — 3 pass', 'done', ''].join(
-  '\n',
-);
+const choreHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 1',
+  'commit: 2d8e4a1',
+  'tests:',
+  '- node --test test/export-csv.test.ts — 3 pass',
+  'done',
+  '',
+].join('\n');
 
 const fixHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 2',
   'commit: 7a3c9e2',
   'red:',
   '- node --test test/export-csv.test.ts — 1 fail, a field with a comma split into two columns',
@@ -71,8 +84,8 @@ export const engineer: RoleSpec = {
   keys,
   validate,
   examples: [
-    { text: storyHandoff, facts: STORY_FACTS },
-    { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' } },
-    { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote } },
+    { task: 1, round: 1, text: storyHandoff, facts: STORY_FACTS },
+    { task: 1, round: 1, text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' } },
+    { task: 1, round: 2, text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote } },
   ],
 };

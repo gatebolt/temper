@@ -4,13 +4,14 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, NoteHeader } from '../lib/team/core/types.ts';
+import { handoffText } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
 
 type Read = ReturnType<typeof readHandoff>;
 
 function read(role: string, lines: readonly string[], changes: Partial<HandoffFacts> = {}): Read {
-  return readHandoff(`card.${role}.r1.s1.md`, [...lines, 'done'].join('\n'), { ...facts, ...changes });
+  return readHandoff(`card.${role}.r1.s1.md`, handoffText({ from: role }, lines), { ...facts, ...changes });
 }
 
 function assertRefused(result: Read, role: string, reason: string): void {

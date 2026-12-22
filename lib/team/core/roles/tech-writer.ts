@@ -51,6 +51,9 @@ const HELP_TEXT_FINDING: BlockingFinding = {
 };
 
 const writtenHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 1',
   'commit: c07d5e9',
   'docs:',
   '- README.md',
@@ -61,7 +64,18 @@ const writtenHandoff = [
   '',
 ].join('\n');
 
-const fixRoundHandoff = ['commit: e41b0f7', 'docs:', '- README.md', 'previous:', '- W1 fixed', 'done', ''].join('\n');
+const fixRoundHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'commit: e41b0f7',
+  'docs:',
+  '- README.md',
+  'previous:',
+  '- W1 fixed',
+  'done',
+  '',
+].join('\n');
 
 const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
@@ -75,7 +89,14 @@ const fixRoundFacts: HandoffFacts = {
   },
 };
 
-const nothingToWrite = ['docs: none — nothing user-facing changed', 'done', ''].join('\n');
+const nothingToWrite = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'docs: none — nothing user-facing changed',
+  'done',
+  '',
+].join('\n');
 
 export const techWriter: RoleSpec = {
   role: 'tech-writer',
@@ -84,8 +105,8 @@ export const techWriter: RoleSpec = {
   keys: () => KEYS,
   validate,
   examples: [
-    { text: writtenHandoff, facts: docsFacts },
-    { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },
-    { text: fixRoundHandoff, facts: fixRoundFacts },
+    { task: 'card', round: 1, text: writtenHandoff, facts: docsFacts },
+    { task: 'card', round: 1, text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },
+    { task: 'card', round: 2, text: fixRoundHandoff, facts: fixRoundFacts },
   ],
 };

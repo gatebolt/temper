@@ -4,14 +4,15 @@ import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY 
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
-import { taskText } from './header.ts';
+import { expectedAbout, headerLines, replyTo, STUCK_READER, taskText, toLine } from './header.ts';
 import { shapeOf } from './key-shape.ts';
 import { fencedText } from './markdown.ts';
+import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
-import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec } from './types.ts';
+import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Party, type RoleSpec } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
@@ -31,7 +32,7 @@ export function rulesBlock(invocation: Invocation): string {
     keysSection(invocation, rules),
     findingsSection(spec, invocation, rules),
     rulesBeyondKeys(invocation),
-    otherEndingsSection(),
+    otherEndingsSection(invocation),
     skillsSection(spec),
     exampleSection(bestExample(spec, invocation, rules)),
   ];
@@ -53,16 +54,24 @@ function noteSection({ note, restarts, notePath }: Invocation): string {
 
 function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {
   return [
-    `Write your handoff at \`${handoffPath(invocation)}\`, with these keys:`,
+    `Write your handoff at \`${handoffPath(invocation)}\`. Copy these three lines to its start, exactly:`,
+    '',
+    startLines(invocation, replyTo(invocation.role, invocation)),
+    '',
+    'Then give these keys:',
     '',
     ...rules.map(keyLine),
     '',
-    'The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.',
+    'After its first three lines, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.',
     'The last line is `done`, alone.',
     ...(rules.some(({ proof }) => proof !== undefined)
       ? ['', `Run and write each proof command ${BARE_COMMAND}. Its exit code in the session log is the proof.`]
       : []),
   ].join('\n');
+}
+
+function startLines({ role, task, round, note }: Invocation, to: Party): string {
+  return fencedText(headerLines({ from: role, to, about: expectedAbout({ task, round }, note) }).join('\n'));
 }
 
 function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
@@ -104,12 +113,24 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rule
   return lines.join(' ');
 }
 
-function otherEndingsSection(): string {
+function otherEndingsSection(invocation: Invocation): string {
+  return [
+    'When you cannot finish, the handoff starts with these three lines instead:',
+    startLines(invocation, STUCK_READER),
+    [
+      `Then it has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
+      'The error may run over many lines, up to the done line.',
+    ].join(' '),
+    questionRule(invocation),
+  ].join('\n\n');
+}
+
+function questionRule({ role }: Invocation): string {
+  const toLines = MAY_ASK[role].map((party) => `\`${toLine(party)}\``).join(', ');
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
-    `When you cannot finish, the handoff has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
-    'The error may run over many lines, up to the done line.',
-    `A handoff that asks has only ${question}, one question each, with its options and your recommendation.`,
+    `A handoff that asks starts with the same three lines, with the second one naming the one person you ask: ${toLines}.`,
+    `Then it has only ${question}, one question each, with its options and your recommendation.`,
   ].join(' ');
 }
 
@@ -133,5 +154,5 @@ function noteReason({ note }: Pick<HandoffFacts, 'note'>): string | null {
 }
 
 function exampleSection({ text }: Example): string {
-  return `A finished handoff looks like this:\n\n${fencedText(text.trimEnd())}`;
+  return `The example below is another session's, so keep your own first three lines. A finished handoff looks like this:\n\n${fencedText(text.trimEnd())}`;
 }

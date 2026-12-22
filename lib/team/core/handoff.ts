@@ -1,4 +1,5 @@
 import { readDoneHandoff } from './done-handoff.ts';
+import { readHeader } from './handoff-header.ts';
 import { QUESTION, readLines, type HandoffLines } from './handoff-lines.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -20,11 +21,13 @@ function readNamedHandoff(name: HandoffName, text: string, facts: HandoffFacts):
   const spec = ROLE_SPECS[name.role];
   const lines = readLines(text);
   if ('refused' in lines) return lines;
+  const header = readHeader(name, lines, facts);
+  if ('refused' in header) return header;
   if (isStuck(lines)) return readStuck(name, lines);
   if (lines.questions.length === 0) return readDoneHandoff(spec, name, lines.fields, facts);
   if (Object.keys(lines.fields).length > 0)
     return { refused: `${QUESTION}: a handoff that asks a question has no other keys` };
-  return { ...name, kind: 'question', questions: lines.questions };
+  return { ...name, kind: 'question', to: header.to, questions: lines.questions };
 }
 
 function isStuck(lines: HandoffLines): lines is StuckLines {

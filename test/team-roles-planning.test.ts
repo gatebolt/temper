@@ -4,20 +4,16 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts } from '../lib/team/core/types.ts';
+import { handoffText } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
-
-function handoff(...lines: string[]): string {
-  return [...lines, 'done'].join('\n');
-}
 
 const SOURCE = '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library"';
 
 type ResearchChanges = { sources?: string[]; options?: string[] };
 
-function research(changes: ResearchChanges): string {
-  const { sources = [SOURCE], options = ['- BullMQ', '- pg-boss'] } = changes;
-  return handoff(
+function researchLines({ sources = [SOURCE], options = ['- BullMQ', '- pg-boss'] }: ResearchChanges): string[] {
+  return [
     'topic: Which queue fits?',
     'research: .scratch/pick-queue/research/queue.md',
     'sources:',
@@ -25,7 +21,11 @@ function research(changes: ResearchChanges): string {
     'options:',
     ...options,
     'recommendation: pg-boss',
-  );
+  ];
+}
+
+function research(changes: ResearchChanges): string {
+  return handoffText({ from: 'researcher' }, researchLines(changes));
 }
 
 test('the planning roles load their skills', () => {
@@ -40,14 +40,18 @@ test('Researcher: the subject of the research is the topic key', () => {
 });
 
 test('Researcher: a question alone is a question handoff', () => {
-  const read = readHandoff('card.researcher.r1.s1.md', handoff('question: Which queue fits?'), facts);
+  const read = readHandoff(
+    'card.researcher.r1.s1.md',
+    handoffText({ from: 'researcher', to: 'user' }, ['question: Which queue fits?']),
+    facts,
+  );
   assert.deepEqual('kind' in read && read.kind === 'question' && read.questions, ['Which queue fits?']);
 });
 
 test('Researcher: a question beside the finished research is refused', () => {
   const read = readHandoff(
     'card.researcher.r1.s1.md',
-    research({}).replace('topic:', 'question: may I use Redis?\ntopic:'),
+    handoffText({ from: 'researcher', to: 'user' }, ['question: may I use Redis?', ...researchLines({})]),
     facts,
   );
   assert.deepEqual(read, { refused: 'researcher handoff: question: a handoff that asks a question has no other keys' });
@@ -83,7 +87,7 @@ for (const files of ['0', 'four', '2.5']) {
   test(`Architect: files ${files} is refused`, () => {
     const read = readHandoff(
       'card.architect.r1.s1.md',
-      handoff('design: .scratch/csv/design.md', `files: ${files}`),
+      handoffText({ from: 'architect' }, ['design: .scratch/csv/design.md', `files: ${files}`]),
       facts,
     );
     assert.deepEqual(read, { refused: `architect handoff: files: a whole number above 0: ${files}` });
@@ -93,7 +97,7 @@ for (const files of ['0', 'four', '2.5']) {
 test('Tech lead: points 4 is refused, naming the points allowed', () => {
   const read = readHandoff(
     'card.tech-lead.r1.s1.md',
-    handoff('points: 4', 'plan: .scratch/csv/plan.md', 'tasks: 2'),
+    handoffText({ from: 'tech-lead' }, ['points: 4', 'plan: .scratch/csv/plan.md', 'tasks: 2']),
     facts,
   );
   assert.deepEqual(read, { refused: 'tech-lead handoff: points: 4 is not one of 1|2|3|5|8|13' });
@@ -102,7 +106,7 @@ test('Tech lead: points 4 is refused, naming the points allowed', () => {
 test('Tech lead: tasks 0 is refused', () => {
   const read = readHandoff(
     'card.tech-lead.r1.s1.md',
-    handoff('points: 3', 'plan: .scratch/csv/plan.md', 'tasks: 0'),
+    handoffText({ from: 'tech-lead' }, ['points: 3', 'plan: .scratch/csv/plan.md', 'tasks: 0']),
     facts,
   );
   assert.deepEqual(read, { refused: 'tech-lead handoff: tasks: a whole number above 0: 0' });
