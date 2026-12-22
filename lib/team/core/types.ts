@@ -59,10 +59,16 @@ export type Note = NoteHeader &
     | { reason: 'ci-failed'; log: string }
     | { reason: 'conflict'; files: [string, ...string[]] }
   );
+export const ATTEMPTS = [1, 2] as const;
 export type Restart = NoteHeader &
   (
     | { reason: 'answer'; questions: string[]; answer: string }
-    | { reason: 'retry' | 'handoff-refused'; attempt: 1 | 2; why: string; savedCommit: string | null }
+    | {
+        reason: 'retry' | 'handoff-refused';
+        attempt: (typeof ATTEMPTS)[number];
+        why: string;
+        savedCommit: string | null;
+      }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type DoneHandoff = HandoffName & {

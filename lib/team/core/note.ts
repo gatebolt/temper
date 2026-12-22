@@ -6,7 +6,7 @@ import { restartText } from './restart.ts';
 import type { Note, Restart } from './types.ts';
 
 type QuietNote = Extract<Note, { reason: 'quiet-session' }>;
-type UnlistedNote = Exclude<
+type NoteWithoutFixList = Exclude<
   Note,
   { findings: unknown } | { failures: unknown } | { changes: unknown } | { files: unknown }
 >;
@@ -58,10 +58,10 @@ function bodyLines(note: Note): string[] {
   if ('failures' in note) return listLines('failures', note.failures);
   if ('changes' in note) return listLines('changes', note.changes);
   if ('files' in note) return listLines('files', note.files);
-  return unlistedLines(note);
+  return linesWithoutFixList(note);
 }
 
-function unlistedLines(note: UnlistedNote): string[] {
+function linesWithoutFixList(note: NoteWithoutFixList): string[] {
   switch (note.reason) {
     case 'investigate':
       return [`problem: ${note.problem}`];

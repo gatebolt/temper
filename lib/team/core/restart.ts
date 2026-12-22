@@ -1,9 +1,7 @@
 import { QUESTION } from './handoff-lines.ts';
 import { headerLines } from './header.ts';
 import { valueOrListLines } from './line-parts.ts';
-import type { Restart } from './types.ts';
-
-const MOST_ATTEMPTS = 2;
+import { ATTEMPTS, type Restart } from './types.ts';
 
 export const RESTART_PREFIXES: Record<Restart['reason'], string> = {
   answer: 'Answer:',
@@ -21,5 +19,5 @@ function bodyLines(restart: Restart): string[] {
   }
   const { attempt, why, savedCommit } = restart;
   const savedWork = savedCommit === null ? [] : [`saved work: ${savedCommit}`];
-  return [`attempt: ${attempt} of ${MOST_ATTEMPTS}`, `why: ${why}`, ...savedWork];
+  return [`attempt: ${attempt} of ${ATTEMPTS.length}`, `why: ${why}`, ...savedWork];
 }

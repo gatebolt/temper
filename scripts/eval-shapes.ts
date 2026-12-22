@@ -1,4 +1,4 @@
-import { PARTIES, ROLES, type Note, type Restart } from '../lib/team/core/types.ts';
+import { ATTEMPTS, PARTIES, ROLES, type Note, type Restart } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;
 export type JsonObject = Record<string, unknown>;
@@ -62,7 +62,7 @@ const NOTE_FIELDS: Record<Note['reason'], FieldTests> = {
   conflict: { files: isFilledTextList },
 };
 
-const RETRY_FIELDS: FieldTests = { attempt: isOneOf([1, 2]), why: isText, savedCommit: orNull(isText) };
+const RETRY_FIELDS: FieldTests = { attempt: isOneOf(ATTEMPTS), why: isText, savedCommit: orNull(isText) };
 
 const RESTART_FIELDS: Record<Restart['reason'], FieldTests> = {
   answer: { questions: isFilledTextList, answer: isText },
@@ -79,7 +79,7 @@ function hasExactly(value: JsonObject, keys: readonly string[]): boolean {
   return present.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-const isNoteOf =
+const hasHeaderAndReasonFields =
   (fieldsByReason: Record<string, FieldTests>): Test =>
   (value) => {
     if (!isObject(value)) return false;
@@ -88,6 +88,6 @@ const isNoteOf =
     return hasFields(fields, { ...HEADER_FIELDS, ...fieldsByReason[reason] });
   };
 
-export const isNote = isNoteOf(NOTE_FIELDS);
-const isRestart = isNoteOf(RESTART_FIELDS);
+export const isNote = hasHeaderAndReasonFields(NOTE_FIELDS);
+const isRestart = hasHeaderAndReasonFields(RESTART_FIELDS);
 export const isRestartList: Test = (value) => Array.isArray(value) && value.every(isRestart);
