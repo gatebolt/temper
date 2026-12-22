@@ -15,7 +15,7 @@ import {
 import type { Context, Env } from './paths.ts';
 import { SHELLS, parseShell, unwrap } from './shell.ts';
 import type { Command } from './shell.ts';
-import { checkWatcher } from './watcher.ts';
+import { checkWatcher, isBoardCommand } from './watcher.ts';
 
 export { parseShell } from './shell.ts';
 export type { BoardAccess, Context } from './paths.ts';
@@ -121,7 +121,7 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
   });
   if (program === 'git') checkGit(args, env, cwd);
   else if (program === 'gh') checkGh(args);
-  else if (program === 'temper-board') checkBoard(args, env);
+  else if (isBoardCommand(words[0])) checkBoard(args, env);
   else if (program === 'docker' || program === 'docker-compose') checkDocker(program, args, env, cwd);
   else if (HTTP_CLIENTS.has(program)) checkHttp(args, env);
   else {

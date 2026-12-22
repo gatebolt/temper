@@ -443,6 +443,48 @@ test('a read-only board denies every other verb and says why', async () => {
   }
 });
 
+const BOARD_STARTS = [
+  'node /plug/bin/temper-board',
+  'env node /plug/bin/temper-board',
+  'node /plug/lib/bin/temper-board.ts',
+  'node /plug/dist/lib/bin/temper-board.js',
+  '/plug/lib/bin/temper-board.ts',
+  'node --no-warnings /plug/bin/temper-board',
+  'node --env-file x /plug/bin/temper-board',
+  'node --import ./x.js /plug/bin/temper-board',
+  'bun /plug/bin/temper-board',
+  'bun --smol /plug/bin/temper-board',
+  'bun run temper-board',
+  'bun run /plug/lib/bin/temper-board.ts',
+  'pnpm temper-board',
+  'yarn temper-board',
+  'npx temper-board',
+];
+const startedEveryWay = (verb) => [
+  ...BOARD_STARTS.map((start) => `${start} ${verb} --project ${PROJECT}`),
+  `sh -c "node /plug/bin/temper-board ${verb} --project ${PROJECT}"`,
+];
+
+test('a read-only board denies a writing verb however temper-board is started', async () => {
+  const context = await contextWith('read.json', 'read');
+  for (const command of startedEveryWay('card-move')) {
+    const got = await decide('Bash', { command }, worktree, context);
+    assert.deepEqual(got, { decision: 'deny', reason: READ_ONLY_BOARD }, command);
+  }
+});
+
+test('a read-only board allows a reading verb however temper-board is started', async () => {
+  const context = await contextWith('read.json', 'read');
+  for (const command of startedEveryWay('card-get')) {
+    await assertAllowed(decide('Bash', { command }, worktree, context), command);
+  }
+});
+
+test('a card session moves its card however temper-board is started, within a card\'s limits', async () => {
+  for (const command of startedEveryWay('card-move')) await assertAllowed(bash(command, worktree), command);
+  for (const command of startedEveryWay('projects')) await assertDenied(bash(command, worktree), command);
+});
+
 test('a writable board still lets a card session move its card', async () => {
   await assertAllowed(bash(`temper-board card-move --project ${PROJECT} --json '{"ref":"#1"}'`, worktree), 'card-move');
 });
