@@ -46,7 +46,7 @@ function requireRegular(file: string) {
 }
 
 // The subagents' transcripts sit beside the main one, in <session id>/subagents/.
-function subagentFiles(file: string) {
+export function subagentFiles(file: string) {
   return subagentEntries(file, /^agent-.*\.jsonl$/);
 }
 

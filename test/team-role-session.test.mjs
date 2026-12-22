@@ -12,6 +12,7 @@ import { noteText } from '../lib/team/core/note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { notePathFor, sessionFiles } from '../lib/team/role-command.ts';
 import { startRole } from '../lib/team/role-session.ts';
+import { readSessionLog } from '../lib/team/session-log.ts';
 import { readSnapshots } from '../lib/team/worktree-snapshots.ts';
 import { alive } from './helpers/alive.mjs';
 import { IDENTITY } from './helpers/board-fixture.mjs';
@@ -519,6 +520,21 @@ describe('a role session', { concurrency: true }, () => {
     const [before, afterEdit] = calls.map(({ id }) => snapshots.get(id));
     assert.ok(before && afterEdit);
     assert.notEqual(before, afterEdit);
+  });
+
+  test("what the session ran is read back from claude's log", async () => {
+    const t = rig();
+    const session = await t.start([
+      { bash: 'echo two > a.txt' }, { bash: 'grep nothing-here a.txt' }, { bash: 'exit 4' },
+      { skill: 'superpowers:test-driven-development' }, RESULT,
+    ]);
+    await ended(session);
+    const read = readSessionLog(t.home, session.order.invocation.sessionId, {});
+    assert.deepEqual(read.commands.map(({ exit }) => exit), ['passed', 'failed', 'failed']);
+    assert.deepEqual(read.skills, ['superpowers:test-driven-development']);
+    const noMatch = readFileSync(t.logOf(session), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      .find(({ toolUseResult }) => toolUseResult?.exitMeaning === 'no_match');
+    assert.equal(noMatch.message.content[0].is_error, false);
   });
 
   for (const commit of [true, false]) {

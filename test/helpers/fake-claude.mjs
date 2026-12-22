@@ -133,8 +133,11 @@ const bash = (command) => {
   if (reasons.length) return fail(id, 'PreToolUse:Bash hook error: ' + reasons[0]);
   const { status, stdout, stderr } = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
   const output = [stdout, stderr].map((text) => text.trimEnd()).filter(Boolean).join('\\n');
-  if (status !== 0) return fail(id, ['Exit code ' + status, output].filter(Boolean).join('\\n'));
-  answer(id, output || '(Bash completed with no output)', { stdout: stdout.trimEnd(), stderr: stderr.trimEnd(), interrupted: false, isImage: false, noOutputExpected: false }, { is_error: false });
+  // Claude Code doesn't call a search that matched nothing an error, though it exited 1.
+  const noMatch = status === 1 && command.startsWith('grep ') && !output;
+  if (status !== 0 && !noMatch) return fail(id, ['Exit code ' + status, output].filter(Boolean).join('\\n'));
+  const meaning = noMatch ? { returnCodeInterpretation: 'No matches found', exitMeaning: 'no_match' } : {};
+  answer(id, output || '(Bash completed with no output)', { stdout: stdout.trimEnd(), stderr: stderr.trimEnd(), interrupted: false, isImage: false, ...meaning, noOutputExpected: false }, { is_error: false });
 };
 const writeHandoff = ({ handoff, commit }) => {
   const [, file] = argv[1].match(/^Write your handoff at \`([^\`]+)\`/m);
