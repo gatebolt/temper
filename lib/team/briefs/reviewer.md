@@ -27,7 +27,7 @@ Give each blocking finding the file and line where it sits, and say what is wron
 
 ## Where you stop
 
-You change no file in the card's worktree. To see the first test fail, make a temporary folder with `mktemp -d`, and add a worktree there at the commit before the task with `git worktree add`. That commit has no test yet, so copy in the task's test files, run them, and see them fail for the reason the task states. Then remove the worktree. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
+You change no file in the card's worktree. To see the first test fail, make a temporary folder with `mktemp -d`, and unpack the commit before the task there with `git archive <commit> | tar -x -C <folder>`. That commit has no test yet, so copy in the task's test files, run them, and see them fail for the reason the task states. Then remove the folder. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
 
 ## Your questions
 
