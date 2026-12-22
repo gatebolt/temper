@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { HandoffFacts, Note } from '../lib/team/core/types.ts';
+import type { HandoffFacts, Note, NoteHeader } from '../lib/team/core/types.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
 
@@ -109,9 +109,11 @@ for (const [what, changes, reason] of [
   });
 }
 
+const toQa: NoteHeader = { from: 'watcher', to: 'qa', about: { role: null, task: 'card', round: 1 } };
+
 for (const note of [
-  { reason: 'qa-level', level: 1 },
-  { reason: 'qa-failed', level: 1, failures: ['C1'] },
+  { ...toQa, reason: 'qa-level', level: 1 },
+  { ...toQa, reason: 'qa-failed', level: 1, failures: ['C1'] },
 ] satisfies Note[]) {
   test(`QA: a level other than the ${note.reason} note's is refused`, () => {
     assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');
@@ -119,7 +121,7 @@ for (const note of [
 }
 
 test('QA: with no note level, any level is accepted', () => {
-  assert.equal('kind' in qa({ level: '3' }, { reason: 'answer', text: 'yes' }), true);
+  assert.equal('kind' in qa({ level: '3' }, { ...toQa, reason: 'question', questions: ['which port?'] }), true);
 });
 
 const GATES = facts.gates.map((gate) => `${gate} — clean`);
@@ -165,8 +167,13 @@ test('Check: blocking with no blocking finding is refused', () => {
   assertRefused(check(GATES, 'blocking'), 'check', 'verdict: blocking needs at least one blocking finding');
 });
 
-const ROOT_CAUSE: Note = { reason: 'root-cause' };
-const INVESTIGATE: Note = { reason: 'investigate', about: 'the watcher stops' };
+const toInvestigator: NoteHeader = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: null, task: 'card', round: 1 },
+};
+const ROOT_CAUSE: Note = { ...toInvestigator, reason: 'root-cause' };
+const INVESTIGATE: Note = { ...toInvestigator, reason: 'investigate', problem: 'the watcher stops' };
 const EVIDENCE = ['evidence:', '- lib/csv.ts:3 — the comma is written raw', '- git log -1 -- lib/csv.ts – one commit'];
 const ROOT_CAUSE_LINES = [
   'cause: fields are not quoted',

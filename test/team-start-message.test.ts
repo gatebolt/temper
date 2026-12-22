@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+import type { HandoffFacts, Invocation, Note, NoteFile, NoteHeader, Restart, Role } from '../lib/team/core/types.ts';
 
-type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
+type Changes = Partial<Pick<HandoffFacts, 'cardType'>> & (NoteFile | Record<never, never>);
+
+const RANGE = '9b2e0d1..4f1c2ab';
 
 function invocation(role: Role, changes: Changes = {}): Invocation {
   return {
-    role,
+    ...(role === 'reviewer' ? { role, reviewRange: RANGE } : { role, reviewRange: null }),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 2,
@@ -17,14 +19,29 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     base: 'main',
     cardType: 'story',
     note: null,
+    restarts: [],
     notePath: null,
-    reviewRange: null,
     gates: ['pnpm typecheck', 'pnpm test'],
     ...changes,
   };
 }
 
+function noteFile(note: Note | null, restarts: readonly Restart[] = []): NoteFile {
+  return { note, restarts, notePath: '.scratch/export-csv/note.md' };
+}
+
+const toInvestigator: NoteHeader = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: null, task: 'card', round: 1 },
+};
+const rootCauseNote: Note = { ...toInvestigator, reason: 'root-cause' };
+const investigateNote: Note = { ...toInvestigator, reason: 'investigate', problem: 'x' };
+
 const reviewNote: Note = {
+  from: 'reviewer',
+  to: 'reviewer',
+  about: { role: 'engineer', task: 2, round: 2 },
   reason: 'review-blocking',
   task: 2,
   round: 1,
@@ -32,6 +49,16 @@ const reviewNote: Note = {
     { id: 'R1', severity: 'blocking', location: 'lib/export/csv.ts:12', text: 'a comma splits a field' },
     { id: 'R2', severity: 'minor', location: null, text: 'the test name is vague' },
   ],
+};
+
+const retry: Restart = {
+  from: 'watcher',
+  to: 'reviewer',
+  about: { role: 'reviewer', task: 2, round: 2 },
+  reason: 'retry',
+  attempt: 2,
+  why: 'the session crashed',
+  savedCommit: null,
 };
 
 test('the rules name the handoff path from the slug and the handoff name', () => {
@@ -67,7 +94,14 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
 });
 
 test('QA is told the level its note asks for', () => {
-  const block = rulesBlock(invocation('qa', { note: { reason: 'qa-level', level: 3 }, notePath: 'n.md' }));
+  const qaNote: Note = {
+    from: 'watcher',
+    to: 'qa',
+    about: { role: null, task: 'card', round: 1 },
+    reason: 'qa-level',
+    level: 3,
+  };
+  const block = rulesBlock(invocation('qa', noteFile(qaNote)));
   assert.match(block, /Give "level: 3", the level the note asks for\./);
   assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
 });
@@ -111,7 +145,7 @@ test('a proof key asks for the command and its result, and whether the command m
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
-  const block = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
+  const block = rulesBlock(invocation('investigator', noteFile(rootCauseNote)));
   assert.match(block, /- reproduce, required: "reproduce: <command> — <result>"; the command must fail/);
   assert.match(
     block,
@@ -151,7 +185,7 @@ test('a role that writes no findings is not told their format', () => {
 });
 
 test('a fix round answers every finding in the note under previous', () => {
-  const block = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: '.scratch/export-csv/note.md' }));
+  const block = rulesBlock(invocation('reviewer', noteFile(reviewNote)));
   assert.match(block, /- previous, required: "previous:" then "- <item>" lines/);
   assert.match(
     block,
@@ -178,10 +212,24 @@ test('the rules name the skills to load, and none when the role has none', () =>
 });
 
 test('the rules give the note path and its first line', () => {
-  const block = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: '.scratch/export-csv/note.md' }));
+  const block = rulesBlock(invocation('reviewer', noteFile(reviewNote)));
   assert.match(block, /`\.scratch\/export-csv\/note\.md`/);
   assert.match(block, /Its first line is `Review blocking on task 2, round 1:`\./);
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), /note/);
+});
+
+test('a restarted session is told the first line of its restart, and still answers the findings of its note', () => {
+  const block = rulesBlock(invocation('reviewer', noteFile(reviewNote, [retry])));
+  assert.match(block, /Its first line is `Retry:`\./);
+  assert.match(block, /The note lists R1, R2: answer each one under previous/);
+});
+
+test('a restarted session with no job note is still sent to its note', () => {
+  const block = rulesBlock(invocation('engineer', noteFile(null, [retry])));
+  assert.match(
+    block,
+    /Read the note at `\.scratch\/export-csv\/note\.md` before anything else\. Its first line is `Retry:`\./,
+  );
 });
 
 function examplesIn(block: string): number {
@@ -189,17 +237,15 @@ function examplesIn(block: string): number {
 }
 
 test('each session sees exactly one example, the one that best matches it', () => {
-  const rootCause = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
+  const rootCause = rulesBlock(invocation('investigator', noteFile(rootCauseNote)));
   assert.match(rootCause, /^reproduce: /m);
   assert.doesNotMatch(rootCause, /^path: /m);
-  const investigate = rulesBlock(
-    invocation('investigator', { note: { reason: 'investigate', about: 'x' }, notePath: 'n.md' }),
-  );
+  const investigate = rulesBlock(invocation('investigator', noteFile(investigateNote)));
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
   assert.doesNotMatch(chore, /^red:$/m);
   assert.match(chore, /^tests:$/m);
-  const fixRound = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: 'n.md' }));
+  const fixRound = rulesBlock(invocation('reviewer', noteFile(reviewNote)));
   assert.match(fixRound, /^previous:$/m);
   for (const block of [rootCause, investigate, chore, fixRound, rulesBlock(invocation('tech-writer'))]) {
     assert.equal(examplesIn(block), 1);
@@ -230,7 +276,7 @@ test('the Tech lead is given the plan lines that code reads', () => {
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {
-  assert.match(rulesBlock(invocation('reviewer', { reviewRange: '9b2e0d1..4f1c2ab' })), /`9b2e0d1\.\.4f1c2ab`/);
+  assert.match(rulesBlock(invocation('reviewer')), /`9b2e0d1\.\.4f1c2ab`/);
 });
 
 test('the Check is given the gate commands its proof is checked against', () => {

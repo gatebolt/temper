@@ -1,4 +1,4 @@
-import type { HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
+import type { HandoffFacts, KeyRule, NoteHeader, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
@@ -23,6 +23,12 @@ function keys({ note }: RoleContext): readonly KeyRule[] {
 }
 
 const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };
+
+const noteHeader: NoteHeader = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: null, task: 'card', round: 1 },
+};
 
 const rootCauseHandoff = [
   'cause: toCsv joins fields with a comma and never quotes them',
@@ -52,10 +58,13 @@ export const investigator: RoleSpec = {
   keys,
   validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
   examples: [
-    { text: rootCauseHandoff, facts: { ...bugFacts, note: { reason: 'root-cause' } } },
+    { text: rootCauseHandoff, facts: { ...bugFacts, note: { ...noteHeader, reason: 'root-cause' } } },
     {
       text: investigateHandoff,
-      facts: { ...bugFacts, note: { reason: 'investigate', about: 'the typecheck gate fails on every card' } },
+      facts: {
+        ...bugFacts,
+        note: { ...noteHeader, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
+      },
     },
   ],
 };

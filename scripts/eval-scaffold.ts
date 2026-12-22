@@ -26,9 +26,9 @@ export function scaffoldScript(evalsDir: string, caseDir: string, invocation: In
   ].join('\n');
 }
 
-function noteLines({ note, notePath }: Invocation): string[] {
-  if (note === null) return [];
-  const text = `${noteText(note)}\n\n${NOTE_NO_BOARD}`;
+function noteLines({ note, restarts, notePath }: Invocation): string[] {
+  if (notePath === null) return [];
+  const text = `${noteText(note, restarts)}\n\n${NOTE_NO_BOARD}`;
   if (text.split('\n').includes(NOTE_END)) throw new Error(`the note for ${notePath} has a line ${NOTE_END}`);
   const path = shellWord(notePath);
   return [`mkdir -p ${dirname(path)}`, `cat > ${path} <<'${NOTE_END}'`, text, NOTE_END];

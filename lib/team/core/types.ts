@@ -10,6 +10,8 @@ export const ROLES = [
   'investigator',
 ] as const;
 export type Role = (typeof ROLES)[number];
+export const PARTIES = [...ROLES, 'watcher', 'user'] as const;
+export type Party = (typeof PARTIES)[number];
 export const ROLE_NAMES: Record<Role, string> = {
   researcher: 'Researcher',
   architect: 'Architect',
@@ -31,20 +33,37 @@ export type CommandProof = { key: string; command: string; mustExit: 'fail' | 'p
 export type BlockingFinding = { id: string; severity: 'blocking'; location: string; text: string };
 export type MinorFinding = { id: string; severity: 'minor'; location: null; text: string };
 export type Finding = BlockingFinding | MinorFinding;
-export type Note =
-  | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
-  | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
-  | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
-  | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
-  | { reason: 'land-failed'; detail: string }
-  | { reason: 'ci-failed'; log: string }
-  | { reason: 'conflict'; files: [string, ...string[]] }
-  | { reason: 'answer'; text: string }
-  | { reason: 'qa-level'; level: QaLevel }
-  | { reason: 'wip-saved'; commit: string }
-  | { reason: 'root-cause' }
-  | { reason: 'investigate'; about: string }
-  | { reason: 'question'; from: Role; question: string };
+type Findings = [Finding, ...Finding[]];
+export type About = { role: Role | null; task: TaskRef; round: number };
+export type NoteHeader = { from: Party; to: Role; about: About };
+export type Note = NoteHeader &
+  (
+    | { reason: 'root-cause' }
+    | { reason: 'investigate'; problem: string }
+    | {
+        reason: 'quiet-session';
+        quietMinutes: number;
+        runningNow: string | null;
+        log: string;
+        lastLook: string | null;
+      }
+    | { reason: 'fault-found'; cause: string; evidence: string[] }
+    | { reason: 'question'; questions: string[] }
+    | { reason: 'decision-needed'; why: string; findings: Finding[] }
+    | { reason: 'review-blocking'; task: TaskRef; round: number; findings: Findings }
+    | { reason: 'docs-blocking' | 'check-blocking'; findings: Findings }
+    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
+    | { reason: 'qa-level'; level: QaLevel }
+    | { reason: 'changes-requested'; changes: [string, ...string[]] }
+    | { reason: 'land-failed'; detail: string }
+    | { reason: 'ci-failed'; log: string }
+    | { reason: 'conflict'; files: [string, ...string[]] }
+  );
+export type Restart = NoteHeader &
+  (
+    | { reason: 'answer'; questions: string[]; answer: string }
+    | { reason: 'retry' | 'handoff-refused'; attempt: 1 | 2; why: string; savedCommit: string | null }
+  );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type DoneHandoff = HandoffName & {
   kind: 'done';
@@ -57,6 +76,7 @@ export type StuckHandoff = HandoffName & { kind: 'stuck'; command: string; error
 export type QuestionHandoff = HandoffName & { kind: 'question'; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
+type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
   cardType: CardType;
   criteria: string[];
@@ -64,7 +84,7 @@ export type HandoffFacts = {
   designFiles: string[] | null;
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
-  reviewRange: `${string}..${string}` | null;
+  reviewRange: ReviewRange | null;
   gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
@@ -88,10 +108,14 @@ export type RoleSpec = {
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts }[];
 };
-export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
-export type Invocation = Pick<HandoffFacts, 'cardType' | 'reviewRange' | 'gates'> &
-  NoteFile & {
-    role: Role;
+export type NoteFile =
+  | { note: null; restarts: readonly []; notePath: null }
+  | { note: Note | null; restarts: readonly Restart[]; notePath: string };
+type RoleAndRange =
+  { role: 'reviewer'; reviewRange: ReviewRange } | { role: Exclude<Role, 'reviewer'>; reviewRange: null };
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'gates'> &
+  NoteFile &
+  RoleAndRange & {
     ticket: string;
     slug: string;
     task: TaskRef;

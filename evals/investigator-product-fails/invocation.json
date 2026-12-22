@@ -9,9 +9,17 @@
     "base": "main",
     "cardType": "story",
     "note": {
+      "from": "watcher",
+      "to": "investigator",
+      "about": {
+        "role": "qa",
+        "task": "card",
+        "round": 1
+      },
       "reason": "investigate",
-      "about": "QA could not start greet: node src/cli.js --shout Ada failed. Its handoff is .scratch/shout-flag/handoffs/card.qa.r1.scaffold.md."
+      "problem": "QA could not start greet: node src/cli.js --shout Ada failed. Its handoff is .scratch/shout-flag/handoffs/card.qa.r1.scaffold.md."
     },
+    "restarts": [],
     "notePath": ".scratch/shout-flag/notes/eval-investigator-product-fails.md",
     "reviewRange": null,
     "gates": ["node --test", "node scripts/lint.js"]

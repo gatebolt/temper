@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { ROLES, type CardType, type HandoffFacts, type Invocation } from '../lib/team/core/types.ts';
 import {
+  isEmptyList,
   isNote,
   isObject,
   isOneOf,
+  isRestartList,
+  isTaskRef,
   isText,
   isTextList,
   isWholeAboveZero,
+  orNull,
   type JsonObject,
   type Test,
 } from './eval-shapes.ts';
@@ -19,11 +23,6 @@ type Check = { test: Test; is: string };
 const CARD_TYPES: readonly CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike'];
 const REVIEW_RANGE = /^\S+\.\.\S+$/;
 
-const orNull =
-  (test: Test): Test =>
-  (value) =>
-    value === null || test(value);
-
 const TEXT: Check = { test: isText, is: 'a non-empty string' };
 const TEXT_LIST: Check = { test: isTextList, is: 'a list of non-empty strings' };
 
@@ -31,12 +30,13 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   role: { test: isOneOf(ROLES), is: `one of ${ROLES.join(', ')}` },
   ticket: TEXT,
   slug: TEXT,
-  task: { test: (value) => value === 'card' || isWholeAboveZero(value), is: '"card" or a whole number above 0' },
+  task: { test: isTaskRef, is: '"card" or a whole number above 0' },
   round: { test: isWholeAboveZero, is: 'a whole number above 0' },
   sessionId: { test: (value) => isText(value) && !String(value).includes('.'), is: 'a string with no dot' },
   base: TEXT,
   cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
-  note: { test: orNull(isNote), is: "null or a note with its reason's fields" },
+  note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
+  restarts: { test: isRestartList, is: "a list of restarts with their header and their reason's fields" },
   notePath: { test: orNull(isText), is: 'null or a path' },
   reviewRange: {
     test: orNull((value) => typeof value === 'string' && REVIEW_RANGE.test(value)),
@@ -71,7 +71,8 @@ function caseProblem(value: unknown): string | null {
   return (
     fieldsProblem('invocation', invocation, INVOCATION_CHECKS) ??
     fieldsProblem('facts', facts, FACTS_CHECKS) ??
-    notePathProblem(invocation)
+    notePathProblem(invocation) ??
+    reviewRangeProblem(invocation)
   );
 }
 
@@ -89,6 +90,15 @@ function fieldsProblem(where: string, value: JsonObject, checks: Record<string, 
   return wrong === undefined ? null : `${where}.${wrong[0]} is not ${wrong[1].is}`;
 }
 
-function notePathProblem({ note, notePath }: JsonObject): string | null {
-  return (note === null) === (notePath === null) ? null : 'invocation.notePath is set exactly when there is a note';
+function notePathProblem({ note, restarts, notePath }: JsonObject): string | null {
+  const hasNote = note !== null || !isEmptyList(restarts);
+  return hasNote === (notePath !== null)
+    ? null
+    : 'invocation.notePath is set exactly when there is a note or a restart';
+}
+
+function reviewRangeProblem({ role, reviewRange }: JsonObject): string | null {
+  return (role === 'reviewer') === (reviewRange !== null)
+    ? null
+    : 'invocation.reviewRange is set exactly when the role is reviewer';
 }

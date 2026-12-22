@@ -1,20 +1,26 @@
-import type { Note } from '../lib/team/core/types.ts';
-import { ROLES } from '../lib/team/core/types.ts';
+import { PARTIES, ROLES, type Note, type Restart } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;
 export type JsonObject = Record<string, unknown>;
+type FieldTests = Record<string, Test>;
 
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const isText: Test = (value) => typeof value === 'string' && value !== '';
 export const isTextList: Test = (value) => Array.isArray(value) && value.every(isText);
 export const isWholeAboveZero: Test = (value) => Number.isInteger(value) && Number(value) > 0;
+export const isTaskRef: Test = (value) => value === 'card' || isWholeAboveZero(value);
+export const orNull =
+  (test: Test): Test =>
+  (value) =>
+    value === null || test(value);
 export const isOneOf =
   (choices: readonly unknown[]): Test =>
   (value) =>
     choices.includes(value);
 
-const isFilledTextList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
+export const isEmptyList: Test = (value) => Array.isArray(value) && value.length === 0;
+const isFilledTextList: Test = (value) => isTextList(value) && !isEmptyList(value);
 const isQaLevel = isOneOf([1, 2, 3]);
 
 const isFinding: Test = (value) =>
@@ -25,38 +31,63 @@ const isFinding: Test = (value) =>
   ((value.severity === 'blocking' && isText(value.location)) ||
     (value.severity === 'minor' && value.location === null));
 
-const isFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isFinding);
+const isFindingList: Test = (value) => Array.isArray(value) && value.every(isFinding);
+const isFilledFindingList: Test = (value) => isFindingList(value) && !isEmptyList(value);
 
-const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
-  'review-blocking': { task: isWholeAboveZero, round: isWholeAboveZero, findings: isFindingList },
-  'docs-blocking': { findings: isFindingList },
+const isAbout: Test = (value) =>
+  isObject(value) && hasFields(value, { role: orNull(isOneOf(ROLES)), task: isTaskRef, round: isWholeAboveZero });
+
+const HEADER_FIELDS: FieldTests = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
+
+const NOTE_FIELDS: Record<Note['reason'], FieldTests> = {
+  'root-cause': {},
+  investigate: { problem: isText },
+  'quiet-session': {
+    quietMinutes: isWholeAboveZero,
+    runningNow: orNull(isText),
+    log: isText,
+    lastLook: orNull(isText),
+  },
+  'fault-found': { cause: isText, evidence: isTextList },
+  question: { questions: isFilledTextList },
+  'decision-needed': { why: isText, findings: isFindingList },
+  'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFilledFindingList },
+  'docs-blocking': { findings: isFilledFindingList },
+  'check-blocking': { findings: isFilledFindingList },
   'qa-failed': { level: isQaLevel, failures: isFilledTextList },
-  'check-blocking': { findings: isFindingList },
+  'qa-level': { level: isQaLevel },
+  'changes-requested': { changes: isFilledTextList },
   'land-failed': { detail: isText },
   'ci-failed': { log: isText },
   conflict: { files: isFilledTextList },
-  answer: { text: isText },
-  'qa-level': { level: isQaLevel },
-  'wip-saved': { commit: isText },
-  'root-cause': {},
-  investigate: { about: isText },
-  question: { from: isOneOf(ROLES), question: isText },
 };
 
-export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {
+const RETRY_FIELDS: FieldTests = { attempt: isOneOf([1, 2]), why: isText, savedCommit: orNull(isText) };
+
+const RESTART_FIELDS: Record<Restart['reason'], FieldTests> = {
+  answer: { questions: isFilledTextList, answer: isText },
+  retry: RETRY_FIELDS,
+  'handoff-refused': RETRY_FIELDS,
+};
+
+function hasFields(value: JsonObject, fields: FieldTests): boolean {
+  return hasExactly(value, Object.keys(fields)) && Object.entries(fields).every(([key, test]) => test(value[key]));
+}
+
+function hasExactly(value: JsonObject, keys: readonly string[]): boolean {
   const present = Object.keys(value);
   return present.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function isReason(reason: unknown): reason is Note['reason'] {
-  return typeof reason === 'string' && Object.hasOwn(NOTE_FIELDS, reason);
-}
+const isNoteOf =
+  (fieldsByReason: Record<string, FieldTests>): Test =>
+  (value) => {
+    if (!isObject(value)) return false;
+    const { reason, ...fields } = value;
+    if (typeof reason !== 'string' || !Object.hasOwn(fieldsByReason, reason)) return false;
+    return hasFields(fields, { ...HEADER_FIELDS, ...fieldsByReason[reason] });
+  };
 
-export const isNote: Test = (value) => {
-  if (!isObject(value) || !isReason(value.reason)) return false;
-  const fields = NOTE_FIELDS[value.reason];
-  return (
-    hasExactly(value, ['reason', ...Object.keys(fields)]) &&
-    Object.entries(fields).every(([key, test]) => test(value[key]))
-  );
-};
+export const isNote = isNoteOf(NOTE_FIELDS);
+const isRestart = isNoteOf(RESTART_FIELDS);
+export const isRestartList: Test = (value) => Array.isArray(value) && value.every(isRestart);

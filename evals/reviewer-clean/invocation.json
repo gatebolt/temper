@@ -9,6 +9,7 @@
     "base": "main",
     "cardType": "story",
     "note": null,
+    "restarts": [],
     "notePath": null,
     "reviewRange": "review-from..review-to",
     "gates": ["node --test", "node scripts/lint.js"]

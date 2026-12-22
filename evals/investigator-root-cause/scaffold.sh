@@ -401,6 +401,9 @@ TEXT
 mkdir -p .scratch/trim-name/notes
 cat > .scratch/trim-name/notes/eval-investigator-root-cause.md <<'NOTE'
 Root cause:
+from: watcher
+to: investigator
+about: the whole card, round 1
 
 temper-board is not reachable in this eval: the card is card.md in the working directory.
 NOTE

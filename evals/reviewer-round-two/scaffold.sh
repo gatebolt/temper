@@ -418,6 +418,10 @@ write_cut_card
 mkdir -p .scratch/cut-names/notes
 cat > .scratch/cut-names/notes/eval-reviewer-round-two.md <<'NOTE'
 Review blocking on task 1, round 1:
+from: reviewer
+to: reviewer
+about: engineer, task 1, round 2
+findings:
 - blocking: R1 src/greet.js:2 a name of 21 characters is not cut, though C1 cuts every name longer than 20
 - minor: R2 a test of a name of exactly 20 characters would show the edge
 

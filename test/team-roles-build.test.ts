@@ -150,6 +150,9 @@ test('Reviewer: a finding location written with ./ matches the changed file', ()
 test('Reviewer: previous missing an id from the note is refused', () => {
   const finding = { severity: 'blocking', location: 'lib/csv.ts:3', text: 'wrong' } as const;
   const note: Note = {
+    from: 'reviewer',
+    to: 'reviewer',
+    about: { role: 'engineer', task: 1, round: 2 },
     reason: 'review-blocking',
     task: 1,
     round: 1,

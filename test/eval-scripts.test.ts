@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteText } from '../lib/team/core/note.ts';
-import type { Invocation } from '../lib/team/core/types.ts';
+import type { Invocation, Note, Restart } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
@@ -14,7 +14,7 @@ import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-const invocation: Invocation = {
+const invocation = {
   role: 'architect',
   ticket: 'EVAL-1',
   slug: 'greet-name',
@@ -24,10 +24,11 @@ const invocation: Invocation = {
   base: 'main',
   cardType: 'story',
   note: null,
+  restarts: [],
   notePath: null,
   reviewRange: null,
   gates: ['node --test'],
-};
+} satisfies Invocation;
 
 const architectCase: EvalCase = { invocation, facts: { criteria: ['C1'], designFiles: null } };
 
@@ -67,20 +68,92 @@ test('a case file with a wrong value is refused, naming the key', () => {
   assert.throws(() => readEvalCase(file), { message: `${file}: invocation.round is not a whole number above 0` });
 });
 
-test("a note without its reason's own fields is refused", () => {
-  const note = { reason: 'answer' };
-  const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
+const HEADER = { from: 'watcher', to: 'architect', about: { role: null, task: 'card', round: 1 } } as const;
+const FINDING = { id: 'R1', severity: 'blocking', location: 'src/a.js:1', text: 'wrong' } as const;
+const notePath = '.scratch/greet-name/notes/eval-architect.md';
+const answer: Restart = { ...HEADER, reason: 'answer', questions: ['Comma?'], answer: 'Greet with a comma.' };
+const retry: Restart = { ...HEADER, reason: 'retry', attempt: 2, why: 'it crashed', savedCommit: null };
+const question: Note = { ...HEADER, reason: 'question', questions: ['Comma?'] };
+
+for (const note of [
+  { ...HEADER, reason: 'root-cause' },
+  { ...HEADER, reason: 'investigate', problem: 'lint fails' },
+  { ...HEADER, reason: 'quiet-session', quietMinutes: 15, runningNow: null, log: 'a.jsonl', lastLook: null },
+  { ...HEADER, reason: 'fault-found', cause: 'no guard', evidence: ['src/a.js:1 — no guard'] },
+  question,
+  { ...HEADER, reason: 'decision-needed', why: 'still open', findings: [] },
+  { ...HEADER, reason: 'review-blocking', task: 'card', round: 1, findings: [FINDING] },
+  { ...HEADER, reason: 'docs-blocking', findings: [FINDING] },
+  { ...HEADER, reason: 'check-blocking', findings: [FINDING] },
+  { ...HEADER, reason: 'qa-failed', level: 1, failures: ['C1'] },
+  { ...HEADER, reason: 'qa-level', level: 1 },
+  { ...HEADER, reason: 'changes-requested', changes: ['rename it'] },
+  { ...HEADER, reason: 'land-failed', detail: 'behind main' },
+  { ...HEADER, reason: 'ci-failed', log: 'not ok 1' },
+  { ...HEADER, reason: 'conflict', files: ['src/a.js'] },
+] satisfies Note[]) {
+  test(`a case file with a ${note.reason} note is read`, () => {
+    const evalCase: EvalCase = { ...architectCase, invocation: { ...invocation, note, notePath } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
+for (const [what, note] of [
+  ["without its reason's own fields", { ...HEADER, reason: 'question' }],
+  ['from nobody', { ...question, from: 'boss' }],
+  ['to the user, who is not a role', { ...question, to: 'user' }],
+  ['about no round', { ...question, about: { role: null, task: 'card' } }],
+  ['of a reason that only restarts', answer],
+] satisfies [string, unknown][]) {
+  test(`a note ${what} is refused`, () => {
+    const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath } });
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.note is not null or a note with its header and its reason's fields`,
+    });
+  });
+}
+
+test('a case file with every kind of restart is read', () => {
+  const restarts: Restart[] = [
+    answer,
+    retry,
+    { ...retry, reason: 'handoff-refused', attempt: 1, savedCommit: '4f1c2ab' },
+  ];
+  const evalCase: EvalCase = { ...architectCase, invocation: { ...invocation, restarts, notePath } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
+test('a third attempt is refused', () => {
+  const restarts = [{ ...retry, attempt: 3 }];
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, restarts, notePath } });
   assert.throws(() => readEvalCase(file), {
-    message: `${file}: invocation.note is not null or a note with its reason's fields`,
+    message: `${file}: invocation.restarts is not a list of restarts with their header and their reason's fields`,
   });
 });
 
-test('a note path with no note is refused', () => {
-  const file = caseFile({ ...architectCase, invocation: { ...invocation, notePath: 'n.md' } });
-  assert.throws(() => readEvalCase(file), {
-    message: `${file}: invocation.notePath is set exactly when there is a note`,
+for (const [what, changes] of [
+  ['a note path with no note and no restart', { notePath }],
+  ['a restart with no note path', { restarts: [retry] }],
+] satisfies [string, object][]) {
+  test(`${what} is refused`, () => {
+    const file = caseFile({ ...architectCase, invocation: { ...invocation, ...changes } });
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.notePath is set exactly when there is a note or a restart`,
+    });
   });
-});
+}
+
+for (const [what, changes] of [
+  ['a reviewer with no range', { role: 'reviewer' }],
+  ['a range for another role', { reviewRange: 'review-from..review-to' }],
+] satisfies [string, object][]) {
+  test(`${what} is refused`, () => {
+    const file = caseFile({ ...architectCase, invocation: { ...invocation, ...changes } });
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.reviewRange is set exactly when the role is reviewer`,
+    });
+  });
+}
 
 function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
   const evals = tempDir('evals-');
@@ -107,15 +180,14 @@ test('a changed scaffold part makes the scaffold stale', () => {
   assert.deepEqual(staleFiles(evals), [join(dir, 'scaffold.sh')]);
 });
 
-test('the scaffold writes the note at its path and tags where the run starts', () => {
-  const note = { reason: 'answer', text: 'Greet with a comma.' } as const;
-  const notePath = '.scratch/greet-name/notes/eval-architect.md';
-  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note, notePath } });
+test('the scaffold writes the note, restarts too, at its path and tags where the run starts', () => {
+  const restarts = [answer];
+  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, restarts, notePath } });
   writeCaseFiles(evals);
   const workspace = tempDir('workspace-');
   const run = spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(note)}\n`));
+  assert.ok(readFileSync(join(workspace, notePath), 'utf8').startsWith(`${noteText(null, restarts)}\n`));
   assert.equal(git(workspace, 'tag', '--list'), 'eval-start\n');
 });
 

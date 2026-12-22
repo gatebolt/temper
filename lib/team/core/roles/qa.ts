@@ -96,13 +96,19 @@ const failedHandoff = [
   '',
 ].join('\n');
 
+const levelNote: Note = {
+  from: 'watcher',
+  to: 'qa',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'qa-level',
+  level: 2,
+};
+
 export const qa: RoleSpec = {
   role: 'qa',
   skills: [],
   findingPrefix: null,
   keys: () => KEYS,
   validate,
-  examples: [
-    { text: failedHandoff, facts: { ...STORY_FACTS, note: { reason: 'qa-level', level: 2 }, changedFiles: [] } },
-  ],
+  examples: [{ text: failedHandoff, facts: { ...STORY_FACTS, note: levelNote, changedFiles: [] } }],
 };

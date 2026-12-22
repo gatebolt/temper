@@ -34,10 +34,13 @@ function wordCount(text: string): number {
 type Example = RoleSpec['examples'][number];
 
 function invocationFor(role: Role, facts: HandoffFacts): Invocation {
-  const { cardType, note, reviewRange, gates } = facts;
-  const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
+  const { cardType, note, gates } = facts;
+  const noteFile =
+    note === null
+      ? ({ note, restarts: [], notePath: null } as const)
+      : { note, restarts: [], notePath: '.scratch/export-csv/notes/1.md' };
   return {
-    role,
+    ...(role === 'reviewer' ? { role, reviewRange: '9b2e0d1..4f1c2ab' } : { role, reviewRange: null }),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 1,
@@ -46,7 +49,6 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     base: 'main',
     cardType,
     ...noteFile,
-    reviewRange,
     gates,
   };
 }
@@ -56,6 +58,9 @@ function messageFor(role: Role, facts: HandoffFacts): string {
 }
 
 const fixNote: Note = {
+  from: 'check',
+  to: 'check',
+  about: { role: null, task: 'card', round: 2 },
   reason: 'check-blocking',
   findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
 };

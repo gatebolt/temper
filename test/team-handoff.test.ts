@@ -124,7 +124,15 @@ test('readHandoff: a bad file name is refused by its name', () => {
 
 const name: HandoffName = { task: 2, role: 'reviewer', round: 2, sessionId: 'a1b2' };
 const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;
-const reviewNote: Note = { reason: 'review-blocking', task: 2, round: 1, findings: [finding] };
+const reviewNote: Note = {
+  from: 'reviewer',
+  to: 'reviewer',
+  about: { role: 'engineer', task: 2, round: 2 },
+  reason: 'review-blocking',
+  task: 2,
+  round: 1,
+  findings: [finding],
+};
 
 function spec(changes: Partial<RoleSpec>): RoleSpec {
   return {

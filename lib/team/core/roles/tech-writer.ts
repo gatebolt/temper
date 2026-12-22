@@ -67,6 +67,9 @@ const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   changedFiles: ['README.md'],
   note: {
+    from: 'tech-writer',
+    to: 'tech-writer',
+    about: { role: null, task: 'card', round: 2 },
     reason: 'docs-blocking',
     findings: [HELP_TEXT_FINDING],
   },

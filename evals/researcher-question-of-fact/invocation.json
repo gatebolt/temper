@@ -9,10 +9,19 @@
     "base": "main",
     "cardType": "story",
     "note": {
-      "reason": "question",
       "from": "architect",
-      "question": "Is util.parseArgs stable in Node.js 20, and since which version is it no longer experimental? greet asks for Node 20 or newer in package.json."
+      "to": "researcher",
+      "about": {
+        "role": null,
+        "task": "card",
+        "round": 1
+      },
+      "reason": "question",
+      "questions": [
+        "Is util.parseArgs stable in Node.js 20, and since which version is it no longer experimental? greet asks for Node 20 or newer in package.json."
+      ]
     },
+    "restarts": [],
     "notePath": ".scratch/shout-flag/notes/eval-researcher-question-of-fact.md",
     "reviewRange": null,
     "gates": ["node --test", "node scripts/lint.js"]

@@ -9,6 +9,13 @@
     "base": "main",
     "cardType": "story",
     "note": {
+      "from": "reviewer",
+      "to": "engineer",
+      "about": {
+        "role": "engineer",
+        "task": 1,
+        "round": 2
+      },
       "reason": "review-blocking",
       "task": 1,
       "round": 1,
@@ -21,6 +28,7 @@
         }
       ]
     },
+    "restarts": [],
     "notePath": ".scratch/shout-flag/notes/eval-engineer-fix-round.md",
     "reviewRange": null,
     "gates": ["node --test", "node scripts/lint.js"]
