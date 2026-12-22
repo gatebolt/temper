@@ -223,9 +223,9 @@ writing side before they build.
 One command does one piece of work: **`/temper:work <ask>`**. It builds it in
 this session and ends in a pull request. It first asks what kind of work it is,
 then takes the feature, bug or refactor route below. To put work on the board
-instead, use `/temper:project`, which writes one card or an Initiative tree. A
-`.claude/temper.md` with a `- Build:` line is refused, since temper no longer
-reads it: delete the line.
+instead, use `/temper:project`, which writes one card or an Initiative tree.
+`/temper:work` refuses a `.claude/temper.md` with a `- Build:` line, since temper
+no longer reads it: delete the line.
 
 **Start every command from the repo's main checkout, on `main`, with a clean
 tree** — except `/temper:review`, which runs inside the worktree it's reviewing,
