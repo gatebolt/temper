@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteText } from '../lib/team/core/note.ts';
-import type { Invocation } from '../lib/team/core/types.ts';
+import type { Invocation, Note } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
@@ -68,12 +68,12 @@ test('a case file with a wrong value is refused, naming the key', () => {
 });
 
 const header = { from: 'architect', to: 'engineer', about: { role: null, task: 'card', round: 1 } } as const;
-const answerNote = {
+const answerNote: Note = {
   ...header,
   reason: 'answer',
   questions: ['How should it greet'],
   answer: 'With a comma.',
-} as const;
+};
 
 for (const [what, note] of [
   ["without its reason's own fields", { ...header, reason: 'answer' }],
