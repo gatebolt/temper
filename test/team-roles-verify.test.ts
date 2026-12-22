@@ -3,14 +3,16 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { HandoffFacts, Note } from '../lib/team/core/types.ts';
+import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
+import { startLines } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
 
 type Read = ReturnType<typeof readHandoff>;
 
-function read(role: string, lines: readonly string[], changes: Partial<HandoffFacts> = {}): Read {
-  return readHandoff(`card.${role}.r1.s1.md`, [...lines, 'done'].join('\n'), { ...facts, ...changes });
+function read(role: Role, lines: readonly string[], changes: Partial<HandoffFacts> = {}): Read {
+  const text = [...startLines(role), ...lines, 'done'].join('\n');
+  return readHandoff(`card.${role}.r1.s1.md`, text, { ...facts, ...changes });
 }
 
 function assertRefused(result: Read, role: string, reason: string): void {
@@ -45,6 +47,8 @@ function qaLines({
     ...shots,
   ];
 }
+
+const header = { from: 'watcher', to: 'qa', about: { role: null, task: 'card', round: 1 } } as const;
 
 function qa(changes: Qa, note: Note | null = null): Read {
   return read('qa', qaLines(changes), { note });
@@ -110,8 +114,8 @@ for (const [what, changes, reason] of [
 }
 
 for (const note of [
-  { reason: 'qa-level', level: 1 },
-  { reason: 'qa-failed', level: 1, failures: ['C1'] },
+  { ...header, reason: 'qa-level', level: 1 },
+  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'] },
 ] satisfies Note[]) {
   test(`QA: a level other than the ${note.reason} note's is refused`, () => {
     assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');
@@ -119,13 +123,20 @@ for (const note of [
 }
 
 test('QA: with no note level, any level is accepted', () => {
-  assert.equal('kind' in qa({ level: '3' }, { reason: 'answer', text: 'yes' }), true);
+  assert.equal(
+    'kind' in qa({ level: '3' }, { ...header, reason: 'answer', questions: ['which port?'], answer: 'yes' }),
+    true,
+  );
 });
 
 const GATES = facts.gates.map((gate) => `${gate} — clean`);
 
-function check(gates: readonly string[], verdict = 'clean', findings = ['findings: none']): Read {
-  return read('check', [`verdict: ${verdict}`, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings]);
+const CLEAN = ['verdict: clean'];
+const BLOCKING = ['verdict: blocking', 'ask: architect'];
+const A_BLOCKING_FINDING = ['findings:', '- blocking: C1 lib/csv.ts:3 pnpm lint fails'];
+
+function check(gates: readonly string[], verdict = CLEAN, findings = ['findings: none']): Read {
+  return read('check', [...verdict, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings]);
 }
 
 test('Check: the gates become commands that must pass, in any order', () => {
@@ -138,7 +149,7 @@ test('Check: the gates become commands that must pass, in any order', () => {
 });
 
 test('Check: with a blocking verdict, a gate may exit either way, since a red gate is reported', () => {
-  const result = check(GATES, 'blocking', ['findings:', '- blocking: C1 lib/csv.ts:3 pnpm lint fails']);
+  const result = check(GATES, BLOCKING, A_BLOCKING_FINDING);
   assert.deepEqual('proof' in result && result.proof.map(({ mustExit }) => mustExit), ['any', 'any', 'any']);
 });
 
@@ -157,16 +168,42 @@ for (const [what, gates, reason] of [
 }
 
 test('Check: clean with a blocking finding is refused', () => {
-  const result = check(GATES, 'clean', ['findings:', '- blocking: C1 lib/csv.ts:3 wrong']);
+  const result = check(GATES, CLEAN, A_BLOCKING_FINDING);
   assertRefused(result, 'check', 'verdict: clean has no blocking findings, but C1 is blocking');
 });
 
 test('Check: blocking with no blocking finding is refused', () => {
-  assertRefused(check(GATES, 'blocking'), 'check', 'verdict: blocking needs at least one blocking finding');
+  assertRefused(check(GATES, BLOCKING), 'check', 'verdict: blocking needs at least one blocking finding');
 });
 
-const ROOT_CAUSE: Note = { reason: 'root-cause' };
-const INVESTIGATE: Note = { reason: 'investigate', about: 'the watcher stops' };
+for (const who of ['architect', 'tech-lead']) {
+  test(`Check: a blocking verdict names the ${who} to decide`, () => {
+    const result = check(GATES, ['verdict: blocking', `ask: ${who}`], A_BLOCKING_FINDING);
+    assert.equal('fields' in result && result.fields.ask, who);
+  });
+}
+
+for (const [what, verdict, reason] of [
+  [
+    'a blocking verdict that names nobody to decide',
+    ['verdict: blocking'],
+    'ask is missing, expected "ask: <value>", one of architect|tech-lead, when verdict is blocking',
+  ],
+  [
+    'a clean verdict that names who decides',
+    [...CLEAN, 'ask: architect'],
+    'ask is given only when verdict is blocking',
+  ],
+  ['the user named to decide', ['verdict: blocking', 'ask: user'], 'ask: user is not one of architect|tech-lead'],
+] satisfies [string, string[], string][]) {
+  test(`Check: ${what} is refused`, () => {
+    assertRefused(check(GATES, verdict, A_BLOCKING_FINDING), 'check', reason);
+  });
+}
+
+const investigatorHeader = { ...header, to: 'investigator' } as const;
+const ROOT_CAUSE: Note = { ...investigatorHeader, reason: 'root-cause' };
+const INVESTIGATE: Note = { ...investigatorHeader, reason: 'investigate', problem: 'the watcher stops' };
 const EVIDENCE = ['evidence:', '- lib/csv.ts:3 — the comma is written raw', '- git log -1 -- lib/csv.ts – one commit'];
 const ROOT_CAUSE_LINES = [
   'cause: fields are not quoted',
@@ -213,7 +250,7 @@ test('Investigator: root-cause keys are refused under an investigate note', () =
   assertRefused(
     result,
     'investigator',
-    'unknown keys reproduce, structure; the keys are path, affects, cause, evidence',
+    'unknown keys reproduce, structure; the keys are path, ask, affects, cause, evidence',
   );
 });
 
@@ -224,6 +261,90 @@ test('Investigator: investigate keys are refused under a root-cause note', () =>
     'investigator',
     'unknown keys path, affects; the keys are cause, reproduce, evidence, structure',
   );
+});
+
+function investigate(path: string, ...ask: string[]): Read {
+  return investigator([`path: ${path}`, ...ask, ...INVESTIGATE_LINES.slice(1)], INVESTIGATE);
+}
+
+test('Investigator: path C names who decides', () => {
+  const result = investigate('C', 'ask: tech-lead');
+  assert.equal('fields' in result && result.fields.ask, 'tech-lead');
+});
+
+test('Investigator: path C that names nobody to decide is refused', () => {
+  const reason = 'ask is missing, expected "ask: <value>", one of architect|tech-lead, when path is C';
+  assertRefused(investigate('C'), 'investigator', reason);
+});
+
+for (const path of ['A', 'B']) {
+  test(`Investigator: path ${path} that names who decides is refused`, () => {
+    assertRefused(investigate(path, 'ask: architect'), 'investigator', 'ask is given only when path is C');
+  });
+}
+
+const QUIET: Note = {
+  ...investigatorHeader,
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: 'node --test test/import.test.ts, for 14 minutes',
+  log: '~/.claude/projects/x/3f2a.jsonl',
+  lastLook: null,
+};
+const PROOF_OF_LOOK = ['cause: the import test is slow', ...EVIDENCE];
+
+function look(lines: readonly string[], about = 'engineer, task 2, round 1'): Read {
+  const text = [...startLines('investigator', { about }), ...lines, 'done'].join('\n');
+  return readHandoff('card.investigator.r1.s1.md', text, { ...facts, note: QUIET });
+}
+
+for (const [what, lines] of [
+  ['working with progress', ['look: working', 'progress: yes']],
+  ['working with no progress', ['look: working', 'progress: no']],
+  ['stuck', ['look: stuck']],
+] satisfies [string, string[]][]) {
+  test(`Investigator: a quiet session found ${what} is read`, () => {
+    const result = look([...lines, ...PROOF_OF_LOOK]);
+    assert.equal('kind' in result && result.kind, 'done');
+  });
+}
+
+for (const [what, lines, reason] of [
+  [
+    'working that does not say whether there is progress',
+    ['look: working', ...PROOF_OF_LOOK],
+    'progress is missing, expected "progress: <value>", one of yes|no, when look is working',
+  ],
+  [
+    'stuck that reports progress',
+    ['look: stuck', 'progress: no', ...PROOF_OF_LOOK],
+    'progress is given only when look is working',
+  ],
+  [
+    'a look that is neither working nor stuck',
+    ['look: idle', ...PROOF_OF_LOOK],
+    'look: idle is not one of working|stuck',
+  ],
+  [
+    'a look with no evidence',
+    ['look: stuck', 'cause: the import test is slow'],
+    'evidence is missing, expected "evidence:" then "- <item>" lines',
+  ],
+  [
+    'a path for a quiet session',
+    ['path: A', 'look: stuck', ...PROOF_OF_LOOK],
+    'unknown key path; the keys are look, progress, cause, evidence',
+  ],
+] satisfies [string, string[], string][]) {
+  test(`Investigator: ${what} is refused`, () => {
+    assertRefused(look(lines), 'investigator', reason);
+  });
+}
+
+test("Investigator: a look that is not about the note's work is refused", () => {
+  const result = look(['look: stuck', ...PROOF_OF_LOOK], 'the whole card, round 1');
+  assertRefused(result, 'investigator', 'about: expected "about: engineer, task 2, round 1"');
 });
 
 test('Investigator: a commit is refused', () => {

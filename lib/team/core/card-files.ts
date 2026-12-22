@@ -2,7 +2,12 @@ import type { Role } from './types.ts';
 
 type CardFile = 'design' | 'plan' | 'research';
 
-const NAMES: Record<CardFile, string> = { design: 'the design', plan: 'the plan', research: 'the research notes' };
+// A split card gets no plan, and an answer may leave the design as it is.
+const WHERE_TO_WRITE: Record<CardFile, (path: string) => string> = {
+  design: (path) => `When you write a design, write it at \`${path}\`.`,
+  plan: (path) => `When you write a plan, write it at \`${path}\`.`,
+  research: (path) => `Write the research notes at \`${path}\`.`,
+};
 
 // Only the plan is on every card that reads it: a bug needs no design, and few cards need research.
 const WHERE_TO_FIND: Record<CardFile, (path: string) => string> = {
@@ -59,6 +64,6 @@ const WRITE_PATHS: Record<CardFile, (slug: string) => string> = {
 export function cardFilesSection(role: Role, slug: string): string {
   const written = WRITES[role];
   const reads = READS[role].map((file) => WHERE_TO_FIND[file](READ_PATHS[file](slug)));
-  const writes = written === undefined ? [] : [`Write ${NAMES[written]} at \`${WRITE_PATHS[written](slug)}\`.`];
+  const writes = written === undefined ? [] : [WHERE_TO_WRITE[written](WRITE_PATHS[written](slug))];
   return [...writes, ...reads].join(' ');
 }

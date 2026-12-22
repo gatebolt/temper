@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readDoneHandoff } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Fields, HandoffFacts, HandoffName, Note, RoleSpec } from '../lib/team/core/types.ts';
+import type { Fields, HandoffFacts, HandoffStart, Note, RoleSpec } from '../lib/team/core/types.ts';
+import { startLines } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, criteria: ['C1'], designFiles: null, changedFiles: [] };
 
@@ -17,9 +19,9 @@ for (const spec of Object.values(ROLE_SPECS)) {
     assert.ok(spec.examples.length > 0);
   });
 
-  spec.examples.forEach(({ text, facts: exampleFacts }, index) => {
+  spec.examples.forEach(({ text, facts: exampleFacts, task, round }, index) => {
     test(`${spec.role}: example ${index + 1} reads back as done`, () => {
-      const read = readHandoff(`card.${spec.role}.r1.a1b2.md`, text, exampleFacts);
+      const read = readHandoff(`${task}.${spec.role}.r${round}.a1b2.md`, text, exampleFacts);
       assert.equal('refused' in read ? read.refused : read.kind, 'done');
     });
   });
@@ -28,12 +30,15 @@ for (const spec of Object.values(ROLE_SPECS)) {
     const error = ['ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/x: Not Found', 'version: 2.0.0', '', 'done'].join(
       '\n',
     );
-    const read = readHandoff(`3.${spec.role}.r2.a1b2.md`, handoff('command: pnpm install', `stuck: ${error}`), facts);
+    const start = startLines(spec.role, { about: 'task 3, round 2' });
+    const text = handoff(...start, 'command: pnpm install', `stuck: ${error}`);
+    const read = readHandoff(`3.${spec.role}.r2.a1b2.md`, text, facts);
     assert.deepEqual(read, {
       task: 3,
       role: spec.role,
       round: 2,
       sessionId: 'a1b2',
+      summary: 'Did the job.',
       kind: 'stuck',
       command: 'pnpm install',
       error,
@@ -42,9 +47,10 @@ for (const spec of Object.values(ROLE_SPECS)) {
   });
 
   test(`${spec.role}: a handoff of questions alone is a question handoff`, () => {
+    const [to] = MAY_ASK[spec.role];
     const read = readHandoff(
       `card.${spec.role}.r1.a1b2.md`,
-      handoff('question:', '- which port?', '- keep the old flag?'),
+      handoff(...startLines(spec.role, { to }), 'question:', '- which port?', '- keep the old flag?'),
       facts,
     );
     assert.deepEqual(read, {
@@ -52,14 +58,20 @@ for (const spec of Object.values(ROLE_SPECS)) {
       role: spec.role,
       round: 1,
       sessionId: 'a1b2',
+      summary: 'Did the job.',
       kind: 'question',
+      to,
       questions: ['which port?', 'keep the old flag?'],
     });
   });
 }
 
 function architect(...lines: string[]): ReturnType<typeof readHandoff> {
-  return readHandoff('card.architect.r1.a1b2.md', handoff(...lines), facts);
+  return readHandoff('card.architect.r1.a1b2.md', handoff(...startLines('architect'), ...lines), facts);
+}
+
+function architectAsking(...lines: string[]): ReturnType<typeof readHandoff> {
+  return readHandoff('card.architect.r1.a1b2.md', handoff(...startLines('architect', { to: 'user' }), ...lines), facts);
 }
 
 test('a stuck handoff may name the commit it saved', () => {
@@ -98,17 +110,12 @@ for (const [what, lines, reason] of [
     'commit: expected "commit: <sha>"',
   ],
   [
-    'a question beside other keys',
-    ['design: d.md', 'files: 2', 'question: why?'],
-    'question: a handoff that asks a question has no other keys',
-  ],
-  [
     'an unknown key',
     ['design: d.md', 'files: 2', 'notes: x', 'extra: y'],
     'unknown keys notes, extra; the keys are design, files',
   ],
-  ['a missing key', ['design: d.md'], 'files is missing, expected "files: <value>"'],
-  ['items for a value key', ['design: d.md', 'files:', '- 2'], 'files: expected "files: <value>"'],
+  ['a missing key', ['design: d.md'], 'files is missing, expected "files: <a whole number above 0>"'],
+  ['items for a value key', ['design: d.md', 'files:', '- 2'], 'files: expected "files: <a whole number above 0>"'],
   ['a capitalised key', ['Design: d.md', 'files: 2'], 'keys are lowercase: Design'],
 ] as const) {
   test(`readHandoff: ${what} is refused`, () => {
@@ -116,15 +123,23 @@ for (const [what, lines, reason] of [
   });
 }
 
+test('readHandoff: a question beside other keys is refused', () => {
+  assert.deepEqual(architectAsking('design: d.md', 'files: 2', 'question: why?'), {
+    refused: 'architect handoff: question: a handoff that asks a question has no other keys',
+  });
+});
+
 test('readHandoff: a bad file name is refused by its name', () => {
   assert.deepEqual(readHandoff('card.architect.md', handoff('files: 2'), facts), {
     refused: 'card.architect.md: a handoff is named <task>.<role>.r<round>.<session>.md, task a number or card',
   });
 });
 
-const name: HandoffName = { task: 2, role: 'reviewer', round: 2, sessionId: 'a1b2' };
+const header = { from: 'reviewer', to: 'reviewer', about: { role: null, task: 2, round: 2 } } as const;
+
+const start: HandoffStart = { task: 2, role: 'reviewer', round: 2, sessionId: 'a1b2', summary: 'Did the job.' };
 const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;
-const reviewNote: Note = { reason: 'review-blocking', task: 2, round: 1, findings: [finding] };
+const reviewNote: Note = { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [finding] };
 
 function spec(changes: Partial<RoleSpec>): RoleSpec {
   return {
@@ -140,53 +155,81 @@ function spec(changes: Partial<RoleSpec>): RoleSpec {
 
 const proofSpec = spec({
   keys: () => [
-    { key: 'red', shape: 'value', required: true, proof: 'fail' },
-    { key: 'tests', shape: 'list', required: true, proof: 'pass' },
+    { key: 'test-failed-before-code', shape: 'value', required: true, proof: 'fail' },
+    { key: 'test-passed-after-code', shape: 'list', required: true, proof: 'pass' },
   ],
 });
 
 test('readDoneHandoff: proof items become commands that must fail or pass', () => {
   const fields: Fields = {
-    red: 'node --test test/a.test.ts — 1 fail',
-    tests: ['pnpm lint — clean', 'pnpm test – 12 pass'],
+    'test-failed-before-code': 'node --test test/a.test.ts — 1 fail',
+    'test-passed-after-code': ['pnpm lint — clean', 'pnpm test – 12 pass'],
   };
-  const read = readDoneHandoff(proofSpec, name, fields, facts);
+  const read = readDoneHandoff(proofSpec, start, fields, facts);
   assert.deepEqual('proof' in read && read.proof, [
-    { key: 'red', command: 'node --test test/a.test.ts', mustExit: 'fail' },
-    { key: 'tests', command: 'pnpm lint', mustExit: 'pass' },
-    { key: 'tests', command: 'pnpm test', mustExit: 'pass' },
+    { key: 'test-failed-before-code', command: 'node --test test/a.test.ts', mustExit: 'fail' },
+    { key: 'test-passed-after-code', command: 'pnpm lint', mustExit: 'pass' },
+    { key: 'test-passed-after-code', command: 'pnpm test', mustExit: 'pass' },
   ]);
 });
 
 test('readDoneHandoff: a proof item with a hyphen is refused naming its key', () => {
-  const fields: Fields = { red: 'node --test — 1 fail', tests: ['pnpm lint - clean'] };
-  assert.deepEqual(readDoneHandoff(proofSpec, name, fields, facts), {
-    refused: 'tests: a proof item is <command> — <result>: pnpm lint - clean',
+  const fields: Fields = {
+    'test-failed-before-code': 'node --test — 1 fail',
+    'test-passed-after-code': ['pnpm lint - clean'],
+  };
+  assert.deepEqual(readDoneHandoff(proofSpec, start, fields, facts), {
+    refused: 'test-passed-after-code: a proof item is <command> — <result>: pnpm lint - clean',
   });
 });
 
 test('readDoneHandoff: a choice outside the list is refused naming the choices', () => {
   const choices = spec({ keys: () => [{ key: 'verdict', shape: 'value', required: true, choices: ['pass', 'fail'] }] });
-  assert.deepEqual(readDoneHandoff(choices, name, { verdict: 'Pass' }, facts), {
+  assert.deepEqual(readDoneHandoff(choices, start, { verdict: 'Pass' }, facts), {
     refused: 'verdict: Pass is not one of pass|fail',
   });
 });
 
 test('readDoneHandoff: an optional key may be left out', () => {
   const optional = spec({ keys: () => [{ key: 'commit', shape: 'value', required: false }] });
-  assert.equal('kind' in readDoneHandoff(optional, name, {}, facts), true);
+  assert.equal('kind' in readDoneHandoff(optional, start, {}, facts), true);
 });
 
 test('readDoneHandoff: the role check refuses with its reason', () => {
   const checked = spec({ validate: (done) => `checked ${done.role}` });
-  assert.deepEqual(readDoneHandoff(checked, name, {}, facts), { refused: 'checked reviewer' });
+  assert.deepEqual(readDoneHandoff(checked, start, {}, facts), { refused: 'checked reviewer' });
+});
+
+const splitSpec = spec({
+  keys: () => [
+    { key: 'points', shape: 'value', required: true, choices: ['5', '8', '13'] },
+    { key: 'split', shape: 'list', required: { key: 'points', values: ['8', '13'] } },
+  ],
+});
+
+for (const [what, fields, reason] of [
+  ['a missing key with choices', {}, 'points is missing, expected "points: <value>", one of 5|8|13'],
+  [
+    'a key left out at one of the values that need it',
+    { points: '13' },
+    'split is missing, expected "split:" then "- <item>" lines, when points is 8 or 13',
+  ],
+  ['a key given at another value', { points: '5', split: ['a'] }, 'split is given only when points is 8 or 13'],
+] satisfies [string, Fields, string][]) {
+  test(`readDoneHandoff: ${what} is refused`, () => {
+    assert.deepEqual(readDoneHandoff(splitSpec, start, fields, facts), { refused: reason });
+  });
+}
+
+test('readDoneHandoff: a key is left out at a value that does not need it', () => {
+  assert.equal('kind' in readDoneHandoff(splitSpec, start, { points: '5' }, facts), true);
 });
 
 const reviewer = spec({ findingPrefix: 'R' });
 
 test('readDoneHandoff: findings and the answers to the note are read', () => {
   const fields: Fields = { findings: ['minor: R2 a name'], previous: ['R1 fixed'] };
-  const read = readDoneHandoff(reviewer, name, fields, { ...facts, note: reviewNote });
+  const read = readDoneHandoff(reviewer, start, fields, { ...facts, note: reviewNote });
   assert.deepEqual('findings' in read && [read.findings, read.previous], [
     [{ id: 'R2', severity: 'minor', location: null, text: 'a name' }],
     [{ id: 'R1', status: 'fixed', text: '' }],
@@ -195,7 +238,7 @@ test('readDoneHandoff: findings and the answers to the note are read', () => {
 
 for (const findings of ['none', ['none']]) {
   test(`readDoneHandoff: findings ${JSON.stringify(findings)} is no findings`, () => {
-    const read = readDoneHandoff(reviewer, name, { findings }, facts);
+    const read = readDoneHandoff(reviewer, start, { findings }, facts);
     assert.deepEqual('findings' in read && read.findings, []);
   });
 }
@@ -223,6 +266,12 @@ for (const [what, fields, note, reason] of [
   ],
 ] satisfies [string, Fields, Note | null, string][]) {
   test(`readDoneHandoff: ${what} is refused`, () => {
-    assert.deepEqual(readDoneHandoff(reviewer, name, fields, { ...facts, note }), { refused: reason });
+    assert.deepEqual(readDoneHandoff(reviewer, start, fields, { ...facts, note }), { refused: reason });
   });
 }
+
+test('readHandoff: a question with its options and recommendation on one line is read whole', () => {
+  const question = 'Keep the old flag? Options are keep or drop. I recommend drop, since nobody sets it.';
+  const read = architectAsking(`question: ${question}`);
+  assert.deepEqual('kind' in read && read.kind === 'question' && read.questions, [question]);
+});

@@ -1,6 +1,6 @@
 import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
+import { askWhen, blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
 
 // A Check that finds a red gate reports it, so a blocking verdict may carry a gate that fails.
 const GATES: KeyRule = {
@@ -8,10 +8,10 @@ const GATES: KeyRule = {
   shape: 'list',
   required: true,
   proof: 'pass',
-  proofWhen: { key: VERDICT.key, value: 'blocking', proof: 'any' },
+  proofWhen: { key: VERDICT.key, values: ['blocking'], proof: 'any' },
 };
 
-const KEYS: readonly KeyRule[] = [VERDICT, GATES];
+const KEYS: readonly KeyRule[] = [VERDICT, askWhen(VERDICT.key, 'blocking'), GATES];
 
 function firstUnmatched(commands: readonly string[], counterparts: readonly string[]): string | undefined {
   const unclaimed = [...counterparts];
@@ -36,6 +36,10 @@ function checkProblem(handoff: DoneHandoff, facts: HandoffFacts): string | null 
 }
 
 const cleanHandoff = [
+  'from: check',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Ran every gate, all passed, and left one minor finding about hover text.',
   'verdict: clean',
   'gates:',
   '- pnpm typecheck — no errors',
@@ -48,6 +52,10 @@ const cleanHandoff = [
 ].join('\n');
 
 const fixRoundHandoff = [
+  'from: check',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'summary: Ran every gate again; the repeated quoting is gone and nothing else is wrong.',
   'verdict: clean',
   'gates:',
   '- pnpm typecheck — no errors',
@@ -63,6 +71,9 @@ const fixRoundHandoff = [
 const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   note: {
+    from: 'check',
+    to: 'check',
+    about: { role: null, task: 'card', round: 2 },
     reason: 'check-blocking',
     findings: [
       { id: 'C1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'rows.ts repeats the quoting' },
@@ -77,7 +88,7 @@ export const check: RoleSpec = {
   keys: () => KEYS,
   validate: checkProblem,
   examples: [
-    { text: cleanHandoff, facts: STORY_FACTS },
-    { text: fixRoundHandoff, facts: fixRoundFacts },
+    { text: cleanHandoff, facts: STORY_FACTS, task: 'card', round: 1 },
+    { text: fixRoundHandoff, facts: fixRoundFacts, task: 'card', round: 2 },
   ],
 };

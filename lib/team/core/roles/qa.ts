@@ -1,5 +1,5 @@
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../line-parts.ts';
+import { DASH } from '../line-format.ts';
 import { fileName } from '../paths.ts';
 import type {
   DoneHandoff,
@@ -84,6 +84,10 @@ function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
 }
 
 const failedHandoff = [
+  'from: qa',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Tried the export at level 2: a field with a comma splits, so it fails.',
   'level: 2',
   'result: fail',
   'criteria:',
@@ -103,6 +107,21 @@ export const qa: RoleSpec = {
   keys: () => KEYS,
   validate,
   examples: [
-    { text: failedHandoff, facts: { ...STORY_FACTS, note: { reason: 'qa-level', level: 2 }, changedFiles: [] } },
+    {
+      text: failedHandoff,
+      facts: {
+        ...STORY_FACTS,
+        note: {
+          from: 'watcher',
+          to: 'qa',
+          about: { role: null, task: 'card', round: 1 },
+          reason: 'qa-level',
+          level: 2,
+        },
+        changedFiles: [],
+      },
+      task: 'card',
+      round: 1,
+    },
   ],
 };

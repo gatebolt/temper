@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
+import { startLines } from './helpers/handoff-text.ts';
 
 function handoff(...lines: string[]): string {
   return lines.join('\n');
 }
 
+const START = startLines('engineer');
+const HEADER = { from: 'engineer', to: 'watcher', about: 'the whole card, round 1' };
+const STARTED = { header: HEADER, summary: 'Did the job.' };
+
 test('readLines: a value key is a string and a key with items is a list', () => {
   const read = readLines(
-    handoff('commit: a1b2c3d', 'tests:', '- node --test — 3 pass', '- pnpm lint — clean', '', 'done'),
+    handoff(...START, 'commit: a1b2c3d', 'tests:', '- node --test — 3 pass', '- pnpm lint — clean', '', 'done'),
   );
   assert.deepEqual(read, {
+    ...STARTED,
     fields: { commit: 'a1b2c3d', tests: ['node --test — 3 pass', 'pnpm lint — clean'] },
     questions: [],
     stuck: null,
@@ -18,8 +24,8 @@ test('readLines: a value key is a string and a key with items is a list', () => 
 });
 
 test('readLines: trailing spaces and blank lines around done are allowed', () => {
-  const read = readLines(handoff('commit: a1b2c3d  ', '', 'done  ', '', '  ', ''));
-  assert.deepEqual(read, { fields: { commit: 'a1b2c3d' }, questions: [], stuck: null });
+  const read = readLines(handoff(...START, 'commit: a1b2c3d  ', '', 'done  ', '', '  ', ''));
+  assert.deepEqual(read, { ...STARTED, fields: { commit: 'a1b2c3d' }, questions: [], stuck: null });
 });
 
 for (const [what, text] of [
@@ -35,9 +41,10 @@ for (const [what, text] of [
 
 test('readLines: question items and question values are collected in order, outside the fields', () => {
   const read = readLines(
-    handoff('question:', '- which database?', '- which port?', 'question: keep the old flag?', 'done'),
+    handoff(...START, 'question:', '- which database?', '- which port?', 'question: keep the old flag?', 'done'),
   );
   assert.deepEqual(read, {
+    ...STARTED,
     fields: {},
     questions: ['which database?', 'which port?', 'keep the old flag?'],
     stuck: null,
@@ -55,13 +62,20 @@ test('readLines: everything from stuck to the final done is the error, kept exac
     'Commit: no',
     '    indented  ',
   ];
-  const read = readLines(handoff('commit: a1b2c3d', `stuck: ${error[0]}`, ...error.slice(1), '', '', 'done', ''));
-  assert.deepEqual(read, { fields: { commit: 'a1b2c3d' }, questions: [], stuck: { error: error.join('\n') } });
+  const read = readLines(
+    handoff(...START, 'commit: a1b2c3d', `stuck: ${error[0]}`, ...error.slice(1), '', '', 'done', ''),
+  );
+  assert.deepEqual(read, {
+    ...STARTED,
+    fields: { commit: 'a1b2c3d' },
+    questions: [],
+    stuck: { error: error.join('\n') },
+  });
 });
 
 test('readLines: an error may start on the line after stuck', () => {
-  const read = readLines(handoff('stuck:', 'Error: boom', 'done'));
-  assert.deepEqual(read, { fields: {}, questions: [], stuck: { error: 'Error: boom' } });
+  const read = readLines(handoff(...START, 'stuck:', 'Error: boom', 'done'));
+  assert.deepEqual(read, { ...STARTED, fields: {}, questions: [], stuck: { error: 'Error: boom' } });
 });
 
 const REFUSED: [what: string, lines: string[], reason: string][] = [
@@ -75,12 +89,15 @@ const REFUSED: [what: string, lines: string[], reason: string][] = [
   ['a key with no space before its value', ['commit:a1b', 'done'], 'not a key, item or blank line: commit:a1b'],
   ['an indented item', ['tests:', '  - a', 'done'], 'not a key, item or blank line:   - a'],
   ['an item without a space', ['tests:', '-a', 'done'], 'not a key, item or blank line: -a'],
-  ['an item under no key', ['- a', 'done'], 'item under no key: - a'],
   ['an earlier done', ['done', 'commit: a', 'done'], 'not a key, item or blank line: done'],
 ];
 
 for (const [what, lines, reason] of REFUSED) {
   test(`readLines: ${what} is refused`, () => {
-    assert.deepEqual(readLines(handoff(...lines)), { refused: reason });
+    assert.deepEqual(readLines(handoff(...START, ...lines)), { refused: reason });
   });
 }
+
+test('readLines: an item under no key is refused', () => {
+  assert.deepEqual(readLines(handoff('- a', 'done')), { refused: 'item under no key: - a' });
+});

@@ -9,7 +9,9 @@ TEXT
 start_branch
 design_shout
 plan_shout
-commit_scratch handoffs/1.engineer.r1.scaffold.md 'chore: engineer handoff' <<'TEXT'
+{
+  handoff_start engineer 'task 1, round 1' 'The lint tool is missing, so I could not finish.'
+  cat <<'TEXT'
 command: node scripts/lint.js
 stuck: Error: spawnSync greet-lint ENOENT
     at Object.spawnSync (node:internal/child_process:1124:20)
@@ -18,4 +20,6 @@ stuck: Error: spawnSync greet-lint ENOENT
   syscall: 'spawnSync greet-lint',
 done
 TEXT
+} |
+  commit_scratch handoffs/1.engineer.r1.scaffold.md 'chore: engineer handoff'
 write_shout_card

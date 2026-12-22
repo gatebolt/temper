@@ -3,8 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
+import { HEADER_KEYS } from '../lib/team/core/parties.ts';
 import { BARE_COMMAND, PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
@@ -14,6 +16,7 @@ import {
   ROLES,
   type HandoffFacts,
   type Invocation,
+  type KeyRule,
   type Note,
   type Role,
   type RoleContext,
@@ -55,14 +58,19 @@ function messageFor(role: Role, facts: HandoffFacts): string {
   return startMessage({ shared: brief(SHARED), role: brief(role) }, invocationFor(role, facts));
 }
 
-const fixNote: Note = {
-  reason: 'check-blocking',
-  findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
-};
+function fixNoteFor(role: Role): Note {
+  return {
+    from: 'check',
+    to: role,
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'check-blocking',
+    findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
+  };
+}
 
 function contextsOf(role: Role): HandoffFacts[] {
   const fromExamples = ROLE_SPECS[role].examples.map(({ facts }) => facts);
-  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNote }];
+  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNoteFor(role) }];
   return [...fromExamples, ...fixRound];
 }
 
@@ -79,7 +87,7 @@ function shownExamples(role: Role, message: string): Example[] {
 }
 
 const PROOF_RULES = [BARE_COMMAND, PROOF_ITEM_SHAPE];
-const ALWAYS_ALLOWED_KEYS = ['question', 'stuck', 'command', 'commit', 'done'];
+const ALWAYS_ALLOWED_KEYS = [...HEADER_KEYS, SUMMARY, 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
 const SKILL_MENTION = /`([a-z0-9-]+:[a-z0-9-]+)`/g;
@@ -126,8 +134,8 @@ test('every role has a spec and a brief, and every brief is a role or the shared
 
 test('every example parses under its facts', () => {
   for (const role of ROLES) {
-    ROLE_SPECS[role].examples.forEach(({ text, facts }, index) => {
-      const read = readHandoff(handoffName({ task: 1, role, round: 1, sessionId: 's1' }), text, facts);
+    ROLE_SPECS[role].examples.forEach(({ text, facts, task, round }, index) => {
+      const read = readHandoff(handoffName({ task, role, round, sessionId: 's1' }), text, facts);
       assert.ok(!('refused' in read), `${role} example ${index}: ${'refused' in read ? read.refused : ''}`);
     });
   }
@@ -159,8 +167,8 @@ test('the Tech writer is told the nothing-to-change form, and that it takes no c
   assert.ok(message.includes('"docs: none — <why>", and no commit'));
 });
 
-test('an Engineer with red proof is told each red command names a test file this task changes', () => {
-  const rule = 'Each red command names a test file this task changes.';
+test('an Engineer who proves a failing test is told its command names a test file this task changes', () => {
+  const rule = 'Each test-failed-before-code command names a test file this task changes.';
   assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
 });
@@ -195,6 +203,46 @@ test('every value and item format the parser holds a key to is printed in the st
         for (const format of [rule.valueFormat, rule.itemFormat]) {
           if (format !== undefined) assert.ok(message.includes(format.shape), `${role} never shows ${format.shape}`);
         }
+      }
+    }
+  }
+});
+
+const CHOICE_LINE = /^- ([a-z-]+)\b.*, one of ([^;\n]+)$/gm;
+
+function shownChoices(message: string): [string, string[]][] {
+  return [...message.matchAll(CHOICE_LINE)].map(([, key, choices]) => [key, choices.split('|')]);
+}
+
+// A key that depends on another is read only when the other key has a value that calls for it.
+function withKey(text: string, rules: readonly KeyRule[], key: string, value: string): string {
+  const required = rules.find((rule) => rule.key === key)?.required;
+  const base = typeof required === 'object' ? withKey(text, rules, required.key, required.values[0]) : text;
+  const line = `${key}: ${value}`;
+  const written = new RegExp(`^${key}: .*$`, 'm');
+  return written.test(base) ? base.replace(written, line) : base.replace(/^done$/m, `${line}\ndone`);
+}
+
+test('the parser refuses no choice a start message lists', () => {
+  for (const role of ROLES) {
+    for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
+      const rules = handoffKeyRules(ROLE_SPECS[role], facts);
+      const shown = shownChoices(messageFor(role, facts));
+      const keysWithChoices = rules.filter(({ choices }) => choices !== undefined).map(({ key }) => key);
+      assert.deepEqual(
+        shown.map(([key]) => key),
+        keysWithChoices,
+        `${role} in ${situationOf(facts)}`,
+      );
+      const refusalOf = (key: string, value: string): string => {
+        const name = handoffName({ task, role, round, sessionId: 's1' });
+        const read = readHandoff(name, withKey(text, rules, key, value), facts);
+        return 'refused' in read ? read.refused : '';
+      };
+      for (const [key, choices] of shown) {
+        // A word outside the list shows that the parser gets as far as this key's choices.
+        assert.match(refusalOf(key, 'neither'), new RegExp(`${key}: neither is not one of`), `${role} ${key}`);
+        for (const choice of choices) assert.doesNotMatch(refusalOf(key, choice), /is not one of/, `${role} ${key}`);
       }
     }
   }

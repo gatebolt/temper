@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
+import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+import { ROLES, type Invocation, type Note, type NoteFile, type Role } from '../lib/team/core/types.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
 
@@ -24,7 +28,12 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
   };
 }
 
+function noteTo(role: Role) {
+  return { from: 'watcher', to: role, about: { role: null, task: 2, round: 2 } } as const;
+}
+
 const reviewNote: Note = {
+  ...noteTo('reviewer'),
   reason: 'review-blocking',
   task: 2,
   round: 1,
@@ -67,7 +76,9 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
 });
 
 test('QA is told the level its note asks for', () => {
-  const block = rulesBlock(invocation('qa', { note: { reason: 'qa-level', level: 3 }, notePath: 'n.md' }));
+  const block = rulesBlock(
+    invocation('qa', { note: { ...noteTo('qa'), reason: 'qa-level', level: 3 }, notePath: 'n.md' }),
+  );
   assert.match(block, /Give "level: 3", the level the note asks for\./);
   assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
 });
@@ -80,8 +91,14 @@ test('the Researcher is told the shape of a source, how many options, and where 
 });
 
 test('the Architect and the Tech lead are told the file they write', () => {
-  assert.match(rulesBlock(invocation('architect')), /Write the design at `\.scratch\/export-csv\/design\.md`/);
-  assert.match(rulesBlock(invocation('tech-lead')), /Write the plan at `\.scratch\/export-csv\/plan\.md`/);
+  assert.match(
+    rulesBlock(invocation('architect')),
+    /When you write a design, write it at `\.scratch\/export-csv\/design\.md`\./,
+  );
+  assert.match(
+    rulesBlock(invocation('tech-lead')),
+    /When you write a plan, write it at `\.scratch\/export-csv\/plan\.md`\./,
+  );
 });
 
 test('each role that reads the design or the plan is told where they are, and QA is not', () => {
@@ -101,17 +118,47 @@ test('each role that reads the design or the plan is told where they are, and QA
 });
 
 test('a key with choices lists them', () => {
-  assert.match(rulesBlock(invocation('reviewer')), /- verdict, required: "verdict: <value>", one of clean, blocking/);
+  assert.match(rulesBlock(invocation('reviewer')), /- verdict, required: "verdict: <value>", one of clean\|blocking/);
 });
+
+for (const [role, condition] of [
+  ['check', 'verdict is blocking'],
+  ['investigator', 'path is C'],
+] as const) {
+  test(`the ${role} is told when to name who decides, and to leave it out otherwise`, () => {
+    const line = `- ask (who decides what happens next), required when ${condition} and left out otherwise: "ask: <value>", one of architect|tech-lead`;
+    assert.ok(rulesBlock(invocation(role)).split('\n').includes(line));
+  });
+}
 
 test('a proof key asks for the command and its result, and whether the command must fail or pass', () => {
   const block = rulesBlock(invocation('engineer'));
-  assert.match(block, /- red, required: "red:" then "- <command> — <result>" lines; each command must fail/);
-  assert.match(block, /- tests, required: "tests:" then "- <command> — <result>" lines; each command must pass/);
+  assert.match(
+    block,
+    /- test-failed-before-code \(.*\), required: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail/,
+  );
+  assert.match(
+    block,
+    /- test-passed-after-code \(.*\), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass/,
+  );
+});
+
+test('the two test keys are shown with their meaning', () => {
+  const block = rulesBlock(invocation('engineer'));
+  assert.match(
+    block,
+    /^- test-failed-before-code \(this test was run before the code was written, and it failed\), required:/m,
+  );
+  assert.match(
+    block,
+    /^- test-passed-after-code \(this test was run after the code was written, and it passed\), required:/m,
+  );
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
-  const block = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
+  const block = rulesBlock(
+    invocation('investigator', { note: { ...noteTo('investigator'), reason: 'root-cause' }, notePath: 'n.md' }),
+  );
   assert.match(block, /- reproduce, required: "reproduce: <command> — <result>"; the command must fail/);
   assert.match(
     block,
@@ -134,8 +181,8 @@ test('a role with proof is told to run and write each command bare, since its ex
   assert.doesNotMatch(rulesBlock(invocation('architect')), /bare/);
 });
 
-test('a chore engineer is not told about red', () => {
-  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /\bred\b/);
+test('a chore engineer is not told about a failing test', () => {
+  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });
 
 test('a role that writes findings gets their formats and its id prefix', () => {
@@ -165,6 +212,7 @@ test('the rules give the stuck and question formats', () => {
   assert.match(block, /"commit: <sha>"/);
   assert.match(block, /"stuck: <the raw error>"/);
   assert.match(block, /"question:" then "- <item>" lines/);
+  assert.match(block, /one question each, on one line with its options and your recommendation\./);
 });
 
 test('done comes after every key', () => {
@@ -189,16 +237,21 @@ function examplesIn(block: string): number {
 }
 
 test('each session sees exactly one example, the one that best matches it', () => {
-  const rootCause = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
+  const rootCause = rulesBlock(
+    invocation('investigator', { note: { ...noteTo('investigator'), reason: 'root-cause' }, notePath: 'n.md' }),
+  );
   assert.match(rootCause, /^reproduce: /m);
   assert.doesNotMatch(rootCause, /^path: /m);
   const investigate = rulesBlock(
-    invocation('investigator', { note: { reason: 'investigate', about: 'x' }, notePath: 'n.md' }),
+    invocation('investigator', {
+      note: { ...noteTo('investigator'), reason: 'investigate', problem: 'x' },
+      notePath: 'n.md',
+    }),
   );
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
-  assert.doesNotMatch(chore, /^red:$/m);
-  assert.match(chore, /^tests:$/m);
+  assert.doesNotMatch(chore, /^test-failed-before-code:$/m);
+  assert.match(chore, /^test-passed-after-code:$/m);
   const fixRound = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: 'n.md' }));
   assert.match(fixRound, /^previous:$/m);
   for (const block of [rootCause, investigate, chore, fixRound, rulesBlock(invocation('tech-writer'))]) {
@@ -218,6 +271,7 @@ test('the Architect is given the design file line that code reads', () => {
 
 test('the Tech lead is given the plan lines that code reads', () => {
   const block = rulesBlock(invocation('tech-lead'));
+  assert.match(block, /^When you write a plan, give each task these lines:$/m);
   for (const line of [
     '### Task N: <name>',
     '- Model: Haiku|Sonnet|Opus — <reason>',
@@ -227,6 +281,18 @@ test('the Tech lead is given the plan lines that code reads', () => {
     assert.ok(block.includes(line), line);
   }
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
+});
+
+test('the Tech lead is told a split takes the place of a plan, and is shown the plan example', () => {
+  const block = rulesBlock(invocation('tech-lead'));
+  assert.match(block, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m);
+  assert.match(
+    block,
+    /^- split, required when points is 8 or 13 and left out otherwise: "split:" then "- <points> points — <name> — C1, C2" lines$/m,
+  );
+  assert.match(block, /^plan: /m);
+  assert.doesNotMatch(block, /^split:$/m);
+  assert.doesNotMatch(block, /Write the plan at/);
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {
@@ -255,13 +321,86 @@ test('a role text with no marker is a programming error', () => {
   });
 });
 
-test('the rules say the handoff holds only its keys, and anything else goes in the summary line', () => {
+test('the rules say the handoff holds only its keys, and anything else goes in the summary', () => {
   for (const role of ['check', 'architect'] as const) {
     assert.match(
       rulesBlock(invocation(role)),
-      /The handoff holds only these keys and their `- ` items, nothing else\. Say anything else in your summary line\./,
+      /After `summary:`, the handoff holds only these keys and their `- ` items, nothing else\. Say anything else in `summary:` itself\./,
       role,
     );
+  }
+});
+
+const STARTING_LINES = /```text\n(from: [\s\S]*?)\n```/g;
+
+function shownStarts(block: string): string[][] {
+  return [...block.matchAll(STARTING_LINES)].map(([, lines]) => lines.split('\n'));
+}
+
+test('the rules give the starting lines to copy, leaving only the summary to write', () => {
+  const [finished] = shownStarts(rulesBlock(invocation('engineer')));
+  assert.deepEqual(finished, ['from: engineer', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);
+});
+
+test('a reply to a question is shown the asker and the work it asked about', () => {
+  const note: Note = {
+    from: 'engineer',
+    to: 'architect',
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'question',
+    questions: ['which port?'],
+  };
+  const [finished, stuck] = shownStarts(rulesBlock(invocation('architect', { note, notePath: 'n.md' })));
+  assert.deepEqual(finished.slice(0, 3), ['from: architect', 'to: engineer', 'about: engineer, task 2, round 1']);
+  assert.deepEqual(stuck.slice(0, 3), ['from: architect', 'to: watcher', 'about: engineer, task 2, round 1']);
+});
+
+test("a look at a quiet session is shown the note's first line, its work and the look keys", () => {
+  const note: Note = {
+    ...noteTo('investigator'),
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'quiet-session',
+    quietMinutes: 15,
+    runningNow: null,
+    log: 'session.jsonl',
+    lastLook: null,
+  };
+  const block = rulesBlock(invocation('investigator', { note, notePath: 'n.md' }));
+  const [finished] = shownStarts(block);
+  assert.match(block, /Its first line is `Quiet session:`\./);
+  assert.equal(finished[2], 'about: engineer, task 2, round 1');
+  assert.match(block, /^- look, required: "look: <value>", one of working\|stuck$/m);
+  assert.match(
+    block,
+    /^- progress, required when look is working and left out otherwise: "progress: <value>", one of yes\|no$/m,
+  );
+  assert.match(block, /^look: working$/m);
+});
+
+test('the stuck ending shows its own starting lines', () => {
+  const [, stuck] = shownStarts(rulesBlock(invocation('researcher', { cardType: 'spike' })));
+  assert.deepEqual(stuck, ['from: researcher', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);
+});
+
+test('the rules list whom the role may ask', () => {
+  assert.match(
+    rulesBlock(invocation('engineer')),
+    /naming the one person you ask: `to: architect`, `to: tech-lead`, `to: researcher`, `to: user`\./,
+  );
+});
+
+test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
+  for (const role of ROLES) {
+    for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
+      const { cardType, note, reviewRange, gates } = facts;
+      const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
+      const run = invocation(role, { task, round, cardType, reviewRange, gates, ...noteFile });
+      const [start] = shownStarts(rulesBlock(run));
+      const keys = text.split('\n').slice(start.length);
+      const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');
+      const read = readHandoff(handoffName(run), written, facts);
+      assert.equal('refused' in read ? read.refused : read.kind, 'done', role);
+    }
   }
 });
 
@@ -271,3 +410,33 @@ test('the check lists every gate under gates once, a failing one too, explained 
     /The gates are `pnpm typecheck`, `pnpm test`\. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it\./,
   );
 });
+
+function questionNote(role: Role): Note {
+  return {
+    from: 'engineer',
+    to: role,
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'question',
+    questions: ['which port?'],
+  };
+}
+
+for (const [role, work, workKeys, optionalKeys] of [
+  ['architect', 'design', 'design and files, both together,', [/^- design, optional: /m, /^- files, optional: /m]],
+  [
+    'tech-lead',
+    'plan',
+    'points and the keys its value calls for',
+    [/^- points, optional: /m, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m],
+  ],
+] satisfies [Role, string, string, RegExp[]][]) {
+  test(`the ${role} asked a question is told to answer, and to give its ${work} keys only when that changes`, () => {
+    const block = rulesBlock(invocation(role, { note: questionNote(role), notePath: 'n.md' }));
+    assert.match(block, /^- answer, required: "answer: <value>"$/m);
+    for (const line of optionalKeys) assert.match(block, line);
+    const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer.`;
+    assert.ok(block.split('\n').includes(rule), block);
+    assert.match(block, /^answer: /m);
+    assert.doesNotMatch(rulesBlock(invocation(role)), /answer/);
+  });
+}

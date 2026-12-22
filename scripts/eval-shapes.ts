@@ -1,5 +1,6 @@
+import type { HeaderKey } from '../lib/team/core/parties.ts';
 import type { Note } from '../lib/team/core/types.ts';
-import { ROLES } from '../lib/team/core/types.ts';
+import { PARTIES, ROLES } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;
 export type JsonObject = Record<string, unknown>;
@@ -13,8 +14,10 @@ export const isOneOf =
   (choices: readonly unknown[]): Test =>
   (value) =>
     choices.includes(value);
+export const isTaskRef: Test = (value) => value === 'card' || isWholeAboveZero(value);
 
 const isFilledTextList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
+const isTextOrNull: Test = (value) => value === null || isText(value);
 const isQaLevel = isOneOf([1, 2, 3]);
 
 const isFinding: Test = (value) =>
@@ -27,6 +30,15 @@ const isFinding: Test = (value) =>
 
 const isFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isFinding);
 
+const isAbout: Test = (value) =>
+  isObject(value) &&
+  hasExactly(value, ['role', 'task', 'round']) &&
+  (value.role === null || isOneOf(ROLES)(value.role)) &&
+  isTaskRef(value.task) &&
+  isWholeAboveZero(value.round);
+
+const HEADER_FIELDS: Record<HeaderKey, Test> = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
+
 const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
   'review-blocking': { task: isWholeAboveZero, round: isWholeAboveZero, findings: isFindingList },
   'docs-blocking': { findings: isFindingList },
@@ -35,12 +47,13 @@ const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
   'land-failed': { detail: isText },
   'ci-failed': { log: isText },
   conflict: { files: isFilledTextList },
-  answer: { text: isText },
+  answer: { questions: isFilledTextList, answer: isText },
   'qa-level': { level: isQaLevel },
   'wip-saved': { commit: isText },
   'root-cause': {},
-  investigate: { about: isText },
-  question: { from: isOneOf(ROLES), question: isText },
+  investigate: { problem: isText },
+  'quiet-session': { quietMinutes: isWholeAboveZero, runningNow: isTextOrNull, log: isText, lastLook: isTextOrNull },
+  question: { questions: isFilledTextList },
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {
@@ -54,7 +67,7 @@ function isReason(reason: unknown): reason is Note['reason'] {
 
 export const isNote: Test = (value) => {
   if (!isObject(value) || !isReason(value.reason)) return false;
-  const fields = NOTE_FIELDS[value.reason];
+  const fields = { ...HEADER_FIELDS, ...NOTE_FIELDS[value.reason] };
   return (
     hasExactly(value, ['reason', ...Object.keys(fields)]) &&
     Object.entries(fields).every(([key, test]) => test(value[key]))

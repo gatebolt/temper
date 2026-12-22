@@ -1,7 +1,7 @@
+import { missingProblem } from '../conditional-keys.ts';
 import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
-import { missingProblem } from '../key-shape.ts';
-import { DASH, repoPath } from '../line-parts.ts';
+import { DASH, repoPath } from '../line-format.ts';
 import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
@@ -51,6 +51,10 @@ const HELP_TEXT_FINDING: BlockingFinding = {
 };
 
 const writtenHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Described the export in the README and docs, and found no help text for the flag.',
   'commit: c07d5e9',
   'docs:',
   '- README.md',
@@ -61,18 +65,41 @@ const writtenHandoff = [
   '',
 ].join('\n');
 
-const fixRoundHandoff = ['commit: e41b0f7', 'docs:', '- README.md', 'previous:', '- W1 fixed', 'done', ''].join('\n');
+const fixRoundHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'summary: Updated the README so that it describes the export flag.',
+  'commit: e41b0f7',
+  'docs:',
+  '- README.md',
+  'previous:',
+  '- W1 fixed',
+  'done',
+  '',
+].join('\n');
 
 const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   changedFiles: ['README.md'],
   note: {
+    from: 'tech-writer',
+    to: 'tech-writer',
+    about: { role: null, task: 'card', round: 2 },
     reason: 'docs-blocking',
     findings: [HELP_TEXT_FINDING],
   },
 };
 
-const nothingToWrite = ['docs: none — nothing user-facing changed', 'done', ''].join('\n');
+const nothingToWrite = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Checked the docs; nothing a user sees changed, so I wrote nothing.',
+  'docs: none — nothing user-facing changed',
+  'done',
+  '',
+].join('\n');
 
 export const techWriter: RoleSpec = {
   role: 'tech-writer',
@@ -81,8 +108,8 @@ export const techWriter: RoleSpec = {
   keys: () => KEYS,
   validate,
   examples: [
-    { text: writtenHandoff, facts: docsFacts },
-    { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },
-    { text: fixRoundHandoff, facts: fixRoundFacts },
+    { text: writtenHandoff, facts: docsFacts, task: 'card', round: 1 },
+    { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] }, task: 'card', round: 1 },
+    { text: fixRoundHandoff, facts: fixRoundFacts, task: 'card', round: 2 },
   ],
 };
