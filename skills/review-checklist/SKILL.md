@@ -5,29 +5,17 @@ description: "Use when a temper Reviewer's start message tells you to load it."
 
 # Review checklist
 
-You judge one task's diff against the seven points below. Your start message gives the task, the
-diff and the finding format. Write each finding in your start message's finding format.
+These are the seven points every change meets. Apply every point to every changed line, and name
+the point in each finding.
 
-## How to judge
+A documented repo standard overrides a point where the two disagree. A convention the repo writes
+down, such as a style guide or a contributing file, is the user's choice for that repo.
 
-Apply every point to every changed line. No other seat checks this task's code, so a point you skip
-goes unchecked.
+## The first failing test
 
-Any breach of a point is blocking. The user set these points as the bar, so every breach stays
-blocking.
-
-Minor is taste that no point covers, such as a name you would have chosen differently. Minor
-findings go to the PR description and leave the task free to land.
-
-Each finding names its point, the file and line, what breaks the point, and the change that meets
-it.
-
-## The TDD check
-
-The task's `red:` test has to fail for the reason the task describes. A failure from a typo, an
-import error or a wrong path proves nothing about the behaviour. Compare the red output in the
-handoff with the task. A red test that failed for another reason is a blocking finding under Done
-and efficient.
+When the task has a first failing test, its recorded result shows the failure the task describes. A
+typo, a missing import or a wrong path is not that failure, so the test proved nothing yet. A Chore
+has no first failing test.
 
 ## Out of scope
 
@@ -39,15 +27,16 @@ them, so leave both alone.
 
 ### 1. Done and efficient
 
-Test: does it do what the task says, without wasted work? Look at data structures, queries and
-caching.
+Test: does it do what the task says, without waste that grows with the input or a repeated query?
+Look at data structures, queries in loops and caching.
 
 ```js
-// before
-for (const id of ids) users.find((u) => u.id === id);
+// task: list the names of the given users
+// before: misses the task's names, and scans the whole list per id
+const found = ids.map((id) => users.find((u) => u.id === id));
 // after
 const byId = new Map(users.map((u) => [u.id, u]));
-for (const id of ids) byId.get(id);
+const names = ids.map((id) => byId.get(id).name);
 ```
 
 ### 2. Readable
@@ -64,16 +53,18 @@ function isExpired(token) { return token.expiresAt < Date.now(); }
 
 ### 3. One place
 
-Test: does each fact live in exactly one place? Repeated logic and hardcoded values both break it,
-because one change then needs edits in several places. A constant, config or shared function meets
-it.
+Test: does each fact live in exactly one place? A value breaks it when the same fact appears in two
+places, or when a reader cannot tell what it means. Expected values in tests are fine, and so are
+`0`, `1` and `''`. Repeated logic breaks it the same way.
 
 ```js
 // before
 if (attempts > 3) giveUp();
-for (let i = 0; i < 3; i++) retry();
+const left = 3 - attempts;
 // after
 const MAX_ATTEMPTS = 3;
+if (attempts > MAX_ATTEMPTS) giveUp();
+const left = MAX_ATTEMPTS - attempts;
 ```
 
 ### 4. Robust
@@ -91,7 +82,8 @@ function setStatus(status: 'open' | 'closed') {}
 ### 5. Hides secrets
 
 Test: could its internals change without any caller noticing? Callers use what a module offers, not
-how it stores things. Exported mutable state and long chains like `a.b().c()` break it.
+how it stores things. Exported mutable state breaks it. So does a caller walking through another
+module's internals, as in `order.customer.address.city`. Fluent and collection chains are fine.
 
 ```js
 // before
@@ -104,8 +96,7 @@ cart.add(item);
 ### 6. Isolates assumptions
 
 Test: does code that only passes data along stay out of its shape? Then a change to the data
-touches only the code that makes it and the code that uses it. Feature Envy, a function reading
-another object's fields more than its own, breaks it.
+touches only the code that makes it and the code that uses it.
 
 ```js
 // before
@@ -116,23 +107,23 @@ function relay(message) { queue.push(message); }
 
 ### 7. Open
 
-Test: when one more option is added, does only one place change? The same switch or if-chain on
-one value in several places breaks it. One table, or one handler per option, meets it.
+Test: when one more option is added, does only one place change? The same switch or if-chain on one
+value in several places breaks it. One table, or one handler per option, meets it.
 
 ```js
 // before
-if (kind === 'bug') label = 'fix';
-else if (kind === 'story') label = 'feat';
+const label = kind === 'bug' ? 'fix' : 'feat';
+const column = kind === 'bug' ? 'Bugs' : 'Stories';
 // after
-const LABELS = { bug: 'fix', story: 'feat' };
-label = LABELS[kind];
+const KINDS = { bug: { label: 'fix', column: 'Bugs' }, story: { label: 'feat', column: 'Stories' } };
+const { label, column } = KINDS[kind];
 ```
 
 ## Credits
 
 - Judging the work against its task, with file, line and reason, is adapted from Superpowers.
   It comes from its code-reviewer template by Jesse Vincent (obra/superpowers, MIT licence).
-- The smells in points 5 and 6 come from Matt Pocock's smell baseline (mattpocock/skills, MIT
-  licence). That baseline draws on Martin Fowler's _Refactoring_.
+- The smells behind points 2, 3, 5 and 7 come from Matt Pocock's smell baseline (mattpocock/skills,
+  MIT licence). That baseline draws on Martin Fowler's _Refactoring_.
 - Points 2 to 7 follow the internal aspects in James Koppel's essay "The 11 aspects of good code"
   (pathsensitive.com, 2023). The ideas are adapted and no text is copied.

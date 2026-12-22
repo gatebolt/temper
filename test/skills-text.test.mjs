@@ -1076,6 +1076,7 @@ test("the reviewer's checklist names the seven points, stays 600 to 800 words an
   assert.ok(existsSync(path), 'skills/review-checklist/SKILL.md');
   const text = readFileSync(path, 'utf8');
   assert.match(text, /^---\nname: review-checklist\n/);
+  assert.match(text, /^description: "Use when a temper Reviewer's start message tells you to load it."$/m);
   const body = text.slice(text.indexOf('\n---\n') + 5);
   for (const point of ['Done and efficient', 'Readable', 'One place', 'Robust', 'Hides secrets', 'Isolates assumptions', 'Open']) {
     assert.match(body, new RegExp(`^### \\d\\. ${point}$`, 'm'), point);
