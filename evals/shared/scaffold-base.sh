@@ -341,7 +341,7 @@ A very long name fills the terminal, so greet cuts it.
 
 ## Constraints
 
-None.
+A name holds only the letters A to Z, so one letter is one character.
 
 ## Out of scope
 
