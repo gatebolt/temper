@@ -92,7 +92,7 @@ said so.
    the note *Became a single card*
    (`card-move --json '{"ref":"<initiative>","column":"Done","note":"…"}'`; the
    watcher skips a Done Initiative, and it has no cards under it), then load
-   `temper:project-card` and follow it from its section 2 with the Initiative's
+   `temper:project-card` and follow it from its section 1 with the Initiative's
    ref and the grill record, so the kind isn't asked again. This command ends
    there. This paragraph doesn't apply to an Initiative that `temper:project-card`
    sent back as a tree.

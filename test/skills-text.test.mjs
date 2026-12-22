@@ -196,12 +196,24 @@ test('project-card and project grill in one numbered batch, each question with a
   }
 });
 
-test('project-card and project stop on an unlinked repo, and never link it themselves', () => {
-  for (const name of ['card', 'project']) {
-    const c = doc(name).replace(/\n\s*/g, ' ');
-    assert.match(c, /run \/temper:setup first/, name);
-    assert.doesNotMatch(c, /project-create|project-link/, name);
-  }
+test('project stops on an unlinked repo, and neither it nor project-card links one', () => {
+  assert.match(command('project').replace(/\n\s*/g, ' '), /run \/temper:setup first/);
+  for (const name of ['card', 'project']) assert.doesNotMatch(doc(name), /project-create|project-link/, name);
+});
+
+test('project-card has no Startup section, and takes the project id /temper:project read', () => {
+  const t = skill('project-card');
+  assert.doesNotMatch(t, /Startup|With no ask given|temper-preflight/);
+  assert.deepEqual(t.match(/^## .+$/gm), ['## 1. The grill', '## 2. The card']);
+  assert.match(flat(t), /with `--project <id>`, the project id `\/temper:project` read/);
+});
+
+test('project-card takes the kind as confirmed and asks only its questions', () => {
+  assert.match(flat(skill('project-card')), /Load `temper:kinds` first, for the kind's questions\. The kind arrives confirmed in the grill record and isn't asked again\. A switch of kind still follows `temper:kinds` §4\./);
+});
+
+test('a switch of kind goes back through the one-card-or-tree test', () => {
+  assert.match(skill('kinds').replace(/\s+/g, ' '), /From `\/temper:project`, a switch of kind goes back through its one-card-or-tree test in section 2, step 2\./);
 });
 
 test('setup links the board and writes both link lines', () => {
@@ -961,7 +973,7 @@ test('project makes one card of an ask that fits one', () => {
   assert.match(p, /^--- description: "[^"]*one card or an Initiative tree/);
   assert.match(p, /A bug, an improvement or research is one card unless it fails that test/);
   assert.match(p, /a feature or refactor is one card when it passes it/);
-  assert.match(p, /load `temper:project-card` and follow it from its section 2 with the Initiative's ref and the grill record/);
+  assert.match(p, /load `temper:project-card` and follow it from its section 1 with the Initiative's ref and the grill record/);
   assert.match(p, /\*Became a single card\*/);
 });
 
@@ -984,6 +996,7 @@ test('project-card sends its own Initiative back as a tree, and project leaves i
   assert.match(t, /card-move --json '\{"ref":"<initiative>","column":"Grilling"\}'/);
   assert.match(t, /card-update --json '\{"ref":"<initiative>","description":"<ask and grill record>"\}'/);
   assert.doesNotMatch(t, /"type":"initiative"/);
+  assert.match(t, /If the kind changed during this grill, swap the Initiative's label: `card-unlabel --json '\{"ref":"<initiative>","name":"kind:<old kind>"\}'`, then `card-label --json '\{"ref":"<initiative>","name":"kind:<kind>"\}'`\./);
   assert.match(command('project').replace(/\s+/g, ' '), /This paragraph doesn't apply to an Initiative that `temper:project-card` sent back as a tree\./);
 });
 

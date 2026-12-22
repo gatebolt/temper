@@ -67,8 +67,8 @@ An answer can show the ask is another kind: a feature that is really a bug, a
 refactor that adds behaviour. Say *This is really a <kind>: switching*, keep the
 grill record, and ask the new kind's questions in the next round.
 
-From `/temper:project`, a switch to a kind that makes one card follows its
-section 2, step 2.
+From `/temper:project`, a switch of kind goes back through its one-card-or-tree
+test in section 2, step 2.
 
 From `temper:project-card`, a switch to a kind or size that needs a tree goes
 through its switch to an Initiative tree.

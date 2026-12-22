@@ -13,40 +13,24 @@ to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watche
 pull request to the default branch on GitHub. This skill never builds anything,
 and it runs anywhere, macOS included.
 
-With no ask given, ask what the card is for, then go on.
-
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
 
-This skill runs `temper-preflight` and `temper-board` from this plugin, on PATH
-while it is enabled (if one isn't found, call it by its full path under this
-plugin's `bin/`), and `git`.
+This skill runs `temper-board` from this plugin, on PATH while it is enabled (if
+it isn't found, call it by its full path under this plugin's `bin/`), and `git`.
 
-## 1. Startup
-
-1. Read `.claude/temper.md`. Take the project id from its
-   `- Board: kaneo project <id>` line and the repo from its
-   `- GitHub: <owner>/<repo>` line. With either line missing, say
-   *This repo isn't linked to a board yet: run /temper:setup first.* and stop.
-   Linking happens only in `/temper:setup`.
-2. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
-   show its message and stop. `temper-board` reads the Kaneo URL and key from
-   `~/.config/temper/kaneo` itself. The key never goes into chat, a command, a
-   file, a card, a comment or a log.
-
-Every `temper-board` call runs bare, with `--project <id>` from the `Board:` line
-and its arguments as one `--json '<args>'`:
+Every `temper-board` call runs bare, with `--project <id>`, the project id
+`/temper:project` read, and its arguments as one `--json '<args>'`:
 
 ```
 temper-board card-create --project <id> --json '{"type":"story","title":"…","description":"…","column":"Backlog"}'
 ```
 
-Done when both lines were found and every preflight check passed.
+## 1. The grill
 
-## 2. The grill
-
-Load `temper:kinds` first. It settles the ask's kind as question 1 of round 1,
-and says which questions that kind asks.
+Load `temper:kinds` first, for the kind's questions. The kind arrives confirmed
+in the grill record and isn't asked again. A switch of kind still follows
+`temper:kinds` §4.
 
 Grill the ask in rounds. Ask the questions yourself, in this shape, rather than
 loading `mattpocock-skills:grilling`. Each round lists every open question at
@@ -102,6 +86,9 @@ splits into pieces that could ship on their own, ask once:
   `card-move --json '{"ref":"<initiative>","column":"Grilling"}'`. Set its
   description to the ask and the grill record so far:
   `card-update --json '{"ref":"<initiative>","description":"<ask and grill record>"}'`.
+  If the kind changed during this grill, swap the Initiative's label:
+  `card-unlabel --json '{"ref":"<initiative>","name":"kind:<old kind>"}'`, then
+  `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`.
   Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
   section 2, step 2, as a tree, with that Initiative and record. This skill ends
   there.
@@ -112,7 +99,7 @@ A yes to either question takes the **Yes** path above.
 
 Done when the user has no more answers and the card's kind and type are settled.
 
-## 3. The card
+## 2. The card
 
 Create the card in Backlog, with no parent:
 `card-create --json '{"type":"<type>","title":"…","description":"…","column":"Backlog"}'`.

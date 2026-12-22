@@ -1076,19 +1076,19 @@ It only writes cards. Nothing is built until the watcher picks a card up.
 ```mermaid
 flowchart TD
     pre["Startup<br/>Board: and GitHub: lines, Node, the Kaneo key file"]:::temper
+    init["An Initiative in Grilling<br/>then the ask's kind"]:::temper
     kind{"One card or a tree?"}:::temper
     tgrill["The grill, in numbered rounds<br/>can offer an Initiative tree instead"]:::temper
     card["One card in Backlog<br/>Story, Bug, Chore, Improvement or Spike"]:::temper
     ready(["You answer Move it to Ready now?"]):::you
-    init["An Initiative in Grilling"]:::temper
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
     go(["You answer Go? once<br/>the tree moves to Ready"]):::you
     watch["The watcher builds it"]:::temper
 
-    pre --> kind
+    pre --> init --> kind
     kind -- one card --> tgrill --> card --> ready --> watch
-    kind -- tree --> init --> pgrill --> go --> watch
-    tgrill -. too big .-> init
+    kind -- tree --> pgrill --> go --> watch
+    tgrill -. too big .-> pgrill
 
     classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
     classDef temper fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
