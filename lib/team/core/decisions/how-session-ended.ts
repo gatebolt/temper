@@ -1,5 +1,6 @@
 import type { Handoff, Refusal } from '../types.ts';
 import type { Counters, EventOf, Session, SessionEnd, Waiting } from './types.ts';
+import { lastSavedCommit } from './waiting-sessions.ts';
 
 export type SessionEnded = EventOf<'session-ended'>;
 type Stopping = NonNullable<Counters['stopping']>;
@@ -42,8 +43,9 @@ export function waitingAfter(ending: Ending, earlierFailures: readonly string[] 
   const { session, event } = ending;
   const cause = whyItStartsAgain(ending);
   const lastFailure = earlierFailures.at(-1);
+  const savedCommit = event.savedCommit ?? lastSavedCommit(session);
   const because = lastFailure === undefined ? cause : `${cause}; the try before that failed: ${lastFailure}`;
-  return { session, because, restartAs: 'retry', openQuestions: [], savedCommit: event.savedCommit };
+  return { session, because, restartAs: 'retry', openQuestions: [], savedCommit };
 }
 
 function whyItStartsAgain(ending: Ending): string {

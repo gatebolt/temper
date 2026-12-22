@@ -1,8 +1,8 @@
 import { ATTEMPTS } from '../types.ts';
 import { decision, precededBy, wait } from './build-decision.ts';
-import { answeredComment, roleLabelChanges } from './display.ts';
+import { answeredComment, questionOf, roleLabelChanges } from './display.ts';
 import { withDecisionKept } from './loop-decisions.ts';
-import { blockAsImpossible, nextAction } from './next-action.ts';
+import { blockAsImpossible, nextAction, spikeQuestion } from './next-action.ts';
 import { lacksQaFile, nextStep, NO_QA_FILE } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import {
@@ -15,6 +15,7 @@ import {
   type UnreadAnswer,
 } from './types.ts';
 import { isAlreadyTaken } from './user-moves.ts';
+import { asksTheSame } from './waiting-sessions.ts';
 
 const SESSION_IS_RUNNING = 'A session is still running on this card.';
 const FAILURES_THAT_LEAVE_ONE_TRY = ATTEMPTS.length - 1;
@@ -43,6 +44,7 @@ export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'a
     investigated,
     freshFrom: facts.handoffs.length,
     lastAnswerAt: createdAt,
+    askedUser: NEW_CARD.askedUser,
     unreadAnswers: [...counters.unreadAnswers, unread],
   });
 }
@@ -69,7 +71,12 @@ function stopForUser(facts: CardFacts, counters: Counters, because: string): Dec
 }
 
 function isSpikeWaitingForAnswer(facts: CardFacts, counters: Counters): boolean {
-  return counters.running === null && nextStep(facts, counters).kind === 'ask-spike';
+  const step = nextStep(facts, counters);
+  return (
+    counters.running === null &&
+    step.kind === 'ask-spike' &&
+    asksTheSame(counters.askedUser, questionOf(spikeQuestion(step.handoff)))
+  );
 }
 
 function finishSpike(facts: CardFacts, counters: Counters, { answer, createdAt }: EventOf<'answered'>): Decision {

@@ -9,6 +9,7 @@ import {
   type Event,
   type Session,
 } from '../lib/team/core/decisions/types.ts';
+import { noteText } from '../lib/team/core/note.ts';
 import type { Restart } from '../lib/team/core/types.ts';
 import { BUILT, COUNTERS, DOCUMENTED, done, PLANNED, TESTED, W1 } from './helpers/team-cards.ts';
 import {
@@ -29,6 +30,7 @@ import {
   STUCK,
   textOf,
 } from './helpers/team-decision.ts';
+import { asks } from './helpers/team-scene.ts';
 import { endOf, startedIn, WAITING } from './helpers/team-walk.ts';
 
 const ANSWERED = answered('take the label off');
@@ -328,9 +330,23 @@ test('a later answer is taken as well', () => {
   );
 });
 
+test('a later answer is not shown under a question that was already answered', () => {
+  const asked = decided(endOf(ENGINEER, asks('user', 'Which file?')(ENGINEER)), PLANNED_CARD, ENGINEER_RUNNING);
+  const first = decided(answered('src/a.ts'), PLANNED_CARD, asked.counters);
+  const parked = decided(PARKED, PLANNED_CARD, first.counters);
+  const later = decided(answered('src/b.ts', '2026-12-22T12:00:00Z'), PLANNED_CARD, parked.counters);
+  const again = decided({ ...ENDED, sessionId: sessionOf(first).sessionId }, PLANNED_CARD, later.counters);
+  const { note, restarts } = sessionOf(again);
+  const read = noteText(note, restarts).split('\n');
+  assert.deepEqual(
+    read.filter((line) => /^(question|answer): /.test(line)),
+    ['question: Which file?', 'answer: src/a.ts', 'answer: src/b.ts'],
+  );
+});
+
 test('a Spike remembers the answer that finished it', () => {
   const facts: Partial<CardFacts> = { type: 'spike', plan: null, handoffs: [done('researcher', 'card', 1)] };
-  const finished = decided(ANSWERED, facts);
+  const finished = decided(ANSWERED, facts, decided(CLAIMED, facts).counters);
   assert.equal(finished.counters.lastAnswerAt, ANSWERED.createdAt);
   assertWaits(decided(ANSWERED, facts, finished.counters), finished.counters, /finished/);
 });

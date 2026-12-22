@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EventOf } from '../lib/team/core/decisions/types.ts';
 import { COUNTERS, PLANNED } from './helpers/team-cards.ts';
-import { answered, assertBlocks, CLOSED, kinds, MOVED_TO_READY, PARKED, textOf } from './helpers/team-decision.ts';
+import {
+  answered,
+  assertBlocks,
+  CLOSED,
+  kinds,
+  MOVED_TO_READY,
+  PARKED,
+  textOf,
+  UNKNOWN_EVENT,
+} from './helpers/team-decision.ts';
 import {
   asks,
   change,
@@ -110,6 +119,13 @@ test('two things to tell on a parked card are told one after the other', () => {
   const second = play(first, MOVED_TO_READY);
   assertBlocks(second.last, /no rule for conflict/);
   assert.equal(workerIn(play(second, MOVED_TO_READY)), 'engineer 1 r1');
+});
+
+test('the same thing to tell on a parked card is told once, however often it happens', () => {
+  const again = play(play(play(openScene({ handoffs: PLANNED }), PARKED), UNKNOWN_EVENT), UNKNOWN_EVENT);
+  const told = play(finishRunning(again, writesNothing, STOPPED), MOVED_TO_READY);
+  assertBlocks(told.last, /no rule for exploded/);
+  assert.equal(workerIn(play(told, MOVED_TO_READY)), 'engineer 1 r1');
 });
 
 test('a login problem on a parked card is told once the card is Ready', () => {

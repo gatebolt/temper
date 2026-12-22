@@ -21,7 +21,7 @@ import type {
   Waiting,
 } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { answersOf, firstStart, lastSavedCommit, whyCannotAsk } from './waiting-sessions.ts';
+import { answersOf, firstStart, whyCannotAsk } from './waiting-sessions.ts';
 
 type FaultNote = Extract<Note, { reason: 'fault-found' }>;
 type Stuck = { ending: Ending; handoff: StuckHandoff };
@@ -64,8 +64,9 @@ export function withoutInvestigation(counters: Counters, { role, note }: Session
 
 function waitingStuck(ending: Ending, { command, error, commit }: StuckHandoff): Waiting {
   const waiting = waitingAfter(ending);
+  const savedCommit = ending.event.savedCommit ?? commit ?? waiting.savedCommit;
   const because = `got stuck on "${command}": ${error}`;
-  return { ...waiting, because, savedCommit: waiting.savedCommit ?? commit ?? lastSavedCommit(ending.session) };
+  return { ...waiting, because, savedCommit };
 }
 
 function blockAsStillStuck(facts: CardFacts, counters: Counters, stuck: Waiting, problem: string): Decision {

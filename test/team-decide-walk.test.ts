@@ -22,6 +22,7 @@ import {
   sessionOf,
   textOf,
 } from './helpers/team-decision.ts';
+import { finish, openScene, play, writes } from './helpers/team-scene.ts';
 import {
   ENGINEER_PLAN,
   WAITING,
@@ -103,6 +104,16 @@ for (const event of [ANSWERED, CLAIMED, MOVED_TO_READY, PARKED, CLOSED]) {
     assertWaits(decide(facts, counters, event, SETTINGS), counters, /finished/);
   });
 }
+
+test('an answer to another note leaves the question of a Spike open', () => {
+  const end = { kind: 'no-access', error: 'the login expired' } as const;
+  const loggedOut = finish(openScene({ type: 'spike', plan: null }), writes(), { end });
+  assertBlocks(loggedOut.last, /lost access to Claude/);
+  const asked = play(loggedOut, answered('logged in again'));
+  assertBlocks(asked.last, /^from: researcher$/m);
+  assert.equal(textOf(asked.last, 'comment'), "No role was waiting for the user's answer: logged in again");
+  assert.deepEqual(kinds(play(asked, answered('pg-boss', '2026-12-22T12:00:00Z')).last), ['comment', 'done']);
+});
 
 test('a card has the base merged in before QA, and QA starts after it', () => {
   const { decisions } = walk('story');

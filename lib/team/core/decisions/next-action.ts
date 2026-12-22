@@ -68,7 +68,7 @@ function restartsFor(plan: SessionPlan, counters: Counters): Restart[] {
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
   if (counters.onHold)
-    return stayOnHold(facts, { ...counters, waiting, owedToUser: [...counters.owedToUser, blocked] });
+    return stayOnHold(facts, { ...counters, waiting, owedToUser: withNote(counters.owedToUser, blocked) });
   const stopped = stopRunning(
     { ...counters, waiting, askedUser: questionOf(blocked), onHold: true },
     { because: 'the card was Blocked', isStuck: false },
@@ -78,6 +78,11 @@ export function block(facts: CardFacts, counters: Counters, blocked: Blocked, re
     { kind: 'block', text: blockedText(blocked) },
     stopped.counters,
   );
+}
+
+function withNote(owed: readonly Blocked[], blocked: Blocked): readonly Blocked[] {
+  const text = blockedText(blocked);
+  return owed.some((note) => blockedText(note) === text) ? owed : [...owed, blocked];
 }
 
 function stayOnHold(facts: CardFacts, counters: Counters): Decision {
@@ -170,14 +175,18 @@ function blockAtCostLimit(facts: CardFacts, counters: Counters, session: Session
   return block(facts, counters, blocked, null);
 }
 
-function askSpike(facts: CardFacts, counters: Counters, { role, task, round, summary, fields }: DoneHandoff): Decision {
+function askSpike(facts: CardFacts, counters: Counters, research: DoneHandoff): Decision {
+  return block(facts, counters, spikeQuestion(research), null);
+}
+
+export function spikeQuestion({ role, task, round, summary, fields }: DoneHandoff): Blocked {
   const why = [
     summary,
     ...valueOrListLines('options', itemsOf(fields.options)),
     ...valueOrListLines('recommendation', itemsOf(fields.recommendation)),
   ];
   const options = [`${COMMENT_AN_ANSWER} with the option you choose`];
-  return block(facts, counters, blockedFrom(role, { role: null, task, round }, why, options), null);
+  return blockedFrom(role, { role: null, task, round }, why, options);
 }
 
 function taskStartsWith(

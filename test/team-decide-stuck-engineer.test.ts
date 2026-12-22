@@ -114,6 +114,37 @@ test('the newest saved work is named, not that of the fault before it', () => {
   assert.ok(again.includes('saved work: saved2'));
 });
 
+test('work saved before a first crash is still named after a second one saved none', () => {
+  const blocked = crash(crashedWithWork(openScene({ handoffs: PLANNED }), 'saved1'));
+  assert.ok(readBy(play(blocked, MOVED_TO_READY)).includes('saved work: saved1'));
+});
+
+test('work saved before a crash is named again when the role that asked has its answer', () => {
+  const asked = finish(crashedWithWork(openScene({ handoffs: PLANNED }), 'saved1'), asks('architect', 'Own file?'));
+  assert.deepEqual(readBy(finish(asked, answers('yes'))), [
+    'Retry:',
+    'from: watcher',
+    'to: engineer',
+    'about: engineer, task 1, round 1',
+    'attempt: 1 of 2',
+    'why: it asked a question, which is answered below',
+    'saved work: saved1',
+    '',
+    'Answer:',
+    'from: architect',
+    'to: engineer',
+    'about: task 1, round 1',
+    'question: Own file?',
+    'answer: yes',
+  ]);
+});
+
+test('work saved before a crash is named when the question that followed got no answer', () => {
+  const crashed = crashedWithWork(openScene({ handoffs: PLANNED }), 'saved1');
+  const again = readBy(play(finish(crashed, asks('user', 'Own file?')), MOVED_TO_READY));
+  assert.deepEqual(again.slice(-2), ['why: it got no answer to: Own file?', 'saved work: saved1']);
+});
+
 test('a fault round that crashes is tried again with the fault and the findings', () => {
   assert.deepEqual(readBy(crash(atFault(fixingReview()))), [
     'Retry:',

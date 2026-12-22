@@ -7,6 +7,7 @@ import type { AnswerRestart, CardFacts, Counters, SessionPlan, UnreadAnswer, Wai
 
 const DOCS_ONLY_TEAM: readonly Role[] = ['tech-writer', 'check'];
 const MOST_HOPS = 2;
+const ANSWERED_BELOW = 'it asked a question, which is answered below';
 
 export function planAgain(facts: CardFacts, counters: Counters, waiting: Waiting): SessionPlan {
   const { session } = waiting;
@@ -89,8 +90,9 @@ function isAnswer(restart: Restart): restart is AnswerRestart {
 
 function whyItStartsAgain(waiting: Waiting, { unreadAnswers, failures }: Counters): Restart[] {
   const { restartAs, openQuestions } = waiting;
-  if (restartAs === null || areAnswered(openQuestions, unreadAnswers)) return [];
-  return [retry(waiting, restartAs, failures)];
+  if (restartAs === null) return [];
+  if (!areAnswered(openQuestions, unreadAnswers)) return [retry(waiting, restartAs, failures)];
+  return waiting.savedCommit === null ? [] : [retry({ ...waiting, because: ANSWERED_BELOW }, restartAs, failures)];
 }
 
 function areAnswered(openQuestions: readonly string[], answers: readonly UnreadAnswer[]): boolean {

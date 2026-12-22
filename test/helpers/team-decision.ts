@@ -18,6 +18,7 @@ export const CLAIMED: Event = { kind: 'claimed' };
 export const MOVED_TO_READY: Event = { kind: 'moved-to-ready' };
 export const PARKED: Event = { kind: 'parked' };
 export const CLOSED: Event = { kind: 'closed' };
+export const UNKNOWN_EVENT: Event = JSON.parse('{"kind":"exploded"}');
 export function answered(answer: string, createdAt = '2026-12-22T11:00:00Z'): EventOf<'answered'> {
   return { kind: 'answered', answer, createdAt };
 }

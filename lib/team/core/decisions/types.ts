@@ -34,7 +34,7 @@ export type Waiting = {
   because: string;
   // Null for a session that has not started yet, so there is nothing to tell it.
   restartAs: Exclude<Restart['reason'], 'answer' | 'fault-found'> | null;
-  // Once these are answered, the answer is all it is told.
+  // Once these are answered, the answer is all it is told, unless it has saved work.
   openQuestions: readonly string[];
   savedCommit: string | null;
 };
