@@ -9,7 +9,8 @@ import {
   type Round,
 } from './card-branch.ts';
 import { handoffPath } from './core/card-files.ts';
-import { proofProblem, type ProofProblem, type Run } from './core/check-proof.ts';
+import { proofProblem } from './core/check-proof.ts';
+import type { ProofProblem, Run } from './core/claimed-runs.ts';
 import { readHandoff } from './core/handoff.ts';
 import type { SessionLog } from './core/logged-commands.ts';
 import type { DoneHandoff, Handoff, HandoffFacts, Refusal, StuckHandoff } from './core/types.ts';

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { proofProblem, type Evidence, type Run } from '../lib/team/core/check-proof.ts';
+import { proofProblem, type Evidence } from '../lib/team/core/check-proof.ts';
+import type { Run } from '../lib/team/core/claimed-runs.ts';
 import { readHandoff, STUCK_COMMAND_KEY } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { GATES } from '../lib/team/core/roles/check.ts';
