@@ -1350,7 +1350,8 @@ temper/
 ├── lib/                     the watcher: board, cycle, land, PR upkeep, guard, Safety Net
 │   └── vm/                  the temper command: install, status, update and the rest
 ├── bin/                     temper, and the helpers temper-board, temper-gates and others
-├── scripts/                 the npm build, and the version bump for a release
+├── evals/                   role evals: a small repo, a prompt and its checks for each case
+├── scripts/                 the npm build, the version bump for a release, and the role evals' tools
 └── test/                    node --test suites for lib/, bin/, scripts/ and these docs
     └── live/                the bot's path against a real Kaneo in Docker, opt-in
 ```
@@ -1370,6 +1371,17 @@ writes to `dist/`.
 Docker running, run `node --test test/live/kaneo.live.mjs`. It uses throwaway
 containers and made-up accounts, and takes a minute or two once the images are
 pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
+
+### The role evals
+
+`evals/` holds 27 evals, three for each of the team's nine roles. They run on every
+pull request and every push to `main`, and a failure blocks nothing. To run them by
+hand, choose **Actions > Evals > Run workflow**, with a case name or a pattern such as
+`engineer-*` if you don't want them all.
+
+They need the `ANTHROPIC_API_KEY` secret, and are skipped on pull requests from forks.
+The report is in the run's `eval-results` artifact. After a change to a brief,
+`node scripts/eval-prompts.ts` writes the prompts again.
 
 ## Releasing
 

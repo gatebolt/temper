@@ -1,0 +1,90 @@
+name: Evals
+
+on:
+  pull_request:
+    branches: ["**"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Case name or pattern, such as engineer-*. Empty runs every case.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 180
+    env:
+      RESULTS: ${{ github.workspace }}/results
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: lts/*
+      - run: npm install --global @anthropic-ai/claude-code@2.1.355
+      - name: Install temper's plugins
+        run: |
+          claude plugin marketplace add anthropics/claude-plugins-official
+          claude plugin install mattpocock-skills@claude-plugins-official
+          claude plugin install superpowers@claude-plugins-official
+          claude plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7
+          claude plugin install plain-english-content@openhands-extensions
+          claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97
+          claude plugin install avoid-ai-writing@claude-code-workflows
+      - name: Set up the sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap socat
+          sudo tee /etc/apparmor.d/bwrap <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          PROFILE
+          sudo systemctl reload apparmor
+      # The nested unshare matters: a plain bwrap passes on a machine where Claude Code's sandbox fails.
+      - name: Check the sandbox starts
+        run: bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare --user --map-root-user true
+      - name: Assemble the eval folder
+        run: node scripts/eval-folder.ts "$RUNNER_TEMP/temper"
+      - name: Run the evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CASE: ${{ inputs.case || '*' }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1
+        run: |
+          claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
+            --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
+            --no-publish --output-dir "$RESULTS"
+      # The repository is public, so anyone signed in to GitHub can download the artifact.
+      - name: Delete results that hold the key
+        id: key-check
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ] && [ -d "$RESULTS" ] && grep -rqF -- "$ANTHROPIC_API_KEY" "$RESULTS"; then
+            rm -r "$RESULTS"
+            echo "::error::The results held the API key, so they were deleted."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always() && steps.key-check.outcome == 'success'
+        with:
+          name: eval-results
+          path: ${{ env.RESULTS }}
