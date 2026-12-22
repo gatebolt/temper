@@ -57,7 +57,7 @@ const NPM_LIMITS = {
   npm_config_fetch_retry_mintimeout: '2000',
   npm_config_fetch_retry_maxtimeout: '5000',
 };
-// A pinned plugin moves only when temper's pin does, so update leaves it alone.
+// A pinned plugin is never updated: it stays at the commit temper pins.
 const following = PLUGINS.filter((p) => p.marketplace.ref === null);
 // The most `claude plugin` commands finish-update runs that change something: setting up each plugin and its
 // marketplace, then updating each one that follows its marketplace's newest commit.

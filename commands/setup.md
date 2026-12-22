@@ -41,7 +41,7 @@ someone disabled one. A temper command whose skill is missing improvises the met
 in its place; stopping here is what prevents that.
 
 The last two plugins are pinned: each marketplace is added at the commit whose
-files were read in full, and it moves only when temper's pin does. Run
+files were read in full, and nothing updates it. Run
 `claude plugin marketplace list --json`. When `openhands-extensions` or
 `claude-code-workflows` shows a `ref` other than the commit above, stop. Give
 the fix: `claude plugin marketplace remove <name>`, then its two lines above.
