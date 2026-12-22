@@ -1008,12 +1008,13 @@ test('kinds has one /temper:project column', () => {
   assert.doesNotMatch(skill('kinds'), /temper:work kaneo|work-kaneo/);
 });
 
-test('setup always writes the Build line, suggesting local', () => {
+test('setup neither asks for nor writes the Build line, and offers to remove one', () => {
   const s = command('setup').replace(/\n\s*/g, ' ');
-  assert.match(command('setup'), /^- Build: <local or kaneo>$/m);
-  assert.match(s, /\*\*Build\*\* — where `\/temper:work` builds[^.]*suggest `local`/);
-  assert.match(s, /`\.claude\/temper\.md` is written with every field, the `Build:` line,/);
-  assert.doesNotMatch(s, /\/temper:ticket/);
+  assert.doesNotMatch(command('setup'), /^- Build:/m);
+  assert.doesNotMatch(s, /\*\*Build\*\* —/);
+  assert.match(s, /An existing `- Build:` line is one of those differences: propose removing it/);
+  assert.match(s, /is written with every field, the `Board:` line and the `GitHub:` line/);
+  assert.match(s, /`\/temper:project` writes cards to the board this pass links/);
 });
 
 test('no shipped file names a removed command', () => {
