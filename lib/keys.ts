@@ -36,7 +36,7 @@ export function shortTicket(ticket: string) {
   return number && number.length < TICKET_MAX ? prefix.slice(0, TICKET_MAX - number.length) + number : ticket.slice(-TICKET_MAX);
 }
 
-const halfWritten = (file: string) => `${file}.tmp`;
+const keyTempOf = (file: string) => `${file}.tmp`;
 
 // `temper-<hash> watcher <YYMMDDhhmm>` and `temper-<hash> <TICKET> <8 hex>`; `ours` matches only those two.
 export const keyNames = (host: string) => {
@@ -122,7 +122,7 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
   // Written whole under a new name, then renamed over the old: temper-board never reads half a file.
   function writeKeyFile(file: string, key: string) {
     mkdirSync(keysDir, { recursive: true, mode: 0o700 });
-    const temp = halfWritten(file);
+    const temp = keyTempOf(file);
     writeFileSync(temp, `url=${login.url}\nkey=${key}\n`, { mode: 0o600 });
     renameSync(temp, file);
   }
@@ -245,18 +245,23 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       if (!held) return [];
       sessions.delete(sessionId);
       const last = held.current;
-      // Posted once all is deleted: a full disk makes post throw, and that must leave no key behind.
       const lines: string[] = [];
-      const say = (line: string) => lines.push(line);
-      for (const file of [held.file, halfWritten(held.file)]) deleteKeyFile(file, last.name, say);
+      const postLater = (line: string) => lines.push(line);
+      for (const file of [held.file, keyTempOf(held.file)]) deleteKeyFile(file, last.name, postLater);
       try {
-        await session((s) => s.deleteKey(last.id), say);
+        await session((s) => s.deleteKey(last.id), postLater);
         last.deletedAt = now();
-        say(keyLine('deleted', last));
+        postLater(keyLine('deleted', last));
       } catch (err) {
-        say(`watch: note — could not delete ${last.name}'s key: ${(err as Error).message}`);
+        postLater(`watch: note — could not delete ${last.name}'s key: ${(err as Error).message}`);
       }
-      for (const line of lines) post(line);
+      for (const line of lines) {
+        try {
+          post(line);
+        } catch {
+          // A full disk refuses the event log: the caller still has to get the records.
+        }
+      }
       return held.used.map(record);
     },
     async stop() {

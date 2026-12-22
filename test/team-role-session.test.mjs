@@ -299,7 +299,10 @@ describe('a role session', { concurrency: 4 }, () => {
     };
     open();
     const { sessionId } = session.order.invocation;
-    assert.equal((await ended(session)).reportedError, false);
+    const end = await ended(session);
+    assert.equal(end.reportedError, false);
+    assert.equal(end.keys.length, 1);
+    assert.ok(end.keys[0].deletedAt);
     assertKeyAndNoteGone(t, session.order);
     assert.deepEqual(temporaryFoldersOf(sessionId), []);
     assert.deepEqual(cardsFilesOf(t, sessionId), []);

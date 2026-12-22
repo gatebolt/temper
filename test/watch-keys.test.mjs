@@ -194,12 +194,15 @@ test('endSession deletes a key whose file could not be written, and the half-wri
   assert.deepEqual(await keys.endSession('abcdef12-x'), []);
 });
 
-test('endSession deletes the key in Kaneo and every file it can, though nothing can be posted', async () => {
+test('endSession deletes the key and returns its record, though nothing can be posted', async () => {
   const t = await setup();
   const keysDir = join(t.base, 'keys');
   let isDiskFull = false;
-  const post = () => {
-    if (isDiskFull) throw new Error('the disk is full');
+  const refused = [];
+  const post = (line) => {
+    if (!isDiskFull) return;
+    refused.push(line);
+    throw new Error('the disk is full');
   };
   const keys = keyManager({ login: { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD }, secrets: [], keysDir,
     post, board: () => undefined });
@@ -208,7 +211,10 @@ test('endSession deletes the key in Kaneo and every file it can, though nothing 
   mkdirSync(file);
   writeFileSync(`${file}.tmp`, 'half');
   isDiskFull = true;
-  await assert.rejects(keys.endSession('abcdef12-y'), /the disk is full/);
+  const [record] = await keys.endSession('abcdef12-y');
+  assert.ok(record.deletedAt);
+  assert.ok(refused.some((line) => line.startsWith('watch: note — could not delete ')), refused.join('\n'));
+  assert.ok(refused.some((line) => line.startsWith('watch: key — deleted ')), refused.join('\n'));
   assert.deepEqual(sessionKeysLeft(), []);
   assert.equal(existsSync(`${file}.tmp`), false);
 });
