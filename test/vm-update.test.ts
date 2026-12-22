@@ -215,6 +215,7 @@ Updated to temper 0.18.0.`,
       / {2}! Plain English isn't at the commit temper pins \(a98e22f\)\n {6}Fix: claude plugin marketplace remove openhands-extensions\n {11}temper install\n/,
     );
     assert.ok(!t.did().some((call) => call.includes('marketplace remove')));
+    assert.match(t.output(), / {2}✓ Superpowers and Matt's skills are up to date\n/);
   });
 
   test('a plugin that was switched off is switched on, and said so rather than installed', async () => {

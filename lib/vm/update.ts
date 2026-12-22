@@ -386,18 +386,19 @@ async function setUpMissing(vm: Vm): Promise<Check[]> {
 
 async function updatePlugins(vm: Vm) {
   const service = asService(vm);
-  const problems = await setUpMissing(vm);
+  const setupProblems = await setUpMissing(vm);
+  const failedUpdates: Check[] = [];
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (r.status !== 0)
-      problems.push(warning('plugin', `${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`));
+      failedUpdates.push(warning('plugin', `${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`));
   };
   for (const name of new Set(following.map((p) => p.marketplace.name))) {
     await claude(`The marketplace ${name}`, ['plugin', 'marketplace', 'update', name]);
   }
   for (const { id } of following) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
-  if (!problems.length) vm.out(`  ✓ ${inWords(following.map((p) => p.label))} are up to date`);
-  printChecks(vm, problems);
+  if (!failedUpdates.length) vm.out(`  ✓ ${inWords(following.map((p) => p.label))} are up to date`);
+  printChecks(vm, [...setupProblems, ...failedUpdates]);
 }
 
 // Left out of the help. The service is off when it runs, and an earlier version waits for it and holds the pause.
