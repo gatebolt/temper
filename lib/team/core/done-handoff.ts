@@ -1,0 +1,65 @@
+import { itemsOf } from './fields.ts';
+import { readFindings, readPrevious } from './findings.ts';
+import { findingIdsOf } from './note.ts';
+import { readProofItem } from './proof.ts';
+import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffName, KeyRule, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
+
+export function readDoneHandoff(spec: RoleSpec, name: HandoffName, fields: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
+  const noteIds = findingIdsOf(facts.note);
+  const rules = [...spec.keys(facts), ...findingRules(spec, noteIds)];
+  const problem = unknownKeysProblem(fields, rules) ?? rules.map((rule) => ruleProblem(rule, fields[rule.key])).find((found) => found !== null);
+  if (problem) return { refused: problem };
+  const proof = readProof(rules, fields);
+  if ('refused' in proof) return proof;
+  const answers = readAnswers(spec, fields, noteIds);
+  if ('refused' in answers) return answers;
+  const handoff: DoneHandoff = { ...name, kind: 'done', fields, proof: proof.commands, ...answers };
+  const refusal = spec.check(handoff, facts);
+  return refusal === null ? handoff : { refused: refusal };
+}
+
+function findingRules(spec: RoleSpec, noteIds: readonly string[]): KeyRule[] {
+  if (spec.findingPrefix === null) return [];
+  const findings: KeyRule = { key: 'findings', shape: 'list', required: true };
+  return noteIds.length === 0 ? [findings] : [findings, { key: 'previous', shape: 'list', required: true }];
+}
+
+function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
+  const known = rules.map(({ key }) => key);
+  const unknown = Object.keys(fields).filter((key) => !known.includes(key));
+  return unknown.length === 0 ? null : `unknown keys ${unknown.join(', ')}; the keys are ${known.join(', ')}`;
+}
+
+function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string | null {
+  if (value === undefined) return rule.required ? `${rule.key} is missing, expected ${shapeOf(rule)}` : null;
+  if ((typeof value === 'string') !== (rule.shape === 'value')) return `${rule.key}: expected ${shapeOf(rule)}`;
+  const { choices } = rule;
+  if (choices === undefined) return null;
+  const outside = itemsOf(value).find((item) => !choices.includes(item));
+  return outside === undefined ? null : `${rule.key}: ${outside} is not one of ${choices.join('|')}`;
+}
+
+function shapeOf({ key, shape }: KeyRule): string {
+  return shape === 'value' ? `"${key}: <value>"` : `"${key}:" then "- <item>" lines`;
+}
+
+function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
+  const commands: CommandProof[] = [];
+  for (const { key, proof: mustExit } of rules) {
+    if (mustExit === undefined) continue;
+    for (const item of itemsOf(fields[key])) {
+      const read = readProofItem(item);
+      if ('refused' in read) return { refused: `${key}: ${read.refused}` };
+      commands.push({ key, command: read.command, mustExit });
+    }
+  }
+  return { commands };
+}
+
+function readAnswers(spec: RoleSpec, fields: Fields, noteIds: readonly string[]): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {
+  if (spec.findingPrefix === null) return { findings: [], previous: [] };
+  const findings = readFindings(itemsOf(fields.findings), spec.findingPrefix);
+  if ('refused' in findings) return { refused: `findings: ${findings.refused}` };
+  const previous = readPrevious(itemsOf(fields.previous), noteIds);
+  return 'refused' in previous ? previous : { findings, previous };
+}

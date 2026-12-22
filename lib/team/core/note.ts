@@ -14,3 +14,7 @@ export type Note =
   | { reason: 'root-cause' }
   | { reason: 'investigate'; about: string }
   | { reason: 'question'; from: Role; question: string };
+
+export function findingIdsOf(note: Note | null): string[] {
+  return note !== null && 'findings' in note ? note.findings.map(({ id }) => id) : [];
+}
