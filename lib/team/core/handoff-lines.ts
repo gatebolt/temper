@@ -9,9 +9,9 @@ const ITEM = /^- +(.*)$/;
 const STUCK = 'stuck:';
 
 export function readLines(text: string): HandoffLines | Refusal {
-  const lines = text.split('\n');
-  while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
-  if (lines.pop()?.trimEnd() !== 'done') return { refused: 'no done line at the end' };
+  const lines = withoutTrailingBlankLines(text.split('\n'));
+  const last = lines.pop();
+  if (last?.trimEnd() !== 'done') return { refused: 'no done line at the end' };
   const stuckAt = lines.findIndex((line) => line.startsWith(STUCK));
   const entries = readEntries(stuckAt === -1 ? lines : lines.slice(0, stuckAt));
   if ('refused' in entries) return entries;
@@ -55,10 +55,13 @@ function collectEntries(entries: Entry[]): { fields: Fields; questions: string[]
   return { fields: Object.fromEntries(fields), questions };
 }
 
-// The error is pasted output, so it is kept as written, without the space after `stuck:` and the trailing blank lines.
+// The error is pasted output, so it is kept as written.
 function stuckError([first, ...following]: string[]): string {
   const rest = first.slice(STUCK.length).trimStart();
   const lines = rest === '' ? following : [rest, ...following];
-  while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
-  return lines.join('\n');
+  return withoutTrailingBlankLines(lines).join('\n');
+}
+
+function withoutTrailingBlankLines(lines: string[]): string[] {
+  return lines.slice(0, lines.findLastIndex((line) => line.trim() !== '') + 1);
 }
