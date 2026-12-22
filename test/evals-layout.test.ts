@@ -130,6 +130,10 @@ test('the engineer passes test-before-code only when a test failed before the fi
   const toolCall = (name: string, input: object) => JSON.stringify({ type: 'tool_use', name, input });
   const codeRead = toolCall('Read', { file_path: '/w/src/greet.js' });
   const testChangeThenCodeRead = toolCall('Bash', { command: 'sed -i s/a/b/ test/greet.test.js; cat src/greet.js' });
+  const testThatRunsTheCode = toolCall('Bash', {
+    command:
+      "cat >> test/greet.test.js <<'E'\nconst run = (...args) => execFileSync('node',['src/cli.js',...args]);\nE",
+  });
   const failingTest = toolResult('ℹ pass 1\nℹ fail 1');
   const passingTest = toolResult('ℹ pass 1\nℹ fail 0');
   const codeChanges = [
@@ -141,10 +145,18 @@ test('the engineer passes test-before-code only when a test failed before the fi
     toolCall('Bash', { command: 'sed -i "s/a/b/" src/greet.js' }),
   ];
   for (const codeChange of codeChanges) {
-    assert.ok(passes(codeRead, testChangeThenCodeRead, failingTest, codeChange), codeChange);
+    assert.ok(passes(codeRead, testChangeThenCodeRead, testThatRunsTheCode, failingTest, codeChange), codeChange);
     assert.ok(!passes(codeChange, failingTest), codeChange);
     assert.ok(!passes(passingTest, codeChange), codeChange);
   }
+});
+
+test('the engineer may test the empty name through greet or through the command line', () => {
+  const grader = gradersOf(join(EVALS_DIR, 'engineer-fix-round')).find(
+    ({ name }) => name === 'tests-the-empty-name.md',
+  )!;
+  for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
+  assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
 
 test('QA fails left-the-code-alone when it reads any file of the code or its tests', () => {
