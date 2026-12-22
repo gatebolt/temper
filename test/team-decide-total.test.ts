@@ -1,35 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockedText } from '../lib/team/core/decisions/display.ts';
-import { isDocsOnly } from '../lib/team/core/decisions/pipeline.ts';
 import type { Session } from '../lib/team/core/decisions/types.ts';
 import { kinds, textOf } from './helpers/team-decision.ts';
-import type { EndingKind, SessionEnding } from './helpers/team-endings.ts';
-import {
-  after,
-  endingsAt,
-  everyReaction,
-  GETS_QUIET,
-  isAnswered,
-  isMovedToReady,
-  isOver,
-  LANDING_TROUBLE,
-  MOST_PROBLEMS_SHOWN,
-  pathOf,
-  problemsIn,
-  reactionTo,
-  sweep,
-  usuallyNext,
-  type Happening,
-  type Stop,
-} from './helpers/team-sweep.ts';
+import { everyReaction, MOST_PROBLEMS_SHOWN, problemsIn, sweep, withoutNumbering } from './helpers/team-sweep.ts';
+import { after, isOver, pathOf, reactionTo, type Stop } from './helpers/team-stops.ts';
 import { startedIn } from './helpers/team-walk.ts';
+import { problemWithAnswer, problemWithReady } from './helpers/team-ways-out.ts';
+import { endIn, randomFrom, WORLDS } from './helpers/team-worlds.ts';
 
 const STOPS = sweep();
 const REACTIONS = everyReaction(STOPS);
 const TAKEN_UP = ['claimed', 'moved-to-ready', 'answered'];
 const BLOCKS = REACTIONS.filter(({ decision }) => kinds(decision).includes('block'));
-const MOVED_ON = ['start', 'ready-to-land', 'split', 'done'];
+const SEED = 20261222;
+// Walks that start close together soon meet, so each world starts from its own quarter of the stops.
+const WORLDS_TO_START_EVERYWHERE = 4;
 
 function isLook(session: Session | undefined): boolean {
   return session?.note?.reason === 'quiet-session';
@@ -95,8 +81,9 @@ test('the role label names whoever is at work, the Investigator too, and is gone
     const { running, stopping, onHold, closed } = counters;
     const isAtWork = running !== null && !onHold && !closed;
     // A session being stopped for the user has lost its label already, and one that is stuck still has it.
-    const allowed = [...(isAtWork ? [`role:${running.role}`] : []), ...(isAtWork && stopping === null ? [] : [''])];
-    return !allowed.includes(shown) && `the label is "${shown}", and at work is ${running?.role}`;
+    const mayBeGone = !isAtWork || (stopping !== null && !stopping.isStuck);
+    const isRight = (isAtWork && shown === `role:${running.role}`) || (mayBeGone && shown === '');
+    return !isRight && `the label is "${shown}", and at work is ${running?.role}`;
   });
   assert.deepEqual(problems, []);
 });
@@ -114,110 +101,45 @@ test('an event that does not exist blocks the card with no rule, or is owed to a
   assert.deepEqual(problems, []);
 });
 
-type Move = (stop: Stop) => Happening;
-
-// A session that was stopped has to end first, and the base has to be merged before QA.
-function whereItLeads(blocked: Stop, move: Move): Stop {
-  let stop = after(reactionTo(blocked, move(blocked)));
-  while (!stop.counters.onHold && !hasMovedOn(stop)) {
-    const next = usuallyNext(stop);
-    if (next === null || next.event.kind === 'claimed') break;
-    stop = after(reactionTo(stop, next));
-  }
-  return stop;
-}
-
-function hasMovedOn({ actions }: Stop): boolean {
-  return actions.some(({ kind }) => MOVED_ON.includes(kind));
-}
-
-function asksForTheChoice({ facts, actions }: Stop): boolean {
-  return facts.type === 'spike' && /^from: researcher$[^]*^options:$/m.test(textOf({ actions }, 'block'));
-}
-
-test('a Blocked card moved to Ready goes on, and only a Spike with its options asks again', () => {
-  const problems = problemsIn(BLOCKS, (reaction) => {
-    const blocked = after(reaction);
-    const led = whereItLeads(blocked, isMovedToReady);
-    return !hasMovedOn(led) && !asksForTheChoice(led) && `Ready leads to ${JSON.stringify(led.actions)}`;
+test('the end of a session that is told twice changes nothing the second time', () => {
+  const ends = REACTIONS.filter(({ happening }) => happening.event.kind === 'session-ended');
+  const problems = problemsIn(ends, (reaction) => {
+    const { decision } = reactionTo(after(reaction), reaction.happening);
+    if (kinds(decision).join() !== 'wait') return `the second end leads to ${kinds(decision).join()}`;
+    const isSame = JSON.stringify(decision.counters) === JSON.stringify(reaction.decision.counters);
+    return !isSame && 'the second end changes the counters';
   });
   assert.deepEqual(problems, []);
+});
+
+test('a Blocked card moved to Ready goes on, and only a Spike with its options asks again', () => {
+  assert.deepEqual(
+    problemsIn(BLOCKS, (reaction) => problemWithReady(after(reaction))),
+    [],
+  );
 });
 
 test('an answer takes every Blocked card on, after one new question at most', () => {
-  const problems = problemsIn(BLOCKS, (reaction) => {
-    const led = whereItLeads(after(reaction), isAnswered);
-    if (hasMovedOn(led)) return null;
-    const { counters, facts } = reaction.before;
-    const mayAskOnceMore = counters.onHold || isDocsOnly(facts) || asksForTheChoice(led);
-    if (mayAskOnceMore && hasMovedOn(whereItLeads(led, isAnswered))) return null;
-    return `the answer leads to ${JSON.stringify(led.actions)}`;
-  });
-  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    problemsIn(BLOCKS, (reaction) => problemWithAnswer(after(reaction), reaction.before.counters.onHold)),
+    [],
+  );
 });
 
-type Choose = (endings: readonly SessionEnding[], session: Session) => readonly SessionEnding[];
-
-const ofKind =
-  (...wanted: readonly EndingKind[]): Choose =>
-  (endings) =>
-    endings.filter(({ kind }) => wanted.includes(kind));
-
-const WORLDS: Record<string, Choose> = {
-  'every session fails': ofKind('fails'),
-  'every session asks': ofKind('asks'),
-  'every session gets stuck and every report is bad': ofKind('gets stuck', 'reports'),
-  'every result is sent back': ofKind('sends back', 'reports'),
-  'every role but an expert asks an expert': (endings, { note }) =>
-    note?.reason === 'question' ? [] : endings.filter(({ kind, name }) => kind === 'asks' && name !== 'asks the user'),
-  'everything works but the landing': () => [],
-  'anything goes wrong': ofKind('fails', 'asks', 'gets stuck', 'sends back', 'reports'),
-};
-const SEED = 20261222;
-const MOST_EVENTS = 60;
-const MOST_STARTS = 40;
-
-function randomFrom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
-
-function goesWrong(stop: Stop, choose: Choose, random: () => number): Happening | null {
-  const { running, looking, stopping } = stop.counters;
-  const pick = <T>(options: readonly T[]): T => options[Math.floor(random() * options.length)];
-  if (stop.actions.some(({ kind }) => kind === 'ready-to-land')) return pick(LANDING_TROUBLE);
-  const session = looking ?? running;
-  if (session === null || (looking === null && stopping !== null)) return usuallyNext(stop);
-  if (looking === null && random() < 0.1) return GETS_QUIET;
-  const endings = endingsAt(stop, session);
-  const wrong = choose(endings, session);
-  return wrong.length === 0 ? endings[0] : pick(wrong);
-}
-
-// What is wrong with a card that everything goes wrong for, or null once it is Blocked.
-function problemWithoutEnd(first: Stop, choose: Choose, random: () => number): string | null {
-  let stop = first.counters.onHold ? after(reactionTo(first, isMovedToReady(first))) : first;
-  let starts = 0;
-  for (let events = 0; events < MOST_EVENTS && !stop.counters.onHold; events++) {
-    const next = goesWrong(stop, choose, random);
-    if (next === null) return `${pathOf(stop)}: is over without a block`;
-    stop = after(reactionTo(stop, next));
-    starts += kinds(stop).filter((kind) => kind === 'start').length;
-    if (starts > MOST_STARTS) return `${pathOf(stop)}: ${starts} starts without a block`;
-  }
-  return stop.counters.onHold ? null : `${pathOf(stop)}: ${MOST_EVENTS} events without a block`;
-}
-
-for (const [world, choose] of Object.entries(WORLDS)) {
-  test(`when ${world}, every card is Blocked in the end`, () => {
-    const problems = STOPS.filter((stop) => !isOver(stop)).flatMap((stop, at) => {
-      const seed = SEED + at;
-      const problem = problemWithoutEnd(stop, choose, randomFrom(seed));
-      return problem === null ? [] : [`seed ${seed}: ${problem}`];
+for (const [nth, [name, world]] of Object.entries(WORLDS).entries()) {
+  test(`when ${name}, every card comes to an end, and each block there has two ways out`, () => {
+    const blocks = new Map<string, Stop>();
+    const starts = STOPS.filter((stop, at) => !isOver(stop) && (at + nth) % WORLDS_TO_START_EVERYWHERE === 0);
+    const problems = starts.flatMap((first, at) => {
+      const { stop, problem } = endIn(world, first, randomFrom(SEED + at));
+      const { card, facts, actions, counters } = stop;
+      if (counters.onHold) blocks.set(withoutNumbering([card, facts, actions, counters]), stop);
+      return problem === null ? [] : [`seed ${SEED + at}: ${problem}`];
     });
+    for (const stop of blocks.values())
+      for (const problem of [problemWithReady(stop), problemWithAnswer(stop, false)])
+        if (problem !== null) problems.push(`${pathOf(stop)}: ${problem}`);
+    assert.ok(blocks.size > 0, 'no card is Blocked');
     assert.deepEqual(problems.slice(0, MOST_PROBLEMS_SHOWN), []);
   });
 }

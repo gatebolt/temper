@@ -19,6 +19,7 @@ import type { PlanTask } from '../../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
 import type { CardType, Handoff, HandoffFacts, Role } from '../../lib/team/core/types.ts';
 import { card, COUNTERS } from './team-cards.ts';
+import { withoutFailures } from './team-example-texts.ts';
 
 export const SETTINGS: TeamSettings = { questionsPerTask: 3, questionsPerCard: 3, quietMinutes: 15 };
 export const ENGINEER_PLAN: SessionPlan = {
@@ -83,7 +84,7 @@ export function walk(
   throw new Error(`the card did not come to an end in ${MOST_STEPS} steps`);
 }
 
-export function startedIn({ actions }: Decision): Session | undefined {
+export function startedIn({ actions }: { actions: readonly Action[]; counters: Counters }): Session | undefined {
   return actions.find((action) => action.kind === 'start')?.session;
 }
 
@@ -133,15 +134,7 @@ function cleanText(role: Role, cardType: CardType): string {
   if (role === 'engineer') return exampleText(role, cardType === 'chore' ? 1 : 0);
   if (role === 'reviewer') return exampleText(role, 1).replace(/^previous:\n(?:- .*\n)+/m, '');
   if (role === 'tech-writer') return exampleText(role, 1);
-  return role === 'qa' ? passedQaText() : exampleText(role, 0);
-}
-
-function passedQaText(): string {
-  return exampleText('qa', 0)
-    .replace('result: fail', 'result: pass')
-    .replace(/^summary: .*$/m, 'summary: Tried the export as a user, and both criteria pass.')
-    .replace(/^- C2 fail .*$/m, '- C2 pass — a field with a comma stays in one column')
-    .replace(/^screenshots:\n(?:- .*\n)+/m, 'screenshots: none\n');
+  return role === 'qa' ? withoutFailures(exampleText(role, 0)) : exampleText(role, 0);
 }
 
 function afterSession(facts: CardFacts, { role }: Session, ended: number): CardFacts {
