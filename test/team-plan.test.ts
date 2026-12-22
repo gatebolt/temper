@@ -43,6 +43,13 @@ test('readPlan: a card with no design takes any file', () => {
   assert.deepEqual(read[0].files, ['any/where.ts']);
 });
 
+test('readPlan: fenced lines and prose about a task are ignored', () => {
+  const fenced = ['```md', '### Task 2: not one', '# task 1', '- Files: lib/other.ts', '```', '~~~', 'Task 3: nor this', '~~~'];
+  const read = readPlan(task(1, MODEL, FILES, CRITERIA, ...fenced, 'Task 1 writes the rows.'), AGAINST);
+  assert.ok(!('refused' in read));
+  assert.deepEqual([read.length, read[0].files], [1, ['lib/csv.ts']]);
+});
+
 const HEADING = 'a task heading is "### Task N: <name>"';
 const MODEL_SHAPE = 'the model line is "- Model: Haiku|Sonnet|Opus — <reason>"';
 
@@ -64,6 +71,13 @@ for (const [what, markdown, reason] of [
   ['a file outside the design', task(1, MODEL, '- Files: lib/other.ts', CRITERIA), 'task 1: lib/other.ts is not in the design'],
   ['a criterion not on the card', task(1, MODEL, FILES, '- Criteria: C1, C3'), 'task 1: C3 is not a criterion on the card'],
   ['an uncovered criterion', task(1, MODEL, FILES, '- Criteria: C1'), 'no task covers C2'],
+  ['a bold heading', `${WHOLE}\n**Task 2: x**`, `${HEADING}: **Task 2: x**`],
+  ['a bare heading', `${WHOLE}\nTask 2: x`, `${HEADING}: Task 2: x`],
+  ['a number in words', `${WHOLE}\n### task two: x`, `${HEADING}: ### task two: x`],
+  ['a path in backticks', task(1, MODEL, '- Files: `lib/csv.ts`', CRITERIA), 'task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`'],
+  ['a path in bold', task(1, MODEL, '- Files: **lib/csv.ts**', CRITERIA), 'task 1: "- Files:" takes plain paths, not markup: **lib/csv.ts**'],
+  ['a file named twice', task(1, MODEL, '- Files: lib/csv.ts, ./lib/csv.ts', CRITERIA), 'task 1: "- Files:" lists lib/csv.ts twice'],
+  ['a criterion named twice', task(1, MODEL, FILES, '- Criteria: C1, C2, C1'), 'task 1: "- Criteria:" lists C1 twice'],
 ] as const) {
   test(`readPlan: ${what} is refused`, () => {
     assert.deepEqual(readPlan(markdown, AGAINST), { refused: reason });

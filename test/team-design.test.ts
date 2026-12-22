@@ -46,3 +46,42 @@ for (const [what, markdown, reason] of [
     assert.deepEqual(readDesign(markdown, EXISTING), { refused: reason });
   });
 }
+
+for (const line of [
+  '* lib/x.ts — new — writes',
+  '1. lib/x.ts — new — writes',
+  'lib/x.ts—new—job',
+  'lib/x.ts -- new -- w',
+  'lib/x.ts : new — w',
+  'lib/x.ts, new, w',
+  'lib/x.ts  (new) — w',
+  'lib/my file.ts — new — w',
+  '| lib/x.ts — new — j',
+  '**lib/x.ts** — new — w',
+  'README.md — added — w',
+  '`README.md` — added — w',
+  'Makefile - Change - w',
+]) {
+  test(`readDesign: the mistyped file line "${line}" is refused, not dropped`, () => {
+    assert.deepEqual(readDesign(`lib/a.ts — new — a\n${line}\n`, EXISTING), { refused: `${SHAPE}: ${line}` });
+  });
+}
+
+test('readDesign: prose with a dash and fenced lines are ignored', () => {
+  const markdown = [
+    'Note — the writer is shared',
+    'CLI — the entry point',
+    '- api —> db',
+    'See https://example.com — the format',
+    'A new module, e.g. a writer — nothing else.',
+    '```',
+    'foo — bar',
+    'lib/x.ts : new',
+    '```',
+    '~~~',
+    'lib/y.ts — new — y',
+    '~~~',
+    'lib/a.ts — new — a',
+  ].join('\n');
+  assert.deepEqual(readDesign(markdown, EXISTING), [{ path: 'lib/a.ts', change: 'new', job: 'a' }]);
+});

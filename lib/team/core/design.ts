@@ -1,17 +1,21 @@
+import { withoutFencedBlocks } from './markdown.ts';
 import { DASH, repoPath } from './proof.ts';
 import type { Refusal } from './types.ts';
 
 export type DesignFile = { path: string; change: 'new' | 'change'; job: string };
 
-const FILE_LINE = new RegExp(`^([^\\s\`]+) +${DASH} +(new|change) +${DASH} +(\\S.*)$`);
-// Wider than FILE_LINE, so that a mistyped file line is refused and not read as prose.
-const MEANT_AS_FILE_LINE = new RegExp(`^(?:- +)?\\S+ +(?:${DASH}|- +(?:new|change)\\b)`);
+const FILE_LINE = new RegExp(`^([^\\s\`*|]+) +${DASH} +(new|change) +${DASH} +(\\S.*)$`);
+const LIST_OR_TABLE_MARKER = /^(?:(?:[-*]|\d+\.)\s+|\|\s*)/;
+const FIRST_TOKEN = /^[^\s—–:,]*/;
+const LOOKS_LIKE_PATH = /\/|\.[A-Za-z]\w*[`*]*$/;
+const SEPARATOR = '(?:[—–:,|()]|(?<=\\s)-{1,2}(?=\\s))';
+const CHANGE_BETWEEN_SEPARATORS = new RegExp(`${SEPARATOR}\\s*(?:new|change)\\s*${SEPARATOR}`, 'i');
 const SHAPE = 'a file line is "<path> — new|change — <job>"';
 
 export function readDesign(markdown: string, existingFiles: ReadonlySet<string>): DesignFile[] | Refusal {
   const files = new Map<string, DesignFile>();
-  for (const line of markdown.split('\n').map((raw) => raw.trim())) {
-    if (!MEANT_AS_FILE_LINE.test(line)) continue;
+  for (const line of withoutFencedBlocks(markdown.split('\n')).map((raw) => raw.trim())) {
+    if (!isMeantAsFileLine(line)) continue;
     const file = readFileLine(line);
     if ('refused' in file) return file;
     if (files.has(file.path)) return { refused: `${file.path} is listed twice` };
@@ -20,6 +24,12 @@ export function readDesign(markdown: string, existingFiles: ReadonlySet<string>)
     files.set(file.path, file);
   }
   return files.size === 0 ? { refused: `the design lists no file; ${SHAPE}` } : [...files.values()];
+}
+
+// Wider than FILE_LINE, so that a mistyped file line is refused and not read as prose.
+function isMeantAsFileLine(line: string): boolean {
+  const [firstToken] = FIRST_TOKEN.exec(line.replace(LIST_OR_TABLE_MARKER, '')) ?? [''];
+  return LOOKS_LIKE_PATH.test(firstToken) || CHANGE_BETWEEN_SEPARATORS.test(line);
 }
 
 function readFileLine(line: string): DesignFile | Refusal {

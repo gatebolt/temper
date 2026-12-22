@@ -1,3 +1,4 @@
+import { withoutFencedBlocks } from './markdown.ts';
 import { DASH, repoPath } from './proof.ts';
 import type { Model, Refusal } from './types.ts';
 
@@ -9,9 +10,13 @@ type FixedKey = 'Model' | 'Files' | 'Criteria';
 
 const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
-const MEANT_AS_TASK_HEADING = /^#+ *task *\d/i;
+const NUMBER = '(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b)';
+const MARKED_UP_HEADING = `(?:#+|\\*\\*|__) *task *${NUMBER}`;
+const BARE_HEADING = `task +${NUMBER} *(?:[:—–]| - |$)`;
+const MEANT_AS_TASK_HEADING = new RegExp(`^ *(?:${MARKED_UP_HEADING}|${BARE_HEADING})`, 'i');
 const HEADING_SHAPE = 'a task heading is "### Task N: <name>"';
-const MODEL_VALUE = new RegExp(`^(${MODELS.join('|')}) +${DASH} +(\\S.*)$`);
+const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
+const MARKUP = /[`*]/;
 
 export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | Refusal {
   const sections = readSections(markdown);
@@ -30,7 +35,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
 
 function readSections(markdown: string): Section[] | Refusal {
   const sections: Section[] = [];
-  for (const line of markdown.split('\n').map((raw) => raw.trimEnd())) {
+  for (const line of withoutFencedBlocks(markdown.split('\n')).map((raw) => raw.trimEnd())) {
     const heading = TASK_HEADING.exec(line);
     if (heading) sections.push({ n: Number(heading[1]), name: heading[2], lines: [] });
     else if (MEANT_AS_TASK_HEADING.test(line)) return { refused: `${HEADING_SHAPE}: ${line}` };
@@ -47,20 +52,39 @@ function numberingProblem(sections: readonly Section[]): string | null {
 function readTask({ n, name, lines }: Section): PlanTask | Refusal {
   const model = readModel(n, lines);
   if ('refused' in model) return model;
-  const files = readList(n, lines, 'Files');
+  const files = readFiles(n, lines);
   if ('refused' in files) return files;
   const criteria = readList(n, lines, 'Criteria');
   if ('refused' in criteria) return criteria;
-  return { n, name, ...model, files: files.entries.map(repoPath), criteria: criteria.entries };
+  const repeated = repeatProblem(n, 'Files', files.entries) ?? repeatProblem(n, 'Criteria', criteria.entries);
+  if (repeated !== null) return { refused: repeated };
+  return { n, name, ...model, files: files.entries, criteria: criteria.entries };
+}
+
+function readFiles(n: number, lines: readonly string[]): { entries: string[] } | Refusal {
+  const files = readList(n, lines, 'Files');
+  if ('refused' in files) return files;
+  const marked = files.entries.find((entry) => MARKUP.test(entry));
+  if (marked !== undefined) return { refused: `task ${n}: "- Files:" takes plain paths, not markup: ${marked}` };
+  return { entries: files.entries.map(repoPath) };
+}
+
+function repeatProblem(n: number, key: FixedKey, entries: readonly string[]): string | null {
+  const repeated = entries.find((entry, index) => entries.indexOf(entry) !== index);
+  return repeated === undefined ? null : `task ${n}: "- ${key}:" lists ${repeated} twice`;
 }
 
 function readModel(n: number, lines: readonly string[]): { model: Model; reason: string } | Refusal {
   const line = readFixedLine(n, lines, 'Model');
   if ('refused' in line) return line;
   const match = MODEL_VALUE.exec(line.value);
-  const model = MODELS.find((known) => known === match?.[1]);
-  if (!match || !model) return { refused: `task ${n}: the model line is "- Model: ${MODELS.join('|')} — <reason>": - Model: ${line.value}` };
+  const model = match?.[1];
+  if (!match || !isModel(model)) return { refused: `task ${n}: the model line is "- Model: ${MODELS.join('|')} — <reason>": - Model: ${line.value}` };
   return { model, reason: match[2] };
+}
+
+function isModel(name: string | undefined): name is Model {
+  return MODELS.some((model) => model === name);
 }
 
 function readList(n: number, lines: readonly string[], key: FixedKey): { entries: string[] } | Refusal {
