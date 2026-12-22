@@ -31,12 +31,12 @@ Done when the user has confirmed a kind.
 
 | Kind | `/temper:project` |
 |---|---|
-| bug | one Bug card |
-| improvement | one Improvement card |
+| bug | one Bug card when it fits one; an Initiative tree when it doesn't |
+| improvement | one Improvement card when it fits one; an Initiative tree when it doesn't |
 | feature | one Story card when it fits one; an Initiative tree when too big or it needs the design step |
 | refactor | one Chore card when it fits one; an Initiative tree for a wide refactor |
 | new app | Initiative tree |
-| research | one Spike card |
+| research | one Spike card when it fits one; an Initiative tree when it doesn't |
 
 Inside a project tree, single cards of any type still appear wherever the work
 needs them.

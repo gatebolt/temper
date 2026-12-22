@@ -394,9 +394,9 @@ test('the README says tests skip compose under a No Docker constraint', () => {
   assert.match(r, /`No Docker` Constraint/);
 });
 
-test('the README documents ticket, project and the temper command, and how to make the key file', () => {
+test('the README documents project and the temper command, and how to make the key file', () => {
   const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
-  for (const section of ['`/temper:work`', '`/temper:project`', 'The `temper` command']) {
+  for (const section of ['`/temper:project`', 'The `temper` command']) {
     assert.match(raw, new RegExp(`^#{2,3} ${section.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'), section);
   }
   const r = readme();
@@ -998,12 +998,12 @@ test('kinds has one /temper:project column', () => {
   assert.deepEqual(rows, [
     '| Kind | `/temper:project` |',
     '|---|---|',
-    '| bug | one Bug card |',
-    '| improvement | one Improvement card |',
+    '| bug | one Bug card when it fits one; an Initiative tree when it doesn\'t |',
+    '| improvement | one Improvement card when it fits one; an Initiative tree when it doesn\'t |',
     '| feature | one Story card when it fits one; an Initiative tree when too big or it needs the design step |',
     '| refactor | one Chore card when it fits one; an Initiative tree for a wide refactor |',
     '| new app | Initiative tree |',
-    '| research | one Spike card |',
+    '| research | one Spike card when it fits one; an Initiative tree when it doesn\'t |',
   ]);
   assert.doesNotMatch(skill('kinds'), /temper:work kaneo|work-kaneo/);
 });
@@ -1021,15 +1021,17 @@ test('no shipped file names a removed command', () => {
   const files = [...DOCS, 'lib/vm/uninstall.ts'];
   for (const file of files) {
     assert.doesNotMatch(readFileSync(join(ROOT, file), 'utf8'), /\/temper:(feature|bug|refactor|ticket)\b|`\/(feature|bug|refactor|ticket)`/, file);
+    assert.doesNotMatch(readFileSync(join(ROOT, file), 'utf8'), /\/temper:work (kaneo|local)\b|work-kaneo/, file);
   }
 });
 
-test('the README explains the work routes and the Build line', () => {
+test('the README describes /temper:work as building here and /temper:project as one card or a tree', () => {
   const r = readme();
-  assert.match(r, /`\/temper:work local`/);
-  assert.match(r, /`\/temper:work kaneo`/);
-  assert.match(r, /`- Build: local`/);
+  assert.match(r, /`\/temper:work <ask>`/);
   assert.match(r, /`\/temper:work build`/);
+  assert.match(r, /`\/temper:project`[^.]*one card or an Initiative tree/);
+  assert.match(r, /`- Build:` line[^.]*no longer/);
+  assert.doesNotMatch(readFileSync(join(ROOT, 'README.md'), 'utf8'), /^- Build:/m);
 });
 
 test("start's and card's type lists equal TYPES", () => {
