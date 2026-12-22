@@ -13,6 +13,7 @@ import { fakeClaude } from './fake-claude.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
 import { makeRepo } from './git-fixture.mjs';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './hermetic.mjs';
+import { ENGINEER_HANDOFF_PATH } from './review-input.ts';
 import { tempDir } from './temp-dir.ts';
 import { waitFor } from './wait-for.mjs';
 
@@ -76,7 +77,7 @@ export function rig() {
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
 
   const orderFor = ({
-    role = 'engineer', note = null, engineerHandoff = '.scratch/export-csv/handoffs/1.engineer.r1.s6.md',
+    role = 'engineer', note = null, engineerHandoff = ENGINEER_HANDOFF_PATH,
   } = {}) => {
     const named = { slug: 'export-csv', task: 1, role, round: 1, sessionId: randomUUID() };
     const invocation = {

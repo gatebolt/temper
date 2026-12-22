@@ -298,19 +298,28 @@ test('the Tech lead is told a split takes the place of a plan, and is shown the 
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {
-  assert.match(rulesBlock(invocation('reviewer')), /`9b2e0d1\.\.4f1c2ab`/);
+  assert.match(
+    rulesBlock(invocation('reviewer')),
+    /The commits to review are `9b2e0d1\.\.4f1c2ab`\. Give that range as the diff, exactly\./,
+  );
 });
 
 test("only the Reviewer is told where the Engineer's handoff is", () => {
   const sentence = `The Engineer's handoff is at \`${ENGINEER_HANDOFF_PATH}\`.`;
-  for (const role of ROLES) {
-    assert.equal(rulesBlock(invocation(role)).includes(sentence), role === 'reviewer', role);
+  assert.ok(rulesBlock(invocation('reviewer')).includes(sentence));
+  for (const role of ROLES.filter((other) => other !== 'reviewer')) {
+    assert.doesNotMatch(rulesBlock(invocation(role)), /Engineer's handoff is at/, role);
   }
 });
 
 test('a Reviewer with no range does not compile', () => {
   // @ts-expect-error a Reviewer is always given what to review
-  const withoutRange: Invocation = { ...invocation('reviewer'), role: 'reviewer', reviewRange: null };
+  const withoutRange: Invocation = {
+    ...invocation('reviewer'),
+    role: 'reviewer',
+    reviewRange: null,
+    engineerHandoff: ENGINEER_HANDOFF_PATH,
+  };
   assert.equal(withoutRange.reviewRange, null);
 });
 
