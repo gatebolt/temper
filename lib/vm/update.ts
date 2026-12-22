@@ -26,7 +26,7 @@ import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain
 import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
-import { needsSetup, setUpPlugins } from './plugin-setup.ts';
+import { DONE, needsSetup, setUpPlugins } from './plugin-setup.ts';
 import { limited, readNpm, sameFile } from './programs.ts';
 import {
   activity,
@@ -358,11 +358,14 @@ async function run(vm: Vm, now: boolean): Promise<number> {
 async function setUpMissing(vm: Vm): Promise<string[][]> {
   const plugins = await readPlugins(vm);
   if (!Array.isArray(plugins)) return [[plugins.found, 'temper install']];
-  const missing = needsSetup(plugins);
-  if (!missing.length) return [];
+  const unset = needsSetup(plugins);
+  if (!unset.length) return [];
   const problem = await setUpPlugins(asService(vm), plugins);
   if (problem) return [[problem.found, problem.fix]];
-  vm.out(`  ✓ ${inWords(missing.map((p) => p.label))} installed`);
+  for (const [state, done] of Object.entries(DONE)) {
+    const these = unset.filter((p) => p.state === state);
+    if (these.length) vm.out(`  ✓ ${inWords(these.map((p) => p.label))} ${done}`);
+  }
   return [];
 }
 

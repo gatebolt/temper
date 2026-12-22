@@ -17,13 +17,16 @@ function steps(plugins: Plugin[]): Step[] {
     args: ['plugin', 'marketplace', 'add', ref === null ? repo : `${repo}@${ref}`],
   }));
   const each = needsSetup(plugins).map(({ id, label, state }) => {
-    const [verb, done] = state === 'off' ? ['enable', 'switched on'] : ['install', 'installed'];
-    return { failure: `${label} couldn't be ${done}`, args: ['plugin', verb, id, '--scope', 'user'] };
+    const verb = state === 'off' ? 'enable' : 'install';
+    return { failure: `${label} couldn't be ${DONE[state]}`, args: ['plugin', verb, id, '--scope', 'user'] };
   });
   return [...marketplaces, ...each];
 }
 
-export const needsSetup = (plugins: Plugin[]) => plugins.filter((p) => p.state === 'missing' || p.state === 'off');
+type Unset = Plugin & { state: 'missing' | 'off' };
+export const DONE: Record<Unset['state'], string> = { missing: 'installed', off: 'switched on' };
+export const needsSetup = (plugins: Plugin[]) =>
+  plugins.filter((p): p is Unset => p.state === 'missing' || p.state === 'off');
 
 // Stops at the first command that fails, and says what it found and the command to run. Null when all worked.
 export async function setUpPlugins(service: Vm & { claude: string }, plugins: Plugin[]): Promise<SetupProblem | null> {

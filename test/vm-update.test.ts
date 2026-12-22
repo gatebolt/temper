@@ -199,6 +199,23 @@ Updated to temper 0.18.0.`,
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
   });
 
+  test('a plugin that was switched off is switched on, and said so rather than installed', async () => {
+    const off = PLUGINS.map((p, n) => (n === 2 ? { ...p, enabled: false } : p));
+    const before = knows({
+      ...CLAUDE,
+      'plugin list --json': `echo '${JSON.stringify(off)}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+      'plugin enable plain-english-content@openhands-extensions --scope user': 'true',
+    });
+    const t = await running({ programs: { claude: before } });
+    assert.equal(await update(t), 0, t.output());
+    assert.ok(t.did().includes('claude plugin enable plain-english-content@openhands-extensions --scope user'));
+    assert.match(t.output(), / {2}✓ Plain English switched on\n/);
+    assert.doesNotMatch(t.output(), /Plain English installed/);
+  });
+
   test('a plugin that can not be updated is a warning with the command to run', async () => {
     const t = await running({ programs: { claude: claude("echo 'no network' >&2; exit 1") } });
     assert.equal(await update(t), 0);
