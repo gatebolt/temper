@@ -33,8 +33,8 @@ A cause the user suspects is a hypothesis for step 4 to test. Record it as one.
 
 The grill can end the run. When the behaviour is working as designed, say so and
 stop. When putting it right means new behaviour rather than a correction, stop and
-recommend `/temper:work local`, as a feature, and tell them to run
-`/temper:work local <ask>` again. Either way, tell the user the worktree is still
+recommend `/temper:work`, as a feature, and tell them to run
+`/temper:work <ask>` again. Either way, tell the user the worktree is still
 empty and that you'll remove it if they ask.
 
 Write the four answers, and any hypothesis, to `.scratch/<slug>/spec.md`, and
@@ -64,7 +64,7 @@ bug report it works from. Before writing the failing test or the fix, load
   architecture with your human partner, this run stops instead. Report the root
   cause as far as it got, each attempt and why it failed, and what's committed.
 - **The fix needs design** — a changed contract, a new module, a different data
-  shape. Stop, and report that the work needs `/temper:work local`, as a feature.
+  shape. Stop, and report that the work needs `/temper:work`, as a feature.
 
 While it works, post a progress line for each cause tested and each fix attempted,
 in the shape `debug: <cause or attempt> — <result>`.

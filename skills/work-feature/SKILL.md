@@ -42,8 +42,8 @@ Settle what existing behaviour this replaces. Where it replaces some, the old
 behaviour's tests go when the new ones arrive.
 
 The grill can end the run. When the work isn't worth doing, say so and stop. When
-it's really a bug, stop and recommend `/temper:work local` again, as a bug: tell
-them to run `/temper:work local <ask>` again. When it's two pieces of work, name
+it's really a bug, stop and recommend `/temper:work` again, as a bug: tell
+them to run `/temper:work <ask>` again. When it's two pieces of work, name
 the seam between them and stop. Each time, tell the user the worktree is still
 empty and that you'll remove it if they ask.
 

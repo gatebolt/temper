@@ -1,43 +1,35 @@
 ---
-description: "Do one piece of work: build it here (local) or put it on the Kaneo board for the watcher (kaneo). Without local or kaneo, the repo's Build line decides, else local."
-argument-hint: "[local|kaneo] <ask> | build"
+description: "Do one piece of work here: grill it, build it and open a pull request."
+argument-hint: "<ask> | build"
 ---
 
 # temper work
 
 The ask: $ARGUMENTS
 
-This command does one piece of work by one of two routes. `local` builds it in
-this session and ends in a pull request. `kaneo` grills it into a card on the
-repo's Kaneo board for the temper watcher to build. This command only routes: the
-skills it loads do the work.
+This command builds one piece of work in this session and ends in a pull request.
+The kind's skill it loads does the work.
 
 Load `temper:progress` before the first step.
 
-## 1. The route
+## 1. The ask
+
+When `.claude/temper.md` has a `- Build:` line, before anything else, `build`
+included, say *`.claude/temper.md` has a `- Build:` line, which temper no longer
+reads: delete it.* and stop.
 
 When the whole argument is exactly `build`, load `temper:work-feature` with
-`build`. It resumes a local feature after `/to-spec`, and ignores the `- Build:`
-line. Only the whole argument resumes: `/temper:work build a CSV export` is a new
-ask, routed like any other.
+`build`. It resumes a feature after `/to-spec`. Only the whole argument resumes:
+`/temper:work build a CSV export` is a new ask.
 
-Otherwise, if the first word is exactly `local` or `kaneo`, that word is the route
-and the rest is the ask. After a typed route, a lone `build` is no ask: ask what
-the work is.
+With no ask, ask what the work is.
 
-Otherwise the route is the `- Build:` line's value in `.claude/temper.md`; with no
-such line, it is `local`. Read the value trimmed, in lower case. When it is
-neither `local` nor `kaneo`, say *The `- Build:` line in `.claude/temper.md` says
-`<value>`, which is neither `local` nor `kaneo`.* and stop.
+Done when you have an ask, or have handed over to resume, or have stopped.
 
-With no ask left, ask what the work is.
+## 2. The kind
 
-Done when you have a route and an ask, or have stopped.
-
-## 2. Local
-
-This route makes no `temper-board` call and no `temper-preflight creds`: it needs
-no board.
+This command makes no `temper-board` call and no `temper-preflight creds`: it
+needs no board.
 
 Settle the kind first, before any worktree, because the branch name and a
 refactor's baseline depend on it. Load `temper:kinds` and ask only its first
@@ -47,19 +39,11 @@ question, alone. Then go by the kind:
 - **improvement**: load `temper:work-feature` with the ask.
 - **bug**: load `temper:work-bug` with the ask.
 - **refactor**: load `temper:work-refactor` with the ask.
-- **research**: say *Research is a Spike card: use /temper:work kaneo.* and stop.
+- **research**: say *Research is a Spike card: use /temper:project.* and stop.
 - **new app**: say *A new app is a project: use /temper:project.* and stop.
 
 The loaded skill asks the kind's own questions and does not ask the kind again.
 When its grill shows another kind, it stops and the user runs
-`/temper:work local <ask>` again.
+`/temper:work <ask>` again.
 
 Done when a skill has taken over, or you have stopped with a refusal.
-
-## 3. Kaneo
-
-Load `temper:work-kaneo` with the ask. It checks the board link and the Kaneo key,
-grills the ask into one card, and offers Ready. A repo with no board is told to
-run `/temper:setup`.
-
-Done when `temper:work-kaneo` has taken over.

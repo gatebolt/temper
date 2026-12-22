@@ -905,40 +905,43 @@ test('the card skill budgets name no fixed stall or cost, and count any streamed
   assert.match(budgets, /temper limits/);
 });
 
-test('work picks its route: a typed word, then the Build line, then local', () => {
+test('work refuses a Build line before anything else', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
-  assert.match(w, /first word is exactly `local` or `kaneo`, that word is the route and the rest is the ask/);
-  assert.match(w, /Otherwise the route is the `- Build:` line's value in `\.claude\/temper\.md`; with no such line, it is `local`/);
-  assert.match(w, /Read the value trimmed, in lower case/);
-  assert.match(w, /With no ask left, ask what the work is/);
-  assert.match(w, /neither `local` nor `kaneo`, say \*The `- Build:` line in `\.claude\/temper\.md` says `<value>`, which is neither `local` nor `kaneo`\.\* and stop/);
+  const refusal = w.search(/\*`\.claude\/temper\.md` has a `- Build:` line, which temper no longer reads: delete it\.\* and stop/);
+  assert.ok(refusal > -1 && refusal < w.indexOf('When the whole argument is exactly `build`'));
 });
 
 test('work resumes only when the whole argument is build', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
   assert.match(w, /When the whole argument is exactly `build`, load `temper:work-feature` with `build`/);
-  assert.match(w, /`\/temper:work build a CSV export` is a new ask, routed like any other/);
-  assert.match(w, /ignores the `- Build:` line/);
-  assert.match(w, /After a typed route, a lone `build` is no ask: ask what the work is\./);
+  assert.match(w, /`\/temper:work build a CSV export` is a new ask/);
 });
 
-test('work asks the kind first on the local route and loads its skill, refusing research and new apps', () => {
+test('work has no routes', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
-  const local = w.slice(w.indexOf('## 2. Local'), w.indexOf('## 3. Kaneo'));
-  assert.match(local, /before any worktree/);
-  assert.match(local, /Load `temper:kinds` and ask only its first question/);
+  assert.doesNotMatch(w, /`local`|`kaneo`|work-kaneo|project-card|route/);
+  assert.doesNotMatch(w, /Kaneo board/);
+});
+
+test('work asks the kind first and loads its skill, refusing research and new apps', () => {
+  const w = command('work').replace(/\n\s*/g, ' ');
+  assert.match(w, /before any worktree/);
+  assert.match(w, /Load `temper:kinds` and ask only its first question/);
   for (const [kind, s] of [['feature', 'work-feature'], ['improvement', 'work-feature'], ['bug', 'work-bug'], ['refactor', 'work-refactor']]) {
-    assert.match(local, new RegExp(`\\*\\*${kind}\\*\\*[^*]*\`temper:${s}\``), kind);
+    assert.match(w, new RegExp(`\\*\\*${kind}\\*\\*[^*]*\`temper:${s}\``), kind);
   }
-  assert.match(local, /\*Research is a Spike card: use \/temper:work kaneo\.\*/);
-  assert.match(local, /\*A new app is a project: use \/temper:project\.\*/);
-  assert.match(local, /no `temper-board` call and no `temper-preflight creds`/);
-  assert.doesNotMatch(local.replace(/no `temper-board` call and no `temper-preflight creds`/, ''), /temper-board|temper-preflight/);
+  assert.match(w, /\*Research is a Spike card: use \/temper:project\.\*/);
+  assert.match(w, /\*A new app is a project: use \/temper:project\.\*/);
+  assert.match(w, /no `temper-board` call and no `temper-preflight creds`/);
+  assert.doesNotMatch(w.replace(/no `temper-board` call and no `temper-preflight creds`/, ''), /temper-board|temper-preflight/);
 });
 
-test('work hands the kaneo route to the work-kaneo skill', () => {
-  const w = command('work').replace(/\n\s*/g, ' ');
-  assert.match(w.slice(w.indexOf('## 3. Kaneo')), /Load `temper:work-kaneo` with the ask/);
+test('the local skills send a re-run to /temper:work', () => {
+  for (const name of ['work-feature', 'work-bug', 'work-refactor']) {
+    const text = skill(name).replace(/\n\s*/g, ' ');
+    assert.match(text, /`\/temper:work <ask>` again/, name);
+    assert.doesNotMatch(text, /temper:work local/, name);
+  }
 });
 
 test('project refuses local before any board call, whatever the Build line, and drops kaneo', () => {
