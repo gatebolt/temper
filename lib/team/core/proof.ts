@@ -30,10 +30,10 @@ export function startsLikeLocation(item: string): boolean {
   return STARTS_WITH_LOCATION.test(item.trim());
 }
 
-export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
+export function testFilesIn(command: string, candidateFiles: readonly string[]): string[] {
   const named = commandLevels(command).flatMap(({ commands, folder }) => {
     const paths = commands.flatMap(({ words }) => words.map(withoutQuotes));
-    return paths.flatMap((path) => changedFiles.filter((file) => isNamedBy(path, folder, file)));
+    return paths.flatMap((path) => candidateFiles.filter((file) => isNamedBy(path, folder, file)));
   });
   return [...new Set(named)];
 }
