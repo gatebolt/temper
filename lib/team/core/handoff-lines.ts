@@ -1,4 +1,4 @@
-import { headerLine, HEADER_SHAPES, type HeaderKey } from './parties.ts';
+import { expectedLine, HEADER_SHAPES, startingLine, type HeaderKey, type StartingKey } from './parties.ts';
 import type { Fields, Refusal } from './types.ts';
 
 type Header = Record<HeaderKey, string>;
@@ -19,9 +19,9 @@ export const QUESTION = 'question';
 const STUCK_KEY = `${STUCK}:`;
 export const SUMMARY = 'summary';
 const SUMMARY_PLACEHOLDER = '<one plain sentence: what you did and how it came out, then each ruling on the same line>';
-export const SUMMARY_LINE = `${SUMMARY}: ${SUMMARY_PLACEHOLDER}`;
-const STARTING_SHAPES = { ...HEADER_SHAPES, [SUMMARY]: SUMMARY_PLACEHOLDER };
-const STARTING_KEYS: readonly string[] = Object.keys(STARTING_SHAPES);
+export const SUMMARY_LINE = startingLine(SUMMARY, SUMMARY_PLACEHOLDER);
+const STARTING_SHAPES: Record<StartingKey, string> = { ...HEADER_SHAPES, [SUMMARY]: SUMMARY_PLACEHOLDER };
+const STARTING_KEYS = Object.keys(STARTING_SHAPES) as StartingKey[];
 
 export function readLines(text: string): HandoffLines | Refusal {
   const lines = withoutTrailingBlankLines(text.split('\n'));
@@ -61,13 +61,14 @@ function readEntries(lines: string[]): Entry[] | Refusal {
 }
 
 function readStartingEntries(entries: readonly Entry[]): { header: Header; summary: string } | Refusal {
-  for (const [index, [key, shape]] of Object.entries(STARTING_SHAPES).entries()) {
+  for (const [index, key] of STARTING_KEYS.entries()) {
     const entry = entries[index];
-    if (entry?.key !== key) return { refused: `line ${index + 1} of a handoff is "${headerLine(key, shape)}"` };
-    if (entry.items.length > 0) return { refused: `${key}: expected "${headerLine(key, shape)}"` };
+    if (entry?.key !== key)
+      return { refused: `line ${index + 1} of a handoff is "${startingLine(key, STARTING_SHAPES[key])}"` };
+    if (entry.items.length > 0) return expectedLine(key, STARTING_SHAPES[key]);
   }
   const [from, to, about, summary] = entries.map(({ value }) => value);
-  if (['', SUMMARY_PLACEHOLDER].includes(summary)) return { refused: `${SUMMARY}: expected "${SUMMARY_LINE}"` };
+  if (['', SUMMARY_PLACEHOLDER].includes(summary)) return expectedLine(SUMMARY, SUMMARY_PLACEHOLDER);
   return { header: { from, to, about }, summary };
 }
 
@@ -78,7 +79,7 @@ function collectEntries(entries: Entry[]): { fields: Fields; questions: string[]
     if (value === '' && items.length === 0) return { refused: `${key} is empty` };
     if (value !== '' && items.length > 0) return { refused: `${key} has a value and items` };
     if (key === QUESTION) questions.push(...(value === '' ? items : [value]));
-    else if (fields.has(key) || STARTING_KEYS.includes(key)) return { refused: `${key} is given twice` };
+    else if (fields.has(key) || Object.hasOwn(STARTING_SHAPES, key)) return { refused: `${key} is given twice` };
     else fields.set(key, value === '' ? items : value);
   }
   return { fields: Object.fromEntries(fields), questions };

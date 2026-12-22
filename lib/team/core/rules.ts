@@ -8,7 +8,7 @@ import { handoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
-import { expectedAbout, headerLine, headerLines, replyTo, STUCK_READER, taskText } from './parties.ts';
+import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
@@ -133,7 +133,7 @@ function otherEndingsSection(invocation: Invocation): string {
 }
 
 function questionRule({ role }: Invocation): string {
-  const toLines = MAY_ASK[role].map((party) => `\`${headerLine('to', party)}\``).join(', ');
+  const toLines = MAY_ASK[role].map((party) => `\`${startingLine('to', party)}\``).join(', ');
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
     `A handoff that asks starts the same way, with its \`to:\` line naming the one person you ask: ${toLines}.`,
