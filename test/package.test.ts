@@ -152,7 +152,7 @@ test('on an old Node every temper command says which one it needs, and loads not
   for (const args of [['--version'], ['status'], ['run'], []]) {
     const preload = ['--import', 'data:text/javascript,' + OLD_NODE];
     const r = spawnSync(process.execPath, [...preload, join(dist, 'bin', 'temper'), ...args], { encoding: 'utf8' });
-    const said = 'temper needs Node 22.21+ or 24+; found v18.19.1.\n';
+    const said = 'temper needs Node 26+; found v18.19.1.\n';
     assert.deepEqual([r.status, r.stdout, r.stderr], [1, '', said], args.join(' '));
   }
 });

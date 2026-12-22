@@ -162,7 +162,7 @@ function nodeCheck(tool: Tool): Check {
   const version = r.stdout.trim();
   if (r.status !== 0 || checkNode(version).ok) return program(tool, () => `Node ${majorMinor(version)}`);
   const fix = checkNode(process.version).ok ? 'temper install' : tool.fix;
-  return broken('node', `Node is ${majorMinor(version)}, and temper needs 22.21+ or 24+`, fix);
+  return broken('node', `Node is ${majorMinor(version)}, and temper needs 26+`, fix);
 }
 
 function ghCheck(tool: Tool, shell: RunResult): Check {

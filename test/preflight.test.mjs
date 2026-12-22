@@ -26,14 +26,14 @@ test('macOS is refused, with no way round it; Linux passes', () => {
   }
 });
 
-test('node below 22.21, and 23, are refused with the clear message', () => {
-  const message = (v) => `temper needs Node 22.21+ or 24+; found v${v}.`;
-  for (const v of ['20.11.0', '21.9.9', '22.0.0', '22.20.0', '23.0.0', '23.5.0']) {
+test('node below 26 is refused with the clear message', () => {
+  const message = (v) => `temper needs Node 26+; found v${v}.`;
+  for (const v of ['20.11.0', '22.21.0', '23.5.0', '24.0.0', '24.24.0', '25.9.9']) {
     assert.deepEqual(checkNode(v), { ok: false, message: message(v) }, v);
   }
-  assert.deepEqual(checkNode('v21.9.9'), { ok: false, message: message('21.9.9') });
-  for (const v of ['22.21.0', '22.22.1', '24.0.0', '24.1.0', '25.2.0']) assert.equal(checkNode(v).ok, true, v);
-  for (const [v, status] of [['23.5.0', 1], ['24.0.0', 0]]) {
+  assert.deepEqual(checkNode('v25.9.9'), { ok: false, message: message('25.9.9') });
+  for (const v of ['26.0.0', '26.15.1', '27.0.0']) assert.equal(checkNode(v).ok, true, v);
+  for (const [v, status] of [['25.9.9', 1], ['26.0.0', 0]]) {
     const run = spawnSync(process.execPath, [BIN, 'node'],
       { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: v } });
     assert.equal(run.status, status, v);
@@ -44,14 +44,14 @@ test('node below 22.21, and 23, are refused with the clear message', () => {
     { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '20.11.0' } });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, `${message('20.11.0')}\n`);
-  const r2220 = spawnSync(process.execPath, [BIN, 'node'],
-    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '22.20.0' } });
-  assert.equal(r2220.status, 1);
-  assert.equal(r2220.stderr, `${message('22.20.0')}\n`);
-  const r2221 = spawnSync(process.execPath, [BIN, 'node'],
-    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '22.21.0' } });
-  assert.equal(r2221.status, 0, r2221.stderr);
-  assert.equal(r2221.stdout, 'node v22.21.0 ok\n');
+  const r25 = spawnSync(process.execPath, [BIN, 'node'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '25.9.9' } });
+  assert.equal(r25.status, 1);
+  assert.equal(r25.stderr, `${message('25.9.9')}\n`);
+  const r26 = spawnSync(process.execPath, [BIN, 'node'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, TEMPER_NODE_VERSION_OVERRIDE: '26.0.0' } });
+  assert.equal(r26.status, 0, r26.stderr);
+  assert.equal(r26.stdout, 'node v26.0.0 ok\n');
   const good = spawnSync(process.execPath, [BIN, 'node'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
   assert.equal(good.status, 0);
 });

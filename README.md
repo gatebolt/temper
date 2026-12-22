@@ -33,17 +33,16 @@ never edit.
 - **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
   temper declares both as dependencies from Anthropic's official marketplace, and
   enabling temper for a repo enables them there too.
-- **For `/temper:project` and `/temper:board`:** Node 22.21+ or
-  24+, a Kaneo board and its key file (see [Board work](#board-work)). They run
-  anywhere, macOS included. `/temper:board` needs the key file and no watcher.
+- **For `/temper:project` and `/temper:board`:** Node 26+, a Kaneo board and its key
+  file (see [Board work](#board-work)). They run anywhere, macOS included.
+  `/temper:board` needs the key file and no watcher.
 - **For the watcher:** a dedicated Linux VM with systemd, and on it:
-  - Node 22.21+ or 24+, with `npm`. On Ubuntu 26.04: `sudo apt install nodejs npm`.
-    Ubuntu 24.04's own is too old, and with it `temper` only says which Node it
-    needs, so take it from
-    [NodeSource](https://github.com/nodesource/distributions):
+  - Node 26+, with npm, from
+    [NodeSource](https://github.com/nodesource/distributions) (Ubuntu's own package
+    is too old, and with it temper only says which Node it needs):
 
     ```sh
-    curl -fsSL https://deb.nodesource.com/setup_24.x | sudo bash -
+    curl -fsSL https://deb.nodesource.com/setup_26.x | sudo bash -
     sudo apt install -y nodejs
     ```
 
@@ -1336,7 +1335,7 @@ temper/
 
 ## Contributing
 
-You need Node 22.21+ or 24+, and pnpm. After `pnpm install`, run `pnpm typecheck`,
+You need Node 26+, and pnpm. After `pnpm install`, run `pnpm typecheck`,
 `pnpm lint` and `pnpm test`. Pull requests don't raise the version: a
 [release](#releasing) does.
 
