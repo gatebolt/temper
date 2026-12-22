@@ -118,7 +118,7 @@ test('each role that reads the design or the plan is told where they are, and QA
 });
 
 test('a key with choices lists them', () => {
-  assert.match(rulesBlock(invocation('reviewer')), /- verdict, required: "verdict: <value>", one of clean, blocking/);
+  assert.match(rulesBlock(invocation('reviewer')), /- verdict, required: "verdict: <value>", one of clean\|blocking/);
 });
 
 for (const [role, condition] of [
@@ -126,7 +126,7 @@ for (const [role, condition] of [
   ['investigator', 'path is C'],
 ] as const) {
   test(`the ${role} is told when to name who decides, and to leave it out otherwise`, () => {
-    const line = `- ask, required when ${condition} and left out otherwise: "ask: <value>", one of architect, tech-lead`;
+    const line = `- ask (who decides what happens next), required when ${condition} and left out otherwise: "ask: <value>", one of architect|tech-lead`;
     assert.ok(rulesBlock(invocation(role)).split('\n').includes(line));
   });
 }
@@ -369,10 +369,10 @@ test("a look at a quiet session is shown the note's first line, its work and the
   const [finished] = shownStarts(block);
   assert.match(block, /Its first line is `Quiet session:`\./);
   assert.equal(finished[2], 'about: engineer, task 2, round 1');
-  assert.match(block, /^- look, required: "look: <value>", one of working, stuck$/m);
+  assert.match(block, /^- look, required: "look: <value>", one of working\|stuck$/m);
   assert.match(
     block,
-    /^- progress, required when look is working and left out otherwise: "progress: <value>", one of yes, no$/m,
+    /^- progress, required when look is working and left out otherwise: "progress: <value>", one of yes\|no$/m,
   );
   assert.match(block, /^look: working$/m);
 });

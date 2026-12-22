@@ -116,9 +116,9 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
-- path, required: "path: <value>", one of A, B, C
-- ask, required when path is C and left out otherwise: "ask: <value>", one of architect, tech-lead
-- affects, required: "affects: <value>", one of this card, every card
+- path, required: "path: <value>", one of A|B|C
+- ask (who decides what happens next), required when path is C and left out otherwise: "ask: <value>", one of architect|tech-lead
+- affects, required: "affects: <value>", one of this card|every card
 - cause, required: "cause: <value>"
 - evidence, required: "evidence:" then "- <command> — <result>" lines; each command may pass or fail; an item may be "<file>:<line> — <what>"
 

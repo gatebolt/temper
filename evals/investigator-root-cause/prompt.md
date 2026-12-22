@@ -119,7 +119,7 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 - cause, required: "cause: <value>"
 - reproduce, required: "reproduce: <command> — <result>"; the command must fail
 - evidence, required: "evidence:" then "- <command> — <result>" lines; each command may pass or fail; an item may be "<file>:<line> — <what>"
-- structure, required: "structure: <value>", one of yes, no
+- structure, required: "structure: <value>", one of yes|no
 
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.

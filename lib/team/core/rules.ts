@@ -1,5 +1,5 @@
 import { cardFilesSection, scratchDir } from './card-files.ts';
-import { shapeOf, whenText } from './conditional-keys.ts';
+import { choicesText, shapeOf, whenText } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
@@ -82,7 +82,7 @@ function handoffPath({ slug, task, role, round, sessionId }: Invocation): string
 function keyLine(rule: KeyRule): string {
   const meaning = rule.meaning === undefined ? '' : ` (${rule.meaning})`;
   const parts = [`- ${rule.key}${meaning}, ${requirementText(rule.required)}: ${keyShape(rule)}`];
-  if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
+  if (rule.choices !== undefined) parts.push(`, ${choicesText(rule.choices)}`);
   if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
   if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));
   return parts.join('');

@@ -5,7 +5,13 @@ export const COUNT: TextFormat = { shape: '<a whole number above 0>', pattern: /
 export const VERDICT: KeyRule = { key: 'verdict', shape: 'value', required: true, choices: ['clean', 'blocking'] };
 
 export function askWhen(key: string, value: string): KeyRule {
-  return { key: 'ask', shape: 'value', required: { key, values: [value] }, choices: ['architect', 'tech-lead'] };
+  return {
+    key: 'ask',
+    meaning: 'who decides what happens next',
+    shape: 'value',
+    required: { key, values: [value] },
+    choices: ['architect', 'tech-lead'],
+  };
 }
 
 const SHA: TextFormat = { shape: '<sha>', pattern: /^[0-9a-f]{7,40}$/ };

@@ -106,7 +106,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - diff, required: "diff: <value>"
-- verdict, required: "verdict: <value>", one of clean, blocking
+- verdict, required: "verdict: <value>", one of clean|blocking
 - findings, required: "findings:" then "- <item>" lines
 - previous, required: "previous:" then "- <item>" lines
 

@@ -100,8 +100,8 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
-- level, required: "level: <value>", one of 1, 2, 3
-- result, required: "result: <value>", one of pass, fail
+- level, required: "level: <value>", one of 1|2|3
+- result, required: "result: <value>", one of pass|fail
 - criteria, required: "criteria:" then "- <id> pass|fail — <what>" lines
 - docs, required: "docs: pass|fail — <what>"
 - screenshots, required: "screenshots: none" or "screenshots:" then "- <file>" lines

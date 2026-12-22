@@ -106,8 +106,8 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
-- verdict, required: "verdict: <value>", one of clean, blocking
-- ask, required when verdict is blocking and left out otherwise: "ask: <value>", one of architect, tech-lead
+- verdict, required: "verdict: <value>", one of clean|blocking
+- ask (who decides what happens next), required when verdict is blocking and left out otherwise: "ask: <value>", one of architect|tech-lead
 - gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking
 - findings, required: "findings:" then "- <item>" lines
 
