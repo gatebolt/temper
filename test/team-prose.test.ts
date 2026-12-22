@@ -39,6 +39,13 @@ for (const [what, markdown] of [
   ['a URL, which is not a word', `${sentence(25).slice(0, -1)} https://example.com/seamless/robust.`],
   ['a link target', `${sentence(24).slice(0, -1)} [here](docs/robust.md).`],
   ['dashes and quote markers, which are not words', `> ${sentence(12).slice(0, -1)} —\n> ${sentence(13)}`],
+  ['a fenced block in a quote', `> \`\`\`sh\n> a seamless ${sentence(30)}\n>\n> robust\n> \`\`\``],
+  ['leading front matter', `---\ntitle: a seamless guide\ndescription: ${sentence(30)}\n---\nShort.`],
+  ['an indented code block', `Run this:\n\n    seamless ${sentence(30)}\n\n    robust\n\tleverage`],
+  ['an indented code block after a heading', `## Run\n    seamless`],
+  ['HTML comments', `a <!-- seamless --> b\n<!--\n${sentence(30)}\n\nrobust\n-->`],
+  ['technical words', 'Unpack the archive. Names use underscores. The auth realm, a web beacon and a paradigm.'],
+  ['function words that only look like a phrase', 'Due tos, thes future looked bright and ins order to.'],
   ['words that only contain a banned word', 'The robust_name, unrealm and beacon-like things.'],
 ] as const) {
   test(`proseProblems: ${what} raise nothing`, () => {
@@ -65,6 +72,13 @@ for (const [written, found] of [
     'This serves as a deep dive, in\norder to showcase best practice.',
     ['serves as', 'deep dive', 'in order to', 'showcase', 'best practice'],
   ],
+  ['They serve as one, served as two and are serving as three.', ['serve as', 'served as', 'serving as']],
+  ['We dived into it, with two deep dives.', ['dived into', 'deep dives']],
+  [
+    'The future looks bright, only time will tell, at its core.',
+    ['The future looks bright', 'only time will tell', 'at its core'],
+  ],
+  ['Due to the fact that it thrives.', ['Due to the fact that', 'thrives']],
   ['A **cutting-edge** [game-changer](x.md).', ['cutting-edge', 'game-changer']],
 ] as const) {
   test(`proseProblems: filler is flagged in "${written}"`, () => {
@@ -76,8 +90,40 @@ test('proseProblems: filler in a list item is flagged', () => {
   assert.deepEqual(proseProblems('- a comprehensive guide'), [banned('comprehensive')]);
 });
 
+for (const [what, markdown] of [
+  ['a list item indented under another', '- one\n\n    - a seamless two'],
+  ['a paragraph indented under a list item', '- one\n\n    a seamless two'],
+  ['an indented line that continues a paragraph', 'One\n    seamless two'],
+  ['a comment marker written as code', 'Write `<!--` for a seamless --> arrow.'],
+  ['text under a rule that is not front matter', 'Intro.\n\n---\nseamless\n---'],
+] as const) {
+  test(`proseProblems: ${what} is still prose`, () => {
+    assert.deepEqual(proseProblems(markdown), [banned('seamless')]);
+  });
+}
+
+test('proseProblems: front matter does not shift the line of an unclosed code block', () => {
+  assert.deepEqual(proseProblems('---\na: b\n---\n```'), [
+    { kind: 'unclosed-fence', text: 'the code block opened on line 4 is never closed' },
+  ]);
+});
+
 test('BANNED_WORDS: entries the source table qualifies are left out', () => {
-  for (const word of ['landscape', 'keen', 'genuine', 'symphony', 'embrace', 'load-bearing', 'features', 'presents']) {
+  for (const word of [
+    'underscore',
+    'unpack',
+    'realm',
+    'beacon',
+    'paradigm',
+    'landscape',
+    'keen',
+    'genuine',
+    'symphony',
+    'embrace',
+    'load-bearing',
+    'features',
+    'presents',
+  ]) {
     assert.ok(!BANNED_WORDS.includes(word), word);
   }
 });

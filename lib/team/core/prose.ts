@@ -1,39 +1,30 @@
-import { LIST_MARKER, withoutFencedBlocks } from './markdown.ts';
+import { LIST_MARKER, QUOTE_MARKER, withoutFencedBlocks } from './markdown.ts';
 
 export type ProseProblem = { kind: 'long-sentence' | 'banned-word' | 'unclosed-fence'; text: string };
 
 export const LONGEST_SENTENCE = 25;
 
-// Tier 1 of https://github.com/wshobson/agents/blob/9b7e23a38c2224c4e5d04bcda73b690a529f9e97/plugins/avoid-ai-writing/skills/avoid-ai-writing/references/word-tiers.md (MIT, Conor Bronsdon)
-export const BANNED_WORDS: readonly string[] = [
+const INFLECTING = [
   'delve',
   'tapestry',
-  'realm',
-  'paradigm',
-  'embark',
-  'beacon',
   'testament to',
   'robust',
   'comprehensive',
   'cutting-edge',
   'leverage',
   'pivotal',
-  'underscore',
   'meticulous',
   'seamless',
   'game-changer',
   'game-changing',
   'watershed moment',
-  'the future looks bright',
-  'only time will tell',
-  'nestled',
+  'nestle',
   'vibrant',
-  'thriving',
+  'thrive',
   'showcase',
   'deep dive',
   'dive into',
-  'unpack',
-  'bustling',
+  'bustle',
   'intricate',
   'intricacy',
   'complexities',
@@ -47,22 +38,35 @@ export const BANNED_WORDS: readonly string[] = [
   'thought leader',
   'thought leadership',
   'best practice',
-  'at its core',
   'synergy',
   'interplay',
   'utilize',
-  'in order to',
-  'due to the fact that',
-  'serves as',
+  'serve as',
   'boast',
   'commence',
   'ascertain',
   'endeavor',
 ];
+const FIXED_PHRASES = [
+  'the future looks bright',
+  'only time will tell',
+  'at its core',
+  'in order to',
+  'due to the fact that',
+];
 
+// Tier 1 of https://github.com/wshobson/agents/blob/9b7e23a38c2224c4e5d04bcda73b690a529f9e97/plugins/avoid-ai-writing/skills/avoid-ai-writing/references/word-tiers.md (MIT, Conor Bronsdon); qualified and context-dependent entries are left out on purpose.
+export const BANNED_WORDS: readonly string[] = [...INFLECTING, ...FIXED_PHRASES];
+
+// A phrase ending in one of these is led by its content word; any other ends with it.
+const PARTICLES: readonly string[] = ['as', 'into', 'to'];
 const BANNED = new RegExp(`(?<![\\w-])(?:${BANNED_WORDS.map(phrasePattern).join('|')})(?![\\w-])`, 'gi');
-const QUOTE_MARKER = /^\s*(?:>\s?)+/;
 const BLANK_HEADING_OR_TABLE_ROW = /^\s*(?:$|#{1,6}(?:\s|$)|\|)/;
+const INDENTED = /^(?: {4}|\t)/;
+const UNINDENTED = /^\S/;
+const FRONT_MATTER = /^---\r?\n[\s\S]*?\n(?:---|\.\.\.)(?=\r?\n|$)/;
+// Code spans are matched too, so that a comment marker written as code is kept.
+const CODE_OR_COMMENT = /(`[^`\n]*`)|<!--[\s\S]*?-->/g;
 const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
 const LINK_TARGET = /\]\([^()\s]*(?:\s+"[^"]*")?\)/g;
 // Leaves the punctuation after a URL, which may end its sentence.
@@ -71,17 +75,30 @@ const SENTENCE_BREAK = /(?<=[.!?])\s+/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 export function proseProblems(markdown: string): ProseProblem[] {
-  const lines = withoutFencedBlocks(markdown.split('\n'));
+  const lines = withoutFencedBlocks(withoutFrontMatter(markdown).split('\n'));
   if ('refused' in lines) return [{ kind: 'unclosed-fence', text: lines.refused }];
-  return readBlocks(lines).flatMap(sentencesIn).flatMap(sentenceProblems);
+  const uncommented = lines.join('\n').replace(CODE_OR_COMMENT, '$1').split('\n');
+  return readBlocks(uncommented).flatMap(sentencesIn).flatMap(sentenceProblems);
+}
+
+// Blanked rather than removed, so that later line numbers still match the file.
+function withoutFrontMatter(markdown: string): string {
+  return markdown.replace(FRONT_MATTER, (frontMatter) => frontMatter.replace(/[^\n]+/g, ''));
 }
 
 function readBlocks(lines: readonly string[]): string[] {
   const blocks = [''];
+  let inList = false;
   for (const line of lines.map((raw) => raw.replace(QUOTE_MARKER, ''))) {
-    if (BLANK_HEADING_OR_TABLE_ROW.test(line)) blocks.push('');
-    else if (LIST_MARKER.test(line)) blocks.push(line.replace(LIST_MARKER, ''));
-    else blocks[blocks.length - 1] += ` ${line.trim()}`;
+    const isIndentedCode = !inList && blocks.at(-1) === '' && INDENTED.test(line);
+    if (isIndentedCode || BLANK_HEADING_OR_TABLE_ROW.test(line)) blocks.push('');
+    else if (LIST_MARKER.test(line)) {
+      inList = true;
+      blocks.push(line.replace(LIST_MARKER, ''));
+    } else {
+      if (UNINDENTED.test(line)) inList = false;
+      blocks[blocks.length - 1] += ` ${line.trim()}`;
+    }
   }
   return blocks;
 }
@@ -99,7 +116,10 @@ function sentenceProblems(sentence: string): ProseProblem[] {
 }
 
 function phrasePattern(phrase: string): string {
-  return phrase.split(' ').map(inflectedPattern).join('\\s+');
+  const words = phrase.split(' ');
+  if (FIXED_PHRASES.includes(phrase)) return words.join('\\s+');
+  const content = PARTICLES.includes(words[words.length - 1]) ? 0 : words.length - 1;
+  return words.map((word, index) => (index === content ? inflectedPattern(word) : word)).join('\\s+');
 }
 
 function inflectedPattern(word: string): string {

@@ -1,11 +1,12 @@
 import type { Refusal } from './types.ts';
 
+export const QUOTE_MARKER = /^\s*(?:>\s?)+/;
 export const LIST_MARKER = /^\s*(?:(?:[-*+]|\d+[.)])\s+)+/;
 
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
 
-type Fence = { marks: string; line: number };
+type Fence = { marks: string; line: number; quoted: boolean };
 
 export function withoutFencedBlocks(lines: readonly string[]): string[] | Refusal {
   const kept: string[] = [];
@@ -15,10 +16,10 @@ export function withoutFencedBlocks(lines: readonly string[]): string[] | Refusa
       if (closes(line, open)) open = null;
       continue;
     }
-    const marks = FENCE.exec(line.replace(LIST_MARKER, ''))?.[1];
+    const marks = FENCE.exec(line.replace(QUOTE_MARKER, '').replace(LIST_MARKER, ''))?.[1];
     if (marks === undefined) kept.push(line);
     else {
-      open = { marks, line: index + 1 };
+      open = { marks, line: index + 1, quoted: QUOTE_MARKER.test(line) };
       // Keeps the text before the block apart from the text after it.
       kept.push('');
     }
@@ -27,6 +28,6 @@ export function withoutFencedBlocks(lines: readonly string[]): string[] | Refusa
 }
 
 function closes(line: string, open: Fence): boolean {
-  const [, marks, rest] = FENCE.exec(line) ?? [];
+  const [, marks, rest] = FENCE.exec(open.quoted ? line.replace(QUOTE_MARKER, '') : line) ?? [];
   return marks !== undefined && marks.startsWith(open.marks) && rest.trim() === '';
 }

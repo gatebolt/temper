@@ -11,6 +11,9 @@ for (const [what, lines, kept] of [
   ['a list item fence inside a fence, which closes nothing', ['```', '- ```', 'b', '```', 'c'], ['', 'c']],
   ['a shorter or other fence inside', ['````', '```', '~~~~', 'b', '````', 'c'], ['', 'c']],
   ['a fence line with text, which closes nothing', ['```', '``` not the end', 'b', '```', 'c'], ['', 'c']],
+  ['a fence in a quote', ['a', '> ```sh', '> b', '>', '> ```', 'c'], ['a', '', 'c']],
+  ['a tilde fence in a nested quote', ['> > ~~~', '> > b', '> > ~~~', 'c'], ['', 'c']],
+  ['a quoted fence line inside an unquoted fence, which closes nothing', ['```', '> ```', 'b', '```', 'c'], ['', 'c']],
   ['inline code of three backticks', ['```a``` is code', 'b'], ['```a``` is code', 'b']],
 ] as const) {
   test(`withoutFencedBlocks: ${what}`, () => {
