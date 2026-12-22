@@ -50,13 +50,17 @@ jobs:
       # The nested unshare matters: a plain bwrap passes on a machine where Claude Code's sandbox fails.
       - name: Check the sandbox starts
         run: bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare --user --map-root-user true
+      - name: Hide the key from the agents' shell commands
+        run: |
+          sudo mkdir -p /etc/claude-code
+          echo '{"sandbox":{"credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"}]}}}' |
+            sudo tee /etc/claude-code/managed-settings.json
       - name: Assemble the eval folder
         run: node scripts/eval-folder.ts "$RUNNER_TEMP/temper"
       - name: Run the evals
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CASE: ${{ inputs.case || 'engineer-build' }}
-          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1
         run: |
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \

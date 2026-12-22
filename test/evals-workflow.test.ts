@@ -74,7 +74,10 @@ test('only the steps that need the key have it', () => {
 });
 
 test('the shell commands of the evaluated agents cannot read the key', () => {
-  assert.equal(stepNamed('Run the evals').env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, 1);
+  const [, settings] = stepNamed("Hide the key from the agents' shell commands").run!.match(/echo '(.*)'/)!;
+  assert.deepEqual(JSON.parse(settings), {
+    sandbox: { credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] } },
+  });
 });
 
 test('the sandbox is checked before the evals run', () => {
