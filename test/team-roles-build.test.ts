@@ -171,6 +171,46 @@ test('Reviewer: previous missing an id from the note is refused', () => {
   assertReviewRefused(read, 'previous does not answer R2');
 });
 
+const FIRST_REVIEW: Note = {
+  from: 'reviewer',
+  to: 'reviewer',
+  about: { role: 'engineer', task: 1, round: 2 },
+  reason: 'review-blocking',
+  task: 1,
+  round: 1,
+  findings: [{ id: 'R1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'the quoting is repeated' }],
+};
+
+test('Reviewer: a finding still open in a file the fix did not touch is read, since the range is the whole task', () => {
+  const lines = [
+    'diff: 9b2e0d1..7a3c9e2',
+    'verdict: blocking',
+    'previous:',
+    '- R1 still — the quoting is repeated',
+    'findings:',
+    '- blocking: R1 lib/export/rows.ts:8 the quoting is repeated',
+  ];
+  const result = readHandoff(
+    '1.reviewer.r2.s1.md',
+    handoffText({ from: 'reviewer', about: 'task 1, round 2' }, lines),
+    {
+      ...facts,
+      note: FIRST_REVIEW,
+      reviewRange: '9b2e0d1..7a3c9e2',
+      changedFiles: ['lib/export/csv.ts', 'lib/export/rows.ts'],
+    },
+  );
+  assert.deepEqual('previous' in result && result.previous, [
+    { id: 'R1', status: 'still', text: 'the quoting is repeated' },
+  ]);
+});
+
+test('Reviewer: the second-round example has the range of the whole task', () => {
+  const [firstRound, secondRound] = ROLE_SPECS.reviewer.examples;
+  assert.equal(firstRound.facts.reviewRange, '9b2e0d1..4f1c2ab');
+  assert.equal(secondRound.facts.reviewRange, '9b2e0d1..7a3c9e2');
+});
+
 const NOTHING = 'docs: none — nothing user-facing changed';
 
 function writer(lines: string[], changedFiles: string[]): ReturnType<typeof readHandoff> {
