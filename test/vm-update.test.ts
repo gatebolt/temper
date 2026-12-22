@@ -199,6 +199,24 @@ Updated to temper 0.18.0.`,
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
   });
 
+  test('a pinned plugin at another commit is a warning with the commands to run, and nothing is removed', async () => {
+    const stale = [MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'b'.repeat(40) }, MARKETPLACES[2]];
+    const before = knows({
+      ...CLAUDE,
+      'plugin marketplace list --json': `echo '${JSON.stringify(stale)}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+    });
+    const t = await running({ programs: { claude: before } });
+    assert.equal(await update(t), 0, t.output());
+    assert.match(
+      t.output(),
+      / {2}! Plain English isn't at the commit temper pins \(a98e22f\)\n {6}Fix: claude plugin marketplace remove openhands-extensions\n {11}temper install\n/,
+    );
+    assert.ok(!t.did().some((call) => call.includes('marketplace remove')));
+  });
+
   test('a plugin that was switched off is switched on, and said so rather than installed', async () => {
     const off = PLUGINS.map((p, n) => (n === 2 ? { ...p, enabled: false } : p));
     const before = knows({

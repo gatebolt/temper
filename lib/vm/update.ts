@@ -14,11 +14,13 @@ import {
   npmFolderCheck,
   otherCopyCheck,
   otherVersion,
+  pluginCheck,
   printChecks,
   readPlugins,
   serviceFacts,
+  warning,
 } from './checks.ts';
-import type { ServiceFacts } from './checks.ts';
+import type { Check, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
 import { isLink } from './disk.ts';
@@ -362,18 +364,22 @@ async function run(vm: Vm, now: boolean): Promise<number> {
 }
 
 // A newer temper can need plugins the VM doesn't have yet.
-async function setUpMissing(vm: Vm): Promise<string[][]> {
+async function setUpMissing(vm: Vm): Promise<Check[]> {
   const plugins = await readPlugins(vm);
-  if (!Array.isArray(plugins)) return [[plugins.found, 'temper install']];
+  if (!Array.isArray(plugins)) return [{ ...plugins, fix: 'temper install' }];
+  // A pinned plugin at another commit is left for the user: moving it would remove its marketplace.
+  const stale = plugins
+    .filter((p) => p.state === 'unpinned')
+    .map((p): Check => ({ ...pluginCheck(p), result: 'warning' }));
   const unset = needsSetup(plugins);
-  if (!unset.length) return [];
+  if (!unset.length) return stale;
   const problem = await setUpPlugins(asService(vm), plugins);
-  if (problem) return [[problem.found, problem.fix]];
+  if (problem) return [...stale, warning('plugin', problem.found, problem.fix)];
   for (const [state, done] of Object.entries(DONE)) {
     const these = unset.filter((p) => p.state === state);
     if (these.length) vm.out(`  ✓ ${inWords(these.map((p) => p.label))} ${done}`);
   }
-  return [];
+  return stale;
 }
 
 async function updatePlugins(vm: Vm) {
@@ -381,17 +387,15 @@ async function updatePlugins(vm: Vm) {
   const problems = await setUpMissing(vm);
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
-    if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);
+    if (r.status !== 0)
+      problems.push(warning('plugin', `${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`));
   };
   for (const name of new Set(following.map((p) => p.marketplace.name))) {
     await claude(`The marketplace ${name}`, ['plugin', 'marketplace', 'update', name]);
   }
   for (const { id } of following) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
   if (!problems.length) vm.out(`  ✓ ${inWords(following.map((p) => p.label))} are up to date`);
-  printChecks(
-    vm,
-    problems.map(([found, fix]) => ({ name: 'plugin', result: 'warning', found, fix })),
-  );
+  printChecks(vm, problems);
 }
 
 // Left out of the help. The service is off when it runs, and an earlier version waits for it and holds the pause.
