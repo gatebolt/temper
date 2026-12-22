@@ -13,6 +13,7 @@ import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+// @ts-expect-error plain JavaScript
 import { hermeticEnv } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 

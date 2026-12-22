@@ -23,7 +23,9 @@ import {
   readSnapshots,
   worktreeTree,
 } from '../lib/team/worktree-snapshots.ts';
+// @ts-expect-error plain JavaScript
 import { makeRepo } from './helpers/git-fixture.mjs';
+// @ts-expect-error plain JavaScript
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 

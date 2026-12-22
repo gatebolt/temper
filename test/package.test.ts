@@ -6,7 +6,9 @@ import { before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Linter } from 'eslint';
 import { readVersion } from '../lib/version.ts';
+// @ts-expect-error plain JavaScript
 import { makeRepo } from './helpers/git-fixture.mjs';
+// @ts-expect-error plain JavaScript
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
