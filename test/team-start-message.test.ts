@@ -251,3 +251,13 @@ test('a role text with no marker is a programming error', () => {
     message: 'the qa template has no rules marker',
   });
 });
+
+test('the rules say the handoff holds only its keys, and anything else goes in the summary line', () => {
+  for (const role of ['check', 'architect'] as const) {
+    assert.match(
+      rulesBlock(invocation(role)),
+      /The handoff holds only these keys and their `- ` items, nothing else\. Say anything else in your summary line\./,
+      role,
+    );
+  }
+});

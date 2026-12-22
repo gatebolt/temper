@@ -60,6 +60,7 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
     '',
     ...rules.map(keyLine),
     '',
+    'The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.',
     'The last line is `done`, alone.',
     ...(rules.some(({ proof }) => proof !== undefined) ? ['', `Write each proof command ${BARE_COMMAND}.`] : []),
   ].join('\n');
