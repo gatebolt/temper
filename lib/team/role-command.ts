@@ -10,7 +10,6 @@ import type { Invocation, Model } from './core/types.ts';
 export type RoleOrder = {
   invocation: Invocation;
   model: Model;
-  cardId: string;
   worktree: string;
   startCommit: string;
 };

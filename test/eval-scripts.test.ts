@@ -205,6 +205,19 @@ test("an engineer's red test is held to the files the run really changed", () =>
   });
 });
 
+test('a kept test file with a name git would quote is still found', () => {
+  const kept = tempDir('kept-');
+  const repo = keptRepo(kept, 'run');
+  commitFiles(repo, { 'test/naïve.test.js': 'shout\n' }, 'test: shout');
+  const text = ENGINEER_HANDOFF.replaceAll('greet.test.js', 'naïve.test.js');
+  const handoff = keptHandoff(repo, '1.engineer.r1.eval-engineer.md', text);
+  const design = { ...engineerCase.facts, designFiles: ['test/naïve.test.js'] };
+  assert.deepEqual(checkKeptHandoffs(kept, [{ ...engineerCase, facts: design }]), {
+    lines: [`ok ${handoff}`],
+    refused: false,
+  });
+});
+
 test("a reviewer's findings are held to the files of the range it reviewed", () => {
   const kept = tempDir('kept-');
   const repo = join(kept, 'run');

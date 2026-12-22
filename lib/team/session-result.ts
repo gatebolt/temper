@@ -24,7 +24,7 @@ export type SessionResult =
   | { kind: 'broken-tool'; reason: string };
 export type CardKnowledge = Pick<HandoffFacts, 'criteria' | 'designFiles'> & {
   testFiles: readonly string[];
-  earlierSessionIds: readonly string[];
+  earlierSessionIdsOldestFirst: readonly string[];
 };
 
 type StateOptions = Pick<Options, 'paths' | 'home' | 'env'>;
@@ -87,13 +87,13 @@ function factsFor(order: RoleOrder, card: CardKnowledge): HandoffFacts {
 const roundOf = ({ invocation, worktree, startCommit }: RoleOrder): Round =>
   roundSince(worktree, startCommit, invocation.base);
 
-function filesToJudge(order: RoleOrder, { earlierSessionIds }: CardKnowledge): string[] {
+function filesToJudge(order: RoleOrder, { earlierSessionIdsOldestFirst }: CardKnowledge): string[] {
   const { role, reviewRange, sessionId } = order.invocation;
   if (role === 'reviewer') return changedFiles(order.worktree, reviewRange);
   const round = roundOf(order);
   // An Investigator can work beside another role, in the same worktree.
   return role === 'investigator'
-    ? changedInRoundNotOnlyByOthers(round, [sessionId, ...earlierSessionIds])
+    ? changedInRoundNotOnlyByOthers(round, [sessionId, ...earlierSessionIdsOldestFirst])
     : changedInRound(round);
 }
 
@@ -102,7 +102,7 @@ function problemWithProof(
   session: { options: StateOptions; order: RoleOrder; card: CardKnowledge; record: SessionRecord },
 ): ProofProblem | null {
   const { options, order, card, record } = session;
-  const earlier = readEarlierRecords(options, card.earlierSessionIds);
+  const earlier = readEarlierRecords(options, card.earlierSessionIdsOldestFirst);
   const hasProof = handoff.kind === 'stuck' || handoff.proof.length > 0;
   const problem = proofProblem(handoff, {
     runs: hasProof ? runsIn([...earlier.records, record], order) : [],

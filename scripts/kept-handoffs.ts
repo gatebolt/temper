@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { changedFiles } from '../lib/team/card-branch.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../lib/team/core/handoff-name.ts';
 import type { Refusal } from '../lib/team/core/types.ts';
@@ -31,7 +31,7 @@ function handoffVerdict(path: string, cases: readonly EvalCase[]): Verdict {
   const evalCase = cases.find(({ invocation }) => invocation.sessionId === name.sessionId);
   if (evalCase === undefined) return { line: `skip ${path}: no case has session ${name.sessionId}`, refused: false };
   const repo = path.slice(0, path.lastIndexOf(`/${SCRATCH}`));
-  const changed = changedFiles(repo, evalCase.invocation.reviewRange ?? `${EVAL_START}..HEAD`);
+  const changed = filesChangedIn(repo, evalCase.invocation.reviewRange ?? `${EVAL_START}..HEAD`);
   if ('refused' in changed) return { line: `${path}: ${changed.refused}`, refused: true };
   const read = readHandoff(path, readFileSync(path, 'utf8'), handoffFacts(evalCase, changed.files));
   return 'refused' in read
@@ -39,11 +39,10 @@ function handoffVerdict(path: string, cases: readonly EvalCase[]): Verdict {
     : { line: `ok ${path}`, refused: false };
 }
 
-function changedFiles(repo: string, range: string): { files: string[] } | Refusal {
+function filesChangedIn(repo: string, range: string): { files: string[] } | Refusal {
   try {
-    const names = execFileSync('git', ['-C', repo, 'diff', '--name-only', range], { encoding: 'utf8', stdio: 'pipe' });
-    return { files: names.split('\n').filter((file) => file !== '' && !file.startsWith(SCRATCH)) };
+    return { files: changedFiles(repo, range) };
   } catch (error) {
-    return { refused: `git diff ${range} failed in ${repo}: ${String(error)}` };
+    return { refused: `reading the files of ${range} failed in ${repo}: ${String(error)}` };
   }
 }

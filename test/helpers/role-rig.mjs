@@ -80,7 +80,7 @@ export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
       note, notePath: note && notePathFor(named), ...changes,
     };
     const startCommit = hermeticGit(['-C', worktree, 'rev-parse', 'HEAD']).trim();
-    return { invocation, model: 'Sonnet', cardId: 'c_1', worktree, startCommit };
+    return { invocation, model: 'Sonnet', worktree, startCommit };
   };
   const scripts = {};
   const start = async (actions, order = orderFor()) => {

@@ -66,7 +66,7 @@ const sameRound = (t, first) => ({ ...t.orderFor(), startCommit: first.order.sta
 
 function resultOf(t, { order }, card = {}) {
   return readSessionResult(t.options, order, {
-    criteria: [], designFiles: null, testFiles: [TEST], earlierSessionIds: [], ...card,
+    criteria: [], designFiles: null, testFiles: [TEST], earlierSessionIdsOldestFirst: [], ...card,
   });
 }
 
@@ -140,7 +140,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const t = project();
     const first = await endedSession(t, [...SKILLS, ...TEST_FIRST, CRASH]);
     const second = await endedSession(t, [...SKILLS, LOOK, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
-    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+    assert.equal(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }).kind, 'accepted');
     const alone = resultOf(t, second);
     assert.equal(alone.kind, 'refused');
     assert.ok(alone.refused.startsWith(`${RED.key}: ${RUN_TEST} is not in the session's log.`), alone.refused);
@@ -150,7 +150,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const t = project();
     const first = await endedSession(t, [...SKILLS, ...TEST_FIRST, CRASH]);
     const second = await endedSession(t, [LOOK, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
-    const { refused } = resultOf(t, second, { earlierSessionIds: [idOf(first)] });
+    const { refused } = resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] });
     assert.match(refused, /^the skill .+ was not loaded/);
   });
 
@@ -161,7 +161,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const second = await endedSession(t, [
       ...SKILLS, UNDO_CODE, { bash: RUN_TEST }, WRITE_CODE, { bash: RUN_TEST }, LOOK, ENGINEER_HANDOFF, RESULT,
     ], sameRound(t, first));
-    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+    assert.equal(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }).kind, 'accepted');
   });
 
   test('the runs of an earlier session come before those of this one', async () => {
@@ -171,7 +171,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const second = await endedSession(t, [
       ...SKILLS, ...failWith('src/second.txt'), WRITE_CODE, { bash: RUN_TEST }, COMMIT_ALL, ENGINEER_HANDOFF, RESULT,
     ], sameRound(t, first));
-    assert.deepEqual(resultOf(t, second, { earlierSessionIds: [idOf(first)] }), codeWasFirst('src/first.txt'));
+    assert.deepEqual(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }), codeWasFirst('src/first.txt'));
     assert.deepEqual(resultOf(t, second), codeWasFirst('src/second.txt'));
   });
 
@@ -216,7 +216,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const first = await endedSession(t, [...SKILLS, WRITE_TEST, CRASH]);
     assert.equal(existsSync(snapshotsOf(t, first)), false);
     const second = await endedSession(t, [...SKILLS, COMMIT_ALL, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
-    const { kind, refused } = resultOf(t, second, { earlierSessionIds: [idOf(first)] });
+    const { kind, refused } = resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] });
     assert.equal(kind, 'refused');
     assert.ok(refused.startsWith(`${RED.key}: ${RUN_TEST} is not in the session's log.`), refused);
   });
@@ -239,7 +239,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
       const t = project();
       const first = await endedSession(t, [...SKILLS, ...TEST_FIRST, ...crash]);
       lose(snapshotsOf(t, first));
-      const earlier = { earlierSessionIds: [idOf(first)] };
+      const earlier = { earlierSessionIdsOldestFirst: [idOf(first)] };
 
       const unproven = await endedSession(t, [...SKILLS, LOOK, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
       const result = resultOf(t, unproven, earlier);
@@ -397,7 +397,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const second = await endedSession(t, investigate(revert), {
       ...orderInvestigator(t), startCommit: first.order.startCommit,
     });
-    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+    assert.equal(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }).kind, 'accepted');
   });
 
   test("what an earlier Investigator session committed still counts in this one", async () => {
@@ -406,7 +406,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const second = await endedSession(t, investigate(), {
       ...orderInvestigator(t), startCommit: first.order.startCommit,
     });
-    assert.deepEqual(resultOf(t, second, { earlierSessionIds: [idOf(first)] }), INVESTIGATOR_COMMITTED);
+    assert.deepEqual(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }), INVESTIGATOR_COMMITTED);
   });
 
   test("a Reviewer's changed files are those of the range", async () => {
@@ -447,7 +447,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const second = await endedSession(t, [
       ...skillsOf('check'), { bash: `rm ${LEFTOVER}` }, { bash: LINT }, { bash: COVERAGE }, handoff, RESULT,
     ], { ...orderCheck(), startCommit: first.order.startCommit });
-    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+    assert.equal(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }).kind, 'accepted');
   });
 
   test('a Check whose gate edited a file is told to undo the edit, and is accepted once it has', async () => {
@@ -469,7 +469,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const second = await endedSession(t, [
       ...skillsOf('check'), UNDO_CODE, { bash: LINT }, { bash: FORMAT }, handoff, RESULT,
     ], { ...orderCheck(), startCommit: first.order.startCommit });
-    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+    assert.equal(resultOf(t, second, { earlierSessionIdsOldestFirst: [idOf(first)] }).kind, 'accepted');
   });
 
   test('a committed file deleted after the last pass has changed, and was not left uncommitted', async () => {

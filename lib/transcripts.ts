@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { redact } from './events.ts';
+import { promptTokensOf } from './relay.ts';
 import type { ModelTokens, Usage } from './relay.ts';
 
 export const UPLOAD_LIMIT = 10 * 1024 * 1024;
@@ -89,7 +90,7 @@ export function transcriptUsage(file: string): Usage | null {
   let output = 0;
   const n = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
   for (const { model, usage: u } of last.values()) {
-    const tokensIn = n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens);
+    const tokensIn = promptTokensOf(u) ?? 0;
     const tokensOut = n(u.output_tokens);
     const entry = (models[model] ??= { in: 0, out: 0 });
     entry.in += tokensIn;
