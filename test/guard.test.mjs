@@ -464,6 +464,13 @@ const BOARD_STARTS = [
   'npm exec temper-board',
   'pnpm exec temper-board',
   'yarn dlx temper-board',
+  'npm --verbose exec temper-board',
+  'npm --foreground-scripts exec temper-board',
+  'npm -d x temper-board',
+  'npm -ws exec temper-board',
+  'npm --verbose exec -- temper-board',
+  'corepack npm --verbose exec temper-board',
+  'npm --verbose exec node /plug/bin/temper-board',
 ];
 const startedEveryWay = (verb) => [
   ...BOARD_STARTS.map((start) => `${start} ${verb} --project ${PROJECT}`),
@@ -487,7 +494,11 @@ test('a read-only board allows a reading verb however temper-board is started', 
 
 test('a card session moves its card however temper-board is started, within a card\'s limits', async () => {
   for (const command of startedEveryWay('card-move')) await assertAllowed(bash(command, worktree), command);
-  for (const command of startedEveryWay('projects')) await assertDenied(bash(command, worktree), command);
+  for (const command of startedEveryWay('projects')) {
+    const got = await bash(command, worktree);
+    assert.deepEqual(got, { decision: 'deny', reason: 'temper guard: temper-board projects is not for a card session' },
+      command);
+  }
 });
 
 const FROM_ITS_OWN_FOLDER = ['node temper-board.ts', './temper-board.ts', 'node temper-board.js'];

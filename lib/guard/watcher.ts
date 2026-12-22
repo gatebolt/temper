@@ -11,7 +11,8 @@ const SOURCE = /^(?![.~/])(.*[/:@])?gatebolt\/temper(\.git)?([/#@]|$)/i;
 const NODES = new Set(['node', 'nodejs', 'tsx', 'ts-node']);
 
 // How each package manager starts another program: after one of `starts`, or with null as its own first word. After
-// `scripts`, and for `bins` as a verb of its own, it can be a script or a setting too.
+// `scripts`, and for `bins` as a verb of its own, it can be a script or a setting too. npm has `bins` because a flag
+// this doesn't know takes `exec` or `x` for its value, which leaves the program as the first word.
 type Runner = { starts: Set<string> | null; scripts?: Set<string>; bins?: boolean };
 const FIRST: Runner = { starts: null };
 const RUNNERS: Record<string, Runner> = {
@@ -19,7 +20,7 @@ const RUNNERS: Record<string, Runner> = {
   pnpx: FIRST,
   pnx: FIRST,
   bunx: FIRST,
-  npm: { starts: new Set(['exec', 'x']) },
+  npm: { starts: new Set(['exec', 'x']), bins: true },
   pnpm: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run', 'run-script']), bins: true },
   yarn: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run']), bins: true },
   bun: { starts: new Set(['x']), scripts: new Set(['run']), bins: true },
