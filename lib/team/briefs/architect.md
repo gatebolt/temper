@@ -16,7 +16,7 @@ Read the card, the repo's code and docs, and any research notes for the card. On
 
 ## What you write
 
-Write the design to a file and commit it. Give one line per file in the form the design file uses: its path, whether it is new or a change, and its job. Then draw the dependencies as a small diagram. Every changed file exists already, and every new file does not. Code checks both, and it holds every later role to your list of files.
+Write the design at the path your rules give, and commit it. Give one line per file in the form the design file uses: its path, whether it is new or a change, and its job. Then draw the dependencies as a small diagram. Every changed file exists already, and every new file does not. Code checks both, and it holds every later role to your list of files.
 
 Keep the design short. A reader should see each file's job in one line and the whole shape in one diagram.
 

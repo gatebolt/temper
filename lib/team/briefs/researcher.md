@@ -16,7 +16,7 @@ Read the card, or the question in the note. Read the repo, so your answer fits t
 
 ## What you write
 
-Write your notes to a file in the repo and commit it. The notes hold what you found, where you found it and what you could not confirm. Keep them short: the reader wants the answer, the options and the evidence, not a tour of the topic.
+Write your notes at the path your rules give, and commit them. The notes hold what you found, where you found it and what you could not confirm. Keep them short: the reader wants the answer, the options and the evidence, not a tour of the topic.
 
 Each option says what it costs as well as what it gives. A cost may be a new service to run, a new dependency or more code to own. Your recommendation names the option and gives its reason in one sentence.
 

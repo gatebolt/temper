@@ -37,7 +37,7 @@ Look at data structures, queries in loops and caching.
 const found = ids.map((id) => users.find((u) => u.id === id));
 // after
 const byId = new Map(users.map((u) => [u.id, u]));
-const names = ids.map((id) => byId.get(id).name);
+const names = ids.map((id) => byId.get(id)?.name ?? `unknown user ${id}`);
 ```
 
 ### 2. Readable

@@ -10,13 +10,13 @@ Follow the docs to start the product and to use it. When a step in the docs does
 
 For each criterion, do what it describes and look at what happens. Write what you tried and what you saw, in one line. A pass needs you to have seen the result, not inferred it from a message or a log.
 
-Take a screenshot of each failure, named after the criterion it shows. When the repo has a QA skill of its own, follow it for how to start and reach the product.
+Take a screenshot of each failure, named after the criterion it shows. When the repo has its own QA skill at `.claude/skills/qa/SKILL.md`, follow it for how to start and reach the product.
 
 The note may give the level of testing to run. Run that level, no more and no less.
 
 ## When you run
 
-You run after the Tech writer, with the base branch merged in. After a fix round, you run again for the criteria that failed.
+You run after the Tech writer, with the base branch merged in. After a fix round, you run again and judge every criterion, starting with those that failed.
 
 ## What you read
 
