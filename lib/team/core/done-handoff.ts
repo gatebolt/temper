@@ -1,14 +1,15 @@
-import { itemsOf } from './fields.ts';
 import { readFindings, readPrevious } from './findings.ts';
+import { itemsOf } from './handoff-lines.ts';
 import { findingIdsOf } from './note.ts';
 import { readProofItem } from './proof.ts';
 import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffName, KeyRule, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
-export function readDoneHandoff(spec: RoleSpec, name: HandoffName, fields: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
+export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
   const noteIds = findingIdsOf(facts.note);
   const rules = [...spec.keys(facts), ...findingRules(spec, noteIds)];
-  const problem = unknownKeysProblem(fields, rules) ?? rules.map((rule) => ruleProblem(rule, fields[rule.key])).find((found) => found !== null);
-  if (problem) return { refused: problem };
+  const fields = written.findings === NONE ? { ...written, findings: [NONE] } : written;
+  const problem = firstRuleProblem(fields, rules);
+  if (problem !== null) return { refused: problem };
   const proof = readProof(rules, fields);
   if ('refused' in proof) return proof;
   const answers = readAnswers(spec, fields, noteIds);
@@ -18,16 +19,23 @@ export function readDoneHandoff(spec: RoleSpec, name: HandoffName, fields: Field
   return refusal === null ? handoff : { refused: refusal };
 }
 
+const NONE = 'none';
+
 function findingRules(spec: RoleSpec, noteIds: readonly string[]): KeyRule[] {
   if (spec.findingPrefix === null) return [];
   const findings: KeyRule = { key: 'findings', shape: 'list', required: true };
   return noteIds.length === 0 ? [findings] : [findings, { key: 'previous', shape: 'list', required: true }];
 }
 
+function firstRuleProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
+  return unknownKeysProblem(fields, rules) ?? rules.map((rule) => ruleProblem(rule, fields[rule.key])).find((found) => found !== null) ?? null;
+}
+
 function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
   const known = rules.map(({ key }) => key);
   const unknown = Object.keys(fields).filter((key) => !known.includes(key));
-  return unknown.length === 0 ? null : `unknown keys ${unknown.join(', ')}; the keys are ${known.join(', ')}`;
+  if (unknown.length === 0) return null;
+  return `${unknown.length === 1 ? 'unknown key' : 'unknown keys'} ${unknown.join(', ')}; the keys are ${known.join(', ')}`;
 }
 
 function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string | null {

@@ -1,21 +1,20 @@
-import { itemsOf } from '../fields.ts';
+import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../proof.ts';
 import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
-import { repoPathProblem } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [
-  { key: 'question', shape: 'value', required: true },
+  { key: 'topic', shape: 'value', required: true },
   { key: 'research', shape: 'value', required: true },
   { key: 'sources', shape: 'list', required: true },
   { key: 'options', shape: 'list', required: true },
   { key: 'recommendation', shape: 'value', required: true },
 ];
 
-const QUOTED_SOURCE = new RegExp(`https?://\\S+.* ${DASH} ".+"$`);
+const QUOTED_SOURCE = new RegExp(`^https?://\\S+ ${DASH} ".+"$`);
 
 function sourcesProblem(fields: Fields): string | null {
   const unquoted = itemsOf(fields.sources).find((source) => !QUOTED_SOURCE.test(source));
-  return unquoted === undefined ? null : `sources: an item is <https link> — "<quote>": ${unquoted}`;
+  return unquoted === undefined ? null : `sources: an item is <http(s) link> — "<quote>": ${unquoted}`;
 }
 
 function optionsProblem(fields: Fields): string | null {
@@ -33,7 +32,7 @@ const spikeFacts: HandoffFacts = {
 };
 
 const spikeHandoff = [
-  'question: Which job queue fits a single-node service that already runs Postgres?',
+  'topic: Which job queue fits a single-node service that already runs Postgres?',
   'research: docs/research/job-queue.md',
   'sources:',
   '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library that implements a fast and robust queue system built on top of Redis"',
@@ -51,6 +50,6 @@ export const researcher: RoleSpec = {
   skills: ['mattpocock-skills:research'],
   findingPrefix: null,
   keys: () => KEYS,
-  check: ({ fields }) => repoPathProblem(fields, 'research') ?? sourcesProblem(fields) ?? optionsProblem(fields),
+  check: ({ fields }) => sourcesProblem(fields) ?? optionsProblem(fields),
   examples: [{ text: spikeHandoff, facts: spikeFacts }],
 };

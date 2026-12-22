@@ -65,3 +65,7 @@ function stuckError([first, ...following]: string[]): string {
 function withoutTrailingBlankLines(lines: string[]): string[] {
   return lines.slice(0, lines.findLastIndex((line) => line.trim() !== '') + 1);
 }
+
+export function itemsOf(value: Fields[string] | undefined): string[] {
+  return value === undefined ? [] : [value].flat();
+}

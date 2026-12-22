@@ -20,11 +20,11 @@ function handoff(...lines: string[]): string {
 
 const SOURCE = '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library"';
 
-type ResearchChanges = { research?: string; sources?: string[]; options?: string[] };
+type ResearchChanges = { sources?: string[]; options?: string[] };
 
 function research(changes: ResearchChanges): string {
-  const { research = 'docs/research/queue.md', sources = [SOURCE], options = ['- BullMQ', '- pg-boss'] } = changes;
-  return handoff('question: Which queue fits?', `research: ${research}`, 'sources:', ...sources, 'options:', ...options, 'recommendation: pg-boss');
+  const { sources = [SOURCE], options = ['- BullMQ', '- pg-boss'] } = changes;
+  return handoff('topic: Which queue fits?', 'research: docs/research/queue.md', 'sources:', ...sources, 'options:', ...options, 'recommendation: pg-boss');
 }
 
 test('the planning roles load their skills', () => {
@@ -33,15 +33,19 @@ test('the planning roles load their skills', () => {
   assert.deepEqual(ROLE_SPECS['tech-lead']?.skills, []);
 });
 
-test('Researcher: the research question is the question key, not a question to the expert', () => {
+test('Researcher: the subject of the research is the topic key', () => {
   const read = readHandoff('card.researcher.r1.s1.md', research({}), facts);
-  assert.equal('kind' in read && read.kind, 'done');
-  assert.equal('fields' in read && read.fields.question, 'Which queue fits?');
+  assert.equal('fields' in read && read.fields.topic, 'Which queue fits?');
 });
 
-test('Researcher: two research questions are refused', () => {
-  const text = research({}).replace('question: Which queue fits?', 'question:\n- Which queue fits?\n- Which port?');
-  assert.deepEqual(readHandoff('card.researcher.r1.s1.md', text, facts), { refused: 'researcher handoff: question: expected "question: <value>"' });
+test('Researcher: a question alone is a question handoff', () => {
+  const read = readHandoff('card.researcher.r1.s1.md', handoff('question: Which queue fits?'), facts);
+  assert.deepEqual('kind' in read && read.kind === 'question' && read.questions, ['Which queue fits?']);
+});
+
+test('Researcher: a question beside the finished research is refused', () => {
+  const read = readHandoff('card.researcher.r1.s1.md', research({}).replace('topic:', 'question: may I use Redis?\ntopic:'), facts);
+  assert.deepEqual(read, { refused: 'researcher handoff: question: a handoff that asks a question has no other keys' });
 });
 
 for (const [what, changes, reason] of [
@@ -49,15 +53,18 @@ for (const [what, changes, reason] of [
   [
     'a source without a link',
     { sources: ['- the BullMQ docs — "BullMQ is a Node.js library"'] },
-    'sources: an item is <https link> — "<quote>": the BullMQ docs — "BullMQ is a Node.js library"',
+    'sources: an item is <http(s) link> — "<quote>": the BullMQ docs — "BullMQ is a Node.js library"',
+  ],
+  [
+    'a source with words before its link',
+    { sources: ['- the docs https://docs.bullmq.io — "BullMQ is a Node.js library"'] },
+    'sources: an item is <http(s) link> — "<quote>": the docs https://docs.bullmq.io — "BullMQ is a Node.js library"',
   ],
   [
     'a source without a quote',
     { sources: ['- https://docs.bullmq.io/guide/introduction'] },
-    'sources: an item is <https link> — "<quote>": https://docs.bullmq.io/guide/introduction',
+    'sources: an item is <http(s) link> — "<quote>": https://docs.bullmq.io/guide/introduction',
   ],
-  ['an absolute research path', { research: '/tmp/queue.md' }, 'research: a path inside the repo, with no spaces: /tmp/queue.md'],
-  ['research that is not a path', { research: 'see the queue notes' }, 'research: a path inside the repo, with no spaces: see the queue notes'],
 ] satisfies [string, ResearchChanges, string][]) {
   test(`Researcher: ${what} is refused`, () => {
     const read = readHandoff('card.researcher.r1.s1.md', research(changes), facts);
