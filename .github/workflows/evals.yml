@@ -65,12 +65,16 @@ jobs:
       - name: Run the evals
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CASE: ${{ inputs.case || '*' }}
+          CASE: ${{ inputs.case || 'engineer-build' }}
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1
         run: |
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
-            --no-publish --output-dir "$RESULTS"
+            --no-publish --output-dir "$RESULTS" --runs 1 --keep-temp
+      - name: Show the session's tool results
+        if: always()
+        run: |
+          jq -c 'select(.type == "user") | .message.content[]? | select(.type? == "tool_result") | {is_error, content: (.content | tostring | .[0:300])}' /tmp/claude-eval-*/out/trace.jsonl "$RUNNER_TEMP"/claude-eval-*/out/trace.jsonl 2> /dev/null | head -60 || true
       # The repository is public, so anyone signed in to GitHub can download the artifact.
       - name: Delete results that hold the key
         id: key-check
