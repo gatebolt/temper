@@ -3,6 +3,7 @@ import { readDoneHandoff } from '../../lib/team/core/done-handoff.ts';
 import { findingLine, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from '../../lib/team/core/findings.ts';
 import { itemsOf } from '../../lib/team/core/handoff-lines.ts';
 import { fileOfLocation } from '../../lib/team/core/line-parts.ts';
+import type { PlanTask } from '../../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
 import { TEST_FAILED } from '../../lib/team/core/roles/engineer.ts';
 import { blockingIn } from '../../lib/team/core/roles/field-checks.ts';
@@ -27,6 +28,7 @@ const TEST_FILE = 'test/export-csv.test.ts';
 const DOC_FILE = 'README.md';
 const TEST_COMMAND = `node --test ${TEST_FILE}`;
 
+export const TASK_3: PlanTask = { n: 3, name: 'New', model: 'Haiku', reason: 'one file', files: [], criteria: [] };
 export const COUNTERS: Counters = { ...NEW_CARD, taskStarts: { 1: 'start1', 2: 'start2', card: 'startC' } };
 export const R1: BlockingFinding = { id: 'R1', severity: 'blocking', location: `${CODE_FILE}:12`, text: 'no quotes' };
 export const W1: BlockingFinding = {

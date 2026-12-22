@@ -36,6 +36,7 @@ type Situation = { facts: CardFacts; counters: Counters; baseMerged: boolean };
 type Stage = (situation: Situation) => Step | null;
 
 export const DOCS_ONLY = 'docs-only';
+const CODE_PROBLEM_ON_DOCS_ONLY = `The Tech writer found a problem in the code, but this Chore changes only docs. Take the ${DOCS_ONLY} label off so the whole team builds it, or answer what the Tech writer should do instead.`;
 
 const STAGES: readonly Stage[] = [
   researchSpike,
@@ -124,7 +125,7 @@ function reviewBuild({ facts, counters }: Situation, work: Work, build: PlacedHa
   return run(planEngineer(facts, work, note, `The review of ${roundText(review)} is blocking.`));
 }
 
-function writeDocs({ facts }: Situation): Step | null {
+function writeDocs({ facts, counters }: Situation): Step | null {
   const docs = lastOf(facts.handoffs, 'tech-writer', 'card');
   if (docs === null) {
     const reason = isDocsOnly(facts) ? 'This Chore changes only docs.' : 'Every task is built and reviewed.';
@@ -133,8 +134,12 @@ function writeDocs({ facts }: Situation): Step | null {
   if (areDocsOutdated(facts, docs)) return startTechWriter(facts, 'The code changed after the docs were written.');
   const findings = blockingFindings(docs.handoff);
   if (findings === null) return null;
-  if (isDocsOnly(facts))
-    return impossible(`The Tech writer found a problem in the code, but the card is labelled ${DOCS_ONLY}.`);
+  if (isDocsOnly(facts)) {
+    const isAnswered = docs.at < counters.freshFrom;
+    return isAnswered
+      ? startTechWriter(facts, 'The user answered the Tech writer.')
+      : impossible(CODE_PROBLEM_ON_DOCS_ONLY);
+  }
   const note = cardFindingsNote('tech-writer', 'engineer', findings);
   return run(planEngineer(facts, 'card', note, 'The Tech writer found a problem in the code.'));
 }

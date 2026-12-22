@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { nextStep } from '../lib/team/core/decisions/pipeline.ts';
 import type { CardFacts, SessionPlan } from '../lib/team/core/decisions/types.ts';
 import type { DoneHandoff, MinorFinding, Note } from '../lib/team/core/types.ts';
-import { BUILT, C1, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TESTED, W1 } from './helpers/team-cards.ts';
+import { BUILT, C1, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TASK_3, TESTED, W1 } from './helpers/team-cards.ts';
 
 const R2: MinorFinding = { id: 'R2', severity: 'minor', location: null, text: 'a vague name' };
 const W2: MinorFinding = { id: 'W2', severity: 'minor', location: null, text: 'a long line' };
@@ -31,6 +31,7 @@ function started(handoffs: readonly DoneHandoff[], changes: Partial<CardFacts> =
   return step.plan;
 }
 
+const PLAN_WITH_TASK_3 = [...(card().plan ?? []), TASK_3];
 const wholeCard = (round: number): Note['about'] => ({ role: null, task: 'card', round });
 
 const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][] = [
@@ -95,7 +96,7 @@ const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][]
   [
     'a Tech writer run again for a new task is still given the docs that failed QA',
     [...QA_FAILED, done('engineer', 3, 1), done('reviewer', 3, 1)],
-    { plan: [...(card().plan ?? []), { n: 3, name: 'New', model: 'Haiku', reason: 'x', files: [], criteria: [] }] },
+    { plan: PLAN_WITH_TASK_3 },
     { from: 'qa', to: 'tech-writer', about: wholeCard(2), reason: 'qa-failed', level: 1, failures: [FAILED_DOCS] },
   ],
   [
@@ -140,6 +141,24 @@ const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][]
     [],
     { type: 'bug', plan: null },
     { from: 'watcher', to: 'investigator', about: wholeCard(1), reason: 'root-cause' },
+  ],
+  [
+    'a Reviewer whose last review was clean is not given its minor findings',
+    [...DOCS_BLOCKED, CARD_FIX[0], done('reviewer', 'card', 1, undefined, [R2]), done('engineer', 'card', 2)],
+    {},
+    null,
+  ],
+  [
+    'a Tech writer whose last docs were clean is not given its minor findings',
+    [...BUILT, done('tech-writer', 'card', 1, undefined, [W2]), done('engineer', 3, 1), done('reviewer', 3, 1)],
+    { plan: PLAN_WITH_TASK_3 },
+    null,
+  ],
+  [
+    'a Check whose last result was clean is not given its minor findings',
+    [...TESTED, done('check', 'card', 1, undefined, [C2]), ...CARD_FIX, done('qa', 'card', 2)],
+    {},
+    null,
   ],
   ['the Architect of a new card has no note', [], { plan: null }, null],
   ['the Tech lead of a designed card has no note', [PLANNED[0]], { plan: null }, null],

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DOCS_ONLY, isDocsOnly, nextStep, type Step } from '../lib/team/core/decisions/pipeline.ts';
 import { NEW_CARD, type CardFacts } from '../lib/team/core/decisions/types.ts';
-import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { CardType, DoneHandoff, Role, TaskRef } from '../lib/team/core/types.ts';
 import {
   BUILT,
@@ -14,11 +13,11 @@ import {
   done,
   PLANNED,
   R1,
+  TASK_3,
   TESTED,
   W1,
 } from './helpers/team-cards.ts';
 
-const TASK_3: PlanTask = { n: 3, name: 'New', model: 'Haiku', reason: 'one file', files: [], criteria: [] };
 const DOCS_CHORE: Partial<CardFacts> = { type: 'chore', labels: [DOCS_ONLY], plan: null };
 const WRITTEN = done('tech-writer', 'card', 1);
 
@@ -243,8 +242,31 @@ test('a blocking Check on a docs-only Chore goes to the Tech writer and the Chec
   assertStarts(next([...blocked, done('tech-writer', 'card', 2)], DOCS_CHORE), 'check', 'card', 2);
 });
 
-test('a docs-only Chore whose Tech writer finds a code problem is impossible, naming the label', () => {
-  assertImpossible(next([done('tech-writer', 'card', 1, undefined, [W1])], DOCS_CHORE), /docs-only/);
+const DOCS_CHORE_BLOCKED = [done('tech-writer', 'card', 1, undefined, [W1])];
+
+test('a docs-only Chore whose Tech writer finds a code problem is impossible, saying what the user can do', () => {
+  const step = next(DOCS_CHORE_BLOCKED, DOCS_CHORE);
+  assertImpossible(step, /take the docs-only label off/i);
+  assertImpossible(step, /answer/);
+});
+
+test('an answer with the docs-only label still on settles the code problem, and the Tech writer runs again', () => {
+  const answered = { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length };
+  const facts = card({ ...DOCS_CHORE, handoffs: DOCS_CHORE_BLOCKED });
+  const step = nextStep(facts, answered);
+  assertStarts(step, 'tech-writer', 'card', 2);
+  assert.partialDeepStrictEqual(step, { plan: { note: { reason: 'docs-blocking', findings: [W1] } } });
+});
+
+test('a code problem found after the answer stops a docs-only Chore again', () => {
+  const handoffs = [...DOCS_CHORE_BLOCKED, done('tech-writer', 'card', 2, undefined, [W1])];
+  const answered = { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length };
+  assertImpossible(nextStep(card({ ...DOCS_CHORE, handoffs }), answered), /docs-only/);
+});
+
+test('an answer to a docs-only Chore whose label was taken off starts the Architect', () => {
+  const facts = card({ type: 'chore', plan: null, handoffs: DOCS_CHORE_BLOCKED });
+  assertStarts(nextStep(facts, { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length }), 'architect', 'card', 1);
 });
 
 test('an Engineer round on a docs-only Chore is reviewed before the Check runs again', () => {

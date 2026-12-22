@@ -1,6 +1,7 @@
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { About, DoneHandoff, Finding, Note, QaLevel, Role } from '../types.ts';
+import { isBlocking } from './card-history.ts';
 
 type NonEmpty<T> = [T, ...T[]];
 export type NoteForRound = (round: number) => Note | null;
@@ -66,11 +67,15 @@ const qaLevelNote: NoteForRound = (round) => ({
 });
 
 export function ownReviewNote(lastReview: DoneHandoff | undefined): NoteForRound {
-  return lastReview === undefined ? NO_NOTE : reviewNote(lastReview, 'reviewer', nonEmpty(lastReview.findings));
+  return lastReview === undefined ? NO_NOTE : reviewNote(lastReview, 'reviewer', findingsToAnswer(lastReview));
 }
 
 export function ownFindingsNote(judge: CardJudge, last: DoneHandoff | undefined): NoteForRound {
-  return cardFindingsNote(judge, judge, nonEmpty(last?.findings ?? []));
+  return last === undefined ? NO_NOTE : cardFindingsNote(judge, judge, findingsToAnswer(last));
+}
+
+function findingsToAnswer(last: DoneHandoff): NonEmpty<Finding> | null {
+  return isBlocking(last) ? nonEmpty(last.findings) : null;
 }
 
 export function ownQaNote(lastQa: DoneHandoff | undefined): NoteForRound {
