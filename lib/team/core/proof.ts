@@ -1,6 +1,7 @@
 import { folderChangedTo } from './conclusive-run.ts';
 import { DASH, LOCATION, repoPath } from './line-parts.ts';
 import { pathFrom } from './paths.ts';
+import { shellCommands, withoutQuotes } from './shell-commands.ts';
 import type { Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
@@ -31,7 +32,8 @@ export function startsLikeLocation(item: string): boolean {
 
 export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
   const folder = folderChangedTo(command);
-  const named = command.split(/\s+/).flatMap((word) => changedFiles.filter((file) => isNamedBy(word, folder, file)));
+  const paths = shellCommands(command).flatMap(({ words }) => words.map(withoutQuotes));
+  const named = paths.flatMap((path) => changedFiles.filter((file) => isNamedBy(path, folder, file)));
   return [...new Set(named)];
 }
 

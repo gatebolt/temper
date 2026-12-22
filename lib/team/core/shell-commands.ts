@@ -33,6 +33,10 @@ export function shellCommands(source: string): ShellCommand[] {
   return commands.map(({ start, end, words, operator }) => ({ text: source.slice(start, end), words, operator }));
 }
 
+export function withoutQuotes(word: string): string {
+  return word.replace(/['"\\]/g, '');
+}
+
 function tokensOf(source: string): Token[] {
   const tokens: Token[] = [];
   let heredocs: Heredoc[] = [];
@@ -90,7 +94,7 @@ function closerOf(source: string, at: number, inside: string | undefined): strin
 
 function heredocOf(redirection: string): Heredoc[] {
   const [, dash, delimiter] = HEREDOC.exec(redirection) ?? [];
-  return delimiter === undefined ? [] : [{ delimiter: delimiter.replace(/['"\\]/g, ''), indented: dash === '-' }];
+  return delimiter === undefined ? [] : [{ delimiter: withoutQuotes(delimiter), indented: dash === '-' }];
 }
 
 function heredocEnd(source: string, start: number, { delimiter, indented }: Heredoc): number {

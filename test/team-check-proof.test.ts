@@ -69,6 +69,13 @@ test("an Engineer who worked test first in a package's folder has no problem", (
   assert.equal(problem('engineer', proof, runs, { testFiles: ['pkg/test/a.test.ts'] }), null);
 });
 
+test('an Engineer whose test file needs quotes in the shell has no problem', () => {
+  const file = 'app/(shop)/cart.test.tsx';
+  const command = `pnpm vitest run "${file}"`;
+  const runs = [run(command, 'failed', [file]), run(command, 'passed', ['app/cart.ts', file])];
+  assert.equal(problem('engineer', [mustFail(command), mustPass(command)], runs, { testFiles: [file] }), null);
+});
+
 test('a skill that was not loaded is refused by name', () => {
   const runs = [failedFirst, passedLast];
   assert.deepEqual(problem('engineer', STORY, runs, { skills: ['temper:stack-skills'] }), {

@@ -77,6 +77,18 @@ for (const [what, command, planned] of [
 }
 
 for (const [what, command, planned] of [
+  ['in double quotes', 'pnpm vitest run "app/(shop)/cart.test.tsx"', 'app/(shop)/cart.test.tsx'],
+  ['in single quotes', "pnpm vitest run './app/(shop)/cart.test.tsx'", 'app/(shop)/cart.test.tsx'],
+  ['with backslashes', String.raw`pnpm vitest run app/\(shop\)/cart.test.tsx`, 'app/(shop)/cart.test.tsx'],
+  ['with a space in it', 'node --test "test/a b.test.js"', 'test/a b.test.js'],
+  ['in quotes, from a quoted folder', 'cd "my app" && node --test "test/a b.test.js"', 'my app/test/a b.test.js'],
+] as const) {
+  test(`testFilesIn: a path written ${what} names its file`, () => {
+    assert.deepEqual(testFilesIn(command, ['lib/a.js', planned]), [planned]);
+  });
+}
+
+for (const [what, command, planned] of [
   ['another package', 'cd other && node --test test/a.test.js', 'pkg/test/a.test.js'],
   ['another package, by its absolute folder', 'cd /work/other && node --test test/a.test.js', 'pkg/test/a.test.js'],
   ['a package, when the plan means the root', 'cd pkg && node --test test/a.test.js', 'test/a.test.js'],

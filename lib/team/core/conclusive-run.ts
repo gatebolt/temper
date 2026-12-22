@@ -1,5 +1,5 @@
 import { repoPath } from './line-parts.ts';
-import { shellCommands, type ShellCommand } from './shell-commands.ts';
+import { shellCommands, withoutQuotes, type ShellCommand } from './shell-commands.ts';
 
 export type RunMatch = 'conclusive' | 'other-command' | { inconclusive: string };
 
@@ -97,10 +97,6 @@ function settingsBefore(words: readonly string[]): number {
     words.findIndex((word) => !SETTING.test(word)),
     0,
   );
-}
-
-function withoutQuotes(word: string): string {
-  return word.replace(/['"\\]/g, '');
 }
 
 function oneLine(text: string): string {
