@@ -9,7 +9,7 @@ const MOST_HOPS = 2;
 
 export function planAgain(facts: CardFacts, counters: Counters, waiting: Waiting): SessionPlan {
   const { session } = waiting;
-  const restarts = [...answersOf(session), ...whyItStartsAgain(waiting, counters)];
+  const restarts = [...session.restarts.filter(isPartOfTheJob), ...whyItStartsAgain(waiting, counters)];
   const reviewRange = session.reviewRange && endingAt(facts.headCommit, session.reviewRange);
   return { ...session, restarts, reviewRange };
 }
@@ -49,6 +49,11 @@ export function answersOf({ restarts }: SessionPlan): AnswerRestart[] {
   return restarts.filter(isAnswer);
 }
 
+// A fault is work to do, so it stays next to the note, below what only explains.
+export function withFaultsLast(restarts: readonly Restart[]): Restart[] {
+  return [...restarts.filter((restart) => !isFault(restart)), ...restarts.filter(isFault)];
+}
+
 export function isKeptFor({ to, about }: AnswerRestart, { role, task }: SessionPlan): boolean {
   return to === role && about.task === task;
 }
@@ -58,6 +63,14 @@ export function whyCannotAsk(waiting: readonly Waiting[], expert: Expert): strin
   if (waiting.some(({ session }) => session.role === expert))
     return `the ${ROLE_NAMES[expert]} is itself waiting for an answer`;
   return waiting.length > MOST_HOPS ? `${waiting.length - 1} roles are already waiting for an answer` : null;
+}
+
+function isPartOfTheJob(restart: Restart): boolean {
+  return isAnswer(restart) || isFault(restart);
+}
+
+function isFault({ reason }: Restart): boolean {
+  return reason === 'fault-found';
 }
 
 function isAnswer(restart: Restart): restart is AnswerRestart {

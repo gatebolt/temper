@@ -25,12 +25,13 @@ export type SessionPlan = {
 };
 export type Session = SessionPlan & { sessionId: string };
 export type AnswerRestart = Extract<Restart, { reason: 'answer' }>;
+export type FaultRestart = Extract<Restart, { reason: 'fault-found' }>;
 export type UnreadAnswer = Pick<AnswerRestart, 'from' | 'questions' | 'answer'>;
 export type Waiting = {
   session: SessionPlan;
   because: string;
   // Null for a session that has not started yet, so there is nothing to tell it.
-  restartAs: Exclude<Restart['reason'], 'answer'> | null;
+  restartAs: Exclude<Restart['reason'], 'answer' | 'fault-found'> | null;
   // Once these are answered, the answer is all it is told.
   openQuestions: readonly string[];
   savedCommit: string | null;

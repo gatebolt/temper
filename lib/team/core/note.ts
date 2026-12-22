@@ -2,7 +2,7 @@ import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { headerLines, taskText } from './header.ts';
 import { listLines, valueOrListLines } from './line-parts.ts';
-import { restartText } from './restart.ts';
+import { faultLines, RESTART_PREFIXES, restartText } from './restart.ts';
 import type { Note, Restart } from './types.ts';
 
 type QuietNote = Extract<Note, { reason: 'quiet-session' }>;
@@ -17,7 +17,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'root-cause': 'Root cause:',
   investigate: 'Investigate:',
   'quiet-session': 'Quiet session:',
-  'fault-found': 'Fault found:',
+  'fault-found': RESTART_PREFIXES['fault-found'],
   question: 'Question:',
   'decision-needed': 'Decision needed:',
   'review-blocking': 'Review blocking on task <n>, round <r>:',
@@ -68,7 +68,7 @@ function linesWithoutFixList(note: NoteWithoutFixList): string[] {
     case 'quiet-session':
       return quietLines(note);
     case 'fault-found':
-      return [`cause: ${note.cause}`, ...listLines('evidence', note.evidence)];
+      return faultLines(note);
     case 'question':
       return valueOrListLines(QUESTION, note.questions);
     case 'land-failed':

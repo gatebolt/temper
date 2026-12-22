@@ -18,7 +18,14 @@ import { nextStep, type Obstacle } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, Session, SessionPlan, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { answersFor, firstStartAfterAnswer, isKeptFor, planAgain, withoutDocsOnlyTeam } from './waiting-sessions.ts';
+import {
+  answersFor,
+  firstStartAfterAnswer,
+  isKeptFor,
+  planAgain,
+  withFaultsLast,
+  withoutDocsOnlyTeam,
+} from './waiting-sessions.ts';
 
 export function start(
   facts: CardFacts,
@@ -55,7 +62,7 @@ function restartsFor(plan: SessionPlan, counters: Counters): Restart[] {
   const kept = counters.answersForLater.filter((answer) => isKeptFor(answer, plan));
   const own = [...plan.restarts, ...answersFor(plan, notYetGiven(kept, plan.restarts))];
   const given = [...own, ...answersFor(plan, notYetGiven(counters.unreadAnswers, own))];
-  return [...answersFor(plan, notYetGiven(decisionsFor(plan, counters), given)), ...given];
+  return withFaultsLast([...answersFor(plan, notYetGiven(decisionsFor(plan, counters), given)), ...given]);
 }
 
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {

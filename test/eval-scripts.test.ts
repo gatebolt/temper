@@ -118,6 +118,7 @@ test('a case file with every kind of restart is read', () => {
     answer,
     retry,
     { ...retry, reason: 'handoff-refused', attempt: 1, savedCommit: '4f1c2ab' },
+    { ...HEADER, reason: 'fault-found', cause: 'no guard', evidence: ['src/a.js:1 — no guard'], savedCommit: null },
   ];
   const evalCase: EvalCase = { ...architectCase, invocation: { ...invocation, restarts, notePath } };
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);

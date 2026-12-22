@@ -108,12 +108,10 @@ test('once the tool works, the stuck role goes on, told why it stopped and what 
   ]);
 });
 
-test('a stuck Engineer whose product is at fault is replaced by a round that has the cause', () => {
+test('a stuck Engineer whose product is at fault goes on, told the cause and the evidence', () => {
   const fixing = finish(investigating(), reports('B', 'the port is never read'));
   assert.equal(workerIn(fixing), 'engineer 1 r1');
   assert.deepEqual(readBy(fixing), [
-    ...GOT_STUCK,
-    '',
     'Fault found:',
     'from: investigator',
     'to: engineer',

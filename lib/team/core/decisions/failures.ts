@@ -1,6 +1,6 @@
 import { needsAnswer } from '../roles/answer.ts';
 import { reportOf, type NoteToInvestigate, type Report } from '../roles/investigator.ts';
-import { ROLE_NAMES, type About, type DoneHandoff, type Note, type StuckHandoff } from '../types.ts';
+import { ROLE_NAMES, type About, type DoneHandoff, type Note, type StuckHandoff, type TaskRef } from '../types.ts';
 import { precededBy } from './build-decision.ts';
 import { fromWatcher, redirectedToUser } from './display.ts';
 import { waitingAfter, type Ending } from './how-session-ended.ts';
@@ -17,10 +17,21 @@ import {
   type Undecided,
 } from './raise-decision.ts';
 import { planEngineer, planSession } from './session-plans.ts';
-import type { ActionOf, CardFacts, Counters, Decision, LoopKey, Session, SessionPlan, Waiting } from './types.ts';
+import type {
+  ActionOf,
+  CardFacts,
+  Counters,
+  Decision,
+  FaultRestart,
+  LoopKey,
+  Session,
+  SessionPlan,
+  Waiting,
+} from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
 import { answersOf, firstStart, whyCannotAsk } from './waiting-sessions.ts';
 
+type FaultNote = Extract<Note, { reason: 'fault-found' }>;
 type Stuck = { ending: Ending; handoff: StuckHandoff };
 type Reported = { ending: Ending; note: NoteToInvestigate; handoff: DoneHandoff };
 
@@ -97,7 +108,7 @@ function fixFault(facts: CardFacts, before: Counters, { ending, note, handoff }:
     const options = ['fix the fault, then move the card to Ready', SAY_WHAT_TO_DO];
     return pausedBefore(ending, block(facts, before, fromWatcher(note.about, why, options), null));
   }
-  const { fix, counters } = replaceStuckRole(before, planFix(facts, note.about, report));
+  const { fix, counters } = fixFor(facts, before, note.about, report);
   const after = { ...counters, faults: before.faults + 1 };
   if (before.faults === 0) return pauseOrTakeNextAction(facts, { ...after, waiting: [...after.waiting, fix] }, ending);
   const loop: LoopKey = `fault:${note.about.task}`;
@@ -129,33 +140,36 @@ function whyNoEngineer(facts: CardFacts, { waiting }: Counters): string | null {
   return waiting.length > 1 ? 'another role is waiting for an answer' : null;
 }
 
-function planFix(facts: CardFacts, { task }: About, { cause, evidence }: Report): SessionPlan {
-  const work = facts.plan?.find(({ n }) => n === task) ?? task;
-  const noteFor = (round: number): Note => {
-    return {
-      from: 'investigator',
-      to: 'engineer',
-      about: { role: null, task, round },
-      reason: 'fault-found',
-      cause,
-      evidence,
-    };
-  };
-  return planEngineer(facts, work, noteFor, 'The product is at fault.');
-}
-
-// The fix comes before the stuck role's step, so an answer that role had is kept until its step comes again.
-function replaceStuckRole(counters: Counters, fix: SessionPlan): { fix: Waiting; counters: Counters } {
+function fixFor(
+  facts: CardFacts,
+  counters: Counters,
+  about: About,
+  report: Report,
+): { fix: Waiting; counters: Counters } {
   const stuck = counters.waiting.at(-1);
   const after = { ...counters, waiting: counters.waiting.slice(0, -1) };
-  if (stuck === undefined) return { fix: firstStart(fix), counters: after };
-  const answers = answersOf(stuck.session);
-  if (stuck.session.role === 'engineer')
-    return { fix: { ...stuck, session: { ...fix, restarts: answers } }, counters: after };
-  return {
-    fix: firstStart(fix),
-    counters: { ...after, answersForLater: [...counters.answersForLater, ...answers] },
-  };
+  if (stuck?.session.role === 'engineer') return { fix: withFault(stuck, report), counters: after };
+  const fix = firstStart(planFix(facts, about, report));
+  if (stuck === undefined) return { fix, counters: after };
+  const answersForLater = [...counters.answersForLater, ...answersOf(stuck.session)];
+  return { fix, counters: { ...after, answersForLater } };
+}
+
+function withFault(stuck: Waiting, report: Report): Waiting {
+  const { session, savedCommit } = stuck;
+  const { task, round, restarts } = session;
+  const fault: FaultRestart = { ...faultFor(task, round, report), savedCommit };
+  return firstStart({ ...session, restarts: [...restarts, fault] });
+}
+
+function planFix(facts: CardFacts, { task }: About, report: Report): SessionPlan {
+  const work = facts.plan?.find(({ n }) => n === task) ?? task;
+  return planEngineer(facts, work, (round) => faultFor(task, round, report), 'The product is at fault.');
+}
+
+function faultFor(task: TaskRef, round: number, { cause, evidence }: Report): FaultNote {
+  const about = { role: null, task, round };
+  return { from: 'investigator', to: 'engineer', about, reason: 'fault-found', cause, evidence };
 }
 
 function askForDecision(

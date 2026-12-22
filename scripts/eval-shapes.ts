@@ -39,6 +39,8 @@ const isAbout: Test = (value) =>
 
 const HEADER_FIELDS: FieldTests = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
 
+const FAULT_FIELDS: FieldTests = { cause: isText, evidence: isTextList };
+
 const NOTE_FIELDS: Record<Note['reason'], FieldTests> = {
   'root-cause': {},
   investigate: { problem: isText },
@@ -48,7 +50,7 @@ const NOTE_FIELDS: Record<Note['reason'], FieldTests> = {
     log: isText,
     lastLook: orNull(isText),
   },
-  'fault-found': { cause: isText, evidence: isTextList },
+  'fault-found': FAULT_FIELDS,
   question: { questions: isFilledTextList },
   'decision-needed': { why: isText, findings: isFindingList },
   'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFilledFindingList },
@@ -62,10 +64,12 @@ const NOTE_FIELDS: Record<Note['reason'], FieldTests> = {
   conflict: { files: isFilledTextList },
 };
 
-const RETRY_FIELDS: FieldTests = { attempt: isOneOf(ATTEMPTS), why: isText, savedCommit: orNull(isText) };
+const SAVED_WORK: FieldTests = { savedCommit: orNull(isText) };
+const RETRY_FIELDS: FieldTests = { attempt: isOneOf(ATTEMPTS), why: isText, ...SAVED_WORK };
 
 const RESTART_FIELDS: Record<Restart['reason'], FieldTests> = {
   answer: { questions: isFilledTextList, answer: isText },
+  'fault-found': { ...FAULT_FIELDS, ...SAVED_WORK },
   retry: RETRY_FIELDS,
   'handoff-refused': RETRY_FIELDS,
 };

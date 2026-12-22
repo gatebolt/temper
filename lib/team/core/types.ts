@@ -38,6 +38,7 @@ export type Finding = BlockingFinding | MinorFinding;
 type Findings = [Finding, ...Finding[]];
 export type About = { role: Role | null; task: TaskRef; round: number };
 export type NoteHeader = { from: Party; to: Role; about: About };
+type Fault = { reason: 'fault-found'; cause: string; evidence: string[] };
 export type Note = NoteHeader &
   (
     | { reason: 'root-cause' }
@@ -49,7 +50,7 @@ export type Note = NoteHeader &
         log: string;
         lastLook: string | null;
       }
-    | { reason: 'fault-found'; cause: string; evidence: string[] }
+    | Fault
     | { reason: 'question'; questions: string[] }
     | { reason: 'decision-needed'; why: string; findings: Finding[] }
     | { reason: 'review-blocking'; task: TaskRef; round: number; findings: Findings }
@@ -65,6 +66,7 @@ export const ATTEMPTS = [1, 2] as const;
 export type Restart = NoteHeader &
   (
     | { reason: 'answer'; questions: string[]; answer: string }
+    | (Fault & { savedCommit: string | null })
     | {
         reason: 'retry' | 'handoff-refused';
         attempt: (typeof ATTEMPTS)[number];

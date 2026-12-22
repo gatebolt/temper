@@ -157,6 +157,21 @@ const refused: Restart = {
 };
 const answer: Restart = { ...toEngineer, from: 'architect', reason: 'answer', questions: ['Own file?'], answer: 'yes' };
 
+const fault: Restart = {
+  ...toEngineer,
+  from: 'investigator',
+  reason: 'fault-found',
+  cause: 'the port is never read',
+  evidence: ['src/a.ts:4 — it is fixed'],
+  savedCommit: 'saved1',
+};
+
+test('a fault above a note reads as a fault note does, with the saved work', () => {
+  const { savedCommit, ...note } = fault;
+  assert.equal(savedCommit, 'saved1');
+  assert.equal(noteText(reviewNote, [fault]), `${noteText(note)}\nsaved work: saved1\n\n${noteText(reviewNote)}`);
+});
+
 test('a refused handoff keeps the original job underneath', () => {
   const text = noteText(reviewNote, [refused]);
   assert.match(

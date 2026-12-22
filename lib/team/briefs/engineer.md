@@ -23,7 +23,7 @@ Check each file you change by running only the test files that name it, by path,
 
 ## When you run
 
-You run once for each task in the plan, in order. You run again on a fix round, when the note lists findings to fix by id. Fix each one, and start each fix with a test that shows the finding failing. When you think a finding is wrong, ask the Tech lead instead of leaving it. The note may also report a failed land, a failed CI run or a merge conflict. Fix what it names. For a conflict, merge the base and resolve it; a merge you cannot resolve ends your session stuck.
+You run once for each task in the plan, in order. You run again on a fix round, when the note lists findings to fix by id. Fix each one, and start each fix with a test that shows the finding failing. When you think a finding is wrong, ask the Tech lead instead of leaving it. The note may start with a fault found in the product: fix that first, then all it lists below. The note may also report a failed land, a failed CI run or a merge conflict. Fix what it names. For a conflict, merge the base and resolve it; a merge you cannot resolve ends your session stuck.
 
 ## What you read
 
