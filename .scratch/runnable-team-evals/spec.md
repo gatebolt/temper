@@ -51,7 +51,7 @@ The evals run in CI, on every pull request and every push to `main`, and from a 
 - **The run.** `claude plugin eval` runs on that folder with `--trust-plugin`, `--scaffold`, the tools the cases need through `--allow-tools`, and no comparison arm (`--ablation none`). Each case keeps its 3 runs, so a full run is 81 sessions. `--trust-plugin` is approved for this workflow only.
 - **The sandbox.** The job installs `bubblewrap` and `socat` and loads the AppArmor rule from Claude Code's docs, on the CI machine only. It checks that the sandbox starts before any session is paid for.
 - **Skill checks.** The 30 graders for skills change from `tool_used` to `regex` on the session trace. They match the result a successful load writes, `Launching skill: <name>`, as the content of a tool result, so the role merely mentioning the words does not pass. The other 10 `tool_used` graders stay.
-- **The key.** The job reads `ANTHROPIC_API_KEY` from a repo secret. The user creates it, in its own workspace with a monthly spending limit, and adds it. It is given only to the step that runs the evals.
+- **The key.** The job reads `ANTHROPIC_API_KEY` from a repo secret. The user creates it, in its own workspace with a monthly spending limit, and adds it. It is given only to the step that runs the evals and the one after it, which deletes the results if they hold the key: the repo is public, so anyone signed in to GitHub can download them.
 - **Size.** At most 400 lines of code, tests not counted. The grader files are counted; if the plan is bigger, the build stops and the user is told.
 
 ## Testing Decisions
