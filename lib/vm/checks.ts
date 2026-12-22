@@ -84,8 +84,9 @@ export const VERSION_CHANGED = '75';
 
 // For one `claude plugin` command that changes something.
 export const PLUGIN_MS = 2 * 60_000;
-// `ref` null follows the marketplace's newest commit. A pinned one holds the commit whose files were read in full, and moves
-// only when this commit is changed.
+
+// A marketplace whose `ref` is null follows its newest commit. A pinned `ref` is a commit whose files were read in full,
+// and it moves only when temper's pin is changed.
 export type Marketplace = { name: string; repo: string; ref: string | null };
 const OFFICIAL: Marketplace = {
   name: 'claude-plugins-official',
@@ -364,7 +365,7 @@ async function listed<T>(service: ReturnType<typeof asService>, args: string[]):
     const list = JSON.parse(r.stdout);
     if (r.status === 0 && Array.isArray(list)) return list;
   } catch {
-    // Said below, as for a list that isn't one.
+    // Not JSON: reported below, like JSON that isn't a list.
   }
   return r.status === 0 ? "its list can't be read" : whyFailed(r);
 }
