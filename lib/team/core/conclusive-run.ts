@@ -1,5 +1,10 @@
-import { repoPath } from './line-parts.ts';
-import { shellCommands, withoutQuotes, type ShellCommand } from './shell-commands.ts';
+import {
+  folderChangesBefore,
+  leadingFolder,
+  shellCommands,
+  withoutQuotes,
+  type ShellCommand,
+} from './shell-commands.ts';
 
 export type RunMatch = 'conclusive' | 'other-command' | { inconclusive: string };
 
@@ -35,30 +40,10 @@ export function turnsResultRound(commands: readonly ShellCommand[]): boolean {
   return commands.some(({ words }) => NEGATION.test(words.find((word) => !TIMING.test(word)) ?? ''));
 }
 
-function folderChangesBefore(commands: readonly ShellCommand[]): number {
-  const first = commands.findIndex((command) => !isFolderChange(command));
-  return first === -1 ? commands.length : first;
-}
-
-export function leadingFolder(commands: readonly ShellCommand[], startFolder = ''): string {
-  return commands
-    .slice(0, folderChangesBefore(commands))
-    .map(({ words }) => plainFolder(words[1]))
-    .reduce((from, to) => (from === '' || to.startsWith('/') ? to : `${from}/${to}`), startFolder);
-}
-
-function plainFolder(word: string): string {
-  return repoPath(withoutQuotes(word)).replace(/(?<=.)\/+$/, '');
-}
-
 // The shell keeps its folder between commands, so a command with no folder of its own may have run in the other's.
 function mayBeSameFolder(written: string, ran: string): boolean {
   if (written === '' || ran === '') return true;
   return written === ran || written.endsWith(`/${ran}`) || ran.endsWith(`/${written}`);
-}
-
-function isFolderChange({ words, operator }: ShellCommand): boolean {
-  return words.length === 2 && words[0] === 'cd' && operator === '&&';
 }
 
 function positionOf(wanted: readonly ShellCommand[], ran: readonly ShellCommand[]): number {

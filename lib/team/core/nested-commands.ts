@@ -1,5 +1,4 @@
-import { leadingFolder } from './conclusive-run.ts';
-import { shellCommands, withoutQuotes, type ShellCommand } from './shell-commands.ts';
+import { leadingFolder, shellCommands, withoutQuotes, type ShellCommand } from './shell-commands.ts';
 
 export type CommandLevel = { wrapper: string | null; folder: string; commands: readonly ShellCommand[] };
 

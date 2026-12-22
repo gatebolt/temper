@@ -1,3 +1,5 @@
+import { repoPath } from './line-parts.ts';
+
 // One simple command, and the operator that joins it to the next. Only its text has the redirections that can't
 // change its result: those of its output, and no input.
 export type ShellCommand = { text: string; words: readonly string[]; operator: string | null };
@@ -39,6 +41,26 @@ export function withoutQuotes(word: string): string {
   return word.replace(QUOTED_OR_ESCAPED, (_, single?: string, double?: string, escaped?: string) => {
     return single ?? double?.replace(ESCAPED_IN_DOUBLE_QUOTES, '$1') ?? escaped ?? '';
   });
+}
+
+export function folderChangesBefore(commands: readonly ShellCommand[]): number {
+  const first = commands.findIndex((command) => !isFolderChange(command));
+  return first === -1 ? commands.length : first;
+}
+
+export function leadingFolder(commands: readonly ShellCommand[], startFolder = ''): string {
+  return commands
+    .slice(0, folderChangesBefore(commands))
+    .map(({ words }) => plainFolder(words[1]))
+    .reduce((from, to) => (from === '' || to.startsWith('/') ? to : `${from}/${to}`), startFolder);
+}
+
+function plainFolder(word: string): string {
+  return repoPath(withoutQuotes(word)).replace(/(?<=.)\/+$/, '');
+}
+
+function isFolderChange({ words, operator }: ShellCommand): boolean {
+  return words.length === 2 && words[0] === 'cd' && operator === '&&';
 }
 
 // The shell reads a curly bracket as one only where a command can start.
