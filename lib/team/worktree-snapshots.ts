@@ -4,6 +4,8 @@ import { runGit, safeGitEnv } from '../safe-git.ts';
 type Snapshot = { toolUseId: string; tree: string };
 export type FileChange = { file: string; status: 'A' | 'D' | 'M' | 'T' };
 
+const MAX_ATTEMPTS = 5;
+
 const git = (worktree: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
   runGit(['-C', worktree, ...args], {
     env: { ...safeGitEnv(), GIT_OPTIONAL_LOCKS: '0', ...env },
@@ -13,8 +15,19 @@ const git = (worktree: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
 type SnapshotToSave = { worktree: string; file: string; toolUseId: string };
 
 export function saveSnapshot({ worktree, file, toolUseId }: SnapshotToSave): void {
-  const snapshot: Snapshot = { toolUseId, tree: treeOfFiles(worktree, `${file}.${toolUseId}.index`) };
+  const snapshot: Snapshot = { toolUseId, tree: treeOfChangingFiles(worktree, `${file}.${toolUseId}.index`) };
   appendFileSync(file, `${JSON.stringify(snapshot)}\n`);
+}
+
+// git add stops when a file it has listed is deleted before it gets there, as a command in the background can do.
+function treeOfChangingFiles(worktree: string, indexCopy: string): string {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return treeOfFiles(worktree, indexCopy);
+    } catch (err) {
+      if (attempt === MAX_ATTEMPTS) throw err;
+    }
+  }
 }
 
 function treeOfFiles(worktree: string, indexCopy: string): string {

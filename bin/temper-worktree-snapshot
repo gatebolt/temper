@@ -1,7 +1,2 @@
 #!/usr/bin/env node
-try {
-  await import('../lib/bin/temper-worktree-snapshot.ts');
-} catch (err) {
-  process.stderr.write(`temper-worktree-snapshot: ${err instanceof Error ? err.message : err}\n`);
-  process.exit(1);
-}
+await import('../lib/bin/temper-worktree-snapshot.ts');

@@ -167,7 +167,22 @@ test('a role that deleted its temporary folder still has its snapshots saved', a
   assert.ok(readSnapshots(card.file).has('toolu_1'));
 });
 
-test('a hook that fails says why in one line, exits 1 and saves nothing', async () => {
+// The clean filter runs while git add works through the files it has listed, so the second file is gone when git gets there.
+test('a file that vanishes while the snapshot is taken does not stop it', () => {
+  const { worktree, write, snapshot } = linkedWorktree();
+  git(worktree, 'config', 'filter.delete-second.clean', 'rm -f second.txt; cat');
+  write('.gitattributes', 'first.txt filter=delete-second\n');
+  write('first.txt', 'first\n');
+  write('second.txt', 'second\n');
+  const tree = snapshot();
+  assert.equal(existsSync(join(worktree, 'second.txt')), false);
+  assert.deepEqual(changesBetween(worktree, 'HEAD', tree), [
+    { file: '.gitattributes', status: 'A' },
+    { file: 'first.txt', status: 'A' },
+  ]);
+});
+
+test('a hook with no tool-use id says so in one line, exits 1 and saves nothing', async () => {
   const card = linkedWorktree();
   const noId = await runHook(card, '{}');
   assert.deepEqual(noId, {
@@ -175,6 +190,15 @@ test('a hook that fails says why in one line, exits 1 and saves nothing', async 
     stdout: '',
     stderr: 'temper-worktree-snapshot: the hook input has no tool_use_id\n',
   });
+  assert.equal(existsSync(card.file), false);
+});
+
+test("a hook that git fails gives git's own reason in one line, exits 1 and saves nothing", async () => {
+  const card = linkedWorktree();
+  hermeticGit(['init', '-q', join(card.worktree, 'nested')]);
+  const { status, stdout, stderr } = await runHook(card, hookInput('toolu_1'));
+  assert.deepEqual([status, stdout], [1, '']);
+  assert.match(stderr, /^temper-worktree-snapshot: error: 'nested\/' does not have a commit checked out .*\n$/);
   assert.equal(existsSync(card.file), false);
 });
 
