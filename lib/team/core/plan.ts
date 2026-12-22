@@ -2,7 +2,7 @@ import { unknownCriterionProblem } from './card-criteria.ts';
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-parts.ts';
-import type { Model, Refusal } from './types.ts';
+import { MODELS, type Model, type Refusal } from './types.ts';
 
 export type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[]; criteria: string[] };
 
@@ -10,7 +10,6 @@ type PlanAgainst = { designFiles: string[] | null; criteria: string[] };
 type Section = { n: number; name: string; lines: string[] };
 type FixedKey = 'Model' | 'Files' | 'Criteria';
 
-const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
 const NUMBER = '(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b)';
 const MARKED_UP_HEADING = `(?:#+|\\*\\*|__) *task *${NUMBER}`;

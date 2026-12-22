@@ -25,7 +25,8 @@ export const ROLE_NAMES: Record<Role, string> = {
 };
 export type TaskRef = number | 'card';
 export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike';
-export type Model = 'Haiku' | 'Sonnet' | 'Opus';
+export const MODELS = ['Haiku', 'Sonnet', 'Opus'] as const;
+export type Model = (typeof MODELS)[number];
 export type QaLevel = 1 | 2 | 3;
 export type HandoffName = { task: TaskRef; role: Role; round: number; sessionId: string };
 export type HandoffStart = HandoffName & { summary: string };
@@ -83,7 +84,7 @@ export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; erro
 export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
-type ReviewRange = `${string}..${string}`;
+export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
   cardType: CardType;
   criteria: string[];

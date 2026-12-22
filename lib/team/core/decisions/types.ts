@@ -1,0 +1,126 @@
+import type { PlanTask } from '../plan.ts';
+import type { SplitPiece } from '../split.ts';
+import type {
+  CardType,
+  DoneHandoff,
+  Handoff,
+  Model,
+  Note,
+  Refusal,
+  Restart,
+  ReviewRange,
+  Role,
+  TaskRef,
+} from '../types.ts';
+
+export type SessionPlan = {
+  role: Role;
+  task: TaskRef;
+  round: number;
+  model: Model;
+  reason: string;
+  note: Note | null;
+  restarts: readonly Restart[];
+  reviewRange: ReviewRange | null;
+};
+export type Session = SessionPlan & { sessionId: string };
+export type Waiting = { session: SessionPlan; because: string };
+export type ChangeRequest = { id: string; text: string };
+export type CardFacts = {
+  type: CardType;
+  labels: readonly string[];
+  criteria: readonly string[];
+  base: string;
+  headCommit: string;
+  handoffs: readonly DoneHandoff[];
+  plan: readonly PlanTask[] | null;
+  qaFile: 'present' | 'missing' | { comesFrom: string };
+  dependsOnBlocked: boolean;
+  isSplitPiece: boolean;
+  costUsd: number;
+  costLimitUsd: number | null;
+  freshSessionId: string;
+};
+export type LoopKey = `review:${TaskRef}` | 'docs' | 'qa' | 'check' | 'fault' | 'landing';
+export type Counters = {
+  running: Session | null;
+  looking: Session | null;
+  waiting: readonly Waiting[];
+  stopping: { because: string; then: 'retry' | 'wait' } | null;
+  failures: readonly string[];
+  looksWithoutProgress: number;
+  lastLook: string | null;
+  questions: { card: number; tasks: Record<string, number> };
+  investigated: boolean;
+  faults: number;
+  landingFailures: number;
+  // Handoffs before this index predate the user's last answer.
+  freshFrom: number;
+  decidedLoops: readonly LoopKey[];
+  taskStarts: Record<string, string>;
+  handledChangeRequests: readonly string[];
+  limitSaid: boolean;
+  split: boolean;
+  closed: boolean;
+};
+export const NEW_CARD: Counters = {
+  running: null,
+  looking: null,
+  waiting: [],
+  stopping: null,
+  failures: [],
+  looksWithoutProgress: 0,
+  lastLook: null,
+  questions: { card: 0, tasks: {} },
+  investigated: false,
+  faults: 0,
+  landingFailures: 0,
+  freshFrom: 0,
+  decidedLoops: [],
+  taskStarts: {},
+  handledChangeRequests: [],
+  limitSaid: false,
+  split: false,
+  closed: false,
+};
+export type SessionEnd =
+  | { kind: 'finished' }
+  | { kind: 'died'; error: string }
+  | { kind: 'stopped' }
+  | { kind: 'usage-limit'; resetsAt: number | null }
+  | { kind: 'outage' }
+  | { kind: 'no-access'; error: string };
+export type Event =
+  | { kind: 'claimed' }
+  | { kind: 'moved-to-ready' }
+  | { kind: 'answered'; answer: string }
+  | { kind: 'parked' }
+  | { kind: 'closed' }
+  | {
+      kind: 'session-ended';
+      sessionId: string;
+      end: SessionEnd;
+      result: Handoff | Refusal | null;
+      savedCommit: string | null;
+      costUsd: number;
+    }
+  | { kind: 'quiet'; minutes: number; runningNow: string | null; log: string }
+  | { kind: 'base-merged' }
+  | { kind: 'conflict'; files: [string, ...string[]] }
+  | { kind: 'land-failed'; detail: string }
+  | { kind: 'ci-failed'; log: string }
+  | { kind: 'changes-requested'; requests: [ChangeRequest, ...ChangeRequest[]] };
+export type Action =
+  | { kind: 'start'; session: Session }
+  | { kind: 'stop'; sessionId: string }
+  | { kind: 'merge-base' }
+  | { kind: 'ready-to-land'; reviewRecord: string }
+  | { kind: 'split'; pieces: readonly SplitPiece[]; reviewFrom: string }
+  | { kind: 'block'; text: string }
+  | { kind: 'done' }
+  | { kind: 'comment'; text: string }
+  | { kind: 'label' | 'unlabel'; name: string }
+  | { kind: 'pause'; until: number | null; reason: string }
+  | { kind: 'wait'; reason: string };
+export type Decision = { actions: readonly [Action, ...Action[]]; counters: Counters };
+export type TeamSettings = { questionsPerTask: number; questionsPerCard: number; quietMinutes: number };
