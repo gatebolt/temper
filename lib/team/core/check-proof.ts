@@ -146,9 +146,15 @@ function nothingChangedAfterTheLastPass({ proof }: DoneHandoff, { runs }: Eviden
 
 function whyNotTheCommit({ key, command, mustExit }: CommandProof, { after, uncommitted }: Changes): string {
   const lastRun = `${command} last ${mustExit === 'any' ? 'ran' : 'passed'}`;
-  if (uncommitted.length === 0) return `${after[0]} changed after ${lastRun}. Run it again, then commit`;
-  const remedy = key === GATES.key ? 'Delete it' : 'Commit it or delete it';
-  return `${uncommitted[0]} was there when ${lastRun}, but it is not committed. ${remedy}, then run ${command} again`;
+  // A Check commits nothing, so what differs from the commit is always an edit nobody committed.
+  const isGate = key === GATES.key;
+  if (uncommitted.length > 0) {
+    const remedy = isGate ? 'Delete it' : 'Commit it or delete it';
+    return `${uncommitted[0]} was there when ${lastRun}, but it is not committed. ${remedy}, then run ${command} again`;
+  }
+  return isGate
+    ? `${after[0]} was not as committed when ${lastRun}. Undo the change to it, then run ${command} again`
+    : `${after[0]} changed after ${lastRun}. Run it again, then commit`;
 }
 
 function everyChoreTestPassedBeforeTheFirstChange(

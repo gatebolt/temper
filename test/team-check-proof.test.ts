@@ -244,9 +244,9 @@ test('a test run again after an edit passes on the second run', () => {
   assert.equal(engineer([failedFirst, run(A, 'passed', ['a.ts'], ['a.ts']), passedLast]), null);
 });
 
-test('a gate that ran before the last change is refused', () => {
+test('a gate that ran on an uncommitted edit is refused, and the edit is to be undone', () => {
   assert.deepEqual(problem('check', [gate()], [run(LINT, 'passed', [], ['a.ts'])]), {
-    refused: `${GATES.key}: a.ts changed after ${LINT} last passed. Run it again, then commit`,
+    refused: `${GATES.key}: a.ts was not as committed when ${LINT} last passed. Undo the change to it, then run ${LINT} again`,
   });
 });
 
@@ -275,7 +275,7 @@ test('a Check with a blocking verdict may list a failing gate', () => {
 
 test('a failing gate under a blocking verdict still has to be about the commit', () => {
   assert.deepEqual(problem('check', [gate('any')], [run(LINT, 'failed', [], ['a.ts'])]), {
-    refused: `${GATES.key}: a.ts changed after ${LINT} last ran. Run it again, then commit`,
+    refused: `${GATES.key}: a.ts was not as committed when ${LINT} last ran. Undo the change to it, then run ${LINT} again`,
   });
 });
 

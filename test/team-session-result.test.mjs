@@ -317,6 +317,28 @@ describe('the result of an ended session', { concurrency: true }, () => {
     assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
   });
 
+  test('a Check whose gate edited a file is told to undo the edit, and is accepted once it has', async () => {
+    const [FORMAT, LINT] = ['sh gates/format.sh', 'sh gates/lint.sh'];
+    const t = rig({
+      files: { [CODE]: 'one\n', 'gates/format.sh': `echo formatted > ${CODE}\n`, 'gates/lint.sh': 'exit 0\n' },
+    });
+    const orderCheck = () => t.orderFor({ role: 'check', task: 'card', gates: [FORMAT, LINT] });
+    const handoff = handOver(text(
+      `${VERDICT.key}: clean`, `${GATES.key}:`, `- ${FORMAT} — pass`, `- ${LINT} — pass`, 'findings: none',
+    ));
+    const first = await endedSession(t, [
+      ...skillsOf('check'), { bash: FORMAT }, { bash: LINT }, handoff, RESULT,
+    ], orderCheck());
+    assert.deepEqual(resultOf(t, first), {
+      kind: 'refused',
+      refused: `${GATES.key}: ${CODE} was not as committed when ${LINT} last passed. Undo the change to it, then run ${LINT} again`,
+    });
+    const second = await endedSession(t, [
+      ...skillsOf('check'), UNDO_CODE, { bash: LINT }, { bash: FORMAT }, handoff, RESULT,
+    ], { ...orderCheck(), startCommit: first.order.startCommit });
+    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+  });
+
   test('a committed file deleted after the last pass has changed, and was not left uncommitted', async () => {
     const t = rig({ files: { ...FILES, 'src/old.txt': 'old\n' } });
     const session = await endedSession(t, [
