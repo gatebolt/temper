@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../lib/team/core/handoff-name.ts';
+import type { Refusal } from '../lib/team/core/types.ts';
 import { handoffFacts, type EvalCase } from './eval-case.ts';
 
 export type HandoffCheck = { lines: string[]; refused: boolean };
@@ -38,7 +39,7 @@ function handoffVerdict(path: string, cases: readonly EvalCase[]): Verdict {
     : { line: `ok ${path}`, refused: false };
 }
 
-function changedFiles(repo: string, range: string): { files: string[] } | { refused: string } {
+function changedFiles(repo: string, range: string): { files: string[] } | Refusal {
   try {
     const names = execFileSync('git', ['-C', repo, 'diff', '--name-only', range], { encoding: 'utf8', stdio: 'pipe' });
     return { files: names.split('\n').filter((file) => file !== '' && !file.startsWith(SCRATCH)) };

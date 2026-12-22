@@ -2,11 +2,11 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMessage } from '../lib/team/core/start-message.ts';
-import type { Role } from '../lib/team/core/types.ts';
+import type { Model, Role } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from './eval-case.ts';
 import { scaffoldScript } from './eval-scaffold.ts';
 
-type RoleRun = { model: 'haiku' | 'sonnet' | 'opus'; maxTurns: number; timeoutSeconds: number };
+type RoleRun = { model: Lowercase<Model>; maxTurns: number; timeoutSeconds: number };
 
 export const EVALS_DIR = fileURLToPath(new URL('../evals/', import.meta.url));
 const BRIEFS_DIR = fileURLToPath(new URL('../lib/team/briefs/', import.meta.url));
