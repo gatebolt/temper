@@ -29,13 +29,18 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
     if ('refused' in task) return task;
     tasks.push(task);
   }
-  const problem = designProblem(tasks, against.designFiles) ?? unknownCriterionProblem(tasks, against.criteria) ?? coverageProblem(tasks, against.criteria);
+  const problem =
+    designProblem(tasks, against.designFiles) ??
+    unknownCriterionProblem(tasks, against.criteria) ??
+    coverageProblem(tasks, against.criteria);
   return problem === null ? tasks : { refused: problem };
 }
 
 function readSections(markdown: string): Section[] | Refusal {
   const sections: Section[] = [];
-  for (const line of withoutFencedBlocks(markdown.split('\n')).map((raw) => raw.trimEnd())) {
+  const lines = withoutFencedBlocks(markdown.split('\n'));
+  if ('refused' in lines) return lines;
+  for (const line of lines.map((raw) => raw.trimEnd())) {
     const heading = TASK_HEADING.exec(line);
     if (heading) sections.push({ n: Number(heading[1]), name: heading[2], lines: [] });
     else if (MEANT_AS_TASK_HEADING.test(line)) return { refused: `${HEADING_SHAPE}: ${line}` };
@@ -46,7 +51,9 @@ function readSections(markdown: string): Section[] | Refusal {
 
 function numberingProblem(sections: readonly Section[]): string | null {
   const wrong = sections.findIndex(({ n }, index) => n !== index + 1);
-  return wrong === -1 ? null : `tasks are numbered in order from 1: expected Task ${wrong + 1}, got Task ${sections[wrong].n}`;
+  return wrong === -1
+    ? null
+    : `tasks are numbered in order from 1: expected Task ${wrong + 1}, got Task ${sections[wrong].n}`;
 }
 
 function readTask({ n, name, lines }: Section): PlanTask | Refusal {
@@ -79,7 +86,10 @@ function readModel(n: number, lines: readonly string[]): { model: Model; reason:
   if ('refused' in line) return line;
   const match = MODEL_VALUE.exec(line.value);
   const model = match?.[1];
-  if (!match || !isModel(model)) return { refused: `task ${n}: the model line is "- Model: ${MODELS.join('|')} — <reason>": - Model: ${line.value}` };
+  if (!match || !isModel(model))
+    return {
+      refused: `task ${n}: the model line is "- Model: ${MODELS.join('|')} — <reason>": - Model: ${line.value}`,
+    };
   return { model, reason: match[2] };
 }
 

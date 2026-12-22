@@ -6,15 +6,17 @@ export type DesignFile = { path: string; change: 'new' | 'change'; job: string }
 
 const FILE_LINE = new RegExp(`^([^\\s\`*|]+) +${DASH} +(new|change) +${DASH} +(\\S.*)$`);
 const LIST_OR_TABLE_MARKER = /^(?:(?:[-*]|\d+\.)\s+|\|\s*)/;
-const FIRST_TOKEN = /^[^\s—–:,]*/;
+const FIRST_TOKEN = new RegExp(`^(?:(?!${DASH})[^\\s:,])*`);
 const LOOKS_LIKE_PATH = /\/|\.[A-Za-z]\w*[`*]*$/;
-const SEPARATOR = '(?:[—–:,|()]|(?<=\\s)-{1,2}(?=\\s))';
+const SEPARATOR = `(?:${DASH}|[:,|()]|(?<=\\s)-{1,2}(?=\\s))`;
 const CHANGE_BETWEEN_SEPARATORS = new RegExp(`${SEPARATOR}\\s*(?:new|change)\\s*${SEPARATOR}`, 'i');
 const SHAPE = 'a file line is "<path> — new|change — <job>"';
 
 export function readDesign(markdown: string, existingFiles: ReadonlySet<string>): DesignFile[] | Refusal {
   const files = new Map<string, DesignFile>();
-  for (const line of withoutFencedBlocks(markdown.split('\n')).map((raw) => raw.trim())) {
+  const lines = withoutFencedBlocks(markdown.split('\n'));
+  if ('refused' in lines) return lines;
+  for (const line of lines.map((raw) => raw.trim())) {
     if (!isMeantAsFileLine(line)) continue;
     const file = readFileLine(line);
     if ('refused' in file) return file;
