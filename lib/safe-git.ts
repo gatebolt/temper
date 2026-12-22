@@ -78,9 +78,10 @@ export function requireRepoArgs(args: string[]) {
 // env is given: none of the user's config, nor a credential helper or proxy in it, reaches the watcher's git.
 // Returns stdout untrimmed.
 type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number };
-export const runGit = (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
+export const runGit = (args: string[], { env = safeGitEnv(), input, ...opts }: GitOpts & { input?: string } = {}) =>
   execFileSync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { ...env, ...NO_USER_CONFIG } });
+    { encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], input, ...opts,
+      env: { ...env, ...NO_USER_CONFIG } });
 
 const execFileAsync = promisify(execFile);
 export const runGitAsync = async (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>

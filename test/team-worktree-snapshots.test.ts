@@ -161,6 +161,58 @@ test('an edit of the same size in the same second as the git add is seen', () =>
   assert.equal(git(worktree, 'show', `${worktreeTree(worktree)}:edited.txt`), 'two\n');
 });
 
+for (const mark of ['--assume-unchanged', '--skip-worktree']) {
+  test(`an edit to a file marked ${mark} is seen, and the role's index keeps the mark`, () => {
+    const { worktree } = linkedWorktree();
+    const names = ['edited.txt', 'a "quoted" name.txt', 'line\nbreak.txt', 'naïve 日本.txt'];
+    for (const name of names) write(worktree, name, 'old\n');
+    git(worktree, 'add', '-A');
+    git(worktree, 'commit', '-qm', 'odd names');
+    git(worktree, 'update-index', mark, ...names, 'src/kept.txt');
+    for (const name of names) write(worktree, name, 'changed behind the mark\n');
+    const seen = whatTheRoleSees(worktree);
+    const marks = git(worktree, 'ls-files', '-v');
+    assert.equal(seen.status, '');
+
+    assert.deepEqual(filesBetween(worktree, 'HEAD', worktreeTree(worktree)).sort(), [...names].sort());
+
+    assert.deepEqual(whatTheRoleSees(worktree), seen);
+    assert.equal(git(worktree, 'ls-files', '-v'), marks);
+  });
+}
+
+test('an edit to a file with both marks is seen', () => {
+  const { worktree, start } = linkedWorktree();
+  git(worktree, 'update-index', '--assume-unchanged', 'edited.txt');
+  git(worktree, 'update-index', '--skip-worktree', 'edited.txt');
+  write(worktree, 'edited.txt', 'changed behind the marks\n');
+  assert.deepEqual(filesBetween(worktree, start, worktreeTree(worktree)), ['edited.txt']);
+});
+
+test('a skip-worktree file that is not on disk is not a deletion, while an edited one beside it is seen', () => {
+  const { worktree, start } = linkedWorktree();
+  git(worktree, 'update-index', '--skip-worktree', 'deleted.txt', 'edited.txt');
+  rmSync(join(worktree, 'deleted.txt'));
+  write(worktree, 'edited.txt', 'changed\n');
+  assert.deepEqual(filesBetween(worktree, start, worktreeTree(worktree)), ['edited.txt']);
+});
+
+test('in a sparse checkout, files written outside its folders are seen and the absent ones are not deletions', () => {
+  const { worktree } = linkedWorktree();
+  mkdirSync(join(worktree, 'docs'));
+  write(worktree, 'docs/one.txt', 'one\n');
+  write(worktree, 'docs/two.txt', 'two\n');
+  git(worktree, 'add', '-A');
+  git(worktree, 'commit', '-qm', 'docs');
+  git(worktree, 'sparse-checkout', 'set', 'src');
+  assert.equal(existsSync(join(worktree, 'docs')), false);
+  mkdirSync(join(worktree, 'docs'));
+  write(worktree, 'docs/one.txt', 'changed\n');
+  write(worktree, 'docs/new.txt', 'new\n');
+  const tree = worktreeTree(worktree);
+  assert.deepEqual(filesBetween(worktree, 'HEAD', tree).sort(), ['docs/new.txt', 'docs/one.txt']);
+});
+
 test('a repo with no index yet gives a tree', () => {
   const repo = join(tempDir('temper-snapshots-'), 'repo');
   hermeticGit(['init', '-q', '-b', 'main', repo]);

@@ -2,6 +2,7 @@ import {
   appendFileSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -23,13 +24,35 @@ function copyIndex(worktree: string, copy: string): void {
   utimesSync(copy, writtenAt, writtenAt);
 }
 
+const isOnDisk = (file: string) => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+
+// `git ls-files -v` tags an assume-unchanged file with a small letter and a skip-worktree one with S.
+function filesGitSkips(worktree: string, env: NodeJS.ProcessEnv): string[] {
+  return runGit(['-C', worktree, 'ls-files', '-v', '-z'], { env, maxBuffer: Infinity })
+    .split('\0')
+    .filter((line) => /^[a-zS] /.test(line))
+    .map((line) => line.slice(2));
+}
+
+// One that is not on disk stays skipped: a sparse checkout leaves it out, nobody deleted it.
+function stopSkippingFilesOnDisk(worktree: string, env: NodeJS.ProcessEnv): void {
+  const skipped = filesGitSkips(worktree, env).filter((name) => isOnDisk(path.join(worktree, name)));
+  if (skipped.length === 0) return;
+  const input = skipped.map((name) => `${name}\0`).join('');
+  // git clears only one kind of mark in a call.
+  for (const unmark of ['--no-assume-unchanged', '--no-skip-worktree']) {
+    runGit(['-C', worktree, 'update-index', unmark, '-z', '--stdin'], { env, input });
+  }
+}
+
 export function worktreeTree(worktree: string): string {
   const temporary = mkdtempSync(path.join(tmpdir(), 'temper-snapshot-'));
   try {
     const index = path.join(temporary, 'index');
     copyIndex(worktree, index);
     const env = { ...safeGitEnv(), GIT_INDEX_FILE: index };
-    runGit(['-C', worktree, 'add', '-A'], { env });
+    stopSkippingFilesOnDisk(worktree, env);
+    runGit(['-C', worktree, 'add', '-A', '--sparse'], { env });
     return runGit(['-C', worktree, 'write-tree'], { env }).trim();
   } finally {
     rmSync(temporary, { recursive: true, force: true });
