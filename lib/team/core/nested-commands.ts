@@ -1,6 +1,7 @@
+import { leadingFolder } from './conclusive-run.ts';
 import { shellCommands, withoutQuotes, type ShellCommand } from './shell-commands.ts';
 
-export type CommandLevel = { wrapper: string | null; commands: readonly ShellCommand[] };
+export type CommandLevel = { wrapper: string | null; folder: string; commands: readonly ShellCommand[] };
 
 type Script = { wrapper: string; script: string };
 
@@ -13,12 +14,17 @@ const SCRIPT_OPTION = /^-[a-zA-Z]*c/;
 
 // The written line, then what each group and each shell's -c script in it runs, the outermost first.
 export function commandLevels(source: string): CommandLevel[] {
-  const levels: CommandLevel[] = [{ wrapper: null, commands: shellCommands(source) }];
-  for (const { commands } of levels) {
+  const levels = [levelOf(source, null, '')];
+  for (const { commands, folder } of levels) {
     const scripts = commands.flatMap(({ words }) => [...groupsIn(words), ...shellScriptsIn(words)]);
-    levels.push(...scripts.map(({ wrapper, script }) => ({ wrapper, commands: shellCommands(script) })));
+    levels.push(...scripts.map(({ wrapper, script }) => levelOf(script, wrapper, folder)));
   }
   return levels;
+}
+
+function levelOf(source: string, wrapper: string | null, startFolder: string): CommandLevel {
+  const commands = shellCommands(source);
+  return { wrapper, folder: leadingFolder(commands, startFolder), commands };
 }
 
 function groupsIn(words: readonly string[]): Script[] {

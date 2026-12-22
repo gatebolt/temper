@@ -91,12 +91,29 @@ for (const [what, command, planned] of [
 for (const [what, command] of [
   ['a container', 'docker compose exec app sh -c "cd /app && vitest a.test.ts --run"'],
   ['another shell', 'bash -c "vitest a.test.ts --run"'],
+  ['another shell, as its last word', 'sh -c "vitest a.test.ts"'],
   ['brackets', '(vitest a.test.ts --run)'],
+  ['brackets, as its last word', '(vitest a.test.ts)'],
+  ['curly brackets', '{ vitest a.test.ts; }'],
 ] as const) {
   test(`testFilesIn: a file is found in a command nested in ${what}`, () => {
     assert.deepEqual(testFilesIn(command, ['lib/a.ts', 'a.test.ts']), ['a.test.ts']);
   });
 }
+
+for (const [what, command] of [
+  ['inside', 'sh -c "cd pkg && vitest a.test.ts"'],
+  ['outside', 'cd pkg && sh -c "vitest a.test.ts"'],
+  ['on both sides', 'cd packages && (cd ../pkg && vitest a.test.ts)'],
+]) {
+  test(`testFilesIn: a nested command with a folder change ${what} finds its file from there`, () => {
+    assert.deepEqual(testFilesIn(command, ['a.test.ts', 'pkg/a.test.ts']), ['pkg/a.test.ts']);
+  });
+}
+
+test('testFilesIn: a file in the text of an argument is not named', () => {
+  assert.deepEqual(testFilesIn('node --test "x a.test.ts"', ['a.test.ts']), []);
+});
 
 for (const [what, command, planned] of [
   ['another package', 'cd other && node --test test/a.test.js', 'pkg/test/a.test.js'],

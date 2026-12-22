@@ -1,7 +1,7 @@
-import { folderChangedTo } from './conclusive-run.ts';
 import { DASH, LOCATION, repoPath } from './line-parts.ts';
+import { commandLevels } from './nested-commands.ts';
 import { pathFrom } from './paths.ts';
-import { shellCommands, withoutQuotes } from './shell-commands.ts';
+import { withoutQuotes } from './shell-commands.ts';
 import type { Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
@@ -31,15 +31,11 @@ export function startsLikeLocation(item: string): boolean {
 }
 
 export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
-  const folder = folderChangedTo(command);
-  const paths = shellCommands(command).flatMap(({ words }) => words.flatMap(pathsIn));
-  const named = paths.flatMap((path) => changedFiles.filter((file) => isNamedBy(path, folder, file)));
+  const named = commandLevels(command).flatMap(({ commands, folder }) => {
+    const paths = commands.flatMap(({ words }) => words.map(withoutQuotes));
+    return paths.flatMap((path) => changedFiles.filter((file) => isNamedBy(path, folder, file)));
+  });
   return [...new Set(named)];
-}
-
-// A nested command is one word, as in sh -c "vitest a.test.ts", and so is a quoted path with a space in it.
-function pathsIn(word: string): string[] {
-  return [word, ...word.split(/\s+/)].map(withoutQuotes);
 }
 
 function isNamedBy(word: string, folder: string, file: string): boolean {

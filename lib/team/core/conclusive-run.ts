@@ -14,7 +14,7 @@ export function matchRun(written: string, logged: string): RunMatch {
   const wanted = writtenCommands.slice(folderChangesBefore(writtenCommands));
   const ran = shellCommands(logged);
   const first = positionOf(wanted, ran);
-  if (first === -1 || !mayBeSameFolder(folderOf(writtenCommands), folderOf(ran))) return 'other-command';
+  if (first === -1 || !mayBeSameFolder(leadingFolder(writtenCommands), leadingFolder(ran))) return 'other-command';
   const reason = whatFollowed(ran, first, first + wanted.length - 1) ?? whatCameBefore(ran, first);
   return reason === null ? 'conclusive' : { inconclusive: reason };
 }
@@ -35,21 +35,16 @@ export function turnsResultRound(commands: readonly ShellCommand[]): boolean {
   return commands.some(({ words }) => NEGATION.test(words.find((word) => !TIMING.test(word)) ?? ''));
 }
 
-// The folder a command changes to before it does anything else, or '' when it changes to none.
-export function folderChangedTo(written: string): string {
-  return folderOf(shellCommands(written));
-}
-
 function folderChangesBefore(commands: readonly ShellCommand[]): number {
   const first = commands.findIndex((command) => !isFolderChange(command));
   return first === -1 ? commands.length : first;
 }
 
-function folderOf(commands: readonly ShellCommand[]): string {
+export function leadingFolder(commands: readonly ShellCommand[], startFolder = ''): string {
   return commands
     .slice(0, folderChangesBefore(commands))
     .map(({ words }) => plainFolder(words[1]))
-    .reduce((from, to) => (from === '' || to.startsWith('/') ? to : `${from}/${to}`), '');
+    .reduce((from, to) => (from === '' || to.startsWith('/') ? to : `${from}/${to}`), startFolder);
 }
 
 function plainFolder(word: string): string {
