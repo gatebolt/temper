@@ -703,7 +703,7 @@ test('an unsupported Node is broken', async () => {
   Object.defineProperty(process, 'version', { ...real, value: 'v20.18.1' });
   try {
     const { code, text } = await status(t);
-    assert.match(text, /✗ Node is 20\.18, and temper needs 22\.21\+ or 24\+\n {6}Fix: https:\/\/nodejs\.org/);
+    assert.match(text, /✗ Node is 20\.18, and temper needs 26\+\n {6}Fix: https:\/\/nodejs\.org/);
     assert.equal(code, 1);
   } finally {
     Object.defineProperty(process, 'version', real);
@@ -965,7 +965,7 @@ describe('as the service sees it', { concurrency: 4 }, () => {
     writeFileSync(old, '#!/bin/sh\necho v20.18.1\n', { mode: 0o755 });
     unit(old, join(t.vm.env.PATH!, 'claude'));
     const [node] = await toolChecks(t.vm);
-    assert.deepEqual([node.found, node.fix], ['Node is 20.18, and temper needs 22.21+ or 24+', 'temper install']);
+    assert.deepEqual([node.found, node.fix], ['Node is 20.18, and temper needs 26+', 'temper install']);
   });
 
   test('the unit written by temper has every tool the shell has', async () => {
