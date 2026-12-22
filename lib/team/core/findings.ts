@@ -21,6 +21,11 @@ export function readFindings(items: readonly string[], prefix: FindingPrefix): F
   return [...findings.values()];
 }
 
+export function findingLine({ severity, id, location, text }: Finding): string {
+  const where = location === null ? '' : `${location} `;
+  return `${severity}: ${id} ${where}${text}`;
+}
+
 export function readPrevious(items: readonly string[], noteIds: readonly string[]): PreviousAnswer[] | Refusal {
   const answers = new Map<string, PreviousAnswer>();
   for (const item of items) {
