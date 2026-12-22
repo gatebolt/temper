@@ -1,16 +1,18 @@
 import { continueAfterMerge, takeAnswer, takeUpCard } from './board-events.ts';
+import { wait } from './build-decision.ts';
 import { blockWithNoRule } from './next-action.ts';
 import { endSession } from './session-end.ts';
 import type { CardFacts, Counters, Decision, Event, EventOf, EventSituation, TeamSettings } from './types.ts';
 
-type Handlers = { [K in Event['kind']]: (situation: EventSituation<EventOf<K>>) => Decision };
+type Handler<E extends Event> = (situation: EventSituation<E>) => Decision;
+type Handlers = { [K in Event['kind']]: Handler<EventOf<K>> };
 
 const HANDLERS: Handlers = {
-  claimed: takeUpCard,
-  'moved-to-ready': takeUpCard,
-  answered: takeAnswer,
-  parked: blockUnhandled,
-  closed: blockUnhandled,
+  claimed: unlessFinished(takeUpCard),
+  'moved-to-ready': unlessFinished(takeUpCard),
+  answered: unlessFinished(takeAnswer),
+  parked: unlessFinished(blockUnhandled),
+  closed: unlessFinished(blockUnhandled),
   'session-ended': endSession,
   quiet: blockUnhandled,
   'base-merged': continueAfterMerge,
@@ -27,6 +29,11 @@ export function decide(facts: CardFacts, counters: Counters, event: Event, setti
 
 function handle<K extends Event['kind']>(kind: K, situation: EventSituation<EventOf<K>>): Decision {
   return HANDLERS[kind](situation);
+}
+
+function unlessFinished<E extends Event>(handler: Handler<E>): Handler<E> {
+  return (situation) =>
+    situation.counters.closed ? wait(situation.counters, 'This card is finished.') : handler(situation);
 }
 
 function blockUnhandled({ facts, counters, event }: EventSituation<Event>): Decision {

@@ -28,5 +28,6 @@ function isSpikeWaitingForAnswer(facts: CardFacts, counters: Counters): boolean 
 
 function finishSpike(facts: CardFacts, counters: Counters, answer: string): Decision {
   const text = `User answered the ${ROLE_NAMES.researcher}: ${answer}`;
-  return decision([{ kind: 'comment', text }, ...roleLabelChanges(facts, null)], { kind: 'done' }, counters);
+  const before = [{ kind: 'comment', text } as const, ...roleLabelChanges(facts, null)];
+  return decision(before, { kind: 'done' }, { ...counters, closed: true });
 }

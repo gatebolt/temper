@@ -10,9 +10,10 @@ import {
   type Counters,
   type Decision,
   type Event,
+  type Session,
 } from '../lib/team/core/decisions/types.ts';
-import type { CardType, Handoff } from '../lib/team/core/types.ts';
-import { card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TESTED } from './helpers/team-cards.ts';
+import type { CardType, Finding, Handoff } from '../lib/team/core/types.ts';
+import { BUILT, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TESTED, W1 } from './helpers/team-cards.ts';
 import {
   ENGINEER_PLAN,
   WAITING,
@@ -26,6 +27,9 @@ import {
 
 const CLAIMED: Event = { kind: 'claimed' };
 const MOVED_TO_READY: Event = { kind: 'moved-to-ready' };
+const PARKED: Event = { kind: 'parked' };
+const CLOSED: Event = { kind: 'closed' };
+const ANSWERED: Event = { kind: 'answered', answer: 'pg-boss' };
 const ENGINEER = { ...ENGINEER_PLAN, sessionId: 's-engineer' };
 const ENGINEER_RUNNING: Counters = { ...COUNTERS, running: ENGINEER };
 const ENGINEER_DONE = { ...done('engineer', 1, 1), sessionId: ENGINEER.sessionId };
@@ -41,6 +45,12 @@ function textOf({ actions }: Decision, kind: 'block' | 'comment'): string {
 
 function decided(event: Event, changes: Partial<CardFacts> = {}, counters: Counters = NEW_CARD): Decision {
   return decide(card(changes), counters, event, SETTINGS);
+}
+
+function sessionOf(decision: Decision): Session {
+  const session = startedIn(decision);
+  assert.ok(session !== undefined);
+  return session;
 }
 
 function assertWaits(decision: Decision, counters: Counters, reason: RegExp): void {
@@ -111,14 +121,26 @@ test('a researched Spike is Blocked for the user, with the options and the recom
 
 test('an answer to a researched Spike is shown on the card and finishes it', () => {
   const { facts, last } = walk('spike');
-  const { actions } = decide(facts, last.counters, { kind: 'answered', answer: 'pg-boss' }, SETTINGS);
+  const { actions, counters } = decide(facts, last.counters, ANSWERED, SETTINGS);
   assert.deepEqual(actions, [{ kind: 'comment', text: 'User answered the Researcher: pg-boss' }, { kind: 'done' }]);
+  assert.equal(counters.closed, true);
 });
+
+for (const event of [ANSWERED, CLAIMED, MOVED_TO_READY, PARKED, CLOSED]) {
+  test(`a finished Spike that is ${event.kind} changes nothing`, () => {
+    const { facts, last } = walk('spike');
+    const { counters } = decide(facts, last.counters, ANSWERED, SETTINGS);
+    assertWaits(decide(facts, counters, event, SETTINGS), counters, /finished/);
+  });
+}
 
 test('a card has the base merged in before QA, and QA starts after it', () => {
   const { decisions } = walk('story');
   const merge = decisions.findIndex((decision) => kinds(decision).includes('merge-base'));
-  assert.equal(startedIn(decisions[merge]), undefined);
+  assert.deepEqual(decisions[merge].actions.slice(-2), [
+    { kind: 'unlabel', name: 'role:tech-writer' },
+    { kind: 'merge-base' },
+  ]);
   assert.equal(startedIn(decisions[merge + 1])?.role, 'qa');
 });
 
@@ -186,6 +208,43 @@ test('each review covers all unreviewed work, and none of the commits that a mer
     sessions.filter(({ role }) => role === 'reviewer').map(({ reviewRange }) => reviewRange),
     ['head0..head3', 'head3..head6', 'head6-merged..head11'],
   );
+});
+
+test('a card with two tasks has each built and reviewed in order, over its own commits only', () => {
+  const { sessions } = walk('story', { plan: card().plan });
+  assert.deepEqual(
+    sessions.slice(2, 6).map(({ role, task, reviewRange }) => [role, task, reviewRange]),
+    [
+      ['engineer', 1, null],
+      ['reviewer', 1, 'head0..head3'],
+      ['engineer', 2, null],
+      ['reviewer', 2, 'head3..head5'],
+    ],
+  );
+  assert.equal(sessions[6].role, 'tech-writer');
+});
+
+test('the review of a card fix covers the commits of a session that died before it', () => {
+  const handoffs = [...BUILT, done('tech-writer', 'card', 1, undefined, [W1])];
+  const first = decided(MOVED_TO_READY, { handoffs, headCommit: 'before-fix' });
+  const died = decided(endOf(sessionOf(first), null), { handoffs, headCommit: 'half-done' }, first.counters);
+  assertBlocks(died, /wrote no handoff/);
+  const second = decided(MOVED_TO_READY, { handoffs, headCommit: 'half-done' }, died.counters);
+  const fix = { ...done('engineer', 'card', 1), sessionId: sessionOf(second).sessionId };
+  const reviewed = decided(endOf(sessionOf(second), fix), { handoffs, headCommit: 'fixed' }, second.counters);
+  assert.equal(sessionOf(reviewed).reviewRange, 'before-fix..fixed');
+});
+
+test('a blocking review of a card fix keeps its start, and a clean one ends it', () => {
+  const reviewer = { ...ENGINEER_PLAN, role: 'reviewer', task: 'card', sessionId: 's-reviewer' } as const;
+  const handoffs = [...BUILT, done('tech-writer', 'card', 1, undefined, [W1]), done('engineer', 'card', 1)];
+  const startAfter = (findings: Finding[]): string | undefined => {
+    const review = { ...done('reviewer', 'card', 1, undefined, findings), sessionId: reviewer.sessionId };
+    const ended = decided(endOf(reviewer, review), { handoffs }, { ...COUNTERS, running: reviewer });
+    return ended.counters.taskStarts.card;
+  };
+  assert.equal(startAfter([R1]), COUNTERS.taskStarts.card);
+  assert.equal(startAfter([]), undefined);
 });
 
 test('a second review of a task still starts at its first commit', () => {
@@ -297,9 +356,9 @@ const eventsWithNoRule: [string, Event, Counters, RegExp][] = [
   ['a question', endOf(ENGINEER, QUESTION), ENGINEER_RUNNING, /asked a question/],
   ['a split', endOf(TECH_LEAD, handoffOf(TECH_LEAD, SPLIT_TEXT, 'story')), running(TECH_LEAD), /split the card/],
   ['a look that ended', endOf(ENGINEER, null), { ...COUNTERS, looking: ENGINEER }, /session-ended: .*look/],
-  ['an answer nobody waits for', { kind: 'answered', answer: 'yes' }, NEW_CARD, /answered/],
-  ['a parked card', { kind: 'parked' }, NEW_CARD, /parked/],
-  ['a closed card', { kind: 'closed' }, NEW_CARD, /closed/],
+  ['an answer nobody waits for', ANSWERED, NEW_CARD, /answered/],
+  ['a parked card', PARKED, NEW_CARD, /parked/],
+  ['a closed card', CLOSED, NEW_CARD, /closed/],
   ['a quiet session', { kind: 'quiet', minutes: 15, runningNow: null, log: 'a.jsonl' }, NEW_CARD, /quiet/],
   ['a conflict', { kind: 'conflict', files: ['a.ts'] }, NEW_CARD, /conflict/],
   ['a failed land', { kind: 'land-failed', detail: 'red' }, NEW_CARD, /land-failed/],

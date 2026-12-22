@@ -1,6 +1,7 @@
 import { SPLIT } from '../roles/tech-lead.ts';
 import type { DoneHandoff } from '../types.ts';
 import { precededBy, wait } from './build-decision.ts';
+import { isBlocking } from './card-history.ts';
 import { progressLabels, roleAtWork, roleComment } from './display.ts';
 import { blockWithNoRule, nextAction } from './next-action.ts';
 import type { CardFacts, Counters, Decision, EventOf, EventSituation, Session } from './types.ts';
@@ -37,7 +38,15 @@ function afterEnd(
   if (!isDone(result)) return blockUnknownEnd(facts, counters, session, how);
   if (result.fields[SPLIT.key] !== undefined) return blockUnknownEnd(facts, counters, session, 'split the card');
   const withResult = { ...facts, handoffs: handoffsWith(facts, result) };
-  return precededBy(progressLabels(withResult), nextAction(withResult, counters));
+  return precededBy(progressLabels(withResult), nextAction(withResult, withoutReviewedCardFix(counters, result)));
+}
+
+// Main may be merged in before the next card fix, so that fix needs a start of its own.
+function withoutReviewedCardFix(counters: Counters, result: DoneHandoff): Counters {
+  const isFixReviewed = result.role === 'reviewer' && result.task === 'card' && !isBlocking(result);
+  if (!isFixReviewed) return counters;
+  const openStarts = Object.entries(counters.taskStarts).filter(([task]) => task !== result.task);
+  return { ...counters, taskStarts: Object.fromEntries(openStarts) };
 }
 
 function blockUnknownEnd(facts: CardFacts, counters: Counters, session: Session, how: string): Decision {

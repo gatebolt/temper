@@ -253,6 +253,22 @@ for (const [what, handoffs, changes, reason] of taskReasons) {
   });
 }
 
+test('the Reviewer of a task says why it has its model', () => {
+  const built = BUILT.slice(0, 3);
+  assert.equal(
+    started(built, plannedOn('Haiku')).reason,
+    'The Engineer finished task 1, round 1. A Reviewer is one step stronger than the Engineer, who ran on Haiku.',
+  );
+  assert.equal(
+    started(built, plannedOn('Opus')).reason,
+    'The Engineer finished task 1, round 1. The Engineer ran on Opus, which is already the strongest.',
+  );
+  assert.equal(
+    started(TASK_1_ROUND_2, plannedOn('Haiku')).reason,
+    'The Engineer finished task 1, round 2. A Reviewer is one step stronger than the Engineer, who ran on Sonnet.',
+  );
+});
+
 test('the Engineer of a fix on the whole card names no planned model', () => {
   assert.equal(started(CARD_BLOCKED).reason, 'The review of the whole card, round 1 is blocking.');
 });

@@ -2,9 +2,8 @@ import { itemsOf } from '../handoff-lines.ts';
 import { valueOrListLines } from '../line-parts.ts';
 import type { About, DoneHandoff } from '../types.ts';
 import { decision, precededBy } from './build-decision.ts';
-import { isReviewedClean, lastOf } from './card-history.ts';
 import { blockedText, dollars, reviewRecord, roleLabelChanges, type Blocked } from './display.ts';
-import { nextStep } from './pipeline.ts';
+import { nextStep, type Obstacle } from './pipeline.ts';
 import type { Action, CardFacts, Counters, Decision, SessionPlan, Waiting } from './types.ts';
 
 const LEAVE_FOR_LATER = 'move the card to Backlog to leave it for later';
@@ -42,7 +41,7 @@ export function nextAction(facts: CardFacts, counters: Counters, baseMerged = fa
     case 'run':
       return start(facts, counters, step.plan);
     case 'merge-base':
-      return decision([], { kind: 'merge-base' }, counters);
+      return decision(roleLabelChanges(facts, null), { kind: 'merge-base' }, counters);
     case 'land':
       return decision(
         roleLabelChanges(facts, null),
@@ -52,12 +51,12 @@ export function nextAction(facts: CardFacts, counters: Counters, baseMerged = fa
     case 'ask-spike':
       return askSpike(facts, counters, step.handoff);
     case 'impossible':
-      return blockAsImpossible(facts, counters, step.reason);
+      return blockAsImpossible(facts, counters, step);
   }
 }
 
-export function blockAsImpossible(facts: CardFacts, counters: Counters, reason: string): Decision {
-  const blocked = fromWatcher(null, reason, 'put this right, then move the card to Ready');
+export function blockAsImpossible(facts: CardFacts, counters: Counters, { reason, options }: Obstacle): Decision {
+  const blocked = fromWatcher(null, reason, options);
   return block(facts, counters, blocked, null);
 }
 
@@ -67,13 +66,14 @@ export function blockWithNoRule(
   { event, why, about }: { event: string; why: string; about: About | null },
 ): Decision {
   const reason = `decide has no rule for ${event}: ${why}`;
-  const blocked = fromWatcher(about, reason, 'look at what happened, then move the card to Ready');
+  const blocked = fromWatcher(about, reason, ['look at what happened, then move the card to Ready']);
   return block(facts, counters, blocked, null);
 }
 
 function resume(facts: CardFacts, counters: Counters, { session }: Waiting): Decision {
-  const waiting = reachedCostLimit(facts) === null ? counters.waiting.slice(0, -1) : counters.waiting;
-  return start(facts, { ...counters, waiting }, session);
+  const { actions, counters: after } = start(facts, counters, session);
+  const hasStarted = after.running !== null;
+  return { actions, counters: hasStarted ? { ...after, waiting: after.waiting.slice(0, -1) } : after };
 }
 
 function reachedCostLimit({ costUsd, costLimitUsd }: CardFacts): number | null {
@@ -87,7 +87,7 @@ function blockAtCostLimit(
   limit: number,
 ): Decision {
   const why = `The card has cost ${dollars(facts.costUsd)}, and its limit is ${dollars(limit)}.`;
-  const blocked = fromWatcher({ role, task, round }, why, 'raise the cost limit, then move the card to Ready');
+  const blocked = fromWatcher({ role, task, round }, why, ['raise the cost limit, then move the card to Ready']);
   return block(facts, counters, blocked, null);
 }
 
@@ -102,21 +102,14 @@ function askSpike(facts: CardFacts, counters: Counters, { role, task, round, sum
   return block(facts, counters, blocked, null);
 }
 
-function fromWatcher(about: About | null, why: string, bestOption: string): Blocked {
-  return { from: 'watcher', about, why: [why], options: [bestOption, LEAVE_FOR_LATER], recommended: 0 };
+function fromWatcher(about: About | null, why: string, options: Obstacle['options']): Blocked {
+  return { from: 'watcher', about, why: [why], options: [...options, LEAVE_FOR_LATER], recommended: 0 };
 }
 
 function taskStartsWith(
-  facts: CardFacts,
+  { headCommit }: CardFacts,
   { taskStarts }: Counters,
-  { role, task, restarts }: SessionPlan,
+  { role, task }: SessionPlan,
 ): Counters['taskStarts'] {
-  if (role !== 'engineer') return taskStarts;
-  const isNewCardFix = task === 'card' && restarts.length === 0 && !isCardFixOpen(facts);
-  const keepsStart = taskStarts[task] !== undefined && !isNewCardFix;
-  return keepsStart ? taskStarts : { ...taskStarts, [task]: facts.headCommit };
-}
-
-function isCardFixOpen({ handoffs }: CardFacts): boolean {
-  return lastOf(handoffs, 'engineer', 'card') !== null && !isReviewedClean(handoffs, 'card');
+  return role === 'engineer' ? { [task]: headCommit, ...taskStarts } : taskStarts;
 }

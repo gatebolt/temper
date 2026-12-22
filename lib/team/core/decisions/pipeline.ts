@@ -1,5 +1,5 @@
 import { aboutText, taskText } from '../header.ts';
-import type { DoneHandoff } from '../types.ts';
+import type { DoneHandoff, TaskRef } from '../types.ts';
 import {
   areDocsOutdated,
   comesAfter,
@@ -27,18 +27,36 @@ import {
 } from './step-notes.ts';
 import type { CardFacts, Counters, SessionPlan } from './types.ts';
 
+// The first option is the one to recommend.
+export type Obstacle = { reason: string; options: readonly [string, ...string[]] };
 export type Step =
   | { kind: 'run'; plan: SessionPlan }
   | { kind: 'merge-base' }
   | { kind: 'land' }
   | { kind: 'ask-spike'; handoff: DoneHandoff }
-  | { kind: 'impossible'; reason: string };
+  | ({ kind: 'impossible' } & Obstacle);
 type Situation = { facts: CardFacts; counters: Counters; baseMerged: boolean };
 type Stage = (situation: Situation) => Step | null;
 
 export const DOCS_ONLY = 'docs-only';
-export const NO_QA_FILE = 'The repo has no QA file, so QA cannot run. Add one, or name the card that will create it.';
-const CODE_PROBLEM_ON_DOCS_ONLY = `The Tech writer found a problem in the code, but this Chore changes only docs. Take the ${DOCS_ONLY} label off so the whole team builds it, or answer what the Tech writer should do instead.`;
+export const NO_QA_FILE: Obstacle = {
+  reason: 'The repo has no QA file, so QA cannot run.',
+  options: [
+    'add a QA file to the repo, then move the card to Ready',
+    'name the card that will create the QA file, then move this card to Ready',
+  ],
+};
+const NO_READABLE_PLAN: Obstacle = {
+  reason: 'The Tech lead finished, but there is no plan that can be read.',
+  options: ["correct the plan file on the card's branch, then move the card to Ready"],
+};
+const CODE_PROBLEM_ON_DOCS_ONLY: Obstacle = {
+  reason: `The Tech writer found a problem in the code, but this Chore is ${DOCS_ONLY}, so no one changes its code.`,
+  options: [
+    `take the ${DOCS_ONLY} label off, so the whole team builds it, and move the card to Ready`,
+    'comment "Answer: ..." to say what the Tech writer should do instead',
+  ],
+};
 
 const STAGES: readonly Stage[] = [
   researchSpike,
@@ -93,7 +111,7 @@ function planCard({ facts }: Situation): Step | null {
   if (isDocsOnly(facts)) return null;
   if (lastCompletedStep(facts.handoffs, 'tech-lead') === undefined)
     return run(planSession(facts, 'tech-lead', NO_NOTE, 'The card has no plan yet.'));
-  return facts.plan === null ? impossible('The Tech lead finished, but there is no plan that can be read.') : null;
+  return facts.plan === null ? impossible(NO_READABLE_PLAN) : null;
 }
 
 function buildTasks(situation: Situation): Step | null {
@@ -118,8 +136,7 @@ function reviewBuild({ facts, counters }: Situation, work: Work, build: PlacedHa
   const review = lastOf(facts.handoffs, 'reviewer', task);
   if (review === null || comesAfter(build, review)) {
     const startCommit = counters.taskStarts[task];
-    if (startCommit === undefined)
-      return impossible(`There is no start commit for ${taskText(task)}, so its changes cannot be reviewed.`);
+    if (startCommit === undefined) return impossible(noStartCommit(task));
     const reviewed = { build: build.handoff, startCommit };
     const reason = `The Engineer finished ${roundText(build)}.`;
     return run(planReviewer(facts, work, reviewed, ownReviewNote(review?.handoff), reason));
@@ -219,6 +236,16 @@ function run(plan: SessionPlan): Step {
   return { kind: 'run', plan };
 }
 
-function impossible(reason: string): Step {
-  return { kind: 'impossible', reason };
+function impossible(obstacle: Obstacle): Step {
+  return { kind: 'impossible', ...obstacle };
+}
+
+function noStartCommit(task: TaskRef): Obstacle {
+  const work = taskText(task);
+  return {
+    reason: `There is no start commit for ${work}, so its changes cannot be reviewed.`,
+    options: [
+      `undo the Engineer's commits for ${work} and delete the Engineer's handoffs for it on the card's branch, then move the card to Ready`,
+    ],
+  };
 }

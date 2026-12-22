@@ -35,9 +35,10 @@ function assertStarts(step: Step, role: Role, task: TaskRef, round: number): voi
   assert.partialDeepStrictEqual(step, { kind: 'run', plan: { role, task, round } });
 }
 
-function assertImpossible(step: Step, reason: RegExp): void {
-  assert.equal(step.kind, 'impossible');
-  assert.match(step.kind === 'impossible' ? step.reason : '', reason);
+function assertImpossible(step: Step, reason: RegExp, options?: readonly string[]): void {
+  assert.ok(step.kind === 'impossible');
+  assert.match(step.reason, reason);
+  if (options !== undefined) assert.deepEqual(step.options, options);
 }
 
 const firstRoles: [CardType, Role][] = [
@@ -92,7 +93,9 @@ test('a Tech lead who only answered has not planned the card', () => {
 });
 
 test('a finished Tech lead with no readable plan is impossible', () => {
-  assertImpossible(next(PLANNED, { plan: null }), /plan/);
+  assertImpossible(next(PLANNED, { plan: null }), /plan/, [
+    "correct the plan file on the card's branch, then move the card to Ready",
+  ]);
 });
 
 test('a planned card has its first task built, then reviewed, then its second task built', () => {
@@ -129,7 +132,9 @@ test('a task added to the plan is built, and the docs are written after its revi
 
 test('a Reviewer with no known start of the task is impossible, naming the task', () => {
   const facts = card({ handoffs: BUILT.slice(0, 3) });
-  assertImpossible(nextStep(facts, NEW_CARD), /task 1/);
+  assertImpossible(nextStep(facts, NEW_CARD), /task 1/, [
+    "undo the Engineer's commits for task 1 and delete the Engineer's handoffs for it on the card's branch, then move the card to Ready",
+  ]);
 });
 
 test('blocking docs go to the Engineer, the Reviewer and back to the Tech writer', () => {
@@ -158,7 +163,10 @@ test('a card with its docs written has the base merged in before QA', () => {
 
 test('a missing QA file is impossible once QA is reached, and not before', () => {
   assertStarts(next(BUILT, { qaFile: 'missing' }), 'tech-writer', 'card', 1);
-  assertImpossible(next(DOCUMENTED, { qaFile: 'missing' }, false), /QA/);
+  assertImpossible(next(DOCUMENTED, { qaFile: 'missing' }, false), /QA/, [
+    'add a QA file to the repo, then move the card to Ready',
+    'name the card that will create the QA file, then move this card to Ready',
+  ]);
 });
 
 test('a card whose QA file comes from another card skips QA and the merge before it', () => {
@@ -240,8 +248,10 @@ const DOCS_CHORE_BLOCKED = [done('tech-writer', 'card', 1, undefined, [W1])];
 
 test('a docs-only Chore whose Tech writer finds a code problem is impossible, saying what the user can do', () => {
   const step = next(DOCS_CHORE_BLOCKED, DOCS_CHORE);
-  assertImpossible(step, /take the docs-only label off/i);
-  assertImpossible(step, /answer/);
+  assertImpossible(step, /problem in the code/, [
+    'take the docs-only label off, so the whole team builds it, and move the card to Ready',
+    'comment "Answer: ..." to say what the Tech writer should do instead',
+  ]);
 });
 
 test('an answer with the docs-only label still on settles the code problem, and the Tech writer runs again', () => {

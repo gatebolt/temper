@@ -64,7 +64,7 @@ export function finishedTasks({ plan, handoffs }: CardFacts): PlanTask[] {
   return (plan ?? []).filter(({ n }) => isReviewedClean(handoffs, n));
 }
 
-export function isReviewedClean(handoffs: readonly DoneHandoff[], task: TaskRef): boolean {
+function isReviewedClean(handoffs: readonly DoneHandoff[], task: TaskRef): boolean {
   const build = lastOf(handoffs, 'engineer', task);
   const review = lastOf(handoffs, 'reviewer', task);
   return build !== null && review !== null && comesAfter(review, build) && !isBlocking(review.handoff);

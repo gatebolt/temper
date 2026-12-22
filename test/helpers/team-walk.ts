@@ -40,10 +40,17 @@ const ONE_TASK: readonly PlanTask[] = [
 ];
 
 // What each role writes, in the order it runs. A role with nothing left here writes its clean example.
-type Script = { facts?: Partial<CardFacts>; handoffs?: Partial<Record<Role, readonly string[]>> };
+type Script = {
+  facts?: Partial<CardFacts>;
+  plan?: CardFacts['plan'];
+  handoffs?: Partial<Record<Role, readonly string[]>>;
+};
 type Walk = { roles: Role[]; sessions: Session[]; decisions: Decision[]; facts: CardFacts; last: Decision };
 
-export function walk(type: CardType, { facts: changes = {}, handoffs: written = {} }: Script = {}): Walk {
+export function walk(
+  type: CardType,
+  { facts: changes = {}, plan = ONE_TASK, handoffs: written = {} }: Script = {},
+): Walk {
   let facts = card({ type, plan: null, headCommit: 'head0', freshSessionId: 's1', ...changes });
   const sessions: Session[] = [];
   const decisions: Decision[] = [];
@@ -59,6 +66,7 @@ export function walk(type: CardType, { facts: changes = {}, handoffs: written = 
       sessions.push(session);
       event = endOf(session, handoffOf(session, text ?? cleanText(session.role, type), type));
       facts = afterSession(facts, session, sessions.length);
+      if (session.role === 'tech-lead') facts = { ...facts, plan };
     } else if (last.actions.some(({ kind }) => kind === 'merge-base')) {
       event = { kind: 'base-merged' };
       facts = { ...facts, headCommit: `${facts.headCommit}-merged` };
@@ -116,14 +124,14 @@ function passedQaText(): string {
   return exampleText('qa', 0)
     .replace('level: 2', 'level: 1')
     .replace('result: fail', 'result: pass')
-    .replace('C2 fail', 'C2 pass')
+    .replace(/^summary: .*$/m, 'summary: Tried the export as a user, and both criteria pass.')
+    .replace(/^- C2 fail .*$/m, '- C2 pass — a field with a comma stays in one column')
     .replace(/^screenshots:\n(?:- .*\n)+/m, 'screenshots: none\n');
 }
 
 function afterSession(facts: CardFacts, { role }: Session, ended: number): CardFacts {
   return {
     ...facts,
-    plan: role === 'tech-lead' ? ONE_TASK : facts.plan,
     headCommit: role === 'engineer' ? `head${ended}` : facts.headCommit,
     costUsd: ended * SESSION_COST_USD,
     freshSessionId: `s${ended + 1}`,

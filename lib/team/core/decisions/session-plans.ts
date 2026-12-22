@@ -25,11 +25,11 @@ export function planEngineer({ handoffs }: CardFacts, work: Work, noteFor: NoteF
   const task = taskOf(work);
   const round = nextRound(handoffs, 'engineer', task);
   const model = engineerModel(firstModel(work), round);
-  const reasons = work === 'card' ? reason : `${reason} ${modelReason(work, round, model)}`;
-  return session({ role: 'engineer', task, round, model, reason: reasons }, noteFor);
+  const reasonWithModel = work === 'card' ? reason : `${reason} ${engineerModelReason(work, round, model)}`;
+  return session({ role: 'engineer', task, round, model, reason: reasonWithModel }, noteFor);
 }
 
-function modelReason({ model: planned, reason }: PlanTask, round: number, model: Model): string {
+function engineerModelReason({ model: planned, reason }: PlanTask, round: number, model: Model): string {
   if (round === 1) return `The plan chose ${planned}: ${reason.replace(/\.$/, '')}.`;
   return model === planned
     ? `The plan chose ${planned}, which is already the strongest.`
@@ -44,11 +44,19 @@ export function planReviewer(
   reason: string,
 ): SessionPlan {
   const { task, round } = build;
-  const model = reviewerModel(engineerModel(firstModel(work), round));
+  const engineer = engineerModel(firstModel(work), round);
+  const model = reviewerModel(engineer);
+  const reasonWithModel = work === 'card' ? reason : `${reason} ${reviewerModelReason(engineer, model)}`;
   return {
-    ...session({ role: 'reviewer', task, round, model, reason }, noteFor),
+    ...session({ role: 'reviewer', task, round, model, reason: reasonWithModel }, noteFor),
     reviewRange: `${startCommit}..${headCommit}`,
   };
+}
+
+function reviewerModelReason(engineer: Model, model: Model): string {
+  return model === engineer
+    ? `The Engineer ran on ${engineer}, which is already the strongest.`
+    : `A Reviewer is one step stronger than the Engineer, who ran on ${engineer}.`;
 }
 
 function firstModel(work: Work): Model {
