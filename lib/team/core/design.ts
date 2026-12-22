@@ -11,6 +11,7 @@ const LOOKS_LIKE_PATH = /\/|\.[A-Za-z]\w*[`*]*$/;
 const SEPARATOR = `(?:${DASH}|[:,|()]|(?<=\\s)-{1,2}(?=\\s))`;
 const CHANGE_BETWEEN_SEPARATORS = new RegExp(`${SEPARATOR}\\s*(?:new|change)\\s*${SEPARATOR}`, 'i');
 const STARTS_WITH_SEPARATOR = new RegExp(`^\\s*${SEPARATOR}`);
+const STARTS_WITH_CHANGE_WORD = /^\W*(?:new|change)\b/i;
 export const DESIGN_FILE_LINE = '<path> — new|change — <job>';
 const SHAPE = `a file line is "${DESIGN_FILE_LINE}"`;
 
@@ -40,8 +41,10 @@ export function fileOutsideDesign(files: readonly string[], designFiles: readonl
 function isMeantAsFileLine(line: string): boolean {
   const unmarked = line.replace(LIST_OR_TABLE_MARKER, '');
   const [firstToken] = FIRST_TOKEN.exec(unmarked) ?? [''];
+  const afterPath = unmarked.slice(firstToken.length);
   const startsLikeFileLine =
-    LOOKS_LIKE_PATH.test(firstToken) && STARTS_WITH_SEPARATOR.test(unmarked.slice(firstToken.length));
+    LOOKS_LIKE_PATH.test(firstToken) &&
+    (STARTS_WITH_SEPARATOR.test(afterPath) || STARTS_WITH_CHANGE_WORD.test(afterPath));
   return startsLikeFileLine || CHANGE_BETWEEN_SEPARATORS.test(line);
 }
 

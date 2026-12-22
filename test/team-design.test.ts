@@ -79,6 +79,10 @@ for (const line of [
   'README.md — added — w',
   '`README.md` — added — w',
   'Makefile - Change - w',
+  'lib/b.ts new — b',
+  'lib/b.ts change b',
+  '`lib/b.ts` new b',
+  'lib/b.ts → new → b',
 ]) {
   test(`readDesign: the mistyped file line "${line}" is refused, not dropped`, () => {
     assert.deepEqual(readDesign(`lib/a.ts — new — a\n${line}\n`, EXISTING), { refused: `${SHAPE}: ${line}` });
