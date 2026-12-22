@@ -2,14 +2,22 @@ import { itemsOf } from '../handoff-lines.ts';
 import { valueOrListLines } from '../line-parts.ts';
 import type { About, DoneHandoff } from '../types.ts';
 import { decision, precededBy, wait } from './build-decision.ts';
-import { blockedText, dollars, questionOf, reviewRecord, roleLabelChanges, type Blocked } from './display.ts';
+import {
+  blockedFrom,
+  blockedText,
+  dollars,
+  fromWatcher,
+  questionOf,
+  reviewRecord,
+  roleLabelChanges,
+  type Blocked,
+} from './display.ts';
+import { escalate } from './escalate.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, SessionPlan, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { answersFor, planAgain, withoutDocsOnlyTeam } from './waiting-sessions.ts';
-
-const LEAVE_FOR_LATER = 'move the card to Backlog to leave it for later';
+import { answersFor, firstStartAfterAnswer, planAgain, withoutDocsOnlyTeam } from './waiting-sessions.ts';
 
 export function start(
   facts: CardFacts,
@@ -50,7 +58,7 @@ export function nextAction(facts: CardFacts, before: Counters, baseMerged = fals
   const step = nextStep(facts, counters, baseMerged);
   switch (step.kind) {
     case 'run':
-      return start(facts, counters, step.plan);
+      return escalateOrStart(facts, counters, step.plan);
     case 'merge-base':
       return decision(roleLabelChanges(facts, null), { kind: 'merge-base' }, counters);
     case 'land':
@@ -68,14 +76,27 @@ export function nextAction(facts: CardFacts, before: Counters, baseMerged = fals
   }
 }
 
+function escalateOrStart(facts: CardFacts, counters: Counters, plan: SessionPlan): Decision {
+  const escalation = escalate(facts, counters, plan);
+  switch (escalation.to) {
+    case 'nobody':
+      return start(facts, counters, plan);
+    case 'user':
+      return block(facts, escalation.counters, escalation.blocked, escalation.fix);
+    case 'expert':
+      return precededBy([escalation.comment], nextAction(facts, escalation.counters));
+  }
+}
+
 export function blockAsImpossible(
   facts: CardFacts,
   counters: Counters,
   { reason, options }: Obstacle,
   resume: SessionPlan | null = null,
 ): Decision {
-  const waiting: Waiting | null = resume && { session: resume, because: reason, restartAs: 'retry', savedCommit: null };
-  return withAnswersSetAside(counters, (after) => block(facts, after, fromWatcher(null, [reason], options), waiting));
+  const blocked = fromWatcher(null, [reason], options);
+  const waiting = resume && firstStartAfterAnswer(resume, reason, questionOf(blocked));
+  return withAnswersSetAside(counters, (after) => block(facts, after, blocked, waiting));
 }
 
 export function blockWithNoRule(
@@ -124,13 +145,8 @@ function askSpike(facts: CardFacts, counters: Counters, { role, task, round, sum
     ...valueOrListLines('options', itemsOf(fields.options)),
     ...valueOrListLines('recommendation', itemsOf(fields.recommendation)),
   ];
-  const options = [`${COMMENT_AN_ANSWER} with the option you choose`, LEAVE_FOR_LATER];
-  const blocked: Blocked = { from: role, about: { role: null, task, round }, why, options, recommended: 0 };
-  return block(facts, counters, blocked, null);
-}
-
-export function fromWatcher(about: About | null, why: string[], options: readonly string[]): Blocked {
-  return { from: 'watcher', about, why, options: [...options, LEAVE_FOR_LATER], recommended: 0 };
+  const options = [`${COMMENT_AN_ANSWER} with the option you choose`];
+  return block(facts, counters, blockedFrom(role, { role: null, task, round }, why, options), null);
 }
 
 function taskStartsWith(

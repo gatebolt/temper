@@ -1,7 +1,7 @@
 import { ATTEMPTS, ROLE_NAMES } from '../types.ts';
-import type { Blocked } from './display.ts';
+import { fromWatcher, type Blocked } from './display.ts';
 import { isRefusal, waitingAfter, type Ending } from './how-session-ended.ts';
-import { block, fromWatcher, nextAction } from './next-action.ts';
+import { block, nextAction } from './next-action.ts';
 import type { CardFacts, Counters, Decision, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
 

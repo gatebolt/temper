@@ -35,6 +35,7 @@ export const ENGINEER_WAITING: Waiting = {
   session: ENGINEER_PLAN,
   because: 'the update',
   restartAs: 'retry',
+  openQuestions: [],
   savedCommit: null,
 };
 export const WAITING: Counters = { ...COUNTERS, waiting: [ENGINEER_WAITING] };
@@ -145,7 +146,7 @@ function afterSession(facts: CardFacts, { role }: Session, ended: number): CardF
   };
 }
 
-function handoffsAfter({ handoffs }: CardFacts, event: Event): CardFacts['handoffs'] {
+export function handoffsAfter({ handoffs }: CardFacts, event: Event): CardFacts['handoffs'] {
   if (event.kind !== 'session-ended' || event.result === null || !('kind' in event.result)) return handoffs;
   return event.result.kind === 'done' ? [...handoffs, event.result] : handoffs;
 }

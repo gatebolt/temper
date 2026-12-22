@@ -39,7 +39,7 @@ export function waitingAfter(ending: Ending, earlierFailures: readonly string[] 
   const cause = whyItStartsAgain(ending);
   const lastFailure = earlierFailures.at(-1);
   const because = lastFailure === undefined ? cause : `${cause}; the try before that failed: ${lastFailure}`;
-  return { session, because, restartAs: 'retry', savedCommit: event.savedCommit };
+  return { session, because, restartAs: 'retry', openQuestions: [], savedCommit: event.savedCommit };
 }
 
 function whyItStartsAgain({ event: { result }, stopping, how }: Ending): string {

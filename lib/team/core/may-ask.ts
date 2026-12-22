@@ -1,6 +1,9 @@
-import type { Party, Role } from './types.ts';
+import type { Role } from './types.ts';
 
-export const MAY_ASK: Record<Role, readonly Party[]> = {
+export const EXPERTS = ['architect', 'tech-lead', 'researcher'] as const;
+export type Expert = (typeof EXPERTS)[number];
+
+export const MAY_ASK: Record<Role, readonly (Expert | 'user')[]> = {
   researcher: ['user'],
   architect: ['researcher', 'user'],
   'tech-lead': ['architect', 'researcher', 'user'],

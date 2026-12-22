@@ -19,7 +19,6 @@ import {
   kinds,
   MOVED_TO_READY,
   PARKED,
-  QUESTION,
   sessionOf,
   STUCK,
   textOf,
@@ -314,7 +313,6 @@ const TECH_LEAD = { ...ENGINEER_PLAN, role: 'tech-lead', task: 'card', sessionId
 const running = (session: Counters['running']): Counters => ({ ...COUNTERS, running: session });
 const eventsWithNoRule: [string, Event, Counters, RegExp][] = [
   ['a stuck handoff', endOf(ENGINEER, STUCK), ENGINEER_RUNNING, /got stuck/],
-  ['a question', endOf(ENGINEER, QUESTION), ENGINEER_RUNNING, /asked a question/],
   ['a split', endOf(TECH_LEAD, handoffOf(TECH_LEAD, SPLIT_TEXT, 'story')), running(TECH_LEAD), /split the card/],
   ['a look that ended', endOf(ENGINEER, null), { ...COUNTERS, looking: ENGINEER }, /session-ended: .*look/],
   ['a quiet session', { kind: 'quiet', minutes: 15, runningNow: null, log: 'a.jsonl' }, NEW_CARD, /quiet/],

@@ -1,19 +1,22 @@
+import { needsAnswer } from '../roles/answer.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import type { DoneHandoff, Handoff } from '../types.ts';
 import { precededBy, wait } from './build-decision.ts';
 import { isBlocking } from './card-history.ts';
 import { progressLabels, roleAtWork, roleComment } from './display.ts';
+import { withoutSettledLoop } from './escalate.ts';
 import { countFailedTry } from './failed-try.ts';
 import { endingOf, isHandoff, waitingAfter, type Ending, type SessionEnded } from './how-session-ended.ts';
-import { blockWithNoRule, nextAction } from './next-action.ts';
-import { pauseAfter, pauseWatcher } from './pause-watcher.ts';
-import type { Action, CardFacts, Counters, Decision, EventSituation, Session } from './types.ts';
+import { blockWithNoRule } from './next-action.ts';
+import { goOn, pausedBefore } from './pause-watcher.ts';
+import { ask, bringAnswer } from './questions.ts';
+import type { Action, CardFacts, Counters, Decision, EventSituation, Session, TeamSettings } from './types.ts';
 
-export function endSession({ facts, counters, event }: EventSituation<SessionEnded>): Decision {
+export function endSession({ facts, counters, event, settings }: EventSituation<SessionEnded>): Decision {
   const { running, looking, stopping } = counters;
   const { sessionId } = event;
   if (running?.sessionId === sessionId)
-    return endRunning(facts, withoutSession(counters, sessionId), endingOf(running, event, stopping));
+    return endRunning(facts, withoutSession(counters, sessionId), endingOf(running, event, stopping), settings);
   if (looking?.sessionId === sessionId)
     return blockUnknownEnd(facts, withoutSession(counters, sessionId), looking, 'ended a look at a quiet session');
   return wait(counters, `Session ${sessionId} is not at work on this card, so its end changes nothing.`);
@@ -25,11 +28,11 @@ export function withoutSession(counters: Counters, sessionId: string): Counters 
   return looking?.sessionId === sessionId ? { ...counters, looking: null } : counters;
 }
 
-function endRunning(facts: CardFacts, counters: Counters, ending: Ending): Decision {
+function endRunning(facts: CardFacts, counters: Counters, ending: Ending, settings: TeamSettings): Decision {
   const { result } = ending.event;
   const after = { ...counters, limitSaid: ending.pauseCause !== null };
   const decided = isHandoff(result)
-    ? afterHandoff(facts, { ...after, failures: [] }, ending, result)
+    ? afterHandoff(facts, { ...after, failures: [] }, ending, result, settings)
     : afterNoHandoff(facts, after, ending);
   return precededBy(commentOn(facts, ending, counters.limitSaid), decided);
 }
@@ -48,15 +51,29 @@ function howToShow({ event, how, pauseCause }: Ending, limitSaid: boolean): stri
   return limitSaid ? how : `${how}, then ${pauseCause}`;
 }
 
-function afterHandoff(facts: CardFacts, counters: Counters, ending: Ending, handoff: Handoff): Decision {
+function afterHandoff(
+  facts: CardFacts,
+  counters: Counters,
+  ending: Ending,
+  handoff: Handoff,
+  settings: TeamSettings,
+): Decision {
   const { session, how } = ending;
   if (handoff.kind !== 'done' && ending.stopping !== null) return setAsideThenGoOn(facts, counters, ending);
-  if (handoff.kind !== 'done') return pausedBefore(ending, blockUnknownEnd(facts, counters, session, how));
+  if (handoff.kind === 'question') return ask(facts, counters, { ending, handoff }, settings);
+  if (handoff.kind === 'stuck') return pausedBefore(ending, blockUnknownEnd(facts, counters, session, how));
   if (handoff.fields[SPLIT.key] !== undefined)
     return pausedBefore(ending, blockUnknownEnd(facts, counters, session, 'split the card'));
-  const withResult = { ...facts, handoffs: handoffsWith(facts, handoff) };
-  const reviewed = withoutReviewedCardFix(counters, handoff);
-  return precededBy(progressLabels(withResult), goOn(withResult, reviewed, ending));
+  return afterDone({ ...facts, handoffs: handoffsWith(facts, handoff) }, counters, ending, handoff);
+}
+
+function afterDone(facts: CardFacts, before: Counters, ending: Ending, handoff: DoneHandoff): Decision {
+  const { note } = ending.session;
+  const counters = withoutSettledLoop(withoutReviewedCardFix(before, handoff), handoff);
+  const next = needsAnswer(note)
+    ? bringAnswer(facts, counters, { ending, note, handoff })
+    : goOn(facts, counters, ending);
+  return precededBy(progressLabels(facts), next);
 }
 
 function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): Decision {
@@ -68,16 +85,6 @@ function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): D
 
 function setAsideThenGoOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
   return goOn(facts, { ...counters, waiting: [...counters.waiting, waitingAfter(ending, counters.failures)] }, ending);
-}
-
-function goOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
-  const pause = pauseAfter(ending);
-  return pause === null ? nextAction(facts, counters) : pauseWatcher(facts, counters, pause, ending);
-}
-
-function pausedBefore(ending: Ending, decided: Decision): Decision {
-  const pause = pauseAfter(ending);
-  return pause === null ? decided : precededBy([pause], decided);
 }
 
 // Main may be merged in before the next card fix, so that fix needs a start of its own.

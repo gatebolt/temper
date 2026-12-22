@@ -1,3 +1,4 @@
+import { expectedAbout } from '../header.ts';
 import { ATTEMPTS, type NoteHeader, type Restart, type ReviewRange, type Role } from '../types.ts';
 import { isDocsOnly } from './pipeline.ts';
 import type { AnswerRestart, CardFacts, Counters, SessionPlan, UnreadAnswer, Waiting } from './types.ts';
@@ -6,14 +7,26 @@ const DOCS_ONLY_TEAM: readonly Role[] = ['tech-writer', 'check'];
 
 export function planAgain(facts: CardFacts, counters: Counters, waiting: Waiting): SessionPlan {
   const { session } = waiting;
-  const answers = session.restarts.filter(isAnswer);
-  const restarts = isFreshlyAnswered(counters) ? answers : [...answers, retry(waiting, counters.failures)];
+  const restarts = [...session.restarts.filter(isAnswer), ...whyItStartsAgain(waiting, counters)];
   const reviewRange = session.reviewRange && endingAt(facts.headCommit, session.reviewRange);
   return { ...session, restarts, reviewRange };
 }
 
-export function answersFor({ role, task, round }: SessionPlan, answers: readonly UnreadAnswer[]): Restart[] {
-  return answers.map((answer) => ({ ...answer, reason: 'answer', to: role, about: { role: null, task, round } }));
+export function firstStart(session: SessionPlan): Waiting {
+  return { session, because: session.reason, restartAs: null, openQuestions: [], savedCommit: null };
+}
+
+export function firstStartAfterAnswer(
+  session: SessionPlan,
+  because: string,
+  openQuestions: readonly string[],
+): Waiting {
+  return { session, because, restartAs: 'retry', openQuestions, savedCommit: null };
+}
+
+export function answersFor(session: SessionPlan, answers: readonly UnreadAnswer[]): Restart[] {
+  const about = expectedAbout(session, session.note);
+  return answers.map((answer) => ({ ...answer, reason: 'answer', to: session.role, about }));
 }
 
 // Without a plan, these were started for docs only, so the whole team starts from the design instead.
@@ -34,16 +47,28 @@ function isAnswer(restart: Restart): restart is AnswerRestart {
   return restart.reason === 'answer';
 }
 
-// A try that failed after the answer came in still has to say what went wrong.
-function isFreshlyAnswered({ unreadAnswers, failures }: Counters): boolean {
-  return unreadAnswers.length > 0 && failures.length === 0;
+function whyItStartsAgain(waiting: Waiting, { unreadAnswers, failures }: Counters): Restart[] {
+  const { restartAs, openQuestions } = waiting;
+  if (restartAs === null || areAnswered(openQuestions, unreadAnswers)) return [];
+  return [retry(waiting, restartAs, failures)];
 }
 
-function retry({ session, because, restartAs, savedCommit }: Waiting, failures: readonly string[]): Restart {
-  const { role, task, round } = session;
+function areAnswered(openQuestions: readonly string[], answers: readonly UnreadAnswer[]): boolean {
+  return openQuestions.length > 0 && answers.some(({ questions }) => areSame(questions, openQuestions));
+}
+
+function areSame(some: readonly string[], others: readonly string[]): boolean {
+  return some.length === others.length && some.every((item, at) => item === others[at]);
+}
+
+function retry(
+  { session: { role, task, round }, because, savedCommit }: Waiting,
+  reason: NonNullable<Waiting['restartAs']>,
+  failures: readonly string[],
+): Restart {
   const header: NoteHeader = { from: 'watcher', to: role, about: { role, task, round } };
   const attempt = ATTEMPTS[Math.min(failures.length, ATTEMPTS.length - 1)];
-  return { ...header, reason: restartAs, attempt, why: because, savedCommit };
+  return { ...header, reason, attempt, why: because, savedCommit };
 }
 
 function endingAt(headCommit: string, range: ReviewRange): ReviewRange {

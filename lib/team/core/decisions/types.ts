@@ -29,7 +29,10 @@ export type UnreadAnswer = Pick<AnswerRestart, 'from' | 'questions' | 'answer'>;
 export type Waiting = {
   session: SessionPlan;
   because: string;
-  restartAs: Exclude<Restart['reason'], 'answer'>;
+  // Null for a session that has not started yet, so there is nothing to tell it.
+  restartAs: Exclude<Restart['reason'], 'answer'> | null;
+  // Once these are answered, the answer is all it is told.
+  openQuestions: readonly string[];
   savedCommit: string | null;
 };
 export type ChangeRequest = { id: string; text: string };
@@ -72,6 +75,8 @@ export type Counters = {
   // Handoffs before this index predate the user's last answer.
   freshFrom: number;
   decidedLoops: readonly LoopKey[];
+  // The session whose blocking result was last put to someone senior or the user.
+  lastRaised: string | null;
   taskStarts: Record<string, string>;
   handledChangeRequests: readonly string[];
   limitSaid: boolean;
@@ -96,6 +101,7 @@ export const NEW_CARD: Counters = {
   landingFailures: 0,
   freshFrom: 0,
   decidedLoops: [],
+  lastRaised: null,
   taskStarts: {},
   handledChangeRequests: [],
   limitSaid: false,

@@ -1,8 +1,10 @@
 import type { KeyRule, Note } from '../types.ts';
 
+export type NoteToAnswer = Extract<Note, { reason: 'question' | 'decision-needed' }>;
+
 export const ANSWER: KeyRule = { key: 'answer', shape: 'value', required: true };
 
-export function needsAnswer(note: Note | null): boolean {
+export function needsAnswer(note: Note | null): note is NoteToAnswer {
   return note?.reason === 'question' || note?.reason === 'decision-needed';
 }
 

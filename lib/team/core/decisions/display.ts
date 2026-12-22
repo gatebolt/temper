@@ -1,6 +1,7 @@
 import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { aboutText, headerLine, taskText } from '../header.ts';
+import { valueOrListLines } from '../line-parts.ts';
 import { ROLE_SPECS } from '../role-table.ts';
 import { BLOCKING_VERDICT, CLEAN_VERDICT } from '../roles/field-checks.ts';
 import { ROLE_NAMES, type About, type DoneHandoff, type HandoffName, type Party, type Role } from '../types.ts';
@@ -9,7 +10,19 @@ import type { Action, CardFacts, Session } from './types.ts';
 
 export type Blocked = { from: Party; about: About | null; why: string[]; options: string[]; recommended: number };
 
+const LEAVE_FOR_LATER = 'move the card to Backlog to leave it for later';
+
 const FIRST_LETTER = 'A'.charCodeAt(0);
+const PARTY_NAMES: Record<Party, string> = { ...ROLE_NAMES, watcher: 'watcher', user: 'user' };
+
+// The first option is the one to recommend.
+export function blockedFrom(from: Party, about: About | null, why: string[], options: readonly string[]): Blocked {
+  return { from, about, why, options: [...options, LEAVE_FOR_LATER], recommended: 0 };
+}
+
+export function fromWatcher(about: About | null, why: string[], options: readonly string[]): Blocked {
+  return blockedFrom('watcher', about, why, options);
+}
 
 export function blockedText(blocked: Blocked): string {
   const { from, about, why } = blocked;
@@ -44,6 +57,15 @@ export function roleComment(
     `Model: ${session.model}. Reason: ${session.reason}`,
     `Cost: ${dollars(costUsd)}. Card total: ${dollars(totalUsd)}.`,
   ].join('\n');
+}
+
+export function askedComment(asker: Role, asked: Role, questions: readonly string[]): Action {
+  const who = `${ROLE_NAMES[asker]} asked the ${ROLE_NAMES[asked]}`;
+  return { kind: 'comment', text: valueOrListLines(who, questions).join('\n') };
+}
+
+export function answeredComment(expert: Role, asker: Party, answer: string): Action {
+  return { kind: 'comment', text: `${ROLE_NAMES[expert]} answered the ${PARTY_NAMES[asker]}: ${answer}` };
 }
 
 export function reviewRecord(handoffs: readonly DoneHandoff[]): string {

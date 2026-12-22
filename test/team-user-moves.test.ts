@@ -133,7 +133,7 @@ for (const role of ['tech-writer', 'check'] as const) {
     const waiting: Counters = {
       ...NEW_CARD,
       failures: ['crashed'],
-      waiting: [{ session, because: 'crashed', restartAs: 'retry', savedCommit: null }],
+      waiting: [{ session, because: 'crashed', restartAs: 'retry', openQuestions: [], savedCommit: null }],
     };
     const facts: Partial<CardFacts> = { type: 'chore', plan: null };
     const started = decided(MOVED_TO_READY, facts, waiting);
@@ -208,8 +208,10 @@ test('an answer before a stopped session has ended reaches that session when it 
   assert.deepEqual(kinds(afterAnswer), ['wait']);
   const { role, restarts } = sessionOf(decided(ENDED, PLANNED_CARD, afterAnswer.counters));
   assert.equal(role, 'engineer');
-  assert.equal(restarts.length, 1);
-  assert.partialDeepStrictEqual(restarts, [{ reason: 'answer', answer: 'take the label off' }]);
+  assert.partialDeepStrictEqual(restarts, [
+    { reason: 'retry', why: 'stopped, because the card was Blocked' },
+    { reason: 'answer', answer: 'take the label off' },
+  ]);
 });
 
 test('a card parked again before its session has ended stays parked', () => {
@@ -255,8 +257,10 @@ test('an answer for a waiting session is kept while the QA file is missing', () 
   const blocked = decided(ANSWERED, { ...PLANNED_CARD, qaFile: 'missing' }, WAITING);
   assertBlocks(blocked, /no QA file/);
   assert.equal(textOf(blocked, 'comment'), '');
-  const [restart] = sessionOf(decided(MOVED_TO_READY, PLANNED_CARD, blocked.counters)).restarts;
-  assert.partialDeepStrictEqual(restart, { reason: 'answer', answer: 'take the label off' });
+  assert.partialDeepStrictEqual(sessionOf(decided(MOVED_TO_READY, PLANNED_CARD, blocked.counters)).restarts, [
+    { reason: 'retry', why: 'the update' },
+    { reason: 'answer', answer: 'take the label off' },
+  ]);
 });
 
 test('a try that fails after the answer came in is told both why it failed and the answer', () => {

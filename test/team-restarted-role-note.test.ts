@@ -115,10 +115,12 @@ for (const [result, reported] of reports) {
     });
   }
 
-  test(`an answer before a stopped session ends ${result.kind} reaches that session`, () => {
+  test(`an answer before a stopped session ends ${result.kind} reaches it, below why it was stopped`, () => {
     const blocked = decided({ kind: 'conflict', files: ['a.ts'] }, FACTS, ENGINEER_RUNNING);
     const waiting = decided(answered('take mine'), FACTS, blocked.counters);
     assertReads(ended(waiting.counters, STOPPED, result), [
+      ...retryLines(1, `stopped, because the card was Blocked, ${reported}`),
+      '',
       'Answer:',
       'from: user',
       'to: engineer',
@@ -132,9 +134,11 @@ for (const [result, reported] of reports) {
   });
 }
 
-test('after two crashes, the role reads what "Answer: A" stands for', () => {
+test('after two crashes, the role reads why, and what "Answer: A" stands for', () => {
   const blocked = ended(ended(ENGINEER_RUNNING, DIED).counters, DIED);
   assertReads(decided(answered('A'), FACTS, blocked.counters), [
+    ...retryLines(1, 'crashed: killed'),
+    '',
     'Answer:',
     'from: user',
     'to: engineer',

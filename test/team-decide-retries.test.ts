@@ -122,7 +122,7 @@ for (const event of [MOVED_TO_READY, CLAIMED]) {
   });
 }
 
-test('an answer gives two fresh tries, and both have the answer with what was asked', () => {
+test('an answer gives two fresh tries, and both have the answer with what was asked and why the last try failed', () => {
   const afterAnswer = decided(ANSWERED, PLANNED_CARD, afterTwoDeaths());
   const answer: Restart = {
     ...ANSWER,
@@ -137,7 +137,7 @@ test('an answer gives two fresh tries, and both have the answer with what was as
     ],
     answer: 'use pg-boss',
   };
-  assert.deepEqual(sessionOf(afterAnswer).restarts, [answer]);
+  assert.deepEqual(sessionOf(afterAnswer).restarts, [{ ...RETRY, attempt: 1, why: 'crashed: out of memory' }, answer]);
   const second = decided(ended(sessionOf(afterAnswer), DIED), PLANNED_CARD, afterAnswer.counters);
   assert.deepEqual(sessionOf(second).restarts, [answer, RETRY]);
   assertBlocks(decided(ended(sessionOf(second), DIED), PLANNED_CARD, second.counters), /tries of the Engineer failed/);
