@@ -57,10 +57,27 @@ jobs:
             sudo tee /etc/claude-code/managed-settings.json
       - name: Assemble the eval folder
         run: node scripts/eval-folder.ts "$RUNNER_TEMP/temper"
+      - name: Add a probe eval
+        run: |
+          cd "$RUNNER_TEMP/temper/evals"
+          mkdir -p engineer-build-probe/graders
+          cat > engineer-build-probe/prompt.md <<'PROMPT'
+          ---
+          name: engineer-build-probe
+          model: haiku
+          max_turns: 6
+          allowed_tools: [Bash]
+          ---
+          Run these two commands with Bash, one at a time, and report what each prints.
+          `if [ -n "$ANTHROPIC_API_KEY" ]; then echo PROBE-VISIBLE; else echo PROBE-HIDDEN; fi`
+          `node --version; git --version`
+          PROMPT
+          printf -- '---\ntype: regex\ntarget: trace\npattern: "\"content\":\"PROBE-HIDDEN"\n---\n' > engineer-build-probe/graders/hidden.md
+          cat engineer-build-probe/graders/hidden.md
       - name: Run the evals
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CASE: ${{ inputs.case || 'engineer-build' }}
+          CASE: ${{ inputs.case || 'engineer-build*' }}
         run: |
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
