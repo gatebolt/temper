@@ -350,7 +350,7 @@ export async function toolChecks(given: Vm, { installing = false }: { installing
 }
 
 type InstalledPlugin = { id?: string; scope?: string; enabled?: boolean; errors?: string[] };
-type ListedMarketplace = { name?: string; ref?: string };
+type ListedMarketplace = { name?: string; repo?: string; ref?: string };
 export type Plugin = (typeof PLUGINS)[number] & {
   state: 'ok' | 'missing' | 'off' | 'unpinned' | 'failing';
   error: string;
@@ -383,10 +383,10 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
     const copies = all.filter((p) => p.id === known.id && p.scope !== 'project' && p.scope !== 'local');
     const enabled = copies.filter((p) => p.enabled);
     const error = enabled.find((p) => p.errors?.length)?.errors?.[0];
-    const { name, ref } = known.marketplace;
+    const { name, repo, ref } = known.marketplace;
     const listing = marketplaces.find((m) => m.name === name);
-    // A marketplace at another commit would give the plugin from that commit, installed or not.
-    const unpinned = ref !== null && (listing ? listing.ref !== ref : copies.length > 0);
+    // A marketplace at another commit, or from another repo, would give that plugin, installed or not.
+    const unpinned = ref !== null && (listing ? listing.ref !== ref || listing.repo !== repo : copies.length > 0);
     let state: Plugin['state'] = error === undefined ? 'ok' : 'failing';
     if (!enabled.length) state = copies.length ? 'off' : 'missing';
     if (unpinned) state = 'unpinned';

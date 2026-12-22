@@ -278,6 +278,15 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.equal(await install(missing), 1);
     assert.match(missing.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
     assert.deepEqual(missing.did(), []);
+
+    const elsewhere = bare();
+    writeFileSync(
+      join(elsewhere.home, 'marketplaces.json'),
+      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], repo: 'someone/agents' }]),
+    );
+    assert.equal(await install(elsewhere), 1);
+    assert.match(elsewhere.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
+    assert.deepEqual(elsewhere.did(), []);
   });
 
   test('a missing claude is one problem, not three', async () => {
