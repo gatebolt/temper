@@ -1,12 +1,13 @@
 import type { HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
+export const REPRODUCE: KeyRule = { key: 'reproduce', shape: 'value', required: true, proof: 'fail' };
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
 const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
 
 const ROOT_CAUSE_KEYS: readonly KeyRule[] = [
   CAUSE,
-  { key: 'reproduce', shape: 'value', required: true, proof: 'fail' },
+  REPRODUCE,
   EVIDENCE,
   { key: 'structure', shape: 'value', required: true, choices: ['yes', 'no'] },
 ];

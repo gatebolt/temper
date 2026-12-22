@@ -4,7 +4,8 @@ import { parseHandoffName } from './handoff-name.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import type { Handoff, HandoffFacts, HandoffName, Refusal, StuckHandoff } from './types.ts';
 
-export const STUCK_COMMAND_SHAPE = '"command: <the command that failed>"';
+export const STUCK_COMMAND_KEY = 'command';
+export const STUCK_COMMAND_SHAPE = `"${STUCK_COMMAND_KEY}: <the command that failed>"`;
 export const STUCK_COMMIT_SHAPE = '"commit: <sha>"';
 
 type StuckLines = HandoffLines & { stuck: { error: string } };
@@ -32,7 +33,7 @@ function isStuck(lines: HandoffLines): lines is StuckLines {
 }
 
 function readStuck(name: HandoffName, { fields, questions, stuck }: StuckLines): StuckHandoff | Refusal {
-  const { command, commit, ...others } = fields;
+  const { [STUCK_COMMAND_KEY]: command, commit, ...others } = fields;
   const extra = [...Object.keys(others), ...(questions.length > 0 ? [QUESTION] : [])];
   if (extra.length > 0) return { refused: `a stuck handoff has only command: and commit:, not ${extra.join(', ')}` };
   if (typeof command !== 'string') return { refused: `a stuck handoff needs ${STUCK_COMMAND_SHAPE}` };

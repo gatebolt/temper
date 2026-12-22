@@ -7,7 +7,7 @@ import { COMMIT } from './field-checks.ts';
 export const RED_TEST_FILE_PHRASE = 'test file this task changes';
 
 export const RED: KeyRule = { key: 'red', shape: 'list', required: true, proof: 'fail' };
-const TESTS: KeyRule = { key: 'tests', shape: 'list', required: true, proof: 'pass' };
+export const TESTS: KeyRule = { key: 'tests', shape: 'list', required: true, proof: 'pass' };
 
 // A chore changes no behaviour, so it has no test that could fail first.
 function keys({ cardType }: RoleContext): readonly KeyRule[] {
