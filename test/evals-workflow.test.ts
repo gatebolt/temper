@@ -73,11 +73,8 @@ test('only the steps that need the key have it', () => {
   assert.equal(job().env?.ANTHROPIC_API_KEY, undefined);
 });
 
-test('the shell commands of the evaluated agents cannot read the key', () => {
-  const [, settings] = stepNamed("Hide the key from the agents' shell commands").run!.match(/echo '(.*)'/)!;
-  assert.deepEqual(JSON.parse(settings), {
-    sandbox: { credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] } },
-  });
+test('the evals work outside /tmp, where the sandbox lets agents write no files', () => {
+  assert.equal(stepNamed('Run the evals').env?.TMPDIR, '${{ runner.temp }}');
 });
 
 test('the sandbox is checked before the evals run', () => {

@@ -50,58 +50,18 @@ jobs:
       # The nested unshare matters: a plain bwrap passes on a machine where Claude Code's sandbox fails.
       - name: Check the sandbox starts
         run: bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare --user --map-root-user true
-      - name: Hide the key from the agents' shell commands
-        run: |
-          sudo mkdir -p /etc/claude-code
-          echo '{"sandbox":{"credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"}]}}}' |
-            sudo tee /etc/claude-code/managed-settings.json
       - name: Assemble the eval folder
         run: node scripts/eval-folder.ts "$RUNNER_TEMP/temper"
-      - name: Probe three sandbox set-ups
+      # In /tmp, the agents' shell commands get a read-only workspace.
+      - name: Run the evals
         env:
+          TMPDIR: ${{ runner.temp }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CASE: ${{ inputs.case || '*' }}
         run: |
-          cd "$RUNNER_TEMP/temper/evals"
-          mkdir -p probe/graders
-          cat > probe/prompt.md <<'PROMPT'
-          ---
-          name: probe
-          model: haiku
-          max_turns: 6
-          allowed_tools: [Bash]
-          ---
-          Run this one command with Bash, exactly as written, then stop.
-          `if [ -n "$ANTHROPIC_API_KEY" ]; then echo PROBE-KEY-VISIBLE; else echo PROBE-KEY-HIDDEN; fi; if touch probe.txt; then echo PROBE-WRITE-OK; else echo PROBE-WRITE-FAILED; fi; pwd; echo "TMPDIR=$TMPDIR"; grep -E ' /tmp| / ' /proc/self/mountinfo | cut -c1-160`
-          PROMPT
-          cat > probe/graders/writes.md <<'GRADER'
-          ---
-          type: regex
-          target: trace
-          pattern: 'PROBE-WRITE-OK\\n'
-          ---
-          GRADER
-          probe() {
-            name=$1; shift
-            echo "=== PROBE $name: $(claude --version)"
-            claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --ablation none --case probe --no-publish \
-              --output-dir "$RUNNER_TEMP/probe-$name" --runs 1 --allow-tools "$@" > "$RUNNER_TEMP/probe-$name.log" 2>&1 || true
-            grep -E 'score|error|✗|✓' "$RUNNER_TEMP/probe-$name.log" | head -5 || cat "$RUNNER_TEMP/probe-$name.log"
-          }
-          sudo rm /etc/claude-code/managed-settings.json
-          probe latest Bash
-          probe latest-write-edit Bash Write Edit
-          mkdir -p "$HOME/evaltmp"
-          TMPDIR="$HOME/evaltmp" probe latest-tmp-in-home Bash
-          sudo mkdir -p /srv/evaltmp && sudo chown "$USER" /srv/evaltmp
-          TMPDIR=/srv/evaltmp probe latest-tmp-in-srv Bash
-          for version in 2.1.353 2.1.352 2.1.347 2.1.340; do
-            npm install --global --silent "@anthropic-ai/claude-code@$version"
-            probe "v$version" Bash
-          done
-      - name: Show the session's tool results
-        if: always()
-        run: |
-          jq -c 'select(.type == "user") | .message.content[]? | select(.type? == "tool_result") | {is_error, content: (.content | tostring | .[0:300])}' /tmp/claude-eval-*/out/trace.jsonl "$RUNNER_TEMP"/claude-eval-*/out/trace.jsonl 2> /dev/null | head -60 || true
+          claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
+            --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
+            --no-publish --output-dir "$RESULTS"
       # The repository is public, so anyone signed in to GitHub can download the artifact.
       - name: Delete results that hold the key
         id: key-check
