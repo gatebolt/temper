@@ -28,10 +28,6 @@ export function isRefusal(result: SessionEnded['result']): result is Refusal {
   return result !== null && 'refused' in result;
 }
 
-export function isHeld({ stopping }: Ending): boolean {
-  return stopping?.then === 'wait';
-}
-
 export function waitingAfter({ session, event, how }: Ending): Waiting {
   return { session, because: how, restartAs: 'retry', savedCommit: event.savedCommit };
 }

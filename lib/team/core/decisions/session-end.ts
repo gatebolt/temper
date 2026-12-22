@@ -2,9 +2,9 @@ import { SPLIT } from '../roles/tech-lead.ts';
 import type { DoneHandoff, Handoff } from '../types.ts';
 import { precededBy, wait } from './build-decision.ts';
 import { isBlocking } from './card-history.ts';
-import { progressLabels, roleAtWork, roleComment, roleLabelChanges } from './display.ts';
+import { progressLabels, roleAtWork, roleComment } from './display.ts';
 import { countFailedTry } from './failed-try.ts';
-import { endingOf, isHandoff, isHeld, waitingAfter, type Ending, type SessionEnded } from './how-session-ended.ts';
+import { endingOf, isHandoff, waitingAfter, type Ending, type SessionEnded } from './how-session-ended.ts';
 import { blockWithNoRule, nextAction } from './next-action.ts';
 import { pauseAfter, pauseWatcher } from './pause-watcher.ts';
 import type { Action, CardFacts, Counters, Decision, EventSituation, Session } from './types.ts';
@@ -50,6 +50,7 @@ function howToShow({ event, how, pauseCause }: Ending, limitSaid: boolean): stri
 
 function afterHandoff(facts: CardFacts, counters: Counters, ending: Ending, handoff: Handoff): Decision {
   const { session, how } = ending;
+  if (handoff.kind !== 'done' && counters.onHold) return setAsideThenGoOn(facts, counters, ending);
   if (handoff.kind !== 'done') return pausedBefore(ending, blockUnknownEnd(facts, counters, session, how));
   if (handoff.fields[SPLIT.key] !== undefined)
     return pausedBefore(ending, blockUnknownEnd(facts, counters, session, 'split the card'));
@@ -62,15 +63,16 @@ function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): D
   const { event, stopping, pauseCause } = ending;
   const wasInterrupted = pauseCause !== null || stopping !== null || event.end.kind === 'stopped';
   if (!wasInterrupted) return countFailedTry(facts, counters, ending);
+  return setAsideThenGoOn(facts, counters, ending);
+}
+
+function setAsideThenGoOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
   return goOn(facts, { ...counters, waiting: [...counters.waiting, waitingAfter(ending)] }, ending);
 }
 
 function goOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
   const pause = pauseAfter(ending);
-  if (pause !== null) return pauseWatcher(facts, counters, pause, ending);
-  if (!isHeld(ending)) return nextAction(facts, counters);
-  const reason = `${roleAtWork(ending.session)} has ended, and the card waits for the user.`;
-  return precededBy(roleLabelChanges(facts, null), wait(counters, reason));
+  return pause === null ? nextAction(facts, counters) : pauseWatcher(facts, counters, pause, ending);
 }
 
 function pausedBefore(ending: Ending, decided: Decision): Decision {

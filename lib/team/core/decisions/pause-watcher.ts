@@ -1,6 +1,6 @@
 import { decision, precededBy } from './build-decision.ts';
 import { roleAtWork, roleLabelChanges } from './display.ts';
-import { isHeld, type Ending } from './how-session-ended.ts';
+import type { Ending } from './how-session-ended.ts';
 import { block, fromWatcher } from './next-action.ts';
 import type { ActionOf, CardFacts, Counters, Decision, Session, SessionEnd } from './types.ts';
 
@@ -12,7 +12,7 @@ export function pauseAfter({ session, event, pauseCause }: Ending): Pause | null
 }
 
 export function pauseWatcher(facts: CardFacts, counters: Counters, pause: Pause, ending: Ending): Decision {
-  const needsUser = ending.event.end.kind === 'no-access' && !isHeld(ending);
+  const needsUser = ending.event.end.kind === 'no-access' && !counters.onHold;
   return needsUser
     ? precededBy([pause], blockForNoAccess(facts, counters, pause, ending.session))
     : decision(roleLabelChanges(facts, null), pause, counters);

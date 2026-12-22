@@ -40,22 +40,18 @@ export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'a
 }
 
 export function parkCard({ facts, counters }: EventSituation<EventOf<'parked'>>): Decision {
-  return stopForUser(facts, counters, 'the user moved the card to Backlog');
+  return stopForUser(facts, { ...counters, onHold: true }, 'the user moved the card to Backlog');
 }
 
 export function closeCard({ facts, counters }: EventSituation<EventOf<'closed'>>): Decision {
   return stopForUser(facts, { ...counters, closed: true }, 'the user moved the card to Done');
 }
 
-function carryOn(facts: CardFacts, counters: Counters): Decision {
-  if (facts.dependsOnBlocked) return wait(counters, 'A card that this one depends on is Blocked.');
-  if (counters.running !== null) return wait(withRetryAfterStop(counters), SESSION_IS_RUNNING);
+function carryOn(facts: CardFacts, before: Counters): Decision {
+  if (facts.dependsOnBlocked) return wait(before, 'A card that this one depends on is Blocked.');
+  const counters = { ...before, onHold: false };
+  if (counters.running !== null) return wait(counters, SESSION_IS_RUNNING);
   return lacksQaFile(facts) ? blockAsImpossible(facts, counters, NO_QA_FILE) : nextAction(facts, counters);
-}
-
-function withRetryAfterStop(counters: Counters): Counters {
-  const { stopping } = counters;
-  return stopping === null ? counters : { ...counters, stopping: { ...stopping, then: 'retry' } };
 }
 
 function stopForUser(facts: CardFacts, counters: Counters, because: string): Decision {

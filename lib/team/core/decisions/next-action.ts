@@ -1,7 +1,7 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { valueOrListLines } from '../line-parts.ts';
 import type { About, DoneHandoff } from '../types.ts';
-import { decision, precededBy } from './build-decision.ts';
+import { decision, precededBy, wait } from './build-decision.ts';
 import { blockedText, dollars, reviewRecord, roleLabelChanges, type Blocked } from './display.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
@@ -30,7 +30,7 @@ export function start(
 
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
-  const stopped = stopRunning({ ...counters, waiting, askedUser: blocked.why }, 'the card was Blocked');
+  const stopped = stopRunning({ ...counters, waiting, askedUser: blocked.why, onHold: true }, 'the card was Blocked');
   return decision(
     [...stopped.actions, ...roleLabelChanges(facts, null)],
     { kind: 'block', text: blockedText(blocked) },
@@ -39,6 +39,8 @@ export function block(facts: CardFacts, counters: Counters, blocked: Blocked, re
 }
 
 export function nextAction(facts: CardFacts, before: Counters, baseMerged = false): Decision {
+  if (before.onHold)
+    return precededBy(roleLabelChanges(facts, null), wait(before, 'The card is on hold for the user.'));
   const counters = withoutDocsOnlyTeam(facts, before);
   const lastToWait = counters.waiting.at(-1);
   if (lastToWait !== undefined) return resume(facts, counters, lastToWait);

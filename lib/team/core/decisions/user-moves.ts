@@ -15,8 +15,10 @@ const WATCHDOG = 'watchdog';
 export const COMMENT_AN_ANSWER = `comment "${ANSWER} ..."`;
 
 export function userEvent(card: CardOnBoard, userId: string): Event | null {
+  const move = moveOf(card);
+  if (move?.kind === 'closed') return move;
   const answer = latestAnswer(card, userId);
-  return answer === null ? moveOf(card) : { kind: 'answered', answer };
+  return answer === null ? move : { kind: 'answered', answer };
 }
 
 function latestAnswer({ labels, blockedAt, comments }: CardOnBoard, userId: string): string | null {

@@ -56,10 +56,18 @@ test('a block stops a running session once, and keeps it on record until it ends
   const blocked = block(card(), { ...COUNTERS, running }, BLOCKED, null);
   assert.deepEqual(blocked.actions[0], { kind: 'stop', sessionId: 's-engineer' });
   assert.deepEqual(blocked.counters.running, running);
-  assert.equal(blocked.counters.stopping?.then, 'wait');
   const again = block(card(), blocked.counters, BLOCKED, null);
   assert.deepEqual(
     again.actions.map(({ kind }) => kind),
     ['block'],
   );
+});
+
+test('nothing starts on a card that is on hold, and no role is shown at work', () => {
+  const decision = nextAction(card({ labels: ['role:engineer'] }), { ...WAITING, onHold: true });
+  assert.deepEqual(
+    decision.actions.map(({ kind }) => kind),
+    ['unlabel', 'wait'],
+  );
+  assert.deepEqual(decision.counters, { ...WAITING, onHold: true });
 });

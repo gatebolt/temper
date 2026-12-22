@@ -25,7 +25,9 @@ import {
   kinds,
   MOVED_TO_READY,
   PARKED,
+  QUESTION,
   sessionOf,
+  STUCK,
   textOf,
 } from './helpers/team-decision.ts';
 import { endOf, startedIn, WAITING } from './helpers/team-walk.ts';
@@ -60,6 +62,12 @@ const moves: [string, Partial<CardOnBoard>, Event | null][] = [
     { column: COLUMN.ready, comments: [comment('Answer: A')] },
     { kind: 'answered', answer: 'A' },
   ],
+  [
+    'an answered card that is also in Backlog',
+    { column: COLUMN.backlog, comments: [comment('Answer: A')] },
+    { kind: 'answered', answer: 'A' },
+  ],
+  ['an answered card that is also in Done', { column: COLUMN.done, comments: [comment('Answer: A')] }, CLOSED],
   [
     'the latest of two answers, whatever their order and time zone',
     {
@@ -328,4 +336,44 @@ test('a try that fails after the answer came in is told both why it failed and t
     { reason: 'retry', why: 'crashed: killed' },
     { reason: 'answer', answer: 'take the label off' },
   ]);
+});
+
+const BASE_MERGED: Event = { kind: 'base-merged' };
+
+for (const [what, hold] of [
+  ['parked', PARKED],
+  ['Blocked', CONFLICT],
+] as const) {
+  test(`a card ${what} while the base is merged does not start QA until the user acts`, () => {
+    const facts = { handoffs: DOCUMENTED };
+    const held = decided(hold, facts, COUNTERS);
+    assert.equal(held.counters.onHold, true);
+    const merged = decided(BASE_MERGED, facts, held.counters);
+    assert.deepEqual(kinds(merged), ['wait']);
+    for (const event of [CLAIMED, MOVED_TO_READY, ANSWERED]) {
+      const goesOn = decided(event, facts, merged.counters);
+      assert.deepEqual(kinds(goesOn), ['merge-base']);
+      assert.equal(sessionOf(decided(BASE_MERGED, facts, goesOn.counters)).role, 'qa');
+    }
+  });
+}
+
+for (const result of [STUCK, QUESTION]) {
+  test(`a ${result.kind} handoff from a session stopped on a parked card waits, and is not a block`, () => {
+    const parked = decided(PARKED, PLANNED_CARD, ENGINEER_RUNNING);
+    const ended = decided(endOf(ENGINEER, result), PLANNED_CARD, parked.counters);
+    assert.deepEqual(kinds(ended), ['comment', 'wait']);
+    const again = sessionOf(decided(MOVED_TO_READY, PLANNED_CARD, ended.counters));
+    assert.partialDeepStrictEqual(again, { role: 'engineer', task: 1, round: 1 });
+    assert.partialDeepStrictEqual(again.restarts, [{ reason: 'retry', attempt: 1 }]);
+  });
+}
+
+test('a card moved to Ready while it still depends on a Blocked card does not go on when its session ends', () => {
+  const parked = decided(PARKED, PLANNED_CARD, ENGINEER_RUNNING);
+  const facts = { ...PLANNED_CARD, dependsOnBlocked: true };
+  const ready = decided(MOVED_TO_READY, facts, parked.counters);
+  const ended = decided(ENDED, facts, ready.counters);
+  assert.equal(startedIn(ended), undefined);
+  assert.equal(sessionOf(decided(CLAIMED, PLANNED_CARD, ended.counters)).role, 'engineer');
 });

@@ -57,7 +57,9 @@ export type Counters = {
   // What the last Blocked note told the user.
   askedUser: readonly string[];
   unreadAnswers: readonly UnreadAnswer[];
-  stopping: { because: string; then: 'retry' | 'wait' } | null;
+  stopping: { because: string } | null;
+  // The user has to act before anything starts.
+  onHold: boolean;
   // The causes of the failed tries in a row of the session at work.
   failures: readonly string[];
   looksWithoutProgress: number;
@@ -82,6 +84,7 @@ export const NEW_CARD: Counters = {
   askedUser: [],
   unreadAnswers: [],
   stopping: null,
+  onHold: false,
   failures: [],
   looksWithoutProgress: 0,
   lastLook: null,
