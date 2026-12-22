@@ -7,7 +7,8 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 
 // A stand-in for `claude -p "/temper:card <ticket> [resume] base=<branch>"`. It appends {pid, argv, cwd, env} as one JSON
 // line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the ticket:
-// the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Actions:
+// the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Any other prompt is a role's
+// start message, and its session id takes the ticket's place in these keys. Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
 //   {result: usage}         a result event carrying that usage
@@ -29,30 +30,37 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {exit: code}
 //   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
 //   {tree: {file, dir}}     the session's transcript is a copy of `file`, and `dir` is copied beside it as <session id>/
-//   {transcript: text}      the session's transcript is exactly this text, from now on
+//   {transcript: text}      the session's transcript is exactly this text, from now on; null leaves it with none
+//   {prompt: tokens}        an assistant message whose prompt held that many tokens
+//   {compact: tokens}       the context is compacted, from that many tokens; null leaves the size out
 // Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
 // every event it prints, and each sh action's output as a tool result.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 // Every git here goes through the tests' hermetic wrapper: a named repo under a temp root, no GIT_DIR.
-const { hermeticGit } = await import(pathToFileURL(${JSON.stringify(HERMETIC)}).href);
+// Loaded only when used: it takes the temp root from TMPDIR, which for a role is a folder of its own.
+const git = async (args) => (await import(pathToFileURL(${JSON.stringify(HERMETIC)}).href)).hermeticGit(args, { stdio: 'ignore' });
 
 const argv = process.argv.slice(2);
-const [, ticket] = argv[1].split(' ');
+const sessionIdOf = (args) => args[args.indexOf('--session-id') + 1];
+const scriptKeyOf = (args) => (args[1].startsWith('/temper:card ') ? args[1].split(' ')[1] : sessionIdOf(args));
+const scriptKey = scriptKeyOf(argv);
+const ticket = process.env.TEMPER_CARD;
 const base = argv[1].match(/ base=(\S+)/)?.[1];
 const log = process.env.FAKE_CLAUDE_LOG;
 const previous = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
-const run = previous.filter((c) => c.argv[1].split(' ')[1] === ticket).length + 1;
+const run = previous.filter((c) => scriptKeyOf(c.argv) === scriptKey).length + 1;
 appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
-const actions = script[ticket + '#' + run] ?? script[ticket] ?? script['*'] ?? [];
+const actions = script[scriptKey + '#' + run] ?? script[scriptKey] ?? script['*'] ?? [];
 
 const hasSession = argv.includes('--session-id');
-const sessionId = argv[argv.indexOf('--session-id') + 1];
+const sessionId = sessionIdOf(argv);
 const transcriptDir = join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
 const transcript = join(transcriptDir, sessionId + '.jsonl');
 let transcriptGiven = false;
@@ -76,6 +84,15 @@ let worktree = process.cwd();
 
 for (const a of actions) {
   if ('emit' in a) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: a.emit }] } });
+  else if ('prompt' in a) {
+    const usage = { input_tokens: a.prompt, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
+    const message = { model: 'claude-fake', id: 'msg_' + randomUUID(), type: 'message', role: 'assistant', content: [{ type: 'text', text: 'working' }], usage };
+    out({ type: 'assistant', message, parent_tool_use_id: null });
+  }
+  else if ('compact' in a) {
+    const size = a.compact === null ? {} : { pre_tokens: a.compact };
+    out({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', ...size } });
+  }
   else if ('raw' in a) process.stdout.write(a.raw + '\\n');
   else if ('stderr' in a) process.stderr.write(a.stderr + '\\n');
   else if ('result' in a) out({ type: 'result', subtype: 'success', is_error: false, usage: a.result });
@@ -83,11 +100,11 @@ for (const a of actions) {
   else if ('errorResult' in a) out({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: a.errorResult });
   else if ('worktree' in a) {
     worktree = join(process.cwd(), '.claude', 'worktrees', a.worktree);
-    if (!existsSync(worktree)) hermeticGit(['-C', process.cwd(), 'worktree', 'add', '-q', '-b', 'feat/' + a.worktree, worktree, ...(base ? ['origin/' + base] : [])], { stdio: 'ignore' });
+    if (!existsSync(worktree)) await git(['-C', process.cwd(), 'worktree', 'add', '-q', '-b', 'feat/' + a.worktree, worktree, ...(base ? ['origin/' + base] : [])]);
   } else if ('commit' in a) {
     writeFileSync(join(worktree, a.commit.replace(/\\W+/g, '-') + '.txt'), a.commit + '\\n');
-    hermeticGit([...ID, '-C', worktree, 'add', '-A'], { stdio: 'ignore' });
-    hermeticGit([...ID, ...hooksPath(), '-C', worktree, 'commit', '-q', '-m', a.commit], { stdio: 'ignore' });
+    await git([...ID, '-C', worktree, 'add', '-A']);
+    await git([...ID, ...hooksPath(), '-C', worktree, 'commit', '-q', '-m', a.commit]);
   } else if ('move' in a) board('card-move', { ref: ticket, column: a.move });
   else if ('label' in a) board('card-label', { ref: ticket, name: a.label });
   else if ('board' in a) board(a.board[0], a.board[1]);
@@ -97,7 +114,8 @@ for (const a of actions) {
     if (process.env.FAKE_CLAUDE_SH_LOG) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, said);
   }
   else if ('transcript' in a) {
-    if (hasSession) writeFileSync(transcript, a.transcript);
+    if (a.transcript === null) rmSync(transcript, { force: true });
+    else if (hasSession) writeFileSync(transcript, a.transcript);
     transcriptGiven = true;
   }
   else if ('tree' in a) {

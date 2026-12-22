@@ -23,7 +23,7 @@ function lastLineOf(file: string, from: number) {
 }
 
 // How a session's process ended, or why it could not be started.
-type SessionExit = { code: number | string | null; signal: NodeJS.Signals | null };
+export type SessionExit = { code: number | string | null; signal: NodeJS.Signals | null };
 
 export type Session = {
   readonly exit: SessionExit | null;
