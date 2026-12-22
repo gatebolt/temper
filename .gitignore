@@ -3,3 +3,5 @@ node_modules/
 dist
 dist.build-*
 .claude/worktrees/
+console/.sdk/
+console/dev/.env

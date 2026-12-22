@@ -18,3 +18,4 @@ test/helpers/*.mjs
 .github
 .scratch
 .superpowers
+console/.sdk

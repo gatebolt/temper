@@ -1,0 +1,2 @@
+# pnpm would otherwise install before `pnpm sdk` has created .sdk, and fail
+verifyDepsBeforeRun: false

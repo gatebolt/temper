@@ -1,0 +1,41 @@
+{
+  "name": "@gatebolt/console",
+  "version": "0.0.1",
+  "description": "temper in the browser: see and steer temper's work from your board",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "kaneo-plugin"
+  ],
+  "engines": {
+    "kaneo": ">=2.50.0 <3"
+  },
+  "kaneo": {
+    "id": "console",
+    "name": "Console"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./web": "./dist/web/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "sdk": "sh scripts/fetch-sdk.sh",
+    "check": "sh scripts/check.sh",
+    "build": "node .sdk/dist/cli/kaneo-plugin.mjs build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@kaneo/plugin-sdk": "file:./.sdk",
+    "@types/react": "^19",
+    "react": "^19",
+    "typescript": "^5.9",
+    "vite": "^7"
+  }
+}
