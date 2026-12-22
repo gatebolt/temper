@@ -81,12 +81,11 @@ said so.
    card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
    the old one, then `card-label` the new.
 
-   **One card or a tree.** Settle which before any draft card is created. An ask
-   fits one card when it runs to about 400 hand-written lines or less, doesn't
-   split into pieces that could ship on their own, and needs no design step
-   (`temper:kinds` §5). A bug, an improvement or research is one card unless it
-   fails that test, so settle it right after the kind; a feature or refactor is
-   one card when it passes it, so settle it once the kind's questions show which.
+   **One card or a tree.** Settle which before any draft card is created.
+   `temper:kinds`' one-card test decides it. A bug, an improvement or research is
+   one card unless it fails that test, so settle it right after the kind; a feature
+   or refactor is one card when it passes it, so settle it once the kind's
+   questions show which.
 
    An ask that fits one card has no tree. Say so, move the Initiative to Done with
    the note *Became a single card*
@@ -94,8 +93,8 @@ said so.
    watcher skips a Done Initiative, and it has no cards under it), then load
    `temper:project-card` and follow it from its section 1 with the Initiative's
    ref and the grill record, so the kind isn't asked again. This command ends
-   there. This paragraph doesn't apply to an Initiative that `temper:project-card`
-   sent back as a tree.
+   there. The one-card call doesn't apply to an Initiative whose grill record has a
+   `Tree: sent back from one card` line.
 
    Grill the ask in rounds. Ask the questions yourself, in this shape, rather
    than loading `mattpocock-skills:grilling`. Each round lists every open

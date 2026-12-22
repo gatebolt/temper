@@ -30,7 +30,7 @@ temper-board card-create --project <id> --json '{"type":"story","title":"…","d
 
 Load `temper:kinds` first, for the kind's questions. The kind arrives confirmed
 in the grill record and isn't asked again. A switch of kind still follows
-`temper:kinds` §4.
+`temper:kinds` §5.
 
 Grill the ask in rounds. Ask the questions yourself, in this shape, rather than
 loading `mattpocock-skills:grilling`. Each round lists every open question at
@@ -69,21 +69,14 @@ picks how it's built:
 
 Keep a grill record as you go: each decision, with its reason.
 
-**Too big for one card.** An ask fits one card when it runs to about 400
-hand-written lines or less, doesn't split into pieces that could ship on their
-own, and needs no design step (`temper:kinds` §5).
-
-When `temper:kinds` says the kind needs a tree (its table, or its design step), an
-Initiative tree is the only way on. Say so and ask once: *Grill it as an
-Initiative tree instead?* A no means the user narrows the ask to something that
-fits one card; the grill then settles the kind again.
-
-When the answers show the work only runs past about 400 hand-written lines, or
-splits into pieces that could ship on their own, ask once:
+**Too big for one card.** When the kind always needs a tree (its `temper:kinds`
+table row is a tree alone, or its design step runs), or the answers show the ask
+fails `temper:kinds`' one-card test, say so and ask once:
 *Grill it as an Initiative tree instead?*
 
 - **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:
-  `card-move --json '{"ref":"<initiative>","column":"Grilling"}'`. Set its
+  `card-move --json '{"ref":"<initiative>","column":"Grilling"}'`. Add the line
+  `Tree: sent back from one card, <reason>` to the grill record. Set its
   description to the ask and the grill record so far:
   `card-update --json '{"ref":"<initiative>","description":"<ask and grill record>"}'`.
   If the kind changed during this grill, swap the Initiative's label:
@@ -92,10 +85,11 @@ splits into pieces that could ship on their own, ask once:
   Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
   section 2, step 2, as a tree, with that Initiative and record. This skill ends
   there.
-- **No:** carry on, and write a Decisions line on the card saying it was kept as
-  one card against the size rule, with the user's reason.
-
-A yes to either question takes the **Yes** path above.
+- **No, and the kind always needs a tree:** a tree is the only way on, so the
+  user narrows the ask to something that fits one card; the grill then settles the
+  kind again.
+- **No, and only the size fails:** carry on, and write a Decisions line on the card
+  saying it was kept as one card against the size rule, with the user's reason.
 
 Done when the user has no more answers and the card's kind and type are settled.
 

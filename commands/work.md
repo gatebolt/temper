@@ -10,6 +10,9 @@ The ask: $ARGUMENTS
 This command builds one piece of work in this session and ends in a pull request.
 The kind's skill it loads does the work.
 
+This command makes no `temper-board` call and no `temper-preflight creds`: it
+needs no board.
+
 Load `temper:progress` before the first step.
 
 ## 1. The ask
@@ -27,9 +30,6 @@ With no ask, ask what the work is.
 Done when you have an ask, or have handed over to resume, or have stopped.
 
 ## 2. The kind
-
-This command makes no `temper-board` call and no `temper-preflight creds`: it
-needs no board.
 
 Settle the kind first, before any worktree, because the branch name and a
 refactor's baseline depend on it. Load `temper:kinds` and ask only its first

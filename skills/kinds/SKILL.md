@@ -31,24 +31,29 @@ Done when the user has confirmed a kind.
 
 | Kind | `/temper:project` |
 |---|---|
-| bug | one Bug card when it fits one; an Initiative tree when it doesn't |
-| improvement | one Improvement card when it fits one; an Initiative tree when it doesn't |
-| feature | one Story card when it fits one; an Initiative tree when too big or it needs the design step |
-| refactor | one Chore card when it fits one; an Initiative tree for a wide refactor |
+| bug | one Bug card when it passes the one-card test; an Initiative tree when it doesn't |
+| improvement | one Improvement card when it passes the one-card test; an Initiative tree when it doesn't |
+| feature | one Story card when it passes the one-card test; an Initiative tree when it doesn't |
+| refactor | one Chore card when it passes the one-card test; an Initiative tree when it doesn't |
 | new app | Initiative tree |
-| research | one Spike card when it fits one; an Initiative tree when it doesn't |
+| research | one Spike card when it passes the one-card test; an Initiative tree when it doesn't |
 
 Inside a project tree, single cards of any type still appear wherever the work
 needs them.
 
-## 3. Each kind's questions
+## 3. One card or a tree
+
+An ask fits one card when it runs to about 400 hand-written lines or less, doesn't
+split into pieces that could ship on their own, and needs no design step (§6).
+
+## 4. Each kind's questions
 
 Each kind's questions live in the skill that builds that kind locally. Read the
 section at grill time, and ask its questions in your rounds. Ask only the
 questions: the worktree, `spec.md`, the skills it loads and its other stops belong
 to that skill's run, not to this grill. Two of its stops carry over: a stop
 that shows the ask needs no card (working as designed, not worth doing) ends the
-grill with no card, and a stop that names another kind is a switch (§4).
+grill with no card, and a stop that names another kind is a switch (§5).
 
 - **bug:** `${CLAUDE_PLUGIN_ROOT}/skills/work-bug/SKILL.md`, section `## 2. The grill`.
 - **feature** and **improvement:** `${CLAUDE_PLUGIN_ROOT}/skills/work-feature/SKILL.md`, section `### A2. The grill`.
@@ -61,7 +66,7 @@ grill with no card, and a stop that names another kind is a switch (§4).
 
 Done when every question the kind's section asks has an answer in the grill record.
 
-## 4. Switching
+## 5. Switching
 
 An answer can show the ask is another kind: a feature that is really a bug, a
 refactor that adds behaviour. Say *This is really a <kind>: switching*, keep the
@@ -75,7 +80,7 @@ through its switch to an Initiative tree.
 
 Done when the grill asks the questions of the kind the work really is.
 
-## 5. The design step
+## 6. The design step
 
 The design step runs for:
 
