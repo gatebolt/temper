@@ -148,6 +148,14 @@ test('the comment of an ended session gives its summary, cost and the card total
   );
 });
 
+test('the comment of an Engineer shows its model with the reason of the plan', () => {
+  const { decisions } = walk('story');
+  assert.equal(
+    textOf(decisions[3], 'comment').split('\n')[1],
+    'Model: Haiku. Reason: Task 1 is next in the plan. The plan chose Haiku: one file.',
+  );
+});
+
 test('a landed card keeps its own labels, points and tasks, and no role', () => {
   const { facts } = walk('story', { facts: { labels: ['type:story'] } });
   assert.deepEqual(facts.labels, ['type:story', 'points:3', 'tasks:1/1']);

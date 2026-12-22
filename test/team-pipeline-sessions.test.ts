@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DOCS_ONLY, nextStep } from '../lib/team/core/decisions/pipeline.ts';
 import type { CardFacts, SessionPlan } from '../lib/team/core/decisions/types.ts';
-import type { DoneHandoff, MinorFinding, Note } from '../lib/team/core/types.ts';
+import type { DoneHandoff, MinorFinding, Model, Note } from '../lib/team/core/types.ts';
 import {
   BUILT,
   C1,
@@ -213,8 +213,46 @@ test('only a Reviewer is given a review range', () => {
   assert.equal(started(PLANNED).reviewRange, null);
 });
 
-test('a session says in one sentence why it runs', () => {
-  assert.equal(started(PLANNED).reason, 'Task 1 is next in the plan.');
-  assert.equal(started(REVIEW_BLOCKED).reason, 'The review of task 1, round 1 is blocking.');
+test('a session says why it runs', () => {
+  assert.equal(started(BUILT).reason, 'Every task is built and reviewed.');
   assert.equal(started(QA_FAILED).reason, 'The product failed QA.');
+});
+
+const plannedOn = (model: Model, reason = 'one file'): Partial<CardFacts> => ({
+  plan: [{ ...TASK_3, n: 1, model, reason }],
+});
+const taskReasons: [string, readonly DoneHandoff[], Partial<CardFacts>, string][] = [
+  [
+    'in round 1 the reason the plan gives',
+    PLANNED,
+    plannedOn('Haiku'),
+    'Task 1 is next in the plan. The plan chose Haiku: one file.',
+  ],
+  [
+    'the reason of the plan with one full stop, when it already ends in one',
+    PLANNED,
+    plannedOn('Haiku', 'It is one file.'),
+    'Task 1 is next in the plan. The plan chose Haiku: It is one file.',
+  ],
+  [
+    'in a later round that it was stepped up',
+    REVIEW_BLOCKED,
+    plannedOn('Haiku'),
+    'The review of task 1, round 1 is blocking. The plan chose Haiku, and this later round steps up to Sonnet.',
+  ],
+  [
+    'in a later round that the planned model is already the strongest',
+    REVIEW_BLOCKED,
+    plannedOn('Opus'),
+    'The review of task 1, round 1 is blocking. The plan chose Opus, which is already the strongest.',
+  ],
+];
+for (const [what, handoffs, changes, reason] of taskReasons) {
+  test(`the Engineer of a task says why it has its model: ${what}`, () => {
+    assert.equal(started(handoffs, changes).reason, reason);
+  });
+}
+
+test('the Engineer of a fix on the whole card names no planned model', () => {
+  assert.equal(started(CARD_BLOCKED).reason, 'The review of the whole card, round 1 is blocking.');
 });
