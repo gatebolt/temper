@@ -31,20 +31,27 @@ export type CommandProof = { key: string; command: string; mustExit: 'fail' | 'p
 export type BlockingFinding = { id: string; severity: 'blocking'; location: string; text: string };
 export type MinorFinding = { id: string; severity: 'minor'; location: null; text: string };
 export type Finding = BlockingFinding | MinorFinding;
-export type Note =
-  | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
-  | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
-  | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
-  | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
-  | { reason: 'land-failed'; detail: string }
-  | { reason: 'ci-failed'; log: string }
-  | { reason: 'conflict'; files: [string, ...string[]] }
-  | { reason: 'answer'; text: string }
-  | { reason: 'qa-level'; level: QaLevel }
-  | { reason: 'wip-saved'; commit: string }
-  | { reason: 'root-cause' }
-  | { reason: 'investigate'; about: string }
-  | { reason: 'question'; from: Role; question: string };
+export const PARTIES = [...ROLES, 'watcher', 'user'] as const;
+export type Party = (typeof PARTIES)[number];
+export type About = { role: Role | null; task: TaskRef; round: number };
+export type NoteHeader = { from: Party; to: Role; about: About };
+export type Questions = [string, ...string[]];
+export type Note = NoteHeader &
+  (
+    | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
+    | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
+    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
+    | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
+    | { reason: 'land-failed'; detail: string }
+    | { reason: 'ci-failed'; log: string }
+    | { reason: 'conflict'; files: [string, ...string[]] }
+    | { reason: 'answer'; questions: Questions; answer: string }
+    | { reason: 'qa-level'; level: QaLevel }
+    | { reason: 'wip-saved'; commit: string }
+    | { reason: 'root-cause' }
+    | { reason: 'investigate'; problem: string }
+    | { reason: 'question'; questions: Questions }
+  );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type DoneHandoff = HandoffName & {
   kind: 'done';

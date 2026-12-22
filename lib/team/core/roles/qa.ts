@@ -103,6 +103,19 @@ export const qa: RoleSpec = {
   keys: () => KEYS,
   validate,
   examples: [
-    { text: failedHandoff, facts: { ...STORY_FACTS, note: { reason: 'qa-level', level: 2 }, changedFiles: [] } },
+    {
+      text: failedHandoff,
+      facts: {
+        ...STORY_FACTS,
+        note: {
+          from: 'watcher',
+          to: 'qa',
+          about: { role: null, task: 'card', round: 1 },
+          reason: 'qa-level',
+          level: 2,
+        },
+        changedFiles: [],
+      },
+    },
   ],
 };

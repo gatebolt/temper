@@ -55,6 +55,9 @@ const secondRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   reviewRange: '4f1c2ab..7a3c9e2',
   note: {
+    from: 'reviewer',
+    to: 'reviewer',
+    about: { role: null, task: 1, round: 2 },
     reason: 'review-blocking',
     task: 1,
     round: 1,

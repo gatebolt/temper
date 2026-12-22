@@ -1,5 +1,8 @@
-import { findingLine } from './findings.ts';
-import type { Note } from './types.ts';
+import { findingLine, FINDINGS_KEY } from './findings.ts';
+import { QUESTION } from './handoff-lines.ts';
+import { listLines, valueOrListLines } from './line-format.ts';
+import { headerLines } from './parties.ts';
+import type { Note, Questions } from './types.ts';
 
 type UnlistedNote = Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>;
 
@@ -20,7 +23,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
 };
 
 export function noteText(note: Note): string {
-  return [noteFirstLine(note), ...bodyLines(note)].join('\n');
+  return [noteFirstLine(note), ...headerLines(note), ...bodyLines(note)].join('\n');
 }
 
 export function noteFirstLine(note: Note): string {
@@ -30,34 +33,34 @@ export function noteFirstLine(note: Note): string {
 }
 
 function bodyLines(note: Note): string[] {
-  if ('findings' in note) return listed(note.findings.map(findingLine));
-  if ('failures' in note) return listed(note.failures);
-  if ('files' in note) return listed(note.files);
-  return freeTextLines(note);
+  if ('findings' in note) return listLines(FINDINGS_KEY, note.findings.map(findingLine));
+  if ('failures' in note) return listLines('failures', note.failures);
+  if ('files' in note) return listLines('files', note.files);
+  return namedValueLines(note);
 }
 
-function listed(items: readonly string[]): string[] {
-  return items.map((item) => `- ${item}`);
-}
-
-function freeTextLines(note: UnlistedNote): string[] {
+function namedValueLines(note: UnlistedNote): string[] {
   switch (note.reason) {
     case 'land-failed':
-      return [note.detail];
+      return [`detail: ${note.detail}`];
     case 'ci-failed':
-      return [note.log];
+      return [`log: ${note.log}`];
     case 'answer':
-      return [note.text];
+      return [...questionLines(note.questions), `answer: ${note.answer}`];
     case 'wip-saved':
-      return [note.commit];
+      return [`commit: ${note.commit}`];
     case 'investigate':
-      return [note.about];
+      return [`problem: ${note.problem}`];
     case 'question':
-      return [`from: ${note.from}`, note.question];
+      return questionLines(note.questions);
     case 'qa-level':
     case 'root-cause':
       return [];
   }
+}
+
+function questionLines(questions: Questions): string[] {
+  return valueOrListLines(QUESTION, questions);
 }
 
 export function findingIdsOf(note: Note | null): string[] {

@@ -24,7 +24,10 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
   };
 }
 
+const header = { from: 'watcher', to: 'reviewer', about: { role: null, task: 2, round: 2 } } as const;
+
 const reviewNote: Note = {
+  ...header,
   reason: 'review-blocking',
   task: 2,
   round: 1,
@@ -67,7 +70,7 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
 });
 
 test('QA is told the level its note asks for', () => {
-  const block = rulesBlock(invocation('qa', { note: { reason: 'qa-level', level: 3 }, notePath: 'n.md' }));
+  const block = rulesBlock(invocation('qa', { note: { ...header, reason: 'qa-level', level: 3 }, notePath: 'n.md' }));
   assert.match(block, /Give "level: 3", the level the note asks for\./);
   assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
 });
@@ -111,7 +114,7 @@ test('a proof key asks for the command and its result, and whether the command m
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
-  const block = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
+  const block = rulesBlock(invocation('investigator', { note: { ...header, reason: 'root-cause' }, notePath: 'n.md' }));
   assert.match(block, /- reproduce, required: "reproduce: <command> — <result>"; the command must fail/);
   assert.match(
     block,
@@ -189,11 +192,13 @@ function examplesIn(block: string): number {
 }
 
 test('each session sees exactly one example, the one that best matches it', () => {
-  const rootCause = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
+  const rootCause = rulesBlock(
+    invocation('investigator', { note: { ...header, reason: 'root-cause' }, notePath: 'n.md' }),
+  );
   assert.match(rootCause, /^reproduce: /m);
   assert.doesNotMatch(rootCause, /^path: /m);
   const investigate = rulesBlock(
-    invocation('investigator', { note: { reason: 'investigate', about: 'x' }, notePath: 'n.md' }),
+    invocation('investigator', { note: { ...header, reason: 'investigate', problem: 'x' }, notePath: 'n.md' }),
   );
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));

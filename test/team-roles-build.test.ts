@@ -106,6 +106,8 @@ test('Engineer: a card with no design allows any changed file', () => {
   assert.equal('kind' in read, true);
 });
 
+const header = { from: 'reviewer', to: 'reviewer', about: { role: null, task: 1, round: 2 } } as const;
+
 const RANGE = 'aaaaaaa..bbbbbbb';
 const BLOCKING = '- blocking: R1 lib/csv.ts:3 the separator is hard-coded';
 
@@ -150,6 +152,7 @@ test('Reviewer: a finding location written with ./ matches the changed file', ()
 test('Reviewer: previous missing an id from the note is refused', () => {
   const finding = { severity: 'blocking', location: 'lib/csv.ts:3', text: 'wrong' } as const;
   const note: Note = {
+    ...header,
     reason: 'review-blocking',
     task: 1,
     round: 1,

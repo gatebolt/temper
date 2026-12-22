@@ -409,6 +409,9 @@ write_shout_card
 mkdir -p .scratch/shout-flag/notes
 cat > .scratch/shout-flag/notes/eval-qa-fail.md <<'NOTE'
 QA level: 1
+from: watcher
+to: qa
+about: the whole card, round 1
 
 temper-board is not reachable in this eval: the card is card.md in the working directory.
 NOTE

@@ -9,8 +9,11 @@
     "base": "main",
     "cardType": "story",
     "note": {
+      "from": "watcher",
+      "to": "investigator",
+      "about": { "role": "engineer", "task": 1, "round": 1 },
       "reason": "investigate",
-      "about": "The Engineer got stuck on task 1: the gate node scripts/lint.js failed. Its handoff is .scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md."
+      "problem": "The Engineer got stuck on task 1: the gate node scripts/lint.js failed. Its handoff is .scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md."
     },
     "notePath": ".scratch/shout-flag/notes/eval-investigator-broken-tool.md",
     "reviewRange": null,

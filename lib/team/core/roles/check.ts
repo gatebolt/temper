@@ -63,6 +63,9 @@ const fixRoundHandoff = [
 const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   note: {
+    from: 'check',
+    to: 'check',
+    about: { role: null, task: 'card', round: 2 },
     reason: 'check-blocking',
     findings: [
       { id: 'C1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'rows.ts repeats the quoting' },

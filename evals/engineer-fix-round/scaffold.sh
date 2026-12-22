@@ -396,6 +396,10 @@ write_shout_card "$extra_criterion"
 mkdir -p .scratch/shout-flag/notes
 cat > .scratch/shout-flag/notes/eval-engineer-fix-round.md <<'NOTE'
 Review blocking on task 1, round 1:
+from: reviewer
+to: engineer
+about: task 1, round 2
+findings:
 - blocking: R1 src/greet.js:1 an empty name prints "Hello, !" instead of greeting the world, as C3 asks
 
 temper-board is not reachable in this eval: the card is card.md in the working directory.

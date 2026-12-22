@@ -46,6 +46,8 @@ function qaLines({
   ];
 }
 
+const header = { from: 'watcher', to: 'qa', about: { role: null, task: 'card', round: 1 } } as const;
+
 function qa(changes: Qa, note: Note | null = null): Read {
   return read('qa', qaLines(changes), { note });
 }
@@ -110,8 +112,8 @@ for (const [what, changes, reason] of [
 }
 
 for (const note of [
-  { reason: 'qa-level', level: 1 },
-  { reason: 'qa-failed', level: 1, failures: ['C1'] },
+  { ...header, reason: 'qa-level', level: 1 },
+  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'] },
 ] satisfies Note[]) {
   test(`QA: a level other than the ${note.reason} note's is refused`, () => {
     assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');
@@ -119,7 +121,10 @@ for (const note of [
 }
 
 test('QA: with no note level, any level is accepted', () => {
-  assert.equal('kind' in qa({ level: '3' }, { reason: 'answer', text: 'yes' }), true);
+  assert.equal(
+    'kind' in qa({ level: '3' }, { ...header, reason: 'answer', questions: ['which port?'], answer: 'yes' }),
+    true,
+  );
 });
 
 const GATES = facts.gates.map((gate) => `${gate} — clean`);
@@ -165,8 +170,8 @@ test('Check: blocking with no blocking finding is refused', () => {
   assertRefused(check(GATES, 'blocking'), 'check', 'verdict: blocking needs at least one blocking finding');
 });
 
-const ROOT_CAUSE: Note = { reason: 'root-cause' };
-const INVESTIGATE: Note = { reason: 'investigate', about: 'the watcher stops' };
+const ROOT_CAUSE: Note = { ...header, reason: 'root-cause' };
+const INVESTIGATE: Note = { ...header, reason: 'investigate', problem: 'the watcher stops' };
 const EVIDENCE = ['evidence:', '- lib/csv.ts:3 — the comma is written raw', '- git log -1 -- lib/csv.ts – one commit'];
 const ROOT_CAUSE_LINES = [
   'cause: fields are not quoted',

@@ -4,14 +4,18 @@ import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, noteText } from '../lib/team/core/note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Finding, HandoffFacts, Note } from '../lib/team/core/types.ts';
+import type { Finding, HandoffFacts, Note, NoteHeader } from '../lib/team/core/types.ts';
+
+const about = { role: null, task: 2, round: 1 } as const;
+const header: NoteHeader = { from: 'engineer', to: 'architect', about };
+const headerText = 'from: engineer\nto: architect\nabout: task 2, round 1';
 
 const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;
 
 for (const note of [
-  { reason: 'review-blocking', task: 2, round: 1, findings: [finding, { ...finding, id: 'R4' }] },
-  { reason: 'check-blocking', findings: [finding, { ...finding, id: 'R4' }] },
-  { reason: 'docs-blocking', findings: [finding, { ...finding, id: 'R4' }] },
+  { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [finding, { ...finding, id: 'R4' }] },
+  { ...header, reason: 'check-blocking', findings: [finding, { ...finding, id: 'R4' }] },
+  { ...header, reason: 'docs-blocking', findings: [finding, { ...finding, id: 'R4' }] },
 ] satisfies Note[]) {
   test(`findingIdsOf: a ${note.reason} note gives its finding ids in order`, () => {
     assert.deepEqual(findingIdsOf(note), ['R1', 'R4']);
@@ -20,8 +24,8 @@ for (const note of [
 
 for (const note of [
   null,
-  { reason: 'answer', text: 'use port 8080' },
-  { reason: 'root-cause' },
+  { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
+  { ...header, reason: 'root-cause' },
 ] satisfies (Note | null)[]) {
   test(`findingIdsOf: ${note === null ? 'no note' : `a ${note.reason} note`} gives no ids`, () => {
     assert.deepEqual(findingIdsOf(note), []);
@@ -32,44 +36,87 @@ const blocking: Finding = { id: 'R1', severity: 'blocking', location: 'src/a.ts:
 const minor: Finding = { id: 'R2', severity: 'minor', location: null, text: 'the name says nothing' };
 const findingLines = '- blocking: R1 src/a.ts:4 the port is hard-coded\n- minor: R2 the name says nothing';
 
-const texts: readonly [Note, string][] = [
+const texts: readonly [string, Note, string][] = [
   [
-    { reason: 'review-blocking', task: 2, round: 1, findings: [blocking, minor] },
-    `Review blocking on task 2, round 1:\n${findingLines}`,
+    'a review-blocking note',
+    { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [blocking, minor] },
+    `Review blocking on task 2, round 1:\n${headerText}\nfindings:\n${findingLines}`,
   ],
-  [{ reason: 'docs-blocking', findings: [blocking, minor] }, `Docs blocking:\n${findingLines}`],
   [
-    { reason: 'qa-failed', level: 2, failures: ['C1 fail — empty file', 'the docs name no flag'] },
-    'QA level 2 failed:\n- C1 fail — empty file\n- the docs name no flag',
+    'a docs-blocking note',
+    { ...header, reason: 'docs-blocking', findings: [blocking, minor] },
+    `Docs blocking:\n${headerText}\nfindings:\n${findingLines}`,
   ],
-  [{ reason: 'check-blocking', findings: [blocking, minor] }, `Check blocking:\n${findingLines}`],
-  [{ reason: 'land-failed', detail: 'the branch is behind main' }, 'Land failed:\nthe branch is behind main'],
-  [{ reason: 'ci-failed', log: 'not ok 1\n  expected: 2\ndone' }, 'CI failed:\nnot ok 1\n  expected: 2\ndone'],
-  [{ reason: 'conflict', files: ['lib/a.ts', 'lib/b.ts'] }, 'Conflict:\n- lib/a.ts\n- lib/b.ts'],
-  [{ reason: 'answer', text: 'use port 8080' }, 'Answer:\nuse port 8080'],
-  [{ reason: 'qa-level', level: 3 }, 'QA level: 3'],
-  [{ reason: 'wip-saved', commit: '4f1c2ab' }, 'WIP saved:\n4f1c2ab'],
-  [{ reason: 'root-cause' }, 'Root cause:'],
   [
-    { reason: 'investigate', about: 'the typecheck gate fails on every card' },
-    'Investigate:\nthe typecheck gate fails on every card',
+    'a qa-failed note',
+    { ...header, reason: 'qa-failed', level: 2, failures: ['C1 fail — empty file', 'the docs name no flag'] },
+    `QA level 2 failed:\n${headerText}\nfailures:\n- C1 fail — empty file\n- the docs name no flag`,
   ],
-  [{ reason: 'question', from: 'engineer', question: 'which port?' }, 'Question:\nfrom: engineer\nwhich port?'],
+  [
+    'a check-blocking note',
+    { ...header, reason: 'check-blocking', findings: [blocking, minor] },
+    `Check blocking:\n${headerText}\nfindings:\n${findingLines}`,
+  ],
+  [
+    'a land-failed note',
+    { ...header, reason: 'land-failed', detail: 'the branch is behind main' },
+    `Land failed:\n${headerText}\ndetail: the branch is behind main`,
+  ],
+  [
+    'a ci-failed note',
+    { ...header, reason: 'ci-failed', log: 'not ok 1\n  expected: 2\ndone' },
+    `CI failed:\n${headerText}\nlog: not ok 1\n  expected: 2\ndone`,
+  ],
+  [
+    'a conflict note',
+    { ...header, reason: 'conflict', files: ['lib/a.ts', 'lib/b.ts'] },
+    `Conflict:\n${headerText}\nfiles:\n- lib/a.ts\n- lib/b.ts`,
+  ],
+  [
+    'an answer to one question',
+    { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
+    `Answer:\n${headerText}\nquestion: which port?\nanswer: 8080`,
+  ],
+  [
+    'an answer to two questions',
+    { ...header, reason: 'answer', questions: ['which port?', 'which host?'], answer: '8080 on localhost' },
+    `Answer:\n${headerText}\nquestion:\n- which port?\n- which host?\nanswer: 8080 on localhost`,
+  ],
+  ['a qa-level note', { ...header, reason: 'qa-level', level: 3 }, `QA level: 3\n${headerText}`],
+  [
+    'a wip-saved note',
+    { ...header, reason: 'wip-saved', commit: '4f1c2ab' },
+    `WIP saved:\n${headerText}\ncommit: 4f1c2ab`,
+  ],
+  ['a root-cause note', { ...header, reason: 'root-cause' }, `Root cause:\n${headerText}`],
+  [
+    'an investigate note',
+    { ...header, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
+    `Investigate:\n${headerText}\nproblem: the typecheck gate fails on every card`,
+  ],
+  [
+    'a note with one question',
+    { ...header, reason: 'question', questions: ['which port?'] },
+    `Question:\n${headerText}\nquestion: which port?`,
+  ],
+  [
+    'a note with two questions',
+    { ...header, reason: 'question', questions: ['which port?', 'which host?'] },
+    `Question:\n${headerText}\nquestion:\n- which port?\n- which host?`,
+  ],
 ];
 
-for (const [note, text] of texts) {
-  test(`noteText: a ${note.reason} note`, () => {
+for (const [what, note, text] of texts) {
+  test(`noteText: ${what}`, () => {
     assert.equal(noteText(note), text);
   });
 }
 
-const reviewNote: Note = { reason: 'review-blocking', task: 2, round: 1, findings: [blocking, minor] };
+const reviewNote: Note = { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [blocking, minor] };
 
 test('noteText: its finding lines read back as the findings they came from', () => {
-  const items = noteText(reviewNote)
-    .split('\n')
-    .slice(1)
-    .map((line) => line.slice('- '.length));
+  const lines = noteText(reviewNote).split('\n');
+  const items = lines.slice(lines.indexOf('findings:') + 1).map((line) => line.slice('- '.length));
   assert.deepEqual(readFindings(items, 'R'), [blocking, minor]);
 });
 

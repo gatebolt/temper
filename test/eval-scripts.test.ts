@@ -67,13 +67,28 @@ test('a case file with a wrong value is refused, naming the key', () => {
   assert.throws(() => readEvalCase(file), { message: `${file}: invocation.round is not a whole number above 0` });
 });
 
-test("a note without its reason's own fields is refused", () => {
-  const note = { reason: 'answer' };
-  const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
-  assert.throws(() => readEvalCase(file), {
-    message: `${file}: invocation.note is not null or a note with its reason's fields`,
+const header = { from: 'architect', to: 'engineer', about: { role: null, task: 'card', round: 1 } } as const;
+const answerNote = {
+  ...header,
+  reason: 'answer',
+  questions: ['How should it greet'],
+  answer: 'With a comma.',
+} as const;
+
+for (const [what, note] of [
+  ["without its reason's own fields", { ...header, reason: 'answer' }],
+  ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
+  ['from a party that does not exist', { ...answerNote, from: 'manager' }],
+  ['to someone who is not a role', { ...answerNote, to: 'user' }],
+  ['about task 0', { ...answerNote, about: { role: null, task: 0, round: 1 } }],
+] as const) {
+  test(`a note ${what} is refused`, () => {
+    const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.note is not null or a note with its header and its reason's fields`,
+    });
   });
-});
+}
 
 test('a note path with no note is refused', () => {
   const file = caseFile({ ...architectCase, invocation: { ...invocation, notePath: 'n.md' } });
@@ -108,14 +123,13 @@ test('a changed scaffold part makes the scaffold stale', () => {
 });
 
 test('the scaffold writes the note at its path and tags where the run starts', () => {
-  const note = { reason: 'answer', text: 'Greet with a comma.' } as const;
   const notePath = '.scratch/greet-name/notes/eval-architect.md';
-  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note, notePath } });
+  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note: answerNote, notePath } });
   writeCaseFiles(evals);
   const workspace = tempDir('workspace-');
   const run = spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(note)}\n`));
+  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(answerNote)}\n`));
   assert.equal(git(workspace, 'tag', '--list'), 'eval-start\n');
 });
 

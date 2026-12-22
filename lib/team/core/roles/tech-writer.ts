@@ -1,6 +1,6 @@
+import { missingProblem } from '../conditional-keys.ts';
 import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
-import { missingProblem } from '../conditional-keys.ts';
 import { DASH, repoPath } from '../line-format.ts';
 import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
@@ -67,6 +67,9 @@ const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   changedFiles: ['README.md'],
   note: {
+    from: 'tech-writer',
+    to: 'tech-writer',
+    about: { role: null, task: 'card', round: 2 },
     reason: 'docs-blocking',
     findings: [HELP_TEXT_FINDING],
   },

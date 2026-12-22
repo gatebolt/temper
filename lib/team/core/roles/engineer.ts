@@ -55,6 +55,9 @@ const fixHandoff = [
 ].join('\n');
 
 const reviewNote: Note = {
+  from: 'reviewer',
+  to: 'engineer',
+  about: { role: null, task: 1, round: 2 },
   reason: 'review-blocking',
   task: 1,
   round: 1,

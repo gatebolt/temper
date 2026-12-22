@@ -55,7 +55,10 @@ function messageFor(role: Role, facts: HandoffFacts): string {
   return startMessage({ shared: brief(SHARED), role: brief(role) }, invocationFor(role, facts));
 }
 
+const header = { from: 'check', to: 'engineer', about: { role: null, task: 'card', round: 2 } } as const;
+
 const fixNote: Note = {
+  ...header,
   reason: 'check-blocking',
   findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
 };

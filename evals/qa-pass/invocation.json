@@ -9,6 +9,9 @@
     "base": "main",
     "cardType": "story",
     "note": {
+      "from": "watcher",
+      "to": "qa",
+      "about": { "role": null, "task": "card", "round": 1 },
       "reason": "qa-level",
       "level": 1
     },

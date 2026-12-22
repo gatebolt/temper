@@ -11,3 +11,11 @@ export const LOCATION = '[^\\s:]+:\\d+';
 export function fileOfLocation(location: string): string {
   return repoPath(location.slice(0, location.lastIndexOf(':')));
 }
+
+export function listLines(key: string, items: readonly string[]): string[] {
+  return [`${key}:`, ...items.map((item) => `- ${item}`)];
+}
+
+export function valueOrListLines(key: string, values: readonly string[]): string[] {
+  return values.length === 1 ? [`${key}: ${values[0]}`] : listLines(key, values);
+}

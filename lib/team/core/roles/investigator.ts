@@ -22,6 +22,8 @@ function keys({ note }: RoleContext): readonly KeyRule[] {
   return note?.reason === 'root-cause' ? ROOT_CAUSE_KEYS : INVESTIGATE_KEYS;
 }
 
+const fromWatcher = { from: 'watcher', to: 'investigator', about: { role: null, task: 'card', round: 1 } } as const;
+
 const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };
 
 const rootCauseHandoff = [
@@ -52,10 +54,13 @@ export const investigator: RoleSpec = {
   keys,
   validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
   examples: [
-    { text: rootCauseHandoff, facts: { ...bugFacts, note: { reason: 'root-cause' } } },
+    { text: rootCauseHandoff, facts: { ...bugFacts, note: { ...fromWatcher, reason: 'root-cause' } } },
     {
       text: investigateHandoff,
-      facts: { ...bugFacts, note: { reason: 'investigate', about: 'the typecheck gate fails on every card' } },
+      facts: {
+        ...bugFacts,
+        note: { ...fromWatcher, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
+      },
     },
   ],
 };

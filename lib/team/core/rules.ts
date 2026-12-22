@@ -1,16 +1,17 @@
 import { cardFilesSection, scratchDir } from './card-files.ts';
+import { shapeOf } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
-import { shapeOf } from './conditional-keys.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
+import { taskText } from './parties.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
-import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
+import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
@@ -41,12 +42,8 @@ function sessionSection({ role, ticket, task, round, base }: Invocation): string
   return [
     '## The rules for this session',
     '',
-    `You are the ${ROLE_NAMES[role]} on card ${ticket}, ${workOn(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
+    `You are the ${ROLE_NAMES[role]} on card ${ticket}, ${taskText(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
   ].join('\n');
-}
-
-function workOn(task: TaskRef): string {
-  return task === 'card' ? 'the whole card' : `task ${task}`;
 }
 
 function noteSection({ note, notePath }: Invocation): string {
