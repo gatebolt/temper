@@ -18,10 +18,8 @@ type SessionToSpawn = Pick<SettingsChoices, 'clone' | 'projectId' | 'boardAccess
   sessionId: string;
   cwd: string;
   settingsFile: string;
-  // The folder Safety Net is installed in.
   safetyNetDir: string;
-  // The session's own key, not the user's.
-  keyFile: string;
+  sessionKeyFile: string;
 };
 
 // Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.
@@ -92,7 +90,6 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     botFile: botFilePath(o.home),
   });
 
-// Writes the files the session needs, and says how to start it.
 export function sessionSpawn(o: CycleOptions, session: SessionToSpawn): Spawn {
   const { settingsPath, envFile } = writeSettings(o, session);
   const wrappers = writeWrappers(o);
@@ -111,7 +108,7 @@ export function sessionSpawn(o: CycleOptions, session: SessionToSpawn): Spawn {
       GIT_CONFIG_GLOBAL: writeSessionGitConfig(o),
       GIT_CONFIG_NOSYSTEM: '1',
       ...cardHookEnv(writeHooks(o)),
-      TEMPER_KANEO_KEY_FILE: session.keyFile,
+      TEMPER_KANEO_KEY_FILE: session.sessionKeyFile,
       TEMPER_SESSION_ID: session.sessionId,
     },
   };

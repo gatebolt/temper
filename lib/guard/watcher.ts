@@ -1,5 +1,5 @@
-// What npm, node and the like start. The watcher's own command is refused there: a card never stops, starts or sets it
-// up. temper-board found there is rechecked, so the board's rules hold however it is started.
+// A card never stops, starts or sets up the watcher, itself or through npm, node and the like. A temper-board started
+// that way is rechecked, so the board's rules hold however it is started.
 import path from 'node:path';
 import { deny } from './deny.ts';
 import { SHELLS } from './shell.ts';

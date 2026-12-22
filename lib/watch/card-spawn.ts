@@ -35,7 +35,7 @@ export const onVm = (
     settingsFile: cardSettingsPath(o, card.ticket),
     boardAccess: 'write',
     safetyNetDir: m.safetyNet as string,
-    keyFile,
+    sessionKeyFile: keyFile,
   });
 
 export function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: CardState, how: Spawn) {

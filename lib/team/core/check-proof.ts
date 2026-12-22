@@ -42,6 +42,7 @@ export type Evidence = {
 type Rule = (handoff: DoneHandoff, evidence: Evidence) => ProofProblem | null;
 type FailedTest = Run & { tests: readonly string[]; claim: CommandProof };
 
+// Order matters: later rules take for granted what earlier ones checked, such as that every command has a run.
 const RULES: readonly Rule[] = [
   everySkillWasLoaded,
   everyCommandIsWrittenToHaveOneResult,

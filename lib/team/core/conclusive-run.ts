@@ -24,7 +24,6 @@ export function matchRun(written: string, logged: string): RunMatch {
   return reason === null ? 'conclusive' : { inconclusive: reason };
 }
 
-// The operator that keeps written commands from having one clear result, however they are run.
 export function unclearOperator(commands: readonly ShellCommand[]): string | null {
   const unclear = commands.find(({ operator }, index) => {
     return operator === '&' || (operator !== '&&' && index < commands.length - 1);

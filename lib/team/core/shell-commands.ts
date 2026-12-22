@@ -1,7 +1,7 @@
 import { repoPath } from './line-parts.ts';
 
-// One simple command, and the operator that joins it to the next. Only its text has the redirections that can't
-// change its result: those of its output, and no input.
+// `words` leaves out the redirections that can't change the result (of output, or input from /dev/null); `text` keeps
+// them.
 export type ShellCommand = { text: string; words: readonly string[]; operator: string | null };
 
 type Token = { kind: 'blank' | 'operator' | 'redirection' | 'word'; start: number; end: number };

@@ -22,7 +22,6 @@ export function splitBySession(
   return { ofRound: commits.filter((commit) => !isOfOthers(commit)), ofOthers: commits.filter(isOfOthers) };
 }
 
-// A file that both touched counts, and so does one that no commit explains.
 export function withoutFilesOnlyOthersTouched(
   changed: readonly string[],
   touched: { byRound: ReadonlySet<string>; byOthers: ReadonlySet<string> },

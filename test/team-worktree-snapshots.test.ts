@@ -331,7 +331,7 @@ test('snapshots taken at once, while the role commits, disturb neither each othe
 function withSubmodule() {
   const card = linkedWorktree();
   const library = makeRepo(join(card.base, 'library'), { files: { 'b.txt': 'one\n' } });
-  // Only this command may clone from a local path.
+  // git won't clone a submodule from a local path unless told it may.
   git(card.worktree, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'sub');
   git(card.worktree, 'commit', '-qm', 'submodule');
   return { ...card, nested: join(card.worktree, 'sub') };

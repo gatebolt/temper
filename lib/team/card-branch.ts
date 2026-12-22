@@ -41,7 +41,7 @@ export function changedFiles(worktree: string, range: string): string[] {
   return filesBetween(worktree, from, to);
 }
 
-// The watcher fetches the base to origin/*, where a card's worktree starts and what a conflict is merged from.
+// origin/*, not the local branch: that is where the watcher fetches the base to.
 export function roundSince(worktree: string, startCommit: string, base: string): Round {
   const mergeBase = (one: string, other: string) => git(worktree, ['merge-base', one, other]).trim();
   const baseCommit = mergeBase('HEAD', `refs/remotes/origin/${base}`);

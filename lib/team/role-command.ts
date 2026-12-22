@@ -47,7 +47,7 @@ export function roleCommand(
     boardAccess: 'read',
     snapshots: { worktree, file: files.snapshots },
     safetyNetDir,
-    keyFile,
+    sessionKeyFile: keyFile,
   });
   return {
     ...spawn,

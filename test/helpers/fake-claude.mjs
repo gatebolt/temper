@@ -118,7 +118,6 @@ const answer = (id, content, toolUseResult, fields = {}) => {
   print({ type: 'user', message, parent_tool_use_id: null });
 };
 const fail = (id, content) => answer(id, content, 'Error: ' + content, { is_error: true });
-// Why a hook blocks the call, or null.
 const blockedBy = ({ command, onFailure }, input) => {
   const ran = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(input), encoding: 'utf8' });
   if (ran.status !== 0) return ran.status === 2 || onFailure === 'block' ? ran.stderr.trim() : null;

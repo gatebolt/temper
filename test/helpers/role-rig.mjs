@@ -42,7 +42,7 @@ function fakeSafetyNet(base) {
   return join(base, 'safety-net');
 }
 
-// A repo with a card's worktree, a home and a fake claude of its own, to start roles in.
+// Each rig has its own repo, home, fake claude script and log.
 export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
   const base = tempDir('temper-role-');
   const home = join(base, 'home');
@@ -112,5 +112,4 @@ export async function ended(session) {
   return session.poll();
 }
 
-// An action that waits for the file.
 export const until = (file) => ({ sh: `while [ ! -e '${file}' ]; do sleep 0.01; done` });
