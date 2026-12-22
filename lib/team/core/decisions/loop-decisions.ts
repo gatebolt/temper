@@ -1,4 +1,3 @@
-import { needsAnswer } from '../roles/answer.ts';
 import type { DoneHandoff, Party, Restart, TaskRef } from '../types.ts';
 import { isBlocking } from './card-history.ts';
 import type { Counters, LoopKey, SessionPlan, UnreadAnswer } from './types.ts';
@@ -28,29 +27,26 @@ export function withDecisionKept(counters: Counters, answer: UnreadAnswer): Coun
 export function withoutSettledLoop(counters: Counters, result: DoneHandoff): Counters {
   const settled = loopJudgedBy(result.role, result.task);
   if (settled === null || isBlocking(result)) return counters;
+  const { lastRaised } = counters;
   return {
     ...counters,
+    lastRaised: lastRaised?.loop === settled ? null : lastRaised,
     decidedLoops: counters.decidedLoops.filter((loop) => loop !== settled),
     loopDecisions: counters.loopDecisions.filter(({ loop }) => loop !== settled),
   };
 }
 
-export function decisionsNotYetGiven(
-  session: SessionPlan,
-  { loopDecisions }: Counters,
-  given: readonly Restart[],
-): UnreadAnswer[] {
-  const loops = loopsOf(session);
-  return loopDecisions
-    .filter(({ loop }) => loops.includes(loop))
-    .map(({ answer }) => answer)
-    .filter((answer) => !given.some((restart) => isSameAnswer(restart, answer)));
+export function decisionsFor(session: SessionPlan, { loopDecisions }: Counters): UnreadAnswer[] {
+  return loopDecisions.filter(({ loop }) => concerns(loop, session)).map(({ answer }) => answer);
 }
 
-// A session belongs to the loop it judges, and to the loop whose findings its note tells it to fix.
-function loopsOf({ role, task, note }: SessionPlan): (LoopKey | null)[] {
-  const judged = loopJudgedBy(role, task);
-  return note === null || needsAnswer(note) ? [judged] : [judged, loopJudgedBy(note.from, task)];
+export function notYetGiven(answers: readonly UnreadAnswer[], given: readonly Restart[]): UnreadAnswer[] {
+  return answers.filter((answer) => !given.some((restart) => isSameAnswer(restart, answer)));
+}
+
+// The review of a plan task concerns that task alone; every other loop is about the whole card.
+function concerns(loop: LoopKey, { task }: SessionPlan): boolean {
+  return loop === `review:${task}` || (task === 'card' && !loop.startsWith('review:'));
 }
 
 function isSameAnswer(restart: Restart, { from, questions, answer }: UnreadAnswer): boolean {

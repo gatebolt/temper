@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DOCS_ONLY } from '../lib/team/core/decisions/pipeline.ts';
 import type { BlockingFinding } from '../lib/team/core/types.ts';
-import { C1, DOCUMENTED, done, failedQa, fixed, PLANNED, R1, still } from './helpers/team-cards.ts';
-import { answered, assertBlocks, MOVED_TO_READY, sessionOf } from './helpers/team-decision.ts';
+import { C1, DOCUMENTED, done, failedQa, fixed, PLANNED, R1, still, TESTED } from './helpers/team-cards.ts';
+import { answered, assertBlocks, kinds, MOVED_TO_READY, sessionOf } from './helpers/team-decision.ts';
 import {
   answers,
   asks,
+  change,
   crash,
   failsQa,
   finds,
@@ -159,4 +160,72 @@ test('the answer of the user on a docs-only Chore reaches the Tech writer and th
   assert.deepEqual([writer, check].map(workerIn), ['tech-writer card r3', 'check card r3']);
   assert.deepEqual([timesRead(writer, RULING), timesRead(check, RULING)], [1, 1]);
   assert.equal(sessionOf(check.last).restarts.length, 1);
+});
+
+test('a decision on a second blocking Check is read by every role on the card until the Check is clean', () => {
+  const handoffs = [
+    ...TESTED,
+    done('check', 'card', 1, undefined, [C1]),
+    done('engineer', 'card', 1),
+    done('reviewer', 'card', 1),
+    done('qa', 'card', 2),
+  ];
+  const engineer = finish(finish(openScene({ handoffs }), finds([C1], [still(C1)])), answers(DECISION));
+  const reviewer = finish(engineer, writes());
+  const engineerAgain = finish(reviewer, finds([R1]));
+  const reviewerAgain = finish(engineerAgain, writes());
+  const qa = play(finish(reviewerAgain, finds([], [fixed(R1)])), BASE_MERGED);
+  const check = finish(qa, writes());
+  const readers = [engineer, reviewer, engineerAgain, reviewerAgain, qa, check];
+  assert.deepEqual(readers.map(workerIn), [
+    'engineer card r2',
+    'reviewer card r2',
+    'engineer card r3',
+    'reviewer card r3',
+    'qa card r3',
+    'check card r3',
+  ]);
+  assert.deepEqual(
+    readers.map((scene) => timesRead(scene, DECISION)),
+    readers.map(() => 1),
+  );
+  assert.deepEqual(readBy(reviewer), [
+    'Answer:',
+    'from: architect',
+    'to: reviewer',
+    'about: the whole card, round 2',
+    'question: the same finding is still open after 2 rounds',
+    `answer: ${DECISION}`,
+  ]);
+  const clean = finish(check, finds([], [fixed(C1)]));
+  assert.equal(kinds(clean.last).at(-1), 'ready-to-land');
+  assert.deepEqual(clean.last.counters.loopDecisions, []);
+});
+
+test('a decision about the review of a task is not read by anyone on the whole card', () => {
+  const asked = finish(decided(), asks('architect', 'Which file?'));
+  assert.equal(workerIn(asked), 'architect card r2');
+  assert.equal(timesRead(asked, DECISION), 0);
+});
+
+test('a decision is read once by an expert whose asker was dropped with the docs-only label', () => {
+  const handoffs = [
+    done('tech-writer', 'card', 1),
+    done('check', 'card', 1, undefined, [C1]),
+    done('tech-writer', 'card', 2),
+  ];
+  const chore = openScene({ type: 'chore', labels: [DOCS_ONLY], plan: null, handoffs });
+  const writer = play(finish(chore, finds([C1], [still(C1)])), answered(RULING));
+  const architect = finish(writer, asks('architect', 'Which file?'));
+  assert.deepEqual([workerIn(architect), timesRead(architect, RULING)], ['architect card r1', 1]);
+  const again = crash(change(architect, { labels: [] }));
+  assert.deepEqual([workerIn(again), timesRead(again, RULING)], ['architect card r1', 1]);
+});
+
+test('an answer that comes after the loop has ended is no decision for it', () => {
+  const blocked = finish(finish(decided(), writes()), finds([R2], [fixed(R1)]));
+  const review = finish(play(blocked, answered(RULING)), writes());
+  const next = finish(review, finds([], [fixed(R2)]));
+  const late = play(next, answered('and trim it', '2026-12-22T12:00:00Z'));
+  assert.deepEqual(late.last.counters.loopDecisions, []);
 });
