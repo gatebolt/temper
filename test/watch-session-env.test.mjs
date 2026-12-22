@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isStateName } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { BOT_PASSWORD, ROOT, TOKEN, botKeys, done, fake, git, setup } from './helpers/watch-setup.mjs';
+import { readVersion } from '../lib/version.ts';
+import { BOT_PASSWORD, ROOT, TOKEN, botKeys, done, fake, git, pluginOf, setup } from './helpers/watch-setup.mjs';
 test('the card session gets its settings, wrappers and env, and never the Kaneo token', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
   assert.equal(await runCycle(t.opts), 'ran');
@@ -53,6 +54,26 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
     ['1', 'core.hooksPath', join(t.home, '.local', 'share', 'temper-watch', 'hooks')]);
   assert.ok(existsSync(join(t.state, 'safety-net', 'rules', 'temper', 'rulebook.json')), 'Safety Net config written');
   assert.deepEqual(readdirSync(t.state).filter((name) => !isStateName(name)), [], 'temper uninstall would not know these');
+});
+
+test('a shared script is replaced whole, never emptied first', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  assert.equal(await runCycle(t.opts), 'ran');
+  const share = join(t.home, '.local', 'share', 'temper-watch');
+  const scripts = [join(share, 'bin', 'temper-board'), join(share, 'hooks', 'commit-msg')].map((file) => {
+    const held = `${file}.held`;
+    linkSync(file, held);
+    return { file, held, first: readFileSync(file, 'utf8') };
+  });
+  // Another plugin folder, so the second session writes other text than the first.
+  const { pluginDir } = pluginOf(t, readVersion(ROOT));
+  assert.equal(await runCycle({ ...t.opts, pluginDir }), 'ran');
+  assert.equal(t.calls().length, 2);
+  for (const { file, held, first } of scripts) {
+    assert.equal(readFileSync(held, 'utf8'), first);
+    assert.ok(readFileSync(file, 'utf8').includes(pluginDir), file);
+    assert.notEqual(statSync(file).ino, statSync(held).ino, file);
+  }
 });
 
 test('with no plugin dir given, the card session gets the package that runs the watcher', async () => {
