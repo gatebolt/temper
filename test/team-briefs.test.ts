@@ -293,3 +293,13 @@ test("the tech lead plans no docs-only task: the docs are the Tech writer's", ()
     /The docs belong to the Tech writer, who runs after the tasks, so no task is only docs\./,
   );
 });
+
+test('the engineer is told which files are its tests, and who adds one the plan lacks', () => {
+  const engineer = brief('engineer');
+  assert.match(engineer, /The task's tests are the files under `- Tests:` in the plan\. Every other file is code\./);
+  assert.match(engineer, /a test file the plan lacks, goes to the Tech lead/);
+});
+
+test('the check is told to run the gates on the code as committed', () => {
+  assert.match(brief('check'), /Run them on the code as committed, and leave no changed or new file behind\./);
+});

@@ -148,6 +148,13 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
   );
 });
 
+test('a role with proof is told how to run each command it lists', () => {
+  const rule =
+    'Run each in the foreground, on its own and exactly as listed, with nothing before or after it except `cd <folder> &&`.';
+  const withProof = ROLES.filter((role) => rulesBlock(invocation(role)).includes(rule));
+  assert.deepEqual(withProof, ['engineer', 'check', 'investigator']);
+});
+
 test('a role with proof is told to run and write each command bare, since its exit code is the proof', () => {
   assert.match(
     rulesBlock(invocation('engineer')),

@@ -26,7 +26,7 @@ Read the card, the repo and its history.
 
 ## Evidence
 
-Each piece of evidence is a command you ran with what it printed, or a file and line with what it shows. Code checks the commands against your session log, so copy each as you ran it. Leave out what you guessed, or mark the cause as unproven and say what would prove it.
+Each piece of evidence is a command you ran with what it printed, or a file and line with what it shows. Leave out what you guessed, or mark the cause as unproven and say what would prove it.
 
 When a skill has a phase for finding the cause and a phase for fixing, follow only the first.
 

@@ -79,7 +79,7 @@ Read the card, the repo and its history.
 
 ## Evidence
 
-Each piece of evidence is a command you ran with what it printed, or a file and line with what it shows. Code checks the commands against your session log, so copy each as you ran it. Leave out what you guessed, or mark the cause as unproven and say what would prove it.
+Each piece of evidence is a command you ran with what it printed, or a file and line with what it shows. Leave out what you guessed, or mark the cause as unproven and say what would prove it.
 
 When a skill has a phase for finding the cause and a phase for fixing, follow only the first.
 
@@ -108,6 +108,7 @@ The handoff holds only these keys and their `- ` items, nothing else. Say anythi
 The last line is `done`, alone.
 
 Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
+Run each in the foreground, on its own and exactly as listed, with nothing before or after it except `cd <folder> &&`.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 
