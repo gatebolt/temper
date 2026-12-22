@@ -13,6 +13,7 @@ import { blockWithNoRule } from './next-action.ts';
 import { pauseOrTakeNextAction, pausedBefore } from './pause-or-next-action.ts';
 import { ask, bringAnswer } from './questions.ts';
 import { actOnLook } from './quiet-sessions.ts';
+import { aboutSession } from './session-plans.ts';
 import { stopLook } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, EventSituation, Session, TeamSettings } from './types.ts';
 
@@ -105,9 +106,8 @@ function withoutReviewedCardFix(counters: Counters, result: DoneHandoff): Counte
 }
 
 function blockAsSplit(facts: CardFacts, counters: Counters, session: Session): Decision {
-  const { role, task, round } = session;
   const why = `${roleAtWork(session)} split the card`;
-  return blockWithNoRule(facts, counters, { event: 'session-ended', why, about: { role, task, round } });
+  return blockWithNoRule(facts, counters, { event: 'session-ended', why, about: aboutSession(session) });
 }
 
 function handoffsWith({ handoffs }: CardFacts, result: DoneHandoff): CardFacts['handoffs'] {

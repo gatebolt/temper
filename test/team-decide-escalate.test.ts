@@ -258,6 +258,18 @@ test('a decision needed at a usage limit is asked for once the card is claimed a
   assert.equal(workerIn(play(paused, CLAIMED)), 'tech-lead card r2');
 });
 
+for (const [what, fields] of [
+  ['a look', { look: 'working', progress: 'yes' }],
+  ['an investigation', { path: 'A', affects: 'this card' }],
+] as const) {
+  test(`${what} written after a blocking review does not hide that it needs a decision`, () => {
+    const { facts } = finish(secondReview(), finds([R1], [still(R1)]), { end: { kind: 'outage' } });
+    const seen = done('investigator', 'card', 1, { ...fields, cause: 'slow tests', evidence: ['ps — 98% CPU'] });
+    const claimed = openScene({ handoffs: [...facts.handoffs, seen] });
+    assert.equal(workerIn(claimed), 'tech-lead card r2');
+  });
+}
+
 test('one blocking review is put to the user only once, even when the session that fixes it gets stuck', () => {
   const blocked = blockedAfterDecision();
   const stuck = finish(play(blocked, MOVED_TO_READY), getsStuck);

@@ -1,11 +1,13 @@
 import type { PlanTask } from '../plan.ts';
 import type { SplitPiece } from '../split.ts';
 import type {
+  About,
   CardType,
   DoneHandoff,
   Handoff,
   Model,
   Note,
+  Party,
   Refusal,
   Restart,
   ReviewRange,
@@ -35,6 +37,15 @@ export type Waiting = {
   // Once these are answered, the answer is all it is told.
   openQuestions: readonly string[];
   savedCommit: string | null;
+};
+export type Blocked = {
+  from: Party;
+  about: About | null;
+  why: string[];
+  // Lines for the user alone, since the note of the session that gets the answer has them too.
+  openResults?: readonly string[];
+  options: string[];
+  recommended: number;
 };
 export type ChangeRequest = { id: string; text: string };
 export type CardFacts = {
@@ -68,6 +79,8 @@ export type Counters = {
   stopping: { because: string; isStuck: boolean } | null;
   // The user has to act before anything starts.
   onHold: boolean;
+  // Told one by one once the card is no longer on hold.
+  owedToUser: readonly Blocked[];
   // The causes of the failed tries in a row of the session at work.
   failures: readonly string[];
   looksWithoutProgress: number;
@@ -100,6 +113,7 @@ export const NEW_CARD: Counters = {
   lastAnswerAt: null,
   stopping: null,
   onHold: false,
+  owedToUser: [],
   failures: [],
   looksWithoutProgress: 0,
   lastLook: null,

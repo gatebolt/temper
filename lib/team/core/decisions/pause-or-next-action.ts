@@ -2,6 +2,7 @@ import { decision, precededBy } from './build-decision.ts';
 import { fromWatcher, roleAtWork, roleLabelChanges } from './display.ts';
 import type { Ending } from './how-session-ended.ts';
 import { block, nextAction } from './next-action.ts';
+import { aboutSession } from './session-plans.ts';
 import type { ActionOf, CardFacts, Counters, Decision, Session, SessionEnd } from './types.ts';
 
 type Pause = ActionOf<'pause'>;
@@ -22,20 +23,14 @@ function pauseAfter({ session, event, pauseCause }: Ending): Pause | null {
 }
 
 function pauseWatcher(facts: CardFacts, counters: Counters, pause: Pause, ending: Ending): Decision {
-  const needsUser = ending.event.end.kind === 'no-access' && !counters.onHold;
-  return needsUser
+  return ending.event.end.kind === 'no-access'
     ? precededBy([pause], blockForNoAccess(facts, counters, pause, ending.session))
     : decision(roleLabelChanges(facts, null), pause, counters);
 }
 
-function blockForNoAccess(
-  facts: CardFacts,
-  counters: Counters,
-  { reason }: Pause,
-  { role, task, round }: Session,
-): Decision {
+function blockForNoAccess(facts: CardFacts, counters: Counters, { reason }: Pause, session: Session): Decision {
   const options = ['log in again or fix the account, then move the card to Ready'];
-  return block(facts, counters, fromWatcher({ role, task, round }, [reason], options), null);
+  return block(facts, counters, fromWatcher(aboutSession(session), [reason], options), null);
 }
 
 function resetTimeOf(end: SessionEnd): number | null {

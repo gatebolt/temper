@@ -1,5 +1,5 @@
 import type { PlanTask } from '../plan.ts';
-import type { DoneHandoff, Model, TaskRef } from '../types.ts';
+import type { About, DoneHandoff, Model, TaskRef } from '../types.ts';
 import { nextRound } from './card-history.ts';
 import { CARD_FIX_MODEL, engineerModel, reviewerModel, ROLE_MODEL } from './models.ts';
 import type { NoteForRound } from './step-notes.ts';
@@ -10,6 +10,10 @@ export type Work = PlanTask | TaskRef;
 
 export function taskOf(work: Work): TaskRef {
   return isPlanned(work) ? work.n : work;
+}
+
+export function aboutSession({ role, task, round }: SessionPlan): About {
+  return { role, task, round };
 }
 
 export function planSession(

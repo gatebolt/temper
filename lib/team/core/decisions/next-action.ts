@@ -10,13 +10,13 @@ import {
   questionOf,
   reviewRecord,
   roleLabelChanges,
-  type Blocked,
 } from './display.ts';
 import { escalate } from './escalate.ts';
 import { decisionsFor, notYetGiven } from './loop-decisions.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
+import { aboutSession } from './session-plans.ts';
 import { stopRunning } from './stop-session.ts';
-import type { Action, CardFacts, Counters, Decision, Session, SessionPlan, Waiting } from './types.ts';
+import type { Action, Blocked, CardFacts, Counters, Decision, Session, SessionPlan, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
 import {
   answersFor,
@@ -67,6 +67,8 @@ function restartsFor(plan: SessionPlan, counters: Counters): Restart[] {
 
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
+  if (counters.onHold)
+    return stayOnHold(facts, { ...counters, waiting, owedToUser: [...counters.owedToUser, blocked] });
   const stopped = stopRunning(
     { ...counters, waiting, askedUser: questionOf(blocked), onHold: true },
     { because: 'the card was Blocked', isStuck: false },
@@ -78,9 +80,14 @@ export function block(facts: CardFacts, counters: Counters, blocked: Blocked, re
   );
 }
 
+function stayOnHold(facts: CardFacts, counters: Counters): Decision {
+  return precededBy(roleLabelChanges(facts, null), wait(counters, 'The card is on hold for the user.'));
+}
+
 export function nextAction(facts: CardFacts, before: Counters, baseMerged = false): Decision {
-  if (before.onHold)
-    return precededBy(roleLabelChanges(facts, null), wait(before, 'The card is on hold for the user.'));
+  if (before.onHold) return stayOnHold(facts, before);
+  const [owed, ...owedToUser] = before.owedToUser;
+  if (owed !== undefined) return block(facts, { ...before, owedToUser }, owed, null);
   const counters = withoutDocsOnlyTeam(facts, before);
   const lastToWait = counters.waiting.at(-1);
   if (lastToWait !== undefined) return resume(facts, counters, lastToWait);
@@ -157,14 +164,9 @@ function reachedCostLimit({ costUsd, costLimitUsd }: CardFacts): number | null {
   return costLimitUsd !== null && costUsd >= costLimitUsd ? costLimitUsd : null;
 }
 
-function blockAtCostLimit(
-  facts: CardFacts,
-  counters: Counters,
-  { role, task, round }: SessionPlan,
-  limit: number,
-): Decision {
+function blockAtCostLimit(facts: CardFacts, counters: Counters, session: SessionPlan, limit: number): Decision {
   const why = `The card has cost ${dollars(facts.costUsd)}, and its limit is ${dollars(limit)}.`;
-  const blocked = fromWatcher({ role, task, round }, [why], ['raise the cost limit, then move the card to Ready']);
+  const blocked = fromWatcher(aboutSession(session), [why], ['raise the cost limit, then move the card to Ready']);
   return block(facts, counters, blocked, null);
 }
 

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Blocked } from '../lib/team/core/decisions/display.ts';
 import { block, nextAction, start } from '../lib/team/core/decisions/next-action.ts';
-import { NEW_CARD, type SessionPlan } from '../lib/team/core/decisions/types.ts';
+import { NEW_CARD, type Blocked, type SessionPlan } from '../lib/team/core/decisions/types.ts';
 import { card, COUNTERS } from './helpers/team-cards.ts';
 import { ENGINEER_PLAN, ENGINEER_WAITING, WAITING, startedIn } from './helpers/team-walk.ts';
 
@@ -51,16 +50,21 @@ test('a block takes the role label off and keeps who waits on top', () => {
   assert.deepEqual(decision.counters.waiting, [ENGINEER_WAITING]);
 });
 
-test('a block stops a running session once, and keeps it on record until it ends', () => {
+test('a block stops a running session, and keeps it on record until it ends', () => {
   const running = { ...ENGINEER_PLAN, sessionId: 's-engineer' };
   const blocked = block(card(), { ...COUNTERS, running }, BLOCKED, null);
   assert.deepEqual(blocked.actions[0], { kind: 'stop', sessionId: 's-engineer' });
   assert.deepEqual(blocked.counters.running, running);
-  const again = block(card(), blocked.counters, BLOCKED, null);
+});
+
+test('a card on hold is not blocked again: what the user must be told is kept, with the session that waits', () => {
+  const held = { ...COUNTERS, onHold: true, askedUser: ['Which port?'] };
+  const { actions, counters } = block(card(), held, BLOCKED, ENGINEER_WAITING);
   assert.deepEqual(
-    again.actions.map(({ kind }) => kind),
-    ['block'],
+    actions.map(({ kind }) => kind),
+    ['wait'],
   );
+  assert.deepEqual(counters, { ...held, waiting: [ENGINEER_WAITING], owedToUser: [BLOCKED] });
 });
 
 test('nothing starts on a card that is on hold, and no role is shown at work', () => {

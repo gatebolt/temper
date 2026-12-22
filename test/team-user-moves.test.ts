@@ -224,7 +224,7 @@ test('a card parked again before its session has ended stays parked', () => {
 test('a parked card stays parked when its session ends with a login problem', () => {
   const parked = decided(PARKED, PLANNED_CARD, ENGINEER_RUNNING);
   const noAccess: Event = { ...ENDED, end: { kind: 'no-access', error: 'the login expired' } };
-  assert.deepEqual(kinds(decided(noAccess, PLANNED_CARD, parked.counters)), ['comment', 'pause']);
+  assert.deepEqual(kinds(decided(noAccess, PLANNED_CARD, parked.counters)), ['comment', 'pause', 'wait']);
 });
 
 test('a closed card stops its session, and starts nothing again', () => {

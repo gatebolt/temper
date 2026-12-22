@@ -6,17 +6,7 @@ import { ROLE_SPECS } from '../role-table.ts';
 import { BLOCKING_VERDICT, CLEAN_VERDICT } from '../roles/field-checks.ts';
 import { ROLE_NAMES, type About, type DoneHandoff, type HandoffName, type Party, type Role } from '../types.ts';
 import { finishedTasks, isBlocking, lastCompletedStep } from './card-history.ts';
-import type { Action, CardFacts, Session } from './types.ts';
-
-export type Blocked = {
-  from: Party;
-  about: About | null;
-  why: string[];
-  // Lines for the user alone, since the note of the session that gets the answer has them too.
-  openResults?: readonly string[];
-  options: string[];
-  recommended: number;
-};
+import type { Action, Blocked, CardFacts, Session } from './types.ts';
 
 const LEAVE_FOR_LATER = 'move the card to Backlog to leave it for later';
 

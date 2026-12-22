@@ -89,6 +89,31 @@ test('an Engineer stuck on its first build reads the fault and which commit has 
   assert.deepEqual(readBy(fixing), [...faultLines('task 1, round 1'), 'saved work: saved1']);
 });
 
+const DIED: SessionEnd = { kind: 'died', error: 'killed' };
+const crashedWithWork = (scene: Scene, savedCommit: string): Scene =>
+  finish(scene, writesNothing, { end: DIED, savedCommit });
+
+test('work saved before an earlier try is still named after a later one gets stuck with none', () => {
+  const stuck = finish(crashedWithWork(openScene({ handoffs: PLANNED }), 'saved1'), getsStuck);
+  assert.ok(readBy(finish(stuck, reports('B', CAUSE))).includes('saved work: saved1'));
+  const broken = finish(stuck, reports('A', CAUSE));
+  assert.ok(readBy(play(broken, MOVED_TO_READY)).includes('saved work: saved1'));
+});
+
+test('work a stuck Engineer names itself comes before what was saved at an earlier try', () => {
+  const crashed = crashedWithWork(openScene({ handoffs: PLANNED }), 'saved1');
+  const stuck = finish(crashed, (session) => ({ ...getsStuck(session), commit: 'saved2' }));
+  assert.ok(readBy(finish(stuck, reports('B', CAUSE))).includes('saved work: saved2'));
+});
+
+test('the newest saved work is named, not that of the fault before it', () => {
+  const stuck = finish(openScene({ handoffs: PLANNED }), getsStuck, { savedCommit: 'saved1' });
+  const crashed = crashedWithWork(finish(stuck, reports('B', CAUSE)), 'saved2');
+  const again = readBy(play(finish(crashed, getsStuck), MOVED_TO_READY));
+  assert.ok(again.indexOf('saved work: saved2') < again.indexOf('Fault found:'));
+  assert.ok(again.includes('saved work: saved2'));
+});
+
 test('a fault round that crashes is tried again with the fault and the findings', () => {
   assert.deepEqual(readBy(crash(atFault(fixingReview()))), [
     'Retry:',

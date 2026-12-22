@@ -3,7 +3,7 @@ import { listLines } from '../line-parts.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { DoneHandoff, Role } from '../types.ts';
-import { blockingRun } from './card-history.ts';
+import { blockingRun, lastBuildOrJudgement } from './card-history.ts';
 import { loopJudgedBy } from './loop-decisions.ts';
 import { isDocsOnly } from './pipeline.ts';
 import { deciderOf, raiseToExpert, raiseToUser, type RaisedToExpert, type RaisedToUser } from './raise-decision.ts';
@@ -22,7 +22,7 @@ const FAILURES: Record<Judge, { what: string; mostInARow: number }> = {
 };
 
 export function escalate(facts: CardFacts, counters: Counters, fix: SessionPlan): Escalation {
-  const loop = loopOf(facts.handoffs.at(-1));
+  const loop = loopOf(lastBuildOrJudgement(facts.handoffs));
   if (loop === null || !isFixOf(fix, loop.result) || isRaised(counters, loop)) return NOBODY;
   const isDecided = counters.decidedLoops.includes(loop.key);
   const why = whyDecide(loop, blockingRun(facts.handoffs, loop.judge, loop.result.task, counters.freshFrom), isDecided);

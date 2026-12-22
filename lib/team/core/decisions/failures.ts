@@ -7,16 +7,8 @@ import { waitingAfter, type Ending } from './how-session-ended.ts';
 import { block } from './next-action.ts';
 import { pauseOrTakeNextAction, pausedBefore } from './pause-or-next-action.ts';
 import { DOCS_ONLY, isDocsOnly } from './pipeline.ts';
-import {
-  aboutSession,
-  askedToDecide,
-  deciderOf,
-  planDecider,
-  raiseToExpert,
-  raiseToUser,
-  type Undecided,
-} from './raise-decision.ts';
-import { planEngineer, planSession } from './session-plans.ts';
+import { askedToDecide, deciderOf, planDecider, raiseToExpert, raiseToUser, type Undecided } from './raise-decision.ts';
+import { aboutSession, planEngineer, planSession } from './session-plans.ts';
 import type {
   ActionOf,
   CardFacts,
@@ -29,7 +21,7 @@ import type {
   Waiting,
 } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { answersOf, firstStart, whyCannotAsk } from './waiting-sessions.ts';
+import { answersOf, firstStart, lastSavedCommit, whyCannotAsk } from './waiting-sessions.ts';
 
 type FaultNote = Extract<Note, { reason: 'fault-found' }>;
 type Stuck = { ending: Ending; handoff: StuckHandoff };
@@ -73,7 +65,7 @@ export function withoutInvestigation(counters: Counters, { role, note }: Session
 function waitingStuck(ending: Ending, { command, error, commit }: StuckHandoff): Waiting {
   const waiting = waitingAfter(ending);
   const because = `got stuck on "${command}": ${error}`;
-  return { ...waiting, because, savedCommit: waiting.savedCommit ?? commit };
+  return { ...waiting, because, savedCommit: waiting.savedCommit ?? commit ?? lastSavedCommit(ending.session) };
 }
 
 function blockAsStillStuck(facts: CardFacts, counters: Counters, stuck: Waiting, problem: string): Decision {

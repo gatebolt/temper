@@ -6,8 +6,7 @@ import { costLines } from './display.ts';
 import { isHandoff, type Ending } from './how-session-ended.ts';
 import { startLook } from './next-action.ts';
 import { pausedBefore } from './pause-or-next-action.ts';
-import { aboutSession } from './raise-decision.ts';
-import { planSession } from './session-plans.ts';
+import { aboutSession, planSession } from './session-plans.ts';
 import { stopRunning } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, EventOf, EventSituation, Session } from './types.ts';
 

@@ -2,6 +2,7 @@ import { expectedAbout } from '../header.ts';
 import type { Expert } from '../may-ask.ts';
 import { ATTEMPTS, ROLE_NAMES, type NoteHeader, type Restart, type ReviewRange, type Role } from '../types.ts';
 import { isDocsOnly } from './pipeline.ts';
+import { aboutSession } from './session-plans.ts';
 import type { AnswerRestart, CardFacts, Counters, SessionPlan, UnreadAnswer, Waiting } from './types.ts';
 
 const DOCS_ONLY_TEAM: readonly Role[] = ['tech-writer', 'check'];
@@ -54,6 +55,15 @@ export function withFaultsLast(restarts: readonly Restart[]): Restart[] {
   return [...restarts.filter((restart) => !isFault(restart)), ...restarts.filter(isFault)];
 }
 
+export function lastSavedCommit({ restarts }: SessionPlan): string | null {
+  const oldestFirst = [...restarts.filter(isFault), ...restarts.filter((restart) => !isFault(restart))];
+  return oldestFirst.map(savedCommitOf).findLast((commit) => commit !== null) ?? null;
+}
+
+function savedCommitOf(restart: Restart): string | null {
+  return restart.reason === 'answer' ? null : restart.savedCommit;
+}
+
 export function isKeptFor({ to, about }: AnswerRestart, { role, task }: SessionPlan): boolean {
   return to === role && about.task === task;
 }
@@ -92,11 +102,11 @@ export function asksTheSame(questions: readonly string[], others: readonly strin
 }
 
 function retry(
-  { session: { role, task, round }, because, savedCommit }: Waiting,
+  { session, because, savedCommit }: Waiting,
   reason: NonNullable<Waiting['restartAs']>,
   failures: readonly string[],
 ): Restart {
-  const header: NoteHeader = { from: 'watcher', to: role, about: { role, task, round } };
+  const header: NoteHeader = { from: 'watcher', to: session.role, about: aboutSession(session) };
   const attempt = ATTEMPTS[Math.min(failures.length, ATTEMPTS.length - 1)];
   return { ...header, reason, attempt, why: because, savedCommit };
 }

@@ -13,6 +13,8 @@ const KEY_OF_A_COMPLETED_STEP: Partial<Record<Role, string>> = {
   investigator: 'reproduce',
 };
 
+const ROLES_THAT_BUILD_OR_JUDGE: readonly Role[] = ['engineer', 'reviewer', 'tech-writer', 'qa', 'check'];
+
 export function lastOf(handoffs: readonly DoneHandoff[], role: Role, task: TaskRef): PlacedHandoff | null {
   const at = handoffs.findLastIndex((handoff) => isBy(handoff, role, task));
   return at === -1 ? null : { at, handoff: handoffs[at] };
@@ -20,6 +22,11 @@ export function lastOf(handoffs: readonly DoneHandoff[], role: Role, task: TaskR
 
 export function lastCompletedStep(handoffs: readonly DoneHandoff[], role: Role): DoneHandoff | undefined {
   return handoffs.findLast((handoff) => handoff.role === role && completesStep(handoff));
+}
+
+// The other roles answer, plan or look into things, also while a result waits to be acted on.
+export function lastBuildOrJudgement(handoffs: readonly DoneHandoff[]): DoneHandoff | undefined {
+  return handoffs.findLast(({ role }) => ROLES_THAT_BUILD_OR_JUDGE.includes(role));
 }
 
 export function nextRound(handoffs: readonly DoneHandoff[], role: Role, task: TaskRef): number {

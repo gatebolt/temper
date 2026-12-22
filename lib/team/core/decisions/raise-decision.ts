@@ -1,7 +1,7 @@
 import { ROLE_NAMES, type About, type DoneHandoff, type Finding, type Note, type Role } from '../types.ts';
-import { fromWatcher, questionOf, type Blocked } from './display.ts';
-import { planSession } from './session-plans.ts';
-import type { Action, CardFacts, Counters, LoopKey, SessionPlan, Waiting } from './types.ts';
+import { fromWatcher, questionOf } from './display.ts';
+import { aboutSession, planSession } from './session-plans.ts';
+import type { Action, Blocked, CardFacts, Counters, LoopKey, SessionPlan, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
 import { firstStart, firstStartAfterAnswer } from './waiting-sessions.ts';
 
@@ -59,10 +59,6 @@ export function askedToDecide(decider: Decider, why: string): Action {
 // The parser takes no other name than these two.
 export function deciderOf({ fields }: DoneHandoff): Decider {
   return fields.ask === 'architect' ? 'architect' : 'tech-lead';
-}
-
-export function aboutSession({ role, task, round }: SessionPlan): About {
-  return { role, task, round };
 }
 
 function raised({ loop, raisedBy }: Undecided, questions: readonly string[]): Counters['lastRaised'] {

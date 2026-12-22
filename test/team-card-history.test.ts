@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blockingRun, finishedTasks, lastOf } from '../lib/team/core/decisions/card-history.ts';
+import { blockingRun, finishedTasks, lastBuildOrJudgement, lastOf } from '../lib/team/core/decisions/card-history.ts';
 import type { DoneHandoff, PreviousAnswer } from '../lib/team/core/types.ts';
 import { card, done, failedQa, fixed, R1, still } from './helpers/team-cards.ts';
 
@@ -20,6 +20,13 @@ test('lastOf: gives the last handoff of that role on that task, with its place i
 
 test('lastOf: is null when the role has not worked on that task', () => {
   assert.equal(lastOf([done('engineer', 1, 1)], 'engineer', 'card'), null);
+});
+
+test('lastBuildOrJudgement: passes over what other roles wrote later, but not over a fix', () => {
+  const fix = done('engineer', 1, 2);
+  const later = [done('investigator', 'card', 1), done('tech-lead', 'card', 2), done('architect', 'card', 2)];
+  assert.deepEqual(lastBuildOrJudgement([blockingReview(1), fix, ...later]), fix);
+  assert.equal(lastBuildOrJudgement(later), undefined);
 });
 
 test('finishedTasks: a task is finished when a clean review follows its last build', () => {
