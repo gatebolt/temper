@@ -13,6 +13,7 @@ import type {
   KeyRule,
   PreviousAnswer,
   Refusal,
+  RoleContext,
   RoleSpec,
 } from './types.ts';
 
@@ -23,8 +24,7 @@ export function readDoneHandoff(
   facts: HandoffFacts,
 ): DoneHandoff | Refusal {
   const noteIds = findingIdsOf(facts.note);
-  const roleRules = spec.keys(facts);
-  const rules = [...roleRules, ...findingRules(spec, roleRules, noteIds)];
+  const rules = handoffKeyRules(spec, facts);
   const fields = written.findings === NO_FINDINGS ? { ...written, findings: [NO_FINDINGS] } : written;
   const problem = firstRuleProblem(fields, rules);
   if (problem !== null) return { refused: problem };
@@ -35,6 +35,11 @@ export function readDoneHandoff(
   const handoff: DoneHandoff = { ...name, kind: 'done', fields, proof: proof.commands, ...answers };
   const refusal = spec.check(handoff, facts);
   return refusal === null ? handoff : { refused: refusal };
+}
+
+export function handoffKeyRules(spec: RoleSpec, context: RoleContext): KeyRule[] {
+  const roleRules = spec.keys(context);
+  return [...roleRules, ...findingRules(spec, roleRules, findingIdsOf(context.note))];
 }
 
 function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {

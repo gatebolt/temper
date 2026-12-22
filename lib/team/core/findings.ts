@@ -8,6 +8,8 @@ const FINDING = /^(blocking|minor): +(\S+) +(.+)$/;
 const LOCATED = /^([^\s:]+:\d+) +(.+)$/;
 const ANSWER = new RegExp(`^(\\S+) +(?:fixed|still +${DASH} +(.+))$`);
 const BLOCKING_SHAPE = '"blocking: <id> <file:line> <what>"';
+export const FINDING_SHAPES = `${BLOCKING_SHAPE} or "minor: <id> <what>"`;
+export const ANSWER_SHAPES = `"<id> fixed" or "<id> still — <what>"`;
 
 export function readFindings(items: readonly string[], prefix: FindingPrefix): Finding[] | Refusal {
   if (items.length === 1 && items[0] === NO_FINDINGS) return [];
@@ -42,7 +44,7 @@ export function readPrevious(items: readonly string[], noteIds: readonly string[
 
 function readFinding(item: string, prefix: FindingPrefix): Finding | Refusal {
   const match = FINDING.exec(item);
-  if (!match) return { refused: `a finding is ${BLOCKING_SHAPE} or "minor: <id> <what>": ${item}` };
+  if (!match) return { refused: `a finding is ${FINDING_SHAPES}: ${item}` };
   const [, severity, id, rest] = match;
   if (!new RegExp(`^${prefix}[1-9]\\d*$`).test(id)) return { refused: `finding ids here are ${prefix}<n>: ${id}` };
   if (severity === 'minor') return { id, severity, location: null, text: rest };
@@ -54,7 +56,7 @@ function readFinding(item: string, prefix: FindingPrefix): Finding | Refusal {
 
 function readAnswer(item: string): PreviousAnswer | Refusal {
   const match = ANSWER.exec(item);
-  if (!match) return { refused: `a previous answer is "<id> fixed" or "<id> still — <what>": ${item}` };
+  if (!match) return { refused: `a previous answer is ${ANSWER_SHAPES}: ${item}` };
   const [, id, still] = match;
   return still === undefined ? { id, status: 'fixed', text: '' } : { id, status: 'still', text: still };
 }
