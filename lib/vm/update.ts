@@ -282,7 +282,7 @@ off. It never moves the Tech writer's two plugins: one at another commit than
 temper pins is a warning with the commands to run. Then it updates Superpowers
 and Matt's skills and switches the watcher back on. A paused or stopped watcher
 stays so. When temper is the newest already, the plugins are left as they are:
-temper install puts them right.
+temper status says what is wrong with them and how to put it right.
 
 --now doesn't wait: the card is cut off and built again later. An update that
 was cut off is finished by the next one.`,
