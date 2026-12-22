@@ -170,3 +170,14 @@ test('the recorded session with two results gives its peak, window, usage, versi
   assert.deepEqual(output.versions(), { claude: '2.1.355', superpowers: '7.0.2', skills: '1.3.1' });
   assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
 });
+
+test('the recorded compaction gives the size before it', () => {
+  const recorded = readFileSync(new URL('./fixtures/team/stream-compaction.jsonl', import.meta.url), 'utf8');
+  const output = sessionOutputReader();
+  output.readLine(recorded.trimEnd());
+  assert.deepEqual(output.context(), {
+    peakTokens: 33_774,
+    windowTokens: null,
+    compactions: [{ tokensBefore: 33_774 }],
+  });
+});
