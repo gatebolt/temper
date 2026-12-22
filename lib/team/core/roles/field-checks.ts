@@ -3,11 +3,12 @@ import type { BlockingFinding, Fields, Finding, KeyRule, Role, TextFormat } from
 export const COUNT: TextFormat = { shape: '<a whole number above 0>', pattern: /^[1-9]\d*$/ };
 
 export const BLOCKING_VERDICT = 'blocking';
+export const CLEAN_VERDICT = 'clean';
 export const VERDICT: KeyRule = {
   key: 'verdict',
   shape: 'value',
   required: true,
-  choices: ['clean', BLOCKING_VERDICT],
+  choices: [CLEAN_VERDICT, BLOCKING_VERDICT],
 };
 
 export const VERDICT_RULE = 'A blocking verdict needs at least one blocking finding, and a clean verdict has none.';

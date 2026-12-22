@@ -17,7 +17,7 @@ const POINTS: KeyRule = {
 };
 const WHEN_PLANNED: KeyCondition = { key: POINTS.key, values: POINTS_TO_PLAN };
 const WHEN_SPLIT: KeyCondition = { key: POINTS.key, values: POINTS_TO_SPLIT };
-const SPLIT: KeyRule = {
+export const SPLIT: KeyRule = {
   key: 'split',
   shape: 'list',
   required: WHEN_SPLIT,

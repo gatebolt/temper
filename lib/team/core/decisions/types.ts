@@ -37,6 +37,7 @@ export type CardFacts = {
   qaFile: 'present' | 'missing' | { comesFrom: string };
   dependsOnBlocked: boolean;
   isSplitPiece: boolean;
+  // The session that just ended is already counted.
   costUsd: number;
   costLimitUsd: number | null;
   freshSessionId: string;
@@ -124,3 +125,10 @@ export type Action =
   | { kind: 'wait'; reason: string };
 export type Decision = { actions: readonly [Action, ...Action[]]; counters: Counters };
 export type TeamSettings = { questionsPerTask: number; questionsPerCard: number; quietMinutes: number };
+export type EventOf<K extends Event['kind']> = Extract<Event, { kind: K }>;
+export type EventSituation<E extends Event> = {
+  facts: CardFacts;
+  counters: Counters;
+  event: E;
+  settings: TeamSettings;
+};

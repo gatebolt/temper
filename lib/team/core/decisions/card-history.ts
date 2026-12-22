@@ -61,11 +61,13 @@ export function comesAfter(later: PlacedHandoff, earlier: PlacedHandoff): boolea
 }
 
 export function finishedTasks({ plan, handoffs }: CardFacts): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => {
-    const build = lastOf(handoffs, 'engineer', n);
-    const review = lastOf(handoffs, 'reviewer', n);
-    return build !== null && review !== null && comesAfter(review, build) && !isBlocking(review.handoff);
-  });
+  return (plan ?? []).filter(({ n }) => isReviewedClean(handoffs, n));
+}
+
+export function isReviewedClean(handoffs: readonly DoneHandoff[], task: TaskRef): boolean {
+  const build = lastOf(handoffs, 'engineer', task);
+  const review = lastOf(handoffs, 'reviewer', task);
+  return build !== null && review !== null && comesAfter(review, build) && !isBlocking(review.handoff);
 }
 
 export function blockingRun(handoffs: readonly DoneHandoff[], role: Role, task: TaskRef, from: number): DoneHandoff[] {

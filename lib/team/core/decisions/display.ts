@@ -1,0 +1,77 @@
+import { findingLine } from '../findings.ts';
+import { itemsOf } from '../handoff-lines.ts';
+import { aboutText, headerLine, taskText } from '../header.ts';
+import { ROLE_SPECS } from '../role-table.ts';
+import { BLOCKING_VERDICT, CLEAN_VERDICT } from '../roles/field-checks.ts';
+import { ROLE_NAMES, type About, type DoneHandoff, type HandoffName, type Party, type Role } from '../types.ts';
+import { finishedTasks, isBlocking, lastCompletedStep } from './card-history.ts';
+import type { Action, CardFacts, Session } from './types.ts';
+
+export type Blocked = { from: Party; about: About | null; why: string[]; options: string[]; recommended: number };
+
+const FIRST_LETTER = 'A'.charCodeAt(0);
+
+export function blockedText({ from, about, why, options, recommended }: Blocked): string {
+  const optionLines = options.map((option, at) => {
+    const letter = String.fromCharCode(FIRST_LETTER + at);
+    return `  ${letter}: ${option}${at === recommended ? ' (recommended)' : ''}`;
+  });
+  return [
+    headerLine('from', from),
+    headerLine('to', 'user'),
+    headerLine('about', about === null ? taskText('card') : aboutText(about)),
+    ...why,
+    'What you can do:',
+    ...optionLines,
+  ].join('\n');
+}
+
+export function roleComment(
+  session: Session,
+  { costUsd, summary, how }: { costUsd: number; summary: string | null; how: string },
+  totalUsd: number,
+): string {
+  return [
+    `${roleAtWork(session)} ${how}${summary === null ? '.' : `: ${summary}`}`,
+    `Model: ${session.model}. Reason: ${session.reason}`,
+    `Cost: ${dollars(costUsd)}. Card total: ${dollars(totalUsd)}.`,
+  ].join('\n');
+}
+
+export function reviewRecord(handoffs: readonly DoneHandoff[]): string {
+  return handoffs
+    .filter(({ role }) => ROLE_SPECS[role].findingPrefix !== null)
+    .flatMap((judged) => [
+      `- ${roleAtWork(judged)}: ${isBlocking(judged) ? BLOCKING_VERDICT : CLEAN_VERDICT}. ${judged.summary}`,
+      ...judged.findings.map((finding) => `  - ${findingLine(finding)}`),
+    ])
+    .join('\n');
+}
+
+export function roleLabelChanges({ labels }: CardFacts, role: Role | null): Action[] {
+  return labelChanges(labels, 'role', role);
+}
+
+export function progressLabels(facts: CardFacts): Action[] {
+  const { labels, plan, handoffs } = facts;
+  const points = itemsOf(lastCompletedStep(handoffs, 'tech-lead')?.fields.points);
+  return [
+    ...(plan === null ? [] : labelChanges(labels, 'tasks', `${finishedTasks(facts).length}/${plan.length}`)),
+    ...points.flatMap((count) => labelChanges(labels, 'points', count)),
+  ];
+}
+
+export function labelChanges(labels: readonly string[], prefix: string, name: string | null): Action[] {
+  const wanted = name === null ? null : `${prefix}:${name}`;
+  const outdated = labels.filter((label) => label.startsWith(`${prefix}:`) && label !== wanted);
+  const removals = outdated.map((label): Action => ({ kind: 'unlabel', name: label }));
+  return wanted === null || labels.includes(wanted) ? removals : [...removals, { kind: 'label', name: wanted }];
+}
+
+export function roleAtWork({ role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>): string {
+  return `${ROLE_NAMES[role]} (${aboutText({ role: null, task, round })})`;
+}
+
+export function dollars(amount: number): string {
+  return `$${amount.toFixed(2)}`;
+}

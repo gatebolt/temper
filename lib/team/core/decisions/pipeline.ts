@@ -37,6 +37,7 @@ type Situation = { facts: CardFacts; counters: Counters; baseMerged: boolean };
 type Stage = (situation: Situation) => Step | null;
 
 export const DOCS_ONLY = 'docs-only';
+export const NO_QA_FILE = 'The repo has no QA file, so QA cannot run. Add one, or name the card that will create it.';
 const CODE_PROBLEM_ON_DOCS_ONLY = `The Tech writer found a problem in the code, but this Chore changes only docs. Take the ${DOCS_ONLY} label off so the whole team builds it, or answer what the Tech writer should do instead.`;
 
 const STAGES: readonly Stage[] = [
@@ -188,13 +189,16 @@ function testProduct(situation: Situation): Step | null {
     : null;
 }
 
+export function lacksQaFile(facts: CardFacts): boolean {
+  return !skipsQa(facts) && facts.qaFile === 'missing';
+}
+
 function skipsQa(facts: CardFacts): boolean {
-  return isDocsOnly(facts) || typeof facts.qaFile === 'object';
+  return facts.type === 'spike' || isDocsOnly(facts) || typeof facts.qaFile === 'object';
 }
 
 function startQa({ facts, baseMerged }: Situation, reason: string): Step {
-  if (facts.qaFile === 'missing')
-    return impossible('The repo has no QA file, so QA cannot run. Add one, or name the card that will create it.');
+  if (lacksQaFile(facts)) return impossible(NO_QA_FILE);
   if (!baseMerged) return { kind: 'merge-base' };
   const lastQa = lastOf(facts.handoffs, 'qa', 'card');
   return run(planSession(facts, 'qa', ownQaNote(lastQa?.handoff), reason));

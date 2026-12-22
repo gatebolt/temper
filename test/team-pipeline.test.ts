@@ -25,6 +25,7 @@ import {
 const DOCS_CHORE: Partial<CardFacts> = { type: 'chore', labels: [DOCS_ONLY], plan: null };
 const WITH_TASK_3 = { plan: [...(card().plan ?? []), TASK_3] };
 const WRITTEN = done('tech-writer', 'card', 1);
+const REPLANNED = done('tech-lead', 'card', 1, { ...PLANNED[1].fields, answer: 'a task of its own' });
 
 function next(handoffs: readonly DoneHandoff[], changes: Partial<CardFacts> = {}, baseMerged = true): Step {
   return nextStep(card({ handoffs, ...changes }), COUNTERS, baseMerged);
@@ -115,10 +116,7 @@ test('building task 2 does not reopen task 1', () => {
 });
 
 test('a design or plan changed while answering reopens no finished step or task', () => {
-  const answers = [
-    done('architect', 'card', 1, { ...PLANNED[0].fields, answer: 'its own file' }),
-    done('tech-lead', 'card', 1, { ...PLANNED[1].fields, answer: 'a task of its own' }),
-  ];
+  const answers = [done('architect', 'card', 1, { ...PLANNED[0].fields, answer: 'its own file' }), REPLANNED];
   assertStarts(next([...BUILT, ...answers]), 'tech-writer', 'card', 1);
 });
 
@@ -293,8 +291,7 @@ test('a late task after docs that failed QA leaves them to the Tech writer', () 
 });
 
 test('a plan changed after a failed QA does not make the failure out of date', () => {
-  const replanned = done('tech-lead', 'card', 1, { ...PLANNED[1].fields, answer: 'a task of its own' });
-  const failed = [...DOCUMENTED, failedQa(1, { product: true, docs: false }), replanned, ...TASK_3_BUILT];
+  const failed = [...DOCUMENTED, failedQa(1, { product: true, docs: false }), REPLANNED, ...TASK_3_BUILT];
   assertStarts(next(failed, WITH_TASK_3), 'engineer', 'card', 1);
 });
 
