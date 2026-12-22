@@ -15,7 +15,6 @@ import {
   fixed,
   PLANNED,
   R1,
-  still,
   TASK_3,
   TASK_3_BUILT,
   TESTED,
@@ -254,23 +253,14 @@ test('a docs-only Chore whose Tech writer finds a code problem is impossible, sa
   ]);
 });
 
-test('an answer with the docs-only label still on settles the code problem, and the Tech writer runs again', () => {
-  const answered = { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length };
-  const facts = card({ ...DOCS_CHORE, handoffs: DOCS_CHORE_BLOCKED });
-  const step = nextStep(facts, answered);
-  assertStarts(step, 'tech-writer', 'card', 2);
-  assert.partialDeepStrictEqual(step, { plan: { note: { reason: 'docs-blocking', findings: [W1] } } });
+test('a docs-only Chore with a code problem has its Tech writer resume with its own findings', () => {
+  assert.partialDeepStrictEqual(next(DOCS_CHORE_BLOCKED, DOCS_CHORE), {
+    resume: { role: 'tech-writer', task: 'card', round: 2, note: { reason: 'docs-blocking', findings: [W1] } },
+  });
 });
 
-test('a code problem found after the answer stops a docs-only Chore again', () => {
-  const handoffs = [...DOCS_CHORE_BLOCKED, done('tech-writer', 'card', 2, undefined, [W1], [still(W1)])];
-  const answered = { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length };
-  assertImpossible(nextStep(card({ ...DOCS_CHORE, handoffs }), answered), /docs-only/);
-});
-
-test('an answer to a docs-only Chore whose label was taken off starts the Architect', () => {
-  const facts = card({ type: 'chore', plan: null, handoffs: DOCS_CHORE_BLOCKED });
-  assertStarts(nextStep(facts, { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length }), 'architect', 'card', 1);
+test('a docs-only Chore with a code problem starts the Architect once its label is off', () => {
+  assertStarts(next(DOCS_CHORE_BLOCKED, { type: 'chore', plan: null }), 'architect', 'card', 1);
 });
 
 test('an Engineer round on a docs-only Chore is reviewed before the Check runs again', () => {

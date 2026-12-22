@@ -7,6 +7,7 @@ import {
   type Counters,
   type Decision,
   type Event,
+  type EventOf,
   type Session,
 } from '../../lib/team/core/decisions/types.ts';
 import type { Handoff } from '../../lib/team/core/types.ts';
@@ -17,6 +18,10 @@ export const CLAIMED: Event = { kind: 'claimed' };
 export const MOVED_TO_READY: Event = { kind: 'moved-to-ready' };
 export const PARKED: Event = { kind: 'parked' };
 export const CLOSED: Event = { kind: 'closed' };
+export function answered(answer: string, createdAt = '2026-12-22T11:00:00Z'): EventOf<'answered'> {
+  return { kind: 'answered', answer, createdAt };
+}
+
 export const ENGINEER = { ...ENGINEER_PLAN, sessionId: 's-engineer' };
 export const ENGINEER_RUNNING: Counters = { ...COUNTERS, running: ENGINEER };
 export const ENGINEER_DONE = { ...done('engineer', 1, 1), sessionId: ENGINEER.sessionId };

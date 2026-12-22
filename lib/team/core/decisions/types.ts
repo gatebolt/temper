@@ -54,9 +54,10 @@ export type Counters = {
   running: Session | null;
   looking: Session | null;
   waiting: readonly Waiting[];
-  // What the last Blocked note told the user.
+  // What the last Blocked note told the user, with the options an answer may name.
   askedUser: readonly string[];
   unreadAnswers: readonly UnreadAnswer[];
+  lastAnswerAt: string | null;
   stopping: { because: string } | null;
   // The user has to act before anything starts.
   onHold: boolean;
@@ -83,6 +84,7 @@ export const NEW_CARD: Counters = {
   waiting: [],
   askedUser: [],
   unreadAnswers: [],
+  lastAnswerAt: null,
   stopping: null,
   onHold: false,
   failures: [],
@@ -110,7 +112,7 @@ export type SessionEnd =
 export type Event =
   | { kind: 'claimed' }
   | { kind: 'moved-to-ready' }
-  | { kind: 'answered'; answer: string }
+  | { kind: 'answered'; answer: string; createdAt: string }
   | { kind: 'parked' }
   | { kind: 'closed' }
   | {

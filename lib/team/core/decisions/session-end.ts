@@ -50,7 +50,7 @@ function howToShow({ event, how, pauseCause }: Ending, limitSaid: boolean): stri
 
 function afterHandoff(facts: CardFacts, counters: Counters, ending: Ending, handoff: Handoff): Decision {
   const { session, how } = ending;
-  if (handoff.kind !== 'done' && counters.onHold) return setAsideThenGoOn(facts, counters, ending);
+  if (handoff.kind !== 'done' && ending.stopping !== null) return setAsideThenGoOn(facts, counters, ending);
   if (handoff.kind !== 'done') return pausedBefore(ending, blockUnknownEnd(facts, counters, session, how));
   if (handoff.fields[SPLIT.key] !== undefined)
     return pausedBefore(ending, blockUnknownEnd(facts, counters, session, 'split the card'));
@@ -67,7 +67,7 @@ function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): D
 }
 
 function setAsideThenGoOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
-  return goOn(facts, { ...counters, waiting: [...counters.waiting, waitingAfter(ending)] }, ending);
+  return goOn(facts, { ...counters, waiting: [...counters.waiting, waitingAfter(ending, counters.failures)] }, ending);
 }
 
 function goOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {

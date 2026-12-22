@@ -7,6 +7,7 @@ import { NEW_CARD, type CardFacts, type Counters, type Event } from '../lib/team
 import type { CardType, Finding } from '../lib/team/core/types.ts';
 import { BUILT, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TESTED, W1 } from './helpers/team-cards.ts';
 import {
+  answered,
   assertBlocks,
   assertWaits,
   CLAIMED,
@@ -34,7 +35,7 @@ import {
   walk,
 } from './helpers/team-walk.ts';
 
-const ANSWERED: Event = { kind: 'answered', answer: 'pg-boss' };
+const ANSWERED = answered('pg-boss');
 const WHOLE_TEAM = 'architect tech-lead engineer reviewer tech-writer qa check';
 const teams: [CardType, string][] = [
   ['story', WHOLE_TEAM],

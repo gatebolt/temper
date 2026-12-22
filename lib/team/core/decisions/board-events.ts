@@ -5,17 +5,13 @@ import { blockAsImpossible, nextAction } from './next-action.ts';
 import { lacksQaFile, nextStep, NO_QA_FILE } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import { NEW_CARD, type CardFacts, type Counters, type Decision, type EventOf, type EventSituation } from './types.ts';
+import { isLater } from './user-moves.ts';
 
 const SESSION_IS_RUNNING = 'A session is still running on this card.';
 const FAILURES_THAT_LEAVE_ONE_TRY = ATTEMPTS.length - 1;
 
-export function takeUpCard({
-  facts,
-  counters,
-  event,
-}: EventSituation<EventOf<'claimed' | 'moved-to-ready'>>): Decision {
-  const freshFrom = event.kind === 'moved-to-ready' ? facts.handoffs.length : counters.freshFrom;
-  return carryOn(facts, { ...counters, freshFrom, failures: counters.failures.slice(-FAILURES_THAT_LEAVE_ONE_TRY) });
+export function takeUpCard({ facts, counters }: EventSituation<EventOf<'claimed' | 'moved-to-ready'>>): Decision {
+  return carryOn(facts, { ...counters, failures: counters.failures.slice(-FAILURES_THAT_LEAVE_ONE_TRY) });
 }
 
 export function continueAfterMerge({ facts, counters }: EventSituation<EventOf<'base-merged'>>): Decision {
@@ -23,8 +19,11 @@ export function continueAfterMerge({ facts, counters }: EventSituation<EventOf<'
 }
 
 export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'answered'>>): Decision {
-  const { answer } = event;
-  if (isSpikeWaitingForAnswer(facts, counters)) return finishSpike(facts, counters, answer);
+  const { answer, createdAt } = event;
+  const { lastAnswerAt } = counters;
+  if (lastAnswerAt !== null && !isLater(createdAt, lastAnswerAt))
+    return wait(counters, 'This answer is already taken.');
+  if (isSpikeWaitingForAnswer(facts, counters)) return finishSpike(facts, counters, event);
   const { failures, questions, decidedLoops, faults, landingFailures, investigated } = NEW_CARD;
   return carryOn(facts, {
     ...counters,
@@ -35,6 +34,7 @@ export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'a
     landingFailures,
     investigated,
     freshFrom: facts.handoffs.length,
+    lastAnswerAt: createdAt,
     unreadAnswers: [...counters.unreadAnswers, { from: 'user', questions: [...counters.askedUser], answer }],
   });
 }
@@ -64,8 +64,8 @@ function isSpikeWaitingForAnswer(facts: CardFacts, counters: Counters): boolean 
   return counters.running === null && nextStep(facts, counters).kind === 'ask-spike';
 }
 
-function finishSpike(facts: CardFacts, counters: Counters, answer: string): Decision {
+function finishSpike(facts: CardFacts, counters: Counters, { answer, createdAt }: EventOf<'answered'>): Decision {
   const text = `User answered the ${ROLE_NAMES.researcher}: ${answer}`;
   const before = [{ kind: 'comment', text } as const, ...roleLabelChanges(facts, null)];
-  return decision(before, { kind: 'done' }, { ...counters, closed: true });
+  return decision(before, { kind: 'done' }, { ...counters, lastAnswerAt: createdAt, closed: true });
 }

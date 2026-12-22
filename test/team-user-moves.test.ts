@@ -14,6 +14,7 @@ import type { Restart } from '../lib/team/core/types.ts';
 import { COLUMN } from '../lib/workflow.ts';
 import { BUILT, COUNTERS, DOCUMENTED, done, PLANNED, TESTED, W1 } from './helpers/team-cards.ts';
 import {
+  answered,
   assertBlocks,
   assertWaits,
   CLAIMED,
@@ -33,7 +34,7 @@ import {
 import { endOf, startedIn, WAITING } from './helpers/team-walk.ts';
 
 const USER = 'u-owner';
-const ANSWERED: Event = { kind: 'answered', answer: 'take the label off' };
+const ANSWERED = answered('take the label off');
 const CONFLICT: Event = { kind: 'conflict', files: ['a.ts'] };
 const PLANNED_CARD = { handoffs: PLANNED };
 const STOP = { kind: 'stop', sessionId: ENGINEER.sessionId };
@@ -56,16 +57,12 @@ const moves: [string, Partial<CardOnBoard>, Event | null][] = [
   ['a card moved to Backlog', { column: COLUMN.backlog }, PARKED],
   ['a card moved to Done', { column: COLUMN.done }, CLOSED],
   ['a card at work', { column: COLUMN.inProgress, blockedAt: null }, null],
-  ['a card with an answer', { comments: [comment('Answer: A')] }, { kind: 'answered', answer: 'A' }],
-  [
-    'an answered card that is also in Ready',
-    { column: COLUMN.ready, comments: [comment('Answer: A')] },
-    { kind: 'answered', answer: 'A' },
-  ],
+  ['a card with an answer', { comments: [comment('Answer: A')] }, answered('A')],
+  ['an answered card that is also in Ready', { column: COLUMN.ready, comments: [comment('Answer: A')] }, answered('A')],
   [
     'an answered card that is also in Backlog',
     { column: COLUMN.backlog, comments: [comment('Answer: A')] },
-    { kind: 'answered', answer: 'A' },
+    answered('A'),
   ],
   ['an answered card that is also in Done', { column: COLUMN.done, comments: [comment('Answer: A')] }, CLOSED],
   [
@@ -73,13 +70,9 @@ const moves: [string, Partial<CardOnBoard>, Event | null][] = [
     {
       comments: [comment('Answer: late', '2026-12-22T12:30:00+01:00'), comment('Answer: early')],
     },
-    { kind: 'answered', answer: 'late' },
+    answered('late', '2026-12-22T12:30:00+01:00'),
   ],
-  [
-    'an answer over several lines',
-    { comments: [comment(' Answer:\nA\nand B ')] },
-    { kind: 'answered', answer: 'A\nand B' },
-  ],
+  ['an answer over several lines', { comments: [comment(' Answer:\nA\nand B ')] }, answered('A\nand B')],
   ['an answer from before the block', { comments: [comment('Answer: A', '2026-12-22T09:00:00Z')] }, null],
   ['an answer at the moment of the block', { comments: [comment('Answer: A', '2026-12-22T10:00:00Z')] }, null],
   ['an answer from someone else', { comments: [comment('Answer: A', undefined, 'u-bot')] }, null],
@@ -183,7 +176,7 @@ test('the Tech writer of a docs-only Chore gets the answer about its code proble
 
 test('a docs-only Chore moved to Ready has its Tech writer tried once more', () => {
   const again = decided(MOVED_TO_READY, DOCS_CHORE, docsOnlyBlock().counters);
-  assert.partialDeepStrictEqual(sessionOf(again), { role: 'tech-writer', round: 2, restarts: [] });
+  assert.partialDeepStrictEqual(sessionOf(again), { role: 'tech-writer', round: 2, restarts: [{ reason: 'retry' }] });
 });
 
 test('a card whose docs-only label was taken off starts the Architect with the answer', () => {
@@ -274,9 +267,9 @@ for (const event of [MOVED_TO_READY, CLAIMED]) {
 
 test('an answer before a stopped session has ended reaches that session when it starts again', () => {
   const blocked = decided(CONFLICT, PLANNED_CARD, ENGINEER_RUNNING);
-  const answered = decided(ANSWERED, PLANNED_CARD, blocked.counters);
-  assert.deepEqual(kinds(answered), ['wait']);
-  const { role, restarts } = sessionOf(decided(ENDED, PLANNED_CARD, answered.counters));
+  const afterAnswer = decided(ANSWERED, PLANNED_CARD, blocked.counters);
+  assert.deepEqual(kinds(afterAnswer), ['wait']);
+  const { role, restarts } = sessionOf(decided(ENDED, PLANNED_CARD, afterAnswer.counters));
   assert.equal(role, 'engineer');
   assert.equal(restarts.length, 1);
   assert.partialDeepStrictEqual(restarts, [{ reason: 'answer', answer: 'take the label off' }]);
@@ -330,9 +323,9 @@ test('an answer for a waiting session is kept while the QA file is missing', () 
 });
 
 test('a try that fails after the answer came in is told both why it failed and the answer', () => {
-  const answered = decided(ANSWERED, PLANNED_CARD, ENGINEER_RUNNING);
+  const afterAnswer = decided(ANSWERED, PLANNED_CARD, ENGINEER_RUNNING);
   const crashed: Event = { ...ENDED, end: { kind: 'died', error: 'killed' } };
-  assert.partialDeepStrictEqual(sessionOf(decided(crashed, PLANNED_CARD, answered.counters)).restarts, [
+  assert.partialDeepStrictEqual(sessionOf(decided(crashed, PLANNED_CARD, afterAnswer.counters)).restarts, [
     { reason: 'retry', why: 'crashed: killed' },
     { reason: 'answer', answer: 'take the label off' },
   ]);
@@ -376,4 +369,27 @@ test('a card moved to Ready while it still depends on a Blocked card does not go
   const ended = decided(ENDED, facts, ready.counters);
   assert.equal(startedIn(ended), undefined);
   assert.equal(sessionOf(decided(CLAIMED, PLANNED_CARD, ended.counters)).role, 'engineer');
+});
+
+test('an answer the card has already taken is not taken again', () => {
+  const merging = decided(ANSWERED, { handoffs: DOCUMENTED }, COUNTERS);
+  assertWaits(decided(ANSWERED, { handoffs: DOCUMENTED }, merging.counters), merging.counters, /already/);
+  const sameMoment = answered('take the label off', '2026-12-22T12:00:00+01:00');
+  assertWaits(decided(sameMoment, { handoffs: DOCUMENTED }, merging.counters), merging.counters, /already/);
+});
+
+test('a later answer is taken as well', () => {
+  const merging = decided(ANSWERED, { handoffs: DOCUMENTED }, COUNTERS);
+  const later = decided(answered('no, keep it', '2026-12-22T11:00:01Z'), { handoffs: DOCUMENTED }, merging.counters);
+  assert.deepEqual(
+    later.counters.unreadAnswers.map(({ answer }) => answer),
+    ['take the label off', 'no, keep it'],
+  );
+});
+
+test('a Spike remembers the answer that finished it', () => {
+  const facts: Partial<CardFacts> = { type: 'spike', plan: null, handoffs: [done('researcher', 'card', 1)] };
+  const finished = decided(ANSWERED, facts);
+  assert.equal(finished.counters.lastAnswerAt, ANSWERED.createdAt);
+  assertWaits(decided(ANSWERED, facts, finished.counters), finished.counters, /finished/);
 });

@@ -1,6 +1,6 @@
 import { COLUMN } from '../../../workflow.ts';
 import { RESTART_PREFIXES } from '../restart.ts';
-import type { Event } from './types.ts';
+import type { Event, EventOf } from './types.ts';
 
 export type CardOnBoard = {
   column: string;
@@ -8,6 +8,8 @@ export type CardOnBoard = {
   blockedAt: string | null;
   comments: readonly { authorId: string; text: string; createdAt: string }[];
 };
+
+type Answer = Pick<EventOf<'answered'>, 'answer' | 'createdAt'>;
 
 const ANSWER = RESTART_PREFIXES.answer;
 const WATCHDOG = 'watchdog';
@@ -18,18 +20,21 @@ export function userEvent(card: CardOnBoard, userId: string): Event | null {
   const move = moveOf(card);
   if (move?.kind === 'closed') return move;
   const answer = latestAnswer(card, userId);
-  return answer === null ? move : { kind: 'answered', answer };
+  return answer === null ? move : { kind: 'answered', ...answer };
 }
 
-function latestAnswer({ labels, blockedAt, comments }: CardOnBoard, userId: string): string | null {
+function latestAnswer({ labels, blockedAt, comments }: CardOnBoard, userId: string): Answer | null {
   if (blockedAt === null || labels.includes(WATCHDOG)) return null;
-  const blockedSince = Date.parse(blockedAt);
   const [latest] = comments
     .filter(({ authorId }) => authorId === userId)
-    .map(({ text, createdAt }) => ({ answer: answerIn(text), at: Date.parse(createdAt) }))
-    .filter(({ answer, at }) => answer !== '' && at > blockedSince)
-    .sort((one, other) => other.at - one.at);
-  return latest?.answer ?? null;
+    .map(({ text, createdAt }) => ({ answer: answerIn(text), createdAt }))
+    .filter(({ answer, createdAt }) => answer !== '' && isLater(createdAt, blockedAt))
+    .sort((one, other) => Date.parse(other.createdAt) - Date.parse(one.createdAt));
+  return latest ?? null;
+}
+
+export function isLater(time: string, than: string): boolean {
+  return Date.parse(time) > Date.parse(than);
 }
 
 function answerIn(text: string): string {

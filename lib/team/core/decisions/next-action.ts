@@ -2,7 +2,7 @@ import { itemsOf } from '../handoff-lines.ts';
 import { valueOrListLines } from '../line-parts.ts';
 import type { About, DoneHandoff } from '../types.ts';
 import { decision, precededBy, wait } from './build-decision.ts';
-import { blockedText, dollars, reviewRecord, roleLabelChanges, type Blocked } from './display.ts';
+import { blockedText, dollars, questionOf, reviewRecord, roleLabelChanges, type Blocked } from './display.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, SessionPlan, Waiting } from './types.ts';
@@ -30,7 +30,10 @@ export function start(
 
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
-  const stopped = stopRunning({ ...counters, waiting, askedUser: blocked.why, onHold: true }, 'the card was Blocked');
+  const stopped = stopRunning(
+    { ...counters, waiting, askedUser: questionOf(blocked), onHold: true },
+    'the card was Blocked',
+  );
   return decision(
     [...stopped.actions, ...roleLabelChanges(facts, null)],
     { kind: 'block', text: blockedText(blocked) },
@@ -51,22 +54,28 @@ export function nextAction(facts: CardFacts, before: Counters, baseMerged = fals
     case 'merge-base':
       return decision(roleLabelChanges(facts, null), { kind: 'merge-base' }, counters);
     case 'land':
-      return withAnswersSetAside(
+      return withAnswersSetAside(counters, (after) =>
         decision(
           roleLabelChanges(facts, null),
           { kind: 'ready-to-land', reviewRecord: reviewRecord(facts.handoffs) },
-          counters,
+          after,
         ),
       );
     case 'ask-spike':
-      return withAnswersSetAside(askSpike(facts, counters, step.handoff));
+      return withAnswersSetAside(counters, (after) => askSpike(facts, after, step.handoff));
     case 'impossible':
-      return blockAsImpossible(facts, counters, step);
+      return blockAsImpossible(facts, counters, step, step.resume);
   }
 }
 
-export function blockAsImpossible(facts: CardFacts, counters: Counters, { reason, options }: Obstacle): Decision {
-  return withAnswersSetAside(block(facts, counters, fromWatcher(null, [reason], options), null));
+export function blockAsImpossible(
+  facts: CardFacts,
+  counters: Counters,
+  { reason, options }: Obstacle,
+  resume: SessionPlan | null = null,
+): Decision {
+  const waiting: Waiting | null = resume && { session: resume, because: reason, restartAs: 'retry', savedCommit: null };
+  return withAnswersSetAside(counters, (after) => block(facts, after, fromWatcher(null, [reason], options), waiting));
 }
 
 export function blockWithNoRule(
@@ -85,13 +94,13 @@ function resume(facts: CardFacts, counters: Counters, waiting: Waiting): Decisio
   return { actions, counters: hasStarted ? { ...after, waiting: after.waiting.slice(0, -1) } : after };
 }
 
-function withAnswersSetAside(decided: Decision): Decision {
-  const { waiting, unreadAnswers } = decided.counters;
-  if (waiting.length > 0) return decided;
+function withAnswersSetAside(counters: Counters, decide: (counters: Counters) => Decision): Decision {
+  const { waiting, unreadAnswers } = counters;
+  if (waiting.length > 0) return decide(counters);
   const comments = unreadAnswers.map(({ from, answer }): Action => {
     return { kind: 'comment', text: `No role was waiting for the ${from}'s answer: ${answer}` };
   });
-  return precededBy(comments, { ...decided, counters: { ...decided.counters, unreadAnswers: [] } });
+  return precededBy(comments, decide({ ...counters, unreadAnswers: [] }));
 }
 
 function reachedCostLimit({ costUsd, costLimitUsd }: CardFacts): number | null {

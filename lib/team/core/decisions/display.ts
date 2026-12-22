@@ -11,19 +11,27 @@ export type Blocked = { from: Party; about: About | null; why: string[]; options
 
 const FIRST_LETTER = 'A'.charCodeAt(0);
 
-export function blockedText({ from, about, why, options, recommended }: Blocked): string {
-  const optionLines = options.map((option, at) => {
-    const letter = String.fromCharCode(FIRST_LETTER + at);
-    return `  ${letter}: ${option}${at === recommended ? ' (recommended)' : ''}`;
-  });
+export function blockedText(blocked: Blocked): string {
+  const { from, about, why } = blocked;
   return [
     headerLine('from', from),
     headerLine('to', 'user'),
     headerLine('about', about === null ? taskText('card') : aboutText(about)),
     ...why,
     'What you can do:',
-    ...optionLines,
+    ...letteredOptions(blocked).map((option) => `  ${option}`),
   ].join('\n');
+}
+
+export function questionOf(blocked: Blocked): string[] {
+  return [...blocked.why, ...letteredOptions(blocked)];
+}
+
+function letteredOptions({ options, recommended }: Blocked): string[] {
+  return options.map((option, at) => {
+    const letter = String.fromCharCode(FIRST_LETTER + at);
+    return `${letter}: ${option}${at === recommended ? ' (recommended)' : ''}`;
+  });
 }
 
 export function roleComment(

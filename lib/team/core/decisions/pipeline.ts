@@ -35,7 +35,7 @@ export type Step =
   | { kind: 'merge-base' }
   | { kind: 'land' }
   | { kind: 'ask-spike'; handoff: DoneHandoff }
-  | ({ kind: 'impossible' } & Obstacle);
+  | ({ kind: 'impossible'; resume: SessionPlan | null } & Obstacle);
 type Situation = { facts: CardFacts; counters: Counters; baseMerged: boolean };
 type Stage = (situation: Situation) => Step | null;
 
@@ -148,7 +148,7 @@ function reviewBuild({ facts, counters }: Situation, work: Work, build: PlacedHa
   return run(planEngineer(facts, work, note, `The review of ${roundText(review)} is blocking.`));
 }
 
-function fixDocsFindings({ facts, counters }: Situation): Step | null {
+function fixDocsFindings({ facts }: Situation): Step | null {
   const docs = resultToFix(facts, 'tech-writer', 'engineer');
   const findings = docs && blockingFindings(docs.handoff);
   if (docs === null || findings === null) return null;
@@ -156,10 +156,8 @@ function fixDocsFindings({ facts, counters }: Situation): Step | null {
     const note = cardFindingsNote('tech-writer', 'engineer', findings);
     return run(planEngineer(facts, 'card', note, 'The Tech writer found a problem in the code.'));
   }
-  const isAnswered = docs.at < counters.freshFrom;
-  return isAnswered
-    ? startTechWriter(facts, 'The user answered the Tech writer.')
-    : impossible(CODE_PROBLEM_ON_DOCS_ONLY);
+  const resume = planTechWriter(facts, 'The user sent the card back to the Tech writer.');
+  return impossible(CODE_PROBLEM_ON_DOCS_ONLY, resume);
 }
 
 function fixFailedQa({ facts }: Situation): Step | null {
@@ -194,7 +192,11 @@ function writeDocs({ facts }: Situation): Step | null {
 }
 
 function startTechWriter(facts: CardFacts, reason: string): Step {
-  return run(planSession(facts, 'tech-writer', techWriterNote(facts), reason));
+  return run(planTechWriter(facts, reason));
+}
+
+function planTechWriter(facts: CardFacts, reason: string): SessionPlan {
+  return planSession(facts, 'tech-writer', techWriterNote(facts), reason);
 }
 
 function testProduct(situation: Situation): Step | null {
@@ -237,8 +239,8 @@ function run(plan: SessionPlan): Step {
   return { kind: 'run', plan };
 }
 
-function impossible(obstacle: Obstacle): Step {
-  return { kind: 'impossible', ...obstacle };
+function impossible(obstacle: Obstacle, resume: SessionPlan | null = null): Step {
+  return { kind: 'impossible', resume, ...obstacle };
 }
 
 function noStartCommit(task: TaskRef): Obstacle {

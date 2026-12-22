@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Counters, Event, EventOf, Session, SessionEnd, SessionPlan } from '../lib/team/core/decisions/types.ts';
+import type { Counters, EventOf, Session, SessionEnd, SessionPlan } from '../lib/team/core/decisions/types.ts';
 import type { Restart } from '../lib/team/core/types.ts';
 import { COUNTERS, done, PLANNED, R1 } from './helpers/team-cards.ts';
 import {
+  answered,
   assertBlocks,
   CLAIMED,
   decided,
@@ -25,7 +26,7 @@ const DIED: SessionEnd = { kind: 'died', error: 'killed' };
 const USAGE_LIMIT: SessionEnd = { kind: 'usage-limit', resetsAt: 1766400000 };
 const OUTAGE: SessionEnd = { kind: 'outage' };
 const NO_ACCESS: SessionEnd = { kind: 'no-access', error: 'the login expired' };
-const ANSWERED: Event = { kind: 'answered', answer: 'use pg-boss' };
+const ANSWERED = answered('use pg-boss');
 const REFUSED = { refused: 'test-passed-after-code is missing' };
 const PLANNED_CARD = { handoffs: PLANNED };
 const ANSWER: Restart = {
@@ -122,15 +123,22 @@ for (const event of [MOVED_TO_READY, CLAIMED]) {
 }
 
 test('an answer gives two fresh tries, and both have the answer with what was asked', () => {
-  const answered = decided(ANSWERED, PLANNED_CARD, afterTwoDeaths());
+  const afterAnswer = decided(ANSWERED, PLANNED_CARD, afterTwoDeaths());
   const answer: Restart = {
     ...ANSWER,
     from: 'user',
-    questions: ['The last 2 tries of the Engineer failed.', 'Try 1: crashed: killed', 'Try 2: crashed: out of memory'],
+    questions: [
+      'The last 2 tries of the Engineer failed.',
+      'Try 1: crashed: killed',
+      'Try 2: crashed: out of memory',
+      'A: fix what made it fail, then move the card to Ready (recommended)',
+      'B: comment "Answer: ..." to tell the Engineer what to do instead',
+      'C: move the card to Backlog to leave it for later',
+    ],
     answer: 'use pg-boss',
   };
-  assert.deepEqual(sessionOf(answered).restarts, [answer]);
-  const second = decided(ended(sessionOf(answered), DIED), PLANNED_CARD, answered.counters);
+  assert.deepEqual(sessionOf(afterAnswer).restarts, [answer]);
+  const second = decided(ended(sessionOf(afterAnswer), DIED), PLANNED_CARD, afterAnswer.counters);
   assert.deepEqual(sessionOf(second).restarts, [answer, RETRY]);
   assertBlocks(decided(ended(sessionOf(second), DIED), PLANNED_CARD, second.counters), /tries of the Engineer failed/);
 });
@@ -159,7 +167,9 @@ test('a session the watcher stopped is started again on the same try', () => {
   assert.deepEqual(first.counters.failures, []);
   const counters = runningWith({}, { failures: ['crashed: killed'] });
   const second = decided(ended(ENGINEER, { kind: 'stopped' }), PLANNED_CARD, counters);
-  assert.deepEqual(sessionOf(second).restarts, [{ ...RETRY, attempt: 2, why: 'stopped by the watcher' }]);
+  assert.deepEqual(sessionOf(second).restarts, [
+    { ...RETRY, attempt: 2, why: 'stopped by the watcher; the try before that failed: crashed: killed' },
+  ]);
   assert.deepEqual(second.counters.failures, ['crashed: killed']);
 });
 
