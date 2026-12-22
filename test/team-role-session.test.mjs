@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync,
+  rmdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -452,12 +453,15 @@ describe('a role session', { concurrency: 4 }, () => {
     const t = rig();
     const order = t.orderFor({ note: NOTE });
     const { sessionId } = order.invocation;
-    mkdirSync(roleSessionFiles(t.options, sessionId).pid, { recursive: true });
+    const { pid: pidFile } = roleSessionFiles(t.options, sessionId);
+    mkdirSync(pidFile, { recursive: true });
     test.after(() => {
       spawnSync('pkill', ['-KILL', '-f', sessionId]);
     });
     await assert.rejects(t.start([HANG], order), { code: 'EISDIR' });
     await waitFor(() => processesNaming(sessionId).length === 0, 'claude to die');
+    // The folder this test put in the pid file's place is all that is left.
+    rmdirSync(pidFile);
     assertNothingLeft(t, order);
   });
 

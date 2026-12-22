@@ -59,23 +59,15 @@ test('a pid file that was only half written is removed', (t) => {
   assert.equal(existsSync(pidFile), false);
 });
 
-test('a folder in the pid file\'s place is removed', () => {
-  const pidFile = join(tempDir('temper-session-pid-'), 'pid');
-  mkdirSync(pidFile);
-  const { start } = session(RUN_ON, { pidFile });
-  assert.throws(start, { code: 'EISDIR' });
-  assert.equal(existsSync(pidFile), false);
-});
-
 test('a pid file that can not be removed leaves the write its own error', (t) => {
   const folder = tempDir('temper-session-pid-');
   const pidFile = join(folder, 'pid');
-  mkdirSync(pidFile);
-  writeFileSync(join(pidFile, 'kept'), '');
+  writeFileSync(pidFile, '', { mode: 0o400 });
   chmodSync(folder, 0o500);
   t.after(() => chmodSync(folder, 0o700));
   const { start } = session(RUN_ON, { pidFile });
-  assert.throws(start, { code: 'EISDIR' });
+  assert.throws(start, { code: 'EACCES', syscall: 'open' });
+  assert.equal(existsSync(pidFile), true);
 });
 
 test('reap kills what ignores SIGTERM in the session\'s group, its output and run id gone', async (t) => {

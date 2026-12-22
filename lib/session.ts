@@ -59,7 +59,7 @@ export function startSession({
     // The caller gets no session to stop, and no later watcher would find this one.
     try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
     reapRun({ rootPid: child.pid, runId });
-    try { rmSync(pidFile, { recursive: true, force: true }); } catch { /* the write's error says more */ }
+    try { rmSync(pidFile, { force: true }); } catch { /* the write's error says more */ }
     throw err;
   }
   let exit: SessionExit | null = null;
