@@ -3,6 +3,9 @@ import type { Refusal } from './types.ts';
 export const QUOTE_MARKER = /^\s*(?:>\s?)+/;
 export const LIST_MARKER = /^\s*(?:(?:[-*+]|\d+[.)])\s+)+/;
 
+// Stands for a removed block, keeping apart the text around it.
+export const FENCE_PLACEHOLDER = '```';
+
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
 
@@ -12,6 +15,7 @@ export function withoutFencedBlocks(lines: readonly string[]): string[] | Refusa
   const kept: string[] = [];
   let open: Fence | null = null;
   for (const [index, line] of lines.entries()) {
+    if (open?.quoted && !QUOTE_MARKER.test(line)) open = null;
     if (open !== null) {
       if (closes(line, open)) open = null;
       continue;
@@ -20,11 +24,12 @@ export function withoutFencedBlocks(lines: readonly string[]): string[] | Refusa
     if (marks === undefined) kept.push(line);
     else {
       open = { marks, line: index + 1, quoted: QUOTE_MARKER.test(line) };
-      // Keeps the text before the block apart from the text after it.
-      kept.push('');
+      kept.push(line.slice(0, line.indexOf(marks)) + FENCE_PLACEHOLDER);
     }
   }
-  return open === null ? kept : { refused: `the code block opened on line ${open.line} is never closed` };
+  return open === null || open.quoted
+    ? kept
+    : { refused: `the code block opened on line ${open.line} is never closed` };
 }
 
 function closes(line: string, open: Fence): boolean {

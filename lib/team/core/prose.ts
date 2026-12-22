@@ -1,4 +1,4 @@
-import { LIST_MARKER, QUOTE_MARKER, withoutFencedBlocks } from './markdown.ts';
+import { FENCE_PLACEHOLDER, LIST_MARKER, QUOTE_MARKER, withoutFencedBlocks } from './markdown.ts';
 
 export type ProseProblem = { kind: 'long-sentence' | 'banned-word' | 'unclosed-fence'; text: string };
 
@@ -61,12 +61,12 @@ export const BANNED_WORDS: readonly string[] = [...INFLECTING, ...FIXED_PHRASES]
 // A phrase ending in one of these is led by its content word; any other ends with it.
 const PARTICLES: readonly string[] = ['as', 'into', 'to'];
 const BANNED = new RegExp(`(?<![\\w-])(?:${BANNED_WORDS.map(phrasePattern).join('|')})(?![\\w-])`, 'gi');
-const BLANK_HEADING_OR_TABLE_ROW = /^\s*(?:$|#{1,6}(?:\s|$)|\|)/;
+const NOT_PROSE = new RegExp(`^\\s*(?:$|${FENCE_PLACEHOLDER}$|#{1,6}(?:\\s|$)|\\|)`);
 const INDENTED = /^(?: {4}|\t)/;
 const UNINDENTED = /^\S/;
-const FRONT_MATTER = /^---\r?\n[\s\S]*?\n(?:---|\.\.\.)(?=\r?\n|$)/;
-// Code spans are matched too, so that a comment marker written as code is kept.
-const CODE_OR_COMMENT = /(`[^`\n]*`)|<!--[\s\S]*?-->/g;
+const FRONT_MATTER = /^---\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)(?=\r?\n|$)/;
+// Fenced blocks and code spans are matched too, so that a comment marker written as code is kept.
+const CODE_OR_COMMENT = /(^[ \t>*+\-\d.)]*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?\n[ \t>]*\2|`[^`\n]*`)|<!--[\s\S]*?-->/gm;
 const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
 const LINK_TARGET = /\]\([^()\s]*(?:\s+"[^"]*")?\)/g;
 // Leaves the punctuation after a URL, which may end its sentence.
@@ -75,28 +75,36 @@ const SENTENCE_BREAK = /(?<=[.!?])\s+/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 export function proseProblems(markdown: string): ProseProblem[] {
-  const lines = withoutFencedBlocks(withoutFrontMatter(markdown).split('\n'));
+  const uncommented = withoutComments(withoutFrontMatter(markdown));
+  const lines = withoutFencedBlocks(uncommented.split('\n'));
   if ('refused' in lines) return [{ kind: 'unclosed-fence', text: lines.refused }];
-  const uncommented = lines.join('\n').replace(CODE_OR_COMMENT, '$1').split('\n');
-  return readBlocks(uncommented).flatMap(sentencesIn).flatMap(sentenceProblems);
+  return readBlocks(lines).flatMap(sentencesIn).flatMap(sentenceProblems);
+}
+
+function withoutFrontMatter(markdown: string): string {
+  return markdown.replace(FRONT_MATTER, blanked);
+}
+
+function withoutComments(markdown: string): string {
+  return markdown.replace(CODE_OR_COMMENT, (match, code: string | undefined) => code ?? blanked(match));
 }
 
 // Blanked rather than removed, so that later line numbers still match the file.
-function withoutFrontMatter(markdown: string): string {
-  return markdown.replace(FRONT_MATTER, (frontMatter) => frontMatter.replace(/[^\n]+/g, ''));
+function blanked(text: string): string {
+  return text.replace(/[^\n]+/g, '');
 }
 
 function readBlocks(lines: readonly string[]): string[] {
   const blocks = [''];
   let inList = false;
   for (const line of lines.map((raw) => raw.replace(QUOTE_MARKER, ''))) {
+    if (UNINDENTED.test(line)) inList = false;
     const isIndentedCode = !inList && blocks.at(-1) === '' && INDENTED.test(line);
-    if (isIndentedCode || BLANK_HEADING_OR_TABLE_ROW.test(line)) blocks.push('');
+    if (isIndentedCode || NOT_PROSE.test(line)) blocks.push('');
     else if (LIST_MARKER.test(line)) {
       inList = true;
       blocks.push(line.replace(LIST_MARKER, ''));
     } else {
-      if (UNINDENTED.test(line)) inList = false;
       blocks[blocks.length - 1] += ` ${line.trim()}`;
     }
   }

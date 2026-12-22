@@ -43,6 +43,11 @@ for (const [what, markdown] of [
   ['leading front matter', `---\ntitle: a seamless guide\ndescription: ${sentence(30)}\n---\nShort.`],
   ['an indented code block', `Run this:\n\n    seamless ${sentence(30)}\n\n    robust\n\tleverage`],
   ['an indented code block after a heading', `## Run\n    seamless`],
+  ['indented code after a list and a heading', '- a\n\n## Run\n\n    seamless'],
+  ['indented code after a list and a table', '- a\n\n| x |\n\n    seamless'],
+  ['indented code after a list and a fenced block', '- a\n\n```\nx\n```\n\n    seamless'],
+  ['a quoted fence with no closing line', '> ```\n> seamless'],
+  ['a fence line in an HTML comment', '<!--\n```\n-->\nShort.'],
   ['HTML comments', `a <!-- seamless --> b\n<!--\n${sentence(30)}\n\nrobust\n-->`],
   ['technical words', 'Unpack the archive. Names use underscores. The auth realm, a web beacon and a paradigm.'],
   ['function words that only look like a phrase', 'Due tos, thes future looked bright and ins order to.'],
@@ -91,6 +96,11 @@ test('proseProblems: filler in a list item is flagged', () => {
 });
 
 for (const [what, markdown] of [
+  ['text after a quoted fence that its quote closes', '> ```\n> a\n\nseamless'],
+  ['text after empty front matter', '---\n---\nseamless\n---'],
+  ['a paragraph under a list item that opens a fenced block', '- ```\n  x\n  ```\n\n    seamless'],
+  ['a paragraph under a list item with an indented fenced block', '- a\n\n  ```\n  x\n  ```\n\n    seamless'],
+  ['text after a comment opener in a fenced block', '```html\n<!--\n```\nseamless -->'],
   ['a list item indented under another', '- one\n\n    - a seamless two'],
   ['a paragraph indented under a list item', '- one\n\n    a seamless two'],
   ['an indented line that continues a paragraph', 'One\n    seamless two'],
@@ -104,6 +114,12 @@ for (const [what, markdown] of [
 
 test('proseProblems: front matter does not shift the line of an unclosed code block', () => {
   assert.deepEqual(proseProblems('---\na: b\n---\n```'), [
+    { kind: 'unclosed-fence', text: 'the code block opened on line 4 is never closed' },
+  ]);
+});
+
+test('proseProblems: an HTML comment does not shift the line of an unclosed code block', () => {
+  assert.deepEqual(proseProblems('<!--\na\n-->\n```'), [
     { kind: 'unclosed-fence', text: 'the code block opened on line 4 is never closed' },
   ]);
 });
