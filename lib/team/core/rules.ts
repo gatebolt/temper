@@ -4,7 +4,7 @@ import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY 
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
-import { shapeOf } from './key-shape.ts';
+import { shapeOf } from './conditional-keys.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';

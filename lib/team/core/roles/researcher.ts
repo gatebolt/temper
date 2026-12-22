@@ -1,6 +1,6 @@
 import { researchNotePath } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../line-parts.ts';
+import { DASH } from '../line-format.ts';
 import type { Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 

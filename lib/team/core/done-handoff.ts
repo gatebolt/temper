@@ -1,6 +1,6 @@
 import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
-import { missingProblem, shapeOf } from './key-shape.ts';
+import { missingProblem, shapeOf } from './conditional-keys.ts';
 import { findingIdsOf } from './note.ts';
 import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
 import type {

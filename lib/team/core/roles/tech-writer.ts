@@ -1,7 +1,7 @@
 import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
-import { missingProblem } from '../key-shape.ts';
-import { DASH, repoPath } from '../line-parts.ts';
+import { missingProblem } from '../conditional-keys.ts';
+import { DASH, repoPath } from '../line-format.ts';
 import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';

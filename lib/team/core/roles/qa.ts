@@ -1,5 +1,5 @@
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../line-parts.ts';
+import { DASH } from '../line-format.ts';
 import { fileName } from '../paths.ts';
 import type {
   DoneHandoff,
