@@ -276,6 +276,7 @@ test('the Tech lead is given the plan lines that code reads', () => {
     '### Task N: <name>',
     '- Model: Haiku|Sonnet|Opus — <reason>',
     '- Files: <path>, <path>',
+    '- Tests: <path>, <path>',
     '- Criteria: C1, C2',
   ]) {
     assert.ok(block.includes(line), line);

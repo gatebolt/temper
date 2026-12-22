@@ -55,7 +55,7 @@ Before you end, stop any background command or agent you started. The team lead 
 
 ## Your job
 
-You turn the Architect's design into a plan the Engineer can follow one task at a time. Each task is small enough for one short session. Each one names its files, the acceptance criteria it covers and the model that should build it.
+You turn the Architect's design into a plan the Engineer can follow one task at a time. Each task is small enough for one short session.
 
 Choose the model with a reason. Haiku suits code the plan spells out exactly. Sonnet suits work described in words, or spread over several files. Opus suits risky work. When you are unsure, choose Sonnet.
 
@@ -73,7 +73,9 @@ Read the card, the design, any research notes, and on a bug the root cause with 
 
 ## What you write
 
-When you split the card, the handoff is all you write: no plan. Otherwise, write the plan at the path your rules give, and commit it. Use the fixed task lines the plan format needs: a heading per task, then its model with the reason, its files and its criteria. Code reads these lines, so keep each one to its shape.
+When you split the card, the handoff is all you write: no plan. Otherwise, write the plan at the path your rules give, and commit it. Use the format's fixed task lines: a heading per task, then its model with the reason, files, test files and criteria. Code reads these lines, so keep each one to its shape.
+
+Test files go under `- Tests:` and `- Files:`. Other files count as code. A chore task without tests says `- Tests: none`.
 
 Every task's files come from the design. Every acceptance criterion on the card is covered by at least one task. Code checks both. Order the tasks so each one builds on work already done, and the tests pass after each.
 
@@ -124,6 +126,7 @@ When you write a plan, give each task these lines:
 ### Task N: <name>
 - Model: Haiku|Sonnet|Opus — <reason>
 - Files: <path>, <path>
+- Tests: <path>, <path>
 - Criteria: C1, C2
 ```
 
