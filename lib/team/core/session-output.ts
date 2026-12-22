@@ -59,8 +59,9 @@ function promptTokens(event: ClaudeEvent): number {
 }
 
 function hearAssistant(heard: Heard, event: ClaudeEvent): void {
-  heard.apiError = textOr(event.error) ?? heard.apiError;
-  if (event.parent_tool_use_id === null) heard.context = withPrompt(heard.context, promptTokens(event));
+  if (event.parent_tool_use_id !== null) return;
+  heard.apiError = textOr(event.error);
+  heard.context = withPrompt(heard.context, promptTokens(event));
 }
 
 function hearSystem(heard: Heard, event: ClaudeEvent): void {

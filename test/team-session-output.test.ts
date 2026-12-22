@@ -92,6 +92,24 @@ test('a failure carries the API error, its status and the rate limit', () => {
   );
 });
 
+const said = (error?: string, parent: string | null = null) => ({
+  type: 'assistant',
+  parent_tool_use_id: parent,
+  error,
+  message: { content: [] },
+});
+
+for (const [what, events, apiError] of [
+  ['followed by a good message is forgotten', [said('overloaded'), said()], null],
+  ['on the latest message is reported', [said(), said('overloaded')], 'overloaded'],
+  ["of a helper agent's alone does not count", [said('overloaded', 'toolu_helper')], null],
+  ["outlasts a helper agent's good message", [said('overloaded'), said(undefined, 'toolu_helper')], 'overloaded'],
+] as const) {
+  test(`an API error ${what}`, () => {
+    assert.equal(reading(...events).end(exited).apiError, apiError);
+  });
+}
+
 test('a rate limit with no reset time or error code says so', () => {
   const output = reading({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } });
   assert.deepEqual(output.end(exited).rateLimit, { status: 'allowed', resetsAt: null, errorCode: null });
