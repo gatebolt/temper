@@ -406,3 +406,33 @@ test('the check lists every gate under gates once, a failing one too, explained 
     /The gates are `pnpm typecheck`, `pnpm test`\. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it\./,
   );
 });
+
+function questionNote(role: Role): Note {
+  return {
+    from: 'engineer',
+    to: role,
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'question',
+    questions: ['which port?'],
+  };
+}
+
+for (const [role, work, workKeys, optionalKeys] of [
+  ['architect', 'design', 'design and files, both together,', [/^- design, optional: /m, /^- files, optional: /m]],
+  [
+    'tech-lead',
+    'plan',
+    'points and the keys its value calls for',
+    [/^- points, optional: /m, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m],
+  ],
+] satisfies [Role, string, string, RegExp[]][]) {
+  test(`the ${role} asked a question is told to answer, and to give its ${work} keys only when that changes`, () => {
+    const block = rulesBlock(invocation(role, { note: questionNote(role), notePath: 'n.md' }));
+    assert.match(block, /^- answer, required: "answer: <value>"$/m);
+    for (const line of optionalKeys) assert.match(block, line);
+    const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer.`;
+    assert.ok(block.split('\n').includes(rule), block);
+    assert.match(block, /^answer: /m);
+    assert.doesNotMatch(rulesBlock(invocation(role)), /answer/);
+  });
+}

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { HandoffFacts } from '../lib/team/core/types.ts';
+import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
@@ -139,3 +139,73 @@ for (const [what, lines, reason] of [
     assert.deepEqual(techLead(...lines), { refused: `tech-lead handoff: ${reason}` });
   });
 }
+
+function questionTo(role: Role): Note {
+  return {
+    from: 'engineer',
+    to: role,
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'question',
+    questions: ['Where does the quoting go?'],
+  };
+}
+
+function reply(role: Role, ...lines: string[]): ReturnType<typeof readHandoff> {
+  const start = startLines(role, { to: 'engineer', about: 'engineer, task 2, round 1' });
+  return readHandoff(`card.${role}.r1.s1.md`, handoff(...start, ...lines), { ...facts, note: questionTo(role) });
+}
+
+const ANSWER = 'answer: In lib/export/csv.ts, inside quoteField.';
+
+for (const [role, normalKeys] of [
+  ['architect', ['design: .scratch/csv/design.md', 'files: 4']],
+  ['tech-lead', ['points: 3', PLAN, 'tasks: 2']],
+] satisfies [Role, string[]][]) {
+  test(`${role}: asked a question, an answer alone is a finished handoff`, () => {
+    const read = reply(role, ANSWER);
+    assert.ok('fields' in read, JSON.stringify(read));
+    assert.equal(read.fields.answer, 'In lib/export/csv.ts, inside quoteField.');
+  });
+
+  test(`${role}: asked a question, the normal keys may stand beside the answer`, () => {
+    const read = reply(role, ANSWER, ...normalKeys);
+    assert.ok('fields' in read, JSON.stringify(read));
+  });
+
+  test(`${role}: asked a question, a reply with no answer is refused`, () => {
+    assert.deepEqual(reply(role, ...normalKeys), {
+      refused: `${role} handoff: answer is missing, expected "answer: <value>"`,
+    });
+  });
+
+  test(`${role}: asked nothing, an answer is an unknown key`, () => {
+    const text = handoff(...startLines(role), ...normalKeys, ANSWER);
+    const read = readHandoff(`card.${role}.r1.s1.md`, text, facts);
+    assert.match('refused' in read ? read.refused : '', /handoff: unknown key answer; the keys are /);
+  });
+}
+
+for (const [given, missing] of [
+  ['design: .scratch/csv/design.md', 'files'],
+  ['files: 4', 'design'],
+]) {
+  test(`Architect: an answer with ${given.split(':')[0]} and no ${missing} is refused`, () => {
+    assert.deepEqual(reply('architect', ANSWER, given), {
+      refused: `architect handoff: ${missing} is missing: give design and files together, or neither`,
+    });
+  });
+}
+
+test('Tech lead: an answer with a plan and no points is refused', () => {
+  assert.deepEqual(reply('tech-lead', ANSWER, PLAN), {
+    refused: 'tech-lead handoff: plan is given only when points is 1, 2, 3 or 5',
+  });
+});
+
+test('Researcher: asked a question, its recommendation is the answer and no answer key is asked for', () => {
+  const text = research({})
+    .replace('to: watcher', 'to: engineer')
+    .replace('the whole card, round 1', 'engineer, task 2, round 1');
+  const read = readHandoff('card.researcher.r1.s1.md', text, { ...facts, note: questionTo('researcher') });
+  assert.ok('fields' in read, JSON.stringify(read));
+});

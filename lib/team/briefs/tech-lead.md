@@ -36,4 +36,8 @@ You never change the design. A file the plan needs that the design lacks is a qu
 
 A doubt about the design goes to the Architect. A question of fact goes to the Researcher. A choice that changes what the user gets goes to the user. The card's size goes to the user only when you cannot split it that way.
 
+## When your note is a question
+
+Answer in one line the asker can act on, and name the file or interface. The asker starts with no memory. Change the plan only when the answer needs it.
+
 <!-- temper:rules -->

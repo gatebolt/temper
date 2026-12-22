@@ -108,16 +108,17 @@ function architect(lines: string[]): Read {
 }
 
 const ASKED_ABOUT = 'engineer, task 2, round 1';
+const CHANGED_DESIGN = ['answer: 8080', 'design: d.md', 'files: 2'];
 
 test('a reply to a question goes to the role that asked, about its work', () => {
   const start = startLines('architect', { to: 'engineer', about: ASKED_ABOUT });
-  const read = architect([...start, 'design: d.md', 'files: 2']);
+  const read = architect([...start, ...CHANGED_DESIGN]);
   assertRead(read, { kind: 'done', summary: 'Did the job.' });
 });
 
 test('a reply about its own session instead of the note is refused', () => {
   const start = startLines('architect', { to: 'engineer', about: 'the whole card, round 3' });
-  assert.deepEqual(architect([...start, 'design: d.md', 'files: 2']), {
+  assert.deepEqual(architect([...start, ...CHANGED_DESIGN]), {
     refused: `architect handoff: about: expected "about: ${ASKED_ABOUT}"`,
   });
 });

@@ -332,3 +332,13 @@ test('the tech lead splits a card over five points, and asks the user only when 
   assert.match(techLead, /The card's size goes to the user only when you cannot split it that way\./);
   assert.match(techLead, /When you split the card, the handoff is all you write: no plan\./);
 });
+
+test('the Architect and the Tech lead are told to answer in one line that the asker can act on', () => {
+  for (const name of ['architect', 'tech-lead']) {
+    assert.match(
+      brief(name),
+      /Answer in one line the asker can act on, and name the file or interface\. The asker starts with no memory\./,
+      name,
+    );
+  }
+});

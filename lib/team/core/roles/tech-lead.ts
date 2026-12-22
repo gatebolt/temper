@@ -1,6 +1,7 @@
 import { planPath } from '../card-files.ts';
 import { SPLIT_PIECE } from '../split.ts';
-import type { HandoffFacts, KeyCondition, KeyRule, RoleSpec } from '../types.ts';
+import type { HandoffFacts, KeyCondition, KeyRule, Note, RoleSpec } from '../types.ts';
+import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
@@ -43,14 +44,33 @@ const splitHandoff = [
   '',
 ].join('\n');
 
+const planQuestion: Note = {
+  from: 'engineer',
+  to: 'tech-lead',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Does task 2 write the header row, or does task 1?'],
+};
+
+const answerHandoff = [
+  'from: tech-lead',
+  'to: engineer',
+  'about: engineer, task 2, round 1',
+  'summary: Answered which task writes the header row; the plan stays as it is.',
+  'answer: Task 1 writes it in lib/export/csv.ts, so task 2 only adds rows under it.',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
   findingPrefix: null,
-  keys: () => KEYS,
+  keys: ({ note }) => withAnswer(KEYS, note),
   validate: () => null,
   examples: [
     { text: planHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: splitHandoff, facts: planFacts, task: 'card', round: 1 },
+    { text: answerHandoff, facts: { ...planFacts, note: planQuestion }, task: 'card', round: 1 },
   ],
 };
