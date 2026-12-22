@@ -64,6 +64,16 @@ export function finishedTasks({ plan, handoffs }: CardFacts): PlanTask[] {
   return (plan ?? []).filter(({ n }) => isReviewedClean(handoffs, n));
 }
 
+// An Engineer's commits stay on the branch when its task leaves the plan, so they are reviewed all the same.
+export function unreviewedBuildOfDroppedTask({ plan, handoffs }: CardFacts): PlacedHandoff | null {
+  const planned = (plan ?? []).map(({ n }): TaskRef => n);
+  const build = handoffs.find(
+    ({ role, task }) =>
+      role === 'engineer' && task !== 'card' && !planned.includes(task) && !isReviewedClean(handoffs, task),
+  );
+  return build === undefined ? null : lastOf(handoffs, 'engineer', build.task);
+}
+
 function isReviewedClean(handoffs: readonly DoneHandoff[], task: TaskRef): boolean {
   const build = lastOf(handoffs, 'engineer', task);
   const review = lastOf(handoffs, 'reviewer', task);

@@ -192,7 +192,7 @@ test('one failed QA is raised once, though both the Engineer and the Tech writer
   assert.equal(workerIn(back), 'engineer card r2');
   const docs = finish(finish(back, writes()), finds([]));
   assert.equal(workerIn(docs), 'tech-writer card r3');
-  assert.match(readBy(docs)[0], /^QA level 1 failed:$/);
+  assert.ok(readBy(docs).includes('QA level 1 failed:'));
 });
 
 const CHECK_FAILED_ONCE: readonly DoneHandoff[] = [
@@ -272,9 +272,31 @@ test('one blocking review is put to the user only once, even when the session th
   assert.equal(workerIn(play(stuck, MOVED_TO_READY)), 'engineer 1 r4');
 });
 
-test('a blocking review of a task that the Tech lead took out of the plan needs no decision', () => {
-  const asked = finish(secondReview(), asks('tech-lead', 'Is this task still needed?'));
-  const plan = (asked.facts.plan ?? []).slice(1);
-  const back = finish(change(asked, { plan }), writes({ ...PLANNED[1].fields, answer: 'no, task 2 covers it' }));
-  assert.equal(workerIn(finish(back, finds([R1], [still(R1)]))), 'engineer 2 r1');
+test('a second blocking Check starts a task that was just added to the plan, and needs no decision yet', () => {
+  const asked = finish(openScene({ handoffs: CHECK_FAILED_ONCE }), asks('tech-lead', 'Who owns the rule?'));
+  const plan = [...(asked.facts.plan ?? []), TASK_3];
+  const back = finish(change(asked, { plan }), writes({ ...PLANNED[1].fields, answer: 'task 3 settles it' }));
+  assert.equal(workerIn(finish(back, finds([C1], [still(C1)]))), 'engineer 3 r1');
+});
+
+test('the answer to an escalation repeats the reason and the options, and leaves the findings to the note below', () => {
+  assert.deepEqual(readBy(play(blockedAfterDecision(), answered('A'))), [
+    'Answer:',
+    'from: user',
+    'to: engineer',
+    'about: task 1, round 4',
+    'question:',
+    '- You need to decide, because the review was blocking again after a decision.',
+    '- A: comment "Answer: ..." to tell the Engineer how to settle it (recommended)',
+    '- B: move the card to Ready to give the Engineer one more round',
+    '- C: move the card to Backlog to leave it for later',
+    'answer: A',
+    '',
+    'Review blocking on task 1, round 3:',
+    'from: reviewer',
+    'to: engineer',
+    'about: engineer, task 1, round 4',
+    'findings:',
+    '- blocking: R2 lib/export/csv.ts:12 no header',
+  ]);
 });

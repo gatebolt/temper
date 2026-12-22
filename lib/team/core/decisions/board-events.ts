@@ -1,10 +1,19 @@
-import { ATTEMPTS, ROLE_NAMES } from '../types.ts';
+import { ATTEMPTS } from '../types.ts';
 import { decision, precededBy, wait } from './build-decision.ts';
-import { roleLabelChanges } from './display.ts';
+import { answeredComment, roleLabelChanges } from './display.ts';
+import { withDecisionKept } from './loop-decisions.ts';
 import { blockAsImpossible, nextAction } from './next-action.ts';
 import { lacksQaFile, nextStep, NO_QA_FILE } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
-import { NEW_CARD, type CardFacts, type Counters, type Decision, type EventOf, type EventSituation } from './types.ts';
+import {
+  NEW_CARD,
+  type CardFacts,
+  type Counters,
+  type Decision,
+  type EventOf,
+  type EventSituation,
+  type UnreadAnswer,
+} from './types.ts';
 import { isAlreadyTaken } from './user-moves.ts';
 
 const SESSION_IS_RUNNING = 'A session is still running on this card.';
@@ -23,8 +32,9 @@ export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'a
   if (isAlreadyTaken(event, counters.lastAnswerAt)) return wait(counters, 'This answer is already taken.');
   if (isSpikeWaitingForAnswer(facts, counters)) return finishSpike(facts, counters, event);
   const { failures, questions, decidedLoops, faults, landingFailures, investigated } = NEW_CARD;
+  const unread: UnreadAnswer = { from: 'user', questions: [...counters.askedUser], answer };
   return carryOn(facts, {
-    ...counters,
+    ...withDecisionKept(counters, unread),
     failures,
     questions,
     decidedLoops,
@@ -33,7 +43,7 @@ export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'a
     investigated,
     freshFrom: facts.handoffs.length,
     lastAnswerAt: createdAt,
-    unreadAnswers: [...counters.unreadAnswers, { from: 'user', questions: [...counters.askedUser], answer }],
+    unreadAnswers: [...counters.unreadAnswers, unread],
   });
 }
 
@@ -63,7 +73,6 @@ function isSpikeWaitingForAnswer(facts: CardFacts, counters: Counters): boolean 
 }
 
 function finishSpike(facts: CardFacts, counters: Counters, { answer, createdAt }: EventOf<'answered'>): Decision {
-  const text = `User answered the ${ROLE_NAMES.researcher}: ${answer}`;
-  const before = [{ kind: 'comment', text } as const, ...roleLabelChanges(facts, null)];
+  const before = [answeredComment('user', 'researcher', answer), ...roleLabelChanges(facts, null)];
   return decision(before, { kind: 'done' }, { ...counters, lastAnswerAt: createdAt, closed: true });
 }

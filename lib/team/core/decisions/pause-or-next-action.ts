@@ -6,7 +6,7 @@ import type { ActionOf, CardFacts, Counters, Decision, Session, SessionEnd } fro
 
 type Pause = ActionOf<'pause'>;
 
-export function goOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
+export function pauseOrTakeNextAction(facts: CardFacts, counters: Counters, ending: Ending): Decision {
   const pause = pauseAfter(ending);
   return pause === null ? nextAction(facts, counters) : pauseWatcher(facts, counters, pause, ending);
 }

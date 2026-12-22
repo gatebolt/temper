@@ -12,7 +12,7 @@ The card is the spec. Read it first. You read the board with these three command
 
 In place of `KAN-12`, give the card's ticket from your rules below. In place of `<id>`, give the project id from the `- Board: kaneo project <id>` line of the repo's `.claude/temper.md`. Every board write, such as a move, a label or a comment, belongs to the team lead.
 
-The card's acceptance criteria, its constraints and its out-of-scope list bind every role. When the repo has an architecture document, follow it. When a note was written for you, read it before anything else, since it says why this session runs.
+The card's acceptance criteria, its constraints and its out-of-scope list bind every role. When the repo has an architecture document, follow it. When a note was written for you, read it before anything else, since it says why this session runs. An answer above the rest of the note is a ruling: follow it, and raise no finding against it.
 
 ## What code does for you
 

@@ -4,11 +4,11 @@ import type { DoneHandoff, Handoff } from '../types.ts';
 import { precededBy, wait } from './build-decision.ts';
 import { isBlocking } from './card-history.ts';
 import { progressLabels, roleAtWork, roleComment } from './display.ts';
-import { withoutSettledLoop } from './escalate.ts';
 import { countFailedTry } from './failed-try.ts';
 import { endingOf, isHandoff, waitingAfter, type Ending, type SessionEnded } from './how-session-ended.ts';
+import { withoutSettledLoop } from './loop-decisions.ts';
 import { blockWithNoRule } from './next-action.ts';
-import { goOn, pausedBefore } from './pause-watcher.ts';
+import { pauseOrTakeNextAction, pausedBefore } from './pause-or-next-action.ts';
 import { ask, bringAnswer } from './questions.ts';
 import type { Action, CardFacts, Counters, Decision, EventSituation, Session, TeamSettings } from './types.ts';
 
@@ -59,7 +59,7 @@ function afterHandoff(
   settings: TeamSettings,
 ): Decision {
   const { session, how } = ending;
-  if (handoff.kind !== 'done' && ending.stopping !== null) return setAsideThenGoOn(facts, counters, ending);
+  if (handoff.kind !== 'done' && ending.stopping !== null) return setAsideToStartAgain(facts, counters, ending);
   if (handoff.kind === 'question') return ask(facts, counters, { ending, handoff }, settings);
   if (handoff.kind === 'stuck') return pausedBefore(ending, blockUnknownEnd(facts, counters, session, how));
   if (handoff.fields[SPLIT.key] !== undefined)
@@ -72,7 +72,7 @@ function afterDone(facts: CardFacts, before: Counters, ending: Ending, handoff: 
   const counters = withoutSettledLoop(withoutReviewedCardFix(before, handoff), handoff);
   const next = needsAnswer(note)
     ? bringAnswer(facts, counters, { ending, note, handoff })
-    : goOn(facts, counters, ending);
+    : pauseOrTakeNextAction(facts, counters, ending);
   return precededBy(progressLabels(facts), next);
 }
 
@@ -80,11 +80,15 @@ function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): D
   const { event, stopping, pauseCause } = ending;
   const wasInterrupted = pauseCause !== null || stopping !== null || event.end.kind === 'stopped';
   if (!wasInterrupted) return countFailedTry(facts, counters, ending);
-  return setAsideThenGoOn(facts, counters, ending);
+  return setAsideToStartAgain(facts, counters, ending);
 }
 
-function setAsideThenGoOn(facts: CardFacts, counters: Counters, ending: Ending): Decision {
-  return goOn(facts, { ...counters, waiting: [...counters.waiting, waitingAfter(ending, counters.failures)] }, ending);
+function setAsideToStartAgain(facts: CardFacts, counters: Counters, ending: Ending): Decision {
+  return pauseOrTakeNextAction(
+    facts,
+    { ...counters, waiting: [...counters.waiting, waitingAfter(ending, counters.failures)] },
+    ending,
+  );
 }
 
 // Main may be merged in before the next card fix, so that fix needs a start of its own.

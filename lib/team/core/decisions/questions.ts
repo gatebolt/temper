@@ -7,8 +7,9 @@ import { ROLE_NAMES, type DoneHandoff, type Note, type QuestionHandoff, type Tas
 import { precededBy } from './build-decision.ts';
 import { answeredComment, askedComment, blockedFrom } from './display.ts';
 import { waitingAfter, type Ending } from './how-session-ended.ts';
+import { withDecisionKept } from './loop-decisions.ts';
 import { block } from './next-action.ts';
-import { goOn, pausedBefore } from './pause-watcher.ts';
+import { pauseOrTakeNextAction, pausedBefore } from './pause-or-next-action.ts';
 import { planSession } from './session-plans.ts';
 import type { CardFacts, Counters, Decision, TeamSettings, UnreadAnswer, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
@@ -38,7 +39,7 @@ export function ask(facts: CardFacts, counters: Counters, asked: Asked, settings
     questions: withOneMore(counters.questions, about.task),
     waiting: [...counters.waiting, askerOf(asked), firstStart(plan)],
   };
-  return precededBy([askedComment(session.role, expert, questions)], goOn(facts, after, ending));
+  return precededBy([askedComment(session.role, expert, questions)], pauseOrTakeNextAction(facts, after, ending));
 }
 
 export function bringAnswer(facts: CardFacts, counters: Counters, { ending, note, handoff }: Answered): Decision {
@@ -47,8 +48,8 @@ export function bringAnswer(facts: CardFacts, counters: Counters, { ending, note
   const isQuestion = note.reason === 'question';
   const unread: UnreadAnswer = { from: role, questions: isQuestion ? note.questions : [note.why], answer };
   const asker = isQuestion ? note.from : (note.about.role ?? note.from);
-  const after = { ...counters, unreadAnswers: [...counters.unreadAnswers, unread] };
-  return precededBy([answeredComment(role, asker, answer)], goOn(facts, after, ending));
+  const after = { ...withDecisionKept(counters, unread), unreadAnswers: [...counters.unreadAnswers, unread] };
+  return precededBy([answeredComment(role, asker, answer)], pauseOrTakeNextAction(facts, after, ending));
 }
 
 function askUser(facts: CardFacts, counters: Counters, asked: Asked, redirected: readonly string[]): Decision {

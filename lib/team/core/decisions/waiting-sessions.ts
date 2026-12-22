@@ -54,11 +54,11 @@ function whyItStartsAgain(waiting: Waiting, { unreadAnswers, failures }: Counter
 }
 
 function areAnswered(openQuestions: readonly string[], answers: readonly UnreadAnswer[]): boolean {
-  return openQuestions.length > 0 && answers.some(({ questions }) => areSame(questions, openQuestions));
+  return openQuestions.length > 0 && answers.some(({ questions }) => asksTheSame(questions, openQuestions));
 }
 
-function areSame(some: readonly string[], others: readonly string[]): boolean {
-  return some.length === others.length && some.every((item, at) => item === others[at]);
+export function asksTheSame(questions: readonly string[], others: readonly string[]): boolean {
+  return questions.length === others.length && questions.every((question, at) => question === others[at]);
 }
 
 function retry(

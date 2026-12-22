@@ -8,7 +8,15 @@ import { ROLE_NAMES, type About, type DoneHandoff, type HandoffName, type Party,
 import { finishedTasks, isBlocking, lastCompletedStep } from './card-history.ts';
 import type { Action, CardFacts, Session } from './types.ts';
 
-export type Blocked = { from: Party; about: About | null; why: string[]; options: string[]; recommended: number };
+export type Blocked = {
+  from: Party;
+  about: About | null;
+  why: string[];
+  // Lines for the user alone, since the note of the session that gets the answer has them too.
+  openResults?: readonly string[];
+  options: string[];
+  recommended: number;
+};
 
 const LEAVE_FOR_LATER = 'move the card to Backlog to leave it for later';
 
@@ -25,12 +33,13 @@ export function fromWatcher(about: About | null, why: string[], options: readonl
 }
 
 export function blockedText(blocked: Blocked): string {
-  const { from, about, why } = blocked;
+  const { from, about, why, openResults = [] } = blocked;
   return [
     headerLine('from', from),
     headerLine('to', 'user'),
     headerLine('about', about === null ? taskText('card') : aboutText(about)),
     ...why,
+    ...openResults,
     'What you can do:',
     ...letteredOptions(blocked).map((option) => `  ${option}`),
   ].join('\n');
@@ -64,8 +73,12 @@ export function askedComment(asker: Role, asked: Role, questions: readonly strin
   return { kind: 'comment', text: valueOrListLines(who, questions).join('\n') };
 }
 
-export function answeredComment(expert: Role, asker: Party, answer: string): Action {
-  return { kind: 'comment', text: `${ROLE_NAMES[expert]} answered the ${PARTY_NAMES[asker]}: ${answer}` };
+export function answeredComment(from: Party, asker: Party, answer: string): Action {
+  return { kind: 'comment', text: `${firstUpper(PARTY_NAMES[from])} answered the ${PARTY_NAMES[asker]}: ${answer}` };
+}
+
+function firstUpper(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 export function reviewRecord(handoffs: readonly DoneHandoff[]): string {

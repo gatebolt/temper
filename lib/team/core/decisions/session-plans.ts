@@ -5,10 +5,11 @@ import { CARD_FIX_MODEL, engineerModel, reviewerModel, ROLE_MODEL } from './mode
 import type { NoteForRound } from './step-notes.ts';
 import type { CardFacts, SessionPlan } from './types.ts';
 
-export type Work = PlanTask | 'card';
+// A task that has left the plan is known by its number alone.
+export type Work = PlanTask | TaskRef;
 
 export function taskOf(work: Work): TaskRef {
-  return work === 'card' ? work : work.n;
+  return isPlanned(work) ? work.n : work;
 }
 
 export function planSession(
@@ -25,7 +26,7 @@ export function planEngineer({ handoffs }: CardFacts, work: Work, noteFor: NoteF
   const task = taskOf(work);
   const round = nextRound(handoffs, 'engineer', task);
   const model = engineerModel(firstModel(work), round);
-  const reasonWithModel = work === 'card' ? reason : `${reason} ${engineerModelReason(work, round, model)}`;
+  const reasonWithModel = isPlanned(work) ? `${reason} ${engineerModelReason(work, round, model)}` : reason;
   return session({ role: 'engineer', task, round, model, reason: reasonWithModel }, noteFor);
 }
 
@@ -46,7 +47,7 @@ export function planReviewer(
   const { task, round } = build;
   const engineer = engineerModel(firstModel(work), round);
   const model = reviewerModel(engineer);
-  const reasonWithModel = work === 'card' ? reason : `${reason} ${reviewerModelReason(engineer, model)}`;
+  const reasonWithModel = isPlanned(work) ? `${reason} ${reviewerModelReason(engineer, model)}` : reason;
   return {
     ...session({ role: 'reviewer', task, round, model, reason: reasonWithModel }, noteFor),
     reviewRange: `${startCommit}..${headCommit}`,
@@ -60,7 +61,11 @@ function reviewerModelReason(engineer: Model, model: Model): string {
 }
 
 function firstModel(work: Work): Model {
-  return work === 'card' ? CARD_FIX_MODEL : work.model;
+  return isPlanned(work) ? work.model : CARD_FIX_MODEL;
+}
+
+function isPlanned(work: Work): work is PlanTask {
+  return typeof work === 'object';
 }
 
 function session(work: Omit<SessionPlan, 'note' | 'restarts' | 'reviewRange'>, noteFor: NoteForRound): SessionPlan {

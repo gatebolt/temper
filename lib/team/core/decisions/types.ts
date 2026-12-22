@@ -75,8 +75,10 @@ export type Counters = {
   // Handoffs before this index predate the user's last answer.
   freshFrom: number;
   decidedLoops: readonly LoopKey[];
-  // The session whose blocking result was last put to someone senior or the user.
-  lastRaised: string | null;
+  // The last blocking result that someone senior or the user was asked to decide.
+  lastRaised: { loop: LoopKey; sessionId: string; questions: readonly string[] } | null;
+  // Kept after the user's answer too, until a clean result ends the loop.
+  loopDecisions: readonly { loop: LoopKey; answer: UnreadAnswer }[];
   taskStarts: Record<string, string>;
   handledChangeRequests: readonly string[];
   limitSaid: boolean;
@@ -102,6 +104,7 @@ export const NEW_CARD: Counters = {
   freshFrom: 0,
   decidedLoops: [],
   lastRaised: null,
+  loopDecisions: [],
   taskStarts: {},
   handledChangeRequests: [],
   limitSaid: false,

@@ -13,6 +13,7 @@ import {
   type Blocked,
 } from './display.ts';
 import { escalate } from './escalate.ts';
+import { decisionsNotYetGiven } from './loop-decisions.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, SessionPlan, Waiting } from './types.ts';
@@ -27,7 +28,8 @@ export function start(
 ): Decision {
   const limit = reachedCostLimit(facts);
   if (limit !== null) return precededBy(actions, blockAtCostLimit(facts, counters, plan, limit));
-  const restarts = [...plan.restarts, ...answersFor(plan, counters.unreadAnswers)];
+  const given = [...plan.restarts, ...answersFor(plan, counters.unreadAnswers)];
+  const restarts = [...answersFor(plan, decisionsNotYetGiven(plan, counters, given)), ...given];
   const session = { ...plan, restarts, sessionId: facts.freshSessionId };
   return decision(
     [...actions, ...roleLabelChanges(facts, plan.role)],

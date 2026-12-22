@@ -5,6 +5,7 @@ import {
   comesAfter,
   finishedTasks,
   hasWorkedSince,
+  unreviewedBuildOfDroppedTask,
   lastCompletedStep,
   lastOf,
   type PlacedHandoff,
@@ -64,6 +65,7 @@ const STAGES: readonly Stage[] = [
   findRootCause,
   designCard,
   planCard,
+  reviewDroppedTask,
   buildTasks,
   reviewCardFix,
   fixDocsFindings,
@@ -113,6 +115,12 @@ function planCard({ facts }: Situation): Step | null {
   if (lastCompletedStep(facts.handoffs, 'tech-lead') === undefined)
     return run(planSession(facts, 'tech-lead', NO_NOTE, 'The card has no plan yet.'));
   return facts.plan === null ? impossible(NO_READABLE_PLAN) : null;
+}
+
+function reviewDroppedTask(situation: Situation): Step | null {
+  if (isDocsOnly(situation.facts)) return null;
+  const build = unreviewedBuildOfDroppedTask(situation.facts);
+  return build === null ? null : reviewBuild(situation, build.handoff.task, build);
 }
 
 function buildTasks(situation: Situation): Step | null {
