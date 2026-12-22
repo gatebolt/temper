@@ -909,12 +909,14 @@ test('work refuses a Build line before anything else', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
   const refusal = w.search(/\*`\.claude\/temper\.md` has a `- Build:` line, which temper no longer reads: delete it\.\* and stop/);
   assert.ok(refusal > -1 && refusal < w.indexOf('When the whole argument is exactly `build`'));
+  assert.match(w, /When `\.claude\/temper\.md` has a `- Build:` line, before anything else, `build` included/);
 });
 
 test('work resumes only when the whole argument is build', () => {
   const w = command('work').replace(/\n\s*/g, ' ');
   assert.match(w, /When the whole argument is exactly `build`, load `temper:work-feature` with `build`/);
   assert.match(w, /`\/temper:work build a CSV export` is a new ask/);
+  assert.match(w, /With no ask, ask what the work is/);
 });
 
 test('work has no routes', () => {
@@ -934,6 +936,8 @@ test('work asks the kind first and loads its skill, refusing research and new ap
   assert.match(w, /\*A new app is a project: use \/temper:project\.\*/);
   assert.match(w, /no `temper-board` call and no `temper-preflight creds`/);
   assert.doesNotMatch(w.replace(/no `temper-board` call and no `temper-preflight creds`/, ''), /temper-board|temper-preflight/);
+  assert.match(w, /the user runs `\/temper:work <ask>` again/);
+  assert.doesNotMatch(w, /temper:work local/);
 });
 
 test('the local skills send a re-run to /temper:work', () => {
