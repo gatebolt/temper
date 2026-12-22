@@ -34,7 +34,7 @@ type Example = RoleSpec['examples'][number];
 
 function invocationFor(role: Role, facts: HandoffFacts): Invocation {
   const { cardType, note, reviewRange, gates } = facts;
-  const notePath = note === null ? null : '.scratch/export-csv/notes/1.md';
+  const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
   return {
     role,
     ticket: 'KAN-12',
@@ -44,8 +44,7 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     sessionId: 's1',
     base: 'main',
     cardType,
-    note,
-    notePath,
+    ...noteFile,
     reviewRange,
     gates,
   };
@@ -84,6 +83,10 @@ const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
 const SKILL_MENTION = /`([a-z0-9-]+:[a-z0-9-]+)`/g;
 const BACKTICKED_PREFIX = /`([A-Z][^`]*:[^`]*)`/g;
 const PREFIX_HEADS = Object.values(NOTE_PREFIXES).map((prefix) => prefix.slice(0, prefix.indexOf(':') + 1));
+const PLACEHOLDER = /<[a-z]>/g;
+const REAL_PREFIX_HEADS = PREFIX_HEADS.map(
+  (head) => new RegExp(`^${escapedForRegExp(head).replace(PLACEHOLDER, '(?:<[a-z]>|\\d+)')}$`),
+);
 
 function mentions(text: string, pattern: RegExp): string[] {
   return [...text.matchAll(pattern)].map(([, name]) => name);
@@ -174,8 +177,23 @@ test('a start message names only keys its role may write', () => {
 test('a start message names only real note prefixes', () => {
   for (const role of ROLES) {
     for (const context of contextsOf(role)) {
-      const unknown = typedPrefixes(messageFor(role, context)).filter((text) => !PREFIX_HEADS.includes(text));
+      const unknown = typedPrefixes(messageFor(role, context)).filter(
+        (text) => !REAL_PREFIX_HEADS.some((head) => head.test(text)),
+      );
       assert.deepEqual(unknown, [], `${role} names a note prefix that does not exist`);
+    }
+  }
+});
+
+test('every value and item format the parser holds a key to is printed in the start message', () => {
+  for (const role of ROLES) {
+    for (const context of contextsOf(role)) {
+      const message = messageFor(role, context);
+      for (const rule of handoffKeyRules(ROLE_SPECS[role], context)) {
+        for (const format of [rule.valueFormat, rule.itemFormat]) {
+          if (format !== undefined) assert.ok(message.includes(format.shape), `${role} never shows ${format.shape}`);
+        }
+      }
     }
   }
 });

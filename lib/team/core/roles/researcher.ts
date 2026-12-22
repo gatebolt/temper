@@ -1,25 +1,25 @@
+import { researchNotePath } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../line-parts.ts';
-import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import type { Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
+
+export const FEWEST_OPTIONS = 2;
+
+const QUOTED_SOURCE: TextFormat = { shape: '<link> — "<quote>"', pattern: new RegExp(`^https?://\\S+ ${DASH} ".+"$`) };
 
 const KEYS: readonly KeyRule[] = [
   { key: 'topic', shape: 'value', required: true },
   { key: 'research', shape: 'value', required: true },
-  { key: 'sources', shape: 'list', required: true },
+  { key: 'sources', shape: 'list', required: true, itemFormat: QUOTED_SOURCE },
   { key: 'options', shape: 'list', required: true },
   { key: 'recommendation', shape: 'value', required: true },
 ];
 
-const QUOTED_SOURCE = new RegExp(`^https?://\\S+ ${DASH} ".+"$`);
-
-function sourcesProblem(fields: Fields): string | null {
-  const unquoted = itemsOf(fields.sources).find((source) => !QUOTED_SOURCE.test(source));
-  return unquoted === undefined ? null : `sources: an item is <http(s) link> — "<quote>": ${unquoted}`;
-}
-
 function optionsProblem(fields: Fields): string | null {
-  return itemsOf(fields.options).length >= 2 ? null : 'options: give at least two options, one "- <option>" each';
+  return itemsOf(fields.options).length >= FEWEST_OPTIONS
+    ? null
+    : `options: give at least ${FEWEST_OPTIONS} options, one "- <option>" each`;
 }
 
 const spikeFacts: HandoffFacts = {
@@ -27,12 +27,12 @@ const spikeFacts: HandoffFacts = {
   cardType: 'spike',
   criteria: ['C1'],
   designFiles: null,
-  changedFiles: ['docs/research/job-queue.md'],
+  changedFiles: [],
 };
 
 const spikeHandoff = [
   'topic: Which job queue fits a single-node service that already runs Postgres?',
-  'research: docs/research/job-queue.md',
+  `research: ${researchNotePath('pick-job-queue', 'job-queue')}`,
   'sources:',
   '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library that implements a fast and robust queue system built on top of Redis"',
   '- https://github.com/timgit/pg-boss#readme — "Queueing jobs in Postgres from Node.js like a boss"',
@@ -49,6 +49,6 @@ export const researcher: RoleSpec = {
   skills: ['mattpocock-skills:research'],
   findingPrefix: null,
   keys: () => KEYS,
-  check: ({ fields }) => sourcesProblem(fields) ?? optionsProblem(fields),
+  check: ({ fields }) => optionsProblem(fields),
   examples: [{ text: spikeHandoff, facts: spikeFacts }],
 };

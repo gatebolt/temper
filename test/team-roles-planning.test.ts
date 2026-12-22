@@ -19,7 +19,7 @@ function research(changes: ResearchChanges): string {
   const { sources = [SOURCE], options = ['- BullMQ', '- pg-boss'] } = changes;
   return handoff(
     'topic: Which queue fits?',
-    'research: docs/research/queue.md',
+    'research: .scratch/pick-queue/research/queue.md',
     'sources:',
     ...sources,
     'options:',
@@ -53,22 +53,24 @@ test('Researcher: a question beside the finished research is refused', () => {
   assert.deepEqual(read, { refused: 'researcher handoff: question: a handoff that asks a question has no other keys' });
 });
 
+const MISFIT_SOURCE = 'sources: expected "sources:" then "- <link> — "<quote>"" lines: ';
+
 for (const [what, changes, reason] of [
-  ['one option', { options: ['- BullMQ'] }, 'options: give at least two options, one "- <option>" each'],
+  ['one option', { options: ['- BullMQ'] }, 'options: give at least 2 options, one "- <option>" each'],
   [
     'a source without a link',
     { sources: ['- the BullMQ docs — "BullMQ is a Node.js library"'] },
-    'sources: an item is <http(s) link> — "<quote>": the BullMQ docs — "BullMQ is a Node.js library"',
+    `${MISFIT_SOURCE}the BullMQ docs — "BullMQ is a Node.js library"`,
   ],
   [
     'a source with words before its link',
     { sources: ['- the docs https://docs.bullmq.io — "BullMQ is a Node.js library"'] },
-    'sources: an item is <http(s) link> — "<quote>": the docs https://docs.bullmq.io — "BullMQ is a Node.js library"',
+    `${MISFIT_SOURCE}the docs https://docs.bullmq.io — "BullMQ is a Node.js library"`,
   ],
   [
     'a source without a quote',
     { sources: ['- https://docs.bullmq.io/guide/introduction'] },
-    'sources: an item is <http(s) link> — "<quote>": https://docs.bullmq.io/guide/introduction',
+    `${MISFIT_SOURCE}https://docs.bullmq.io/guide/introduction`,
   ],
 ] satisfies [string, ResearchChanges, string][]) {
   test(`Researcher: ${what} is refused`, () => {

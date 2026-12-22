@@ -1,3 +1,4 @@
+import { planPath } from '../card-files.ts';
 import type { HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { positiveCountProblem } from './field-checks.ts';
@@ -8,7 +9,7 @@ const KEYS: readonly KeyRule[] = [
   { key: 'tasks', shape: 'value', required: true },
 ];
 
-const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: ['.scratch/export-csv/plan.md'] };
+const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [] };
 
 export const techLead: RoleSpec = {
   role: 'tech-lead',
@@ -17,6 +18,6 @@ export const techLead: RoleSpec = {
   keys: () => KEYS,
   check: ({ fields }) => positiveCountProblem(fields, 'tasks'),
   examples: [
-    { text: ['points: 3', 'plan: .scratch/export-csv/plan.md', 'tasks: 2', 'done', ''].join('\n'), facts: planFacts },
+    { text: ['points: 3', `plan: ${planPath('export-csv')}`, 'tasks: 2', 'done', ''].join('\n'), facts: planFacts },
   ],
 };

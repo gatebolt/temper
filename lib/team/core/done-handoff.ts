@@ -71,10 +71,19 @@ function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string |
 function ruleProblem(rule: KeyRule, value: Fields[string] | undefined): string | null {
   if (value === undefined) return rule.required ? missingProblem(rule) : null;
   if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
-  const { choices } = rule;
+  return choiceProblem(rule, value) ?? formatProblem(rule, value);
+}
+
+function choiceProblem({ key, choices }: KeyRule, value: Fields[string]): string | null {
   if (choices === undefined) return null;
   const outside = itemsOf(value).find((item) => !choices.includes(item));
-  return outside === undefined ? null : `${rule.key}: ${outside} is not one of ${choices.join('|')}`;
+  return outside === undefined ? null : `${key}: ${outside} is not one of ${choices.join('|')}`;
+}
+
+function formatProblem(rule: KeyRule, value: Fields[string]): string | null {
+  const format = typeof value === 'string' ? rule.valueFormat : rule.itemFormat;
+  const misfit = format === undefined ? undefined : itemsOf(value).find((item) => !format.pattern.test(item));
+  return misfit === undefined ? null : `${rule.key}: expected ${shapeOf(rule)}: ${misfit}`;
 }
 
 function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {

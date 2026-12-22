@@ -1,3 +1,4 @@
+import { designPath } from '../card-files.ts';
 import type { HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { positiveCountProblem } from './field-checks.ts';
@@ -10,7 +11,7 @@ const KEYS: readonly KeyRule[] = [
 const designFacts: HandoffFacts = {
   ...STORY_FACTS,
   designFiles: null,
-  changedFiles: ['.scratch/export-csv/design.md'],
+  changedFiles: [],
 };
 
 export const architect: RoleSpec = {
@@ -19,7 +20,5 @@ export const architect: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   check: ({ fields }) => positiveCountProblem(fields, 'files'),
-  examples: [
-    { text: ['design: .scratch/export-csv/design.md', 'files: 4', 'done', ''].join('\n'), facts: designFacts },
-  ],
+  examples: [{ text: [`design: ${designPath('export-csv')}`, 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
 };

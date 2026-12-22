@@ -78,9 +78,9 @@ for (const [what, changes, reason] of [
   [
     'a criterion line with a hyphen',
     { criteria: ['C1 pass - ok', 'C2 pass — ok'] },
-    'criteria: an item is <id> pass|fail — <what>: C1 pass - ok',
+    'criteria: expected "criteria:" then "- <id> pass|fail — <what>" lines: C1 pass - ok',
   ],
-  ['docs with no reason', { docs: 'pass' }, 'docs: expected "docs: pass|fail — <what>"'],
+  ['docs with no reason', { docs: 'pass' }, 'docs: expected "docs: pass|fail — <what>": pass'],
   [
     'result pass with a failed criterion',
     { criteria: C2_FAILED, screenshots: ['c2-empty.png'] },
@@ -91,7 +91,7 @@ for (const [what, changes, reason] of [
   [
     'a screenshots value other than none',
     { screenshots: 'shot.png' },
-    'screenshots: expected "screenshots:" then "- <file>" lines, or "screenshots: none"',
+    'screenshots: expected "screenshots: none" or "screenshots:" then "- <file>" lines: shot.png',
   ],
   [
     'a failed criterion with no screenshot',

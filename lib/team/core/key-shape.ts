@@ -1,8 +1,8 @@
 import type { KeyRule } from './types.ts';
 
-export function shapeOf({ key, shape }: KeyRule, item?: string): string {
-  const asValue = `"${key}: ${item ?? '<value>'}"`;
-  const asList = `"${key}:" then "- ${item ?? '<item>'}" lines`;
+export function shapeOf({ key, shape, valueFormat, itemFormat }: KeyRule, proofItem?: string): string {
+  const asValue = `"${key}: ${proofItem ?? valueFormat?.shape ?? '<value>'}"`;
+  const asList = `"${key}:" then "- ${proofItem ?? itemFormat?.shape ?? '<item>'}" lines`;
   if (shape === 'value') return asValue;
   return shape === 'list' ? asList : `${asValue} or ${asList}`;
 }

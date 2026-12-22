@@ -223,6 +223,6 @@ test('Tech writer: a commit that is not a sha is refused', () => {
 for (const docs of ['README.md', 'none', 'none - nothing changed']) {
   test(`Tech writer: the value "docs: ${docs}" is refused`, () => {
     const read = writer([COMMIT, `docs: ${docs}`], ['README.md']);
-    assertWriterRefused(read, 'docs: expected "docs:" then "- <path>" lines, or "docs: none — <why>"');
+    assertWriterRefused(read, `docs: expected "docs: none — <why>" or "docs:" then "- <path>" lines: ${docs}`);
   });
 }

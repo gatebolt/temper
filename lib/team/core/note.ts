@@ -20,10 +20,10 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
 };
 
 export function noteText(note: Note): string {
-  return [firstLine(note), ...bodyLines(note)].join('\n');
+  return [noteFirstLine(note), ...bodyLines(note)].join('\n');
 }
 
-function firstLine(note: Note): string {
+export function noteFirstLine(note: Note): string {
   const prefix = NOTE_PREFIXES[note.reason];
   if ('round' in note) return prefix.replace('<n>', String(note.task)).replace('<r>', String(note.round));
   return 'level' in note ? prefix.replace('<n>', String(note.level)) : prefix;

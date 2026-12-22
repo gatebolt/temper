@@ -1,12 +1,13 @@
+import { cardFilesSection, scratchDir } from './card-files.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, NO_FINDINGS } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
-import { findingIdsOf, NOTE_PREFIXES } from './note.ts';
-import { roleFormats } from './role-formats.ts';
+import { findingIdsOf, noteFirstLine } from './note.ts';
 import { ROLE_SPECS } from './role-table.ts';
+import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
@@ -28,9 +29,10 @@ export function rulesBlock(invocation: Invocation): string {
   const sections = [
     sessionSection(invocation),
     noteSection(invocation),
+    cardFilesSection(invocation.role, invocation.slug),
     keysSection(invocation, rules),
     findingsSection(spec, invocation, rules),
-    roleFormats(invocation),
+    rulesBeyondKeys(invocation),
     otherEndingsSection(),
     skillsSection(spec),
     exampleSection(bestExample(spec, invocation, rules)),
@@ -52,8 +54,7 @@ function workOn(task: TaskRef): string {
 
 function noteSection({ note, notePath }: Invocation): string {
   if (note === null) return '';
-  const firstLine = `Its first line starts \`${NOTE_PREFIXES[note.reason]}\`.`;
-  return notePath === null ? firstLine : `Read the note at \`${notePath}\` before anything else. ${firstLine}`;
+  return `Read the note at \`${notePath}\` before anything else. Its first line is \`${noteFirstLine(note)}\`.`;
 }
 
 function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {
@@ -67,7 +68,7 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
 }
 
 function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
-  return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
+  return `${scratchDir(slug)}handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
 
 function keyLine(rule: KeyRule): string {

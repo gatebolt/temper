@@ -1,27 +1,26 @@
+import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { missingProblem } from '../key-shape.ts';
 import { DASH, repoPath } from '../line-parts.ts';
-import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT, commitProblem } from './field-checks.ts';
 
+export const NO_DOCS: TextFormat = { shape: 'none — <why>', pattern: new RegExp(`^none ${DASH} .+$`) };
+const DOC_PATH: TextFormat = { shape: '<path>', pattern: /^\S+$/ };
 const OPTIONAL_COMMIT: KeyRule = { ...COMMIT, required: false };
 
 const KEYS: readonly KeyRule[] = [
   OPTIONAL_COMMIT,
-  { key: 'docs', shape: 'value-or-list', required: true },
+  { key: 'docs', shape: 'value-or-list', required: true, valueFormat: NO_DOCS, itemFormat: DOC_PATH },
   { key: 'findings', shape: 'list', required: false },
 ];
 
-const NONE = 'none';
-export const NO_DOCS_VALUE = `${NONE} — <why>`;
-const NO_DOCS = new RegExp(`^${NONE} ${DASH} .+$`);
 const DOC_FILE = /\.md$|^(?:docs|examples)\//;
 
-function noDocsProblem(docs: string, { commit }: Fields, changedFiles: readonly string[]): string | null {
-  if (!NO_DOCS.test(docs)) return `docs: expected "docs:" then "- <path>" lines, or "docs: ${NO_DOCS_VALUE}"`;
-  if (commit !== undefined) return `commit: leave it out when docs is "${NO_DOCS_VALUE}"`;
-  return changedFiles.length === 0 ? null : `docs: "${NO_DOCS_VALUE}" says nothing changed, but ${changedFiles[0]} did`;
+function noDocsProblem({ commit }: Fields, changedFiles: readonly string[]): string | null {
+  if (commit !== undefined) return `commit: leave it out when docs is "${NO_DOCS.shape}"`;
+  return changedFiles.length === 0 ? null : `docs: "${NO_DOCS.shape}" says nothing changed, but ${changedFiles[0]} did`;
 }
 
 function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): string | null {
@@ -38,13 +37,18 @@ function docFileProblem(changedFiles: readonly string[]): string | null {
 function check({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
   const { docs } = fields;
   const docsProblem =
-    typeof docs === 'string' ? noDocsProblem(docs, fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
+    typeof docs === 'string' ? noDocsProblem(fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
   return docFileProblem(changedFiles) ?? docsProblem;
 }
 
 const docsFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: ['README.md', 'docs/export.md'] };
 
-const HELP_TEXT_FINDING = 'the --help text does not mention the export flag';
+const HELP_TEXT_FINDING: BlockingFinding = {
+  id: 'W1',
+  severity: 'blocking',
+  location: 'lib/cli.ts:40',
+  text: 'the --help text does not mention the export flag',
+};
 
 const writtenHandoff = [
   'commit: c07d5e9',
@@ -52,7 +56,7 @@ const writtenHandoff = [
   '- README.md',
   '- docs/export.md',
   'findings:',
-  `- blocking: W1 lib/cli.ts:40 ${HELP_TEXT_FINDING}`,
+  `- ${findingLine(HELP_TEXT_FINDING)}`,
   'done',
   '',
 ].join('\n');
@@ -64,7 +68,7 @@ const fixRoundFacts: HandoffFacts = {
   changedFiles: ['README.md'],
   note: {
     reason: 'docs-blocking',
-    findings: [{ id: 'W1', severity: 'blocking', location: 'lib/cli.ts:40', text: HELP_TEXT_FINDING }],
+    findings: [HELP_TEXT_FINDING],
   },
 };
 

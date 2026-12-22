@@ -27,7 +27,7 @@ export function scaffoldScript(evalsDir: string, caseDir: string, invocation: In
 }
 
 function noteLines({ note, notePath }: Invocation): string[] {
-  if (note === null || notePath === null) return [];
+  if (note === null) return [];
   const text = `${noteText(note)}\n\n${NOTE_NO_BOARD}`;
   if (text.split('\n').includes(NOTE_END)) throw new Error(`the note for ${notePath} has a line ${NOTE_END}`);
   const path = shellWord(notePath);

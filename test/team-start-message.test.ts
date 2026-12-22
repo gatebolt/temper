@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { Invocation, Note, Role } from '../lib/team/core/types.ts';
+import type { Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
 
-function invocation(role: Role, changes: Partial<Invocation> = {}): Invocation {
+type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
+
+function invocation(role: Role, changes: Changes = {}): Invocation {
   return {
     role,
     ticket: 'KAN-12',
@@ -45,7 +47,54 @@ test('the rules say who the session is and where the card lands', () => {
 test('each key is listed with its shape and whether it is required', () => {
   const block = rulesBlock(invocation('tech-writer'));
   assert.match(block, /- commit, optional: "commit: <value>" or "commit:" then "- <item>" lines/);
-  assert.match(block, /- docs, required: "docs: <value>" or "docs:" then "- <item>" lines/);
+});
+
+test('the Tech writer is told docs is paths or "none — <why>", and no other value', () => {
+  const block = rulesBlock(invocation('tech-writer'));
+  assert.match(block, /- docs, required: "docs: none — <why>" or "docs:" then "- <path>" lines/);
+  assert.doesNotMatch(block, /"docs: <value>"/);
+});
+
+test('QA is told the shape of each criterion, the docs and the screenshots', () => {
+  const block = rulesBlock(invocation('qa'));
+  assert.match(block, /- criteria, required: "criteria:" then "- <id> pass\|fail — <what>" lines/);
+  assert.match(block, /- docs, required: "docs: pass\|fail — <what>"/);
+  assert.match(block, /- screenshots, required: "screenshots: none" or "screenshots:" then "- <file>" lines/);
+  assert.match(
+    block,
+    /A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`/,
+  );
+});
+
+test('QA is told the level its note asks for', () => {
+  const block = rulesBlock(invocation('qa', { note: { reason: 'qa-level', level: 3 }, notePath: 'n.md' }));
+  assert.match(block, /Give "level: 3", the level the note asks for\./);
+  assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
+});
+
+test('the Researcher is told the shape of a source, how many options, and where its notes go', () => {
+  const block = rulesBlock(invocation('researcher', { cardType: 'spike' }));
+  assert.match(block, /- sources, required: "sources:" then "- <link> — "<quote>"" lines/);
+  assert.match(block, /Give at least 2 options\./);
+  assert.match(block, /Write the research notes at `\.scratch\/export-csv\/research\/<topic>\.md`/);
+});
+
+test('the Architect and the Tech lead are told the file they write', () => {
+  assert.match(rulesBlock(invocation('architect')), /Write the design at `\.scratch\/export-csv\/design\.md`/);
+  assert.match(rulesBlock(invocation('tech-lead')), /Write the plan at `\.scratch\/export-csv\/plan\.md`/);
+});
+
+test('each role that reads the design or the plan is told where they are, and QA is not', () => {
+  const design = /the design at `\.scratch\/export-csv\/design\.md`/;
+  const plan = /the plan at `\.scratch\/export-csv\/plan\.md`/;
+  for (const role of ['tech-lead', 'engineer', 'reviewer', 'check', 'tech-writer'] as const) {
+    assert.match(rulesBlock(invocation(role)), design, role);
+  }
+  for (const role of ['engineer', 'reviewer', 'check'] as const) {
+    assert.match(rulesBlock(invocation(role)), plan, role);
+  }
+  assert.match(rulesBlock(invocation('tech-lead')), /the research notes at `\.scratch\/export-csv\/research\/`/);
+  assert.doesNotMatch(rulesBlock(invocation('qa')), /design|plan\.md/);
 });
 
 test('a key with choices lists them', () => {
@@ -59,7 +108,7 @@ test('a proof key asks for the command and its result, and whether the command m
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
-  const block = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' } }));
+  const block = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
   assert.match(block, /- reproduce, required: "reproduce: <command> — <result>"; the command must fail/);
   assert.match(
     block,
@@ -120,7 +169,7 @@ test('the rules name the skills to load, and none when the role has none', () =>
 test('the rules give the note path and its first line', () => {
   const block = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: '.scratch/export-csv/note.md' }));
   assert.match(block, /`\.scratch\/export-csv\/note\.md`/);
-  assert.match(block, /`Review blocking on task <n>, round <r>:`/);
+  assert.match(block, /Its first line is `Review blocking on task 2, round 1:`\./);
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), /note/);
 });
 
@@ -129,10 +178,12 @@ function examplesIn(block: string): number {
 }
 
 test('each session sees exactly one example, the one that best matches it', () => {
-  const rootCause = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' } }));
+  const rootCause = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' }, notePath: 'n.md' }));
   assert.match(rootCause, /^reproduce: /m);
   assert.doesNotMatch(rootCause, /^path: /m);
-  const investigate = rulesBlock(invocation('investigator', { note: { reason: 'investigate', about: 'x' } }));
+  const investigate = rulesBlock(
+    invocation('investigator', { note: { reason: 'investigate', about: 'x' }, notePath: 'n.md' }),
+  );
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
   assert.doesNotMatch(chore, /^red:$/m);

@@ -68,10 +68,13 @@ export type HandoffFacts = {
   gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
+export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyRule = {
   key: string;
   shape: 'value' | 'list' | 'value-or-list';
   required: boolean;
+  valueFormat?: TextFormat;
+  itemFormat?: TextFormat;
   choices?: readonly string[];
   proof?: CommandProof['mustExit'];
   proofWhen?: { key: string; value: string; proof: CommandProof['mustExit'] };
@@ -85,8 +88,9 @@ export type RoleSpec = {
   check: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts }[];
 };
-export type Invocation = RoleContext &
-  Pick<HandoffFacts, 'reviewRange' | 'gates'> & {
+export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'reviewRange' | 'gates'> &
+  NoteFile & {
     role: Role;
     ticket: string;
     slug: string;
@@ -94,5 +98,4 @@ export type Invocation = RoleContext &
     round: number;
     sessionId: string;
     base: string;
-    notePath: string | null;
   };
