@@ -57,11 +57,11 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CASE: ${{ inputs.case || '*' }}
+          CASE: ${{ inputs.case || 'engineer-[bf]*' }}
         run: |
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
-            --no-publish --output-dir "$RESULTS" --keep-temp
+            --no-publish --output-dir "$RESULTS" --keep-temp --runs 8
       - name: Keep the sessions' logs
         if: always()
         run: |
