@@ -1,16 +1,16 @@
 ---
-name: work-kaneo
-description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work or /temper:project tells you to."
+name: project-card
+description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:project tells you to."
 ---
 
-# Work: kaneo
+# Project: one card
 
-The ask: what `/temper:work` passed.
+The ask: what `/temper:project` passed.
 
 This skill grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
 (an always-on service on the dev VM) builds it once it is in Ready and opens a
-pull request to the default branch on GitHub. This command never builds anything,
+pull request to the default branch on GitHub. This skill never builds anything,
 and it runs anywhere, macOS included.
 
 With no ask given, ask what the card is for, then go on.
@@ -18,7 +18,7 @@ With no ask given, ask what the card is for, then go on.
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
 
-This command runs `temper-preflight` and `temper-board` from this plugin, on PATH
+This skill runs `temper-preflight` and `temper-board` from this plugin, on PATH
 while it is enabled (if one isn't found, call it by its full path under this
 plugin's `bin/`), and `git`.
 
@@ -85,21 +85,20 @@ picks how it's built:
 
 Keep a grill record as you go: each decision, with its reason.
 
-**Too big for one card.** When `temper:kinds` says the kind needs a project (its table,
-or its design step), the switch
-to `/temper:project` is the only way on. Say so and ask once:
-*Switch to /temper:project?* A no means the user narrows the ask to something
-that fits one card; the grill then settles the kind again.
+**Too big for one card.** When `temper:kinds` says the kind needs a tree (its
+table, or its design step), an Initiative tree is the only way on. Say so and ask
+once: *Grill it as an Initiative tree instead?* A no means the user narrows the
+ask to something that fits one card; the grill then settles the kind again.
 
 When the answers show the work only runs past about 400 hand-written lines, or
 splits into pieces that could ship on their own, ask once:
-*Switch to /temper:project?*
+*Grill it as an Initiative tree instead?*
 
 - **Yes:** create the Initiative in Grilling, with the ask and the grill record so
   far as its description:
   `card-create --json '{"type":"initiative","title":"…","description":"<ask and grill record>","column":"Grilling"}'`.
   Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
-  section 2, step 2, with that Initiative and record. This command ends there.
+  section 2, step 2, with that Initiative and record. This skill ends there.
 - **No:** carry on, and write a Decisions line on the card saying it was kept as
   one card against the size rule, with the user's reason.
 

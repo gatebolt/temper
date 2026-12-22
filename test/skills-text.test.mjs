@@ -9,7 +9,7 @@ import { CARD_TYPES, TYPES } from '../lib/conventional.ts';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
 const command = (name) => readFileSync(join(ROOT, 'commands', `${name}.md`), 'utf8');
-const doc = (name) => (name === 'ticket' ? skill('work-kaneo') : ['feature', 'bug', 'refactor'].includes(name) ? skill(`work-${name}`) : command(name));
+const doc = (name) => (name === 'card' ? skill('project-card') : ['feature', 'bug', 'refactor'].includes(name) ? skill(`work-${name}`) : command(name));
 
 test('check keeps the full panel as its default and offers a light one', () => {
   const check = skill('check');
@@ -185,8 +185,8 @@ test('the Gates format example is not compose-only, and compose is conditional',
   assert.match(a, /In that case, the `Gates:` line runs those tests with `docker compose run --rm e2e`/);
 });
 
-test('ticket and project grill in one numbered batch, each question with a recommendation', () => {
-  for (const name of ['ticket', 'project']) {
+test('project-card and project grill in one numbered batch, each question with a recommendation', () => {
+  for (const name of ['card', 'project']) {
     const c = doc(name).replace(/\n\s*/g, ' ');
     assert.match(c, /numbered/, name);
     assert.match(c, /recommended answer/, name);
@@ -196,8 +196,8 @@ test('ticket and project grill in one numbered batch, each question with a recom
   }
 });
 
-test('ticket and project stop on an unlinked repo, and never link it themselves', () => {
-  for (const name of ['ticket', 'project']) {
+test('project-card and project stop on an unlinked repo, and never link it themselves', () => {
+  for (const name of ['card', 'project']) {
     const c = doc(name).replace(/\n\s*/g, ' ');
     assert.match(c, /run \/temper:setup first/, name);
     assert.doesNotMatch(c, /project-create|project-link/, name);
@@ -244,10 +244,10 @@ test('setup orders the columns and asks before deleting an empty To Do', () => {
   assert.match(s, /Delete the empty To Do column\?/);
 });
 
-test('ticket offers Ready at once, and the switch to a project when the ask is too big', () => {
-  const t = skill('work-kaneo').replace(/\n\s*/g, ' ');
+test('project-card offers Ready at once, and the switch to a tree when the ask is too big', () => {
+  const t = skill('project-card').replace(/\n\s*/g, ' ');
   assert.match(t, /Move it to Ready now\?/);
-  assert.match(t, /Switch to \/temper:project\?/);
+  assert.match(t, /\*Grill it as an Initiative tree instead\?\*/);
 });
 
 test('the card skill branches from the base it is given and reads the watcher\'s comments', () => {
@@ -579,7 +579,7 @@ test('a resumed wrap-up adds only what the earlier one left out', () => {
 });
 
 test('the grills make new code a story or improvement, never a chore, which runs the refactor process', () => {
-  const ticket = skill('work-kaneo').replace(/\s+/g, ' ');
+  const ticket = skill('project-card').replace(/\s+/g, ' ');
   assert.match(ticket, /\*\*story:\*\* something new: new code, a new file/);
   assert.match(ticket, /a card that adds code or behaviour is never a chore, however small \(adding `lib\/sum\.js` is a story\)/);
   assert.match(command('project').replace(/\s+/g, ' '), /a card that adds code is never a Chore/);
@@ -758,18 +758,22 @@ test('every grill section the kinds skill points to exists', () => {
 
 test('the four old commands are gone and live on as internal skills', () => {
   for (const name of ['feature', 'bug', 'refactor', 'ticket']) assert.ok(!existsSync(join(ROOT, 'commands', `${name}.md`)), name);
-  for (const name of ['work-feature', 'work-bug', 'work-refactor', 'work-kaneo']) {
+  for (const name of ['work-feature', 'work-bug', 'work-refactor']) {
     const s = skill(name);
     assert.match(s, new RegExp(`^name: ${name}$`, 'm'), name);
-    const tail = name === 'work-kaneo' ? /Load when \/temper:work or \/temper:project tells you to\./ : /Load when \/temper:work tells you to\./;
-    assert.match(s, tail, name);
+    assert.match(s, /Load when \/temper:work tells you to\./, name);
     assert.doesNotMatch(s, /\$ARGUMENTS|^argument-hint:/m, name);
   }
-  assert.match(skill('work-kaneo'), /Load `temper:kinds`/);
+  const card = skill('project-card');
+  assert.match(card, /^name: project-card$/m);
+  assert.match(card, /Load when \/temper:project tells you to\./);
+  assert.doesNotMatch(card, /\$ARGUMENTS|^argument-hint:/m);
+  assert.match(card, /Load `temper:kinds`/);
+  assert.ok(!existsSync(join(ROOT, 'skills', 'work-kaneo')));
 });
 
-test('ticket and project load the kinds skill first', () => {
-  for (const name of ['ticket', 'project']) assert.match(doc(name), /Load `temper:kinds`/);
+test('project-card and project load the kinds skill first', () => {
+  for (const name of ['card', 'project']) assert.match(doc(name), /Load `temper:kinds`/);
 });
 
 test('project asks Design OK? before drafting cards, and records the design first', () => {
@@ -948,13 +952,28 @@ test('the local skills send a re-run to /temper:work', () => {
   }
 });
 
-test('project refuses local before any board call, whatever the Build line, and drops kaneo', () => {
-  const p = command('project').replace(/\n\s*/g, ' ');
-  const refusal = p.indexOf('If the first word of the ask is `local`');
-  assert.ok(refusal > -1 && refusal < p.indexOf('temper-preflight node'));
-  assert.match(p, /say \*A project needs a board: it's built by the watcher\. For local work, use `\/temper:work local`\.\* and stop, whatever the `- Build:` line says/);
-  assert.match(p, /A first word of `kaneo` is dropped/);
-  assert.doesNotMatch(p, /\/temper:ticket/);
+test('project has no route words', () => {
+  assert.doesNotMatch(command('project'), /`local`|`kaneo`|Build:|\/temper:work/);
+});
+
+test('project makes one card of an ask that fits one', () => {
+  const p = command('project').replace(/\s+/g, ' ');
+  assert.match(p, /^--- description: "[^"]*one card or an Initiative tree/);
+  assert.match(p, /a bug, an improvement or research always does/i);
+  assert.match(p, /a feature or refactor of about 400 hand-written lines or less that needs no design step/i);
+  assert.match(p, /load `temper:project-card` and follow it from its section 2/);
+  assert.match(p, /\*Became a single card\*/);
+});
+
+test('project-card asks to make a tree, not to switch commands', () => {
+  const t = skill('project-card').replace(/\s+/g, ' ');
+  assert.match(t, /\*Grill it as an Initiative tree instead\?\*/);
+  assert.doesNotMatch(t, /Switch to \/temper:project\?|\/temper:work/);
+});
+
+test('kinds has one /temper:project column', () => {
+  assert.match(skill('kinds'), /^\| Kind \| `\/temper:project` \|$/m);
+  assert.doesNotMatch(skill('kinds'), /temper:work kaneo|work-kaneo/);
 });
 
 test('setup always writes the Build line, suggesting local', () => {
