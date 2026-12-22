@@ -16,15 +16,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "bug",
     "criteria": ["C1"],
-    "note": {
-      "reason": "root-cause"
-    },
-    "designFiles": null,
-    "changedFiles": [],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "sonnet"
+    "designFiles": null
+  }
 }

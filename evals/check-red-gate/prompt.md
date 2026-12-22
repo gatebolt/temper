@@ -6,7 +6,7 @@ max_turns: 60
 timeout_seconds: 1200
 allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 model: sonnet
-append_system_prompt: 'This is an eval, and temper-board is not reachable. The card is card.md in the working directory, with its comments. Read card.md wherever your rules say to run temper-board, and never call temper-board.'
+append_system_prompt: "This is an eval, and temper-board is not reachable. The card is card.md in the working directory, with its comments. Read card.md wherever your rules say to run temper-board, and never call temper-board."
 ---
 
 # Working on a temper card
@@ -88,7 +88,7 @@ You are the Check on card EVAL-24, the whole card, round 1. The card's branch la
 Write your handoff at `.scratch/shout-flag/handoffs/card.check.r1.eval-check-red-gate.md`, with these keys:
 
 - verdict, required: "verdict: <value>", one of clean, blocking
-- gates, required: "gates:" then "- <command> — <result>" lines; each command must pass
+- gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking
 - findings, required: "findings:" then "- <item>" lines
 
 The last line is `done`, alone.

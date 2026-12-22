@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { HandoffFacts, Invocation } from '../lib/team/core/types.ts';
+import { fileURLToPath } from 'node:url';
+import { noteText } from '../lib/team/core/note.ts';
+import type { Invocation } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
+import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
 import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { tempDir } from './helpers/temp-dir.ts';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const invocation: Invocation = {
   role: 'architect',
@@ -23,17 +29,23 @@ const invocation: Invocation = {
   gates: ['node --test'],
 };
 
-const facts: HandoffFacts = {
-  cardType: 'story',
-  criteria: ['C1'],
-  note: null,
-  designFiles: null,
-  changedFiles: ['.scratch/greet-name/design.md'],
-  reviewRange: null,
-  gates: ['node --test'],
+const architectCase: EvalCase = { invocation, facts: { criteria: ['C1'], designFiles: null } };
+
+const engineerCase: EvalCase = {
+  invocation: { ...invocation, role: 'engineer', task: 1, sessionId: 'eval-engineer' },
+  facts: { criteria: ['C1'], designFiles: ['src/greet.js', 'test/greet.test.js'] },
 };
 
-const architectCase: EvalCase = { invocation, facts, model: 'opus' };
+const reviewerCase: EvalCase = {
+  invocation: {
+    ...invocation,
+    role: 'reviewer',
+    task: 1,
+    sessionId: 'eval-reviewer',
+    reviewRange: 'review-from..review-to',
+  },
+  facts: { criteria: ['C1'], designFiles: ['src/greet.js'] },
+};
 
 function caseFile(contents: unknown): string {
   const file = join(tempDir('eval-case-'), 'invocation.json');
@@ -41,83 +53,161 @@ function caseFile(contents: unknown): string {
   return file;
 }
 
-function evalsWith(name: string, evalCase: EvalCase): string {
-  const evals = tempDir('evals-');
-  mkdirSync(join(evals, name));
-  writeFileSync(join(evals, name, 'invocation.json'), JSON.stringify(evalCase));
-  return evals;
-}
-
-test('a case file is read as its invocation, facts and model', () => {
+test('a case file is read as its invocation and facts', () => {
   assert.deepEqual(readEvalCase(caseFile(architectCase)), architectCase);
 });
 
 test('a case file with an unknown key is refused, naming the file and the key', () => {
-  const file = caseFile({ ...architectCase, invocation: { ...invocation, colour: 'red' } });
-  assert.throws(() => readEvalCase(file), { message: `${file}: invocation has an unknown key colour` });
+  const file = caseFile({ ...architectCase, model: 'opus' });
+  assert.throws(() => readEvalCase(file), { message: `${file}: the case has an unknown key model` });
 });
 
 test('a case file with a wrong value is refused, naming the key', () => {
-  const file = caseFile({ ...architectCase, model: 'gpt' });
-  assert.throws(() => readEvalCase(file), { message: `${file}: model is not haiku, sonnet or opus` });
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, round: 0 } });
+  assert.throws(() => readEvalCase(file), { message: `${file}: invocation.round is not a whole number above 0` });
 });
 
-test('a case whose facts disagree with its invocation is refused', () => {
-  const file = caseFile({ ...architectCase, facts: { ...facts, cardType: 'bug' } });
-  assert.throws(() => readEvalCase(file), { message: `${file}: facts.cardType differs from the invocation` });
+test("a note without its reason's own fields is refused", () => {
+  const note = { reason: 'answer' };
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
+  assert.throws(() => readEvalCase(file), {
+    message: `${file}: invocation.note is not null or a note with its reason's fields`,
+  });
 });
 
-test('a case with no prompt is stale until its files are written', () => {
-  const evals = evalsWith('architect-one', architectCase);
-  assert.deepEqual(staleFiles(evals), [join(evals, 'architect-one', 'prompt.md')]);
-  writeCaseFiles(evals);
-  assert.deepEqual(staleFiles(evals), []);
+test('a note path with no note is refused', () => {
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, notePath: 'n.md' } });
+  assert.throws(() => readEvalCase(file), {
+    message: `${file}: invocation.notePath is set exactly when there is a note`,
+  });
 });
 
-test('a note beside a case whose invocation has none is stale', () => {
-  const evals = evalsWith('architect-one', architectCase);
-  writeCaseFiles(evals);
-  writeFileSync(join(evals, 'architect-one', 'note.md'), 'Answer:\nyes\n');
-  assert.deepEqual(staleFiles(evals), [join(evals, 'architect-one', 'note.md')]);
-});
-
-test('a case with a note gets the note its invocation names', () => {
-  const note = { reason: 'answer', text: 'Greet with a comma.' } as const;
-  const withNote: EvalCase = {
-    ...architectCase,
-    invocation: { ...invocation, note, notePath: '.scratch/greet-name/notes/eval-architect.md' },
-    facts: { ...facts, note },
-  };
-  const evals = evalsWith('architect-one', withNote);
-  writeCaseFiles(evals);
-  assert.deepEqual(staleFiles(evals), []);
-});
-
-function keptHandoff(kept: string, name: string, text: string): string {
-  const dir = join(kept, 'run-1', '.scratch', 'greet-name', 'handoffs');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, name), text);
-  return join(dir, name);
+function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
+  const evals = tempDir('evals-');
+  const dir = join(evals, 'architect-one');
+  mkdirSync(join(evals, dirname(SCAFFOLD_BASE)), { recursive: true });
+  mkdirSync(dir);
+  writeFileSync(join(evals, SCAFFOLD_BASE), 'git init -q -b main\n');
+  writeFileSync(join(dir, CASE_PART), 'git -c user.name=t -c user.email=t@t commit -q --allow-empty -m start\n');
+  writeFileSync(join(dir, 'invocation.json'), JSON.stringify(evalCase));
+  return { evals, dir };
 }
 
-test('kept handoffs are read with their case facts, and a refusal fails the check', () => {
+test('a case is stale until its prompt and scaffold are written', () => {
+  const { evals, dir } = evalsWith(architectCase);
+  assert.deepEqual(staleFiles(evals), [join(dir, 'prompt.md'), join(dir, 'scaffold.sh')]);
+  writeCaseFiles(evals);
+  assert.deepEqual(staleFiles(evals), []);
+});
+
+test('a changed scaffold part makes the scaffold stale', () => {
+  const { evals, dir } = evalsWith(architectCase);
+  writeCaseFiles(evals);
+  writeFileSync(join(dir, CASE_PART), 'true\n');
+  assert.deepEqual(staleFiles(evals), [join(dir, 'scaffold.sh')]);
+});
+
+test('the scaffold writes the note at its path and tags where the run starts', () => {
+  const note = { reason: 'answer', text: 'Greet with a comma.' } as const;
+  const notePath = '.scratch/greet-name/notes/eval-architect.md';
+  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note, notePath } });
+  writeCaseFiles(evals);
+  const workspace = tempDir('workspace-');
+  const run = spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(note)}\n`));
+  assert.equal(git(workspace, 'tag', '--list'), 'eval-start\n');
+});
+
+function git(repo: string, ...args: string[]): string {
+  const identity = [
+    '-c',
+    'user.name=t',
+    '-c',
+    'user.email=t@t',
+    '-c',
+    'commit.gpgsign=false',
+    '-c',
+    'tag.gpgsign=false',
+  ];
+  return execFileSync('git', ['-C', repo, ...identity, ...args], { encoding: 'utf8' });
+}
+
+function commitFiles(repo: string, files: Record<string, string>, message: string): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', message);
+}
+
+function keptRepo(kept: string, name: string): string {
+  const repo = join(kept, name);
+  mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  commitFiles(repo, { 'src/greet.js': 'start\n', 'test/greet.test.js': 'start\n' }, 'start');
+  git(repo, 'tag', 'eval-start');
+  return repo;
+}
+
+function keptHandoff(repo: string, name: string, text: string): string {
+  const path = join(repo, '.scratch', 'greet-name', 'handoffs', name);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  return path;
+}
+
+const ENGINEER_HANDOFF =
+  'commit: abc1234\nred:\n- node --test test/greet.test.js — 1 fail\ntests:\n- node --test test/greet.test.js — 2 pass\ndone\n';
+
+test("an engineer's red test is held to the files the run really changed", () => {
   const kept = tempDir('kept-');
-  const good = keptHandoff(
-    kept,
-    'card.architect.r1.eval-architect.md',
-    'design: .scratch/greet-name/design.md\nfiles: 2\ndone\n',
+  const tested = keptRepo(kept, 'tested');
+  commitFiles(tested, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
+  const good = keptHandoff(tested, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
+  const untested = keptRepo(kept, 'untested');
+  commitFiles(untested, { 'src/greet.js': 'shout\n' }, 'feat: shout');
+  const bad = keptHandoff(untested, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
+  assert.deepEqual(checkKeptHandoffs(kept, [engineerCase]), {
+    lines: [
+      `ok ${good}`,
+      `${bad}: engineer handoff: red: the command names no test file this task changes: node --test test/greet.test.js`,
+    ],
+    refused: true,
+  });
+});
+
+test("a reviewer's findings are held to the files of the range it reviewed", () => {
+  const kept = tempDir('kept-');
+  const repo = join(kept, 'run');
+  mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  commitFiles(repo, { 'src/greet.js': 'start\n' }, 'start');
+  git(repo, 'tag', 'review-from');
+  commitFiles(repo, { 'src/greet.js': 'cut at 20\n' }, 'feat: cut');
+  git(repo, 'tag', 'review-to');
+  git(repo, 'tag', 'eval-start');
+  const handoff = keptHandoff(
+    repo,
+    '1.reviewer.r1.eval-reviewer.md',
+    'diff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
   );
-  const bad = keptHandoff(kept, 'card.architect.r2.eval-architect.md', 'design: x.md\nfiles: two\ndone\n');
-  const result = checkKeptHandoffs(kept, [architectCase]);
-  assert.deepEqual(result.lines, [`ok ${good}`, `${bad}: architect handoff: files: a whole number above 0: two`]);
-  assert.equal(result.refused, true);
+  assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), { lines: [`ok ${handoff}`], refused: false });
 });
 
 test('a kept handoff of no case is skipped, not refused', () => {
   const kept = tempDir('kept-');
-  const fixture = keptHandoff(kept, '1.engineer.r1.scaffold.md', 'anything\n');
+  const fixture = keptHandoff(keptRepo(kept, 'run'), '1.engineer.r1.scaffold.md', 'anything\n');
   assert.deepEqual(checkKeptHandoffs(kept, [architectCase]), {
     lines: [`skip ${fixture}: no case has session scaffold`],
     refused: false,
   });
+});
+
+test('eval-handoffs fails when the kept folder has no handoffs', () => {
+  const kept = tempDir('kept-');
+  const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'eval-handoffs.ts'), kept], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.equal(run.stderr, `no handoffs under ${kept}\n`);
 });

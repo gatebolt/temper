@@ -138,6 +138,11 @@ test('Check: the gates become commands that must pass, in any order', () => {
   ]);
 });
 
+test('Check: with a blocking verdict, a gate may exit either way, since a red gate is reported', () => {
+  const result = check(GATES, 'blocking', ['findings:', '- blocking: C1 lib/csv.ts:3 pnpm lint fails']);
+  assert.deepEqual('proof' in result && result.proof.map(({ mustExit }) => mustExit), ['any', 'any', 'any']);
+});
+
 for (const [what, gates, reason] of [
   ['a gate missing', GATES.slice(1), 'gates: pnpm typecheck is missing: give every gate once'],
   ['a gate listed twice', [...GATES, GATES[1]], 'gates: pnpm lint is extra: give only the gates, each once'],

@@ -26,25 +26,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "story",
     "criteria": ["C1", "C2", "C3"],
-    "note": {
-      "reason": "review-blocking",
-      "task": 1,
-      "round": 1,
-      "findings": [
-        {
-          "id": "R1",
-          "severity": "blocking",
-          "location": "src/greet.js:1",
-          "text": "an empty name prints \"Hello, !\" instead of greeting the world, as C3 asks"
-        }
-      ]
-    },
-    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
-    "changedFiles": ["src/greet.js", "test/greet.test.js"],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "sonnet"
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
 }

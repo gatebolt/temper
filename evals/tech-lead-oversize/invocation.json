@@ -14,9 +14,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "story",
     "criteria": ["C1", "C2", "C3", "C4", "C5", "C6"],
-    "note": null,
     "designFiles": [
       "src/languages.js",
       "src/locale.js",
@@ -31,10 +29,6 @@
       "test/plural.test.js",
       "test/config.test.js",
       "test/server.test.js"
-    ],
-    "changedFiles": [],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "opus"
+    ]
+  }
 }

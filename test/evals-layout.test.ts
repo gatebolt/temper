@@ -2,26 +2,32 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES } from '../lib/team/core/types.ts';
-import { caseDirs } from '../scripts/eval-files.ts';
+import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 
-type Grader = { name: string; type?: string; tool?: string; input_match?: string; path?: string };
+type Grader = {
+  name: string;
+  type?: string;
+  tool?: string;
+  input_match?: string;
+  path?: string;
+  target?: { source?: string; path?: string };
+};
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const EVALS = join(ROOT, 'evals');
-const CASE_FILES = ['invocation.json', 'prompt.md', 'scaffold.sh', 'case.yaml'];
+const CASE_FILES = ['invocation.json', 'prompt.md', 'scaffold.sh', 'scaffold-case.sh', 'case.yaml'];
 const yaml = createRequire(import.meta.url)('js-yaml');
 
 const cases = (): { dir: string; name: string; evalCase: EvalCase }[] =>
-  caseDirs(EVALS).map((dir) => ({
+  caseDirs(EVALS_DIR).map((dir) => ({
     dir,
-    name: dir.slice(dir.lastIndexOf('/') + 1),
+    name: basename(dir),
     evalCase: readEvalCase(join(dir, 'invocation.json')),
   }));
 
@@ -48,7 +54,7 @@ test('every role has at least three eval cases', () => {
 });
 
 test('every eval case has its invocation, prompt, scaffold and case file', () => {
-  const missing = caseDirs(EVALS).flatMap((dir) =>
+  const missing = caseDirs(EVALS_DIR).flatMap((dir) =>
     CASE_FILES.filter((file) => !existsSync(join(dir, file))).map((file) => `${dir}/${file}`),
   );
   assert.deepEqual(missing, []);
@@ -81,14 +87,27 @@ test('every skill a role must load has a Skill grader in each of its cases', () 
   }
 });
 
+function expectedHandoff({ invocation }: EvalCase): string {
+  const { slug, task, role, round, sessionId } = invocation;
+  return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
+}
+
 test('every handoff grader looks for the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
-    const { slug, task, role, round, sessionId } = evalCase.invocation;
-    const expected = `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
     const paths = gradersOf(dir)
       .filter(({ type }) => type === 'file_exists')
       .map(({ path }) => path);
-    assert.deepEqual(paths, [expected], `${name} looks for ${paths.join(', ')}`);
+    assert.deepEqual(paths, [expectedHandoff(evalCase)], `${name} looks for ${paths.join(', ')}`);
+  }
+});
+
+test('every grader that reads a handoff reads the handoff the invocation names', () => {
+  for (const { dir, name, evalCase } of cases()) {
+    const read = gradersOf(dir)
+      .map(({ target }) => target?.path)
+      .filter((path) => path !== undefined && path.includes('/handoffs/'));
+    assert.ok(read.length > 0, `${name} reads no handoff`);
+    for (const path of read) assert.equal(path, expectedHandoff(evalCase), `${name} reads ${path}`);
   }
 });
 

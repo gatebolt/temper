@@ -14,13 +14,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "chore",
     "criteria": ["C1"],
-    "note": null,
-    "designFiles": ["src/greet.js"],
-    "changedFiles": [],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "sonnet"
+    "designFiles": ["src/greet.js"]
+  }
 }

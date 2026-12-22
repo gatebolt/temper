@@ -68,6 +68,13 @@ test('a proof key that takes locations says so, and that the command may pass or
   );
 });
 
+test('the check is told its gates must pass unless its verdict is blocking', () => {
+  assert.match(
+    rulesBlock(invocation('check')),
+    /- gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking/,
+  );
+});
+
 test('a chore engineer is not told about red', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /\bred\b/);
 });

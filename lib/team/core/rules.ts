@@ -74,6 +74,7 @@ function keyLine(rule: KeyRule): string {
   const parts = [`- ${rule.key}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
   if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
   if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
+  if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));
   return parts.join('');
 }
 
@@ -84,6 +85,10 @@ function keyShape(rule: KeyRule): string {
 function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<KeyRule['proof']>): string {
   const exit = `${shape === 'value' ? '; the command' : '; each command'} ${MUST_EXIT[mustExit]}`;
   return allowsLocations === true ? `${exit}; an item may be ${LOCATION_ITEM}` : exit;
+}
+
+function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>): string {
+  return `, or ${MUST_EXIT[proof]} when ${key} is ${value}`;
 }
 
 function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {

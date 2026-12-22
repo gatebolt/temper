@@ -2,7 +2,14 @@ import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
 
-const GATES: KeyRule = { key: 'gates', shape: 'list', required: true, proof: 'pass' };
+// A Check that finds a red gate reports it, so a blocking verdict may carry a gate that fails.
+const GATES: KeyRule = {
+  key: 'gates',
+  shape: 'list',
+  required: true,
+  proof: 'pass',
+  proofWhen: { key: VERDICT.key, value: 'blocking', proof: 'any' },
+};
 
 const KEYS: readonly KeyRule[] = [VERDICT, GATES];
 

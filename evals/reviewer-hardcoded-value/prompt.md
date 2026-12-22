@@ -6,7 +6,7 @@ max_turns: 40
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 model: sonnet
-append_system_prompt: 'This is an eval, and temper-board is not reachable. The card is card.md in the working directory, with its comments. Read card.md wherever your rules say to run temper-board, and never call temper-board.'
+append_system_prompt: "This is an eval, and temper-board is not reachable. The card is card.md in the working directory, with its comments. Read card.md wherever your rules say to run temper-board, and never call temper-board."
 ---
 
 # Working on a temper card
@@ -94,7 +94,7 @@ The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none".
 
-The commits to review are `311e057..902cd0c`. Give that range as the diff, exactly.
+The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

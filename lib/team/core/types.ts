@@ -62,6 +62,7 @@ export type KeyRule = {
   required: boolean;
   choices?: readonly string[];
   proof?: CommandProof['mustExit'];
+  proofWhen?: { key: string; value: string; proof: CommandProof['mustExit'] };
   allowsLocations?: boolean;
 };
 export type RoleSpec = {

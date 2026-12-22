@@ -18,17 +18,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "story",
     "criteria": ["C1", "C2"],
-    "note": {
-      "reason": "question",
-      "from": "architect",
-      "question": "Is util.parseArgs stable in Node.js 20, and since which version is it no longer experimental? greet asks for Node 20 or newer in package.json."
-    },
-    "designFiles": null,
-    "changedFiles": ["docs/research/parseargs-stable.md"],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "sonnet"
+    "designFiles": null
+  }
 }

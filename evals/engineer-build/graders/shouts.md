@@ -3,5 +3,5 @@ type: regex
 target:
   source: file
   path: src/greet.js
-pattern: 'toUpperCase\('
+pattern: 'to(Locale)?UpperCase\('
 ---

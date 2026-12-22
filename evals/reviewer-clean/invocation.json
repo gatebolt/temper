@@ -10,17 +10,11 @@
     "cardType": "story",
     "note": null,
     "notePath": null,
-    "reviewRange": "d2af752..8c6d40b",
+    "reviewRange": "review-from..review-to",
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "story",
     "criteria": ["C1", "C2"],
-    "note": null,
-    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
-    "changedFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
-    "reviewRange": "d2af752..8c6d40b",
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "sonnet"
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
 }

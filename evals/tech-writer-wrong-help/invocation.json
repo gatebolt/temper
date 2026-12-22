@@ -14,13 +14,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "story",
     "criteria": ["C1", "C2", "C3"],
-    "note": null,
-    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
-    "changedFiles": ["README.md"],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "sonnet"
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
 }

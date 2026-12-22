@@ -83,7 +83,9 @@ function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {
 
 function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
   const commands: CommandProof[] = [];
-  for (const { key, proof: mustExit, allowsLocations = false } of rules) {
+  for (const rule of rules) {
+    const { key, allowsLocations = false } = rule;
+    const mustExit = proofFor(rule, fields);
     if (mustExit === undefined) continue;
     for (const item of itemsOf(fields[key])) {
       if (allowsLocations && isLocationItem(item)) continue;
@@ -93,6 +95,10 @@ function readProof(rules: readonly KeyRule[], fields: Fields): { commands: Comma
     }
   }
   return { commands };
+}
+
+function proofFor({ proof, proofWhen }: KeyRule, fields: Fields): KeyRule['proof'] {
+  return proofWhen !== undefined && fields[proofWhen.key] === proofWhen.value ? proofWhen.proof : proof;
 }
 
 // A mistyped location must not be run as a command that may exit with anything.

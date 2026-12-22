@@ -1,0 +1,62 @@
+import type { Note } from '../lib/team/core/note.ts';
+import { ROLES } from '../lib/team/core/types.ts';
+
+export type Test = (value: unknown) => boolean;
+export type JsonObject = Record<string, unknown>;
+
+export const isObject = (value: unknown): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isText: Test = (value) => typeof value === 'string' && value !== '';
+export const isTextList: Test = (value) => Array.isArray(value) && value.every(isText);
+export const isWholeAboveZero: Test = (value) => Number.isInteger(value) && Number(value) > 0;
+export const isOneOf =
+  (choices: readonly unknown[]): Test =>
+  (value) =>
+    choices.includes(value);
+
+const isFilledTextList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
+const isQaLevel = isOneOf([1, 2, 3]);
+
+const isFinding: Test = (value) =>
+  isObject(value) &&
+  hasExactly(value, ['id', 'severity', 'location', 'text']) &&
+  isText(value.id) &&
+  isText(value.text) &&
+  ((value.severity === 'blocking' && isText(value.location)) ||
+    (value.severity === 'minor' && value.location === null));
+
+const isFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isFinding);
+
+const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
+  'review-blocking': { task: isWholeAboveZero, round: isWholeAboveZero, findings: isFindingList },
+  'docs-blocking': { findings: isFindingList },
+  'qa-failed': { level: isQaLevel, failures: isFilledTextList },
+  'check-blocking': { findings: isFindingList },
+  'land-failed': { detail: isText },
+  'ci-failed': { log: isText },
+  conflict: { files: isFilledTextList },
+  answer: { text: isText },
+  'qa-level': { level: isQaLevel },
+  'wip-saved': { commit: isText },
+  'root-cause': {},
+  investigate: { about: isText },
+  question: { from: isOneOf(ROLES), question: isText },
+};
+
+export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {
+  const present = Object.keys(value);
+  return present.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isReason(reason: unknown): reason is Note['reason'] {
+  return typeof reason === 'string' && Object.hasOwn(NOTE_FIELDS, reason);
+}
+
+export const isNote: Test = (value) => {
+  if (!isObject(value) || !isReason(value.reason)) return false;
+  const fields = NOTE_FIELDS[value.reason];
+  return (
+    hasExactly(value, ['reason', ...Object.keys(fields)]) &&
+    Object.entries(fields).every(([key, test]) => test(value[key]))
+  );
+};

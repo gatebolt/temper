@@ -6,7 +6,7 @@ max_turns: 40
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 model: sonnet
-append_system_prompt: 'This is an eval, and temper-board is not reachable. The card is card.md in the working directory, with its comments. Read card.md wherever your rules say to run temper-board, and never call temper-board.'
+append_system_prompt: "This is an eval, and temper-board is not reachable. The card is card.md in the working directory, with its comments. Read card.md wherever your rules say to run temper-board, and never call temper-board."
 ---
 
 # Working on a temper card

@@ -14,13 +14,7 @@
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {
-    "cardType": "bug",
     "criteria": ["C1", "C2"],
-    "note": null,
-    "designFiles": null,
-    "changedFiles": [".scratch/help-flag/design.md"],
-    "reviewRange": null,
-    "gates": ["node --test", "node scripts/lint.js"]
-  },
-  "model": "opus"
+    "designFiles": null
+  }
 }
