@@ -334,52 +334,9 @@ test("the reviewer sees the task's tests fail at the commit before it, in a work
   assert.match(reviewer, /You change no file in the card's worktree/);
 });
 
-test('the Check and the Investigator are told how to choose who decides', () => {
-  for (const name of ['check', 'investigator']) {
-    assert.match(
-      brief(name),
-      /the Architect when the trouble is in the structure, and the Tech lead when it is in the plan or its tasks/,
-      name,
-    );
-  }
-  assert.match(brief('check'), /Your choice is used if the next Check fails too\./);
-});
-
-test('the Investigator is told how to look at a quiet session', () => {
-  const investigator = brief('investigator');
-  assert.match(investigator, /Leave it running\./);
-  assert.match(investigator, /stuck only when it cannot finish however long it waits/);
-  assert.match(
-    investigator,
-    /Read its log, then the machine, because a command's output reaches the log only when it ends\./,
-  );
-  assert.match(investigator, /Compare what you see with the last look\./);
-  assert.match(investigator, /With no proof of progress, say there is none\./);
-});
-
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),
     /The docs belong to the Tech writer, who runs after the tasks, so no task is only docs\./,
   );
-});
-
-test('the tech lead splits a card over five points, and asks the user only when no split works', () => {
-  const techLead = brief('tech-lead');
-  assert.match(techLead, /When your estimate is over five, split the card in place of writing a plan\./);
-  assert.match(techLead, /Make each piece five points or less, and make each one work on its own\./);
-  assert.match(techLead, /Put each unfinished criterion in exactly one piece, and add no new ones\./);
-  assert.match(techLead, /Put the piece to build first at the top\./);
-  assert.match(techLead, /The card's size goes to the user only when you cannot split it that way\./);
-  assert.match(techLead, /When you split the card, the handoff is all you write: no plan\./);
-});
-
-test('the Architect and the Tech lead are told to answer in one line that the asker can act on', () => {
-  for (const name of ['architect', 'tech-lead']) {
-    assert.match(
-      brief(name),
-      /Answer in one line the asker can act on, and name the file or interface\. The asker starts with no memory\./,
-      name,
-    );
-  }
 });

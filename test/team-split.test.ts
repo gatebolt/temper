@@ -39,7 +39,6 @@ for (const [what, item] of [
   });
 }
 
-// Slice 4.8 judges a split as a whole, so reading one judges nothing it says.
 for (const [what, items] of [
   ['a piece of 8 points', ['8 points — Export to CSV — C1']],
   ['one piece alone', ['3 points — Export to CSV — C1']],

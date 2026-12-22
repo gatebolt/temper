@@ -9,7 +9,7 @@ const KEYS: readonly KeyRule[] = [
   { key: 'files', shape: 'value', required: true, valueFormat: COUNT },
 ];
 
-// Only an answer may leave them out, and a design change needs both.
+// Only an answer may leave these out, so only an answer can give just one.
 function halfDesignProblem({ design, files }: Fields): string | null {
   if ((design === undefined) === (files === undefined)) return null;
   return `${design === undefined ? 'design' : 'files'} is missing: give design and files together, or neither`;
