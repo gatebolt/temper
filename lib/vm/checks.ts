@@ -395,9 +395,12 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
     const { name, repo, ref } = known.marketplace;
     const listing = marketplaces.find((m) => m.name === name);
     // At another commit or from another repo, the marketplace gives the wrong copy of the plugin, installed or not.
-    const unpinned = ref !== null && (listing ? listing.ref !== ref || listing.repo !== repo : copies.length > 0);
+    const unpinned = ref !== null && listing !== undefined && (listing.ref !== ref || listing.repo !== repo);
+    // With its pinned marketplace gone, a plugin is put back as a missing one is: the marketplace at the pin, then it.
+    const marketplaceGone = ref !== null && listing === undefined;
     let state: Plugin['state'] = error === undefined ? 'ok' : 'failing';
     if (!enabled.length) state = copies.length ? 'off' : 'missing';
+    if (marketplaceGone) state = 'missing';
     if (unpinned) state = 'unpinned';
     return { ...known, state, error: firstLine(error ?? ''), isMarketplaceListed: listing !== undefined };
   });

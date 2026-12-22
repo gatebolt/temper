@@ -256,6 +256,14 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.deepEqual([...unread.did(), ...broken.did()], []);
   });
 
+  test('a pinned plugin whose marketplace is not listed has its marketplace added at the pin and is installed', async () => {
+    const t = bare({ answers: [...LOG_IN, TOKEN] });
+    writeFileSync(join(t.home, 'marketplaces.json'), JSON.stringify([MARKETPLACES[0], MARKETPLACES[2]]));
+    assert.equal(await install(t), 0, t.output());
+    assert.deepEqual(t.did().slice(0, 2), [ADD_OPENHANDS, PUT('plain-english-content@openhands-extensions')]);
+    assert.ok(!t.did().some((call) => call.includes('marketplace remove')));
+  });
+
   test('a pinned plugin from its marketplace at another commit stops it, and no marketplace is removed', async () => {
     const t = bare();
     writeFileSync(
