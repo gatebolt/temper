@@ -19,10 +19,13 @@ export const RESULT = { result: { input_tokens: 5, output_tokens: 7 } };
 const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
 let kaneo;
+let claude;
 const running = new Set();
 
 export async function openRoleRigs() {
   sealProcessEnv();
+  // On macOS a new program's first run takes a quarter of a second longer, so every rig shares this one.
+  claude = fakeClaude(tempDir('temper-fake-claude-'));
   kaneo = await startFakeKaneo({ token: 'tok-owner', keyRequestsPerMinute: Infinity });
 }
 
@@ -56,7 +59,7 @@ export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
   const paths = statePaths(home);
   const keysDir = join(paths.state, 'keys');
   const options = {
-    home, env, paths, post, claude: fakeClaude(join(base, 'bin')), pluginDir: ROOT, now: Date.now,
+    home, env, paths, post, claude, pluginDir: ROOT, now: Date.now,
     limits: { killGraceMs: 300 }, kaneo: { url: kaneo.url }, secrets: () => secrets,
     keys: keyManager({ login: { url: kaneo.url, ...LOGIN }, post, secrets, keysDir, board: () => undefined }),
   };
