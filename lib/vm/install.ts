@@ -94,8 +94,8 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
   ]);
   const checks = [...settingsCheck(vm), ...tools, ...keyring, ...(await serviceProblems(vm, facts))];
-  const wontLoad = (p: Plugin) => p.state === 'failing' || p.state === 'unpinned';
-  if (Array.isArray(plugins)) checks.push(...plugins.filter(wontLoad).map(pluginCheck));
+  const stopsInstall = (p: Plugin) => p.state === 'failing' || p.state === 'unpinned';
+  if (Array.isArray(plugins)) checks.push(...plugins.filter(stopsInstall).map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))
     checks.push({ ...plugins, result: 'broken' });
