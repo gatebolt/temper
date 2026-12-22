@@ -132,7 +132,7 @@ function spec(changes: Partial<RoleSpec>): RoleSpec {
     skills: [],
     findingPrefix: null,
     keys: () => [],
-    check: () => null,
+    validate: () => null,
     examples: [],
     ...changes,
   };
@@ -178,7 +178,7 @@ test('readDoneHandoff: an optional key may be left out', () => {
 });
 
 test('readDoneHandoff: the role check refuses with its reason', () => {
-  const checked = spec({ check: (done) => `checked ${done.role}` });
+  const checked = spec({ validate: (done) => `checked ${done.role}` });
   assert.deepEqual(readDoneHandoff(checked, name, {}, facts), { refused: 'checked reviewer' });
 });
 

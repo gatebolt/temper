@@ -18,7 +18,7 @@ function locationProblem(blocking: readonly BlockingFinding[], changedFiles: rea
   return null;
 }
 
-function check(handoff: DoneHandoff, facts: HandoffFacts): string | null {
+function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
   const blocking = blockingIn(handoff.findings);
   return (
     diffProblem(handoff, facts) ??
@@ -70,7 +70,7 @@ export const reviewer: RoleSpec = {
   skills: ['temper:review-checklist', 'temper:stack-skills'],
   findingPrefix: 'R',
   keys: () => KEYS,
-  check,
+  validate,
   examples: [
     { text: blockingReview, facts: reviewFacts },
     { text: secondRound, facts: secondRoundFacts },

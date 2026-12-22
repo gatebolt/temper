@@ -19,6 +19,6 @@ export const architect: RoleSpec = {
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
   keys: () => KEYS,
-  check: ({ fields }) => positiveCountProblem(fields, 'files'),
+  validate: ({ fields }) => positiveCountProblem(fields, 'files'),
   examples: [{ text: [`design: ${designPath('export-csv')}`, 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
 };

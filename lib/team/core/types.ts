@@ -85,7 +85,7 @@ export type RoleSpec = {
   skills: readonly string[];
   findingPrefix: 'R' | 'C' | 'W' | null;
   keys: (context: RoleContext) => readonly KeyRule[];
-  check: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
+  validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts }[];
 };
 export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };

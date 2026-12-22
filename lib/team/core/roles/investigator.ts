@@ -50,7 +50,7 @@ export const investigator: RoleSpec = {
   skills: ['superpowers:systematic-debugging'],
   findingPrefix: null,
   keys,
-  check: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
+  validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
   examples: [
     { text: rootCauseHandoff, facts: { ...bugFacts, note: { reason: 'root-cause' } } },
     {

@@ -52,6 +52,6 @@ export const researcher: RoleSpec = {
   skills: ['mattpocock-skills:research'],
   findingPrefix: null,
   keys: () => KEYS,
-  check: ({ fields }) => optionsProblem(fields),
+  validate: ({ fields }) => optionsProblem(fields),
   examples: [{ text: spikeHandoff, facts: spikeFacts }],
 };

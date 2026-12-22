@@ -33,7 +33,7 @@ export function readDoneHandoff(
   const answers = readAnswers(spec, fields, noteIds);
   if ('refused' in answers) return answers;
   const handoff: DoneHandoff = { ...name, kind: 'done', fields, proof: proof.commands, ...answers };
-  const refusal = spec.check(handoff, facts);
+  const refusal = spec.validate(handoff, facts);
   return refusal === null ? handoff : { refused: refusal };
 }
 

@@ -75,7 +75,7 @@ export const check: RoleSpec = {
   skills: ['temper:check'],
   findingPrefix: 'C',
   keys: () => KEYS,
-  check: checkProblem,
+  validate: checkProblem,
   examples: [
     { text: cleanHandoff, facts: STORY_FACTS },
     { text: fixRoundHandoff, facts: fixRoundFacts },

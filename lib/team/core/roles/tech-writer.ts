@@ -35,7 +35,7 @@ function docFileProblem(changedFiles: readonly string[]): string | null {
   return other === undefined ? null : `${other} is not a doc file: a doc is *.md, or under docs/ or examples/`;
 }
 
-function check({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
+function validate({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
   const { docs } = fields;
   const docsProblem =
     typeof docs === 'string' ? noDocsProblem(fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
@@ -80,7 +80,7 @@ export const techWriter: RoleSpec = {
   skills: ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing'],
   findingPrefix: 'W',
   keys: () => KEYS,
-  check,
+  validate,
   examples: [
     { text: writtenHandoff, facts: docsFacts },
     { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },

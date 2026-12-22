@@ -26,7 +26,7 @@ function designProblem({ changedFiles, designFiles }: HandoffFacts): string | nu
   return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
 }
 
-function check({ proof }: DoneHandoff, facts: HandoffFacts): string | null {
+function validate({ proof }: DoneHandoff, facts: HandoffFacts): string | null {
   return redProblem(proof, facts.changedFiles) ?? designProblem(facts);
 }
 
@@ -66,7 +66,7 @@ export const engineer: RoleSpec = {
   skills: ['superpowers:test-driven-development', 'temper:stack-skills'],
   findingPrefix: null,
   keys,
-  check,
+  validate,
   examples: [
     { text: storyHandoff, facts: STORY_FACTS },
     { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' } },

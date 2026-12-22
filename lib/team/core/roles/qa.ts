@@ -71,7 +71,7 @@ function screenshotsProblem(screenshots: Fields[string], failedIds: readonly str
     : `screenshots: ${unshown} failed and no file name starts ${screenshotPrefix(unshown)}`;
 }
 
-function check({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
+function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
   const failedIds = readFailedIds(itemsOf(fields.criteria), facts.criteria);
   if ('refused' in failedIds) return failedIds.refused;
   const docsFailed = DOCS.pattern.exec(String(fields.docs))?.[1] === 'fail';
@@ -100,7 +100,7 @@ export const qa: RoleSpec = {
   skills: [],
   findingPrefix: null,
   keys: () => KEYS,
-  check,
+  validate,
   examples: [
     { text: failedHandoff, facts: { ...STORY_FACTS, note: { reason: 'qa-level', level: 2 }, changedFiles: [] } },
   ],
