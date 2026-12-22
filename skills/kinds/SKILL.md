@@ -19,8 +19,8 @@ and let the user confirm it:
    ➡️ <the kind you propose, and why, in one line>
 ```
 
-On `/temper:work`'s local route this question is asked alone, before the
-worktree exists; the kind's own questions come in the skill the kind loads.
+On `/temper:work`, this question is asked alone, before the worktree exists; the
+kind's own questions come in the skill the kind loads.
 
 The rest of round 1 holds the questions that need no kind yet. The kind's own
 questions start in round 2, once the user has confirmed it.
@@ -29,27 +29,31 @@ Done when the user has confirmed a kind.
 
 ## 2. The kinds table
 
-| Kind | `/temper:work kaneo` | `/temper:project` |
-|---|---|---|
-| bug | Bug card | — |
-| improvement | Improvement card | — |
-| feature | Story card | Initiative tree, when too big for one card |
-| refactor | Chore card | Initiative tree, for a wide refactor |
-| new app | switches to `/temper:project` | Initiative tree |
-| research | Spike card | — |
+| Kind | `/temper:project` |
+|---|---|
+| bug | one Bug card when it passes the one-card test; an Initiative tree when it doesn't |
+| improvement | one Improvement card when it passes the one-card test; an Initiative tree when it doesn't |
+| feature | one Story card when it passes the one-card test; an Initiative tree when it doesn't |
+| refactor | one Chore card when it passes the one-card test; an Initiative tree when it doesn't |
+| new app | Initiative tree |
+| research | one Spike card when it passes the one-card test; an Initiative tree when it doesn't |
 
-A dash means that command never gets the kind: a bug, an improvement or a piece
-of research is one card, made with `/temper:work kaneo`. Inside a project tree, single
-cards of these types still appear wherever the work needs them.
+Inside a project tree, single cards of any type still appear wherever the work
+needs them.
 
-## 3. Each kind's questions
+## 3. One card or a tree
+
+An ask passes the one-card test when it runs to about 400 hand-written lines or less, doesn't
+split into pieces that could ship on their own, and needs no design step (§6).
+
+## 4. Each kind's questions
 
 Each kind's questions live in the skill that builds that kind locally. Read the
 section at grill time, and ask its questions in your rounds. Ask only the
 questions: the worktree, `spec.md`, the skills it loads and its other stops belong
 to that skill's run, not to this grill. Two of its stops carry over: a stop
 that shows the ask needs no card (working as designed, not worth doing) ends the
-grill with no card, and a stop that names another kind is a switch (§4).
+grill with no card, and a stop that names another kind is a switch (§5).
 
 - **bug:** `${CLAUDE_PLUGIN_ROOT}/skills/work-bug/SKILL.md`, section `## 2. The grill`.
 - **feature** and **improvement:** `${CLAUDE_PLUGIN_ROOT}/skills/work-feature/SKILL.md`, section `### A2. The grill`.
@@ -62,22 +66,21 @@ grill with no card, and a stop that names another kind is a switch (§4).
 
 Done when every question the kind's section asks has an answer in the grill record.
 
-## 4. Switching
+## 5. Switching
 
 An answer can show the ask is another kind: a feature that is really a bug, a
 refactor that adds behaviour. Say *This is really a <kind>: switching*, keep the
 grill record, and ask the new kind's questions in the next round.
 
-From `/temper:project`, a switch to a kind with a dash in §2's `/temper:project`
-column follows `/temper:project`'s section 2, step 2.
+From `/temper:project`, a switch of kind goes back through its one-card-or-tree
+test in section 2, step 2.
 
-From `/temper:work kaneo`, a switch to a kind that needs a project (§2's table) or to
-a feature that needs the design step (§5) goes through `temper:work-kaneo`'s
-existing switch to `/temper:project`.
+From `temper:project-card`, a switch to a kind or size that needs a tree goes
+through its switch to an Initiative tree.
 
 Done when the grill asks the questions of the kind the work really is.
 
-## 5. The design step
+## 6. The design step
 
 The design step runs for:
 
@@ -86,6 +89,6 @@ The design step runs for:
 - a feature that changes the data model, a public API or a cross-module interface.
 
 It runs in `/temper:project` only, after the kind's questions and before any card
-is drafted. A ticket whose ask needs it switches to `/temper:project` first.
+is drafted. A single card whose ask needs it switches to an Initiative tree first.
 
 Done when the grill record says whether the design step runs: yes or no.

@@ -1,52 +1,36 @@
 ---
-name: work-kaneo
-description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:work or /temper:project tells you to."
+name: project-card
+description: "Grills one piece of work into a single card on the repo's Kaneo board, for the temper watcher to build into a GitHub pull request. Load when /temper:project tells you to."
 ---
 
-# Work: kaneo
+# Project: one card
 
-The ask: what `/temper:work` passed.
+The ask: what `/temper:project` passed.
 
 This skill grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
 (an always-on service on the dev VM) builds it once it is in Ready and opens a
-pull request to the default branch on GitHub. This command never builds anything,
+pull request to the default branch on GitHub. This skill never builds anything,
 and it runs anywhere, macOS included.
-
-With no ask given, ask what the card is for, then go on.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
 
-This command runs `temper-preflight` and `temper-board` from this plugin, on PATH
-while it is enabled (if one isn't found, call it by its full path under this
-plugin's `bin/`), and `git`.
+This skill runs `temper-board` from this plugin, on PATH while it is enabled (if
+it isn't found, call it by its full path under this plugin's `bin/`), and `git`.
 
-## 1. Startup
-
-1. Read `.claude/temper.md`. Take the project id from its
-   `- Board: kaneo project <id>` line and the repo from its
-   `- GitHub: <owner>/<repo>` line. With either line missing, say
-   *This repo isn't linked to a board yet: run /temper:setup first.* and stop.
-   Linking happens only in `/temper:setup`.
-2. Run `temper-preflight node`, then `temper-preflight creds`. If either fails,
-   show its message and stop. `temper-board` reads the Kaneo URL and key from
-   `~/.config/temper/kaneo` itself. The key never goes into chat, a command, a
-   file, a card, a comment or a log.
-
-Every `temper-board` call runs bare, with `--project <id>` from the `Board:` line
-and its arguments as one `--json '<args>'`:
+Every `temper-board` call runs bare, with `--project <id>`, the project id
+`/temper:project` read, and its arguments as one `--json '<args>'`:
 
 ```
 temper-board card-create --project <id> --json '{"type":"story","title":"…","description":"…","column":"Backlog"}'
 ```
 
-Done when both lines were found and every preflight check passed.
+## 1. The grill
 
-## 2. The grill
-
-Load `temper:kinds` first. It settles the ask's kind as question 1 of round 1,
-and says which questions that kind asks.
+Load `temper:kinds` first, for the kind's questions. The kind arrives confirmed
+in the grill record and isn't asked again. A switch of kind still follows
+`temper:kinds` §5.
 
 Grill the ask in rounds. Ask the questions yourself, in this shape, rather than
 loading `mattpocock-skills:grilling`. Each round lists every open question at
@@ -85,29 +69,31 @@ picks how it's built:
 
 Keep a grill record as you go: each decision, with its reason.
 
-**Too big for one card.** When `temper:kinds` says the kind needs a project (its table,
-or its design step), the switch
-to `/temper:project` is the only way on. Say so and ask once:
-*Switch to /temper:project?* A no means the user narrows the ask to something
-that fits one card; the grill then settles the kind again.
+**Too big for one card.** When the kind always needs a tree (its `temper:kinds`
+table row is a tree alone, or its design step runs), or the answers show the ask
+fails `temper:kinds`' one-card test, say so and ask once:
+*Grill it as an Initiative tree instead?*
 
-When the answers show the work only runs past about 400 hand-written lines, or
-splits into pieces that could ship on their own, ask once:
-*Switch to /temper:project?*
-
-- **Yes:** create the Initiative in Grilling, with the ask and the grill record so
-  far as its description:
-  `card-create --json '{"type":"initiative","title":"…","description":"<ask and grill record>","column":"Grilling"}'`.
+- **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:
+  `card-move --json '{"ref":"<initiative>","column":"Grilling"}'`. Add the line
+  `Tree: sent back from one card, <reason>` to the grill record. Set its
+  description to the ask and the grill record so far:
+  `card-update --json '{"ref":"<initiative>","description":"<ask and grill record>"}'`.
+  If the kind changed during this grill, swap the Initiative's label:
+  `card-unlabel --json '{"ref":"<initiative>","name":"kind:<old kind>"}'`, then
+  `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`.
   Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
-  section 2, step 2, with that Initiative and record. This command ends there.
-- **No:** carry on, and write a Decisions line on the card saying it was kept as
-  one card against the size rule, with the user's reason.
-
-A yes to either question takes the **Yes** path above.
+  section 2, step 2, as a tree, with that Initiative and record. This skill ends
+  there.
+- **No, and the kind always needs a tree:** a tree is the only way on, so the
+  user narrows the ask to something that fits one card; the grill then settles the
+  kind again.
+- **No, and only the size fails:** carry on, and write a Decisions line on the card
+  saying it was kept as one card against the size rule, with the user's reason.
 
 Done when the user has no more answers and the card's kind and type are settled.
 
-## 3. The card
+## 2. The card
 
 Create the card in Backlog, with no parent:
 `card-create --json '{"type":"<type>","title":"…","description":"…","column":"Backlog"}'`.

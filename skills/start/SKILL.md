@@ -101,7 +101,7 @@ Done when the user has accepted a slug nothing else uses.
    branches `worktree-<name>`; the pull request should carry a name that says what
    the work is. The worktree and `.scratch/` folders keep the plain slug.
 4. When there is a ticket, write it to `.scratch/<slug>/ticket`, one line. It
-   goes in with the run's first commit, which in every local route commits
+   goes in with the run's first commit, which in every `/temper:work` run commits
    `.scratch/<slug>/`; if a commit outside `.scratch/` would come first, commit it
    on its own first, as `chore`.
 

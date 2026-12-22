@@ -86,9 +86,6 @@ Work out each field from the repo itself:
   works end to end, beyond its tests.
 - **Commits** — the repo's documented commit message rules, or the convention
   `git log` shows consistently.
-- **Build** — where `/temper:work` builds when neither `local` nor `kaneo` is
-  typed: `local` on this machine or `kaneo` as a card for the watcher; ask once,
-  and suggest `local`, offering an existing `- Build:` line's value first.
 
 Propose the fields in exactly this shape, and for each value say where it came
 from, so the user can accept it in a word:
@@ -100,21 +97,22 @@ from, so the user can accept it in a word:
 - Risky paths: <glob> (<skill or doc>); <glob> (none)
 - Verify: <command or skill>
 - Commits: <rules>
-- Build: <local or kaneo>
 ```
 
 Every field carries a value: a field with nothing to put in it says `none`.
 
 If the file already exists, show the differences field by field and keep only
 the changes the user confirms. An existing Gates line without the install step
-first is one of those differences: propose it with the install step added. Pass 4 adds the board's lines and writes the file.
+first is one of those differences: propose it with the install step added. An
+existing `- Build:` line is one of those differences: propose removing it, since
+temper no longer reads it. Pass 4 adds the board's lines and writes the file.
 
 Done when every field has a value the user confirmed.
 
 ## 4. Link the board
 
 The temper watcher builds cards into pull requests on GitHub, and
-`/temper:work kaneo` and `/temper:project` write cards to the board this pass links.
+`/temper:project` writes cards to the board this pass links.
 `temper-preflight` and `temper-board` come with this plugin, on PATH while it is
 enabled; if one isn't found, call it by its full path under this plugin's `bin/`.
 
@@ -219,7 +217,7 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    the watcher can reach this repo.
 
 Done when the project is linked, `.claude/temper.md` is written with every field,
-the `Build:` line, the `Board:` line and the `GitHub:` line, and the user knows
+the `Board:` line and the `GitHub:` line, and the user knows
 about `npm install -g @gatebolt/temper` and `temper install`.
 
 ## 5. Standard tools

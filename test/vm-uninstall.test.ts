@@ -529,7 +529,7 @@ describe('what is said before the files go', { concurrency: 4 }, () => {
     assert.deepEqual(readdirSync(t.config), ['kaneo', 'other']);
     assert.match(
       t.output(),
-      /\n {2}Your own Kaneo key, which \/temper:work kaneo may use here: rm ~\/\.config\/temper\/kaneo\n/,
+      /\n {2}Your own Kaneo key, which \/temper:project may use here: rm ~\/\.config\/temper\/kaneo\n/,
     );
     const done = t.output().length;
     assert.equal(await t.uninstall(), 0);
