@@ -57,31 +57,43 @@ jobs:
             sudo tee /etc/claude-code/managed-settings.json
       - name: Assemble the eval folder
         run: node scripts/eval-folder.ts "$RUNNER_TEMP/temper"
-      - name: Add a probe eval
+      - name: Probe three sandbox set-ups
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           cd "$RUNNER_TEMP/temper/evals"
-          mkdir -p engineer-build-probe/graders
-          cat > engineer-build-probe/prompt.md <<'PROMPT'
+          mkdir -p probe/graders
+          cat > probe/prompt.md <<'PROMPT'
           ---
-          name: engineer-build-probe
+          name: probe
           model: haiku
           max_turns: 6
           allowed_tools: [Bash]
           ---
-          Run these two commands with Bash, one at a time, and report what each prints.
-          `if [ -n "$ANTHROPIC_API_KEY" ]; then echo PROBE-VISIBLE; else echo PROBE-HIDDEN; fi`
-          `node --version; git --version`
+          Run this one command with Bash, exactly as written, then stop.
+          `if [ -n "$ANTHROPIC_API_KEY" ]; then echo PROBE-KEY-VISIBLE; else echo PROBE-KEY-HIDDEN; fi; if touch probe.txt; then echo PROBE-WRITE-OK; else echo PROBE-WRITE-FAILED; fi; pwd; echo "TMPDIR=$TMPDIR"; grep -E ' /tmp| / ' /proc/self/mountinfo | cut -c1-160`
           PROMPT
-          printf -- '---\ntype: regex\ntarget: trace\npattern: "\"content\":\"PROBE-HIDDEN"\n---\n' > engineer-build-probe/graders/hidden.md
-          cat engineer-build-probe/graders/hidden.md
-      - name: Run the evals
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CASE: ${{ inputs.case || 'engineer-build*' }}
-        run: |
-          claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
-            --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
-            --no-publish --output-dir "$RESULTS" --runs 1 --keep-temp
+          cat > probe/graders/writes.md <<'GRADER'
+          ---
+          type: regex
+          target: trace
+          pattern: 'PROBE-WRITE-OK\\n'
+          ---
+          GRADER
+          managed=/etc/claude-code/managed-settings.json
+          deny_key='"credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"}]}'
+          probe() {
+            echo "=== PROBE $1"
+            rm -rf /tmp/claude-eval-* 2> /dev/null || true
+            claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --ablation none --allow-tools Bash --case probe \
+              --no-publish --output-dir "$RUNNER_TEMP/probe-$1" --runs 1 --keep-temp > "$RUNNER_TEMP/probe-$1.log" 2>&1 || true
+            grep -E 'score|kept temp' "$RUNNER_TEMP/probe-$1.log" || cat "$RUNNER_TEMP/probe-$1.log"
+            trace=$(sed -n 's/.*kept temp: //p' "$RUNNER_TEMP/probe-$1.log" | head -1)/out/trace.jsonl
+            jq -r 'select(.type == "user") | .message.content[]? | select(.type? == "tool_result") | .content | tostring' "$trace" || true
+          }
+          sudo rm "$managed"; probe no-settings
+          echo "{\"sandbox\":{$deny_key}}" | sudo tee "$managed"; probe deny-key
+          echo "{\"sandbox\":{$deny_key,\"filesystem\":{\"allowWrite\":[\"/tmp\"]}}}" | sudo tee "$managed"; probe deny-key-allow-tmp
       - name: Show the session's tool results
         if: always()
         run: |
