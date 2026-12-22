@@ -42,8 +42,13 @@ const cases: [string, Partial<ProcessEnd>, SessionEnd][] = [
   ],
   ['a status of 429 with no typed error or event', { apiStatus: 429 }, { kind: 'usage-limit', resetsAt: null }],
   [
-    'a status of 429 with an event that gives the reset time',
+    'a status of 429 with an event for a window that was not hit',
     { apiStatus: 429, rateLimit: { ...REJECTED, status: 'allowed_warning' } },
+    { kind: 'usage-limit', resetsAt: null },
+  ],
+  [
+    'a status of 429 with a rejected event',
+    { apiStatus: 429, rateLimit: REJECTED },
     { kind: 'usage-limit', resetsAt: RESETS_AT },
   ],
   ['a status of 429 that needs credits', { apiStatus: 429, rateLimit: NO_CREDITS }, NO_ACCESS],

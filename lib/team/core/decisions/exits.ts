@@ -1,12 +1,13 @@
 import type { SessionEnd } from './types.ts';
 
+type RateLimit = { status: string; resetsAt: number | null; errorCode: string | null };
 export type ProcessEnd = {
   stoppedByWatcher: boolean;
   resultIsError: boolean | null;
   errorText: string;
   apiError: string | null;
   apiStatus: number | null;
-  rateLimit: { status: string; resetsAt: number | null; errorCode: string | null } | null;
+  rateLimit: RateLimit | null;
 };
 
 const TOO_MANY_REQUESTS_STATUS = 429;
@@ -30,12 +31,16 @@ export function sessionEnd(end: ProcessEnd): SessionEnd {
 }
 
 function hitLimit({ apiError, apiStatus, rateLimit }: ProcessEnd): boolean {
-  return rateLimit?.status === 'rejected' || apiError === 'rate_limit' || apiStatus === TOO_MANY_REQUESTS_STATUS;
+  return isRejected(rateLimit) || apiError === 'rate_limit' || apiStatus === TOO_MANY_REQUESTS_STATUS;
 }
 
 function limitEnd({ rateLimit, errorText }: ProcessEnd): SessionEnd {
   if (rateLimit?.errorCode === 'credits_required') return { kind: 'no-access', error: errorText };
-  return { kind: 'usage-limit', resetsAt: rateLimit?.resetsAt ?? null };
+  return { kind: 'usage-limit', resetsAt: isRejected(rateLimit) ? rateLimit.resetsAt : null };
+}
+
+function isRejected(rateLimit: RateLimit | null): rateLimit is RateLimit {
+  return rateLimit?.status === 'rejected';
 }
 
 function isOutage({ apiError, apiStatus }: ProcessEnd): boolean {
