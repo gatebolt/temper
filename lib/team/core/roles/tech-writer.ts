@@ -42,7 +42,29 @@ function check({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string 
 
 const docsFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: ['README.md', 'docs/export.md'] };
 
-const writtenHandoff = ['commit: c07d5e9', 'docs:', '- README.md', '- docs/export.md', 'done', ''].join('\n');
+const writtenHandoff = [
+  'commit: c07d5e9',
+  'docs:',
+  '- README.md',
+  '- docs/export.md',
+  'findings:',
+  '- blocking: W1 lib/cli.ts:40 the --help text does not mention the export flag',
+  'done',
+  '',
+].join('\n');
+
+const fixRoundHandoff = ['commit: e41b0f7', 'docs:', '- README.md', 'previous:', '- W1 fixed', 'done', ''].join('\n');
+
+const fixRoundFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  changedFiles: ['README.md'],
+  note: {
+    reason: 'docs-blocking',
+    findings: [
+      { id: 'W1', severity: 'blocking', location: 'README.md:12', text: 'the start step names no real script' },
+    ],
+  },
+};
 
 const nothingToWrite = ['docs: none — nothing user-facing changed', 'done', ''].join('\n');
 
@@ -55,5 +77,6 @@ export const techWriter: RoleSpec = {
   examples: [
     { text: writtenHandoff, facts: docsFacts },
     { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },
+    { text: fixRoundHandoff, facts: fixRoundFacts },
   ],
 };

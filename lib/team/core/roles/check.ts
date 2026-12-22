@@ -40,11 +40,37 @@ const cleanHandoff = [
   '',
 ].join('\n');
 
+const fixRoundHandoff = [
+  'verdict: clean',
+  'gates:',
+  '- pnpm typecheck — no errors',
+  '- pnpm lint — clean',
+  '- pnpm test — 44 pass',
+  'previous:',
+  '- C1 fixed',
+  'findings: none',
+  'done',
+  '',
+].join('\n');
+
+const fixRoundFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  note: {
+    reason: 'check-blocking',
+    findings: [
+      { id: 'C1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'rows.ts repeats the quoting' },
+    ],
+  },
+};
+
 export const check: RoleSpec = {
   role: 'check',
   skills: ['temper:check'],
   findingPrefix: 'C',
   keys: () => KEYS,
   check: checkProblem,
-  examples: [{ text: cleanHandoff, facts: STORY_FACTS }],
+  examples: [
+    { text: cleanHandoff, facts: STORY_FACTS },
+    { text: fixRoundHandoff, facts: fixRoundFacts },
+  ],
 };

@@ -41,11 +41,40 @@ const blockingReview = [
   '',
 ].join('\n');
 
+const secondRound = [
+  'diff: 4f1c2ab..7a3c9e2',
+  'verdict: clean',
+  'previous:',
+  '- R1 fixed',
+  '- R2 still — the test name does not say what it checks',
+  'findings:',
+  '- minor: R2 the test name does not say what it checks',
+  'done',
+  '',
+].join('\n');
+
+const secondRoundFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  reviewRange: '4f1c2ab..7a3c9e2',
+  note: {
+    reason: 'review-blocking',
+    task: 1,
+    round: 1,
+    findings: [
+      { id: 'R1', severity: 'blocking', location: 'lib/export/csv.ts:12', text: 'a field with a comma is not quoted' },
+      { id: 'R2', severity: 'minor', location: null, text: 'the test name does not say what it checks' },
+    ],
+  },
+};
+
 export const reviewer: RoleSpec = {
   role: 'reviewer',
   skills: ['temper:review-checklist', 'temper:stack-skills'],
   findingPrefix: 'R',
   keys: () => KEYS,
   check,
-  examples: [{ text: blockingReview, facts: reviewFacts }],
+  examples: [
+    { text: blockingReview, facts: reviewFacts },
+    { text: secondRound, facts: secondRoundFacts },
+  ],
 };

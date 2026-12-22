@@ -14,7 +14,7 @@ The team lead pushes, opens the pull request and lands it once your session ends
 
 You write only inside the card's worktree and in `$TMPDIR`. The rest of the machine belongs to other people and other cards, and a guard refuses any write outside.
 
-A commit title is `<type>: <what>`, in lowercase, where the type is feat, fix, refactor, chore, docs, test, perf, build, ci, style or revert. A commit that changes what the code does takes the card's kind as its type. A hook adds the ticket and the trailers, so write the title and an optional body only.
+A hook adds the card's ticket and its trailers to each commit message, so leave them out of yours.
 
 When you start containers, the compose project already has its name, and the watcher removes everything it made when you end. Leave the project name as it is. Reach the app by its service name from inside the compose network, not from the host.
 
@@ -24,12 +24,12 @@ A tool is anything outside the repo's tracked files: a binary, a key, the networ
 
 When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and name who should answer it, as your role text says. A question ends your session, so first look for the answer in the card, the repo and its docs.
 
-Some skills you load ask the user to choose. Nobody can answer here, so take the option the skill gives first and carry on. Name each such choice in your summary, so the team lead can show it to the user.
+Some skills you load ask the user to choose. Nobody can answer here, so take the option the skill gives first and carry on. Keep a note of each such choice for your summary.
 
 ## Finishing
 
 Write your handoff last, at the path your rules give, in exactly the format they show. The parser refuses any other shape and names the line it could not read. A refused handoff is a failed session.
 
-The handoff sits in a folder git ignores. So add it with force, and commit it together with your work, or alone when you change no other file.
+The team lead reads the stage of the card from committed handoffs, so commit yours. First commit your work. Then commit the handoff alone, in a commit of its own. The handoff sits in a folder git ignores, so add it with `git add -f`. Any other file your role writes in that folder, such as research notes, a design or a plan, is added the same way.
 
-Before you end, stop any background command or agent you started. The last line you print is your summary: one plain sentence that says what you did and how it came out. The team lead posts it on the card, so print nothing after it.
+Before you end, stop any background command or agent you started. The last line you print is your summary. It starts with one plain sentence that says what you did and how it came out. After that sentence, on the same line, name each choice you took from a skill. The team lead posts the line on the card, so print nothing after it.

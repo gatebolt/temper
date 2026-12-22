@@ -8,7 +8,15 @@ import { NOTE_PREFIXES, type Note } from '../lib/team/core/note.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import { ROLES, type HandoffFacts, type Invocation, type Role, type RoleContext } from '../lib/team/core/types.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
+import {
+  ROLES,
+  type HandoffFacts,
+  type Invocation,
+  type Role,
+  type RoleContext,
+  type RoleSpec,
+} from '../lib/team/core/types.ts';
 
 const BRIEFS = new URL('../lib/team/briefs/', import.meta.url);
 const SHARED = 'shared';
@@ -21,7 +29,10 @@ function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => word !== '' && word !== RULES_MARKER).length;
 }
 
-function invocationFor(role: Role, { cardType, note }: RoleContext): Invocation {
+type Example = RoleSpec['examples'][number];
+
+function invocationFor(role: Role, facts: HandoffFacts): Invocation {
+  const { cardType, note, reviewRange, gates } = facts;
   const notePath = note === null ? null : '.scratch/export-csv/notes/1.md';
   return {
     role,
@@ -34,11 +45,13 @@ function invocationFor(role: Role, { cardType, note }: RoleContext): Invocation 
     cardType,
     note,
     notePath,
+    reviewRange,
+    gates,
   };
 }
 
-function messageFor(role: Role, context: RoleContext): string {
-  return startMessage({ shared: brief(SHARED), role: brief(role) }, invocationFor(role, context));
+function messageFor(role: Role, facts: HandoffFacts): string {
+  return startMessage({ shared: brief(SHARED), role: brief(role) }, invocationFor(role, facts));
 }
 
 const fixNote: Note = {
@@ -46,20 +59,45 @@ const fixNote: Note = {
   findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
 };
 
-function contextsOf(role: Role): RoleContext[] {
+function contextsOf(role: Role): HandoffFacts[] {
   const fromExamples = ROLE_SPECS[role].examples.map(({ facts }) => facts);
-  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ cardType: 'story' as const, note: fixNote }];
+  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNote }];
   return [...fromExamples, ...fixRound];
+}
+
+function situationOf({ cardType, note }: HandoffFacts): string {
+  return `${cardType} ${note?.reason ?? 'no note'}`;
+}
+
+function keyNames(role: Role, context: RoleContext): string {
+  return handoffKeyRules(ROLE_SPECS[role], context)
+    .map(({ key }) => key)
+    .join(' ');
+}
+
+function shownExamples(role: Role, message: string): Example[] {
+  return ROLE_SPECS[role].examples.filter(({ text }) => message.includes(text.trimEnd()));
 }
 
 const ALWAYS_ALLOWED_KEYS = ['question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
 const SKILL_MENTION = /`([a-z0-9-]+:[a-z0-9-]+)`/g;
-const NOTE_PREFIX_MENTION = /`([A-Z][^`]*:[^`]*)`/g;
+const BACKTICKED_PREFIX = /`([A-Z][^`]*:[^`]*)`/g;
+const PREFIX_HEADS = Object.values(NOTE_PREFIXES).map((prefix) => prefix.slice(0, prefix.indexOf(':') + 1));
 
 function mentions(text: string, pattern: RegExp): string[] {
   return [...text.matchAll(pattern)].map(([, name]) => name);
+}
+
+// A prefix typed as plain text counts too: it starts like a real one and runs to a colon.
+function typedPrefixes(text: string): string[] {
+  const leads = PREFIX_HEADS.map((head) => head.split(/ <|:/)[0]);
+  const plain = leads.flatMap((lead) =>
+    [...text.matchAll(new RegExp(`\\b${lead}\\b[^\\n:]{0,30}:`, 'g'))].map(([found]) => found),
+  );
+  const backticked = mentions(text, BACKTICKED_PREFIX).map((span) => span.slice(0, span.indexOf(':') + 1));
+  return [...plain, ...backticked];
 }
 
 function allowedKeys(role: Role, context: RoleContext): string[] {
@@ -78,13 +116,32 @@ test('every role has a spec and a brief, and every brief is a role or the shared
   assert.deepEqual(strays, [], `briefs with no role: ${strays.join(', ')}`);
 });
 
-test("every example is in its role's start message and parses there", () => {
+test('every example parses under its facts', () => {
   for (const role of ROLES) {
-    ROLE_SPECS[role].examples.forEach(({ text, facts }: { text: string; facts: HandoffFacts }, index) => {
-      assert.ok(messageFor(role, facts).includes(text.trimEnd()), `${role} example ${index} is not in its message`);
-      const name = handoffName({ task: 1, role, round: 1, sessionId: 's1' });
-      const read = readHandoff(name, text, facts);
+    ROLE_SPECS[role].examples.forEach(({ text, facts }, index) => {
+      const read = readHandoff(handoffName({ task: 1, role, round: 1, sessionId: 's1' }), text, facts);
       assert.ok(!('refused' in read), `${role} example ${index}: ${'refused' in read ? read.refused : ''}`);
+    });
+  }
+});
+
+test("each start message shows exactly one example, written for the session's keys", () => {
+  for (const role of ROLES) {
+    for (const context of contextsOf(role)) {
+      const shown = shownExamples(role, messageFor(role, context));
+      assert.equal(shown.length, 1, `${role} in ${situationOf(context)} shows ${shown.length} examples`);
+      assert.equal(keyNames(role, shown[0].facts), keyNames(role, context), `${role} in ${situationOf(context)}`);
+    }
+  }
+});
+
+test('every example is shown in the situation it was written for, unless an earlier one covers it', () => {
+  for (const role of ROLES) {
+    const covered = new Set<string>();
+    ROLE_SPECS[role].examples.forEach(({ text, facts }, index) => {
+      if (covered.has(situationOf(facts))) return;
+      covered.add(situationOf(facts));
+      assert.ok(messageFor(role, facts).includes(text.trimEnd()), `${role} example ${index} is never shown`);
     });
   }
 });
@@ -101,12 +158,9 @@ test('a start message names only keys its role may write', () => {
 });
 
 test('a start message names only real note prefixes', () => {
-  const prefixes: string[] = Object.values(NOTE_PREFIXES);
   for (const role of ROLES) {
-    for (const context of [...contextsOf(role), { cardType: 'story' as const, note: fixNote }]) {
-      const unknown = mentions(messageFor(role, context), NOTE_PREFIX_MENTION).filter(
-        (text) => !prefixes.includes(text),
-      );
+    for (const context of contextsOf(role)) {
+      const unknown = typedPrefixes(messageFor(role, context)).filter((text) => !PREFIX_HEADS.includes(text));
       assert.deepEqual(unknown, [], `${role} names a note prefix that does not exist`);
     }
   }
@@ -147,7 +201,9 @@ test('the briefs are plain prose: short sentences and no filler words', () => {
 test('a brief types no key, note prefix or skill: those come from the rules block', () => {
   for (const name of [SHARED, ...ROLES]) {
     const text = brief(name);
-    const typed = [KEY_MENTION, NOTE_PREFIX_MENTION, SKILL_MENTION].flatMap((pattern) => mentions(text, pattern));
+    const typed = [KEY_MENTION, SKILL_MENTION]
+      .flatMap((pattern) => mentions(text, pattern))
+      .concat(typedPrefixes(text));
     assert.deepEqual(typed, [], `the ${name} brief`);
   }
 });

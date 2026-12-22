@@ -28,6 +28,6 @@ You never fix anything, in the code or in the docs. A failure goes back to the r
 
 ## Your questions
 
-A criterion you cannot read one way only goes to the user, with the readings you see and the one you would test. A doubt about how the product should behave goes to the Architect. A question of fact goes to the Researcher. When the product will not start at all, check the docs first. If the docs are right and it still fails, end your session stuck with the raw error.
+A criterion with more than one reading goes to the user, with the readings you see and the one you would test. A doubt about how the product should behave goes to the Architect. A question of fact goes to the Researcher. When the product will not start at all, check the docs first. If the docs are right and it still fails, end your session stuck with the raw error.
 
 <!-- temper:rules -->

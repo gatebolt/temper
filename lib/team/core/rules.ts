@@ -1,10 +1,15 @@
 import { handoffKeyRules } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, NO_FINDINGS } from './findings.ts';
+import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
+import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
 import { findingIdsOf, NOTE_PREFIXES } from './note.ts';
+import { ROLE_NAMES, roleFormats } from './role-formats.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import type { Invocation, KeyRule, RoleSpec, TaskRef } from './types.ts';
+import type { HandoffFacts, Invocation, KeyRule, RoleSpec, TaskRef } from './types.ts';
+
+type Example = RoleSpec['examples'][number];
 
 const PROOF_ITEM = '<command> — <result>';
 const LOCATION_ITEM = '"<file>:<line> — <what>"';
@@ -13,6 +18,7 @@ const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   pass: 'must pass',
   any: 'may pass or fail',
 };
+const FINDINGS = 'findings';
 const PREVIOUS = 'previous';
 const FENCE = '```';
 
@@ -23,10 +29,11 @@ export function rulesBlock(invocation: Invocation): string {
     sessionSection(invocation),
     noteSection(invocation),
     keysSection(invocation, rules),
-    findingsSection(spec, invocation),
+    findingsSection(spec, invocation, rules),
+    roleFormats(invocation),
     otherEndingsSection(),
     skillsSection(spec),
-    examplesSection(spec, rules),
+    exampleSection(bestExample(spec, invocation, rules)),
   ];
   return sections.filter((section) => section !== '').join('\n\n');
 }
@@ -35,7 +42,7 @@ function sessionSection({ role, ticket, task, round, base }: Invocation): string
   return [
     '## The rules for this session',
     '',
-    `You are the ${role} on card ${ticket}, ${workOn(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
+    `You are the ${ROLE_NAMES[role]} on card ${ticket}, ${workOn(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
   ].join('\n');
 }
 
@@ -79,10 +86,12 @@ function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<Ke
   return allowsLocations === true ? `${exit}; an item may be ${LOCATION_ITEM}` : exit;
 }
 
-function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation): string {
+function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {
   if (findingPrefix === null) return '';
+  const optional = rules.some(({ key, required }) => key === FINDINGS && !required);
   const lines = [
-    `Each finding is ${FINDING_SHAPES}, ids ${findingPrefix}1, ${findingPrefix}2 and on. With none, write "findings: ${NO_FINDINGS}".`,
+    `Each finding is ${FINDING_SHAPES}, ids ${findingPrefix}1, ${findingPrefix}2 and on.`,
+    `With none, write "${FINDINGS}: ${NO_FINDINGS}"${optional ? ', or leave it out' : ''}.`,
   ];
   const noteIds = findingIdsOf(note);
   if (noteIds.length > 0) {
@@ -92,10 +101,11 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation): str
 }
 
 function otherEndingsSection(): string {
+  const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
-    `When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>".`,
+    `When you cannot finish, the handoff has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
     'The error may run over many lines, up to the done line.',
-    `A handoff that asks has only ${shapeOf({ key: 'question', shape: 'list', required: true })}, one question each, with its options and your recommendation.`,
+    `A handoff that asks has only ${question}, one question each, with its options and your recommendation.`,
   ].join(' ');
 }
 
@@ -104,15 +114,24 @@ function skillsSection({ skills }: RoleSpec): string {
   return `Load these skills before you start: ${skills.map((skill) => `\`${skill}\``).join(', ')}.`;
 }
 
-// An example written for other keys would teach a key this session may not write.
-function examplesSection(spec: RoleSpec, rules: readonly KeyRule[]): string {
+// Keys come first: an example written for other keys would teach a key this session may not write.
+function bestExample(spec: RoleSpec, invocation: Invocation, rules: readonly KeyRule[]): Example {
   const keys = keyNames(rules);
-  return spec.examples
-    .filter(({ facts }) => keyNames(handoffKeyRules(spec, facts)) === keys)
-    .map(({ text }) => `A finished handoff looks like this:\n\n${FENCE}text\n${text.trimEnd()}\n${FENCE}`)
-    .join('\n\n');
+  const score = ({ facts }: Example): number =>
+    (keyNames(handoffKeyRules(spec, facts)) === keys ? 4 : 0) +
+    (noteReason(facts) === noteReason(invocation) ? 2 : 0) +
+    (facts.cardType === invocation.cardType ? 1 : 0);
+  return spec.examples.reduce((best, example) => (score(example) > score(best) ? example : best));
+}
+
+function noteReason({ note }: Pick<HandoffFacts, 'note'>): string | null {
+  return note?.reason ?? null;
 }
 
 function keyNames(rules: readonly KeyRule[]): string {
   return rules.map(({ key }) => key).join(' ');
+}
+
+function exampleSection({ text }: Example): string {
+  return `A finished handoff looks like this:\n\n${FENCE}text\n${text.trimEnd()}\n${FENCE}`;
 }

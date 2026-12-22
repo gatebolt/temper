@@ -14,7 +14,15 @@ const NUMBER = '(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b)
 const MARKED_UP_HEADING = `(?:#+|\\*\\*|__) *task *${NUMBER}`;
 const BARE_HEADING = `task +${NUMBER} *(?:[:—–]| - |$)`;
 const MEANT_AS_TASK_HEADING = new RegExp(`^ *(?:${MARKED_UP_HEADING}|${BARE_HEADING})`, 'i');
-const HEADING_SHAPE = 'a task heading is "### Task N: <name>"';
+const TASK_HEADING_LINE = '### Task N: <name>';
+const MODEL_LINE = `- Model: ${MODELS.join('|')} — <reason>`;
+export const PLAN_TASK_LINES: readonly string[] = [
+  TASK_HEADING_LINE,
+  MODEL_LINE,
+  '- Files: <path>, <path>',
+  '- Criteria: C1, C2',
+];
+const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
 const MARKUP = /[`*]/;
 
@@ -87,9 +95,7 @@ function readModel(n: number, lines: readonly string[]): { model: Model; reason:
   const match = MODEL_VALUE.exec(line.value);
   const model = match?.[1];
   if (!match || !isModel(model))
-    return {
-      refused: `task ${n}: the model line is "- Model: ${MODELS.join('|')} — <reason>": - Model: ${line.value}`,
-    };
+    return { refused: `task ${n}: the model line is "${MODEL_LINE}": - Model: ${line.value}` };
   return { model, reason: match[2] };
 }
 

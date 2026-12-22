@@ -61,13 +61,14 @@ export type RoleSpec = {
   check: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts }[];
 };
-export type Invocation = RoleContext & {
-  role: Role;
-  ticket: string;
-  slug: string;
-  task: TaskRef;
-  round: number;
-  sessionId: string;
-  base: string;
-  notePath: string | null;
-};
+export type Invocation = RoleContext &
+  Pick<HandoffFacts, 'reviewRange' | 'gates'> & {
+    role: Role;
+    ticket: string;
+    slug: string;
+    task: TaskRef;
+    round: number;
+    sessionId: string;
+    base: string;
+    notePath: string | null;
+  };

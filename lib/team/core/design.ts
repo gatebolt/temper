@@ -10,7 +10,8 @@ const FIRST_TOKEN = new RegExp(`^(?:(?!${DASH})[^\\s:,])*`);
 const LOOKS_LIKE_PATH = /\/|\.[A-Za-z]\w*[`*]*$/;
 const SEPARATOR = `(?:${DASH}|[:,|()]|(?<=\\s)-{1,2}(?=\\s))`;
 const CHANGE_BETWEEN_SEPARATORS = new RegExp(`${SEPARATOR}\\s*(?:new|change)\\s*${SEPARATOR}`, 'i');
-const SHAPE = 'a file line is "<path> — new|change — <job>"';
+export const DESIGN_FILE_LINE = '<path> — new|change — <job>';
+const SHAPE = `a file line is "${DESIGN_FILE_LINE}"`;
 
 export function readDesign(markdown: string, existingFiles: ReadonlySet<string>): DesignFile[] | Refusal {
   const files = new Map<string, DesignFile>();

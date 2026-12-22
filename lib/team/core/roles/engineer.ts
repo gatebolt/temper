@@ -1,3 +1,4 @@
+import type { Note } from '../note.ts';
 import { testFilesIn } from '../proof.ts';
 import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
@@ -36,11 +37,36 @@ const storyHandoff = [
   '',
 ].join('\n');
 
+const choreHandoff = ['commit: 2d8e4a1', 'tests:', '- node --test test/export-csv.test.ts — 3 pass', 'done', ''].join(
+  '\n',
+);
+
+const fixHandoff = [
+  'commit: 7a3c9e2',
+  'red:',
+  '- node --test test/export-csv.test.ts — 1 fail, a field with a comma split into two columns',
+  'tests:',
+  '- node --test test/export-csv.test.ts — 4 pass',
+  'done',
+  '',
+].join('\n');
+
+const reviewNote: Note = {
+  reason: 'review-blocking',
+  task: 1,
+  round: 1,
+  findings: [{ id: 'R1', severity: 'blocking', location: 'lib/export/csv.ts:12', text: 'a comma is not quoted' }],
+};
+
 export const engineer: RoleSpec = {
   role: 'engineer',
   skills: ['superpowers:test-driven-development', 'temper:stack-skills'],
   findingPrefix: null,
   keys,
   check,
-  examples: [{ text: storyHandoff, facts: STORY_FACTS }],
+  examples: [
+    { text: storyHandoff, facts: STORY_FACTS },
+    { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' } },
+    { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote } },
+  ],
 };

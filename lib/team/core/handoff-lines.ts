@@ -6,13 +6,15 @@ type Entry = { key: string; value: string; items: string[] };
 
 const KEY = /^([A-Za-z][A-Za-z0-9-]*):(?: +(.*))?$/;
 const ITEM = /^- +(.*)$/;
-const STUCK = 'stuck:';
+export const STUCK = 'stuck';
+export const QUESTION = 'question';
+const STUCK_KEY = `${STUCK}:`;
 
 export function readLines(text: string): HandoffLines | Refusal {
   const lines = withoutTrailingBlankLines(text.split('\n'));
   const last = lines.pop();
   if (last?.trimEnd() !== 'done') return { refused: 'no done line at the end' };
-  const stuckAt = lines.findIndex((line) => line.startsWith(STUCK));
+  const stuckAt = lines.findIndex((line) => line.startsWith(STUCK_KEY));
   const entries = readEntries(stuckAt === -1 ? lines : lines.slice(0, stuckAt));
   if ('refused' in entries) return entries;
   const collected = collectEntries(entries);
@@ -48,7 +50,7 @@ function collectEntries(entries: Entry[]): { fields: Fields; questions: string[]
   for (const { key, value, items } of entries) {
     if (value === '' && items.length === 0) return { refused: `${key} is empty` };
     if (value !== '' && items.length > 0) return { refused: `${key} has a value and items` };
-    if (key === 'question') questions.push(...(value === '' ? items : [value]));
+    if (key === QUESTION) questions.push(...(value === '' ? items : [value]));
     else if (fields.has(key)) return { refused: `${key} is given twice` };
     else fields.set(key, value === '' ? items : value);
   }
@@ -57,7 +59,7 @@ function collectEntries(entries: Entry[]): { fields: Fields; questions: string[]
 
 // The error is pasted output, so it is kept as written.
 function stuckError([first, ...following]: string[]): string {
-  const rest = first.slice(STUCK.length).trimStart();
+  const rest = first.slice(STUCK_KEY.length).trimStart();
   const lines = rest === '' ? following : [rest, ...following];
   return withoutTrailingBlankLines(lines).join('\n');
 }

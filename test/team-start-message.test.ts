@@ -17,6 +17,8 @@ function invocation(role: Role, changes: Partial<Invocation> = {}): Invocation {
     cardType: 'story',
     note: null,
     notePath: null,
+    reviewRange: null,
+    gates: ['pnpm typecheck', 'pnpm test'],
     ...changes,
   };
 }
@@ -37,7 +39,7 @@ test('the rules name the handoff path from the slug and the handoff name', () =>
 
 test('the rules say who the session is and where the card lands', () => {
   const block = rulesBlock(invocation('engineer'));
-  assert.match(block, /engineer on card KAN-12, task 2, round 1/);
+  assert.match(block, /You are the Engineer on card KAN-12, task 2, round 1/);
   assert.match(block, /`main`/);
 });
 
@@ -116,13 +118,61 @@ test('the rules give the note path and its first line', () => {
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), /note/);
 });
 
-test('the example shown matches the invocation, so it never shows a key the session does not have', () => {
+function examplesIn(block: string): number {
+  return block.split('A finished handoff looks like this:').length - 1;
+}
+
+test('each session sees exactly one example, the one that best matches it', () => {
   const rootCause = rulesBlock(invocation('investigator', { note: { reason: 'root-cause' } }));
   assert.match(rootCause, /^reproduce: /m);
   assert.doesNotMatch(rootCause, /^path: /m);
   const investigate = rulesBlock(invocation('investigator', { note: { reason: 'investigate', about: 'x' } }));
   assert.match(investigate, /^path: B$/m);
-  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /^commit: 4f1c2ab$/m);
+  const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
+  assert.doesNotMatch(chore, /^red:$/m);
+  assert.match(chore, /^tests:$/m);
+  const fixRound = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: 'n.md' }));
+  assert.match(fixRound, /^previous:$/m);
+  for (const block of [rootCause, investigate, chore, fixRound, rulesBlock(invocation('tech-writer'))]) {
+    assert.equal(examplesIn(block), 1);
+  }
+});
+
+test("a session that matches no example closely gets the role's first", () => {
+  const block = rulesBlock(invocation('qa', { cardType: 'bug' }));
+  assert.equal(examplesIn(block), 1);
+  assert.match(block, /^level: 2$/m);
+});
+
+test('the Architect is given the design file line that code reads', () => {
+  assert.match(rulesBlock(invocation('architect')), /"<path> — new\|change — <job>"/);
+});
+
+test('the Tech lead is given the plan lines that code reads', () => {
+  const block = rulesBlock(invocation('tech-lead'));
+  for (const line of [
+    '### Task N: <name>',
+    '- Model: Haiku|Sonnet|Opus — <reason>',
+    '- Files: <path>, <path>',
+    '- Criteria: C1, C2',
+  ]) {
+    assert.ok(block.includes(line), line);
+  }
+  assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
+});
+
+test('the Reviewer is given the range its diff is checked against', () => {
+  assert.match(rulesBlock(invocation('reviewer', { reviewRange: '9b2e0d1..4f1c2ab' })), /`9b2e0d1\.\.4f1c2ab`/);
+});
+
+test('the Check is given the gate commands its proof is checked against', () => {
+  assert.match(rulesBlock(invocation('check')), /`pnpm typecheck`, `pnpm test`/);
+  assert.doesNotMatch(rulesBlock(invocation('engineer')), /pnpm typecheck/);
+});
+
+test('an optional findings key may be left out', () => {
+  assert.match(rulesBlock(invocation('tech-writer')), /"findings: none", or leave it out/);
+  assert.doesNotMatch(rulesBlock(invocation('check')), /leave it out/);
 });
 
 test('the start message is the shared text, a blank line, then the role text with the rules in place of the marker', () => {
