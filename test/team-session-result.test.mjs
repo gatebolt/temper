@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { handoffPath } from '../lib/team/core/card-files.ts';
 import { STUCK_COMMAND_KEY } from '../lib/team/core/handoff.ts';
 import { QUESTION, STUCK } from '../lib/team/core/handoff-lines.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
@@ -108,25 +107,26 @@ describe('the result of an ended session', { concurrency: 4 }, () => {
     assert.deepEqual(resultOf(t, await endedSession(t, [LOOK, CRASH])), { kind: 'no-handoff' });
   });
 
-  test('an uncommitted handoff, one with no done line and one with an unknown key are refused as such', async () => {
-    const refusalAfter = async (...handingOver) => {
+  for (const [what, handingOver, refusal] of [
+    [
+      'that is not committed',
+      { ...ENGINEER_HANDOFF, commit: false },
+      /^the handoff at \.scratch\/.+ is not committed\. Write yours at the path your rules give, and commit it with git add -f, in a commit of its own$/,
+    ],
+    ['with no done line', handOver(ENGINEER_LINES.join('\n')), /^engineer handoff: no done line at the end$/],
+    [
+      'with an unknown key',
+      handOver(text('mood: good', ...ENGINEER_LINES)),
+      /^engineer handoff: unknown key mood; the keys are /,
+    ],
+  ]) {
+    test(`a handoff ${what} is refused as such`, async () => {
       const t = project();
-      const session = await endedSession(t, [LOOK, ...handingOver, RESULT]);
-      const { kind, refused } = resultOf(t, session);
+      const { kind, refused } = resultOf(t, await endedSession(t, [LOOK, handingOver, RESULT]));
       assert.equal(kind, 'refused');
-      return refused.replace(handoffPath(session.order.invocation), '<path>');
-    };
-    const refusals = await Promise.all([
-      refusalAfter({ ...ENGINEER_HANDOFF, commit: false }),
-      refusalAfter(handOver(ENGINEER_LINES.join('\n'))),
-      refusalAfter(handOver(text('mood: good', ...ENGINEER_LINES))),
-    ]);
-    assert.deepEqual(refusals.slice(0, 2), [
-      'the handoff at <path> is not committed. Write yours at the path your rules give, and commit it with git add -f, in a commit of its own',
-      'engineer handoff: no done line at the end',
-    ]);
-    assert.match(refusals[2], /^engineer handoff: unknown key mood; the keys are /);
-  });
+      assert.match(refused, refusal);
+    });
+  }
 
   test('the committed handoff is read, not a later edit of it', async () => {
     const t = project();
