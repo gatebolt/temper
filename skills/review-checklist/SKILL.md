@@ -14,8 +14,9 @@ down, such as a style guide or a contributing file, is the user's choice for tha
 ## The first failing test
 
 When the task has a first failing test, its recorded result shows the failure the task describes. A
-typo, a missing import or a wrong path is not that failure, so the test proved nothing yet. A Chore
-has no first failing test.
+typo, a missing import or a wrong path is not that failure, so the test proved nothing yet. A first
+failing test that failed for another reason is blocking, under Done and efficient. A Chore has no
+first failing test.
 
 ## Out of scope
 
