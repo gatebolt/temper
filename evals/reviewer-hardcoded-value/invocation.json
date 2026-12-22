@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-14",
+    "slug": "cut-names",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-reviewer-hardcoded-value",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": "311e057..902cd0c",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "story",
+    "criteria": ["C1"],
+    "note": null,
+    "designFiles": ["src/greet.js", "test/greet.test.js"],
+    "changedFiles": ["src/greet.js", "test/greet.test.js"],
+    "reviewRange": "311e057..902cd0c",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}

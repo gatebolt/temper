@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-6",
+    "slug": "help-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-architect-bug-structure",
+    "base": "main",
+    "cardType": "bug",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "bug",
+    "criteria": ["C1", "C2"],
+    "note": null,
+    "designFiles": null,
+    "changedFiles": [".scratch/help-flag/design.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "opus"
+}

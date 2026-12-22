@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "check",
+    "ticket": "EVAL-23",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-check-outside-design",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "story",
+    "criteria": ["C1", "C2"],
+    "note": null,
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
+    "changedFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js", "src/banner.js", "README.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}

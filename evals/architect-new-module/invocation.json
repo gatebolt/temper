@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-5",
+    "slug": "greet-languages",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-architect-new-module",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "story",
+    "criteria": ["C1", "C2", "C3", "C4"],
+    "note": null,
+    "designFiles": null,
+    "changedFiles": [".scratch/greet-languages/design.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "opus"
+}

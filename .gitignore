@@ -3,3 +3,4 @@ node_modules/
 dist
 dist.build-*
 .claude/worktrees/
+evals/results/

@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-7",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-small-story",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "story",
+    "criteria": ["C1", "C2"],
+    "note": null,
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
+    "changedFiles": [".scratch/shout-flag/plan.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "opus"
+}

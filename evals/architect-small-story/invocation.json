@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-4",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-architect-small-story",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "story",
+    "criteria": ["C1", "C2"],
+    "note": null,
+    "designFiles": null,
+    "changedFiles": [".scratch/shout-flag/design.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "opus"
+}

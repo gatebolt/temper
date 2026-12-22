@@ -1,0 +1,32 @@
+{
+  "invocation": {
+    "role": "qa",
+    "ticket": "EVAL-20",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-qa-fail",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "qa-level",
+      "level": 1
+    },
+    "notePath": ".scratch/shout-flag/notes/eval-qa-fail.md",
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "story",
+    "criteria": ["C1", "C2"],
+    "note": {
+      "reason": "qa-level",
+      "level": 1
+    },
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
+    "changedFiles": [],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}

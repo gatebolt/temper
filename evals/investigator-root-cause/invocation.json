@@ -1,0 +1,30 @@
+{
+  "invocation": {
+    "role": "investigator",
+    "ticket": "EVAL-25",
+    "slug": "trim-name",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-investigator-root-cause",
+    "base": "main",
+    "cardType": "bug",
+    "note": {
+      "reason": "root-cause"
+    },
+    "notePath": ".scratch/trim-name/notes/eval-investigator-root-cause.md",
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "bug",
+    "criteria": ["C1"],
+    "note": {
+      "reason": "root-cause"
+    },
+    "designFiles": null,
+    "changedFiles": [],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}

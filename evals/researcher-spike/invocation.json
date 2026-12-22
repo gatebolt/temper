@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "researcher",
+    "ticket": "EVAL-1",
+    "slug": "flag-parsing",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-researcher-spike",
+    "base": "main",
+    "cardType": "spike",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "spike",
+    "criteria": ["C1"],
+    "note": null,
+    "designFiles": null,
+    "changedFiles": ["docs/research/flag-parsing.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}

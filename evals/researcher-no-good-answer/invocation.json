@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "researcher",
+    "ticket": "EVAL-3",
+    "slug": "first-name",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-researcher-no-good-answer",
+    "base": "main",
+    "cardType": "spike",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "spike",
+    "criteria": ["C1"],
+    "note": null,
+    "designFiles": null,
+    "changedFiles": ["docs/research/first-name.md"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}

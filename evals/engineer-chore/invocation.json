@@ -1,0 +1,26 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-12",
+    "slug": "rename-greeting",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-engineer-chore",
+    "base": "main",
+    "cardType": "chore",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "cardType": "chore",
+    "criteria": ["C1"],
+    "note": null,
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
+    "changedFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"],
+    "reviewRange": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "model": "sonnet"
+}
