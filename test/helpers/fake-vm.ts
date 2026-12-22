@@ -105,18 +105,40 @@ export const IN_KEYRING = `echo 'github.com
 
   ✓ Logged in to github.com account watcher (keyring)
   - Active account: true' >&2; exit 1`;
-const plugin = (name: string) => ({
-  id: `${name}@claude-plugins-official`,
+const plugin = (name: string, marketplace = 'claude-plugins-official') => ({
+  id: `${name}@${marketplace}`,
   version: '1.0.0',
   scope: 'user',
   enabled: true,
   installPath: `/plugins/${name}`,
 });
-export const PLUGINS = [plugin('superpowers'), plugin('mattpocock-skills')];
+export const PLUGINS = [
+  plugin('superpowers'),
+  plugin('mattpocock-skills'),
+  plugin('plain-english-content', 'openhands-extensions'),
+  plugin('avoid-ai-writing', 'claude-code-workflows'),
+];
+// As `claude plugin marketplace list --json` prints them: a pinned one carries its commit as `ref`.
+export const MARKETPLACES = [
+  { name: 'claude-plugins-official', source: 'github', repo: 'anthropics/claude-plugins-official' },
+  {
+    name: 'openhands-extensions',
+    source: 'github',
+    repo: 'OpenHands/extensions',
+    ref: 'a98e22f5b2a75c10cd11ca4191575b3b940974b7',
+  },
+  {
+    name: 'claude-code-workflows',
+    source: 'github',
+    repo: 'wshobson/agents',
+    ref: '9b7e23a38c2224c4e5d04bcda73b690a529f9e97',
+  },
+];
 export const CLAUDE = {
   '--version': "echo '2.1.351 (Claude Code)'",
   'auth status': "echo '{}'",
   'plugin list --json': `echo '${JSON.stringify(PLUGINS)}'`,
+  'plugin marketplace list --json': `echo '${JSON.stringify(MARKETPLACES)}'`,
 };
 // Without these settings the real one writes a log file, whatever it is asked.
 const QUIET = '[ "$npm_config_logs_max" = 0 ] && [ "$npm_config_update_notifier" = false ] || exit 65; ';

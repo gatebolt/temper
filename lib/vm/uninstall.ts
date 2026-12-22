@@ -367,7 +367,12 @@ async function printClosing(vm: Vm, hadLogin: boolean) {
   }
   if (hasClaude) {
     const label = "  Claude's plugins: ";
-    PLUGINS.forEach(({ id }, n) => vm.out(`${n ? ' '.repeat(label.length) : label}claude plugin uninstall ${id}`));
+    const pinned = new Set(PLUGINS.filter((p) => p.marketplace.ref !== null).map((p) => p.marketplace.name));
+    const commands = [
+      ...PLUGINS.map(({ id }) => `claude plugin uninstall ${id}`),
+      ...[...pinned].map((name) => `claude plugin marketplace remove ${name}`),
+    ];
+    commands.forEach((command, n) => vm.out(`${n ? ' '.repeat(label.length) : label}${command}`));
   }
   const projects = path.join(vm.home, '.claude', 'projects');
   if (isThere(projects)) vm.out(`  Claude keeps its own copies of the cards' transcripts, in ${shown(vm, projects)}`);

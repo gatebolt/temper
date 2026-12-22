@@ -84,10 +84,49 @@ export const VERSION_CHANGED = '75';
 
 // For one `claude plugin` command that changes something.
 export const PLUGIN_MS = 2 * 60_000;
+// `ref` null follows the marketplace's newest commit. A pinned one holds the commit whose files were read in full, and moves
+// only when this commit is changed.
+export type Marketplace = { name: string; repo: string; ref: string | null };
+const OFFICIAL: Marketplace = {
+  name: 'claude-plugins-official',
+  repo: 'anthropics/claude-plugins-official',
+  ref: null,
+};
+const OPENHANDS: Marketplace = {
+  name: 'openhands-extensions',
+  repo: 'OpenHands/extensions',
+  ref: 'a98e22f5b2a75c10cd11ca4191575b3b940974b7',
+};
+const WORKFLOWS: Marketplace = {
+  name: 'claude-code-workflows',
+  repo: 'wshobson/agents',
+  ref: '9b7e23a38c2224c4e5d04bcda73b690a529f9e97',
+};
 export const PLUGINS = [
-  { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't" },
-  { id: 'mattpocock-skills@claude-plugins-official', label: "Matt's skills", is: 'are', isnt: "aren't" },
+  { id: 'superpowers@claude-plugins-official', label: 'Superpowers', is: 'is', isnt: "isn't", marketplace: OFFICIAL },
+  {
+    id: 'mattpocock-skills@claude-plugins-official',
+    label: "Matt's skills",
+    is: 'are',
+    isnt: "aren't",
+    marketplace: OFFICIAL,
+  },
+  {
+    id: 'plain-english-content@openhands-extensions',
+    label: 'Plain English',
+    is: 'is',
+    isnt: "isn't",
+    marketplace: OPENHANDS,
+  },
+  {
+    id: 'avoid-ai-writing@claude-code-workflows',
+    label: 'Avoid AI writing',
+    is: 'is',
+    isnt: "isn't",
+    marketplace: WORKFLOWS,
+  },
 ];
+export const inWords = (names: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 
 class NoAnswer extends Error {}
 
@@ -311,37 +350,56 @@ export async function toolChecks(given: Vm, { installing = false }: { installing
 }
 
 type InstalledPlugin = { id?: string; scope?: string; enabled?: boolean; errors?: string[] };
-export type Plugin = (typeof PLUGINS)[number] & { state: 'ok' | 'missing' | 'off' | 'failing'; error: string };
+type ListedMarketplace = { name?: string; ref?: string };
+export type Plugin = (typeof PLUGINS)[number] & {
+  state: 'ok' | 'missing' | 'off' | 'unpinned' | 'failing';
+  error: string;
+};
+
+// What `claude <args>` lists as JSON, or why it can't be read.
+async function listed<T>(service: ReturnType<typeof asService>, args: string[]): Promise<T[] | string> {
+  const r = await service.run(service.claude, args);
+  try {
+    const list = JSON.parse(r.stdout);
+    if (r.status === 0 && Array.isArray(list)) return list;
+  } catch {
+    // Said below, as for a list that isn't one.
+  }
+  return r.status === 0 ? "its list can't be read" : whyFailed(r);
+}
 
 // The plugins the watcher needs, as its service finds them, or why they can't be listed.
 export async function readPlugins(given: Vm, options: { installing?: boolean } = {}): Promise<Plugin[] | Check> {
   const service = asService(given, options);
-  const r = await service.run(service.claude, ['plugin', 'list', '--json']);
-  let all: InstalledPlugin[] | null = null;
-  try {
-    const listed = JSON.parse(r.stdout);
-    if (r.status === 0 && Array.isArray(listed)) all = listed;
-  } catch {
-    // Leaves `all` null; reported below.
-  }
-  if (!all) {
-    const reason = r.status === 0 ? "its list can't be read" : whyFailed(r);
-    return warning('plugins', `can't tell which plugins Claude Code has: ${reason}`);
+  const all = await listed<InstalledPlugin>(service, ['plugin', 'list', '--json']);
+  const marketplaces = await listed<ListedMarketplace>(service, ['plugin', 'marketplace', 'list', '--json']);
+  if (typeof all === 'string') return warning('plugins', `can't tell which plugins Claude Code has: ${all}`);
+  if (typeof marketplaces === 'string') {
+    return warning('plugins', `can't tell which marketplaces Claude Code has: ${marketplaces}`);
   }
   return PLUGINS.map((known) => {
     // One installed for a single project isn't there for the watcher's repos.
     const copies = all.filter((p) => p.id === known.id && p.scope !== 'project' && p.scope !== 'local');
     const enabled = copies.filter((p) => p.enabled);
     const error = enabled.find((p) => p.errors?.length)?.errors?.[0];
+    const { name, ref } = known.marketplace;
+    const listing = marketplaces.find((m) => m.name === name);
+    // A marketplace at another commit would give the plugin from that commit, installed or not.
+    const unpinned = ref !== null && (listing ? listing.ref !== ref : copies.length > 0);
     let state: Plugin['state'] = error === undefined ? 'ok' : 'failing';
     if (!enabled.length) state = copies.length ? 'off' : 'missing';
+    if (unpinned) state = 'unpinned';
     return { ...known, state, error: firstLine(error ?? '') };
   });
 }
 
-export function pluginCheck({ id, label, is, isnt, state, error }: Plugin): Check {
+export function pluginCheck({ id, label, is, isnt, marketplace, state, error }: Plugin): Check {
   if (state === 'missing') return broken(id, `${label} ${isnt} installed`, 'temper install');
   if (state === 'off') return broken(id, `${label} ${is} switched off`, `claude plugin enable ${id}`);
+  if (state === 'unpinned') {
+    const fix = `claude plugin marketplace remove ${marketplace.name}\ntemper install`;
+    return broken(id, `${label} ${isnt} at the commit temper pins (${marketplace.ref?.slice(0, 7)})`, fix);
+  }
   if (state === 'ok') return ok(id, label);
   return broken(id, `${label} can't be loaded: ${error}`, `claude plugin update ${id}`);
 }
@@ -884,7 +942,7 @@ function fineLines(checks: Check[]): string[] {
   const all = (names: string[]) => names.map(found).filter((text) => text !== undefined);
   const signIn = found('sign-in');
   const tools = all(['node', 'npm', 'git', 'gh', 'claude']).join(', ');
-  const plugins = all(PLUGINS.map((p) => p.id)).join(' and ');
+  const plugins = inWords(all(PLUGINS.map((p) => p.id)));
   return [
     tools && `${tools}${found('claude') && signIn ? ` (${signIn})` : ''}`,
     plugins && `${plugins} installed`,

@@ -6,7 +6,9 @@ import { BOT_FILE_REL, botFilePath } from '../keyfile.ts';
 import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
+  PLUGINS,
   PLUGIN_MS,
+  inWords,
   keyringChecks,
   otherVersion,
   pluginCheck,
@@ -45,8 +47,7 @@ import { Cancelled } from './terminal.ts';
 import { syncTimer } from './timer-sync.ts';
 
 const INSTALLING = { installing: true };
-const MARKETPLACE = 'claude-plugins-official';
-const PLUGINS_FINE = "  ✓ Superpowers and Matt's skills installed";
+const PLUGINS_FINE = `  ✓ ${inWords(PLUGINS.map((p) => p.label))} installed`;
 
 // Ends the command before anything was changed. `lines` are printed as they are.
 class NotNow extends Error {
@@ -93,7 +94,8 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
   ]);
   const checks = [...settingsCheck(vm), ...tools, ...keyring, ...(await serviceProblems(vm, facts))];
-  if (Array.isArray(plugins)) checks.push(...plugins.filter((p) => p.state === 'failing').map(pluginCheck));
+  const wontLoad = (p: Plugin) => p.state === 'failing' || p.state === 'unpinned';
+  if (Array.isArray(plugins)) checks.push(...plugins.filter(wontLoad).map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))
     checks.push({ ...plugins, result: 'broken' });
@@ -226,11 +228,15 @@ async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
     vm.out('No password or token was saved. Once that command works, run temper install again.');
     return false;
   };
-  if (plugins.some((p) => p.state === 'missing')) {
+  const missing = plugins.filter((p) => p.state === 'missing').map((p) => p.marketplace);
+  if (missing.length) {
     const listed = await service.run(service.claude, ['plugin', 'marketplace', 'list', '--json']);
-    const add = ['plugin', 'marketplace', 'add', `anthropics/${MARKETPLACE}`];
-    const isThere = hasMarketplace(listed.stdout);
-    if (!isThere && !(await change("Claude Code's official marketplace couldn't be added", add))) return false;
+    const known = marketplaceNames(listed.stdout);
+    const toAdd = new Map(missing.filter((m) => !known.includes(m.name)).map((m) => [m.name, m]));
+    for (const { repo, ref } of toAdd.values()) {
+      const add = ['plugin', 'marketplace', 'add', ref === null ? repo : `${repo}@${ref}`];
+      if (!(await change(`The marketplace ${repo} couldn't be added`, add))) return false;
+    }
   }
   for (const { id, label, state } of plugins) {
     if (state === 'ok') continue;
@@ -241,11 +247,11 @@ async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
   return true;
 }
 
-function hasMarketplace(printed: string): boolean {
+function marketplaceNames(printed: string): string[] {
   try {
-    return JSON.parse(printed).some((m: { name?: string }) => m.name === MARKETPLACE);
+    return JSON.parse(printed).map((m: { name?: string }) => m.name);
   } catch {
-    return false;
+    return [];
   }
 }
 

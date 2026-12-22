@@ -17,7 +17,19 @@ import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, timerPath, unitPath, updateUnitPath, writeUnit } from '../lib/vm/service.ts';
 import { markFile } from '../lib/vm/install-mark.ts';
 import { Cancelled } from '../lib/vm/terminal.ts';
-import { CLAUDE, GH, GONE, IN_KEYRING, NOON, PLUGINS, ROOT, fakeVm, knows, putPrograms } from './helpers/fake-vm.ts';
+import {
+  CLAUDE,
+  GH,
+  GONE,
+  IN_KEYRING,
+  MARKETPLACES,
+  NOON,
+  PLUGINS,
+  ROOT,
+  fakeVm,
+  knows,
+  putPrograms,
+} from './helpers/fake-vm.ts';
 import { BOT, SESSION, SIGN_IN, botFile, botText, json, refusal, saveBot, web } from './helpers/fake-web.ts';
 import type { Route, Space } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
@@ -39,7 +51,10 @@ const SINCE = '2026-12-17T12:00:00.000Z';
 const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
 const LOGIN = 'auth login --hostname github.com --with-token --insecure-storage';
 const ADD = 'claude plugin marketplace add anthropics/claude-plugins-official';
-const PUT = (name: string) => `claude plugin install ${name}@claude-plugins-official --scope user`;
+const ADD_OPENHANDS = 'claude plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7';
+const ADD_WORKFLOWS = 'claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97';
+const PUT = (id: string) =>
+  `claude plugin install ${id.includes('@') ? id : `${id}@claude-plugins-official`} --scope user`;
 const READY =
   /^Checking this VM…\nAlready set up: temper \d+\.\d+\.\d+ runs, and all it needs works\. Nothing was changed\.$/;
 
@@ -59,6 +74,10 @@ const claude = (changes = {}) =>
     'plugin marketplace add anthropics/claude-plugins-official': 'true',
     'plugin install superpowers@claude-plugins-official --scope user': 'true',
     'plugin install mattpocock-skills@claude-plugins-official --scope user': 'true',
+    [ADD_OPENHANDS.slice('claude '.length)]: 'true',
+    [ADD_WORKFLOWS.slice('claude '.length)]: 'true',
+    'plugin install plain-english-content@openhands-extensions --scope user': 'true',
+    'plugin install avoid-ai-writing@claude-code-workflows --scope user': 'true',
     'plugin enable superpowers@claude-plugins-official --scope user': 'true',
     ...changes,
   });
@@ -95,7 +114,7 @@ function bare(options: Options = {}) {
   });
   const t = fakeVm({ fetch: net.fetch, ...options, programs: { gh, claude: claude(claudeDoes), ...programs } });
   writeFileSync(join(t.home, 'plugins.json'), JSON.stringify(plugins));
-  writeFileSync(join(t.home, 'marketplaces.json'), '[{"name":"claude-plugins-official"}]');
+  writeFileSync(join(t.home, 'marketplaces.json'), JSON.stringify(MARKETPLACES));
   if (token !== null) writeFileSync(join(t.home, 'gh-token'), token);
   // Read-only calls, and what reads a file that isn't there.
   const reads =
@@ -231,10 +250,34 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     const slow = bare({ claudeDoes: { '--version': 'exit 124', 'plugin list --json': 'exit 124' } });
     assert.equal(await install(slow), 1);
     assert.match(slow.output(), /\nNothing was changed\. Fix this and/);
-    const broken = bare({ plugins: [{ ...PLUGINS[0], errors: ['bad manifest'] }, PLUGINS[1]] });
+    const broken = bare({ plugins: [{ ...PLUGINS[0], errors: ['bad manifest'] }, ...PLUGINS.slice(1)] });
     assert.equal(await install(broken), 1);
     assert.match(broken.output(), /✗ Superpowers can't be loaded: bad manifest\n {6}Fix: claude plugin update/);
     assert.deepEqual([...unread.did(), ...broken.did()], []);
+  });
+
+  test('a pinned plugin from its marketplace at another commit stops it, and no marketplace is removed', async () => {
+    const t = bare();
+    writeFileSync(
+      join(t.home, 'marketplaces.json'),
+      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }]),
+    );
+    assert.equal(await install(t), 1);
+    assert.match(
+      t.output(),
+      /✗ Plain English isn't at the commit temper pins \(a98e22f\)\n {6}Fix: claude plugin marketplace remove openhands-extensions\n {11}temper install\n/,
+    );
+    assert.match(t.output(), /\nNothing was changed\./);
+    assert.deepEqual(t.did(), []);
+
+    const missing = bare({ plugins: PLUGINS.slice(0, 2) });
+    writeFileSync(
+      join(missing.home, 'marketplaces.json'),
+      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: undefined }]),
+    );
+    assert.equal(await install(missing), 1);
+    assert.match(missing.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
+    assert.deepEqual(missing.did(), []);
   });
 
   test('a missing claude is one problem, not three', async () => {
@@ -316,7 +359,7 @@ describe('a first temper install', { concurrency: 4 }, () => {
   Only reading can be tested, so check that it may write.
   GitHub token:
     ✓ can read all 3 linked repos
-  ✓ Superpowers and Matt's skills installed
+  ✓ Superpowers, Matt's skills, Plain English, and Avoid AI writing installed
   ✓ Watcher started
 
 Done. temper status shows how it's doing.`,
@@ -366,9 +409,18 @@ Done. temper status shows how it's doing.`,
     const none = bare({ answers: [...answers], plugins: [] });
     writeFileSync(join(none.home, 'marketplaces.json'), '[]');
     assert.equal(await install(none), 0, none.output());
-    assert.deepEqual(none.did().slice(0, 4), [ADD, PUT('superpowers'), PUT('mattpocock-skills'), `gh ${LOGIN}`]);
+    assert.deepEqual(none.did().slice(0, 8), [
+      ADD,
+      ADD_OPENHANDS,
+      ADD_WORKFLOWS,
+      PUT('superpowers'),
+      PUT('mattpocock-skills'),
+      PUT('plain-english-content@openhands-extensions'),
+      PUT('avoid-ai-writing@claude-code-workflows'),
+      `gh ${LOGIN}`,
+    ]);
 
-    const one = bare({ answers: [...answers], plugins: [{ ...PLUGINS[0], enabled: false }] });
+    const one = bare({ answers: [...answers], plugins: [{ ...PLUGINS[0], enabled: false }, ...PLUGINS.slice(2)] });
     assert.equal(await install(one), 0, one.output());
     assert.deepEqual(one.did().slice(0, 3), [
       'claude plugin enable superpowers@claude-plugins-official --scope user',
@@ -377,7 +429,10 @@ Done. temper status shows how it's doing.`,
     ]);
 
     // Installed for one project is not installed for the watcher.
-    const project = bare({ answers: [...answers], plugins: [{ ...PLUGINS[0], scope: 'project' }, PLUGINS[1]] });
+    const project = bare({
+      answers: [...answers],
+      plugins: [{ ...PLUGINS[0], scope: 'project' }, ...PLUGINS.slice(1)],
+    });
     assert.equal(await install(project), 0);
     assert.equal(project.did()[0], PUT('superpowers'));
   });
@@ -1050,7 +1105,7 @@ describe('a watcher whose unit runs another copy of temper', { concurrency: 4 },
   ✓ All checks passed
   ✓ Kaneo: signed in as AI Snr Dev, 3 linked boards
   ✓ GitHub token: can read all 3 linked repos
-  ✓ Superpowers and Matt's skills installed
+  ✓ Superpowers, Matt's skills, Plain English, and Avoid AI writing installed
 Waiting for LINK-20 to finish. Ctrl-C to cancel.
 To not wait, run it again with --now: the card is cut off and built again later.
   ✓ Watcher restarted, on temper ${VERSION}

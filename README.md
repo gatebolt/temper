@@ -123,7 +123,14 @@ temper itself.
 > ```
 > claude plugin install mattpocock-skills@claude-plugins-official
 > claude plugin install superpowers@claude-plugins-official
+> claude plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7
+> claude plugin install plain-english-content@openhands-extensions
+> claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97
+> claude plugin install avoid-ai-writing@claude-code-workflows
 > ```
+>
+> The last two are the Tech writer's skills. Each marketplace is added at the commit
+> whose files were read in full, so they change only when temper's pin does.
 
 Then load it:
 
@@ -602,8 +609,9 @@ temper update
 ```
 
 It waits for the card being built, then updates temper, Superpowers and Matt's
-skills, and starts the watcher again. When temper is the newest already, it leaves the
-two plugins as they are. `--now` cuts the card off instead, and it is
+skills, and starts the watcher again. When temper is the newest already, it leaves
+those two plugins as they are. The Tech writer's two plugins stay at the commit
+temper pins. `--now` cuts the card off instead, and it is
 built again later. Plain `npm install -g` updates neither plugin, and a card being
 built then may use files from both versions.
 
@@ -625,7 +633,7 @@ temper start
 ```
 
 If `temper status` then doesn't show the watcher running on the old version, run
-`temper stop`, then `temper start`. The two plugins aren't rolled back.
+`temper stop`, then `temper start`. Superpowers and Matt's skills aren't rolled back.
 
 ### How the watcher works
 
@@ -887,8 +895,10 @@ Your key file stays, on every machine that has one. To delete it:
 Uninstalling leaves every repo's own files as they were. In each one:
 
 - **`.claude/settings.json`** — delete `temper@temper`,
-  `mattpocock-skills@claude-plugins-official` and
-  `superpowers@claude-plugins-official` from `enabledPlugins`, then commit. They
+  `mattpocock-skills@claude-plugins-official`,
+  `superpowers@claude-plugins-official`,
+  `plain-english-content@openhands-extensions` and
+  `avoid-ai-writing@claude-code-workflows` from `enabledPlugins`, then commit. They
   stay listed after an uninstall.
 - **`.claude/temper.md`** — delete it, then commit.
 - **Worktrees and branches runs left behind** — run `/temper:cleanup` from the

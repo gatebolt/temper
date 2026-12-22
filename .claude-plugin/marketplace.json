@@ -5,7 +5,9 @@
   },
   "description": "The temper agent pipeline, as a local Claude Code plugin marketplace.",
   "allowCrossMarketplaceDependenciesOn": [
-    "claude-plugins-official"
+    "claude-plugins-official",
+    "openhands-extensions",
+    "claude-code-workflows"
   ],
   "plugins": [
     {

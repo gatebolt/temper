@@ -9,6 +9,7 @@ import { appendEvent } from '../events.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import {
   PLUGINS,
+  inWords,
   PLUGIN_MS,
   npmFolderCheck,
   otherCopyCheck,
@@ -357,9 +358,13 @@ async function updatePlugins(vm: Vm) {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);
   };
-  await claude("Claude Code's list of plugins", ['plugin', 'marketplace', 'update', 'claude-plugins-official']);
-  for (const { id } of PLUGINS) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
-  if (!problems.length) vm.out("  ✓ Superpowers and Matt's skills are up to date");
+  // A pinned plugin moves only when temper's pin does.
+  const following = PLUGINS.filter((p) => p.marketplace.ref === null);
+  for (const name of new Set(following.map((p) => p.marketplace.name))) {
+    await claude("Claude Code's list of plugins", ['plugin', 'marketplace', 'update', name]);
+  }
+  for (const { id } of following) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
+  if (!problems.length) vm.out(`  ✓ ${inWords(following.map((p) => p.label))} are up to date`);
   printChecks(
     vm,
     problems.map(([found, fix]) => ({ name: 'plugin', result: 'warning', found, fix })),
