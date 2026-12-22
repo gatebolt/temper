@@ -256,7 +256,10 @@ describe('the result of an ended session', { concurrency: true }, () => {
     });
   }
 
-  const INVESTIGATOR_COMMITTED = { kind: 'refused', refused: 'investigator handoff: the investigator commits nothing' };
+  const INVESTIGATOR_COMMITTED = {
+    kind: 'refused',
+    refused: `investigator handoff: ${CODE} was committed, but the Investigator commits only its handoff: revert that change in a commit of its own`,
+  };
   const FINDINGS = handOver(
     text('path: B', 'affects: every card', 'cause: a typo', 'evidence:', `- ${CODE}:1 — the typo`),
   );

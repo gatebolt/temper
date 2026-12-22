@@ -226,10 +226,10 @@ test('Investigator: investigate keys are refused under a root-cause note', () =>
   );
 });
 
-test('Investigator: a commit is refused', () => {
+test('Investigator: a commit is refused, naming its file and what to do', () => {
   assertRefused(
     investigator(INVESTIGATE_LINES, INVESTIGATE, ['lib/csv.ts']),
     'investigator',
-    'the investigator commits nothing',
+    'lib/csv.ts was committed, but the Investigator commits only its handoff: revert that change in a commit of its own',
   );
 });

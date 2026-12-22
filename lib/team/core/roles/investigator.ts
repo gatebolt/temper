@@ -51,7 +51,10 @@ export const investigator: RoleSpec = {
   skills: ['superpowers:systematic-debugging'],
   findingPrefix: null,
   keys,
-  validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
+  validate: (_handoff, { changedFiles: [file] }) =>
+    file === undefined
+      ? null
+      : `${file} was committed, but the Investigator commits only its handoff: revert that change in a commit of its own`,
   examples: [
     { text: rootCauseHandoff, facts: { ...bugFacts, note: { reason: 'root-cause' } } },
     {
