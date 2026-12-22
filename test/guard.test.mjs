@@ -13,7 +13,7 @@ const GUARD = join(ROOT, 'bin', 'temper-guard');
 const HOME = homedir();
 const PROJECT = 'proj-own';
 
-let loop, bare, worktree, contextFile, stateDir, safetyNetDir, mirrorsDir, trashDir, wrapperDir, hooksDir;
+let loop, bare, worktree, contextFacts, contextFile, stateDir, safetyNetDir, mirrorsDir, trashDir, wrapperDir, hooksDir;
 
 before(async () => {
   const base = tempDir('temper-guard-');
@@ -31,21 +31,22 @@ before(async () => {
   bare = join(base, 'real.git');
   hermeticGit(['init', '--bare', '-q', '-b', 'trunk', bare]);
   contextFile = join(base, 'context.json');
-  await writeFile(contextFile, JSON.stringify({ clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
-    stateDir, safetyNetDir, mirrorsDir, trashDir, protectedDirs: [wrapperDir, hooksDir] }));
+  contextFacts = { clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
+    stateDir, safetyNetDir, mirrorsDir, trashDir, protectedDirs: [wrapperDir, hooksDir] };
+  await writeFile(contextFile, JSON.stringify({ ...contextFacts, boardAccess: 'write' }));
 });
 
-function runGuard(stdin) {
+function runGuard(stdin, context = contextFile) {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [GUARD, '--context', contextFile],
+    const child = execFile(process.execPath, [GUARD, '--context', context],
       { cwd: dirname(contextFile), env: hermeticEnv(contextFile, { PATH: process.env.PATH, HOME, TMPDIR: tmpdir() }) },
       (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
     child.stdin.end(stdin);
   });
 }
 
-async function decide(tool_name, tool_input, cwd = loop) {
-  const r = await runGuard(JSON.stringify({ tool_name, tool_input, cwd, hook_event_name: 'PreToolUse' }));
+async function decide(tool_name, tool_input, cwd = loop, context = contextFile) {
+  const r = await runGuard(JSON.stringify({ tool_name, tool_input, cwd, hook_event_name: 'PreToolUse' }), context);
   assert.equal(r.code, 0, r.stderr);
   if (!r.stdout.trim()) return { decision: 'allow' };
   const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -412,6 +413,46 @@ test('denies temper-board verbs about the workspace or other projects, and go', 
   await assertAllowed(
     bash(`temper-board card-create --project ${PROJECT} --json '{"type":"bug","title":"t"}'`, worktree),
     'card-create in own project');
+});
+
+async function contextWith(name, boardAccess) {
+  const file = join(dirname(contextFile), name);
+  await writeFile(file, JSON.stringify({ ...contextFacts, boardAccess }));
+  return file;
+}
+
+const READ_ONLY_BOARD = 'temper guard: Only temper changes the board. You can read cards, but not move, label or '
+  + 'comment on them. Put what you want to say in your handoff.';
+
+test('a read-only board allows the three reading verbs', async () => {
+  const context = await contextWith('read.json', 'read');
+  for (const verb of ['card-get', 'card-comments', 'cards']) {
+    const command = `temper-board ${verb} --project ${PROJECT}`;
+    await assertAllowed(decide('Bash', { command }, worktree, context), verb);
+  }
+});
+
+test('a read-only board denies every other verb and says why', async () => {
+  const context = await contextWith('read.json', 'read');
+  const commands = ['card-move', 'card-comment', 'card-label', 'card-unlabel', 'card-create', 'card-link',
+    'columns-fix', 'verb-added-later'].map((verb) => `temper-board ${verb} --project ${PROJECT}`);
+  commands.push(`sh -c "temper-board card-move --project ${PROJECT}"`);
+  for (const command of commands) {
+    const got = await decide('Bash', { command }, worktree, context);
+    assert.deepEqual(got, { decision: 'deny', reason: READ_ONLY_BOARD }, command);
+  }
+});
+
+test('a writable board still lets a card session move its card', async () => {
+  await assertAllowed(bash(`temper-board card-move --project ${PROJECT} --json '{"ref":"#1"}'`, worktree), 'card-move');
+});
+
+test('denies everything when the context does not say what the board access is', async () => {
+  for (const boardAccess of [undefined, 'admin', true]) {
+    const context = await contextWith('bad-access.json', boardAccess);
+    const got = await decide('Bash', { command: 'ls' }, worktree, context);
+    assert.deepEqual(got, { decision: 'deny', reason: 'temper guard: malformed guard context' }, String(boardAccess));
+  }
 });
 
 test('denies the watcher to a card session, however it is started', async () => {
