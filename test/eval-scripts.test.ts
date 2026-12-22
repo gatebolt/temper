@@ -27,6 +27,7 @@ const invocation: Invocation = {
   note: null,
   notePath: null,
   reviewRange: null,
+  engineerHandoff: null,
   gates: ['node --test'],
 };
 
@@ -44,6 +45,7 @@ const reviewerCase: EvalCase = {
     task: 1,
     sessionId: 'eval-reviewer',
     reviewRange: 'review-from..review-to',
+    engineerHandoff: '.scratch/greet-name/handoffs/1.engineer.r1.scaffold.md',
   },
   facts: { criteria: ['C1'], designFiles: ['src/greet.js'] },
 };
@@ -116,6 +118,26 @@ test('a note path with no note is refused', () => {
     message: `${file}: invocation.notePath is set exactly when there is a note`,
   });
 });
+
+for (const [what, evalCase] of [
+  ['a Reviewer with no range', { ...reviewerCase, invocation: { ...reviewerCase.invocation, reviewRange: null } }],
+  [
+    "a Reviewer with no Engineer's handoff",
+    { ...reviewerCase, invocation: { ...reviewerCase.invocation, engineerHandoff: null } },
+  ],
+  ['another role with a range', { ...architectCase, invocation: { ...invocation, reviewRange: 'from..to' } }],
+  [
+    "another role with an Engineer's handoff",
+    { ...architectCase, invocation: { ...invocation, engineerHandoff: 'h.md' } },
+  ],
+] as const) {
+  test(`${what} is refused`, () => {
+    const file = caseFile(evalCase);
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.reviewRange and invocation.engineerHandoff are set exactly for a Reviewer`,
+    });
+  });
+}
 
 function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
   const evals = tempDir('evals-');

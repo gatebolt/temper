@@ -20,7 +20,11 @@ function paragraphs(...rules: string[]): string {
   return rules.filter((rule) => rule !== '').join('\n\n');
 }
 
-const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string>> = {
+function reviewerRules({ reviewRange, engineerHandoff }: Extract<Invocation, { role: 'reviewer' }>): string {
+  return `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`;
+}
+
+const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
   architect: (invocation) =>
     paragraphs(
@@ -42,12 +46,11 @@ const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string
     const shots = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
-  reviewer: ({ reviewRange }) =>
-    reviewRange === null ? '' : `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly.`,
   check: ({ gates }) =>
     `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {
+  if (invocation.role === 'reviewer') return reviewerRules(invocation);
   return RULES_BEYOND_KEYS[invocation.role]?.(invocation) ?? '';
 }

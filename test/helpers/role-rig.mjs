@@ -75,11 +75,15 @@ export function rig() {
   options.keys = keyManager({ login: { url: kaneo.url, ...LOGIN }, post, secrets, keysDir, board: () => undefined });
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
 
-  const orderFor = ({ role = 'engineer', note = null } = {}) => {
+  const orderFor = ({
+    role = 'engineer', note = null, engineerHandoff = '.scratch/export-csv/handoffs/1.engineer.r1.s6.md',
+  } = {}) => {
     const named = { slug: 'export-csv', task: 1, role, round: 1, sessionId: randomUUID() };
     const invocation = {
       ...named, ticket: 'KAN-12', base: 'main', cardType: 'story', gates: ['pnpm test'],
-      reviewRange: role === 'reviewer' ? '9b2e0d1..4f1c2ab' : null, note, notePath: note && notePathFor(named),
+      reviewRange: role === 'reviewer' ? '9b2e0d1..4f1c2ab' : null,
+      engineerHandoff: role === 'reviewer' ? engineerHandoff : null,
+      note, notePath: note && notePathFor(named),
     };
     return { invocation, model: 'Sonnet', worktree };
   };

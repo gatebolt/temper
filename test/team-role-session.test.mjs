@@ -97,8 +97,9 @@ describe('a role session', { concurrency: 4 }, () => {
       'researcher', 'architect', 'tech-lead', 'engineer', 'reviewer', 'tech-writer', 'qa', 'check', 'investigator',
     ];
     assert.deepEqual([...roles].sort(), [...ROLES].sort());
+    const handoffs = {};
     for (const role of roles) {
-      const session = await t.start([RESULT], t.orderFor({ role }));
+      const session = await t.start([RESULT], t.orderFor({ role, engineerHandoff: handoffs.engineer }));
       const { sessionId } = session.order.invocation;
       const { cwd } = await t.callOf(session);
       const named = [...session.startMessage.matchAll(/`(\.scratch\/[^`]+)`/g)].map(([, path]) => path);
@@ -106,6 +107,8 @@ describe('a role session', { concurrency: 4 }, () => {
         .map(([, path]) => path);
       const handoff = `.scratch/export-csv/handoffs/${handoffName({ task: 1, role, round: 1, sessionId })}`;
       assert.ok(toWrite.includes(handoff), `the ${role}'s handoff, in ${toWrite}`);
+      handoffs[role] = handoff;
+      if (role === 'reviewer') assert.ok(named.includes(handoffs.engineer), `the Engineer's handoff, in ${named}`);
       for (const path of named.filter((name) => !toWrite.includes(name))) {
         assert.ok(existsSync(join(cwd, path)), `no role wrote ${path}, which the ${role} is told to read`);
       }

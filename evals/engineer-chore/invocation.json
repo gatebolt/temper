@@ -11,6 +11,7 @@
     "note": null,
     "notePath": null,
     "reviewRange": null,
+    "engineerHandoff": null,
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {

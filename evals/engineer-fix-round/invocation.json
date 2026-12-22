@@ -26,6 +26,7 @@
     },
     "notePath": ".scratch/shout-flag/notes/eval-engineer-fix-round.md",
     "reviewRange": null,
+    "engineerHandoff": null,
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {

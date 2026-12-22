@@ -115,7 +115,7 @@ The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>".
 
-The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
+The commits to review are `review-from..review-to`. Give that range as the diff, exactly. The Engineer's handoff is at `.scratch/cut-names/handoffs/1.engineer.r2.scaffold.md`.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

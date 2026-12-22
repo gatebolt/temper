@@ -7,12 +7,14 @@ import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES, type Invocation, type Note, type NoteFile, type Role } from '../lib/team/core/types.ts';
+import { ENGINEER_HANDOFF_PATH, reviewInput } from './helpers/review-input.ts';
 
-type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
+type Changes = Partial<Omit<Invocation, keyof NoteFile | 'role' | 'reviewRange' | 'engineerHandoff'>> &
+  (NoteFile | Record<never, never>);
 
 function invocation(role: Role, changes: Changes = {}): Invocation {
   return {
-    role,
+    ...reviewInput(role),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 2,
@@ -22,7 +24,6 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     cardType: 'story',
     note: null,
     notePath: null,
-    reviewRange: null,
     gates: ['pnpm typecheck', 'pnpm test'],
     ...changes,
   };
@@ -297,7 +298,20 @@ test('the Tech lead is told a split takes the place of a plan, and is shown the 
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {
-  assert.match(rulesBlock(invocation('reviewer', { reviewRange: '9b2e0d1..4f1c2ab' })), /`9b2e0d1\.\.4f1c2ab`/);
+  assert.match(rulesBlock(invocation('reviewer')), /`9b2e0d1\.\.4f1c2ab`/);
+});
+
+test("only the Reviewer is told where the Engineer's handoff is", () => {
+  const sentence = `The Engineer's handoff is at \`${ENGINEER_HANDOFF_PATH}\`.`;
+  for (const role of ROLES) {
+    assert.equal(rulesBlock(invocation(role)).includes(sentence), role === 'reviewer', role);
+  }
+});
+
+test('a Reviewer with no range does not compile', () => {
+  // @ts-expect-error a Reviewer is always given what to review
+  const withoutRange: Invocation = { ...invocation('reviewer'), role: 'reviewer', reviewRange: null };
+  assert.equal(withoutRange.reviewRange, null);
 });
 
 test('the Check is given the gate commands its proof is checked against', () => {
@@ -393,9 +407,9 @@ test('the rules list whom the role may ask', () => {
 test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
   for (const role of ROLES) {
     for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
-      const { cardType, note, reviewRange, gates } = facts;
+      const { cardType, note, gates } = facts;
       const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
-      const run = invocation(role, { task, round, cardType, reviewRange, gates, ...noteFile });
+      const run = invocation(role, { task, round, cardType, gates, ...noteFile });
       const [start] = shownStarts(rulesBlock(run));
       const keys = text.split('\n').slice(start.length);
       const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');
