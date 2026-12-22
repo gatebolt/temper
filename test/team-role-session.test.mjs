@@ -187,6 +187,23 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(end.usage, null);
   });
 
+  const EARLY_REPORT = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.5 } };
+
+  test('a crash after an early report gives the tokens in its transcript, and no cost', async () => {
+    const end = await ended(await rig().start([EARLY_REPORT, { prompt: 90_000 }, { exit: 3 }]));
+    assert.equal(end.reportedError, null);
+    assert.equal(end.usage.input_tokens, 90_000);
+    assert.equal(end.usage.cost_usd, null);
+  });
+
+  test('a crash after an early report gives what that report said when there is no transcript', async () => {
+    const actions = [EARLY_REPORT, { prompt: 90_000 }, { transcript: null }, { exit: 3 }];
+    const end = await ended(await rig().start(actions));
+    assert.equal(end.reportedError, null);
+    assert.equal(end.usage.input_tokens, 5);
+    assert.equal(end.usage.cost_usd, 0.5);
+  });
+
   for (const [what, actions, reportedError, errorText] of [
     ['the final report', [{ stderr: 'a warning' }, { resultEvent: { is_error: true, result: 'Too long' } }], true, 'Too long'],
     ['stderr when the final report gives none', [{ stderr: 'it broke' }, { errorResult: {} }], true, 'it broke'],
@@ -300,5 +317,12 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(readFileSync(stderr, 'utf8'), 'bad key ***\n');
     const reported = await t.start([{ resultEvent: { is_error: true, result: 'refused hunter2' } }]);
     assert.equal((await ended(reported)).errorText, 'refused ***');
+  });
+
+  test('a secret is redacted in a JSON line that was only half printed', async () => {
+    const t = rig();
+    t.secrets.push('pa"ss');
+    const end = await ended(await t.start([{ raw: '{"key":"pa\\"ss' }, { exit: 1 }]));
+    assert.equal(end.errorText, '{"key":"***');
   });
 });

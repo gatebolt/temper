@@ -6,7 +6,7 @@ import { redact } from '../events.ts';
 import type { KeyRecord } from '../keys.ts';
 import type { Usage, Versions } from '../relay.ts';
 import { startSession, type Session, type SessionExit } from '../session.ts';
-import { sessionUsage } from '../transcripts.ts';
+import { sessionUsage, withJsonForms } from '../transcripts.ts';
 import { missingClaude } from '../watch/refusals.ts';
 import { firstLine } from '../watch/text.ts';
 import { notePathFor } from './core/card-files.ts';
@@ -128,10 +128,12 @@ async function finalFacts(preparation: Preparation, { session, output }: Running
   const { team, order } = preparation;
   const { env, home, secrets } = team.options;
   const usageInTranscript = () => sessionUsage(env.HOME ?? home, order.invocation.sessionId, env);
+  const report = output.finalReport();
+  const transcriptUsage = report ? null : await attempt(preparation, 'read its tokens', usageInTranscript);
   return {
-    reportedError: output.finalReport()?.isError ?? null,
-    errorText: redact(errorTextOf(session, output), secrets()),
-    usage: output.usage() ?? (await attempt(preparation, 'read its tokens', usageInTranscript)),
+    reportedError: report?.isError ?? null,
+    errorText: redact(errorTextOf(session, output), withJsonForms(secrets())),
+    usage: transcriptUsage ?? output.usage(),
     versions: output.versions(),
     context: output.context(),
   };
