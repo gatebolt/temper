@@ -47,7 +47,7 @@ function pauseCleanUp({ options: { keys } }) {
 }
 
 // Each has a repo, a home and sessions of its own.
-describe('a role session', { concurrency: true }, () => {
+describe('a role session', { concurrency: 4 }, () => {
   test('a role starts without being waited for, and poll says it runs', async () => {
     const t = rig();
     const order = t.orderFor();

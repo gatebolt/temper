@@ -81,7 +81,7 @@ const codeWasFirst = (file) => ({
 });
 
 // Each has a repo, a home and sessions of its own.
-describe('the result of an ended session', { concurrency: true }, () => {
+describe('the result of an ended session', { concurrency: 4 }, () => {
   test('an Engineer who works test first is accepted', async () => {
     const t = project();
     const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT]);
