@@ -978,13 +978,13 @@ test('project makes one card of an ask that fits one', () => {
 });
 
 test('project and project-card share one size test', () => {
-  const fits = "An ask fits one card when it runs to about 400 hand-written lines or less, doesn't split into pieces that could ship on their own, and needs no design step (§6).";
+  const fits = "An ask passes the one-card test when it runs to about 400 hand-written lines or less, doesn't split into pieces that could ship on their own, and needs no design step (§6).";
   const section = skill('kinds').split('\n## 3. One card or a tree\n')[1]?.split('\n## ')[0] ?? '';
   assert.ok(section.replace(/\s+/g, ' ').includes(fits));
   for (const name of ['project-card', 'project']) {
     const text = doc(name).replace(/\s+/g, ' ');
     assert.match(text, /`temper:kinds`' one-card test/, name);
-    assert.doesNotMatch(text, /An ask fits one card when/, name);
+    assert.doesNotMatch(text, /An ask passes the one-card test when/, name);
   }
 });
 

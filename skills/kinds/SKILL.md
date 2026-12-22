@@ -43,7 +43,7 @@ needs them.
 
 ## 3. One card or a tree
 
-An ask fits one card when it runs to about 400 hand-written lines or less, doesn't
+An ask passes the one-card test when it runs to about 400 hand-written lines or less, doesn't
 split into pieces that could ship on their own, and needs no design step (§6).
 
 ## 4. Each kind's questions
