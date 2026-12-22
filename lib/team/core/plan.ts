@@ -1,5 +1,5 @@
 import { withoutFencedBlocksOrComments } from './markdown.ts';
-import { DASH, repoPath } from './line-parts.ts';
+import { DASH, fileOutsideDesign, repoPath } from './line-parts.ts';
 import type { Model, Refusal } from './types.ts';
 
 export type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[]; criteria: string[] };
@@ -120,10 +120,8 @@ function readFixedLine(n: number, lines: readonly string[], key: FixedKey): { va
 }
 
 function designProblem(tasks: readonly PlanTask[], designFiles: readonly string[] | null): string | null {
-  if (designFiles === null) return null;
-  const designed = new Set(designFiles.map(repoPath));
   for (const { n, files } of tasks) {
-    const outside = files.find((file) => !designed.has(file));
+    const outside = fileOutsideDesign(files, designFiles);
     if (outside !== undefined) return `task ${n}: ${outside} is not in the design`;
   }
   return null;

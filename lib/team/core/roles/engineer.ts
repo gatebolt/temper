@@ -1,3 +1,4 @@
+import { fileOutsideDesign } from '../line-parts.ts';
 import { testFilesIn } from '../proof.ts';
 import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
@@ -21,8 +22,7 @@ function redProblem(proof: readonly CommandProof[], changedFiles: readonly strin
 }
 
 function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {
-  if (designFiles === null) return null;
-  const outside = changedFiles.find((file) => !designFiles.includes(file));
+  const outside = fileOutsideDesign(changedFiles, designFiles);
   return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
 }
 

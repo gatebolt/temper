@@ -15,3 +15,9 @@ export function fileOfLocation(location: string): string {
 export function fileName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
+
+export function fileOutsideDesign(files: readonly string[], designFiles: readonly string[] | null): string | undefined {
+  if (designFiles === null) return undefined;
+  const designed = new Set(designFiles.map(repoPath));
+  return files.find((file) => !designed.has(file));
+}
