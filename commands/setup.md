@@ -37,15 +37,14 @@ Then tell the user to start a new session before running setup again. temper
 declares all four plugins as dependencies, so a missing skill means a dependency
 didn't install or was turned off — temper came from a marketplace that doesn't
 allow dependencies from other marketplaces, a marketplace was never added, or
-someone disabled one.
+someone disabled one. A temper command whose skill is missing improvises the method
+in its place; stopping here is what prevents that.
 
 The last two plugins are pinned: each marketplace is added at the commit whose
 files were read in full, and it moves only when temper's pin does. Run
 `claude plugin marketplace list --json`. When `openhands-extensions` or
 `claude-code-workflows` shows a `ref` other than the commit above, stop. Give
-the fix: `claude plugin marketplace remove <name>`, then its two lines above. A temper command
-whose skill is missing improvises the method in its place; stopping here is what
-prevents that.
+the fix: `claude plugin marketplace remove <name>`, then its two lines above.
 
 Four more checks:
 
