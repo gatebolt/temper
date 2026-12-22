@@ -196,8 +196,25 @@ Updated to temper 0.18.0.`,
       added,
       [...pinned, ...installs].map((call) => `claude ${call}`),
     );
-    assert.match(t.output(), / {2}✓ Plain English and Avoid AI writing installed\n/);
+    assert.match(t.output(), / {2}✓ Plain English installed\n {2}✓ Avoid AI writing installed\n/);
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
+  });
+
+  test('a plugin a newer temper needs that is switched off is switched on, and said so', async () => {
+    const enable = `plugin enable ${PLUGINS[0].id} --scope user`;
+    const off = knows({
+      ...CLAUDE,
+      'plugin list --json': `echo '${JSON.stringify([{ ...PLUGINS[0], enabled: false }, ...PLUGINS.slice(1)])}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+      [enable]: 'true',
+    });
+    const t = await running({ programs: { claude: off } });
+    assert.equal(await update(t), 0, t.output());
+    assert.ok(t.did().includes(`claude ${enable}`));
+    assert.match(t.output(), / {2}✓ Superpowers switched on\n/);
+    assert.doesNotMatch(t.output(), /Superpowers installed/);
   });
 
   test('a plugin that can not be updated is a warning with the command to run', async () => {
@@ -236,6 +253,8 @@ Updated to temper 0.18.0.`,
       changed,
       [remove, add, reinstall].map((call) => `claude ${call}`),
     );
+    assert.match(t.output(), / {2}✓ Plain English moved to temper's pin\n/);
+    assert.doesNotMatch(t.output(), /Plain English installed/);
     const plugins = await readPlugins(t.vm);
     assert.ok(Array.isArray(plugins));
     assert.deepEqual(

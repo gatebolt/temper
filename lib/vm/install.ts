@@ -27,7 +27,7 @@ import { clearMark, readMark, writeMark } from './install-mark.ts';
 import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
-import { setUpPlugins } from './plugin-setup.ts';
+import { doneLines, setUpPlugins } from './plugin-setup.ts';
 import { findClaude, limited } from './programs.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
@@ -209,7 +209,9 @@ async function mark(vm: Vm, paused: boolean, { token = false } = {}) {
 
 // False when a plugin couldn't be put there, which is said.
 async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
-  const problem = await setUpPlugins(asService(vm, INSTALLING), plugins);
+  const setup = await setUpPlugins(asService(vm, INSTALLING), plugins);
+  doneLines(setup).forEach(vm.out);
+  const { problem } = setup;
   if (problem) {
     printChecks(vm, [broken('plugin', problem.found, problem.fix)]);
     vm.out('No password or token was saved. Once that command works, run temper install again.');
