@@ -1,7 +1,7 @@
 write_base_repo
 start_branch
 design_shout
-plan_shout
+plan_shout 'C1, C2, C3'
 begin_task
 write_shout_code
 cat > src/cli.js <<'TEXT'

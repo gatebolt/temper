@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { reapLeftover } from '../lib/session.ts';
+import { handoffPath } from '../lib/team/core/card-files.ts';
 import { noteText } from '../lib/team/core/note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { notePathFor, sessionFiles } from '../lib/team/role-command.ts';
@@ -450,8 +451,7 @@ describe('a role session', { concurrency: true }, () => {
       const t = rig();
       const session = await t.start([{ handoff: 'summary: ok\ndone\n', commit }, RESULT]);
       await ended(session);
-      const name = basename(notePathFor(session.order.invocation));
-      const file = `.scratch/export-csv/handoffs/${name}`;
+      const file = handoffPath(session.order.invocation);
       assert.equal(readFileSync(join(t.worktree, file), 'utf8'), 'summary: ok\ndone\n');
       assert.equal(hermeticGit(['-C', t.worktree, 'ls-files', file]).trim(), commit ? file : '');
     });

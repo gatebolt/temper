@@ -19,6 +19,7 @@ import {
   type RoleContext,
   type RoleSpec,
 } from '../lib/team/core/types.ts';
+import { roleInput } from './helpers/role-input.ts';
 
 const BRIEFS = new URL('../lib/team/briefs/', import.meta.url);
 const SHARED = 'shared';
@@ -37,7 +38,7 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
   const { cardType, note, reviewRange, gates } = facts;
   const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
   return {
-    role,
+    ...roleInput(role),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 1,

@@ -3,11 +3,20 @@ import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-parts.ts';
 import type { Model, Refusal } from './types.ts';
 
-export type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[]; criteria: string[] };
+export type PlanTask = {
+  n: number;
+  name: string;
+  model: Model;
+  reason: string;
+  files: string[];
+  tests: string[];
+  criteria: string[];
+};
 
 type PlanAgainst = { designFiles: string[] | null; criteria: string[] };
 type Section = { n: number; name: string; lines: string[] };
-type FixedKey = 'Model' | 'Files' | 'Criteria';
+type PathsKey = 'Files' | 'Tests';
+type FixedKey = 'Model' | PathsKey | 'Criteria';
 
 const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
@@ -21,8 +30,11 @@ export const PLAN_TASK_LINES: readonly string[] = [
   TASK_HEADING_LINE,
   MODEL_LINE,
   '- Files: <path>, <path>',
+  '- Tests: <path>, <path>',
   '- Criteria: C1, C2',
 ];
+const NO_TESTS = 'none';
+export const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
 const MARKUP = /[`*]/;
@@ -68,21 +80,39 @@ function numberingProblem(sections: readonly Section[]): string | null {
 function readTask({ n, name, lines }: Section): PlanTask | Refusal {
   const model = readModel(n, lines);
   if ('refused' in model) return model;
-  const files = readFiles(n, lines);
+  const files = readPaths(n, lines, 'Files');
   if ('refused' in files) return files;
+  const tests = readTests(n, lines);
+  if ('refused' in tests) return tests;
   const criteria = readList(n, lines, 'Criteria');
   if ('refused' in criteria) return criteria;
-  const repeated = repeatProblem(n, 'Files', files.entries) ?? repeatProblem(n, 'Criteria', criteria.entries);
-  if (repeated !== null) return { refused: repeated };
-  return { n, name, ...model, files: files.entries, criteria: criteria.entries };
+  const problem =
+    repeatProblem(n, 'Files', files.entries) ??
+    repeatProblem(n, 'Tests', tests.entries) ??
+    repeatProblem(n, 'Criteria', criteria.entries) ??
+    unlistedTestProblem(n, tests.entries, files.entries);
+  if (problem !== null) return { refused: problem };
+  return { n, name, ...model, files: files.entries, tests: tests.entries, criteria: criteria.entries };
 }
 
-function readFiles(n: number, lines: readonly string[]): { entries: string[] } | Refusal {
-  const files = readList(n, lines, 'Files');
-  if ('refused' in files) return files;
-  const marked = files.entries.find((entry) => MARKUP.test(entry));
-  if (marked !== undefined) return { refused: `task ${n}: "- Files:" takes plain paths, not markup: ${marked}` };
-  return { entries: files.entries.map(repoPath) };
+function readPaths(n: number, lines: readonly string[], key: PathsKey): { entries: string[] } | Refusal {
+  const paths = readList(n, lines, key);
+  if ('refused' in paths) return paths;
+  const marked = paths.entries.find((entry) => MARKUP.test(entry));
+  if (marked !== undefined) return { refused: `task ${n}: "- ${key}:" takes plain paths, not markup: ${marked}` };
+  return { entries: paths.entries.map(repoPath) };
+}
+
+function readTests(n: number, lines: readonly string[]): { entries: string[] } | Refusal {
+  const tests = readPaths(n, lines, 'Tests');
+  if ('refused' in tests || !tests.entries.includes(NO_TESTS)) return tests;
+  if (tests.entries.length === 1) return { entries: [] };
+  return { refused: `task ${n}: "${NO_TESTS_LINE}" stands alone: remove ${NO_TESTS}, or the paths beside it` };
+}
+
+function unlistedTestProblem(n: number, tests: readonly string[], files: readonly string[]): string | null {
+  const unlisted = tests.find((path) => !files.includes(path));
+  return unlisted === undefined ? null : `task ${n}: ${unlisted} is under "- Tests:" but not "- Files:"`;
 }
 
 function repeatProblem(n: number, key: FixedKey, entries: readonly string[]): string | null {

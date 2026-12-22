@@ -1,7 +1,7 @@
 write_base_repo
 start_branch
 design_shout
-plan_shout
+plan_shout 'C1, C2, C3'
 build_shout
 commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff' <<TEXT
 diff: $base_head..$code_head

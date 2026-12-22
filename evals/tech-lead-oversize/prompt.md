@@ -108,8 +108,11 @@ In the plan, give each task these lines:
 ### Task N: <name>
 - Model: Haiku|Sonnet|Opus — <reason>
 - Files: <path>, <path>
+- Tests: <path>, <path>
 - Criteria: C1, C2
 ```
+
+Each test file a task adds or changes, helpers and fixtures included, goes under both `- Files:` and `- Tests:`. Only a chore's task may have `- Tests: none`, since every other task starts with a failing test.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

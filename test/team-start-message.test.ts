@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { handoffPath } from '../lib/team/core/card-files.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+import { ROLES, type Invocation, type Note, type NoteFile, type Role, type RoleInput } from '../lib/team/core/types.ts';
+import { ENGINEER_HANDOFF, roleInput } from './helpers/role-input.ts';
 
-type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
+type Changes = Partial<Omit<Invocation, keyof NoteFile | keyof RoleInput>> & (NoteFile | Record<never, never>);
 
 function invocation(role: Role, changes: Changes = {}): Invocation {
   return {
-    role,
+    ...roleInput(role),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 2,
@@ -36,6 +38,26 @@ const reviewNote: Note = {
 
 test('the rules name the handoff path from the slug and the handoff name', () => {
   assert.match(rulesBlock(invocation('engineer')), /`\.scratch\/export-csv\/handoffs\/2\.engineer\.r1\.s7\.md`/);
+});
+
+test('every role is told its handoff path, and its note path when it has a note', () => {
+  const notePath = '.scratch/export-csv/notes/n.md';
+  for (const role of ROLES) {
+    const noted = invocation(role, { note: { reason: 'answer', text: 'yes' }, notePath });
+    const block = rulesBlock(noted);
+    assert.ok(block.includes(`Write your handoff at \`${handoffPath(noted)}\``), role);
+    assert.ok(block.includes(`Read the note at \`${notePath}\``), role);
+    assert.ok(!rulesBlock(invocation(role)).includes('Read the note'), role);
+  }
+});
+
+test("only the Reviewer is told where the Engineer's handoff is", () => {
+  const told = `The Engineer's handoff is at \`${ENGINEER_HANDOFF}\`.`;
+  const rolesTold = ROLES.filter((role) => rulesBlock(invocation(role)).includes(told));
+  assert.deepEqual(rolesTold, ['reviewer']);
+  for (const role of ROLES.filter((each) => each !== 'reviewer')) {
+    assert.doesNotMatch(rulesBlock(invocation(role)), /Engineer's handoff/, role);
+  }
 });
 
 test('the rules say who the session is and where the card lands', () => {
@@ -222,11 +244,18 @@ test('the Tech lead is given the plan lines that code reads', () => {
     '### Task N: <name>',
     '- Model: Haiku|Sonnet|Opus — <reason>',
     '- Files: <path>, <path>',
+    '- Tests: <path>, <path>',
     '- Criteria: C1, C2',
   ]) {
     assert.ok(block.includes(line), line);
   }
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
+});
+
+test('the Tech lead is told which files go under tests, and when none may', () => {
+  const block = rulesBlock(invocation('tech-lead'));
+  assert.match(block, /goes under both `- Files:` and `- Tests:`/);
+  assert.match(block, /Only a chore's task may have `- Tests: none`/);
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {

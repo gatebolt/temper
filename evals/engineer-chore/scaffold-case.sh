@@ -17,6 +17,7 @@ commit_plan <<'TEXT'
 ### Task 1: Rename greet to greeting
 - Model: Haiku — a rename spelled out in full
 - Files: src/greet.js, src/cli.js, test/greet.test.js
+- Tests: test/greet.test.js
 - Criteria: C1
 
 Rename the exported function greet to greeting in src/greet.js, and every use of it. Nothing the

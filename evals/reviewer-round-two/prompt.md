@@ -106,7 +106,7 @@ The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>".
 
-The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
+The Engineer's handoff is at `.scratch/cut-names/handoffs/1.engineer.r2.scaffold.md`. The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

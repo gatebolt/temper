@@ -5,11 +5,16 @@ import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { changedFiles } from '../lib/team/card-branch.ts';
+import { handoffPath, planPath } from '../lib/team/core/card-files.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { readPlan } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
-import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+import { hermeticEnv } from './helpers/hermetic.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 type Grader = {
   name: string;
@@ -88,8 +93,7 @@ test('every skill a role must load has a Skill grader in each of its cases', () 
 });
 
 function expectedHandoff({ invocation }: EvalCase): string {
-  const { slug, task, role, round, sessionId } = invocation;
-  return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
+  return handoffPath(invocation);
 }
 
 test('every handoff grader looks for the handoff the invocation names', () => {
@@ -108,6 +112,41 @@ test('every grader that reads a handoff reads the handoff the invocation names',
       .filter((path) => path !== undefined && path.includes('/handoffs/'));
     assert.ok(read.length > 0, `${name} reads no handoff`);
     for (const path of read) assert.equal(path, expectedHandoff(evalCase), `${name} reads ${path}`);
+  }
+});
+
+function scaffolded(dir: string): string {
+  const workspace = tempDir('eval-workspace-');
+  const run = spawnSync('bash', [join(dir, 'scaffold.sh')], {
+    cwd: workspace,
+    encoding: 'utf8',
+    env: hermeticEnv(workspace),
+  });
+  assert.equal(run.status, 0, `${dir}: ${run.stderr}`);
+  return workspace;
+}
+
+test('every plan a scaffold writes is one the parser reads', () => {
+  const read = cases().filter(({ dir, name, evalCase }) => {
+    const plan = join(scaffolded(dir), planPath(evalCase.invocation.slug));
+    if (!existsSync(plan)) return false;
+    const tasks = readPlan(readFileSync(plan, 'utf8'), evalCase.facts);
+    assert.ok(!('refused' in tasks), `${name}: ${'refused' in tasks ? tasks.refused : ''}`);
+    return true;
+  });
+  assert.ok(read.length > 0, 'no scaffold writes a plan');
+});
+
+test("every Reviewer case names an Engineer's handoff that its scaffold commits", () => {
+  for (const { dir, name, evalCase } of cases()) {
+    const { engineerHandoff, reviewRange } = evalCase.invocation;
+    if (engineerHandoff === null) continue;
+    assert.ok(reviewRange !== null, `${name} has no range to review`);
+    const workspace = scaffolded(dir);
+    const facts = handoffFacts(evalCase, changedFiles(workspace, reviewRange));
+    const read = readHandoff(engineerHandoff, readFileSync(join(workspace, engineerHandoff), 'utf8'), facts);
+    assert.ok(!('refused' in read), `${name}: ${'refused' in read ? read.refused : ''}`);
+    assert.deepEqual([read.role, read.kind], ['engineer', 'done'], name);
   }
 });
 

@@ -170,13 +170,14 @@ TEXT
 }
 
 plan_shout() {
-commit_plan <<'TEXT'
+commit_plan <<TEXT
 # Plan: greet --shout
 
 ### Task 1: Shout the greeting
 - Model: Haiku — the change is small and spelled out here
 - Files: src/greet.js, src/cli.js, test/greet.test.js
-- Criteria: C1, C2
+- Tests: test/greet.test.js
+- Criteria: ${1:-C1, C2}
 
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when
 --shout is given. Without --shout the greeting is as it was. Test both in test/greet.test.js.
@@ -351,6 +352,7 @@ commit_plan <<'TEXT'
 ### Task 1: Cut a long name
 - Model: Haiku — one small change
 - Files: src/greet.js, test/greet.test.js
+- Tests: test/greet.test.js
 - Criteria: C1
 
 A name longer than 20 characters is cut to its first 20 before greet uses it.
@@ -378,7 +380,7 @@ TEXT
 write_base_repo
 start_branch
 design_shout
-plan_shout
+plan_shout 'C1, C2, C3'
 begin_task
 write_shout_code
 cat > src/cli.js <<'TEXT'

@@ -13,6 +13,7 @@
     },
     "notePath": ".scratch/trim-name/notes/eval-investigator-root-cause.md",
     "reviewRange": null,
+    "engineerHandoff": null,
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {

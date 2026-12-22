@@ -26,6 +26,7 @@ const invocation: Invocation = {
   note: null,
   notePath: null,
   reviewRange: null,
+  engineerHandoff: null,
   gates: ['node --test'],
 };
 
@@ -43,6 +44,7 @@ const reviewerCase: EvalCase = {
     task: 1,
     sessionId: 'eval-reviewer',
     reviewRange: 'review-from..review-to',
+    engineerHandoff: '.scratch/greet-name/handoffs/1.engineer.r1.scaffold.md',
   },
   facts: { criteria: ['C1'], designFiles: ['src/greet.js'] },
 };
@@ -80,6 +82,19 @@ test('a note path with no note is refused', () => {
   assert.throws(() => readEvalCase(file), {
     message: `${file}: invocation.notePath is set exactly when there is a note`,
   });
+});
+
+test("a case gives the Engineer's handoff to a reviewer, and to no other role", () => {
+  const { engineerHandoff } = reviewerCase.invocation;
+  const without = { ...reviewerCase, invocation: { ...reviewerCase.invocation, engineerHandoff: null } };
+  const unneeded = { ...engineerCase, invocation: { ...engineerCase.invocation, engineerHandoff } };
+  assert.deepEqual(readEvalCase(caseFile(reviewerCase)), reviewerCase);
+  for (const wrong of [without, unneeded]) {
+    const file = caseFile(wrong);
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.engineerHandoff is set exactly when the role is reviewer`,
+    });
+  }
 });
 
 function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
