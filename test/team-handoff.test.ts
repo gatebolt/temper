@@ -67,6 +67,14 @@ test('a stuck handoff may name the commit it saved', () => {
   assert.equal('kind' in read && read.kind === 'stuck' && read.commit, '9f8e7d6');
 });
 
+// The error is pasted output that may hold any line, so stuck must come last, as the rules say.
+test('a commit line after stuck is part of the error, and no commit is saved', () => {
+  const read = architect('command: pnpm test', 'stuck: boom', 'commit: 9f8e7d6');
+  assert.ok('kind' in read && read.kind === 'stuck');
+  assert.equal(read.error, 'boom\ncommit: 9f8e7d6');
+  assert.equal(read.commit, null);
+});
+
 for (const [what, lines, reason] of [
   ['a stuck handoff without command', ['stuck: boom'], 'a stuck handoff needs "command: <the command that failed>"'],
   [

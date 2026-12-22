@@ -9,6 +9,7 @@ export function readProofItem(item: string): { command: string; result: string }
   const match = PROOF_ITEM.exec(item.trim());
   if (!match) return { refused: `a proof item is <command> — <result>: ${item}` };
   const [command, result] = [match[1].trim(), match[2].trim()];
+  if (command.includes('`')) return { refused: `a proof command is written bare, without backticks: ${command}` };
   if (command.includes('|')) return { refused: `a proof command may not use a pipe: ${command}` };
   return { command, result };
 }

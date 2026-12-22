@@ -33,6 +33,16 @@ test('readProofItem: a command with a pipe is refused', () => {
   assert.deepEqual(read, { refused: 'a proof command may not use a pipe: node --test test/a.test.js | tail -5' });
 });
 
+test('readProofItem: a command in backticks is refused, naming it', () => {
+  assert.deepEqual(readProofItem('`node --test test/a.test.js` — 3 pass'), {
+    refused: 'a proof command is written bare, without backticks: `node --test test/a.test.js`',
+  });
+});
+
+test('readProofItem: backticks in the result are allowed', () => {
+  assert.deepEqual(readProofItem('pnpm lint — `a.ts` is clean'), { command: 'pnpm lint', result: '`a.ts` is clean' });
+});
+
 test('readProofItem: a pipe in the result is allowed', () => {
   assert.deepEqual(readProofItem('pnpm lint — a | b'), { command: 'pnpm lint', result: 'a | b' });
 });
