@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startSession } from '../lib/session.ts';
@@ -10,6 +10,7 @@ import { tempDir } from './helpers/temp-dir.ts';
 function session(script, { pidFile } = {}) {
   const base = tempDir('temper-session-');
   const out = join(base, 'out');
+  const stderrLog = join(base, 'stderr.log');
   const start = () =>
     startSession({
       command: process.execPath,
@@ -17,12 +18,13 @@ function session(script, { pidFile } = {}) {
       cwd: base,
       env: { PATH: process.env.PATH },
       pidFile: pidFile ?? join(base, 'pid'),
-      stderrLog: join(base, 'stderr.log'),
+      stderrLog,
+      secrets: () => ['hunter2'],
       killGraceMs: 300,
       onLine: () => {},
     });
   const pidIn = () => (existsSync(out) ? Number(readFileSync(out, 'utf8')) : 0);
-  return { start, pidIn };
+  return { start, pidIn, stderrLog };
 }
 const RUN_ON = 'setInterval(() => {}, 1000);';
 const SAY_PID = "require('node:fs').writeFileSync(process.argv[1], String(process.pid));";
@@ -55,4 +57,25 @@ test('a session is running until every process it left is gone', async () => {
     await waitFor(() => !alive(pidIn()), 'the child to die');
     assert.equal(s.running(), false);
   }
+});
+
+const SAY_ERRORS = "process.stderr.write('first\\n  bad key hunter2  \\n\\n');";
+
+test('the last error line is the last one with text, trimmed and redacted, and null before there is one', async () => {
+  const { start, stderrLog } = session(SAY_ERRORS);
+  const s = start();
+  assert.equal(s.lastStderrLine(), null);
+  await s.exited;
+  await s.reap();
+  assert.equal(s.lastStderrLine(), 'bad key ***');
+  assert.equal(readFileSync(stderrLog, 'utf8'), 'first\n  bad key ***  \n\n');
+});
+
+test('a session whose error log can not be written ends normally, and its last error line is still known', async () => {
+  const { start, stderrLog } = session(SAY_ERRORS);
+  mkdirSync(stderrLog);
+  const s = start();
+  assert.deepEqual(await s.exited, { code: 0, signal: null });
+  await s.reap();
+  assert.equal(s.lastStderrLine(), 'bad key ***');
 });
