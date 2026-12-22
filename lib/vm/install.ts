@@ -228,15 +228,11 @@ async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
     vm.out('No password or token was saved. Once that command works, run temper install again.');
     return false;
   };
-  const missing = plugins.filter((p) => p.state === 'missing').map((p) => p.marketplace);
-  if (missing.length) {
-    const listed = await service.run(service.claude, ['plugin', 'marketplace', 'list', '--json']);
-    const known = marketplaceNames(listed.stdout);
-    const toAdd = new Map(missing.filter((m) => !known.includes(m.name)).map((m) => [m.name, m]));
-    for (const { repo, ref } of toAdd.values()) {
-      const add = ['plugin', 'marketplace', 'add', ref === null ? repo : `${repo}@${ref}`];
-      if (!(await change(`The marketplace ${repo} couldn't be added`, add))) return false;
-    }
+  const unlisted = plugins.filter((p) => p.state === 'missing' && !p.isMarketplaceListed).map((p) => p.marketplace);
+  const toAdd = new Map(unlisted.map((m) => [m.name, m]));
+  for (const { repo, ref } of toAdd.values()) {
+    const add = ['plugin', 'marketplace', 'add', ref === null ? repo : `${repo}@${ref}`];
+    if (!(await change(`The marketplace ${repo} couldn't be added`, add))) return false;
   }
   for (const { id, label, state } of plugins) {
     if (state === 'ok') continue;
@@ -245,14 +241,6 @@ async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
   }
   vm.out(PLUGINS_FINE);
   return true;
-}
-
-function marketplaceNames(printed: string): string[] {
-  try {
-    return JSON.parse(printed).map((m: { name?: string }) => m.name);
-  } catch {
-    return [];
-  }
 }
 
 function pauseIfAsked({ home, now }: Vm, paused: boolean) {

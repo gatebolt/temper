@@ -354,6 +354,7 @@ type ListedMarketplace = { name?: string; ref?: string };
 export type Plugin = (typeof PLUGINS)[number] & {
   state: 'ok' | 'missing' | 'off' | 'unpinned' | 'failing';
   error: string;
+  isMarketplaceListed: boolean;
 };
 
 // What `claude <args>` lists as JSON, or why it can't be read.
@@ -389,7 +390,7 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
     let state: Plugin['state'] = error === undefined ? 'ok' : 'failing';
     if (!enabled.length) state = copies.length ? 'off' : 'missing';
     if (unpinned) state = 'unpinned';
-    return { ...known, state, error: firstLine(error ?? '') };
+    return { ...known, state, error: firstLine(error ?? ''), isMarketplaceListed: listing !== undefined };
   });
 }
 

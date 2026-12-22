@@ -419,6 +419,8 @@ Done. temper status shows how it's doing.`,
       PUT('avoid-ai-writing@claude-code-workflows'),
       `gh ${LOGIN}`,
     ]);
+    const listings = none.order().filter((call) => call === 'claude plugin marketplace list --json');
+    assert.equal(listings.length, 1, 'the marketplaces are listed once');
 
     const one = bare({ answers: [...answers], plugins: [{ ...PLUGINS[0], enabled: false }, ...PLUGINS.slice(2)] });
     assert.equal(await install(one), 0, one.output());
