@@ -20,8 +20,17 @@ type Snapshot = { toolUseId: string; tree: string };
 // The role can write its repo's config: these keep it from hiding an edit, or from adding a file to its git folder.
 const FIXED_CONFIG = ['-c', 'core.trustctime=true', '-c', 'core.checkStat=default', '-c', 'core.splitIndex=false'];
 
-const git = (worktree: string, args: string[], options: { env?: NodeJS.ProcessEnv; input?: string } = {}) =>
-  runGit([...FIXED_CONFIG, '-C', worktree, ...args], { maxBuffer: Infinity, ...options });
+// Without optional locks, git does not refresh the index of a nested repo it looks into.
+const git = (
+  worktree: string,
+  args: string[],
+  { env = safeGitEnv(), input }: { env?: NodeJS.ProcessEnv; input?: string } = {},
+) =>
+  runGit([...FIXED_CONFIG, '-C', worktree, ...args], {
+    env: { ...env, GIT_OPTIONAL_LOCKS: '0' },
+    input,
+    maxBuffer: Infinity,
+  });
 
 // A folder that lost its own .git is, to git, part of the repo around it.
 function ownIndex(worktree: string): string {

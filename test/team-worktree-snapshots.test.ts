@@ -349,6 +349,9 @@ for (const [kind, make] of Object.entries({ submodule: withSubmodule, 'nested re
 
   test(`a clean ${kind} gives a tree, and shows as changed once it is on another commit`, () => {
     const { worktree, nested } = make();
+    // git looks into a nested repo only once it is in the index, and refreshes its index when a file's time moved.
+    git(worktree, 'add', '--no-warn-embedded-repo', 'sub');
+    utimesSync(join(nested, 'b.txt'), 1_700_000_000, 1_700_000_000);
     const seen = whatTheRoleSees(nested);
     const clean = worktreeTree(worktree);
     assert.deepEqual(whatTheRoleSees(nested), seen);
