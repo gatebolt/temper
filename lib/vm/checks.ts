@@ -11,7 +11,7 @@ import { BOT_FILE_REL, KeyFileError, readBotLogin } from '../keyfile.ts';
 import { isRepo } from '../paths.ts';
 import { resolveWatchList, watchListText } from '../watch-list.ts';
 import { readWatchSettings } from '../watch/settings.ts';
-import { GH_MIN, checkGh, checkNode } from '../preflight.cjs';
+import { CLAUDE_MIN, GH_MIN, checkClaude, checkGh, checkNode } from '../preflight.cjs';
 import { boardValue, githubValue } from '../temper-md.ts';
 import { isNewer, readVersion, versionText } from '../version.ts';
 import type { RunResult, Vm } from './context.ts';
@@ -214,6 +214,17 @@ function ghCheck(tool: Tool, shell: RunResult): Check {
   return broken('gh', `gh is ${majorMinor(r.stdout)}${needs}`, fix);
 }
 
+function claudeCheck(tool: Tool): Check {
+  const { r } = tool;
+  const version = r.stdout.trim().split(/\s/)[0];
+  if (r.status !== 0 || checkClaude(r.stdout).ok) return program(tool, () => `Claude Code ${version}`);
+  return broken(
+    'claude',
+    `Claude Code is ${version}, and temper needs ${CLAUDE_MIN.join('.')} or newer`,
+    'claude update',
+  );
+}
+
 function signInCheck(vm: Vm, r: RunResult): Check {
   if (r.status === 0) return ok('sign-in', 'signed in');
   if (r.status !== 1) return warning('sign-in', `can't tell whether Claude Code is signed in: ${whyFailed(r)}`);
@@ -337,10 +348,7 @@ export async function toolChecks(given: Vm, { installing = false }: { installing
     program(tool('npm', 'npm', npm, NODE_FIX), () => 'npm'),
     program(tool('git', 'git', git, 'sudo apt install git'), (printed) => `git ${majorMinor(printed)}`),
     ghCheck(tool('gh', 'gh', gh, GH_FIX), shellGh),
-    program(
-      tool('claude', 'Claude Code', claude, claudeFix, claudeFile),
-      (printed) => `Claude Code ${printed.trim().split(/\s/)[0]}`,
-    ),
+    claudeCheck(tool('claude', 'Claude Code', claude, claudeFix, claudeFile)),
     ...installed(claude, () => signInCheck(given, signIn)),
     ...installed(git, () => identityCheck([userName, email])),
     lingerCheck(given, linger),

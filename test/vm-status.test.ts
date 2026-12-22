@@ -376,6 +376,12 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     "  ✗ Claude Code isn't installed\n      Fix: curl -fsSL https://claude.ai/install.sh | bash",
   ],
   [
+    'an old claude',
+    { programs: { claude: without(CLAUDE, { '--version': "echo '2.1.323 (Claude Code)'" }) } },
+    null,
+    '  ✗ Claude Code is 2.1.323, and temper needs 2.1.324 or newer\n      Fix: claude update',
+  ],
+  [
     'claude signed out',
     { programs: { claude: without(CLAUDE, { 'auth status': 'exit 1' }) } },
     null,
