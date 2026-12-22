@@ -24,7 +24,14 @@ export type SessionPlan = {
   reviewRange: ReviewRange | null;
 };
 export type Session = SessionPlan & { sessionId: string };
-export type Waiting = { session: SessionPlan; because: string };
+export type AnswerRestart = Extract<Restart, { reason: 'answer' }>;
+export type UnreadAnswer = Pick<AnswerRestart, 'from' | 'questions' | 'answer'>;
+export type Waiting = {
+  session: SessionPlan;
+  because: string;
+  restartAs: Exclude<Restart['reason'], 'answer'>;
+  savedCommit: string | null;
+};
 export type ChangeRequest = { id: string; text: string };
 export type CardFacts = {
   type: CardType;
@@ -47,7 +54,11 @@ export type Counters = {
   running: Session | null;
   looking: Session | null;
   waiting: readonly Waiting[];
+  // What the last Blocked note told the user.
+  askedUser: readonly string[];
+  unreadAnswers: readonly UnreadAnswer[];
   stopping: { because: string; then: 'retry' | 'wait' } | null;
+  // The causes of the failed tries in a row of the session at work.
   failures: readonly string[];
   looksWithoutProgress: number;
   lastLook: string | null;
@@ -68,6 +79,8 @@ export const NEW_CARD: Counters = {
   running: null,
   looking: null,
   waiting: [],
+  askedUser: [],
+  unreadAnswers: [],
   stopping: null,
   failures: [],
   looksWithoutProgress: 0,
@@ -123,6 +136,7 @@ export type Action =
   | { kind: 'label' | 'unlabel'; name: string }
   | { kind: 'pause'; until: number | null; reason: string }
   | { kind: 'wait'; reason: string };
+export type ActionOf<K extends Action['kind']> = Extract<Action, { kind: K }>;
 export type Decision = { actions: readonly [Action, ...Action[]]; counters: Counters };
 export type TeamSettings = { questionsPerTask: number; questionsPerCard: number; quietMinutes: number };
 export type EventOf<K extends Event['kind']> = Extract<Event, { kind: K }>;

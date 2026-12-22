@@ -10,6 +10,7 @@ import {
   type Session,
   type SessionPlan,
   type TeamSettings,
+  type Waiting,
 } from '../../lib/team/core/decisions/types.ts';
 import { handoffName } from '../../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../../lib/team/core/handoff.ts';
@@ -30,7 +31,13 @@ export const ENGINEER_PLAN: SessionPlan = {
   restarts: [],
   reviewRange: null,
 };
-export const WAITING: Counters = { ...COUNTERS, waiting: [{ session: ENGINEER_PLAN, because: 'the update' }] };
+export const ENGINEER_WAITING: Waiting = {
+  session: ENGINEER_PLAN,
+  because: 'the update',
+  restartAs: 'retry',
+  savedCommit: null,
+};
+export const WAITING: Counters = { ...COUNTERS, waiting: [ENGINEER_WAITING] };
 
 const SESSION_COST_USD = 0.5;
 

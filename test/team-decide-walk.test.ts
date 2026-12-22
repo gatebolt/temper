@@ -3,17 +3,26 @@ import { test } from 'node:test';
 import { decide } from '../lib/team/core/decisions/decide.ts';
 import { nextAction } from '../lib/team/core/decisions/next-action.ts';
 import { DOCS_ONLY } from '../lib/team/core/decisions/pipeline.ts';
-import {
-  NEW_CARD,
-  type Action,
-  type CardFacts,
-  type Counters,
-  type Decision,
-  type Event,
-  type Session,
-} from '../lib/team/core/decisions/types.ts';
-import type { CardType, Finding, Handoff } from '../lib/team/core/types.ts';
+import { NEW_CARD, type CardFacts, type Counters, type Event } from '../lib/team/core/decisions/types.ts';
+import type { CardType, Finding } from '../lib/team/core/types.ts';
 import { BUILT, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TESTED, W1 } from './helpers/team-cards.ts';
+import {
+  assertBlocks,
+  assertWaits,
+  CLAIMED,
+  CLOSED,
+  decided,
+  ENGINEER,
+  ENGINEER_DONE,
+  ENGINEER_RUNNING,
+  kinds,
+  MOVED_TO_READY,
+  PARKED,
+  QUESTION,
+  sessionOf,
+  STUCK,
+  textOf,
+} from './helpers/team-decision.ts';
 import {
   ENGINEER_PLAN,
   WAITING,
@@ -25,45 +34,7 @@ import {
   walk,
 } from './helpers/team-walk.ts';
 
-const CLAIMED: Event = { kind: 'claimed' };
-const MOVED_TO_READY: Event = { kind: 'moved-to-ready' };
-const PARKED: Event = { kind: 'parked' };
-const CLOSED: Event = { kind: 'closed' };
 const ANSWERED: Event = { kind: 'answered', answer: 'pg-boss' };
-const ENGINEER = { ...ENGINEER_PLAN, sessionId: 's-engineer' };
-const ENGINEER_RUNNING: Counters = { ...COUNTERS, running: ENGINEER };
-const ENGINEER_DONE = { ...done('engineer', 1, 1), sessionId: ENGINEER.sessionId };
-
-function kinds({ actions }: Decision): Action['kind'][] {
-  return actions.map(({ kind }) => kind);
-}
-
-function textOf({ actions }: Decision, kind: 'block' | 'comment'): string {
-  const found = actions.find((action) => action.kind === kind);
-  return found !== undefined && 'text' in found ? found.text : '';
-}
-
-function decided(event: Event, changes: Partial<CardFacts> = {}, counters: Counters = NEW_CARD): Decision {
-  return decide(card(changes), counters, event, SETTINGS);
-}
-
-function sessionOf(decision: Decision): Session {
-  const session = startedIn(decision);
-  assert.ok(session !== undefined);
-  return session;
-}
-
-function assertWaits(decision: Decision, counters: Counters, reason: RegExp): void {
-  assert.deepEqual(kinds(decision), ['wait']);
-  assert.match(JSON.stringify(decision.actions), reason);
-  assert.deepEqual(decision.counters, counters);
-}
-
-function assertBlocks(decision: Decision, text: RegExp): void {
-  assert.equal(startedIn(decision), undefined);
-  assert.match(textOf(decision, 'block'), text);
-}
-
 const WHOLE_TEAM = 'architect tech-lead engineer reviewer tech-writer qa check';
 const teams: [CardType, string][] = [
   ['story', WHOLE_TEAM],
@@ -227,9 +198,7 @@ test('a card with two tasks has each built and reviewed in order, over its own c
 test('the review of a card fix covers the commits of a session that died before it', () => {
   const handoffs = [...BUILT, done('tech-writer', 'card', 1, undefined, [W1])];
   const first = decided(MOVED_TO_READY, { handoffs, headCommit: 'before-fix' });
-  const died = decided(endOf(sessionOf(first), null), { handoffs, headCommit: 'half-done' }, first.counters);
-  assertBlocks(died, /wrote no handoff/);
-  const second = decided(MOVED_TO_READY, { handoffs, headCommit: 'half-done' }, died.counters);
+  const second = decided(endOf(sessionOf(first), null), { handoffs, headCommit: 'half-done' }, first.counters);
   const fix = { ...done('engineer', 'card', 1), sessionId: sessionOf(second).sessionId };
   const reviewed = decided(endOf(sessionOf(second), fix), { handoffs, headCommit: 'fixed' }, second.counters);
   assert.equal(sessionOf(reviewed).reviewRange, 'before-fix..fixed');
@@ -341,24 +310,12 @@ const SPLIT_TEXT = exampleText('tech-lead', 0)
   .replace('points: 3', 'points: 8')
   .replace(/^plan: .*\ntasks: 2$/m, 'split:\n- 3 points — Export — C1\n- 5 points — Import — C2');
 const TECH_LEAD = { ...ENGINEER_PLAN, role: 'tech-lead', task: 'card', sessionId: 's-lead' } as const;
-const STUCK: Handoff = { ...ENGINEER_DONE, kind: 'stuck', command: 'pnpm test', error: 'no database', commit: null };
-const QUESTION: Handoff = { ...ENGINEER_DONE, kind: 'question', to: 'architect', questions: ['Which file?'] };
 const running = (session: Counters['running']): Counters => ({ ...COUNTERS, running: session });
 const eventsWithNoRule: [string, Event, Counters, RegExp][] = [
-  [
-    'no handoff',
-    endOf(ENGINEER, null),
-    ENGINEER_RUNNING,
-    /session-ended: Engineer \(task 1, round 1\) wrote no handoff/,
-  ],
-  ['a refused handoff', endOf(ENGINEER, { refused: 'commit is missing' }), ENGINEER_RUNNING, /commit is missing/],
   ['a stuck handoff', endOf(ENGINEER, STUCK), ENGINEER_RUNNING, /got stuck/],
   ['a question', endOf(ENGINEER, QUESTION), ENGINEER_RUNNING, /asked a question/],
   ['a split', endOf(TECH_LEAD, handoffOf(TECH_LEAD, SPLIT_TEXT, 'story')), running(TECH_LEAD), /split the card/],
   ['a look that ended', endOf(ENGINEER, null), { ...COUNTERS, looking: ENGINEER }, /session-ended: .*look/],
-  ['an answer nobody waits for', ANSWERED, NEW_CARD, /answered/],
-  ['a parked card', PARKED, NEW_CARD, /parked/],
-  ['a closed card', CLOSED, NEW_CARD, /closed/],
   ['a quiet session', { kind: 'quiet', minutes: 15, runningNow: null, log: 'a.jsonl' }, NEW_CARD, /quiet/],
   ['a conflict', { kind: 'conflict', files: ['a.ts'] }, NEW_CARD, /conflict/],
   ['a failed land', { kind: 'land-failed', detail: 'red' }, NEW_CARD, /land-failed/],

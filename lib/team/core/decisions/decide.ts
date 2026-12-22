@@ -1,18 +1,18 @@
-import { continueAfterMerge, takeAnswer, takeUpCard } from './board-events.ts';
+import { closeCard, continueAfterMerge, parkCard, takeAnswer, takeUpCard } from './board-events.ts';
 import { wait } from './build-decision.ts';
 import { blockWithNoRule } from './next-action.ts';
-import { endSession } from './session-end.ts';
+import { endSession, withoutSession } from './session-end.ts';
 import type { CardFacts, Counters, Decision, Event, EventOf, EventSituation, TeamSettings } from './types.ts';
 
 type Handler<E extends Event> = (situation: EventSituation<E>) => Decision;
 type Handlers = { [K in Event['kind']]: Handler<EventOf<K>> };
 
 const HANDLERS: Handlers = {
-  claimed: unlessFinished(takeUpCard),
-  'moved-to-ready': unlessFinished(takeUpCard),
-  answered: unlessFinished(takeAnswer),
-  parked: unlessFinished(blockUnhandled),
-  closed: unlessFinished(blockUnhandled),
+  claimed: takeUpCard,
+  'moved-to-ready': takeUpCard,
+  answered: takeAnswer,
+  parked: parkCard,
+  closed: closeCard,
   'session-ended': endSession,
   quiet: blockUnhandled,
   'base-merged': continueAfterMerge,
@@ -23,6 +23,7 @@ const HANDLERS: Handlers = {
 };
 
 export function decide(facts: CardFacts, counters: Counters, event: Event, settings: TeamSettings): Decision {
+  if (counters.closed) return waitAsFinished(counters, event);
   const situation = { facts, counters, event, settings };
   return Object.hasOwn(HANDLERS, event.kind) ? handle(event.kind, situation) : blockUnhandled(situation);
 }
@@ -31,9 +32,9 @@ function handle<K extends Event['kind']>(kind: K, situation: EventSituation<Even
   return HANDLERS[kind](situation);
 }
 
-function unlessFinished<E extends Event>(handler: Handler<E>): Handler<E> {
-  return (situation) =>
-    situation.counters.closed ? wait(situation.counters, 'This card is finished.') : handler(situation);
+function waitAsFinished(counters: Counters, event: Event): Decision {
+  const after = event.kind === 'session-ended' ? withoutSession(counters, event.sessionId) : counters;
+  return wait(after, 'This card is finished.');
 }
 
 function blockUnhandled({ facts, counters, event }: EventSituation<Event>): Decision {

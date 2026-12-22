@@ -4,7 +4,10 @@ import type { About, DoneHandoff } from '../types.ts';
 import { decision, precededBy } from './build-decision.ts';
 import { blockedText, dollars, reviewRecord, roleLabelChanges, type Blocked } from './display.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
+import { stopRunning } from './stop-session.ts';
 import type { Action, CardFacts, Counters, Decision, SessionPlan, Waiting } from './types.ts';
+import { COMMENT_AN_ANSWER } from './user-moves.ts';
+import { answersFor, planAgain, withoutDocsOnlyTeam } from './waiting-sessions.ts';
 
 const LEAVE_FOR_LATER = 'move the card to Backlog to leave it for later';
 
@@ -16,24 +19,27 @@ export function start(
 ): Decision {
   const limit = reachedCostLimit(facts);
   if (limit !== null) return precededBy(actions, blockAtCostLimit(facts, counters, plan, limit));
-  const session = { ...plan, sessionId: facts.freshSessionId };
+  const restarts = [...plan.restarts, ...answersFor(plan, counters.unreadAnswers)];
+  const session = { ...plan, restarts, sessionId: facts.freshSessionId };
   return decision(
     [...actions, ...roleLabelChanges(facts, plan.role)],
     { kind: 'start', session },
-    { ...counters, running: session, taskStarts: taskStartsWith(facts, counters, plan) },
+    { ...counters, running: session, unreadAnswers: [], taskStarts: taskStartsWith(facts, counters, plan) },
   );
 }
 
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
+  const stopped = stopRunning({ ...counters, waiting, askedUser: blocked.why }, 'the card was Blocked');
   return decision(
-    roleLabelChanges(facts, null),
+    [...stopped.actions, ...roleLabelChanges(facts, null)],
     { kind: 'block', text: blockedText(blocked) },
-    { ...counters, waiting },
+    stopped.counters,
   );
 }
 
-export function nextAction(facts: CardFacts, counters: Counters, baseMerged = false): Decision {
+export function nextAction(facts: CardFacts, before: Counters, baseMerged = false): Decision {
+  const counters = withoutDocsOnlyTeam(facts, before);
   const lastToWait = counters.waiting.at(-1);
   if (lastToWait !== undefined) return resume(facts, counters, lastToWait);
   const step = nextStep(facts, counters, baseMerged);
@@ -43,21 +49,22 @@ export function nextAction(facts: CardFacts, counters: Counters, baseMerged = fa
     case 'merge-base':
       return decision(roleLabelChanges(facts, null), { kind: 'merge-base' }, counters);
     case 'land':
-      return decision(
-        roleLabelChanges(facts, null),
-        { kind: 'ready-to-land', reviewRecord: reviewRecord(facts.handoffs) },
-        counters,
+      return withAnswersSetAside(
+        decision(
+          roleLabelChanges(facts, null),
+          { kind: 'ready-to-land', reviewRecord: reviewRecord(facts.handoffs) },
+          counters,
+        ),
       );
     case 'ask-spike':
-      return askSpike(facts, counters, step.handoff);
+      return withAnswersSetAside(askSpike(facts, counters, step.handoff));
     case 'impossible':
       return blockAsImpossible(facts, counters, step);
   }
 }
 
 export function blockAsImpossible(facts: CardFacts, counters: Counters, { reason, options }: Obstacle): Decision {
-  const blocked = fromWatcher(null, reason, options);
-  return block(facts, counters, blocked, null);
+  return withAnswersSetAside(block(facts, counters, fromWatcher(null, [reason], options), null));
 }
 
 export function blockWithNoRule(
@@ -66,14 +73,23 @@ export function blockWithNoRule(
   { event, why, about }: { event: string; why: string; about: About | null },
 ): Decision {
   const reason = `decide has no rule for ${event}: ${why}`;
-  const blocked = fromWatcher(about, reason, ['look at what happened, then move the card to Ready']);
+  const blocked = fromWatcher(about, [reason], ['look at what happened, then move the card to Ready']);
   return block(facts, counters, blocked, null);
 }
 
-function resume(facts: CardFacts, counters: Counters, { session }: Waiting): Decision {
-  const { actions, counters: after } = start(facts, counters, session);
+function resume(facts: CardFacts, counters: Counters, waiting: Waiting): Decision {
+  const { actions, counters: after } = start(facts, counters, planAgain(facts, counters, waiting));
   const hasStarted = after.running !== null;
   return { actions, counters: hasStarted ? { ...after, waiting: after.waiting.slice(0, -1) } : after };
+}
+
+function withAnswersSetAside(decided: Decision): Decision {
+  const { waiting, unreadAnswers } = decided.counters;
+  if (waiting.length > 0) return decided;
+  const comments = unreadAnswers.map(({ from, answer }): Action => {
+    return { kind: 'comment', text: `No role was waiting for the ${from}'s answer: ${answer}` };
+  });
+  return precededBy(comments, { ...decided, counters: { ...decided.counters, unreadAnswers: [] } });
 }
 
 function reachedCostLimit({ costUsd, costLimitUsd }: CardFacts): number | null {
@@ -87,7 +103,7 @@ function blockAtCostLimit(
   limit: number,
 ): Decision {
   const why = `The card has cost ${dollars(facts.costUsd)}, and its limit is ${dollars(limit)}.`;
-  const blocked = fromWatcher({ role, task, round }, why, ['raise the cost limit, then move the card to Ready']);
+  const blocked = fromWatcher({ role, task, round }, [why], ['raise the cost limit, then move the card to Ready']);
   return block(facts, counters, blocked, null);
 }
 
@@ -97,13 +113,13 @@ function askSpike(facts: CardFacts, counters: Counters, { role, task, round, sum
     ...valueOrListLines('options', itemsOf(fields.options)),
     ...valueOrListLines('recommendation', itemsOf(fields.recommendation)),
   ];
-  const options = ['comment "Answer: ..." with the option you choose', LEAVE_FOR_LATER];
+  const options = [`${COMMENT_AN_ANSWER} with the option you choose`, LEAVE_FOR_LATER];
   const blocked: Blocked = { from: role, about: { role: null, task, round }, why, options, recommended: 0 };
   return block(facts, counters, blocked, null);
 }
 
-function fromWatcher(about: About | null, why: string, options: Obstacle['options']): Blocked {
-  return { from: 'watcher', about, why: [why], options: [...options, LEAVE_FOR_LATER], recommended: 0 };
+export function fromWatcher(about: About | null, why: string[], options: readonly string[]): Blocked {
+  return { from: 'watcher', about, why, options: [...options, LEAVE_FOR_LATER], recommended: 0 };
 }
 
 function taskStartsWith(

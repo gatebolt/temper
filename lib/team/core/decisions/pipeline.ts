@@ -26,6 +26,7 @@ import {
   techWriterNote,
 } from './step-notes.ts';
 import type { CardFacts, Counters, SessionPlan } from './types.ts';
+import { COMMENT_AN_ANSWER } from './user-moves.ts';
 
 // The first option is the one to recommend.
 export type Obstacle = { reason: string; options: readonly [string, ...string[]] };
@@ -54,7 +55,7 @@ const CODE_PROBLEM_ON_DOCS_ONLY: Obstacle = {
   reason: `The Tech writer found a problem in the code, but this Chore is ${DOCS_ONLY}, so no one changes its code.`,
   options: [
     `take the ${DOCS_ONLY} label off, so the whole team builds it, and move the card to Ready`,
-    'comment "Answer: ..." to say what the Tech writer should do instead',
+    `${COMMENT_AN_ANSWER} to say what the Tech writer should do instead`,
   ],
 };
 
