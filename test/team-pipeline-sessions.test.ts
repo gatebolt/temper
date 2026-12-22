@@ -1,26 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextStep } from '../lib/team/core/decisions/pipeline.ts';
+import { DOCS_ONLY, nextStep } from '../lib/team/core/decisions/pipeline.ts';
 import type { CardFacts, SessionPlan } from '../lib/team/core/decisions/types.ts';
 import type { DoneHandoff, MinorFinding, Note } from '../lib/team/core/types.ts';
-import { BUILT, C1, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TASK_3, TESTED, W1 } from './helpers/team-cards.ts';
+import {
+  BUILT,
+  C1,
+  C2_FAILED,
+  card,
+  COUNTERS,
+  DOCS_FAILED,
+  DOCUMENTED,
+  done,
+  failedQa,
+  PLANNED,
+  R1,
+  TASK_3,
+  TASK_3_BUILT,
+  TESTED,
+  W1,
+} from './helpers/team-cards.ts';
 
 const R2: MinorFinding = { id: 'R2', severity: 'minor', location: null, text: 'a vague name' };
 const W2: MinorFinding = { id: 'W2', severity: 'minor', location: null, text: 'a long line' };
 const C2: MinorFinding = { id: 'C2', severity: 'minor', location: null, text: 'no hover text' };
-const FAILED_CRITERION = 'C2 fail — a comma splits a field';
-const FAILED_QA = done('qa', 'card', 1, {
-  level: '1',
-  result: 'fail',
-  criteria: ['C1 pass — it downloads', FAILED_CRITERION],
-  docs: 'fail — the README names no flag',
-  screenshots: ['c2-split.png'],
-});
-const FAILED_DOCS = 'docs fail — the README names no flag';
+const DOCS_FAILURE = `docs ${DOCS_FAILED}`;
 
 const REVIEW_BLOCKED = [...BUILT.slice(0, 3), done('reviewer', 1, 1, undefined, [R1, R2])];
 const DOCS_BLOCKED = [...BUILT, done('tech-writer', 'card', 1, undefined, [W1, W2])];
-const QA_FAILED = [...DOCUMENTED, FAILED_QA];
+const QA_FAILED = [...DOCUMENTED, failedQa(1, { product: true, docs: true })];
 const CHECK_BLOCKED = [...TESTED, done('check', 'card', 1, undefined, [C1, C2])];
 const CARD_FIX = [done('engineer', 'card', 1), done('reviewer', 'card', 1)];
 
@@ -59,7 +67,7 @@ const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][]
     'the Engineer of a fix round is given the findings of a failed QA, without those of the docs',
     QA_FAILED,
     {},
-    { from: 'qa', to: 'engineer', about: wholeCard(1), reason: 'qa-failed', level: 1, failures: [FAILED_CRITERION] },
+    { from: 'qa', to: 'engineer', about: wholeCard(1), reason: 'qa-failed', level: 1, failures: [C2_FAILED] },
   ],
   [
     'the Engineer of a fix round is given the findings of a blocking Check',
@@ -91,18 +99,18 @@ const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][]
     'a Tech writer is given only the docs that failed QA',
     [...QA_FAILED, ...CARD_FIX],
     {},
-    { from: 'qa', to: 'tech-writer', about: wholeCard(2), reason: 'qa-failed', level: 1, failures: [FAILED_DOCS] },
+    { from: 'qa', to: 'tech-writer', about: wholeCard(2), reason: 'qa-failed', level: 1, failures: [DOCS_FAILURE] },
   ],
   [
     'a Tech writer run again for a new task is still given the docs that failed QA',
-    [...QA_FAILED, done('engineer', 3, 1), done('reviewer', 3, 1)],
+    [...DOCUMENTED, failedQa(1, { product: false, docs: true }), ...TASK_3_BUILT],
     { plan: PLAN_WITH_TASK_3 },
-    { from: 'qa', to: 'tech-writer', about: wholeCard(2), reason: 'qa-failed', level: 1, failures: [FAILED_DOCS] },
+    { from: 'qa', to: 'tech-writer', about: wholeCard(2), reason: 'qa-failed', level: 1, failures: [DOCS_FAILURE] },
   ],
   [
     'a Tech writer on a docs-only Chore is given the blocking findings of the Check',
     [done('tech-writer', 'card', 1), done('check', 'card', 1, undefined, [C1, C2])],
-    { type: 'chore', labels: ['docs-only'], plan: null },
+    { type: 'chore', labels: [DOCS_ONLY], plan: null },
     { from: 'check', to: 'tech-writer', about: wholeCard(2), reason: 'check-blocking', findings: [C1] },
   ],
   [
@@ -127,7 +135,7 @@ const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][]
       about: wholeCard(2),
       reason: 'qa-failed',
       level: 1,
-      failures: [FAILED_CRITERION, FAILED_DOCS],
+      failures: [C2_FAILED, DOCS_FAILURE],
     },
   ],
   [
@@ -150,7 +158,7 @@ const notes: [string, readonly DoneHandoff[], Partial<CardFacts>, Note | null][]
   ],
   [
     'a Tech writer whose last docs were clean is not given its minor findings',
-    [...BUILT, done('tech-writer', 'card', 1, undefined, [W2]), done('engineer', 3, 1), done('reviewer', 3, 1)],
+    [...BUILT, done('tech-writer', 'card', 1, undefined, [W2]), ...TASK_3_BUILT],
     { plan: PLAN_WITH_TASK_3 },
     null,
   ],

@@ -1,6 +1,7 @@
 import type { SessionEnd } from './types.ts';
 
 type RateLimit = { status: string; resetsAt: number | null; errorCode: string | null };
+type RejectedRateLimit = RateLimit & { status: 'rejected' };
 export type ProcessEnd = {
   stoppedByWatcher: boolean;
   resultIsError: boolean | null;
@@ -39,7 +40,7 @@ function limitEnd({ rateLimit, errorText }: ProcessEnd): SessionEnd {
   return { kind: 'usage-limit', resetsAt: isRejected(rateLimit) ? rateLimit.resetsAt : null };
 }
 
-function isRejected(rateLimit: RateLimit | null): rateLimit is RateLimit {
+function isRejected(rateLimit: RateLimit | null): rateLimit is RejectedRateLimit {
   return rateLimit?.status === 'rejected';
 }
 

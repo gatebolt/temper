@@ -11,14 +11,19 @@ import {
   COUNTERS,
   DOCUMENTED,
   done,
+  failedQa,
+  fixed,
   PLANNED,
   R1,
+  still,
   TASK_3,
+  TASK_3_BUILT,
   TESTED,
   W1,
 } from './helpers/team-cards.ts';
 
 const DOCS_CHORE: Partial<CardFacts> = { type: 'chore', labels: [DOCS_ONLY], plan: null };
+const WITH_TASK_3 = { plan: [...(card().plan ?? []), TASK_3] };
 const WRITTEN = done('tech-writer', 'card', 1);
 
 function next(handoffs: readonly DoneHandoff[], changes: Partial<CardFacts> = {}, baseMerged = true): Step {
@@ -118,11 +123,10 @@ test('a design or plan changed while answering reopens no finished step or task'
 });
 
 test('a task added to the plan is built, and the docs are written after its review', () => {
-  const changes = { plan: [...(card().plan ?? []), TASK_3] };
   const answered = [...TESTED, done('tech-lead', 'card', 1, { answer: 'a task of its own' })];
-  assertStarts(next(answered, changes), 'engineer', 3, 1);
-  const added = [...answered, done('engineer', 3, 1), done('reviewer', 3, 1)];
-  assertStarts(next(added, changes), 'tech-writer', 'card', 2);
+  assertStarts(next(answered, WITH_TASK_3), 'engineer', 3, 1);
+  const added = [...answered, ...TASK_3_BUILT];
+  assertStarts(next(added, WITH_TASK_3), 'tech-writer', 'card', 2);
 });
 
 test('a Reviewer with no known start of the task is impossible, naming the task', () => {
@@ -162,19 +166,6 @@ test('a missing QA file is impossible once QA is reached, and not before', () =>
 test('a card whose QA file comes from another card skips QA and the merge before it', () => {
   assertStarts(next(DOCUMENTED, { qaFile: { comesFrom: 'KAN-9' } }, false), 'check', 'card', 1);
 });
-
-const FAILED_CRITERION = 'C2 fail — a comma splits a field';
-const FAILED_DOCS = 'fail — the README names no flag';
-
-function failedQa(round: number, { product, docs }: { product: boolean; docs: boolean }): DoneHandoff {
-  return done('qa', 'card', round, {
-    level: '1',
-    result: 'fail',
-    criteria: ['C1 pass — it downloads', product ? FAILED_CRITERION : 'C2 pass — a comma is quoted'],
-    docs: docs ? FAILED_DOCS : 'pass — right',
-    screenshots: product ? ['c2-split.png'] : 'none',
-  });
-}
 
 const ENGINEER_FIX = [done('engineer', 'card', 1), done('reviewer', 'card', 1)];
 
@@ -239,7 +230,12 @@ test('a docs-only Chore is the Tech writer, then the Check, then lands', () => {
 test('a blocking Check on a docs-only Chore goes to the Tech writer and the Check again', () => {
   const blocked = [WRITTEN, done('check', 'card', 1, undefined, [C1])];
   assertStarts(next(blocked, DOCS_CHORE), 'tech-writer', 'card', 2);
-  assertStarts(next([...blocked, done('tech-writer', 'card', 2)], DOCS_CHORE), 'check', 'card', 2);
+  assertStarts(
+    next([...blocked, done('tech-writer', 'card', 2, undefined, [], [fixed(C1)])], DOCS_CHORE),
+    'check',
+    'card',
+    2,
+  );
 });
 
 const DOCS_CHORE_BLOCKED = [done('tech-writer', 'card', 1, undefined, [W1])];
@@ -259,7 +255,7 @@ test('an answer with the docs-only label still on settles the code problem, and 
 });
 
 test('a code problem found after the answer stops a docs-only Chore again', () => {
-  const handoffs = [...DOCS_CHORE_BLOCKED, done('tech-writer', 'card', 2, undefined, [W1])];
+  const handoffs = [...DOCS_CHORE_BLOCKED, done('tech-writer', 'card', 2, undefined, [W1], [still(W1)])];
   const answered = { ...COUNTERS, freshFrom: DOCS_CHORE_BLOCKED.length };
   assertImpossible(nextStep(card({ ...DOCS_CHORE, handoffs }), answered), /docs-only/);
 });
@@ -275,11 +271,51 @@ test('an Engineer round on a docs-only Chore is reviewed before the Check runs a
   assertStarts(next([...landed, ENGINEER_FIX[1]], DOCS_CHORE), 'check', 'card', 2);
 });
 
+const blockingResults: [string, DoneHandoff[], string][] = [
+  ['a failed QA', [...DOCUMENTED, failedQa(1, { product: true, docs: false })], 'qa-failed'],
+  ['a blocking Check', [...TESTED, done('check', 'card', 1, undefined, [C1])], 'check-blocking'],
+  ['a blocking Tech writer', [...BUILT, done('tech-writer', 'card', 1, undefined, [W1])], 'docs-blocking'],
+];
+for (const [what, blocked, reason] of blockingResults) {
+  test(`a late task after ${what} does not stand in for its fix`, () => {
+    const lateTaskBuilt = [...blocked, ...TASK_3_BUILT];
+    const step = next(lateTaskBuilt, WITH_TASK_3);
+    assertStarts(step, 'engineer', 'card', 1);
+    assert.partialDeepStrictEqual(step, { plan: { note: { reason } } });
+    assertStarts(next([...lateTaskBuilt, ENGINEER_FIX[0]], WITH_TASK_3), 'reviewer', 'card', 1);
+    assertStarts(next([...lateTaskBuilt, ...ENGINEER_FIX], WITH_TASK_3), 'tech-writer', 'card', 2);
+  });
+}
+
+test('a late task after docs that failed QA leaves them to the Tech writer', () => {
+  const failed = [...DOCUMENTED, failedQa(1, { product: false, docs: true }), ...TASK_3_BUILT];
+  assertStarts(next(failed, WITH_TASK_3), 'tech-writer', 'card', 2);
+});
+
+test('a plan changed after a failed QA does not make the failure out of date', () => {
+  const replanned = done('tech-lead', 'card', 1, { ...PLANNED[1].fields, answer: 'a task of its own' });
+  const failed = [...DOCUMENTED, failedQa(1, { product: true, docs: false }), replanned, ...TASK_3_BUILT];
+  assertStarts(next(failed, WITH_TASK_3), 'engineer', 'card', 1);
+});
+
+const CHORE_BUILT = BUILT.map((handoff) =>
+  handoff.role === 'engineer' ? done('engineer', handoff.task, handoff.round, CHORE_BUILD) : handoff,
+);
+
 test('a Chore whose docs-only label was taken off gets the whole team, and its docs written again', () => {
   const begun = [WRITTEN, done('check', 'card', 1)];
   assertStarts(next(begun, { type: 'chore', plan: null }), 'architect', 'card', 1);
-  const built = BUILT.map((handoff) =>
-    handoff.role === 'engineer' ? done('engineer', handoff.task, handoff.round, CHORE_BUILD) : handoff,
-  );
-  assertStarts(next([...begun, ...built], { type: 'chore' }), 'tech-writer', 'card', 2);
+  assertStarts(next([...begun, ...CHORE_BUILT], { type: 'chore' }), 'tech-writer', 'card', 2);
+});
+
+test('a docs-only label taken off after a blocking Tech writer has the docs written again, with no Engineer', () => {
+  const built = [...DOCS_CHORE_BLOCKED, ...CHORE_BUILT];
+  assertStarts(next(built, { type: 'chore' }), 'tech-writer', 'card', 2);
+});
+
+test('a docs-only label taken off after a blocking Check has the branch checked again, with no Engineer', () => {
+  const built = [WRITTEN, done('check', 'card', 1, undefined, [C1]), ...CHORE_BUILT];
+  assertStarts(next(built, { type: 'chore' }), 'tech-writer', 'card', 2);
+  const tested = [...built, done('tech-writer', 'card', 2), done('qa', 'card', 1)];
+  assertStarts(next(tested, { type: 'chore' }), 'check', 'card', 2);
 });

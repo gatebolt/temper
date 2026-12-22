@@ -1,14 +1,14 @@
 import { aboutText, taskText } from '../header.ts';
 import type { DoneHandoff } from '../types.ts';
 import {
+  areDocsOutdated,
   comesAfter,
   finishedTasks,
-  handoffsSince,
   hasWorkedSince,
-  isBlocking,
   lastCompletedStep,
   lastOf,
   type PlacedHandoff,
+  resultToFix,
 } from './card-history.ts';
 import { planEngineer, planReviewer, planSession, taskOf, type Work } from './session-plans.ts';
 import {
@@ -23,6 +23,7 @@ import {
   qaFailedNote,
   reviewNote,
   rootCauseNote,
+  techWriterNote,
 } from './step-notes.ts';
 import type { CardFacts, Counters, SessionPlan } from './types.ts';
 
@@ -45,6 +46,9 @@ const STAGES: readonly Stage[] = [
   planCard,
   buildTasks,
   reviewCardFix,
+  fixDocsFindings,
+  fixFailedQa,
+  fixBlockingCheck,
   writeDocs,
   testProduct,
   checkCard,
@@ -125,60 +129,67 @@ function reviewBuild({ facts, counters }: Situation, work: Work, build: PlacedHa
   return run(planEngineer(facts, work, note, `The review of ${roundText(review)} is blocking.`));
 }
 
-function writeDocs({ facts, counters }: Situation): Step | null {
+function fixDocsFindings({ facts, counters }: Situation): Step | null {
+  const docs = resultToFix(facts, 'tech-writer', 'engineer');
+  const findings = docs && blockingFindings(docs.handoff);
+  if (docs === null || findings === null) return null;
+  if (!isDocsOnly(facts)) {
+    const note = cardFindingsNote('tech-writer', 'engineer', findings);
+    return run(planEngineer(facts, 'card', note, 'The Tech writer found a problem in the code.'));
+  }
+  const isAnswered = docs.at < counters.freshFrom;
+  return isAnswered
+    ? startTechWriter(facts, 'The user answered the Tech writer.')
+    : impossible(CODE_PROBLEM_ON_DOCS_ONLY);
+}
+
+function fixFailedQa({ facts }: Situation): Step | null {
+  if (skipsQa(facts)) return null;
+  const product = resultToFix(facts, 'qa', 'engineer');
+  const criteria = product && failedCriteria(product.handoff);
+  if (criteria !== null)
+    return run(planEngineer(facts, 'card', qaFailedNote('engineer', criteria), 'The product failed QA.'));
+  const docs = resultToFix(facts, 'qa', 'tech-writer');
+  return docs !== null && failedDocs(docs.handoff) !== null ? startTechWriter(facts, 'The docs failed QA.') : null;
+}
+
+function fixBlockingCheck({ facts }: Situation): Step | null {
+  const fixer = isDocsOnly(facts) ? 'tech-writer' : 'engineer';
+  const check = resultToFix(facts, 'check', fixer);
+  const findings = check && blockingFindings(check.handoff);
+  if (findings === null) return null;
+  const note = cardFindingsNote('check', fixer, findings);
+  const reason = 'The Check is blocking.';
+  return run(
+    fixer === 'engineer' ? planEngineer(facts, 'card', note, reason) : planSession(facts, fixer, note, reason),
+  );
+}
+
+function writeDocs({ facts }: Situation): Step | null {
   const docs = lastOf(facts.handoffs, 'tech-writer', 'card');
   if (docs === null) {
     const reason = isDocsOnly(facts) ? 'This Chore changes only docs.' : 'Every task is built and reviewed.';
     return startTechWriter(facts, reason);
   }
-  if (areDocsOutdated(facts, docs)) return startTechWriter(facts, 'The code changed after the docs were written.');
-  const findings = blockingFindings(docs.handoff);
-  if (findings === null) return null;
-  if (isDocsOnly(facts)) {
-    const isAnswered = docs.at < counters.freshFrom;
-    return isAnswered
-      ? startTechWriter(facts, 'The user answered the Tech writer.')
-      : impossible(CODE_PROBLEM_ON_DOCS_ONLY);
-  }
-  const note = cardFindingsNote('tech-writer', 'engineer', findings);
-  return run(planEngineer(facts, 'card', note, 'The Tech writer found a problem in the code.'));
-}
-
-function areDocsOutdated({ handoffs }: CardFacts, docs: PlacedHandoff): boolean {
-  return handoffsSince(handoffs, docs).some(
-    ({ role, task }) => role === 'engineer' && (task !== 'card' || isBlocking(docs.handoff)),
-  );
+  return areDocsOutdated(facts, docs) ? startTechWriter(facts, 'The code changed after the docs were written.') : null;
 }
 
 function startTechWriter(facts: CardFacts, reason: string): Step {
-  const { handoffs } = facts;
-  const docs = lastOf(handoffs, 'tech-writer', 'card');
-  const qa = lastOf(handoffs, 'qa', 'card');
-  const failures = qa === null || hasWorkedSince(handoffs, qa, ['tech-writer']) ? null : failedDocs(qa.handoff);
-  const note =
-    failures === null ? ownFindingsNote('tech-writer', docs?.handoff) : qaFailedNote('tech-writer', failures);
-  return run(planSession(facts, 'tech-writer', note, reason));
+  return run(planSession(facts, 'tech-writer', techWriterNote(facts), reason));
 }
 
 function testProduct(situation: Situation): Step | null {
   const { facts } = situation;
-  if (isDocsOnly(facts) || typeof facts.qaFile === 'object') return null;
+  if (skipsQa(facts)) return null;
   const qa = lastOf(facts.handoffs, 'qa', 'card');
   if (qa === null) return startQa(situation, 'The product has not been tested yet.');
-  const fix = fixQaFailures(facts, qa);
-  if (fix !== null) return fix;
   return hasWorkedSince(facts.handoffs, qa, ['engineer', 'tech-writer'])
     ? startQa(situation, 'The branch changed after the last QA.')
     : null;
 }
 
-function fixQaFailures(facts: CardFacts, qa: PlacedHandoff): Step | null {
-  const criteria = failedCriteria(qa.handoff);
-  if (criteria !== null && !hasWorkedSince(facts.handoffs, qa, ['engineer']))
-    return run(planEngineer(facts, 'card', qaFailedNote('engineer', criteria), 'The product failed QA.'));
-  if (failedDocs(qa.handoff) !== null && !hasWorkedSince(facts.handoffs, qa, ['tech-writer']))
-    return startTechWriter(facts, 'The docs failed QA.');
-  return null;
+function skipsQa(facts: CardFacts): boolean {
+  return isDocsOnly(facts) || typeof facts.qaFile === 'object';
 }
 
 function startQa({ facts, baseMerged }: Situation, reason: string): Step {
@@ -191,16 +202,9 @@ function startQa({ facts, baseMerged }: Situation, reason: string): Step {
 
 function checkCard({ facts }: Situation): Step | null {
   const check = lastOf(facts.handoffs, 'check', 'card');
-  if (check === null || hasWorkedSince(facts.handoffs, check, ['engineer', 'tech-writer', 'qa'])) {
-    const reason = check === null ? 'The branch has not been checked yet.' : 'The branch changed after the last Check.';
-    return run(planSession(facts, 'check', ownFindingsNote('check', check?.handoff), reason));
-  }
-  const findings = blockingFindings(check.handoff);
-  if (findings === null) return null;
-  const reason = 'The Check is blocking.';
-  return isDocsOnly(facts)
-    ? run(planSession(facts, 'tech-writer', cardFindingsNote('check', 'tech-writer', findings), reason))
-    : run(planEngineer(facts, 'card', cardFindingsNote('check', 'engineer', findings), reason));
+  if (check !== null && !hasWorkedSince(facts.handoffs, check, ['engineer', 'tech-writer', 'qa'])) return null;
+  const reason = check === null ? 'The branch has not been checked yet.' : 'The branch changed after the last Check.';
+  return run(planSession(facts, 'check', ownFindingsNote('check', check?.handoff), reason));
 }
 
 function roundText({ handoff: { task, round } }: PlacedHandoff): string {

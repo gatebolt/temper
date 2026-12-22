@@ -1,7 +1,7 @@
+import assert from 'node:assert/strict';
 import { NEW_CARD, type CardFacts, type Counters } from '../../lib/team/core/decisions/types.ts';
 import { readDoneHandoff } from '../../lib/team/core/done-handoff.ts';
 import { findingLine, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from '../../lib/team/core/findings.ts';
-import { itemsOf } from '../../lib/team/core/handoff-lines.ts';
 import { fileOfLocation } from '../../lib/team/core/line-parts.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
@@ -27,6 +27,12 @@ const CODE_FILE = 'lib/export/csv.ts';
 const TEST_FILE = 'test/export-csv.test.ts';
 const DOC_FILE = 'README.md';
 const TEST_COMMAND = `node --test ${TEST_FILE}`;
+const CRITERIA = ['C1', 'C2'];
+const C1_PASSED = 'C1 pass — the file downloads';
+const C2_PASSED = 'C2 pass — a comma is quoted';
+const DOCS_PASSED = 'pass — the README is right';
+export const C2_FAILED = 'C2 fail — a comma splits a field';
+export const DOCS_FAILED = 'fail — the README names no flag';
 
 export const TASK_3: PlanTask = { n: 3, name: 'New', model: 'Haiku', reason: 'one file', files: [], criteria: [] };
 export const COUNTERS: Counters = { ...NEW_CARD, taskStarts: { 1: 'start1', 2: 'start2', card: 'startC' } };
@@ -59,8 +65,8 @@ const USUAL_FIELDS: Record<Role, Fields> = {
   qa: {
     level: '1',
     result: 'pass',
-    criteria: ['C1 pass — the file downloads', 'C2 pass — a comma is quoted'],
-    docs: 'pass — the README is right',
+    criteria: [C1_PASSED, C2_PASSED],
+    docs: DOCS_PASSED,
     screenshots: 'none',
   },
   check: { gates: [`${GATE} — 42 pass`] },
@@ -73,10 +79,11 @@ const USUAL_FIELDS: Record<Role, Fields> = {
 };
 
 export function card(changes: Partial<CardFacts> = {}): CardFacts {
+  (changes.handoffs ?? []).forEach(assertAnswersLastFindings);
   return {
     type: 'story',
     labels: [],
-    criteria: ['C1', 'C2'],
+    criteria: CRITERIA,
     base: 'main',
     headCommit: 'head999',
     handoffs: [],
@@ -92,6 +99,34 @@ export function card(changes: Partial<CardFacts> = {}): CardFacts {
     freshSessionId: 's-next',
     ...changes,
   };
+}
+
+function assertAnswersLastFindings(handoff: DoneHandoff, at: number, handoffs: readonly DoneHandoff[]): void {
+  const last = handoffs.slice(0, at).findLast(({ role, task }) => role === handoff.role && task === handoff.task);
+  if (last === undefined || blockingIn(last.findings).length === 0) return;
+  assert.deepEqual(idsOf(handoff.previous), idsOf(last.findings), `${handoff.sessionId} answers its last findings`);
+}
+
+function idsOf(items: readonly { id: string }[]): string[] {
+  return items.map(({ id }) => id);
+}
+
+export function fixed({ id }: Finding): PreviousAnswer {
+  return { id, status: 'fixed', text: '' };
+}
+
+export function still({ id, text }: Finding): PreviousAnswer {
+  return { id, status: 'still', text };
+}
+
+export function failedQa(round: number, { product, docs }: { product: boolean; docs: boolean }): DoneHandoff {
+  return done('qa', 'card', round, {
+    level: '1',
+    result: 'fail',
+    criteria: [C1_PASSED, product ? C2_FAILED : C2_PASSED],
+    docs: docs ? DOCS_FAILED : DOCS_PASSED,
+    screenshots: product ? ['c2-split.png'] : 'none',
+  });
 }
 
 // The role's own rules read the fields, so a test cannot rest on a handoff no role could write.
@@ -121,6 +156,8 @@ export const BUILT: readonly DoneHandoff[] = [
 export const DOCUMENTED: readonly DoneHandoff[] = [...BUILT, done('tech-writer', 'card', 1)];
 export const TESTED: readonly DoneHandoff[] = [...DOCUMENTED, done('qa', 'card', 1)];
 
+export const TASK_3_BUILT: readonly DoneHandoff[] = [done('engineer', 3, 1), done('reviewer', 3, 1)];
+
 function judgementFields(role: Role, findings: readonly Finding[], previous: readonly PreviousAnswer[]): Fields {
   const isBlocking = blockingIn(findings).length > 0;
   return {
@@ -145,7 +182,7 @@ function factsBehind(
 ): HandoffFacts {
   return {
     cardType: role === 'engineer' && fields[TEST_FAILED.key] === undefined ? 'chore' : 'story',
-    criteria: itemsOf(fields.criteria).map((line) => line.split(' ')[0]),
+    criteria: CRITERIA,
     note: noteBehind(role, fields, previous),
     designFiles: null,
     changedFiles: changedFilesBehind(role, findings),

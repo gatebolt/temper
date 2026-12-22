@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockingRun, finishedTasks, lastOf } from '../lib/team/core/decisions/card-history.ts';
-import type { DoneHandoff } from '../lib/team/core/types.ts';
-import { card, done, R1 } from './helpers/team-cards.ts';
+import type { DoneHandoff, PreviousAnswer } from '../lib/team/core/types.ts';
+import { card, done, failedQa, fixed, R1, still } from './helpers/team-cards.ts';
 
-const blockingReview = (round: number): DoneHandoff => done('reviewer', 1, round, undefined, [R1]);
-const FAILED_QA = {
-  level: '1',
-  result: 'fail',
-  criteria: ['C1 fail — no file'],
-  docs: 'pass — right',
-  screenshots: ['c1-no-file.png'],
-};
+const blockingReview = (round: number, previous: readonly PreviousAnswer[] = []): DoneHandoff =>
+  done('reviewer', 1, round, undefined, [R1], previous);
+const cleanReview = done('reviewer', 1, 2, undefined, [], [fixed(R1)]);
 
 function finished(...handoffs: DoneHandoff[]): number[] {
   return finishedTasks(card({ handoffs })).map(({ n }) => n);
@@ -44,21 +39,21 @@ test('finishedTasks: is empty when the card has no plan', () => {
 });
 
 test('blockingRun: gives the blocking results since the last clean one, whoever worked in between', () => {
-  const [second, third] = [blockingReview(3), blockingReview(4)];
-  const handoffs = [blockingReview(1), done('reviewer', 1, 2), second, done('engineer', 1, 4), third];
+  const [second, third] = [blockingReview(3), blockingReview(4, [still(R1)])];
+  const handoffs = [blockingReview(1), cleanReview, second, done('engineer', 1, 4), third];
   assert.deepEqual(blockingRun(handoffs, 'reviewer', 1, 0), [second, third]);
 });
 
 test('blockingRun: is empty after a clean result', () => {
-  assert.deepEqual(blockingRun([blockingReview(1), done('reviewer', 1, 2)], 'reviewer', 1, 0), []);
+  assert.deepEqual(blockingRun([blockingReview(1), cleanReview], 'reviewer', 1, 0), []);
 });
 
 test('blockingRun: leaves out results from before the given place', () => {
-  const second = blockingReview(2);
+  const second = blockingReview(2, [still(R1)]);
   assert.deepEqual(blockingRun([blockingReview(1), second], 'reviewer', 1, 1), [second]);
 });
 
 test('blockingRun: a failed QA counts as blocking', () => {
-  const failed = done('qa', 'card', 1, FAILED_QA);
+  const failed = failedQa(1, { product: true, docs: false });
   assert.deepEqual(blockingRun([failed], 'qa', 'card', 0), [failed]);
 });

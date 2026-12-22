@@ -26,7 +26,7 @@ export function nextRound(handoffs: readonly DoneHandoff[], role: Role, task: Ta
   return handoffs.filter((handoff) => isBy(handoff, role, task) && completesStep(handoff)).length + 1;
 }
 
-export function handoffsSince(handoffs: readonly DoneHandoff[], { at }: PlacedHandoff): readonly DoneHandoff[] {
+function handoffsSince(handoffs: readonly DoneHandoff[], { at }: PlacedHandoff): readonly DoneHandoff[] {
   return handoffs.slice(at + 1);
 }
 
@@ -36,6 +36,24 @@ export function hasWorkedSince(
   roles: readonly Role[],
 ): boolean {
   return handoffsSince(handoffs, since).some(({ role }) => roles.includes(role));
+}
+
+// A result from before the plan judged other work, such as a docs-only Chore's before its label was taken off.
+export function resultToFix({ handoffs }: CardFacts, judge: Role, fixer: Role): PlacedHandoff | null {
+  const result = lastOf(handoffs, judge, 'card');
+  if (result === null || isFromBeforeThePlan(handoffs, result)) return null;
+  const isFixed = handoffsSince(handoffs, result).some((handoff) => isBy(handoff, fixer, 'card'));
+  return isFixed ? null : result;
+}
+
+function isFromBeforeThePlan(handoffs: readonly DoneHandoff[], { at }: PlacedHandoff): boolean {
+  return at < handoffs.findIndex((handoff) => handoff.role === 'tech-lead' && completesStep(handoff));
+}
+
+export function areDocsOutdated({ handoffs }: CardFacts, docs: PlacedHandoff): boolean {
+  return handoffsSince(handoffs, docs).some(
+    ({ role, task }) => role === 'engineer' && (task !== 'card' || isBlocking(docs.handoff)),
+  );
 }
 
 export function comesAfter(later: PlacedHandoff, earlier: PlacedHandoff): boolean {
