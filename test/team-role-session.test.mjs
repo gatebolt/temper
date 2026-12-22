@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { hooksDir } from '../lib/paths.ts';
+import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { noteText } from '../lib/team/core/note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES } from '../lib/team/core/types.ts';
@@ -80,6 +81,33 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.ok(paths.length > 0);
     for (const path of paths) assert.equal(readFileSync(join(t.worktree, path), 'utf8'), noteText(NOTE));
     await session.stop();
+  });
+
+  test('every path a start message names is where that file is, from one role to the next', async () => {
+    const t = rig();
+    const roles = [
+      'researcher', 'architect', 'tech-lead', 'engineer', 'reviewer', 'tech-writer', 'qa', 'check', 'investigator',
+    ];
+    assert.deepEqual([...roles].sort(), [...ROLES].sort());
+    for (const role of roles) {
+      const session = await t.start([RESULT], t.orderFor({ role }));
+      const { sessionId } = session.order.invocation;
+      const { cwd } = await t.callOf(session);
+      const named = [...session.startMessage.matchAll(/`(\.scratch\/[^`]+)`/g)].map(([, path]) => path);
+      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff )at `([^`]+)`/gi)]
+        .map(([, path]) => path);
+      const handoff = `.scratch/export-csv/handoffs/${handoffName({ task: 1, role, round: 1, sessionId })}`;
+      assert.ok(toWrite.includes(handoff), `the ${role}'s handoff, in ${toWrite}`);
+      for (const path of named.filter((name) => !toWrite.includes(name))) {
+        assert.ok(existsSync(join(cwd, path)), `no role wrote ${path}, which the ${role} is told to read`);
+      }
+      for (const path of toWrite) {
+        const file = join(cwd, path.replace('<short-name>', 'csv-quoting'));
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, '');
+      }
+      await ended(session);
+    }
   });
 
   test('without a note there is no notes folder', async () => {
@@ -273,13 +301,14 @@ describe('a role session', { concurrency: 4 }, () => {
     await ended(session);
   });
 
-  const asRoot = { skip: process.getuid() === 0 };
-  test('a temporary folder that can not be deleted is reported, and the rest is still gone', asRoot, async (test) => {
+  test('a temporary folder that can not be deleted is reported, and the rest is still gone', {
+    skip: process.getuid() === 0,
+  }, async (testContext) => {
     const t = rig();
     const lock = 'mkdir "$TMPDIR/locked" && touch "$TMPDIR/locked/file" && chmod 500 "$TMPDIR/locked"';
     const session = await t.start([{ sh: lock }, RESULT], t.orderFor({ note: NOTE }));
     const { TMPDIR } = (await t.callOf(session)).env;
-    test.after(() => {
+    testContext.after(() => {
       chmodSync(join(TMPDIR, 'locked'), 0o700);
       rmSync(TMPDIR, { recursive: true });
     });
@@ -317,6 +346,17 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(readFileSync(stderr, 'utf8'), 'bad key ***\n');
     const reported = await t.start([{ resultEvent: { is_error: true, result: 'refused hunter2' } }]);
     assert.equal((await ended(reported)).errorText, 'refused ***');
+  });
+
+  test('a secret is redacted in the note about a clean-up step that failed', async () => {
+    const t = rig();
+    t.secrets.push('hunter2');
+    t.options.keys.endSession = async () => {
+      throw new Error('Kaneo refused hunter2');
+    };
+    await ended(await t.start([RESULT]));
+    const said = 'KAN-12 engineer: note — could not end its key: Kaneo refused ***';
+    assert.ok(t.posts.includes(said), t.posts.join('\n'));
   });
 
   test('a secret is redacted in a JSON line that was only half printed', async () => {

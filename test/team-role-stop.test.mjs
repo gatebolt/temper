@@ -31,14 +31,14 @@ after(closeRoleRigs);
 
 // Each test has a repo, a home and sessions of its own.
 describe('stopping a role session, and a failed start', { concurrency: 4 }, () => {
-  test('stop ends a hung session and the child it detached, and resolves once its files and key are gone', async (test) => {
+  test('stop ends a hung session and the child it detached, and resolves once its files and key are gone', async (testContext) => {
     const t = rig();
     const childFile = join(t.base, 'child');
     const session = await t.start([{ daemon: childFile }, { prompt: 1 }, HANG], t.orderFor({ note: NOTE }));
     await waitFor(() => session.poll().context.peakTokens === 1, 'the child to start');
     const { pid } = await t.callOf(session);
     const child = Number(readFileSync(childFile, 'utf8'));
-    test.after(() => alive(child) && process.kill(child, 'SIGKILL'));
+    testContext.after(() => alive(child) && process.kill(child, 'SIGKILL'));
     await session.stop();
     const end = session.poll();
     assert.equal(end.state, 'ended');
@@ -84,10 +84,10 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     assert.equal(end.stoppedByWatcher, false);
   });
 
-  test('a session ends although a child it left still holds its output open', async (test) => {
+  test('a session ends although a child it left still holds its output open', async (testContext) => {
     const t = rig();
     const release = join(t.base, 'release');
-    test.after(() => writeFileSync(release, ''));
+    testContext.after(() => writeFileSync(release, ''));
     const session = await t.start([{ lateLine: 'still here', after: release }, RESULT]);
     assert.deepEqual((await ended(session)).exit, { code: 0, signal: null });
     assert.equal(processesNaming(release).length, 1, 'the child still holds the output');
@@ -127,7 +127,7 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     const t = rig();
     const order = t.orderFor({ note: NOTE });
     const { sessionId, notePath } = order.invocation;
-    // The key is written whole to a .tmp file, which then can't take the place of a folder.
+    // A folder in the key file's place makes the rename fail.
     const keyFile = join(t.options.paths.state, 'keys', sessionId);
     mkdirSync(keyFile, { recursive: true });
     await assert.rejects(t.start([], order), { syscall: 'rename' });
@@ -137,13 +137,13 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     assert.deepEqual(temporaryFoldersOf(sessionId), []);
   });
 
-  test('a start whose pid file can not be written leaves no process and no file', async (test) => {
+  test('a start whose pid file can not be written leaves no process and no file', async (testContext) => {
     const t = rig();
     const order = t.orderFor({ note: NOTE });
     const { sessionId } = order.invocation;
     const { pid: pidFile } = roleSessionFiles(t.options, sessionId);
     mkdirSync(pidFile, { recursive: true });
-    test.after(() => {
+    testContext.after(() => {
       spawnSync('pkill', ['-KILL', '-f', sessionId]);
     });
     await assert.rejects(t.start([HANG], order), { code: 'EISDIR' });

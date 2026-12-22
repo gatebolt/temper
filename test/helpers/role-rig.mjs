@@ -38,7 +38,7 @@ export async function openRoleRigs() {
 }
 
 export async function closeRoleRigs() {
-  // Settled, so that a session that can't end still leaves the fake Kaneo closed and the test process free to exit.
+  // Settled, so that a stop that rejects still leaves the fake Kaneo closed.
   await Promise.allSettled([...started].map((session) => session.stop()));
   await kaneo.close();
 }
@@ -50,7 +50,6 @@ function fakeSafetyNet(base) {
   return join(base, 'safety-net');
 }
 
-// Each rig has its own repo, home, fake claude script and log.
 export function rig() {
   const base = tempDir('temper-role-');
   const home = join(base, 'home');
@@ -71,7 +70,7 @@ export function rig() {
     home, env, paths, claude, pluginDir: ROOT, now: Date.now, limits: { killGraceMs: 300 }, kaneo: { url: kaneo.url },
     secrets: () => secrets, post: (line) => posts.push(line),
   };
-  // Through `options`, as in the watcher: a post that a test makes throw throws for the keys too.
+  // Through `options`, as in the watcher: when a test makes `options.post` throw, the keys' posts throw too.
   const post = (line) => options.post(line);
   options.keys = keyManager({ login: { url: kaneo.url, ...LOGIN }, post, secrets, keysDir, board: () => undefined });
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };

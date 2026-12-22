@@ -76,6 +76,21 @@ test('a shared script is replaced whole, never emptied first', async () => {
   }
 });
 
+test('the shared git config is replaced whole, never emptied first', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+  const signAs = (name) => writeFileSync(join(t.home, '.gitconfig'), `[user]\n\tname = ${name}\n`);
+  signAs('First Name');
+  assert.equal(await runCycle(t.opts), 'ran');
+  const file = join(t.state, 'card.gitconfig');
+  const held = `${file}.held`;
+  linkSync(file, held);
+  signAs('Second Name');
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.equal(readFileSync(held, 'utf8'), '[user]\n\tname = "First Name"\n');
+  assert.equal(readFileSync(file, 'utf8'), '[user]\n\tname = "Second Name"\n');
+  assert.notEqual(statSync(file).ino, statSync(held).ino);
+});
+
 test('with no plugin dir given, the card session gets the package that runs the watcher', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
   const { pluginDir, ...opts } = t.opts;
