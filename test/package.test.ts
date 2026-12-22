@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Linter } from 'eslint';
+import { readSnapshots } from '../lib/team/worktree-snapshots.ts';
 import { readVersion } from '../lib/version.ts';
+// @ts-expect-error plain JavaScript
+import { makeRepo } from './helpers/git-fixture.mjs';
+// @ts-expect-error plain JavaScript
+import { hermeticEnv } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
@@ -93,6 +98,16 @@ test('the compiled guard itself allows and refuses', () => {
   assert.equal(reason, "temper guard: temper is the watcher's, never a card session's");
 });
 
+test('the compiled snapshot hook itself saves the state of the files', () => {
+  const worktree = makeRepo(join(base, 'snapshot-repo'));
+  const file = join(base, 'session.snapshots.jsonl');
+  const hook = [join(dist, 'bin', 'temper-worktree-snapshot'), '--worktree', worktree, '--file', file];
+  const input = JSON.stringify({ tool_name: 'Bash', tool_use_id: 'toolu_1' });
+  const r = spawnSync(process.execPath, hook, { input, encoding: 'utf8', env: hermeticEnv(base) });
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+  assert.deepEqual([...readSnapshots(file).keys()], ['toolu_1']);
+});
+
 test('no launcher names a .ts file', () => {
   for (const name of readdirSync(join(dist, 'bin'))) {
     assert.doesNotMatch(readFileSync(join(dist, 'bin', name), 'utf8'), /\.ts\b/, name);
@@ -137,6 +152,7 @@ test('the plugin folder resolves to dist from the compiled modules', async () =>
     mirrorsDir: join(base, 'm'),
     safetyNet: { dir: join(base, 'sn'), pkgDir: join(base, 'sp') },
     keyFile: join(base, 'key'),
+    snapshots: null,
   });
   assert.ok(readFileSync(out, 'utf8').includes(join(dist, 'bin', 'temper-guard')));
   const { readVersion } = await import(pathToFileURL(join(dist, 'lib', 'version.js')).href);

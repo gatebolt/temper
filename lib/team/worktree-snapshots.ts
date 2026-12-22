@@ -1,0 +1,66 @@
+import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { runGit, safeGitEnv } from '../safe-git.ts';
+
+type Snapshot = { toolUseId: string; tree: string };
+export type FileChange = { file: string; status: 'A' | 'D' | 'M' | 'T' };
+
+const git = (worktree: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
+  runGit(['-C', worktree, ...args], {
+    env: { ...safeGitEnv(), GIT_OPTIONAL_LOCKS: '0', ...env },
+    maxBuffer: Infinity,
+  });
+
+type SnapshotToSave = { worktree: string; file: string; toolUseId: string };
+
+export function saveSnapshot({ worktree, file, toolUseId }: SnapshotToSave): void {
+  const snapshot: Snapshot = { toolUseId, tree: treeOfFiles(worktree, `${file}.${toolUseId}.index`) };
+  appendFileSync(file, `${JSON.stringify(snapshot)}\n`);
+}
+
+function treeOfFiles(worktree: string, indexCopy: string): string {
+  const env = { GIT_INDEX_FILE: indexCopy };
+  try {
+    copyIndex(worktree, indexCopy);
+    git(worktree, ['add', '-A'], env);
+    return git(worktree, ['write-tree'], env).trim();
+  } finally {
+    rmSync(indexCopy, { force: true });
+  }
+}
+
+function copyIndex(worktree: string, copy: string): void {
+  const index = git(worktree, ['rev-parse', '--path-format=absolute', '--git-path', 'index']).trim();
+  const writtenAt = Math.floor(statSync(index).mtimeMs / 1000);
+  copyFileSync(index, copy);
+  // git rereads a file only when it is as new as the index: a copy that looked newer would hide a same-second edit.
+  utimesSync(copy, writtenAt, writtenAt);
+}
+
+export function readSnapshots(file: string): Map<string, string> {
+  if (!existsSync(file)) return new Map();
+  const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  return new Map(
+    lines.map((line) => {
+      const snapshot = parseSnapshot(line);
+      if (!snapshot) throw new Error(`${file} has a line that is not a snapshot: ${line}`);
+      return [snapshot.toolUseId, snapshot.tree];
+    }),
+  );
+}
+
+function parseSnapshot(line: string): Snapshot | null {
+  try {
+    const { toolUseId, tree } = JSON.parse(line) as Partial<Record<keyof Snapshot, unknown>>;
+    return typeof toolUseId === 'string' && typeof tree === 'string' ? { toolUseId, tree } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function changesBetween(worktree: string, from: string, to: string): FileChange[] {
+  const output = git(worktree, ['diff-tree', '-r', '-z', '--name-status', from, to, '--', '.', ':(exclude).scratch/']);
+  return [...output.matchAll(/([ADMT])\0([^\0]+)\0/g)].map(([, status, file]) => ({
+    file,
+    status: status as FileChange['status'],
+  }));
+}

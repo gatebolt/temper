@@ -37,6 +37,7 @@ export function onVm(
     safetyNetDir: m.safetyNet as string,
     sessionKeyFile: keyFile,
     boardAccess: 'write',
+    snapshots: null,
   });
 }
 
