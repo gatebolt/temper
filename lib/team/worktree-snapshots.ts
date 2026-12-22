@@ -3,6 +3,7 @@ import {
   copyFileSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -95,6 +96,8 @@ function refuseUncommittedEdits({ folder, commit }: NestedRepo): void {
 
 export function worktreeTree(worktree: string): string {
   const index = ownIndex(worktree);
+  // A role can delete its own TMPDIR.
+  mkdirSync(tmpdir(), { recursive: true });
   const temporary = mkdtempSync(path.join(tmpdir(), 'temper-snapshot-'));
   try {
     const copy = path.join(temporary, 'index');

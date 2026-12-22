@@ -278,6 +278,13 @@ test('the hook that fails exits 0, says why in one line on stderr and records no
   assert.equal(existsSync(card.file), false);
 });
 
+test('a role that deleted its temporary folder still has its snapshots recorded', () => {
+  const card = linkedWorktree();
+  rmSync(card.temp, { recursive: true });
+  assert.equal(runHook(card).stderr, '');
+  assert.ok(readSnapshots(card.file) instanceof Map);
+});
+
 test('a snapshot that git refuses leaves no temporary index or lock behind', () => {
   const card = linkedWorktree();
   hermeticGit(['init', '-q', join(card.worktree, 'nested')]);
