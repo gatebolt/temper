@@ -26,8 +26,7 @@ Look at data structures, queries in loops and caching.
 
 When the task has a first failing test, its recorded result shows the failure the task describes. A
 typo, a missing import or a wrong path is not that failure, so the test proved nothing yet. A first
-failing test that failed for another reason is blocking. A Chore has no
-first failing test.
+failing test that failed for another reason is blocking. A Chore has no first failing test.
 
 ```js
 // task: list the names of the given users
