@@ -1379,7 +1379,14 @@ pull request and every push to `main`, and a failure blocks nothing. To run them
 hand, choose **Actions > Evals > Run workflow**, with a case name or a pattern such as
 `engineer-*` if you don't want them all.
 
+Each run installs temper's four plugins fresh and loads them beside temper. Each eval
+runs 3 times, so a full run is 81 Claude sessions.
+
 They need the `ANTHROPIC_API_KEY` secret, and are skipped on pull requests from forks.
+Use a key from its own Claude Console workspace with a monthly spending limit. If you
+change the Claude Code version in `.github/workflows/evals.yml`, do a run to check that
+the Skill checks still read its "Launching skill:" message.
+
 The report is in the run's `eval-results` artifact. After a change to a brief,
 `node scripts/eval-prompts.ts` writes the prompts again.
 
