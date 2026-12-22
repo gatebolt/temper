@@ -67,6 +67,8 @@ A role got stuck, a session died or a tool failed. Find out why, then sort it in
 - B: the product fails. That starts an Engineer fix round.
 - C: a decision is needed. It goes to the Architect or the Tech lead, then to the user.
 
+For path C, name which of the two decides. Choose the Architect when the trouble is in the structure, and the Tech lead when it is in the plan or its tasks.
+
 Read the card, the stuck role's handoff, its error and its log. Read the repo, and look at the machine without changing it.
 
 ## When a bug needs its root cause
@@ -109,6 +111,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - path, required: "path: <value>", one of A, B, C
+- ask, required when path is C and left out otherwise: "ask: <value>", one of architect, tech-lead
 - affects, required: "affects: <value>", one of this card, every card
 - cause, required: "cause: <value>"
 - evidence, required: "evidence:" then "- <command> — <result>" lines; each command may pass or fail; an item may be "<file>:<line> — <what>"

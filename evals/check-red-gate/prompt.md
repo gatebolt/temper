@@ -79,6 +79,8 @@ Read the card, the design, the plan, the branch's full diff against the base, an
 
 Give each blocking finding the file and line where it sits, and say what is wrong in one plain sentence. Name the gate and its error when a gate fails.
 
+When you block, name who should decide what happens next. Choose the Architect when the trouble is in the structure, and the Tech lead when it is in the plan or its tasks. Your choice is used if the next Check fails too.
+
 ## Where you stop
 
 You change no file and fix nothing, even a one-line slip. A fix you make yourself would go unreviewed.
@@ -105,6 +107,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - verdict, required: "verdict: <value>", one of clean, blocking
+- ask, required when verdict is blocking and left out otherwise: "ask: <value>", one of architect, tech-lead
 - gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking
 - findings, required: "findings:" then "- <item>" lines
 

@@ -1,6 +1,6 @@
 import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
+import { askWhen, blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
 
 // A Check that finds a red gate reports it, so a blocking verdict may carry a gate that fails.
 const GATES: KeyRule = {
@@ -8,10 +8,10 @@ const GATES: KeyRule = {
   shape: 'list',
   required: true,
   proof: 'pass',
-  proofWhen: { key: VERDICT.key, value: 'blocking', proof: 'any' },
+  proofWhen: { key: VERDICT.key, values: ['blocking'], proof: 'any' },
 };
 
-const KEYS: readonly KeyRule[] = [VERDICT, GATES];
+const KEYS: readonly KeyRule[] = [VERDICT, askWhen(VERDICT.key, 'blocking'), GATES];
 
 function firstUnmatched(commands: readonly string[], counterparts: readonly string[]): string | undefined {
   const unclaimed = [...counterparts];

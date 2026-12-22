@@ -4,6 +4,10 @@ const WHOLE_NUMBER_ABOVE_ZERO = /^[1-9]\d*$/;
 
 export const VERDICT: KeyRule = { key: 'verdict', shape: 'value', required: true, choices: ['clean', 'blocking'] };
 
+export function askWhen(key: string, value: string): KeyRule {
+  return { key: 'ask', shape: 'value', required: { key, values: [value] }, choices: ['architect', 'tech-lead'] };
+}
+
 const SHA: TextFormat = { shape: '<sha>', pattern: /^[0-9a-f]{7,40}$/ };
 
 export const COMMIT: KeyRule = {

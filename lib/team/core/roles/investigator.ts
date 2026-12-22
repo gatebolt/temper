@@ -1,5 +1,6 @@
 import type { HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
+import { askWhen } from './field-checks.ts';
 
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
 const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
@@ -11,8 +12,11 @@ const ROOT_CAUSE_KEYS: readonly KeyRule[] = [
   { key: 'structure', shape: 'value', required: true, choices: ['yes', 'no'] },
 ];
 
+const PATH: KeyRule = { key: 'path', shape: 'value', required: true, choices: ['A', 'B', 'C'] };
+
 const INVESTIGATE_KEYS: readonly KeyRule[] = [
-  { key: 'path', shape: 'value', required: true, choices: ['A', 'B', 'C'] },
+  PATH,
+  askWhen(PATH.key, 'C'),
   { key: 'affects', shape: 'value', required: true, choices: ['this card', 'every card'] },
   CAUSE,
   EVIDENCE,

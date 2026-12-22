@@ -200,6 +200,31 @@ test('readDoneHandoff: the role check refuses with its reason', () => {
   assert.deepEqual(readDoneHandoff(checked, start, {}, facts), { refused: 'checked reviewer' });
 });
 
+const splitSpec = spec({
+  keys: () => [
+    { key: 'points', shape: 'value', required: true, choices: ['5', '8', '13'] },
+    { key: 'split', shape: 'list', required: { key: 'points', values: ['8', '13'] } },
+  ],
+});
+
+for (const [what, fields, reason] of [
+  ['a missing key with choices', {}, 'points is missing, expected "points: <value>", one of 5|8|13'],
+  [
+    'a key left out at one of the values that need it',
+    { points: '13' },
+    'split is missing, expected "split:" then "- <item>" lines, when points is 8 or 13',
+  ],
+  ['a key given at another value', { points: '5', split: ['a'] }, 'split is given only when points is 8 or 13'],
+] satisfies [string, Fields, string][]) {
+  test(`readDoneHandoff: ${what} is refused`, () => {
+    assert.deepEqual(readDoneHandoff(splitSpec, start, fields, facts), { refused: reason });
+  });
+}
+
+test('readDoneHandoff: a key is left out at a value that does not need it', () => {
+  assert.equal('kind' in readDoneHandoff(splitSpec, start, { points: '5' }, facts), true);
+});
+
 const reviewer = spec({ findingPrefix: 'R' });
 
 test('readDoneHandoff: findings and the answers to the note are read', () => {

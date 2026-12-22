@@ -115,6 +115,16 @@ test('a key with choices lists them', () => {
   assert.match(rulesBlock(invocation('reviewer')), /- verdict, required: "verdict: <value>", one of clean, blocking/);
 });
 
+for (const [role, condition] of [
+  ['check', 'verdict is blocking'],
+  ['investigator', 'path is C'],
+] as const) {
+  test(`the ${role} is told when to name who decides, and to leave it out otherwise`, () => {
+    const line = `- ask, required when ${condition} and left out otherwise: "ask: <value>", one of architect, tech-lead`;
+    assert.ok(rulesBlock(invocation(role)).split('\n').includes(line));
+  });
+}
+
 test('a proof key asks for the command and its result, and whether the command must fail or pass', () => {
   const block = rulesBlock(invocation('engineer'));
   assert.match(

@@ -1,5 +1,5 @@
 import { cardFilesSection, scratchDir } from './card-files.ts';
-import { shapeOf } from './conditional-keys.ts';
+import { shapeOf, whenText } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
@@ -81,11 +81,16 @@ function handoffPath({ slug, task, role, round, sessionId }: Invocation): string
 
 function keyLine(rule: KeyRule): string {
   const meaning = rule.meaning === undefined ? '' : ` (${rule.meaning})`;
-  const parts = [`- ${rule.key}${meaning}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
+  const parts = [`- ${rule.key}${meaning}, ${requirementText(rule.required)}: ${keyShape(rule)}`];
   if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
   if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
   if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));
   return parts.join('');
+}
+
+function requirementText(required: KeyRule['required']): string {
+  if (typeof required === 'boolean') return required ? 'required' : 'optional';
+  return `required ${whenText(required)} and left out otherwise`;
 }
 
 function keyShape(rule: KeyRule): string {
@@ -97,8 +102,8 @@ function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<Ke
   return allowsLocations === true ? `${exit}; an item may be "${LOCATION_ITEM_SHAPE}"` : exit;
 }
 
-function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>): string {
-  return `, or ${MUST_EXIT[proof]} when ${key} is ${value}`;
+function proofWhenRule(proofWhen: NonNullable<KeyRule['proofWhen']>): string {
+  return `, or ${MUST_EXIT[proofWhen.proof]} ${whenText(proofWhen)}`;
 }
 
 function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {

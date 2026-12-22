@@ -293,6 +293,17 @@ test("the reviewer sees the task's tests fail at the commit before it, in a work
   assert.match(reviewer, /You change no file in the card's worktree/);
 });
 
+test('the Check and the Investigator are told how to choose who decides', () => {
+  for (const name of ['check', 'investigator']) {
+    assert.match(
+      brief(name),
+      /the Architect when the trouble is in the structure, and the Tech lead when it is in the plan or its tasks/,
+      name,
+    );
+  }
+  assert.match(brief('check'), /Your choice is used if the next Check fails too\./);
+});
+
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),

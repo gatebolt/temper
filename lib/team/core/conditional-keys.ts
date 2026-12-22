@@ -1,4 +1,5 @@
-import type { KeyRule } from './types.ts';
+import { eitherOf } from './line-format.ts';
+import type { Fields, KeyCondition, KeyRule } from './types.ts';
 
 export function shapeOf({ key, shape, valueFormat, itemFormat }: KeyRule, proofItem?: string): string {
   const asValue = `"${key}: ${proofItem ?? valueFormat?.shape ?? '<value>'}"`;
@@ -7,6 +8,22 @@ export function shapeOf({ key, shape, valueFormat, itemFormat }: KeyRule, proofI
   return shape === 'list' ? asList : `${asValue} or ${asList}`;
 }
 
+export function isMet({ key, values }: KeyCondition, fields: Fields): boolean {
+  const value = fields[key];
+  return typeof value === 'string' && values.includes(value);
+}
+
+export function whenText({ key, values }: KeyCondition): string {
+  return `when ${key} is ${eitherOf(values)}`;
+}
+
+export function choicesText(choices: readonly string[]): string {
+  return `one of ${choices.join('|')}`;
+}
+
 export function missingProblem(rule: KeyRule): string {
-  return `${rule.key} is missing, expected ${shapeOf(rule)}`;
+  const parts = [`${rule.key} is missing, expected ${shapeOf(rule)}`];
+  if (rule.choices !== undefined) parts.push(choicesText(rule.choices));
+  if (typeof rule.required !== 'boolean') parts.push(whenText(rule.required));
+  return parts.join(', ');
 }
