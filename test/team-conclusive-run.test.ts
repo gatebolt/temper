@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchRun } from '../lib/team/core/conclusive-run.ts';
+import { matchRun, runsSeveralCommands, unclearOperator } from '../lib/team/core/conclusive-run.ts';
 
 const TEST = 'node --test test/a.test.ts';
 const HIDDEN_BY_TAIL = '"| tail -5" hides whether it passed or failed';
@@ -15,6 +15,8 @@ const CONCLUSIVE: [string, string, string?][] = [
   ['a folder worked out by a command', `cd $(git rev-parse --show-toplevel) && ${TEST}`],
   ['a variable before it', `CI=1 NAME="a b" ${TEST}`],
   ['a folder and a variable before it', `cd app && CI=1 ${TEST}`],
+  ['no input', `${TEST} < /dev/null`],
+  ['no input, written without a space', `${TEST} </dev/null 2>&1`],
   ['errors sent to the output', `${TEST} 2>&1`],
   ['output sent to a file', `${TEST} > out.txt`],
   ['output sent to a program', `${TEST} > >(tee out.txt; true)`],
@@ -67,9 +69,35 @@ for (const [written, logged] of OTHER_FOLDER) {
   });
 }
 
+const SAME_SETTINGS: [string, string][] = [
+  ['DB=pg', 'DB=pg'],
+  ['DB=pg', 'DB="pg"'],
+  ['DB=pg', 'CI=1'],
+  ['DB=pg', 'DB=sqlite DB=pg'],
+];
+
+for (const [written, logged] of SAME_SETTINGS) {
+  test(`conclusive: written with ${written}, run with ${logged}`, () => {
+    assert.equal(matchRun(`${written} ${TEST}`, `${logged} ${TEST}`), 'conclusive');
+  });
+}
+
+const OTHER_SETTINGS: [string, string][] = [
+  ['DB=pg', 'DB=sqlite'],
+  ['DB=pg', 'CI=1 DB=sqlite'],
+  ['DB=pg', 'DB='],
+];
+
+for (const [written, logged] of OTHER_SETTINGS) {
+  test(`other command: written with ${written}, run with ${logged}`, () => {
+    assert.equal(matchRun(`${written} ${TEST}`, `${logged} ${TEST}`), 'other-command');
+  });
+}
+
 const OTHER_COMMANDS: [string, string, string?][] = [
   ['a longer last word', 'node --test test/a.test.tsx'],
   ['one more word', `${TEST} test/b.test.ts`],
+  ['input from a file', `${TEST} < answers.txt`],
   ['a longer first word', `x${TEST}`],
   ['the command inside quotes', `echo "${TEST}"`],
   ['the command inside a comment', `ls # ${TEST}`],
@@ -95,7 +123,11 @@ const INCONCLUSIVE: [string, string, string, string?][] = [
   ['a pipe that goes on over the line', `${TEST} |\n  tail -5`, HIDDEN_BY_TAIL],
   ['a pipe that takes the errors too', `${TEST} |& tail -5`, '"|& tail -5" hides whether it passed or failed'],
   ['a command after it', `${TEST}; echo done`, '"; echo done" ran after it, so its result was replaced'],
-  ['a command after it when it passes', `${TEST} && echo ok`, '"&& echo ok" ran after it, so its result was replaced'],
+  [
+    'a command after it when it passes',
+    `${TEST} && echo ok`,
+    '"&& echo ok" came after it, so the result may not be its own',
+  ],
   ['a command on the next line', `${TEST}\necho done`, '"echo done" ran after it, so its result was replaced'],
   ['an ignored failure', `${TEST} || true`, '"|| true" makes a failure look like a pass'],
   ['the background', `${TEST} &`, IN_BACKGROUND],
@@ -115,7 +147,7 @@ const INCONCLUSIVE: [string, string, string, string?][] = [
   [
     'a written folder change with a command after it',
     `cd app && ${TEST}`,
-    `"&& ${TEST}" ran after it, so its result was replaced`,
+    `"&& ${TEST}" came after it, so the result may not be its own`,
     'cd app',
   ],
   [
@@ -150,3 +182,21 @@ test('a file being written ends at its delimiter, even one after a space', () =>
     inconclusive: '"cat << EOF" ran before it, so a failure may not be its own',
   });
 });
+
+const WRITTEN: [string, string | null, boolean][] = [
+  [TEST, null, false],
+  [`${TEST};`, null, false],
+  [`cd app && CI=1 ${TEST} 2>&1`, null, false],
+  ['node --test -t "a; b && c" x.test.ts', null, false],
+  [`pnpm lint && ${TEST}`, null, true],
+  [`cd app; ${TEST}`, ';', true],
+  [`pnpm lint && ${TEST}; true`, ';', true],
+  [`${TEST} &`, '&', false],
+];
+
+for (const [written, operator, several] of WRITTEN) {
+  test(`written as ${written}: ${operator ?? 'nothing'} makes it unclear, ${several ? 'several commands' : 'one command'}`, () => {
+    assert.equal(unclearOperator(written), operator);
+    assert.equal(runsSeveralCommands(written), several);
+  });
+}

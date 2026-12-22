@@ -5,7 +5,7 @@ export type RunMatch = 'conclusive' | 'other-command' | { inconclusive: string }
 
 export const RAN_IN_BACKGROUND = 'it ran in the background, so its result was never recorded';
 
-const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+const SETTING = /^([A-Za-z_]\w*)\+?=([^]*)$/;
 
 export function matchRun(written: string, logged: string): RunMatch {
   const writtenCommands = shellCommands(written);
@@ -15,6 +15,20 @@ export function matchRun(written: string, logged: string): RunMatch {
   if (first === -1 || !mayBeSameFolder(folderOf(writtenCommands), folderOf(ran))) return 'other-command';
   const reason = whatFollowed(ran, first, first + wanted.length - 1) ?? whatCameBefore(ran, first);
   return reason === null ? 'conclusive' : { inconclusive: reason };
+}
+
+// The operator that keeps a written command from having one clear result, however it is run.
+export function unclearOperator(written: string): string | null {
+  const commands = shellCommands(written);
+  const unclear = commands.find(({ operator }, index) => {
+    return operator === '&' || (operator !== '&&' && index < commands.length - 1);
+  });
+  return unclear?.operator ?? null;
+}
+
+export function runsSeveralCommands(written: string): boolean {
+  const commands = shellCommands(written);
+  return commands.length - folderChangesBefore(commands) > 1;
 }
 
 function folderChangesBefore(commands: readonly ShellCommand[]): number {
@@ -30,7 +44,7 @@ function folderOf(commands: readonly ShellCommand[]): string {
 }
 
 function plainFolder(word: string): string {
-  return repoPath(word.replace(/['"\\]/g, '')).replace(/(?<=.)\/+$/, '');
+  return repoPath(withoutQuotes(word)).replace(/(?<=.)\/+$/, '');
 }
 
 // The shell keeps its folder between commands, so a command with no folder of its own may have run in the other's.
@@ -48,15 +62,40 @@ function positionOf(wanted: readonly ShellCommand[], ran: readonly ShellCommand[
   return ran.findIndex((_, start) =>
     wanted.every((command, index) => {
       const candidate = ran.at(start + index);
-      if (candidate === undefined || plainText(candidate) !== plainText(command)) return false;
+      if (candidate === undefined || !isSameCommand(command, candidate)) return false;
       return index === wanted.length - 1 || candidate.operator === command.operator;
     }),
   );
 }
 
+function isSameCommand(written: ShellCommand, ran: ShellCommand): boolean {
+  if (plainText(written) !== plainText(ran)) return false;
+  const ranWith = settingsOf(ran);
+  return [...settingsOf(written)].every(([name, value]) => (ranWith.get(name) ?? value) === value);
+}
+
 function plainText({ words }: ShellCommand): string {
-  const program = words.findIndex((word) => !ASSIGNMENT.test(word));
-  return oneLine(words.slice(Math.max(program, 0)).join(' '));
+  return oneLine(words.slice(settingsBefore(words)).join(' '));
+}
+
+function settingsOf({ words }: ShellCommand): Map<string, string> {
+  return new Map(
+    words.slice(0, settingsBefore(words)).map((word) => {
+      const [, name = '', value = ''] = SETTING.exec(word) ?? [];
+      return [name, withoutQuotes(value)];
+    }),
+  );
+}
+
+function settingsBefore(words: readonly string[]): number {
+  return Math.max(
+    words.findIndex((word) => !SETTING.test(word)),
+    0,
+  );
+}
+
+function withoutQuotes(word: string): string {
+  return word.replace(/['"\\]/g, '');
 }
 
 function oneLine(text: string): string {
@@ -75,6 +114,7 @@ function whatFollowed(ran: readonly ShellCommand[], first: number, last: number)
   const following = `"${oneLine(`${operator} ${ran[hiding + 1].text}`)}"`;
   if (operator === '|' || operator === '|&') return `${following} hides whether it passed or failed`;
   if (operator === '||') return `${following} makes a failure look like a pass`;
+  if (operator === '&&') return `${following} came after it, so the result may not be its own`;
   return `${following} ran after it, so its result was replaced`;
 }
 

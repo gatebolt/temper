@@ -48,6 +48,7 @@ const CASES: [string, string, Read][] = [
     ],
   ],
   ['output redirections are left out of the words', 'a 2>&1 b > "c d" &>> e', [[['a', 'b'], null]]],
+  ['input from nowhere is left out of the words', 'a < /dev/null 0</dev/null b', [[['a', 'b'], null]]],
   ['input redirections are part of the command', 'a <b', [[['a', '<b'], null]]],
   ['output sent to a program is a redirection', 'a > >(b; c)', [[['a'], null]]],
   [

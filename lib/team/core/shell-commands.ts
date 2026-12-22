@@ -1,7 +1,8 @@
-// One simple command, and the operator that joins it to the next. Output redirections are only in its text.
+// One simple command, and the operator that joins it to the next. Only its text has the redirections that can't
+// change its result: those of its output, and no input.
 export type ShellCommand = { text: string; words: readonly string[]; operator: string | null };
 
-type Token = { kind: 'blank' | 'operator' | 'output' | 'word'; start: number; end: number };
+type Token = { kind: 'blank' | 'operator' | 'redirection' | 'word'; start: number; end: number };
 type Heredoc = { delimiter: string; indented: boolean };
 
 const BLANK = /(?:[ \t\r]|\\\r?\n)+|#[^\n]*/y;
@@ -9,7 +10,7 @@ const OPERATOR = /&&|\|\||\|&|[;|\n]|&(?!>(?!\())/y;
 const REDIRECTION = /(?:\d+|&)?(?:<<<|<<-?|<&|<>|>>|>\||>&|<|>)(?!\()/y;
 const SPACES = /(?:[ \t\r]|\\\r?\n)*/y;
 const WORD_END = /[ \t\r\n;&|]|[<>](?!\()/y;
-const SENDS_OUTPUT = /^[\d&]*>/;
+const KEEPS_THE_RESULT = /^[\d&]*>|^0?<\s*\/dev\/null$/;
 const HEREDOC = /^\d*<<(?!<)(-?)\s*([^]+)$/;
 
 // lib/guard/shell.ts drops the operators and the quotes, and throws on odd input, so it can't answer this.
@@ -57,7 +58,7 @@ function tokenAt(source: string, start: number): Token {
   const redirection = matchEnd(REDIRECTION, source, start);
   if (redirection === null) return { kind: 'word', start, end: wordEnd(source, start) };
   const end = wordEnd(source, matchEnd(SPACES, source, redirection) ?? redirection);
-  return { kind: SENDS_OUTPUT.test(source.slice(start, end)) ? 'output' : 'word', start, end };
+  return { kind: KEEPS_THE_RESULT.test(source.slice(start, end)) ? 'redirection' : 'word', start, end };
 }
 
 function matchEnd(pattern: RegExp, source: string, at: number): number | null {

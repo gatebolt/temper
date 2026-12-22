@@ -5,6 +5,7 @@ import { readHandoff, STUCK_COMMAND_KEY } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { GATES } from '../lib/team/core/roles/check.ts';
 import { RED, TESTS } from '../lib/team/core/roles/engineer.ts';
+import { VERDICT } from '../lib/team/core/roles/field-checks.ts';
 import { REPRODUCE } from '../lib/team/core/roles/investigator.ts';
 import type { CommandProof, DoneHandoff, Role, StuckHandoff } from '../lib/team/core/types.ts';
 
@@ -113,7 +114,7 @@ const WRONG_RESULT: [string, Role, CommandProof, Run, string][] = [
     'check',
     gate(),
     run(LINT, 'failed'),
-    'does not count: it failed, but it must pass. Give "verdict: blocking", with a finding that explains it',
+    `does not count: it failed, but it must pass. Give "${VERDICT.key}: blocking", with a finding that explains it`,
   ],
   [
     'a command that should show the bug',
@@ -180,7 +181,7 @@ test('a first failure is refused when the task has no test files', () => {
 });
 
 const CODE_FIRST = {
-  refused: `${RED.key}: a.ts had already changed when test/a.test.ts first failed. Undo your changes to the code, run ${A} so that it fails, then put the code back`,
+  refused: `${RED.key}: a.ts had already changed when ${A} failed. Undo your changes to the code, run ${A} so that it fails, then put the code back`,
 };
 
 test('code changed before the first failing test is refused by name', () => {
@@ -202,12 +203,12 @@ test('a failure from before the test was written does not excuse an early code c
   assert.deepEqual(engineer([run(A, 'failed'), run(A, 'failed', ['a.ts', 'test/a.test.ts']), passedLast]), CODE_FIRST);
 });
 
-test('of two test files in one command, one written first is enough, and is the one named', () => {
+test('of two test files in one command, one written first is enough', () => {
   const both = `${A} test/b.test.ts`;
   const proof = [mustFail(both), mustPass()];
   assert.equal(engineer([run(both, 'failed', ['test/b.test.ts']), passedLast], proof), null);
   assert.deepEqual(engineer([run(both, 'failed', ['a.ts', 'test/b.test.ts']), passedLast], proof), {
-    refused: `${RED.key}: a.ts had already changed when test/b.test.ts first failed. Undo your changes to the code, run ${both} so that it fails, then put the code back`,
+    refused: `${RED.key}: a.ts had already changed when ${both} failed. Undo your changes to the code, run ${both} so that it fails, then put the code back`,
   });
 });
 
@@ -277,6 +278,74 @@ test('a chore whose tests only passed after a change is refused', () => {
 test('a story does not need its tests to pass before the first change', () => {
   assert.equal(engineer([passedLast], [mustPass()]), null);
 });
+
+test('a gate that ran with one setting does not prove it with another', () => {
+  const gates = ['DB=pg pnpm test', 'DB=sqlite pnpm test'].map((command) => ({ ...gate(), command }));
+  assert.deepEqual(problem('check', gates, [run('DB=pg pnpm test', 'passed')]), {
+    refused: `${GATES.key}: DB=sqlite pnpm test is not in the session's log. Run exactly that on its own`,
+  });
+});
+
+test('a written command with no one clear result has to be written another way, then is accepted', () => {
+  const unclear = `cd app; ${A}`;
+  const clear = `cd app && ${A}`;
+  const ranAsWritten = run(unclear, 'passed');
+  assert.deepEqual(engineer([failedFirst, ranAsWritten], [mustFail(), mustPass(unclear)]), {
+    refused: `${TESTS.key}: ${unclear} can't have one clear result, because of its ";". Change the line: list each command on its own line, and join a folder change to its command with &&. Then run each one as listed`,
+  });
+  assert.equal(engineer([failedFirst, ranAsWritten, run(clear, 'passed')], [mustFail(), mustPass(clear)]), null);
+});
+
+test('a first failure of several commands has to be the test alone, then is accepted', () => {
+  const both = `pnpm lint && ${A}`;
+  const bothFailed = run(both, 'failed', ['test/a.test.ts'], ['a.ts']);
+  assert.deepEqual(engineer([bothFailed, passedLast], [mustFail(both), mustPass()]), {
+    refused: `${RED.key}: ${both} runs several commands, so the failure may be another one's. List the test alone, with only "cd <folder> &&" or a setting before it. If it never ran like that, run it ${UNCHANGED_CODE}`,
+  });
+  assert.equal(engineer([bothFailed, passedLast, failedFirst, passedLast]), null);
+});
+
+test('a reproducing command of several commands has to be the failing one alone, then is accepted', () => {
+  const both = { ...reproduce, command: `pnpm build; ${A}` };
+  const bothFailed = run(both.command, 'failed');
+  assert.deepEqual(problem('investigator', [both], [bothFailed]), {
+    refused: `${REPRODUCE.key}: ${both.command} runs several commands, so the failure may be another one's. List the command that shows the bug alone, with only "cd <folder> &&" or a setting before it. If it never ran like that, run it`,
+  });
+  assert.equal(problem('investigator', [reproduce], [bothFailed, run(A, 'failed')]), null);
+});
+
+test('commands joined with && may pass together', () => {
+  const both = `pnpm lint && ${A}`;
+  assert.equal(engineer([failedFirst, run(both, 'passed')], [mustFail(), mustPass(both)]), null);
+});
+
+test('a test that failed on the committed files after its last pass needs its cause fixed, then is accepted', () => {
+  const passedThenEdited = run(A, 'passed', ['a.ts'], ['a.ts']);
+  assert.deepEqual(engineer([failedFirst, passedThenEdited, run(A, 'failed', ['a.ts'])]), {
+    refused: `${TESTS.key}: ${A} does not count: it failed, but it must pass. Fix the cause and run it again, then commit`,
+  });
+  assert.equal(engineer([failedFirst, passedThenEdited, run(A, 'failed', ['a.ts'], ['a.ts']), passedLast]), null);
+});
+
+test('a gate that failed on the committed files after its last pass needs a blocking verdict, then is accepted', () => {
+  const runs = [run(LINT, 'passed', [], ['a.ts']), run(LINT, 'failed')];
+  assert.deepEqual(problem('check', [gate()], runs), {
+    refused: `${GATES.key}: ${LINT} does not count: it failed, but it must pass. Give "${VERDICT.key}: blocking", with a finding that explains it`,
+  });
+  assert.equal(problem('check', [gate('any')], runs), null);
+});
+
+for (const [what, runs] of [
+  ['before the last pass', [run(A, 'failed'), run(A, 'passed', [], ['a.ts'])]],
+  ['on files that changed again', [run(A, 'passed', [], ['a.ts']), run(A, 'failed', [], ['a.ts'])]],
+  ['with no clear result', [run(A, 'passed', [], ['a.ts']), run(`pnpm lint && ${A}`, 'failed')]],
+] satisfies [string, Run[]][]) {
+  test(`a failure ${what} does not hide that a file changed after the pass`, () => {
+    assert.deepEqual(engineer(runs, [mustPass()]), {
+      refused: `${TESTS.key}: a.ts changed after ${A} last passed. Run it again, then commit`,
+    });
+  });
+}
 
 const REFUSED_FIRST_TRIES: [string, Run[]][] = [
   ['the code came first', [run(A, 'failed', ['a.ts', 'test/a.test.ts']), passedLast]],

@@ -1,4 +1,4 @@
-import { matchRun, RAN_IN_BACKGROUND } from './conclusive-run.ts';
+import { matchRun, RAN_IN_BACKGROUND, runsSeveralCommands, unclearOperator } from './conclusive-run.ts';
 import { STUCK_COMMAND_KEY } from './handoff.ts';
 import type { LoggedExit } from './logged-commands.ts';
 import { testFilesIn } from './proof.ts';
@@ -25,6 +25,7 @@ type Recorded<R extends Run> = R & { changes: Changes };
 
 const RULES: readonly Rule[] = [
   everySkillWasLoaded,
+  everyCommandIsWrittenToHaveOneResult,
   everyCommandHasAClearResult,
   everyFirstFailureHadItsTestWritten,
   oneTestFailedBeforeAnyCodeChanged,
@@ -57,6 +58,23 @@ function everySkillWasLoaded({ role }: DoneHandoff, { skills }: Evidence): Proof
   return {
     refused: `the skill ${missing} was not loaded. Load it and check your work against it, then hand over again`,
   };
+}
+
+function everyCommandIsWrittenToHaveOneResult({ proof }: DoneHandoff): ProofProblem | null {
+  return firstProblem(proof, ({ key, command, mustExit }) => {
+    if (mustExit === 'fail' && runsSeveralCommands(command)) {
+      const [alone, when] =
+        key === RED.key ? ['the test', ` ${WHILE_CODE_IS_UNCHANGED}`] : ['the command that shows the bug', ''];
+      return {
+        refused: `${key}: ${command} runs several commands, so the failure may be another one's. List ${alone} alone, with only "cd <folder> &&" or a setting before it. If it never ran like that, run it${when}`,
+      };
+    }
+    const operator = unclearOperator(command);
+    if (operator === null) return null;
+    return {
+      refused: `${key}: ${command} can't have one clear result, because of its "${operator}". Change the line: list each command on its own line, and join a folder change to its command with &&. Then run each one as listed`,
+    };
+  });
 }
 
 function everyCommandHasAClearResult({ proof }: DoneHandoff, { runs }: Evidence): ProofProblem | null {
@@ -101,10 +119,9 @@ function oneTestFailedBeforeAnyCodeChanged({ proof }: DoneHandoff, { runs, testF
   const cameFirst = (run: Recorded<FailedTest>) =>
     hadItsTestWritten(run) && codeFilesIn(run.changes.before).length === 0;
   return needOneRun(failures, cameFirst, (recorded) => {
-    const [{ changes, tests, written }] = recorded.filter(hadItsTestWritten);
+    const [{ changes, written }] = recorded.filter(hadItsTestWritten);
     const [code] = codeFilesIn(changes.before);
-    const test = tests.find((file) => changes.before.includes(file));
-    return `${RED.key}: ${code} had already changed when ${test} first failed. Undo your changes to the code, run ${written} so that it fails, then put the code back`;
+    return `${RED.key}: ${code} had already changed when ${written} failed. Undo your changes to the code, run ${written} so that it fails, then put the code back`;
   });
 }
 
@@ -115,7 +132,12 @@ function nothingChangedAfterTheLastPass({ proof }: DoneHandoff, { runs }: Eviden
       fittingRuns(claim, runs),
       ({ changes }) => changes.after.length === 0,
       (recorded) => {
-        const [changed] = recorded[recorded.length - 1].changes.after;
+        const last = recorded[recorded.length - 1];
+        const laterRuns = runs.slice(runs.indexOf(last) + 1);
+        if (laterRuns.some((run) => hasClearResult(claim, run) && run.changes?.after.length === 0)) {
+          return `${key}: ${command} does not count: ${wrongResult(claim)}`;
+        }
+        const [changed] = last.changes.after;
         const ended = mustExit === 'any' ? 'ran' : 'passed';
         return `${key}: ${changed} changed after ${command} last ${ended}. Run it again, then commit`;
       },
@@ -155,6 +177,10 @@ function claimsOf(proof: readonly CommandProof[], ...keys: readonly string[]): C
 
 function fits({ command, mustExit }: CommandProof, run: Run): boolean {
   return FITTING_EXITS[mustExit].includes(run.exit) && matchRun(command, run.command) === 'conclusive';
+}
+
+function hasClearResult(claim: CommandProof, run: Run): boolean {
+  return fits({ ...claim, mustExit: 'any' }, run);
 }
 
 function fittingRuns(claim: CommandProof, runs: readonly Run[]): Run[] {
