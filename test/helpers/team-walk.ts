@@ -17,7 +17,7 @@ import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { aboutText, expectedAbout, headerLine, replyTo } from '../../lib/team/core/header.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
-import type { CardType, Handoff, Role } from '../../lib/team/core/types.ts';
+import type { CardType, Handoff, HandoffFacts, Role } from '../../lib/team/core/types.ts';
 import { card, COUNTERS } from './team-cards.ts';
 
 export const SETTINGS: TeamSettings = { questionsPerTask: 3, questionsPerCard: 3, quietMinutes: 15 };
@@ -43,7 +43,7 @@ export const WAITING: Counters = { ...COUNTERS, waiting: [ENGINEER_WAITING] };
 const SESSION_COST_USD = 0.5;
 
 const MOST_STEPS = 40;
-const ONE_TASK: readonly PlanTask[] = [
+export const ONE_TASK: readonly PlanTask[] = [
   { n: 1, name: 'Write the CSV', model: 'Haiku', reason: 'one file', files: ['lib/csv.ts'], criteria: ['C1', 'C2'] },
 ];
 
@@ -102,14 +102,22 @@ export function exampleText(role: Role, example: number): string {
   return ROLE_SPECS[role].examples[example].text;
 }
 
-export function handoffOf(session: Session, text: string, cardType: CardType): Handoff {
-  const { role, note, reviewRange } = session;
-  const example =
-    ROLE_SPECS[role].examples.find((candidate) => candidate.text === text) ?? ROLE_SPECS[role].examples[0];
-  const facts = { ...example.facts, cardType, note, reviewRange };
+export function handoffOf(
+  session: Session,
+  text: string,
+  cardType: CardType,
+  exampleFacts: HandoffFacts = factsOfExample(session.role, text),
+): Handoff {
+  const { note, reviewRange } = session;
+  const facts = { ...exampleFacts, cardType, note, reviewRange };
   const handoff = readHandoff(handoffName(session), addressed(session, text, cardType), facts);
   if ('refused' in handoff) throw new Error(handoff.refused);
   return handoff;
+}
+
+function factsOfExample(role: Role, text: string): HandoffFacts {
+  const { examples } = ROLE_SPECS[role];
+  return (examples.find((example) => example.text === text) ?? examples[0]).facts;
 }
 
 // An example names its own card's work, so its header and range are made this session's.
@@ -130,7 +138,6 @@ function cleanText(role: Role, cardType: CardType): string {
 
 function passedQaText(): string {
   return exampleText('qa', 0)
-    .replace('level: 2', 'level: 1')
     .replace('result: fail', 'result: pass')
     .replace(/^summary: .*$/m, 'summary: Tried the export as a user, and both criteria pass.')
     .replace(/^- C2 fail .*$/m, '- C2 pass — a field with a comma stays in one column')
@@ -151,7 +158,7 @@ export function handoffsAfter({ handoffs }: CardFacts, event: Event): CardFacts[
   return event.result.kind === 'done' ? [...handoffs, event.result] : handoffs;
 }
 
-function labelsAfter(labels: readonly string[], actions: readonly Action[]): string[] {
+export function labelsAfter(labels: readonly string[], actions: readonly Action[]): string[] {
   return actions.reduce<string[]>(
     (kept, action) => {
       if (action.kind === 'label') return [...kept, action.name];

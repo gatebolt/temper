@@ -28,7 +28,7 @@ import {
   withFaultsLast,
   withoutDocsOnlyTeam,
 } from './waiting-sessions.ts';
-import { ON_HOLD } from './why-nothing-starts.ts';
+import { ON_HOLD, whyCardWaits } from './why-nothing-starts.ts';
 
 export function start(
   facts: CardFacts,
@@ -72,7 +72,7 @@ function restartsFor(plan: SessionPlan, counters: Counters): Restart[] {
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
   if (counters.onHold)
-    return stayOnHold(facts, { ...counters, waiting, owedToUser: withNote(counters.owedToUser, blocked) });
+    return startNothing(facts, { ...counters, waiting, owedToUser: withNote(counters.owedToUser, blocked) }, ON_HOLD);
   const stopped = stopRunning(
     { ...counters, waiting, askedUser: questionOf(blocked), onHold: true },
     { because: 'the card was Blocked', isStuck: false },
@@ -89,12 +89,13 @@ function withNote(owed: readonly Blocked[], blocked: Blocked): readonly Blocked[
   return owed.some((note) => blockedText(note) === text) ? owed : [...owed, blocked];
 }
 
-function stayOnHold(facts: CardFacts, counters: Counters): Decision {
-  return precededBy(roleLabelChanges(facts, null), wait(counters, ON_HOLD));
+function startNothing(facts: CardFacts, counters: Counters, reason: string): Decision {
+  return precededBy(roleLabelChanges(facts, null), wait(counters, reason));
 }
 
 export function nextAction(facts: CardFacts, before: Counters, baseMerged = false): Decision {
-  if (before.onHold) return stayOnHold(facts, before);
+  const whyItWaits = whyCardWaits(facts, before);
+  if (whyItWaits !== null) return startNothing(facts, before, whyItWaits);
   const [owed, ...owedToUser] = before.owedToUser;
   if (owed !== undefined) return block(facts, { ...before, owedToUser }, owed, null);
   const counters = withoutDocsOnlyTeam(facts, before);

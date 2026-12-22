@@ -91,6 +91,33 @@ const fixRoundFacts: HandoffFacts = {
   },
 };
 
+const checkFixHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'summary: The README now gives the command that works, which fixes C1.',
+  'commit: 93fa0b6',
+  'docs:',
+  '- README.md',
+  'previous:',
+  '- C1 fixed',
+  'done',
+  '',
+].join('\n');
+
+const checkFixFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  cardType: 'chore',
+  changedFiles: ['README.md'],
+  note: {
+    from: 'check',
+    to: 'tech-writer',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'check-blocking',
+    findings: [{ id: 'C1', severity: 'blocking', location: 'README.md:12', text: 'npm start is not a script here' }],
+  },
+};
+
 const nothingToWrite = [
   'from: tech-writer',
   'to: watcher',
@@ -111,5 +138,6 @@ export const techWriter: RoleSpec = {
     { task: 'card', round: 1, text: writtenHandoff, facts: docsFacts },
     { task: 'card', round: 1, text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] } },
     { task: 'card', round: 2, text: fixRoundHandoff, facts: fixRoundFacts },
+    { task: 'card', round: 2, text: checkFixHandoff, facts: checkFixFacts },
   ],
 };

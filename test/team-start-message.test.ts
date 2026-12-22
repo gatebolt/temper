@@ -79,8 +79,16 @@ test('each session sees exactly one example, the one that best matches it', () =
 test("a session that matches no example closely gets the role's first", () => {
   const block = rulesBlock(invocation('qa', { cardType: 'bug' }));
   assert.equal(examplesIn(block), 1);
-  assert.match(block, /^level: 2$/m);
+  assert.match(block, /^level: 1$/m);
 });
+
+const checkNote: Note = {
+  from: 'check',
+  to: 'tech-writer',
+  about: { role: null, task: 'card', round: 2 },
+  reason: 'check-blocking',
+  findings: [{ id: 'C1', severity: 'blocking', location: 'README.md:3', text: 'the command does not exist' }],
+};
 
 for (const [what, role, note, shown] of [
   ['an Architect asked a question', 'architect', questionTo('architect'), /^to: engineer\n[^`]*^answer: /m],
@@ -92,6 +100,7 @@ for (const [what, role, note, shown] of [
   ],
   ['a Tech lead asked a question', 'tech-lead', questionTo('tech-lead'), /^to: engineer\n[^`]*^answer: /m],
   ['a Tech lead who decides', 'tech-lead', decisionFor('tech-lead'), /^to: watcher\n[^`]*^answer: /m],
+  ['a Tech writer who fixes what the Check found', 'tech-writer', checkNote, /^docs:\n[^`]*^previous:\n- C1 fixed$/m],
   ['an Investigator who looks', 'investigator', quietNote, /^look: working\nprogress: no\ncause: /m],
 ] satisfies [string, Role, Note, RegExp][]) {
   test(`${what} is shown the example written for its note`, () => {

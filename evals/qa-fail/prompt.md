@@ -131,7 +131,7 @@ from: qa
 to: watcher
 about: the whole card, round 1
 summary: Tried the export as a user, and it fails because a comma splits a field into two columns.
-level: 2
+level: 1
 result: fail
 criteria:
 - C1 pass — the export downloads with a header row

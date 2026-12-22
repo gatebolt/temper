@@ -99,7 +99,7 @@ const failedHandoff = [
   'to: watcher',
   'about: the whole card, round 1',
   'summary: Tried the export as a user, and it fails because a comma splits a field into two columns.',
-  'level: 2',
+  'level: 1',
   'result: fail',
   'criteria:',
   '- C1 pass — the export downloads with a header row',
@@ -116,7 +116,7 @@ const levelNote: Note = {
   to: 'qa',
   about: { role: null, task: 'card', round: 1 },
   reason: 'qa-level',
-  level: 2,
+  level: 1,
 };
 
 export const qa: RoleSpec = {

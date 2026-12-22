@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -19,13 +19,7 @@ import {
   type RoleContext,
   type RoleSpec,
 } from '../lib/team/core/types.ts';
-
-const BRIEFS = new URL('../lib/team/briefs/', import.meta.url);
-const SHARED = 'shared';
-
-function brief(name: string): string {
-  return readFileSync(new URL(`${name}.md`, BRIEFS), 'utf8');
-}
+import { brief, BRIEFS, SHARED } from './helpers/team-briefs.ts';
 
 function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => word !== '' && word !== RULES_MARKER).length;

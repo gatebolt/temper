@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { ownQaNote } from '../lib/team/core/decisions/step-notes.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import type { Note, NoteHeader } from '../lib/team/core/types.ts';
 import { assertRefused, facts, read, type Read } from './helpers/card-handoff.ts';
@@ -195,3 +196,9 @@ for (const [what, lines, reason] of [
     assertRefused(read('check', [...lines, 'gates:', ...gates, 'findings: none']), 'check', reason);
   });
 }
+
+test('the example QA is shown gives the level that a card asks of it', () => {
+  const note = ownQaNote(undefined)(1);
+  assert.ok(note?.reason === 'qa-level');
+  for (const { text } of ROLE_SPECS.qa.examples) assert.match(text, new RegExp(`^level: ${note.level}$`, 'm'));
+});

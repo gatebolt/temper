@@ -31,7 +31,7 @@ import {
   textOf,
   UNKNOWN_EVENT,
 } from './helpers/team-decision.ts';
-import { asks } from './helpers/team-scene.ts';
+import { answers, asks, change, finish, openScene, play, readBy } from './helpers/team-scene.ts';
 import { endOf, startedIn, WAITING } from './helpers/team-walk.ts';
 
 const ANSWERED = answered('take the label off');
@@ -312,6 +312,22 @@ test('a card moved to Ready while it still depends on a Blocked card does not go
   const ended = decided(ENDED, facts, ready.counters);
   assert.equal(startedIn(ended), undefined);
   assert.equal(sessionOf(decided(CLAIMED, PLANNED_CARD, ended.counters)).role, 'engineer');
+});
+
+test('a card whose dependency is Blocked during a session starts nothing after it, and goes on once claimed again', () => {
+  const facts = { ...PLANNED_CARD, labels: ['role:engineer'], dependsOnBlocked: true };
+  const ended = decided(endOf(ENGINEER, ENGINEER_DONE), facts, ENGINEER_RUNNING);
+  assert.deepEqual(kinds(ended).slice(-2), ['unlabel', 'wait']);
+  const handoffs = [...PLANNED, ENGINEER_DONE];
+  assert.equal(sessionOf(decided(CLAIMED, { handoffs }, ended.counters)).role, 'reviewer');
+});
+
+test('the answer of an expert waits while a card that this one depends on is Blocked', () => {
+  const asking = finish(openScene(PLANNED_CARD), asks('architect', 'Which file?'));
+  const waited = finish(change(asking, { dependsOnBlocked: true }), answers('its own'));
+  assert.equal(startedIn(waited.last), undefined);
+  const again = play(change(waited, { dependsOnBlocked: false }), CLAIMED);
+  assert.ok(readBy(again).includes('answer: its own'));
 });
 
 test('an answer the card has already taken is not taken again', () => {

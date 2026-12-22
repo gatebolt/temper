@@ -35,11 +35,11 @@ export const STUCK: Handoff = {
 };
 export const QUESTION: Handoff = { ...ENGINEER_DONE, kind: 'question', to: 'architect', questions: ['Which file?'] };
 
-export function kinds({ actions }: Decision): Action['kind'][] {
+export function kinds({ actions }: { actions: readonly Action[] }): Action['kind'][] {
   return actions.map(({ kind }) => kind);
 }
 
-export function textOf({ actions }: Decision, kind: 'block' | 'comment'): string {
+export function textOf({ actions }: { actions: readonly Action[] }, kind: 'block' | 'comment'): string {
   const found = actions.find((action) => action.kind === kind);
   return found !== undefined && 'text' in found ? found.text : '';
 }
