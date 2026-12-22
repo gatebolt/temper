@@ -7,12 +7,14 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { appendSnapshot, filesBetween, readSnapshots, worktreeTree } from '../lib/team/worktree-snapshots.ts';
 import { makeRepo } from './helpers/git-fixture.mjs';
@@ -297,6 +299,124 @@ test('snapshots taken at once, while the role commits, disturb neither each othe
     ids.map((id) => [id, tree]),
   );
   assert.deepEqual(readdirSync(card.temp), []);
+});
+
+function withSubmodule() {
+  const card = linkedWorktree();
+  const library = makeRepo(join(card.base, 'library'), { files: { 'b.txt': 'one\n' } });
+  // Only this command may clone from a local path.
+  git(card.worktree, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'sub');
+  git(card.worktree, 'commit', '-qm', 'submodule');
+  return { ...card, nested: join(card.worktree, 'sub') };
+}
+
+function withNestedRepo() {
+  const card = linkedWorktree();
+  return { ...card, nested: makeRepo(join(card.worktree, 'sub'), { files: { 'b.txt': 'one\n' } }) };
+}
+
+const nestedEdits: Record<string, (nested: string) => void> = {
+  'an edited file': (nested) => write(nested, 'b.txt', 'two\n'),
+  'an untracked file': (nested) => write(nested, 'new.txt', 'new\n'),
+  'an untracked file its config hides': (nested) => {
+    git(nested, 'config', 'status.showUntrackedFiles', 'no');
+    write(nested, 'new.txt', 'new\n');
+  },
+  'an edited file marked --assume-unchanged': (nested) => {
+    git(nested, 'update-index', '--assume-unchanged', 'b.txt');
+    write(nested, 'b.txt', 'two\n');
+  },
+  'an edited file and no .git': (nested) => {
+    write(nested, 'b.txt', 'two\n');
+    rmSync(join(nested, '.git'), { recursive: true });
+  },
+};
+
+for (const [kind, make] of Object.entries({ submodule: withSubmodule, 'nested repo': withNestedRepo })) {
+  for (const [edit, apply] of Object.entries(nestedEdits)) {
+    // Without its .git, an untracked nested repo is an ordinary folder.
+    if (kind === 'nested repo' && edit.endsWith('no .git')) continue;
+    test(`a ${kind} with ${edit} writes no entry and is named`, () => {
+      const card = make();
+      apply(card.nested);
+      const r = runHook(card);
+      assert.deepEqual([r.status, r.stdout], [0, '']);
+      assert.match(r.stderr, /^temper worktree snapshot: .*\/card\/sub .*\n$/);
+      assert.equal(existsSync(card.file), false);
+      assert.deepEqual(readdirSync(card.temp), []);
+    });
+  }
+
+  test(`a clean ${kind} gives a tree, and shows as changed once it is on another commit`, () => {
+    const { worktree, nested } = make();
+    const seen = whatTheRoleSees(nested);
+    const clean = worktreeTree(worktree);
+    assert.deepEqual(whatTheRoleSees(nested), seen);
+    git(worktree, 'config', 'diff.ignoreSubmodules', 'all');
+    git(worktree, 'config', 'submodule.sub.ignore', 'all');
+    write(nested, 'b.txt', 'two\n');
+    git(nested, 'commit', '-qam', 'two');
+    assert.deepEqual(filesBetween(worktree, clean, worktreeTree(worktree)), ['sub']);
+  });
+}
+
+test('a submodule that was never checked out does not stop a snapshot', () => {
+  const { base, worktree } = withSubmodule();
+  const other = join(base, 'other');
+  git(worktree, 'worktree', 'add', '-q', '--detach', other);
+  assert.deepEqual(readdirSync(join(other, 'sub')), []);
+  assert.equal(worktreeTree(other), committedTree(other));
+});
+
+test("a worktree inside its clone that lost its .git is not recorded as the clone's", () => {
+  const card = linkedWorktree();
+  const inside = join(card.base, 'clone', '.claude', 'worktrees', 'x');
+  git(join(card.base, 'clone'), 'worktree', 'add', '-q', '--detach', inside);
+  assert.equal(runHook(card, { worktree: inside }).stderr, '');
+  rmSync(card.file);
+  rmSync(join(inside, '.git'));
+  const r = runHook(card, { worktree: inside });
+  assert.deepEqual([r.status, r.stdout], [0, '']);
+  assert.match(r.stderr, /^temper worktree snapshot: .*\/worktrees\/x .*\n$/);
+  assert.equal(existsSync(card.file), false);
+});
+
+test('a worktree given through a symlink is recorded', () => {
+  const card = linkedWorktree();
+  const link = join(card.base, 'link');
+  symlinkSync(card.worktree, link);
+  assert.equal(worktreeTree(link), committedTree(card.worktree));
+});
+
+test("a same-size edit with its old time put back is seen, whatever the repo's config says", async () => {
+  const { worktree } = linkedWorktree();
+  git(worktree, 'config', 'core.trustctime', 'false');
+  git(worktree, 'config', 'core.checkStat', 'minimal');
+  const edited = join(worktree, 'edited.txt');
+  const longAgo = 1_700_000_000;
+  utimesSync(edited, longAgo, longAgo);
+  git(worktree, 'add', 'edited.txt');
+  // The change time is compared in whole seconds.
+  await setTimeout(1100);
+  write(worktree, 'edited.txt', 'new\n');
+  utimesSync(edited, longAgo, longAgo);
+  assert.equal(git(worktree, 'show', `${worktreeTree(worktree)}:edited.txt`), 'new\n');
+});
+
+test("a repo that splits its index gets no new file in the role's git folder", () => {
+  const { worktree } = linkedWorktree();
+  write(worktree, 'edited.txt', 'changed\n');
+  const sharedIndexes = () => whatTheRoleSees(worktree).gitFolder.filter((name) => name.startsWith('sharedindex.'));
+
+  git(worktree, 'config', 'core.splitIndex', 'true');
+  worktreeTree(worktree);
+  assert.deepEqual(sharedIndexes(), []);
+
+  git(worktree, 'update-index', '--split-index');
+  const seen = whatTheRoleSees(worktree);
+  assert.equal(sharedIndexes().length, 1);
+  assert.deepEqual(filesBetween(worktree, 'HEAD', worktreeTree(worktree)), ['edited.txt']);
+  assert.deepEqual(whatTheRoleSees(worktree), seen);
 });
 
 test('a snapshots file that is missing or is a folder is unreadable, with the reason', () => {

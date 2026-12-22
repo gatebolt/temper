@@ -5,18 +5,35 @@ import {
   lstatSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { runGit, safeGit, safeGitEnv } from '../safe-git.ts';
+import { runGit, safeGitEnv } from '../safe-git.ts';
 
 type Snapshot = { toolUseId: string; tree: string };
 
-function copyIndex(worktree: string, copy: string): void {
-  const index = safeGit(worktree, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+// The role can write its repo's config: these keep it from hiding an edit, or from adding a file to its git folder.
+const FIXED_CONFIG = ['-c', 'core.trustctime=true', '-c', 'core.checkStat=default', '-c', 'core.splitIndex=false'];
+
+const git = (worktree: string, args: string[], options: { env?: NodeJS.ProcessEnv; input?: string } = {}) =>
+  runGit([...FIXED_CONFIG, '-C', worktree, ...args], { maxBuffer: Infinity, ...options });
+
+// A folder that lost its own .git is, to git, part of the repo around it.
+function ownIndex(worktree: string): string {
+  const topLevel = `${realpathSync.native(worktree)}\n`;
+  const found = git(worktree, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-path', 'index']);
+  if (!found.startsWith(topLevel)) {
+    throw new Error(`${worktree} is not a git worktree of its own: git found ${found.split('\n')[0]}`);
+  }
+  return found.slice(topLevel.length).replace(/\n$/, '');
+}
+
+function copyIndex(index: string, copy: string): void {
   if (!existsSync(index)) return;
   const writtenAt = Math.floor(statSync(index).mtimeMs / 1000);
   copyFileSync(index, copy);
@@ -28,7 +45,7 @@ const isOnDisk = (file: string) => lstatSync(file, { throwIfNoEntry: false }) !=
 
 // `git ls-files -v` tags an assume-unchanged file with a small letter and a skip-worktree one with S.
 function filesGitSkips(worktree: string, env: NodeJS.ProcessEnv): string[] {
-  return runGit(['-C', worktree, 'ls-files', '-v', '-z'], { env, maxBuffer: Infinity })
+  return git(worktree, ['ls-files', '-v', '-z'], { env })
     .split('\0')
     .filter((line) => /^[a-zS] /.test(line))
     .map((line) => line.slice(2));
@@ -41,19 +58,43 @@ function stopSkippingFilesOnDisk(worktree: string, env: NodeJS.ProcessEnv): void
   const input = skipped.map((name) => `${name}\0`).join('');
   // git clears only one kind of mark in a call.
   for (const unmark of ['--no-assume-unchanged', '--no-skip-worktree']) {
-    runGit(['-C', worktree, 'update-index', unmark, '-z', '--stdin'], { env, input });
+    git(worktree, ['update-index', unmark, '-z', '--stdin'], { env, input });
+  }
+}
+
+type NestedRepo = { folder: string; commit: string };
+
+function nestedRepos(worktree: string, env: NodeJS.ProcessEnv): NestedRepo[] {
+  return git(worktree, ['ls-files', '--stage', '-z'], { env })
+    .split('\0')
+    .flatMap((line) => {
+      const [, commit, name] = /^160000 (\w+) \d\t([^]+)$/.exec(line) ?? [];
+      return name ? [{ folder: path.join(worktree, name), commit }] : [];
+    });
+}
+
+// A submodule that was never checked out is an empty folder.
+const isCheckedOut = ({ folder }: NestedRepo) => isOnDisk(folder) && readdirSync(folder).length > 0;
+
+// The tree holds a nested repo as a commit id alone, so edits in it that are not committed would go unseen.
+function refuseUncommittedEdits({ folder, commit }: NestedRepo): void {
+  const tree = worktreeTree(folder);
+  if (tree !== git(folder, ['rev-parse', `${commit}^{tree}`]).trim()) {
+    throw new Error(`${folder} is a nested git repo with uncommitted changes, which a snapshot can't hold`);
   }
 }
 
 export function worktreeTree(worktree: string): string {
+  const index = ownIndex(worktree);
   const temporary = mkdtempSync(path.join(tmpdir(), 'temper-snapshot-'));
   try {
-    const index = path.join(temporary, 'index');
-    copyIndex(worktree, index);
-    const env = { ...safeGitEnv(), GIT_INDEX_FILE: index };
+    const copy = path.join(temporary, 'index');
+    copyIndex(index, copy);
+    const env = { ...safeGitEnv(), GIT_INDEX_FILE: copy };
     stopSkippingFilesOnDisk(worktree, env);
-    runGit(['-C', worktree, 'add', '-A', '--sparse'], { env });
-    return runGit(['-C', worktree, 'write-tree'], { env }).trim();
+    git(worktree, ['add', '-A', '--sparse'], { env });
+    nestedRepos(worktree, env).filter(isCheckedOut).forEach(refuseUncommittedEdits);
+    return git(worktree, ['write-tree'], { env }).trim();
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -85,8 +126,8 @@ export function readSnapshots(file: string): Map<string, string> | { unreadable:
 }
 
 export function filesBetween(worktree: string, from: string, to: string): string[] {
-  const names = ['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to, '--', '.', ':(exclude).scratch/'];
-  return runGit(['-C', worktree, ...names])
+  const options = ['-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none'];
+  return git(worktree, ['diff-tree', ...options, from, to, '--', '.', ':(exclude).scratch/'])
     .split('\0')
     .filter(Boolean);
 }
