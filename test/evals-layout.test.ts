@@ -126,7 +126,7 @@ test('the prompts and notes are what the invocations generate', () => {
 
 const HANDOFF_FOLDER = /(?:^|\/)handoffs\/[^/]+\.md$/;
 
-type ScaffoldHandoff = { from: string; text: string };
+type ScaffoldHandoff = { location: string; text: string };
 
 async function scaffoldHandoffs(dir: string): Promise<ScaffoldHandoff[]> {
   const workspace = tempDir('scaffold-');
@@ -135,12 +135,12 @@ async function scaffoldHandoffs(dir: string): Promise<ScaffoldHandoff[]> {
   if (!existsSync(scratch)) return [];
   return readdirSync(scratch, { recursive: true, encoding: 'utf8' })
     .filter((path) => HANDOFF_FOLDER.test(path))
-    .map((path) => ({ from: `${basename(dir)} ${path}`, text: readFileSync(join(scratch, path), 'utf8') }));
+    .map((path) => ({ location: `${basename(dir)} ${path}`, text: readFileSync(join(scratch, path), 'utf8') }));
 }
 
-function refusalOf({ from, text }: ScaffoldHandoff): string[] {
+function refusalOf({ location, text }: ScaffoldHandoff): string[] {
   const read = readLines(text);
-  return 'refused' in read ? [`${from}: ${read.refused}`] : [];
+  return 'refused' in read ? [`${location}: ${read.refused}`] : [];
 }
 
 test('every handoff a case scaffold writes has lines the parser reads', async () => {

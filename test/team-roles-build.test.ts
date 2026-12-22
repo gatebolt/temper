@@ -27,8 +27,10 @@ test('the building roles load their skills', () => {
 });
 
 const COMMIT = 'commit: 9f8e7d6';
-const TEST_FAILED = ['test-failed-before-code:', '- node --test test/csv.test.ts — 1 fail'];
-const TEST_PASSED = ['test-passed-after-code:', '- node --test test/csv.test.ts — 3 pass'];
+const FAILING_RUN = '- node --test test/csv.test.ts — 1 fail';
+const PASSING_RUN = '- node --test test/csv.test.ts — 3 pass';
+const TEST_FAILED = ['test-failed-before-code:', FAILING_RUN];
+const TEST_PASSED = ['test-passed-after-code:', PASSING_RUN];
 
 function engineer(lines: string[], changes: Partial<HandoffFacts> = {}): ReturnType<typeof readHandoff> {
   const start = startLines('engineer', { about: 'task 1, round 1' });
@@ -89,7 +91,7 @@ test('Engineer: a failing test on a chore is refused', () => {
 });
 
 test('Engineer: the old test keys are refused by name', () => {
-  const read = engineer([COMMIT, 'red:', TEST_FAILED[1], 'tests:', TEST_PASSED[1]]);
+  const read = engineer([COMMIT, 'red:', FAILING_RUN, 'tests:', PASSING_RUN]);
   assertEngineerRefused(
     read,
     'unknown keys red, tests; the keys are commit, test-failed-before-code, test-passed-after-code',
