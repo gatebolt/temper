@@ -1,5 +1,5 @@
 // A card never stops, starts or sets up the watcher, itself or through npm, node and the like. A temper-board started
-// that way is rechecked, so the board's rules hold however it is started.
+// through them is rechecked, so the board's rules apply to it too.
 import path from 'node:path';
 import { deny } from './deny.ts';
 import { SHELLS } from './shell.ts';
@@ -49,7 +49,7 @@ const withoutVersion = (word: string) => word.replace(/(?<=[^/])@[^/]*$/, '');
 const nameOf = (word: string) =>
   path.basename(withoutVersion(/(^|\/)bin\/temper\.[jt]s$/.test(word) ? word.slice(0, -3) : word));
 
-// Its file counts in any folder: a repo can have a temper.ts of its own, hardly a temper-board.ts.
+// Unlike temper.ts, temper-board.ts counts in any folder, as a repo is unlikely to have its own.
 export const isBoardCommand = (word: string) => /^temper-board(\.[jt]s)?$/.test(nameOf(word));
 
 const refuseName = (name: string) => deny(`${name} is the watcher's, never a card session's`);

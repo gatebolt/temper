@@ -193,7 +193,7 @@ type OutputReader = {
   finalReport(): { isError: boolean; errorText: string } | null;
   lastStrayLine(): string | null;
 };
-readSessionOutput(): OutputReader
+sessionOutputReader(): OutputReader
 promptTokensOf(usage: PromptUsage): number | null   // lib/relay.ts: input + cache creation + cache read
 sessionUsage(home: string, sessionId: string, env: NodeJS.ProcessEnv): Usage | null   // lib/transcripts.ts
 ```
@@ -220,7 +220,7 @@ sessionUsage(home: string, sessionId: string, env: NodeJS.ProcessEnv): Usage | n
 - Modify: `lib/team/core/card-files.ts`, `lib/session.ts` (export `SessionExit`), `lib/watch/refusals.ts`, `lib/watch/card-run.ts`, `test/helpers/fake-claude.mjs`
 
 **Interfaces:**
-- Consumes: `sessionSpawn` (Task 2), `readSessionOutput` and `sessionUsage` (Task 4).
+- Consumes: `sessionSpawn` (Task 2), `sessionOutputReader` and `sessionUsage` (Task 4).
 - Produces: `startRole` and its types, as in Code design; `notePathFor({ slug, task, role, round, sessionId }): string`, giving `.scratch/<slug>/notes/<handoff name>`; `missingClaude(command: string, code: unknown): ClaudeMissing | null`, used by `card-run.ts` too; `roleSessionFiles(options, sessionId)`, giving `settings`, `pid` and `stderr` paths in the `cards` folder.
 
 - [ ] **Step 1: Extend the fake `claude`.** A prompt that is not `/temper:card …` takes its script by session id. New actions: `{prompt: tokens}` and `{compact: tokens | null}`, in the shape Claude Code prints. The hermetic git helper is loaded only by an action that runs git, because a role's `TMPDIR` is its own folder. `role-rig.mjs` starts from the archive's, without snapshots, `landOnBase`, `roleInput` and `startCommit`.
@@ -279,6 +279,6 @@ After every gate has passed and the whole-branch review is clean, before the pul
 - [ ] **Step 2: Put this build in `~/temper-121-live`,** packed on the Mac and unpacked there with its checksum compared. The installed temper is not replaced.
 - [ ] **Step 3: Run the nine roles** with a script that calls `startRole` on temper-rig-ts cards RIGTS-27 to RIGTS-29, under one key manager. For each, record the ending, peak, window, compactions, usage and time from `poll()`. Compare the peak with one worked out from the transcript by separate code. Check that one role was refused a board write by the guard, and that no note, folder, key or settings file is left.
 - [ ] **Step 4: Run the tenth session,** a Researcher on Sonnet with `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` and a job that reads enough to pass it. It must show at least one compaction with its size, and the same in the transcript.
-- [ ] **Step 5: Add the real `compact_boundary` line** it printed, ids replaced, to `test/fixtures/team/`, with a test that `readSessionOutput` reads it. Commit `feat(TEMPER-121): read a real compaction message`.
+- [ ] **Step 5: Add the real `compact_boundary` line** it printed, ids replaced, to `test/fixtures/team/`, with a test that `sessionOutputReader` reads it. Commit `feat(TEMPER-121): read a real compaction message`.
 - [ ] **Step 6: Start the watcher again** and check `temper status`. Write the results, cost and anything not tested on TEMPER-121.
 - [ ] A failure gets at most two fix rounds. After that, stop and tell the user.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { readSessionOutput, type OutputReader } from '../lib/team/core/session-output.ts';
+import { sessionOutputReader, type OutputReader } from '../lib/team/core/session-output.ts';
 
 const MAIN = 'claude-main';
 const init = { type: 'system', subtype: 'init', model: MAIN, claude_code_version: '2.1.0', plugins: [] };
@@ -17,7 +17,7 @@ const compaction = { type: 'system', subtype: 'compact_boundary', compact_metada
 const result = (fields: object = {}) => ({ type: 'result', subtype: 'success', is_error: false, ...fields });
 
 function reading(...events: object[]): OutputReader {
-  const output = readSessionOutput();
+  const output = sessionOutputReader();
   for (const event of events) output.readLine(JSON.stringify(event));
   return output;
 }
@@ -133,31 +133,31 @@ for (const line of [
   '{"type":"assistant","message":{"content":[{"type":"text","text":[{"toString":1,"valueOf":1}]}]}}',
 ]) {
   test(`the line ${line} does not throw and is no stray line`, () => {
-    const output = readSessionOutput();
+    const output = sessionOutputReader();
     output.readLine(line);
     assert.equal(output.lastStrayLine(), null);
   });
 }
 
 test('a line that is not JSON is a stray line and no activity, and a blank line does not replace it', () => {
-  const output = readSessionOutput();
+  const output = sessionOutputReader();
   assert.deepEqual(output.readLine('Error: cannot start'), { isActivity: false });
   assert.deepEqual(output.readLine(''), { isActivity: false });
   assert.equal(output.lastStrayLine(), 'Error: cannot start');
 });
 
 test('an event is activity', () => {
-  assert.deepEqual(readSessionOutput().readLine(JSON.stringify(init)), { isActivity: true });
+  assert.deepEqual(sessionOutputReader().readLine(JSON.stringify(init)), { isActivity: true });
 });
 
 test('usage and versions are unknown before Claude says them', () => {
-  const output = readSessionOutput();
+  const output = sessionOutputReader();
   assert.equal(output.usage(), null);
   assert.equal(output.versions(), null);
 });
 
 test('the recorded session with two results gives its peak, window, usage, versions and final report', () => {
-  const output = readSessionOutput();
+  const output = sessionOutputReader();
   const recorded = readFileSync(new URL('./fixtures/team/stream-two-results.jsonl', import.meta.url), 'utf8');
   for (const line of recorded.trimEnd().split('\n')) assert.deepEqual(output.readLine(line), { isActivity: true });
   assert.deepEqual(output.context(), { peakTokens: 32_176, windowTokens: 1_000_000, compactions: [] });

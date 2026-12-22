@@ -47,20 +47,23 @@ function isJson(text: string): boolean {
   }
 }
 
+function forgetStaleReport(soFar: ReadSoFar): void {
+  soFar.finalReport = null;
+}
+
 function readUser(soFar: ReadSoFar, event: ClaudeEvent): void {
-  // A session can start another turn after a result, which then says nothing about how the session ended.
-  if (!isFromHelper(event)) soFar.finalReport = null;
+  if (!isFromHelper(event)) forgetStaleReport(soFar);
 }
 
 function readAssistant(soFar: ReadSoFar, event: ClaudeEvent): void {
   if (isFromHelper(event)) return;
-  soFar.finalReport = null;
+  forgetStaleReport(soFar);
   soFar.context = withPrompt(soFar.context, promptTokensOf(event.message?.usage ?? {}) ?? 0);
 }
 
 function readSystem(soFar: ReadSoFar, event: ClaudeEvent): void {
   if (event.subtype === 'init') {
-    soFar.finalReport = null;
+    forgetStaleReport(soFar);
     soFar.mainModel = textOrNull(event.model);
   }
   if (event.subtype === 'compact_boundary') {
@@ -101,7 +104,7 @@ function readLine(soFar: ReadSoFar, text: string): { isActivity: boolean } {
   return { isActivity: activity };
 }
 
-export function readSessionOutput(): OutputReader {
+export function sessionOutputReader(): OutputReader {
   const soFar: ReadSoFar = {
     context: NO_CONTEXT,
     usage: null,

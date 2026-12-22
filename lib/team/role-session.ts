@@ -12,7 +12,7 @@ import { firstLine } from '../watch/text.ts';
 import { notePathFor } from './core/card-files.ts';
 import type { ContextSize } from './core/context-size.ts';
 import { noteText } from './core/note.ts';
-import { readSessionOutput, type OutputReader } from './core/session-output.ts';
+import { sessionOutputReader, type OutputReader } from './core/session-output.ts';
 import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
 import type { RoleOrder, TeamContext } from './role-command.ts';
 
@@ -77,7 +77,7 @@ async function startProcess({ team, order, prompt, temporaryFolder }: Preparatio
   const { file: keyFile } = await options.keys.sessionKey({ ticket, sessionId, projectId });
   const command = roleCommand(team, order, { prompt, keyFile, temporaryFolder });
   const { pid: pidFile, stderr: stderrLog } = roleSessionFiles(options, sessionId);
-  const output = readSessionOutput();
+  const output = sessionOutputReader();
   const startedAt = options.now();
   let lastActivityAt = startedAt;
   const session = startSession({

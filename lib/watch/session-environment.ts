@@ -44,6 +44,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
   });
 
 // Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.
+// Sessions share the wrappers, hooks and git config, and may be running during a rewrite, hence writeWhole.
 function writeWrappers(o: Options) {
   const dir = wrapperDir(o.home);
   mkdirSync(dir, { recursive: true });
