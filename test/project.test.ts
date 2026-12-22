@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { CLAUDE_MIN } from '../lib/preflight.cjs';
 import { PLUGINS } from '../lib/vm/checks.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,4 +64,9 @@ test("the README's install adds each pinned marketplace at its commit before it 
     const pinned = INSTALL.indexOf(`/plugin marketplace add ${repo}@${ref}\n`);
     assert.ok(pinned !== -1 && pinned < temper, repo);
   }
+});
+
+test("the README's minimum Claude Code is the one temper checks for", () => {
+  const minimums = [...README.matchAll(/Claude Code(?:\]\([^)]*\))?\s+(\d+\.\d+\.\d+) or newer/g)].map((m) => m[1]);
+  assert.deepEqual(minimums, [CLAUDE_MIN.join('.'), CLAUDE_MIN.join('.')]);
 });
