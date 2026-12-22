@@ -12,6 +12,7 @@ import type { CardFacts, Counters, Decision } from './types.ts';
 import { firstStart, withAnswersSetAside, withoutWaiting } from './waiting-sessions.ts';
 
 type Split = { pieces: readonly SplitPiece[] };
+type LateRefusal = Refusal & { sessionId: string };
 
 export function isSplit({ fields }: DoneHandoff): boolean {
   return fields[SPLIT.key] !== undefined;
@@ -30,9 +31,15 @@ function withSplitRefused(ending: Ending, refusal: Refusal): Ending {
   return { ...ending, event, stopping: null, how: refusedText(refusal.refused), isRefusedSplit: true };
 }
 
-export function splitToActOn(facts: CardFacts, { refusedSplit }: Counters): Split | Refusal | null {
+export function withSplitRefusedFor(counters: Counters, sessionId: string): Counters {
+  return { ...counters, sessionsWithRefusedSplit: [...counters.sessionsWithRefusedSplit, sessionId] };
+}
+
+export function splitToActOn(facts: CardFacts, counters: Counters): Split | LateRefusal | null {
   const latest = latestOfTechLead(facts);
-  return latest === undefined || latest.sessionId === refusedSplit ? null : splitOf(facts, latest);
+  if (latest === undefined || counters.sessionsWithRefusedSplit.includes(latest.sessionId)) return null;
+  const split = splitOf(facts, latest);
+  return split !== null && 'refused' in split ? { ...split, sessionId: latest.sessionId } : split;
 }
 
 function splitOf(facts: CardFacts, handoff: DoneHandoff): Split | Refusal | null {
@@ -71,11 +78,11 @@ export function splitCard(facts: CardFacts, counters: Counters, pieces: readonly
 }
 
 // The card may have changed since the split was written, so its session is not there to be tried again.
-export function withSplitTriedAgain(facts: CardFacts, counters: Counters, { refused }: Refusal): Counters {
+export function withSplitTriedAgain(facts: CardFacts, counters: Counters, late: LateRefusal): Counters {
+  const { refused, sessionId } = late;
   const session = planSession(facts, 'tech-lead', NO_NOTE, 'The split does not fit the card any more.');
   return {
-    ...counters,
-    refusedSplit: latestOfTechLead(facts)?.sessionId ?? null,
+    ...withSplitRefusedFor(counters, sessionId),
     failures: [refusedText(refused)],
     waiting: [...counters.waiting, { ...firstStart(session), because: refused, restartAs: 'handoff-refused' }],
   };

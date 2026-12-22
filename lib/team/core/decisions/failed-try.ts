@@ -4,6 +4,7 @@ import { isRefusal, waitingAfter, wasStopped, type Ending } from './how-session-
 import { block } from './next-action.ts';
 import { pauseOrTakeNextAction, pausedBefore } from './pause-or-next-action.ts';
 import { aboutSession } from './session-plans.ts';
+import { withSplitRefusedFor } from './split-card.ts';
 import type { Blocked, CardFacts, Counters, Decision, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
 
@@ -23,7 +24,7 @@ export function countFailedTry(facts: CardFacts, counters: Counters, ending: End
 }
 
 export function refuseSplit(facts: CardFacts, before: Counters, ending: Ending): Decision {
-  const counters = { ...before, refusedSplit: ending.session.sessionId };
+  const counters = withSplitRefusedFor(before, ending.session.sessionId);
   return facts.isSplitPiece ? askAboutPiece(facts, counters, ending) : countFailedTry(facts, counters, ending);
 }
 

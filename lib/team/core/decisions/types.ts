@@ -103,8 +103,8 @@ export type Counters = {
   // Their session has started; one that is dropped before it finished opens them again.
   handledChangeRequests: readonly string[];
   limitSaid: boolean;
-  // The session whose split was refused: it stays refused, however the card changes.
-  refusedSplit: string | null;
+  // Their splits stay refused, however the card changes.
+  sessionsWithRefusedSplit: readonly string[];
   split: boolean;
   closed: boolean;
 };
@@ -133,7 +133,7 @@ export const NEW_CARD: Counters = {
   taskStarts: [],
   handledChangeRequests: [],
   limitSaid: false,
-  refusedSplit: null,
+  sessionsWithRefusedSplit: [],
   split: false,
   closed: false,
 };

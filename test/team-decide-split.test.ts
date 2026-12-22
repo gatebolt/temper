@@ -258,6 +258,32 @@ test('after two refused splits, a move and an answer both start the Tech lead, t
   ]);
 });
 
+test('no refused split comes back after a third one, a claim and a card that an old one fits', () => {
+  const answeredOnce = play(refusedTwice(), answered('C4 goes with the import'));
+  const third = finish(answeredOnce, splits(EXPORT, HALF_IMPORT));
+  assert.equal(workerIn(third), 'tech-lead card r1');
+  assert.deepEqual(third.last.counters.waiting, []);
+  const claimed = play(play(third, CLAIMED), PARKED);
+  const smaller = change(finishRunning(claimed, writesNothing, { end: STOPPED }), {
+    criteria: BIG_CARD_CRITERIA.slice(0, 3),
+  });
+  const again = play(smaller, CLAIMED);
+  assert.deepEqual(kinds(again.last), ['label', 'start']);
+  assert.equal(workerIn(again), 'tech-lead card r1');
+  assert.deepEqual(again.last.counters.waiting, []);
+});
+
+test('a split that stopped fitting stays refused, though it fits again when a later one is refused', () => {
+  const parked = finishRunning(play(planning(), PARKED), splits(EXPORT, IMPORT), { end: STOPPED });
+  const bigger = play(change(parked, { criteria: [...BIG_CARD_CRITERIA, 'C5'] }), MOVED_TO_READY);
+  const crashed = finish(bigger, writesNothing, { end: { kind: 'died', error: 'killed' } });
+  const asBefore = change(play(crashed, answered('C5 is gone')), { criteria: BIG_CARD_CRITERIA });
+  const again = finish(asBefore, splits(EXPORT, HALF_IMPORT));
+  assert.equal(splitIn(again), undefined);
+  assert.equal(workerIn(again), 'tech-lead card r1');
+  assert.deepEqual(again.last.counters.waiting, []);
+});
+
 test('a refused split is not made when the card is smaller by then', () => {
   const smaller = change(refusedTwice(), { criteria: BIG_CARD_CRITERIA.slice(0, 3) });
   assert.equal(workerIn(play(smaller, MOVED_TO_READY)), 'tech-lead card r1');
@@ -334,4 +360,22 @@ test('a Tech lead that crashes after a refused split has the usual options', () 
   const again = finish(planning(), splits(EXPORT, HALF_IMPORT));
   const blocked = finish(again, writesNothing, { end: { kind: 'died', error: 'killed' } });
   assertBlocks(blocked.last, /A: fix what made it fail/);
+});
+
+test('after the block of a split piece, each Ready starts the Tech lead, and only a new split blocks again', () => {
+  const blocked = finish(planning({ isSplitPiece: true }), splits(...PIECES));
+  const again = play(blocked, MOVED_TO_READY);
+  assert.equal(workerIn(again), 'tech-lead card r1');
+  const blockedAgain = finish(again, splits(...PIECES));
+  assertBlocks(blockedAgain.last, /already a piece of a bigger card/);
+  const smaller = play(change(blockedAgain, { criteria: ['C1', 'C2'] }), MOVED_TO_READY);
+  assert.equal(workerIn(smaller), 'tech-lead card r1');
+});
+
+test('a second split of a piece, written while the card is parked, is told at Ready, and the next Ready starts the Tech lead', () => {
+  const again = play(finish(planning({ isSplitPiece: true }), splits(...PIECES)), MOVED_TO_READY);
+  const parked = finishRunning(play(again, PARKED), splits(...PIECES), { end: STOPPED });
+  const told = play(parked, MOVED_TO_READY);
+  assertBlocks(told.last, /already a piece of a bigger card/);
+  assert.equal(workerIn(play(told, MOVED_TO_READY)), 'tech-lead card r1');
 });
