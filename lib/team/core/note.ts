@@ -1,7 +1,5 @@
 import type { Finding, QaLevel, Role } from './types.ts';
 
-export type { QaLevel } from './types.ts';
-
 export type Note =
   | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
   | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }

@@ -18,12 +18,13 @@ export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
 export type HandoffFacts = {
   cardType: CardType;
-  criteria: string[];            // the card's acceptance criterion ids, e.g. ['C1', 'C2']
-  note: Note | null;             // the note this session was started with (type from note.ts)
-  designFiles: string[] | null;  // the design's paths; null when the card has no design
-  changedFiles: string[];        // files this session's commits changed (for the Reviewer: the reviewed range)
-  reviewRange: string | null;    // the Engineer's commits under review, '<from>..<to>'
-  gates: string[];               // the repo's Gates line, split on '; '
+  criteria: string[];
+  note: Note | null;
+  designFiles: string[] | null;
+  // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
+  changedFiles: string[];
+  reviewRange: `${string}..${string}` | null;
+  gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
 export type KeyRule = { key: string; shape: 'value' | 'list'; required: boolean; choices?: readonly string[]; proof?: CommandProof['mustExit'] };
