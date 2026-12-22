@@ -4,116 +4,24 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { keyManager } from '../lib/keys.ts';
-import { statePaths } from '../lib/paths.ts';
 import { reapLeftover } from '../lib/session.ts';
 import { noteText } from '../lib/team/core/note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { notePathFor, sessionFiles } from '../lib/team/role-command.ts';
-import { startRole } from '../lib/team/role-session.ts';
 import { readSessionLog } from '../lib/team/session-log.ts';
 import { readSnapshots } from '../lib/team/worktree-snapshots.ts';
 import { alive } from './helpers/alive.mjs';
-import { IDENTITY } from './helpers/board-fixture.mjs';
-import { fakeClaude } from './helpers/fake-claude.mjs';
-import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
-import { makeRepo } from './helpers/git-fixture.mjs';
-import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { tempDir } from './helpers/temp-dir.ts';
+import { hermeticGit } from './helpers/hermetic.mjs';
+import { closeRoleRigs, ended, openRoleRigs, RESULT, rig, ROOT, until } from './helpers/role-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 const HANG = { sleep: 600_000 };
-const RESULT = { result: { input_tokens: 5, output_tokens: 7 } };
 const NOTE = { reason: 'answer', text: 'Use the second option.' };
 const FILES_OF_A_SESSION = ['settings.json', 'settings.context.json', 'settings.env.sh'];
 
-let kaneo;
-let sessionsMade = 0;
-const running = new Set();
+before(openRoleRigs);
+after(closeRoleRigs);
 
-before(async () => {
-  sealProcessEnv();
-  kaneo = await startFakeKaneo({ token: 'tok-owner', keyRequestsPerMinute: Infinity });
-});
-after(async () => {
-  await Promise.all([...running].map((session) => session.stop()));
-  await kaneo.close();
-});
-
-const newSessionId = () => `${String(++sessionsMade).padStart(8, '0')}-0000-4000-8000-000000000000`;
-
-function fakeSafetyNet(base) {
-  const bin = join(base, 'safety-net', 'node_modules', 'cc-safety-net', 'dist', 'bin');
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'cc-safety-net.js'), '');
-  return join(base, 'safety-net');
-}
-
-function rig() {
-  const base = tempDir('temper-role-');
-  const home = join(base, 'home');
-  const clone = makeRepo(join(base, 'clone'), { files: { '.gitignore': '.scratch/\n', 'a.txt': 'one\n' } });
-  const worktree = join(clone, '.claude', 'worktrees', 'export-csv');
-  hermeticGit(['-C', clone, 'worktree', 'add', '-q', '-b', 'feat/KAN-12-export-csv', worktree]);
-  const log = join(base, 'claude.jsonl');
-  const scriptFile = join(base, 'script.json');
-  const env = hermeticEnv(base, {
-    PATH: process.env.PATH, HOME: home, FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: log, ...IDENTITY,
-  });
-  const secrets = [];
-  const posts = [];
-  const post = (line) => posts.push(line);
-  const paths = statePaths(home);
-  const keysDir = join(paths.state, 'keys');
-  const options = {
-    home, env, paths, post, claude: fakeClaude(join(base, 'bin')), pluginDir: ROOT, now: Date.now,
-    limits: { killGraceMs: 300 }, kaneo: { url: kaneo.url }, secrets: () => secrets,
-    keys: keyManager({ login: { url: kaneo.url, ...LOGIN }, post, secrets, keysDir, board: () => undefined }),
-  };
-  const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
-  const orderFor = ({ note = null, ...changes } = {}) => {
-    const named = { slug: 'export-csv', task: 1, role: 'engineer', round: 1, sessionId: newSessionId() };
-    const invocation = {
-      ...named, ticket: 'KAN-12', base: 'main', cardType: 'story', reviewRange: null, gates: [],
-      note, notePath: note && notePathFor(named), ...changes,
-    };
-    const startCommit = hermeticGit(['-C', worktree, 'rev-parse', 'HEAD']).trim();
-    return { invocation, model: 'Sonnet', cardId: 'c_1', worktree, startCommit };
-  };
-  const scripts = {};
-  const start = async (actions, order = orderFor()) => {
-    scripts[order.invocation.sessionId] = actions;
-    writeFileSync(scriptFile, JSON.stringify(scripts));
-    const session = await startRole(context, order);
-    running.add(session);
-    return session;
-  };
-  const calls = () =>
-    existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
-  const callOf = async (session) => {
-    const { sessionId } = session.order.invocation;
-    const find = () => calls().find((call) => call.env.TEMPER_SESSION_ID === sessionId);
-    await waitFor(find, 'claude to start');
-    return find();
-  };
-  const heldKeys = () => (existsSync(keysDir) ? readdirSync(keysDir) : []);
-  const keyLeftInKaneo = (sessionId) => kaneo.state.keys.some((key) => key.name?.endsWith(sessionId.slice(0, 8)));
-  const logOf = ({ order }) => {
-    const folder = join(home, '.claude', 'projects', worktree.replace(/[^A-Za-z0-9]/g, '-'));
-    return join(folder, `${order.invocation.sessionId}.jsonl`);
-  };
-  return { base, home, worktree, options, context, posts, secrets, orderFor, start, callOf, heldKeys, keyLeftInKaneo, logOf };
-}
-
-async function ended(session) {
-  await waitFor(() => session.poll().state === 'ended', 'the session to end');
-  return session.poll();
-}
-
-const until = (file) => ({ sh: `while [ ! -e '${file}' ]; do sleep 0.01; done` });
 const foldersOf = (sessionId) => readdirSync(tmpdir()).filter((name) => name.startsWith(`temper-${sessionId}-`));
 
 function assertNothingLeft(t, { invocation, worktree }) {
