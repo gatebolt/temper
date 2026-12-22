@@ -1,7 +1,7 @@
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-parts.ts';
-import type { Model, Refusal } from './types.ts';
+import type { CardType, Model, Refusal } from './types.ts';
 
 export type PlanTask = {
   n: number;
@@ -13,7 +13,7 @@ export type PlanTask = {
   criteria: string[];
 };
 
-type PlanAgainst = { designFiles: string[] | null; criteria: string[] };
+type PlanAgainst = { cardType: CardType; designFiles: string[] | null; criteria: string[] };
 type Section = { n: number; name: string; lines: string[] };
 type PathsKey = 'Files' | 'Tests';
 type FixedKey = 'Model' | PathsKey | 'Criteria';
@@ -51,6 +51,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
     tasks.push(task);
   }
   const problem =
+    noTestsProblem(tasks, against.cardType) ??
     designProblem(tasks, against.designFiles) ??
     unknownCriterionProblem(tasks, against.criteria) ??
     coverageProblem(tasks, against.criteria);
@@ -148,6 +149,14 @@ function readFixedLine(n: number, lines: readonly string[], key: FixedKey): { va
   if (found === undefined) return { refused: `task ${n} has no "${start}" line` };
   if (second !== undefined) return { refused: `task ${n} has two "${start}" lines` };
   return { value: found.slice(start.length).trim() };
+}
+
+function noTestsProblem(tasks: readonly PlanTask[], cardType: CardType): string | null {
+  if (cardType === 'chore') return null;
+  const untested = tasks.find(({ tests }) => tests.length === 0);
+  return untested === undefined
+    ? null
+    : `task ${untested.n}: "${NO_TESTS_LINE}" is only for a chore's task. List the test files it adds or changes`;
 }
 
 function designProblem(tasks: readonly PlanTask[], designFiles: readonly string[] | null): string | null {

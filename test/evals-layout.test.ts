@@ -130,7 +130,7 @@ test('every plan a scaffold writes is one the parser reads', () => {
   const read = cases().filter(({ dir, name, evalCase }) => {
     const plan = join(scaffolded(dir), planPath(evalCase.invocation.slug));
     if (!existsSync(plan)) return false;
-    const tasks = readPlan(readFileSync(plan, 'utf8'), evalCase.facts);
+    const tasks = readPlan(readFileSync(plan, 'utf8'), { ...evalCase.facts, cardType: evalCase.invocation.cardType });
     assert.ok(!('refused' in tasks), `${name}: ${'refused' in tasks ? tasks.refused : ''}`);
     return true;
   });

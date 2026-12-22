@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readPlan } from '../lib/team/core/plan.ts';
+import type { CardType } from '../lib/team/core/types.ts';
 
-const AGAINST = { designFiles: ['lib/csv.ts', './lib/old.ts', 'test/csv.test.ts'], criteria: ['C1', 'C2'] };
+const STORY: CardType = 'story';
+const AGAINST = {
+  cardType: STORY,
+  designFiles: ['lib/csv.ts', './lib/old.ts', 'test/csv.test.ts'],
+  criteria: ['C1', 'C2'],
+};
 const MODEL = '- Model: Sonnet — a new module';
 const FILES = '- Files: lib/csv.ts, test/csv.test.ts';
 const TESTS = '- Tests: test/csv.test.ts';
@@ -37,7 +43,7 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
     '### Task 2: the button',
     '- Model: Opus – the hard part',
     FILES,
-    NO_TESTS,
+    TESTS,
     '- Criteria: C2',
     '',
   ].join('\n');
@@ -57,16 +63,34 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
       model: 'Opus',
       reason: 'the hard part',
       files: ['lib/csv.ts', 'test/csv.test.ts'],
-      tests: [],
+      tests: ['test/csv.test.ts'],
       criteria: ['C2'],
     },
   ]);
 });
 
 test('readPlan: a card with no design takes any file', () => {
-  const read = readPlan(task(1, MODEL, '- Files: any/where.ts', NO_TESTS, CRITERIA), { ...AGAINST, designFiles: null });
+  const read = readPlan(task(1, MODEL, '- Files: any/where.ts', '- Tests: any/where.ts', CRITERIA), {
+    ...AGAINST,
+    designFiles: null,
+  });
   assert.ok(!('refused' in read));
   assert.deepEqual(read[0].files, ['any/where.ts']);
+});
+
+test("readPlan: a chore's task may change no test", () => {
+  const read = readPlan(task(1, MODEL, FILES, NO_TESTS, CRITERIA), { ...AGAINST, cardType: 'chore' });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.deepEqual(read[0].tests, []);
+});
+
+test('readPlan: a task with no tests is refused on every card but a chore', () => {
+  const markdown = `${WHOLE}\n${task(2, MODEL, FILES, NO_TESTS, CRITERIA)}`;
+  for (const cardType of ['story', 'improvement', 'bug', 'spike'] as const) {
+    assert.deepEqual(readPlan(markdown, { ...AGAINST, cardType }), {
+      refused: `task 2: "- Tests: none" is only for a chore's task. List the test files it adds or changes`,
+    });
+  }
 });
 
 test('readPlan: fenced lines and prose about a task are ignored', () => {
@@ -113,7 +137,7 @@ for (const [what, markdown, reason] of [
   ],
   [
     'a file outside the design',
-    task(1, MODEL, '- Files: lib/other.ts', NO_TESTS, CRITERIA),
+    task(1, MODEL, '- Files: lib/other.ts, test/csv.test.ts', TESTS, CRITERIA),
     'task 1: lib/other.ts is not in the design',
   ],
   [
@@ -137,7 +161,7 @@ for (const [what, markdown, reason] of [
   ],
   [
     'a file named twice',
-    task(1, MODEL, '- Files: lib/csv.ts, ./lib/csv.ts', NO_TESTS, CRITERIA),
+    task(1, MODEL, '- Files: lib/csv.ts, ./lib/csv.ts, test/csv.test.ts', TESTS, CRITERIA),
     'task 1: "- Files:" lists lib/csv.ts twice',
   ],
   [
