@@ -27,7 +27,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string
   reviewer: ({ reviewRange }) =>
     reviewRange === null ? '' : `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly.`,
   check: ({ gates }) =>
-    `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and give each under gates.`,
+    `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {

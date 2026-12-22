@@ -261,3 +261,10 @@ test('the rules say the handoff holds only its keys, and anything else goes in t
     );
   }
 });
+
+test('the check lists every gate under gates once, a failing one too, explained by a finding', () => {
+  assert.match(
+    rulesBlock(invocation('check')),
+    /The gates are `pnpm typecheck`, `pnpm test`\. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it\./,
+  );
+});
