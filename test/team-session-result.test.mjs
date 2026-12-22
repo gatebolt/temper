@@ -327,6 +327,31 @@ describe('the result of an ended session', { concurrency: true }, () => {
     });
   }
 
+  const TAKE_THE_BASE_VERSION = { bash: 'git merge -q --no-edit -X theirs origin/main' };
+
+  function projectWhereTheBaseEditsAnEarlierFile() {
+    const t = projectAfterAnEarlierTask();
+    t.landOnBase({ [EARLIER_EDIT]: 'base\n' });
+    return t;
+  }
+
+  test("an earlier task's edit replaced by the base's in a merge: the file counts as changed", async () => {
+    const t = projectWhereTheBaseEditsAnEarlierFile();
+    const session = await endedSession(t, [
+      ...SKILLS, TAKE_THE_BASE_VERSION, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT,
+    ]);
+    assert.deepEqual(resultOf(t, session, IN_DESIGN), outsideDesign(EARLIER_EDIT));
+  });
+
+  test("an earlier task's edit replaced by the base's only while the test fails: the code had already changed", async () => {
+    const t = projectWhereTheBaseEditsAnEarlierFile();
+    const session = await endedSession(t, [
+      ...SKILLS, TAKE_THE_BASE_VERSION, WRITE_TEST, { bash: RUN_TEST }, { bash: `echo card > ${EARLIER_EDIT}` },
+      WRITE_CODE, { bash: RUN_TEST }, COMMIT_ALL, ENGINEER_HANDOFF, RESULT,
+    ]);
+    assert.deepEqual(resultOf(t, session, IN_DESIGN), codeWasFirst(EARLIER_EDIT));
+  });
+
   test('a file the base also has counts when the base was not merged', async () => {
     const t = project();
     t.landOnBase({ [LANDED]: 'landed\n' });

@@ -6,11 +6,13 @@ import { filesBetween } from './worktree-snapshots.ts';
 
 // `baseCommit`: the newest commit of the base branch that the round's work has.
 // `changedByBase`: the files the base branch had changed in what the round merged of it, if it merged any.
+// `changedBefore`: the files the card had changed before the round.
 export type Round = {
   worktree: string;
   startCommit: string;
   baseCommit: string;
   changedByBase: readonly string[];
+  changedBefore: readonly string[];
 };
 
 type SessionCommit = { id: string; sessionIds: string[] };
@@ -42,17 +44,19 @@ export function roundSince(worktree: string, startCommit: string, base: string):
   const baseCommit = mergeBase('HEAD', `refs/remotes/origin/${base}`);
   const baseCommitAtStart = mergeBase(startCommit, baseCommit);
   const changedByBase = filesBetween(worktree, baseCommitAtStart, baseCommit);
-  return { worktree, startCommit, baseCommit, changedByBase };
+  const changedBefore = filesBetween(worktree, baseCommitAtStart, startCommit);
+  return { worktree, startCommit, baseCommit, changedByBase, changedBefore };
 }
 
-// A file came from the base when the base changed it and it is still as the base has it. A file that is as the base
-// has it for any other reason is one where the round undid the card's own work.
+// A file came from the base when the base changed it, the card had not, and it is still as the base has it. A file that
+// is as the base has it for any other reason is one where the round undid the card's own work.
 export function changedInRound(round: Round, tree = 'HEAD'): string[] {
-  const { worktree, startCommit, baseCommit, changedByBase } = round;
+  const { worktree, startCommit, baseCommit, changedByBase, changedBefore } = round;
   const changed = filesBetween(worktree, startCommit, tree);
   if (changedByBase.length === 0) return changed;
   const differsFromBase = new Set(filesBetween(worktree, baseCommit, tree));
-  const cameFromBase = new Set(changedByBase.filter((file) => !differsFromBase.has(file)));
+  const cardFiles = new Set(changedBefore);
+  const cameFromBase = new Set(changedByBase.filter((file) => !cardFiles.has(file) && !differsFromBase.has(file)));
   return changed.filter((file) => !cameFromBase.has(file));
 }
 
