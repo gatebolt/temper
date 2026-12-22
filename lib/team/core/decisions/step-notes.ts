@@ -1,8 +1,8 @@
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { About, DoneHandoff, Finding, Note, QaLevel, Role } from '../types.ts';
+import type { About, DoneHandoff, Finding, Note, NoteHeader, QaLevel, Role } from '../types.ts';
 import { hasWorkedSince, isBlocking, lastOf } from './card-history.ts';
-import type { CardFacts } from './types.ts';
+import type { CardFacts, ChangeRequest, LandingFailure } from './types.ts';
 
 type NonEmpty<T> = [T, ...T[]];
 export type NoteForRound = (round: number) => Note | null;
@@ -57,6 +57,25 @@ export function cardFindingsNote(from: CardJudge, to: Role, findings: NonEmpty<F
 
 export function qaFailedNote(to: Role, failures: NonEmpty<string>): NoteForRound {
   return (round) => ({ from: 'qa', to, about: wholeCard(round), reason: 'qa-failed', level: QA_LEVEL, failures });
+}
+
+export function landingNote(event: LandingFailure, to: Role): NoteForRound {
+  return (round) => {
+    const header: NoteHeader = { from: 'watcher', to, about: wholeCard(round) };
+    switch (event.kind) {
+      case 'conflict':
+        return { ...header, reason: event.kind, files: event.files };
+      case 'land-failed':
+        return { ...header, reason: event.kind, detail: event.detail };
+      case 'ci-failed':
+        return { ...header, reason: event.kind, log: event.log };
+    }
+  };
+}
+
+export function changesNote([first, ...rest]: NonEmpty<ChangeRequest>, to: Role): NoteForRound {
+  const changes: NonEmpty<string> = [first.text, ...rest.map(({ text }) => text)];
+  return (round) => ({ from: 'user', to, about: wholeCard(round), reason: 'changes-requested', changes });
 }
 
 const qaLevelNote: NoteForRound = (round) => ({

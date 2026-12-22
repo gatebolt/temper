@@ -9,6 +9,7 @@ export type Ending = {
   event: SessionEnded;
   stopping: Stopping | null;
   how: string;
+  isRefusedSplit: boolean;
   pauseCause: string | null;
 };
 
@@ -24,7 +25,18 @@ const UNFINISHED_REPORT: Record<Exclude<Handoff['kind'], 'done'>, string> = {
 };
 
 export function endingOf(session: Session, event: SessionEnded, stopping: Stopping | null): Ending {
-  return { session, event, stopping, how: howItEnded(event, stopping), pauseCause: pauseCauseOf(event.end) };
+  return {
+    session,
+    event,
+    stopping,
+    how: howItEnded(event, stopping),
+    isRefusedSplit: false,
+    pauseCause: pauseCauseOf(event.end),
+  };
+}
+
+export function refusedText(why: string): string {
+  return `wrote a handoff that was refused: ${why}`;
 }
 
 export function isHandoff(result: SessionEnded['result']): result is Handoff {
@@ -67,7 +79,7 @@ function howItEnded(event: SessionEnded, stopping: Stopping | null): string {
   const pauseCause = pauseCauseOf(end);
   if (pauseCause !== null) return pauseCause;
   if (wasStopped({ event, stopping })) return stoppedText(stopping);
-  if (isRefusal(result)) return `wrote a handoff that was refused: ${result.refused}`;
+  if (isRefusal(result)) return refusedText(result.refused);
   return end.kind === 'died' ? `crashed: ${end.error}` : 'wrote no handoff';
 }
 

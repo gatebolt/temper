@@ -29,12 +29,12 @@ import {
   sessionOf,
   STUCK,
   textOf,
+  UNKNOWN_EVENT,
 } from './helpers/team-decision.ts';
 import { asks } from './helpers/team-scene.ts';
 import { endOf, startedIn, WAITING } from './helpers/team-walk.ts';
 
 const ANSWERED = answered('take the label off');
-const CONFLICT: Event = { kind: 'conflict', files: ['a.ts'] };
 const PLANNED_CARD = { handoffs: PLANNED };
 const STOP = { kind: 'stop', sessionId: ENGINEER.sessionId };
 const ENDED = { ...endOf(ENGINEER, null), end: { kind: 'stopped' } } as const;
@@ -184,7 +184,7 @@ test('a session that finished while it was being stopped counts, and is not star
 });
 
 test('a card that is Blocked while a session runs stops it, and an answer starts it again', () => {
-  const blocked = decided(CONFLICT, PLANNED_CARD, ENGINEER_RUNNING);
+  const blocked = decided(UNKNOWN_EVENT, PLANNED_CARD, ENGINEER_RUNNING);
   assert.deepEqual(kinds(blocked), ['stop', 'block']);
   const ended = decided(ENDED, PLANNED_CARD, blocked.counters);
   assert.equal(startedIn(ended), undefined);
@@ -205,7 +205,7 @@ for (const event of [MOVED_TO_READY, CLAIMED]) {
 }
 
 test('an answer before a stopped session has ended reaches that session when it starts again', () => {
-  const blocked = decided(CONFLICT, PLANNED_CARD, ENGINEER_RUNNING);
+  const blocked = decided(UNKNOWN_EVENT, PLANNED_CARD, ENGINEER_RUNNING);
   const afterAnswer = decided(ANSWERED, PLANNED_CARD, blocked.counters);
   assert.deepEqual(kinds(afterAnswer), ['wait']);
   const { role, restarts } = sessionOf(decided(ENDED, PLANNED_CARD, afterAnswer.counters));
@@ -235,7 +235,7 @@ test('a closed card stops its session, and starts nothing again', () => {
   const ended = decided(endOf(ENGINEER, ENGINEER_DONE), PLANNED_CARD, closed.counters);
   assert.deepEqual(kinds(ended), ['wait']);
   assert.equal(ended.counters.running, null);
-  const events: Event[] = [CLAIMED, MOVED_TO_READY, ANSWERED, PARKED, CLOSED, CONFLICT, { kind: 'base-merged' }];
+  const events: Event[] = [CLAIMED, MOVED_TO_READY, ANSWERED, PARKED, CLOSED, UNKNOWN_EVENT, { kind: 'base-merged' }];
   for (const event of events)
     assertWaits(decided(event, { handoffs: BUILT }, ended.counters), ended.counters, /finished/);
 });
@@ -278,7 +278,7 @@ const BASE_MERGED: Event = { kind: 'base-merged' };
 
 for (const [what, hold] of [
   ['parked', PARKED],
-  ['Blocked', CONFLICT],
+  ['Blocked', UNKNOWN_EVENT],
 ] as const) {
   test(`a card ${what} while the base is merged does not start QA until the user acts`, () => {
     const facts = { handoffs: DOCUMENTED };

@@ -1,3 +1,4 @@
+import { LABEL } from '../../../workflow.ts';
 import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { aboutText, headerLine, taskText } from '../header.ts';
@@ -74,7 +75,7 @@ export function answeredComment(from: Party, asker: Party, answer: string): Acti
   return { kind: 'comment', text: `${firstUpper(PARTY_NAMES[from])} answered the ${PARTY_NAMES[asker]}: ${answer}` };
 }
 
-function firstUpper(text: string): string {
+export function firstUpper(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
@@ -94,11 +95,18 @@ export function roleLabelChanges({ labels }: CardFacts, role: Role | null): Acti
 
 export function progressLabels(facts: CardFacts): Action[] {
   const { labels, plan, handoffs } = facts;
-  const points = itemsOf(lastCompletedStep(handoffs, 'tech-lead')?.fields.points);
   return [
     ...(plan === null ? [] : labelChanges(labels, 'tasks', `${finishedTasks(facts).length}/${plan.length}`)),
-    ...points.flatMap((count) => labelChanges(labels, 'points', count)),
+    ...pointsLabels(facts, lastCompletedStep(handoffs, 'tech-lead')),
   ];
+}
+
+export function pointsLabels({ labels }: CardFacts, techLead: DoneHandoff | undefined): Action[] {
+  return itemsOf(techLead?.fields.points).flatMap((count) => labelChanges(labels, 'points', count));
+}
+
+export function readyToLandOff({ labels }: CardFacts): Action[] {
+  return labels.includes(LABEL.readyToLand) ? [{ kind: 'unlabel', name: LABEL.readyToLand }] : [];
 }
 
 export function labelChanges(labels: readonly string[], prefix: string, name: string | null): Action[] {

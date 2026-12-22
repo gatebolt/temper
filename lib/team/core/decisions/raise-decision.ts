@@ -6,7 +6,7 @@ import { COMMENT_AN_ANSWER } from './user-moves.ts';
 import { firstStart, firstStartAfterAnswer } from './waiting-sessions.ts';
 
 export type Decider = 'architect' | 'tech-lead';
-export type Undecided = { loop: LoopKey; raisedBy: string; fix: SessionPlan; why: string };
+export type Undecided = { loop: LoopKey; fix: SessionPlan; why: string };
 export type RaisedToUser = { to: 'user'; blocked: Blocked; fix: Waiting; counters: Counters };
 export type RaisedToExpert = { to: 'expert'; comment: Action; counters: Counters };
 type Matter = { about: About; why: string; findings: Finding[] };
@@ -61,8 +61,8 @@ export function deciderOf({ fields }: DoneHandoff): Decider {
   return fields.ask === 'architect' ? 'architect' : 'tech-lead';
 }
 
-function raised({ loop, raisedBy }: Undecided, questions: readonly string[]): Counters['lastRaised'] {
-  return { loop, sessionId: raisedBy, questions };
+function raised({ loop }: Undecided, questions: readonly string[]): Counters['lastRaised'] {
+  return { loop, questions };
 }
 
 function choiceForUser({ fix, why }: Undecided, fixerRoles: readonly Role[]): Blocked {

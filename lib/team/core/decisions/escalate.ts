@@ -23,7 +23,7 @@ const FAILURES: Record<Judge, { what: string; mostInARow: number }> = {
 
 export function escalate(facts: CardFacts, counters: Counters, fix: SessionPlan): Escalation {
   const loop = loopOf(lastBuildOrJudgement(facts.handoffs));
-  if (loop === null || !isFixOf(fix, loop.result) || isRaised(counters, loop)) return NOBODY;
+  if (loop === null || !isFixOf(fix, loop.result)) return NOBODY;
   const isDecided = counters.decidedLoops.includes(loop.key);
   const why = whyDecide(loop, blockingRun(facts.handoffs, loop.judge, loop.result.task, counters.freshFrom), isDecided);
   if (why === null) return NOBODY;
@@ -33,7 +33,7 @@ export function escalate(facts: CardFacts, counters: Counters, fix: SessionPlan)
 }
 
 function askUser(counters: Counters, fix: SessionPlan, { key, result }: Loop, why: string): Escalation {
-  const undecided = { loop: key, raisedBy: result.sessionId, fix, why };
+  const undecided = { loop: key, fix, why };
   return raiseToUser(counters, undecided, { fixers: fixersOf(fix, result), openResults: openResultLines(result) });
 }
 
@@ -44,15 +44,11 @@ function askExpert(
   { key, result }: Loop,
   reason: string,
 ): Escalation {
-  const undecided = { loop: key, raisedBy: result.sessionId, fix, why: withQaFailures(reason, result) };
+  const undecided = { loop: key, fix, why: withQaFailures(reason, result) };
   return raiseToExpert(facts, counters, undecided, {
     decider: deciderOf(result),
     findings: blockingIn(result.findings),
   });
-}
-
-function isRaised({ lastRaised }: Counters, { result }: Loop): boolean {
-  return lastRaised?.sessionId === result.sessionId;
 }
 
 function loopOf(result: DoneHandoff | undefined): Loop | null {

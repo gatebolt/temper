@@ -14,6 +14,7 @@ import {
   MOVED_TO_READY,
   PARKED,
   textOf,
+  UNKNOWN_EVENT,
 } from './helpers/team-decision.ts';
 import {
   asks,
@@ -33,7 +34,6 @@ import {
 } from './helpers/team-scene.ts';
 
 const QUIET: Event = { kind: 'quiet', minutes: 15, runningNow: 'node --test, for 14 minutes', log: '3f2a.jsonl' };
-const CONFLICT: Event = { kind: 'conflict', files: ['a.ts'] };
 const NO_DATABASE = 'the test was waiting for a database that never started';
 const AT_TEST_140 = 'still on test 140';
 const STOPPED: Partial<EventOf<'session-ended'>> = { end: { kind: 'stopped' } };
@@ -256,7 +256,7 @@ for (const written of [writesNothing, getsStuck]) {
   });
 }
 
-for (const event of [PARKED, CONFLICT]) {
+for (const event of [PARKED, UNKNOWN_EVENT]) {
   test(`a card ${event.kind} while its stuck session is being stopped uses no try`, () => {
     const parked = play(stopping(), event);
     assert.deepEqual(stopsIn(parked.last), []);
@@ -267,7 +267,7 @@ for (const event of [PARKED, CONFLICT]) {
   });
 }
 
-for (const event of [PARKED, CLOSED, CONFLICT]) {
+for (const event of [PARKED, CLOSED, UNKNOWN_EVENT]) {
   test(`a card ${event.kind} during a look stops both the session and the look`, () => {
     const looking = lookedAt();
     const { running, looking: look } = looking.last.counters;

@@ -37,6 +37,8 @@ export type Waiting = {
   // Once these are answered, the answer is all it is told, unless it has saved work.
   openQuestions: readonly string[];
   savedCommit: string | null;
+  // Handled once this session starts, and not before.
+  changeRequests?: readonly string[];
 };
 export type Blocked = {
   from: Party;
@@ -93,13 +95,15 @@ export type Counters = {
   // Handoffs before this index predate the user's last answer.
   freshFrom: number;
   decidedLoops: readonly LoopKey[];
-  // The last blocking result that someone senior or the user was asked to decide.
-  lastRaised: { loop: LoopKey; sessionId: string; questions: readonly string[] } | null;
+  // What someone senior or the user was last asked to decide.
+  lastRaised: { loop: LoopKey; questions: readonly string[] } | null;
   // Kept after the user's answer too, until a clean result ends the loop.
   loopDecisions: readonly { loop: LoopKey; answer: UnreadAnswer }[];
   taskStarts: Record<string, string>;
   handledChangeRequests: readonly string[];
   limitSaid: boolean;
+  // The session whose split was refused: it stays refused, however the card changes.
+  refusedSplit: string | null;
   split: boolean;
   closed: boolean;
 };
@@ -128,6 +132,7 @@ export const NEW_CARD: Counters = {
   taskStarts: {},
   handledChangeRequests: [],
   limitSaid: false,
+  refusedSplit: null,
   split: false,
   closed: false,
 };
@@ -174,6 +179,7 @@ export type ActionOf<K extends Action['kind']> = Extract<Action, { kind: K }>;
 export type Decision = { actions: readonly [Action, ...Action[]]; counters: Counters };
 export type TeamSettings = { questionsPerTask: number; questionsPerCard: number; quietMinutes: number };
 export type EventOf<K extends Event['kind']> = Extract<Event, { kind: K }>;
+export type LandingFailure = EventOf<'conflict' | 'land-failed' | 'ci-failed'>;
 export type EventSituation<E extends Event> = {
   facts: CardFacts;
   counters: Counters;

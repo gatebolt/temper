@@ -1,21 +1,19 @@
 import { needsAnswer } from '../roles/answer.ts';
 import { isInvestigation } from '../roles/investigator.ts';
-import { SPLIT } from '../roles/tech-lead.ts';
 import type { DoneHandoff, Handoff } from '../types.ts';
 import { precededBy, wait } from './build-decision.ts';
 import { isBlocking } from './card-history.ts';
-import { progressLabels, roleAtWork, roleComment } from './display.ts';
-import { countFailedTry } from './failed-try.ts';
+import { progressLabels, roleComment } from './display.ts';
+import { countFailedTry, refuseSplit } from './failed-try.ts';
 import { actOnReport, investigate, withoutInvestigation } from './failures.ts';
 import { endingOf, isHandoff, waitingAfter, wasStopped, type Ending, type SessionEnded } from './how-session-ended.ts';
 import { withoutSettledLoop } from './loop-decisions.ts';
-import { blockWithNoRule } from './next-action.ts';
-import { pauseOrTakeNextAction, pausedBefore } from './pause-or-next-action.ts';
+import { pauseOrTakeNextAction } from './pause-or-next-action.ts';
 import { ask, bringAnswer } from './questions.ts';
 import { actOnLook } from './quiet-sessions.ts';
-import { aboutSession } from './session-plans.ts';
+import { isSplit, withSplitChecked } from './split-card.ts';
 import { stopLook } from './stop-session.ts';
-import type { Action, CardFacts, Counters, Decision, EventSituation, Session, TeamSettings } from './types.ts';
+import type { Action, CardFacts, Counters, Decision, EventSituation, TeamSettings } from './types.ts';
 
 export function endSession({ facts, counters, event, settings }: EventSituation<SessionEnded>): Decision {
   const { running, looking, stopping } = counters;
@@ -33,7 +31,8 @@ export function withoutSession(counters: Counters, sessionId: string): Counters 
   return looking?.sessionId === sessionId ? { ...counters, looking: null } : counters;
 }
 
-function endRunning(facts: CardFacts, before: Counters, ending: Ending, settings: TeamSettings): Decision {
+function endRunning(facts: CardFacts, before: Counters, read: Ending, settings: TeamSettings): Decision {
+  const ending = withSplitChecked(facts, read);
   const { result } = ending.event;
   const { actions, counters } = stopLook(before);
   const after = { ...counters, limitSaid: ending.pauseCause !== null };
@@ -52,9 +51,9 @@ function commentOn(facts: CardFacts, ending: Ending, limitSaid: boolean): Action
   return [{ kind: 'comment', text: roleComment(ending.session, { costUsd, summary, how }, facts.costUsd) }];
 }
 
-function howToShow({ event, how, pauseCause }: Ending, limitSaid: boolean): string | null {
+function howToShow({ event, how, isRefusedSplit, pauseCause }: Ending, limitSaid: boolean): string | null {
   if (pauseCause === null) return how;
-  if (!isHandoff(event.result)) return limitSaid ? null : how;
+  if (!isHandoff(event.result) && !isRefusedSplit) return limitSaid ? null : how;
   return limitSaid ? how : `${how}, then ${pauseCause}`;
 }
 
@@ -67,8 +66,6 @@ function afterHandoff(
 ): Decision {
   if (handoff.kind === 'question') return ask(facts, counters, { ending, handoff }, settings);
   if (handoff.kind === 'stuck') return investigate(facts, counters, { ending, handoff });
-  if (handoff.fields[SPLIT.key] !== undefined)
-    return pausedBefore(ending, blockAsSplit(facts, counters, ending.session));
   return afterDone({ ...facts, handoffs: handoffsWith(facts, handoff) }, counters, ending, handoff);
 }
 
@@ -80,12 +77,14 @@ function afterDone(facts: CardFacts, before: Counters, ending: Ending, handoff: 
 
 function actOnDone(facts: CardFacts, counters: Counters, ending: Ending, handoff: DoneHandoff): Decision {
   const { note } = ending.session;
+  if (isSplit(handoff)) return pauseOrTakeNextAction(facts, counters, ending);
   if (needsAnswer(note)) return bringAnswer(facts, counters, { ending, note, handoff });
   if (isInvestigation(note)) return actOnReport(facts, counters, { ending, note, handoff });
   return pauseOrTakeNextAction(facts, counters, ending);
 }
 
 function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): Decision {
+  if (ending.isRefusedSplit) return refuseSplit(facts, counters, ending);
   const { stopping, pauseCause } = ending;
   const wasStuck = stopping?.isStuck ?? false;
   const wasInterrupted = pauseCause !== null || (wasStopped(ending) && !wasStuck);
@@ -103,11 +102,6 @@ function withoutReviewedCardFix(counters: Counters, result: DoneHandoff): Counte
   if (!isFixReviewed) return counters;
   const openStarts = Object.entries(counters.taskStarts).filter(([task]) => task !== result.task);
   return { ...counters, taskStarts: Object.fromEntries(openStarts) };
-}
-
-function blockAsSplit(facts: CardFacts, counters: Counters, session: Session): Decision {
-  const why = `${roleAtWork(session)} split the card`;
-  return blockWithNoRule(facts, counters, { event: 'session-ended', why, about: aboutSession(session) });
 }
 
 function handoffsWith({ handoffs }: CardFacts, result: DoneHandoff): CardFacts['handoffs'] {

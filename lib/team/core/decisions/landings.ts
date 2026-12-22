@@ -1,0 +1,105 @@
+import type { Role } from '../types.ts';
+import { precededBy, wait } from './build-decision.ts';
+import { firstUpper, fromWatcher, questionOf, readyToLandOff } from './display.ts';
+import { block, blockedAtCostLimit, nextAction } from './next-action.ts';
+import { isDocsOnly, noOneChangesCode } from './pipeline.ts';
+import { raiseToExpert, raiseToUser, type Undecided } from './raise-decision.ts';
+import { planEngineer, planSession } from './session-plans.ts';
+import { changesNote, landingNote, type NoteForRound } from './step-notes.ts';
+import type {
+  CardFacts,
+  ChangeRequest,
+  Counters,
+  Decision,
+  EventOf,
+  EventSituation,
+  LandingFailure,
+  SessionPlan,
+} from './types.ts';
+import { firstStart, firstStartAfterAnswer } from './waiting-sessions.ts';
+import { whyNothingStarts } from './why-nothing-starts.ts';
+
+type ToFix = {
+  what: string;
+  details: string;
+  noteTo: (role: Role) => NoteForRound;
+  changeRequests: readonly string[];
+};
+// What cannot start is not kept, since the watcher sends its event again while it is true.
+type StartFix = (fix: SessionPlan) => Decision;
+
+export function fixLanding({ facts, counters, event }: EventSituation<LandingFailure>): Decision {
+  const toFix = { ...whatFailed(facts, event), noteTo: (role: Role) => landingNote(event, role), changeRequests: [] };
+  return sendBack(facts, counters, toFix, (fix) => fixOrRaise(facts, counters, fix, problemOf(toFix)));
+}
+
+export function makeChanges({ facts, counters, event }: EventSituation<EventOf<'changes-requested'>>): Decision {
+  const [first, ...rest] = event.requests.filter(({ id }) => !counters.handledChangeRequests.includes(id));
+  if (first === undefined) return wait(counters, 'Every one of these change requests is handled already.');
+  const requests: [ChangeRequest, ...ChangeRequest[]] = [first, ...rest];
+  const changeRequests = requests.map(({ id }) => id);
+  const toFix = {
+    what: 'the user asked for changes',
+    details: requests.map(({ text }) => text).join('; '),
+    noteTo: (role: Role) => changesNote(requests, role),
+    changeRequests,
+  };
+  return sendBack(
+    facts,
+    counters,
+    toFix,
+    (fix) =>
+      blockedAtCostLimit(facts, counters, fix) ??
+      nextAction(facts, { ...counters, waiting: [{ ...firstStart(fix), changeRequests }] }),
+  );
+}
+
+function whatFailed({ base }: CardFacts, event: LandingFailure): Pick<ToFix, 'what' | 'details'> {
+  switch (event.kind) {
+    case 'conflict':
+      return { what: `the branch conflicts with ${base}`, details: event.files.join(', ') };
+    case 'land-failed':
+      return { what: 'landing failed', details: event.detail };
+    case 'ci-failed':
+      return { what: 'CI failed', details: event.log };
+  }
+}
+
+function problemOf({ what, details }: ToFix): string {
+  return `${what}: ${details}`;
+}
+
+function sendBack(facts: CardFacts, counters: Counters, toFix: ToFix, startFix: StartFix): Decision {
+  const obstacle = whyNothingStarts(facts, counters);
+  return precededBy(
+    readyToLandOff(facts),
+    obstacle === null ? startOrAskUser(facts, counters, toFix, startFix) : wait(counters, obstacle),
+  );
+}
+
+function startOrAskUser(facts: CardFacts, counters: Counters, toFix: ToFix, startFix: StartFix): Decision {
+  const { what, noteTo, changeRequests } = toFix;
+  if (!isDocsOnly(facts)) return startFix(planEngineer(facts, 'card', noteTo('engineer'), `${firstUpper(what)}.`));
+  const { reason, options } = noOneChangesCode(firstUpper(problemOf(toFix)));
+  const blocked = fromWatcher(null, [reason], options);
+  const fix = planSession(facts, 'tech-writer', noteTo('tech-writer'), `${firstUpper(what)}.`);
+  const waiting = { ...firstStartAfterAnswer(fix, reason, questionOf(blocked)), changeRequests };
+  return block(facts, counters, blocked, waiting);
+}
+
+function fixOrRaise(facts: CardFacts, before: Counters, fix: SessionPlan, problem: string): Decision {
+  const { landingFailures } = before;
+  const counters = { ...before, landingFailures: landingFailures + 1 };
+  const undecidedAfter = (step: string): Undecided => {
+    return { loop: 'landing', fix, why: `the card failed to land again after a ${step}: ${problem}` };
+  };
+  if (landingFailures > 1) {
+    const raised = raiseToUser(counters, undecidedAfter('decision'), { fixers: [fix.role], openResults: [] });
+    return block(facts, raised.counters, raised.blocked, raised.fix);
+  }
+  const tooCostly = blockedAtCostLimit(facts, before, fix);
+  if (tooCostly !== null) return tooCostly;
+  if (landingFailures === 0) return nextAction(facts, { ...counters, waiting: [firstStart(fix)] });
+  const raised = raiseToExpert(facts, counters, undecidedAfter('fix'), { decider: 'tech-lead', findings: [] });
+  return precededBy([raised.comment], nextAction(facts, raised.counters));
+}

@@ -1,9 +1,19 @@
 import { expectedAbout } from '../header.ts';
 import type { Expert } from '../may-ask.ts';
 import { ATTEMPTS, ROLE_NAMES, type NoteHeader, type Restart, type ReviewRange, type Role } from '../types.ts';
+import { precededBy } from './build-decision.ts';
 import { isDocsOnly } from './pipeline.ts';
 import { aboutSession } from './session-plans.ts';
-import type { AnswerRestart, CardFacts, Counters, SessionPlan, UnreadAnswer, Waiting } from './types.ts';
+import type {
+  Action,
+  AnswerRestart,
+  CardFacts,
+  Counters,
+  Decision,
+  SessionPlan,
+  UnreadAnswer,
+  Waiting,
+} from './types.ts';
 
 const DOCS_ONLY_TEAM: readonly Role[] = ['tech-writer', 'check'];
 const MOST_HOPS = 2;
@@ -74,6 +84,15 @@ export function whyCannotAsk(waiting: readonly Waiting[], expert: Expert): strin
   if (waiting.some(({ session }) => session.role === expert))
     return `the ${ROLE_NAMES[expert]} is itself waiting for an answer`;
   return waiting.length > MOST_HOPS ? `${waiting.length - 1} roles are already waiting for an answer` : null;
+}
+
+export function withAnswersSetAside(counters: Counters, decide: (counters: Counters) => Decision): Decision {
+  const { waiting, unreadAnswers } = counters;
+  if (waiting.length > 0) return decide(counters);
+  const comments = unreadAnswers.map(({ from, answer }): Action => {
+    return { kind: 'comment', text: `No role was waiting for the ${from}'s answer: ${answer}` };
+  });
+  return precededBy(comments, decide({ ...counters, unreadAnswers: [] }));
 }
 
 function isPartOfTheJob(restart: Restart): boolean {

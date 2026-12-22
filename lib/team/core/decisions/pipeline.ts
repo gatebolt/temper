@@ -52,13 +52,6 @@ const NO_READABLE_PLAN: Obstacle = {
   reason: 'The Tech lead finished, but there is no plan that can be read.',
   options: ["correct the plan file on the card's branch, then move the card to Ready"],
 };
-const CODE_PROBLEM_ON_DOCS_ONLY: Obstacle = {
-  reason: `The Tech writer found a problem in the code, but this Chore is ${DOCS_ONLY}, so no one changes its code.`,
-  options: [
-    `take the ${DOCS_ONLY} label off, so the whole team builds it, and move the card to Ready`,
-    `${COMMENT_AN_ANSWER} to say what the Tech writer should do instead`,
-  ],
-};
 
 const STAGES: readonly Stage[] = [
   researchSpike,
@@ -82,6 +75,16 @@ export function nextStep(facts: CardFacts, counters: Counters, baseMerged = fals
     if (step !== null) return step;
   }
   return { kind: 'land' };
+}
+
+export function noOneChangesCode(problem: string): Obstacle {
+  return {
+    reason: `${problem}, but this Chore is ${DOCS_ONLY}, so no one changes its code.`,
+    options: [
+      `take the ${DOCS_ONLY} label off, so the whole team builds it, and move the card to Ready`,
+      `${COMMENT_AN_ANSWER} to say what the Tech writer should do instead`,
+    ],
+  };
 }
 
 export function isDocsOnly({ type, labels }: CardFacts): boolean {
@@ -165,7 +168,7 @@ function fixDocsFindings({ facts }: Situation): Step | null {
     return run(planEngineer(facts, 'card', note, 'The Tech writer found a problem in the code.'));
   }
   const resume = planTechWriter(facts, 'The user sent the card back to the Tech writer.');
-  return impossible(CODE_PROBLEM_ON_DOCS_ONLY, resume);
+  return impossible(noOneChangesCode('The Tech writer found a problem in the code'), resume);
 }
 
 function fixFailedQa({ facts }: Situation): Step | null {

@@ -94,7 +94,7 @@ function blockForBrokenTool(
   return precededBy([pause], block(facts, counters, fromWatcher(about, why, options), null));
 }
 
-function fixFault(facts: CardFacts, before: Counters, { ending, note, handoff }: Reported, report: Report): Decision {
+function fixFault(facts: CardFacts, before: Counters, { ending, note }: Reported, report: Report): Decision {
   const obstacle = whyNoEngineer(facts, before);
   if (obstacle !== null) {
     const why = [`The product is at fault: ${report.cause}`, `No Engineer can fix it now, because ${obstacle}.`];
@@ -105,7 +105,7 @@ function fixFault(facts: CardFacts, before: Counters, { ending, note, handoff }:
   const after = { ...counters, faults: before.faults + 1 };
   if (before.faults === 0) return pauseOrTakeNextAction(facts, { ...after, waiting: [...after.waiting, fix] }, ending);
   const loop: LoopKey = `fault:${note.about.task}`;
-  const again = { loop, raisedBy: handoff.sessionId, fix: fix.session };
+  const again = { loop, fix: fix.session };
   return before.faults === 1
     ? askTechLead(facts, after, ending, { ...again, why: `the product is at fault again after a fix: ${report.cause}` })
     : askUser(facts, after, ending, {

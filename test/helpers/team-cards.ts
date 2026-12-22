@@ -28,6 +28,7 @@ const TEST_FILE = 'test/export-csv.test.ts';
 const DOC_FILE = 'README.md';
 const TEST_COMMAND = `node --test ${TEST_FILE}`;
 const CRITERIA = ['C1', 'C2'];
+export const BIG_CARD_CRITERIA = [...CRITERIA, 'C3', 'C4'];
 const C1_PASSED = 'C1 pass — the file downloads';
 const C2_PASSED = 'C2 pass — a comma is quoted';
 const DOCS_PASSED = 'pass — the README is right';
@@ -182,7 +183,7 @@ function factsBehind(
 ): HandoffFacts {
   return {
     cardType: role === 'engineer' && fields[TEST_FAILED.key] === undefined ? 'chore' : 'story',
-    criteria: CRITERIA,
+    criteria: role === 'tech-lead' ? BIG_CARD_CRITERIA : CRITERIA,
     note: noteBehind(role, fields, previous),
     designFiles: null,
     changedFiles: changedFilesBehind(role, findings),

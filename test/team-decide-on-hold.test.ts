@@ -112,12 +112,12 @@ test('a report on a card Blocked at the cost limit keeps the first note, and com
 
 test('two things to tell on a parked card are told one after the other', () => {
   const reported = parkedWith(investigating(), BROKEN_TOOL);
-  const both = play(reported, { kind: 'conflict', files: ['a.ts'] });
+  const both = play(reported, UNKNOWN_EVENT);
   assert.deepEqual(kinds(both.last), ['wait']);
   const first = play(both, MOVED_TO_READY);
   assertBlocks(first.last, /^A tool is broken/m);
   const second = play(first, MOVED_TO_READY);
-  assertBlocks(second.last, /no rule for conflict/);
+  assertBlocks(second.last, /no rule for exploded/);
   assert.equal(workerIn(play(second, MOVED_TO_READY)), 'engineer 1 r1');
 });
 

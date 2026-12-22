@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { decide } from '../lib/team/core/decisions/decide.ts';
 import { nextAction } from '../lib/team/core/decisions/next-action.ts';
 import { DOCS_ONLY } from '../lib/team/core/decisions/pipeline.ts';
-import { NEW_CARD, type CardFacts, type Counters, type Event } from '../lib/team/core/decisions/types.ts';
+import { NEW_CARD, type CardFacts, type Event } from '../lib/team/core/decisions/types.ts';
 import type { CardType, Finding } from '../lib/team/core/types.ts';
 import { BUILT, card, COUNTERS, DOCUMENTED, done, PLANNED, R1, TESTED, W1 } from './helpers/team-cards.ts';
 import {
@@ -23,16 +23,7 @@ import {
   textOf,
 } from './helpers/team-decision.ts';
 import { finish, openScene, play, writes } from './helpers/team-scene.ts';
-import {
-  ENGINEER_PLAN,
-  WAITING,
-  endOf,
-  exampleText,
-  handoffOf,
-  SETTINGS,
-  startedIn,
-  walk,
-} from './helpers/team-walk.ts';
+import { ENGINEER_PLAN, WAITING, endOf, exampleText, SETTINGS, startedIn, walk } from './helpers/team-walk.ts';
 
 const ANSWERED = answered('pg-boss');
 const WHOLE_TEAM = 'architect tech-lead engineer reviewer tech-writer qa check';
@@ -315,33 +306,6 @@ test('a handoff the caller has already added is not counted twice', () => {
   const landed = decided(endOf(running, check), { handoffs: [...TESTED, check] }, { ...COUNTERS, running });
   assert.equal(JSON.stringify(landed.actions).split('- Check').length, 2);
 });
-
-const SPLIT_TEXT = exampleText('tech-lead', 0)
-  .replace('points: 3', 'points: 8')
-  .replace(/^plan: .*\ntasks: 2$/m, 'split:\n- 3 points — Export — C1\n- 5 points — Import — C2');
-const TECH_LEAD = { ...ENGINEER_PLAN, role: 'tech-lead', task: 'card', sessionId: 's-lead' } as const;
-const running = (session: Counters['running']): Counters => ({ ...COUNTERS, running: session });
-const eventsWithNoRule: [string, Event, Counters, RegExp][] = [
-  ['a split', endOf(TECH_LEAD, handoffOf(TECH_LEAD, SPLIT_TEXT, 'story')), running(TECH_LEAD), /split the card/],
-  ['a conflict', { kind: 'conflict', files: ['a.ts'] }, NEW_CARD, /conflict/],
-  ['a failed land', { kind: 'land-failed', detail: 'red' }, NEW_CARD, /land-failed/],
-  ['a red CI run', { kind: 'ci-failed', log: 'red' }, NEW_CARD, /ci-failed/],
-  [
-    'a change request',
-    { kind: 'changes-requested', requests: [{ id: '1', text: 'x' }] },
-    NEW_CARD,
-    /changes-requested/,
-  ],
-];
-for (const [what, event, counters, text] of eventsWithNoRule) {
-  test(`decide has no rule yet for ${what}, so the card is Blocked`, () => {
-    const decision = decided(event, { handoffs: PLANNED }, counters);
-    assertBlocks(decision, /^decide has no rule for /m);
-    assertBlocks(decision, text);
-    assert.equal(decision.counters.running, null);
-    assert.equal(decision.counters.looking, null);
-  });
-}
 
 for (const kind of ['exploded', 'toString', '__proto__']) {
   test(`an event called ${kind}, which does not exist, blocks the card`, () => {

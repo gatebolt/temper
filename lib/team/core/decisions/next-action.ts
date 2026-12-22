@@ -1,6 +1,6 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { valueOrListLines } from '../line-parts.ts';
-import type { About, DoneHandoff, Restart } from '../types.ts';
+import type { DoneHandoff, Restart } from '../types.ts';
 import { decision, precededBy, wait } from './build-decision.ts';
 import {
   blockedFrom,
@@ -15,6 +15,7 @@ import { escalate } from './escalate.ts';
 import { decisionsFor, notYetGiven } from './loop-decisions.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
 import { aboutSession } from './session-plans.ts';
+import { splitCard, splitToActOn, withSplitTriedAgain } from './split-card.ts';
 import { stopRunning } from './stop-session.ts';
 import type { Action, Blocked, CardFacts, Counters, Decision, Session, SessionPlan, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
@@ -23,9 +24,11 @@ import {
   firstStartAfterAnswer,
   isKeptFor,
   planAgain,
+  withAnswersSetAside,
   withFaultsLast,
   withoutDocsOnlyTeam,
 } from './waiting-sessions.ts';
+import { ON_HOLD } from './why-nothing-starts.ts';
 
 export function start(
   facts: CardFacts,
@@ -33,8 +36,8 @@ export function start(
   plan: SessionPlan,
   actions: readonly Action[] = [],
 ): Decision {
-  const limit = reachedCostLimit(facts);
-  if (limit !== null) return precededBy(actions, blockAtCostLimit(facts, counters, plan, limit));
+  const tooCostly = blockedAtCostLimit(facts, counters, plan);
+  if (tooCostly !== null) return precededBy(actions, tooCostly);
   const session = { ...plan, restarts: restartsFor(plan, counters), sessionId: facts.freshSessionId };
   return decision(
     [...actions, ...roleLabelChanges(facts, plan.role)],
@@ -52,8 +55,8 @@ export function start(
 }
 
 export function startLook(facts: CardFacts, counters: Counters, lookedAt: Session, plan: SessionPlan): Decision {
-  const limit = reachedCostLimit(facts);
-  if (limit !== null) return blockAtCostLimit(facts, counters, lookedAt, limit);
+  const tooCostly = blockedAtCostLimit(facts, counters, lookedAt);
+  if (tooCostly !== null) return tooCostly;
   const session = { ...plan, sessionId: facts.freshSessionId };
   return decision([], { kind: 'start', session }, { ...counters, looking: session });
 }
@@ -86,7 +89,7 @@ function withNote(owed: readonly Blocked[], blocked: Blocked): readonly Blocked[
 }
 
 function stayOnHold(facts: CardFacts, counters: Counters): Decision {
-  return precededBy(roleLabelChanges(facts, null), wait(counters, 'The card is on hold for the user.'));
+  return precededBy(roleLabelChanges(facts, null), wait(counters, ON_HOLD));
 }
 
 export function nextAction(facts: CardFacts, before: Counters, baseMerged = false): Decision {
@@ -94,6 +97,11 @@ export function nextAction(facts: CardFacts, before: Counters, baseMerged = fals
   const [owed, ...owedToUser] = before.owedToUser;
   if (owed !== undefined) return block(facts, { ...before, owedToUser }, owed, null);
   const counters = withoutDocsOnlyTeam(facts, before);
+  const split = splitToActOn(facts, counters);
+  if (split !== null)
+    return 'refused' in split
+      ? nextAction(facts, withSplitTriedAgain(facts, counters, split))
+      : splitCard(facts, counters, split.pieces);
   const lastToWait = counters.waiting.at(-1);
   if (lastToWait !== undefined) return resume(facts, counters, lastToWait);
   const step = nextStep(facts, counters, baseMerged);
@@ -140,37 +148,17 @@ export function blockAsImpossible(
   return withAnswersSetAside(counters, (after) => block(facts, after, blocked, waiting));
 }
 
-export function blockWithNoRule(
-  facts: CardFacts,
-  counters: Counters,
-  { event, why, about }: { event: string; why: string; about: About | null },
-): Decision {
-  const reason = `decide has no rule for ${event}: ${why}`;
-  const blocked = fromWatcher(about, [reason], ['look at what happened, then move the card to Ready']);
-  return block(facts, counters, blocked, null);
-}
-
 function resume(facts: CardFacts, counters: Counters, waiting: Waiting): Decision {
   const { actions, counters: after } = start(facts, counters, planAgain(facts, counters, waiting));
-  const hasStarted = after.running !== null;
-  return { actions, counters: hasStarted ? { ...after, waiting: after.waiting.slice(0, -1) } : after };
+  if (after.running === null) return { actions, counters: after };
+  const handledChangeRequests = [...after.handledChangeRequests, ...(waiting.changeRequests ?? [])];
+  return { actions, counters: { ...after, handledChangeRequests, waiting: after.waiting.slice(0, -1) } };
 }
 
-function withAnswersSetAside(counters: Counters, decide: (counters: Counters) => Decision): Decision {
-  const { waiting, unreadAnswers } = counters;
-  if (waiting.length > 0) return decide(counters);
-  const comments = unreadAnswers.map(({ from, answer }): Action => {
-    return { kind: 'comment', text: `No role was waiting for the ${from}'s answer: ${answer}` };
-  });
-  return precededBy(comments, decide({ ...counters, unreadAnswers: [] }));
-}
-
-function reachedCostLimit({ costUsd, costLimitUsd }: CardFacts): number | null {
-  return costLimitUsd !== null && costUsd >= costLimitUsd ? costLimitUsd : null;
-}
-
-function blockAtCostLimit(facts: CardFacts, counters: Counters, session: SessionPlan, limit: number): Decision {
-  const why = `The card has cost ${dollars(facts.costUsd)}, and its limit is ${dollars(limit)}.`;
+export function blockedAtCostLimit(facts: CardFacts, counters: Counters, session: SessionPlan): Decision | null {
+  const { costUsd, costLimitUsd } = facts;
+  if (costLimitUsd === null || costUsd < costLimitUsd) return null;
+  const why = `The card has cost ${dollars(costUsd)}, and its limit is ${dollars(costLimitUsd)}.`;
   const blocked = fromWatcher(aboutSession(session), [why], ['raise the cost limit, then move the card to Ready']);
   return block(facts, counters, blocked, null);
 }

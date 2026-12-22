@@ -16,6 +16,7 @@ import {
   QUESTION,
   sessionOf,
   STUCK,
+  UNKNOWN_EVENT,
 } from './helpers/team-decision.ts';
 import { endOf } from './helpers/team-walk.ts';
 
@@ -116,7 +117,7 @@ for (const [result, reported] of reports) {
   }
 
   test(`an answer before a stopped session ends ${result.kind} reaches it, below why it was stopped`, () => {
-    const blocked = decided({ kind: 'conflict', files: ['a.ts'] }, FACTS, ENGINEER_RUNNING);
+    const blocked = decided(UNKNOWN_EVENT, FACTS, ENGINEER_RUNNING);
     const waiting = decided(answered('take mine'), FACTS, blocked.counters);
     assertReads(ended(waiting.counters, STOPPED, result), [
       ...retryLines(1, `stopped, because the card was Blocked, ${reported}`),
@@ -126,7 +127,7 @@ for (const [result, reported] of reports) {
       'to: engineer',
       'about: task 1, round 1',
       'question:',
-      '- decide has no rule for conflict: nothing handles this event',
+      '- decide has no rule for exploded: nothing handles this event',
       '- A: look at what happened, then move the card to Ready (recommended)',
       '- B: move the card to Backlog to leave it for later',
       'answer: take mine',

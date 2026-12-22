@@ -16,8 +16,8 @@ import {
 } from './types.ts';
 import { isAlreadyTaken } from './user-moves.ts';
 import { asksTheSame } from './waiting-sessions.ts';
+import { DEPENDS_ON_BLOCKED, SESSION_IS_RUNNING } from './why-nothing-starts.ts';
 
-const SESSION_IS_RUNNING = 'A session is still running on this card.';
 const FAILURES_THAT_LEAVE_ONE_TRY = ATTEMPTS.length - 1;
 
 export function takeUpCard({ facts, counters }: EventSituation<EventOf<'claimed' | 'moved-to-ready'>>): Decision {
@@ -58,7 +58,7 @@ export function closeCard({ facts, counters }: EventSituation<EventOf<'closed'>>
 }
 
 function carryOn(facts: CardFacts, before: Counters): Decision {
-  if (facts.dependsOnBlocked) return wait(before, 'A card that this one depends on is Blocked.');
+  if (facts.dependsOnBlocked) return wait(before, DEPENDS_ON_BLOCKED);
   const counters = { ...before, onHold: false };
   if (counters.running !== null) return wait(counters, SESSION_IS_RUNNING);
   return lacksQaFile(facts) ? blockAsImpossible(facts, counters, NO_QA_FILE) : nextAction(facts, counters);
