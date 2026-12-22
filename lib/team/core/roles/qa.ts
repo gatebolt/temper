@@ -84,6 +84,10 @@ function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
 }
 
 const failedHandoff = [
+  'from: qa',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Tried the export at level 2: a field with a comma splits, so it fails.',
   'level: 2',
   'result: fail',
   'criteria:',
@@ -116,6 +120,8 @@ export const qa: RoleSpec = {
         },
         changedFiles: [],
       },
+      task: 'card',
+      round: 1,
     },
   ],
 };

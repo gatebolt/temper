@@ -34,6 +34,10 @@ const spikeFacts: HandoffFacts = {
 };
 
 const spikeHandoff = [
+  'from: researcher',
+  'to: user',
+  'about: the whole card, round 1',
+  'summary: Compared two job queues and recommend pg-boss, which adds no new service.',
   'topic: Which job queue fits a single-node service that already runs Postgres?',
   `research: ${researchNotePath('pick-job-queue', 'job-queue')}`,
   'sources:',
@@ -53,5 +57,5 @@ export const researcher: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   validate: ({ fields }) => optionsProblem(fields),
-  examples: [{ text: spikeHandoff, facts: spikeFacts }],
+  examples: [{ text: spikeHandoff, facts: spikeFacts, task: 'card', round: 1 }],
 };

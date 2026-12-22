@@ -10,6 +10,7 @@ import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
 import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
+import { startLines } from './helpers/handoff-text.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -81,6 +82,8 @@ for (const [what, note] of [
   ['from a party that does not exist', { ...answerNote, from: 'manager' }],
   ['to someone who is not a role', { ...answerNote, to: 'user' }],
   ['about task 0', { ...answerNote, about: { role: null, task: 0, round: 1 } }],
+  ['about a role that does not exist', { ...answerNote, about: { role: 'manager', task: 1, round: 1 } }],
+  ['about round 0', { ...answerNote, about: { role: null, task: 1, round: 0 } }],
 ] as const) {
   test(`a note ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
@@ -172,8 +175,16 @@ function keptHandoff(repo: string, name: string, text: string): string {
   return path;
 }
 
-const ENGINEER_HANDOFF =
-  'commit: abc1234\nred:\n- node --test test/greet.test.js — 1 fail\ntests:\n- node --test test/greet.test.js — 2 pass\ndone\n';
+const ENGINEER_HANDOFF = [
+  ...startLines('engineer', { about: 'task 1, round 1' }),
+  'commit: abc1234',
+  'red:',
+  '- node --test test/greet.test.js — 1 fail',
+  'tests:',
+  '- node --test test/greet.test.js — 2 pass',
+  'done',
+  '',
+].join('\n');
 
 test("an engineer's red test is held to the files the run really changed", () => {
   const kept = tempDir('kept-');
@@ -205,7 +216,15 @@ test("a reviewer's findings are held to the files of the range it reviewed", () 
   const handoff = keptHandoff(
     repo,
     '1.reviewer.r1.eval-reviewer.md',
-    'diff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
+    [
+      ...startLines('reviewer', { about: 'task 1, round 1' }),
+      'diff: review-from..review-to',
+      'verdict: blocking',
+      'findings:',
+      '- blocking: R1 src/greet.js:1 20 has no name',
+      'done',
+      '',
+    ].join('\n'),
   );
   assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), { lines: [`ok ${handoff}`], refused: false });
 });

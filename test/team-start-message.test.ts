@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
+import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+import { ROLES, type Invocation, type Note, type NoteFile, type Role } from '../lib/team/core/types.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
 
@@ -24,10 +28,12 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
   };
 }
 
-const header = { from: 'watcher', to: 'reviewer', about: { role: null, task: 2, round: 2 } } as const;
+function noteTo(role: Role) {
+  return { from: 'watcher', to: role, about: { role: null, task: 2, round: 2 } } as const;
+}
 
 const reviewNote: Note = {
-  ...header,
+  ...noteTo('reviewer'),
   reason: 'review-blocking',
   task: 2,
   round: 1,
@@ -70,7 +76,9 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
 });
 
 test('QA is told the level its note asks for', () => {
-  const block = rulesBlock(invocation('qa', { note: { ...header, reason: 'qa-level', level: 3 }, notePath: 'n.md' }));
+  const block = rulesBlock(
+    invocation('qa', { note: { ...noteTo('qa'), reason: 'qa-level', level: 3 }, notePath: 'n.md' }),
+  );
   assert.match(block, /Give "level: 3", the level the note asks for\./);
   assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
 });
@@ -114,7 +122,9 @@ test('a proof key asks for the command and its result, and whether the command m
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
-  const block = rulesBlock(invocation('investigator', { note: { ...header, reason: 'root-cause' }, notePath: 'n.md' }));
+  const block = rulesBlock(
+    invocation('investigator', { note: { ...noteTo('investigator'), reason: 'root-cause' }, notePath: 'n.md' }),
+  );
   assert.match(block, /- reproduce, required: "reproduce: <command> — <result>"; the command must fail/);
   assert.match(
     block,
@@ -193,12 +203,15 @@ function examplesIn(block: string): number {
 
 test('each session sees exactly one example, the one that best matches it', () => {
   const rootCause = rulesBlock(
-    invocation('investigator', { note: { ...header, reason: 'root-cause' }, notePath: 'n.md' }),
+    invocation('investigator', { note: { ...noteTo('investigator'), reason: 'root-cause' }, notePath: 'n.md' }),
   );
   assert.match(rootCause, /^reproduce: /m);
   assert.doesNotMatch(rootCause, /^path: /m);
   const investigate = rulesBlock(
-    invocation('investigator', { note: { ...header, reason: 'investigate', problem: 'x' }, notePath: 'n.md' }),
+    invocation('investigator', {
+      note: { ...noteTo('investigator'), reason: 'investigate', problem: 'x' },
+      notePath: 'n.md',
+    }),
   );
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
@@ -260,13 +273,64 @@ test('a role text with no marker is a programming error', () => {
   });
 });
 
-test('the rules say the handoff holds only its keys, and anything else goes in the summary line', () => {
+test('the rules say the handoff holds only its keys, and anything else goes in the summary', () => {
   for (const role of ['check', 'architect'] as const) {
     assert.match(
       rulesBlock(invocation(role)),
-      /The handoff holds only these keys and their `- ` items, nothing else\. Say anything else in your summary line\./,
+      /After `summary:`, the handoff holds only these keys and their `- ` items, nothing else\. Say anything else in `summary:` itself\./,
       role,
     );
+  }
+});
+
+const STARTING_LINES = /```text\n(from: [\s\S]*?)\n```/g;
+
+function shownStarts(block: string): string[][] {
+  return [...block.matchAll(STARTING_LINES)].map(([, lines]) => lines.split('\n'));
+}
+
+test('the rules give the starting lines to copy, leaving only the summary to write', () => {
+  const [finished] = shownStarts(rulesBlock(invocation('engineer')));
+  assert.deepEqual(finished, ['from: engineer', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);
+});
+
+test('a reply to a question is shown the asker and the work it asked about', () => {
+  const note: Note = {
+    from: 'engineer',
+    to: 'architect',
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'question',
+    questions: ['which port?'],
+  };
+  const [finished, stuck] = shownStarts(rulesBlock(invocation('architect', { note, notePath: 'n.md' })));
+  assert.deepEqual(finished.slice(0, 3), ['from: architect', 'to: engineer', 'about: engineer, task 2, round 1']);
+  assert.deepEqual(stuck.slice(0, 3), ['from: architect', 'to: watcher', 'about: engineer, task 2, round 1']);
+});
+
+test('the stuck ending shows its own starting lines', () => {
+  const [, stuck] = shownStarts(rulesBlock(invocation('researcher', { cardType: 'spike' })));
+  assert.deepEqual(stuck, ['from: researcher', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);
+});
+
+test('the rules list whom the role may ask', () => {
+  assert.match(
+    rulesBlock(invocation('engineer')),
+    /naming the one person you ask: `to: architect`, `to: tech-lead`, `to: researcher`, `to: user`\./,
+  );
+});
+
+test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
+  for (const role of ROLES) {
+    for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
+      const { cardType, note, reviewRange, gates } = facts;
+      const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
+      const run = invocation(role, { task, round, cardType, reviewRange, gates, ...noteFile });
+      const [start] = shownStarts(rulesBlock(run));
+      const keys = text.split('\n').slice(start.length);
+      const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');
+      const read = readHandoff(handoffName(run), written, facts);
+      assert.equal('refused' in read ? read.refused : read.kind, 'done', role);
+    }
   }
 });
 

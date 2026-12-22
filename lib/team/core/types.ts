@@ -53,15 +53,16 @@ export type Note = NoteHeader &
     | { reason: 'question'; questions: Questions }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
-export type DoneHandoff = HandoffName & {
+export type HandoffStart = HandoffName & { summary: string };
+export type DoneHandoff = HandoffStart & {
   kind: 'done';
   fields: Fields;
   proof: CommandProof[];
   findings: Finding[];
   previous: PreviousAnswer[];
 };
-export type StuckHandoff = HandoffName & { kind: 'stuck'; command: string; error: string; commit: string | null };
-export type QuestionHandoff = HandoffName & { kind: 'question'; questions: string[] };
+export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; error: string; commit: string | null };
+export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
 export type HandoffFacts = {
@@ -93,7 +94,7 @@ export type RoleSpec = {
   findingPrefix: 'R' | 'C' | 'W' | null;
   keys: (context: RoleContext) => readonly KeyRule[];
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
-  examples: readonly { text: string; facts: HandoffFacts }[];
+  examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
 export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
 export type Invocation = Pick<HandoffFacts, 'cardType' | 'reviewRange' | 'gates'> &

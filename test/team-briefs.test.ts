@@ -3,8 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
+import { HEADER_KEYS } from '../lib/team/core/parties.ts';
 import { BARE_COMMAND, PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
@@ -55,17 +57,19 @@ function messageFor(role: Role, facts: HandoffFacts): string {
   return startMessage({ shared: brief(SHARED), role: brief(role) }, invocationFor(role, facts));
 }
 
-const header = { from: 'check', to: 'engineer', about: { role: null, task: 'card', round: 2 } } as const;
-
-const fixNote: Note = {
-  ...header,
-  reason: 'check-blocking',
-  findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
-};
+function fixNoteFor(role: Role): Note {
+  return {
+    from: 'check',
+    to: role,
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'check-blocking',
+    findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
+  };
+}
 
 function contextsOf(role: Role): HandoffFacts[] {
   const fromExamples = ROLE_SPECS[role].examples.map(({ facts }) => facts);
-  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNote }];
+  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNoteFor(role) }];
   return [...fromExamples, ...fixRound];
 }
 
@@ -82,7 +86,7 @@ function shownExamples(role: Role, message: string): Example[] {
 }
 
 const PROOF_RULES = [BARE_COMMAND, PROOF_ITEM_SHAPE];
-const ALWAYS_ALLOWED_KEYS = ['question', 'stuck', 'command', 'commit', 'done'];
+const ALWAYS_ALLOWED_KEYS = [...HEADER_KEYS, SUMMARY, 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
 const SKILL_MENTION = /`([a-z0-9-]+:[a-z0-9-]+)`/g;
@@ -129,8 +133,8 @@ test('every role has a spec and a brief, and every brief is a role or the shared
 
 test('every example parses under its facts', () => {
   for (const role of ROLES) {
-    ROLE_SPECS[role].examples.forEach(({ text, facts }, index) => {
-      const read = readHandoff(handoffName({ task: 1, role, round: 1, sessionId: 's1' }), text, facts);
+    ROLE_SPECS[role].examples.forEach(({ text, facts, task, round }, index) => {
+      const read = readHandoff(handoffName({ task, role, round, sessionId: 's1' }), text, facts);
       assert.ok(!('refused' in read), `${role} example ${index}: ${'refused' in read ? read.refused : ''}`);
     });
   }

@@ -27,6 +27,10 @@ const fromWatcher = { from: 'watcher', to: 'investigator', about: { role: null, 
 const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };
 
 const rootCauseHandoff = [
+  'from: investigator',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Found that toCsv never quotes a field; the structure can stay as it is.',
   'cause: toCsv joins fields with a comma and never quotes them',
   'reproduce: node --test test/export-csv.test.ts — 1 fail, two columns became three',
   'evidence:',
@@ -38,6 +42,10 @@ const rootCauseHandoff = [
 ].join('\n');
 
 const investigateHandoff = [
+  'from: investigator',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Every card fails the typecheck gate, because its dependencies are not installed first.',
   'path: B',
   'affects: every card',
   'cause: the gate runs before the dependencies are installed',
@@ -54,13 +62,20 @@ export const investigator: RoleSpec = {
   keys,
   validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
   examples: [
-    { text: rootCauseHandoff, facts: { ...bugFacts, note: { ...fromWatcher, reason: 'root-cause' } } },
+    {
+      text: rootCauseHandoff,
+      facts: { ...bugFacts, note: { ...fromWatcher, reason: 'root-cause' } },
+      task: 'card',
+      round: 1,
+    },
     {
       text: investigateHandoff,
       facts: {
         ...bugFacts,
         note: { ...fromWatcher, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
       },
+      task: 'card',
+      round: 1,
     },
   ],
 };

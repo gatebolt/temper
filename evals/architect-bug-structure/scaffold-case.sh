@@ -1,6 +1,10 @@
 write_base_repo
 start_branch
 commit_scratch handoffs/card.investigator.r1.scaffold.md 'chore: root cause' <<'TEXT'
+from: investigator
+to: watcher
+about: the whole card, round 1
+summary: Found the cause, and the structure has to change.
 cause: src/cli.js takes its first argument as the name and reads no flags, so --help is greeted
 reproduce: node --test test/cli-help.test.js — 1 fail, printed Hello, --help!
 evidence:

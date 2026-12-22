@@ -14,11 +14,22 @@ const designFacts: HandoffFacts = {
   changedFiles: [],
 };
 
+const designHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Designed the CSV export: four files, with the quoting in one place.',
+  `design: ${designPath('export-csv')}`,
+  'files: 4',
+  'done',
+  '',
+].join('\n');
+
 export const architect: RoleSpec = {
   role: 'architect',
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
   keys: () => KEYS,
   validate: ({ fields }) => positiveCountProblem(fields, 'files'),
-  examples: [{ text: [`design: ${designPath('export-csv')}`, 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
+  examples: [{ text: designHandoff, facts: designFacts, task: 'card', round: 1 }],
 };

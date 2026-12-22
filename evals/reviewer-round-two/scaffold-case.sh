@@ -8,6 +8,10 @@ export function greet(name) {
 }
 TEXT
 commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff' <<TEXT
+from: reviewer
+to: watcher
+about: task 1, round 1
+summary: A long name is not cut, so the task needs a fix.
 diff: $base_head..$code_head
 verdict: blocking
 findings:
@@ -29,7 +33,7 @@ test('cuts a name of 21 characters', () => {
   assert.equal(greet('B'.repeat(21)), `Hello, ${'B'.repeat(20)}!`);
 });
 TEXT
-finish_task 'fix: cut a name of 21 characters' 1.engineer.r2.scaffold.md <<'TEXT'
+finish_task 'fix: cut a name of 21 characters' 2 'Cut a name of 21 characters; the tests pass.' <<'TEXT'
 red:
 - node --test test/greet.test.js — 1 fail, a name of 21 characters was not cut
 tests:

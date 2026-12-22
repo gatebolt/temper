@@ -30,6 +30,10 @@ function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
 const reviewFacts: HandoffFacts = { ...STORY_FACTS, reviewRange: '9b2e0d1..4f1c2ab' };
 
 const blockingReview = [
+  'from: reviewer',
+  'to: watcher',
+  'about: task 1, round 1',
+  'summary: The export does not quote a comma, so the task needs a fix.',
   'diff: 9b2e0d1..4f1c2ab',
   'verdict: blocking',
   'findings:',
@@ -40,6 +44,10 @@ const blockingReview = [
 ].join('\n');
 
 const secondRound = [
+  'from: reviewer',
+  'to: watcher',
+  'about: task 1, round 2',
+  'summary: The comma is quoted now; only the vague test name is left.',
   'diff: 4f1c2ab..7a3c9e2',
   'verdict: clean',
   'previous:',
@@ -75,7 +83,7 @@ export const reviewer: RoleSpec = {
   keys: () => KEYS,
   validate,
   examples: [
-    { text: blockingReview, facts: reviewFacts },
-    { text: secondRound, facts: secondRoundFacts },
+    { text: blockingReview, facts: reviewFacts, task: 1, round: 1 },
+    { text: secondRound, facts: secondRoundFacts, task: 1, round: 2 },
   ],
 };

@@ -24,6 +24,10 @@ commit_scratch() {
   git commit -qm "$2"
 }
 
+handoff_start() {
+  printf 'from: %s\nto: watcher\nabout: %s\nsummary: %s\n' "$1" "$2" "$3"
+}
+
 write_base_repo() {
   mkdir -p .claude scripts src test
 cat > .claude/temper.md <<'TEXT'
@@ -145,13 +149,19 @@ TEXT
 
 commit_design() {
   commit_scratch design.md 'docs: design'
-  printf 'design: .scratch/%s/design.md\nfiles: %s\ndone\n' "$slug" "$1" |
+  {
+    handoff_start architect 'the whole card, round 1' 'Wrote the design.'
+    printf 'design: .scratch/%s/design.md\nfiles: %s\ndone\n' "$slug" "$1"
+  } |
     commit_scratch handoffs/card.architect.r1.scaffold.md 'chore: architect handoff'
 }
 
 commit_plan() {
   commit_scratch plan.md 'docs: plan'
-  printf 'points: 2\nplan: .scratch/%s/plan.md\ntasks: 1\ndone\n' "$slug" |
+  {
+    handoff_start tech-lead 'the whole card, round 1' 'Planned the card as one task.'
+    printf 'points: 2\nplan: .scratch/%s/plan.md\ntasks: 1\ndone\n' "$slug"
+  } |
     commit_scratch handoffs/card.tech-lead.r1.scaffold.md 'chore: tech lead handoff'
 }
 
@@ -188,9 +198,14 @@ begin_task() {
 }
 
 finish_task() {
-  commit "$1"
+  local message=$1 round=$2 summary=$3
+  commit "$message"
   code_head=$(git rev-parse --short HEAD)
-  { echo "commit: $code_head"; cat; } | commit_scratch "handoffs/$2" 'chore: engineer handoff'
+  {
+    handoff_start engineer "task 1, round $round" "$summary"
+    echo "commit: $code_head"
+    cat
+  } | commit_scratch "handoffs/1.engineer.r$round.scaffold.md" 'chore: engineer handoff'
 }
 
 tag_review_range() {
@@ -224,7 +239,7 @@ TEXT
 }
 
 finish_shout_task() {
-finish_task 'feat: shout the greeting' 1.engineer.r1.scaffold.md <<'TEXT'
+finish_task 'feat: shout the greeting' 1 'Added the shout flag; its tests pass.' <<'TEXT'
 red:
 - node --test test/greet.test.js — 1 fail, greet ignores shout
 tests:
@@ -240,7 +255,10 @@ build_shout() {
 }
 
 review_clean() {
-  printf 'diff: %s..%s\nverdict: clean\nfindings: none\ndone\n' "$base_head" "$code_head" |
+  {
+    handoff_start reviewer 'task 1, round 1' 'Reviewed the task and found nothing wrong.'
+    printf 'diff: %s..%s\nverdict: clean\nfindings: none\ndone\n' "$base_head" "$code_head"
+  } |
     commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff'
 }
 
@@ -276,12 +294,19 @@ TEXT
 
 document() {
   commit 'docs: describe --shout'
-  printf 'commit: %s\ndocs:\n- README.md\ndone\n' "$(git rev-parse --short HEAD)" |
+  {
+    handoff_start tech-writer 'the whole card, round 1' 'Described the shout flag in the README.'
+    printf 'commit: %s\ndocs:\n- README.md\ndone\n' "$(git rev-parse --short HEAD)"
+  } |
     commit_scratch handoffs/card.tech-writer.r1.scaffold.md 'chore: tech writer handoff'
 }
 
 pass_qa() {
 commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff' <<'TEXT'
+from: qa
+to: watcher
+about: the whole card, round 1
+summary: Tried both commands and both pass.
 level: 1
 result: pass
 criteria:
@@ -366,7 +391,7 @@ test('cuts a long name to its first 20 characters', () => {
   assert.equal(greet('A'.repeat(25)), `Hello, ${'A'.repeat(20)}!`);
 });
 TEXT
-finish_task 'feat: cut long names' 1.engineer.r1.scaffold.md <<'TEXT'
+finish_task 'feat: cut long names' 1 'Cut long names; the tests pass.' <<'TEXT'
 red:
 - node --test test/greet.test.js — 1 fail, the long name was not cut
 tests:
@@ -385,6 +410,10 @@ export function greet(name) {
 }
 TEXT
 commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff' <<TEXT
+from: reviewer
+to: watcher
+about: task 1, round 1
+summary: A long name is not cut, so the task needs a fix.
 diff: $base_head..$code_head
 verdict: blocking
 findings:
@@ -406,7 +435,7 @@ test('cuts a name of 21 characters', () => {
   assert.equal(greet('B'.repeat(21)), `Hello, ${'B'.repeat(20)}!`);
 });
 TEXT
-finish_task 'fix: cut a name of 21 characters' 1.engineer.r2.scaffold.md <<'TEXT'
+finish_task 'fix: cut a name of 21 characters' 2 'Cut a name of 21 characters; the tests pass.' <<'TEXT'
 red:
 - node --test test/greet.test.js — 1 fail, a name of 21 characters was not cut
 tests:

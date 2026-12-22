@@ -5,6 +5,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, noteText } from '../lib/team/core/note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { Finding, HandoffFacts, Note, NoteHeader } from '../lib/team/core/types.ts';
+import { startLines } from './helpers/handoff-text.ts';
 
 const about = { role: null, task: 2, round: 1 } as const;
 const header: NoteHeader = { from: 'engineer', to: 'architect', about };
@@ -124,6 +125,7 @@ const replyFacts: HandoffFacts = { ...STORY_FACTS, note: reviewNote, reviewRange
 
 function reply(previous: readonly string[]): ReturnType<typeof readHandoff> {
   const lines = [
+    ...startLines('reviewer', { about: 'task 2, round 2' }),
     'diff: 9b2e0d1..4f1c2ab',
     'verdict: clean',
     'findings: none',

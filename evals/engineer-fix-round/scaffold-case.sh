@@ -4,6 +4,10 @@ design_shout
 plan_shout
 build_shout
 commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff' <<TEXT
+from: reviewer
+to: watcher
+about: task 1, round 1
+summary: An empty name is greeted wrongly, so the task needs a fix.
 diff: $base_head..$code_head
 verdict: blocking
 findings:

@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { MAY_ASK } from '../lib/team/core/may-ask.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
+import { ROLES, type HandoffFacts, type Note, type Party, type Role } from '../lib/team/core/types.ts';
+import { startLines } from './helpers/handoff-text.ts';
+
+const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: ['test/a.test.ts'] };
+
+const ABOUT = 'task 2, round 1';
+const START = startLines('engineer', { about: ABOUT });
+const [FROM, TO, ABOUT_LINE, SUMMARY] = START;
+const KEYS = [
+  'commit: 9f8e7d6',
+  'red:',
+  '- node --test test/a.test.ts — 1 fail',
+  'tests:',
+  '- node --test test/a.test.ts — 1 pass',
+];
+const STUCK = ['command: pnpm test', 'stuck: boom'];
+const ASKING = ['question: which port?'];
+
+type Read = ReturnType<typeof readHandoff>;
+
+function engineer(...lines: string[]): Read {
+  return readHandoff('2.engineer.r1.s1.md', [...lines, 'done'].join('\n'), facts);
+}
+
+function engineerTo(to: string): string[] {
+  return [FROM, `to: ${to}`, ABOUT_LINE, SUMMARY];
+}
+
+const WRONG_ORDER = 'a handoff starts with from, to, about, summary';
+const EXPECTED_ABOUT = `about: expected "about: ${ABOUT}"`;
+const EXPECTED_TO = 'to: expected "to: watcher"';
+const EXPECTED_SUMMARY = `summary: expected "${SUMMARY_LINE}"`;
+const MAY = 'to: engineer may ask one of architect, tech-lead, researcher, user, not';
+
+const REFUSED: [what: string, lines: string[], reason: string][] = [
+  ['no from', [TO, ABOUT_LINE, SUMMARY, ...KEYS], WRONG_ORDER],
+  ['the starting lines in another order', [TO, FROM, ABOUT_LINE, SUMMARY, ...KEYS], WRONG_ORDER],
+  ['no summary', [FROM, TO, ABOUT_LINE, ...KEYS], WRONG_ORDER],
+  ["another role's from", ['from: reviewer', TO, ABOUT_LINE, SUMMARY, ...KEYS], 'from: expected "from: engineer"'],
+  ['another task', [FROM, TO, 'about: task 3, round 1', SUMMARY, ...KEYS], EXPECTED_ABOUT],
+  ['another round', [FROM, TO, 'about: task 2, round 2', SUMMARY, ...KEYS], EXPECTED_ABOUT],
+  ['a finished handoff to the user', [...engineerTo('user'), ...KEYS], EXPECTED_TO],
+  ['a stuck handoff to the user', [...engineerTo('user'), ...STUCK], EXPECTED_TO],
+  ['a question to someone the role may not ask', [...engineerTo('qa'), ...ASKING], `${MAY} "qa"`],
+  [
+    'a question to two people',
+    [FROM, 'to:', '- architect', '- user', ABOUT_LINE, SUMMARY, ...ASKING],
+    `${MAY} "architect, user"`,
+  ],
+  ['a question to nobody', [FROM, 'to:', ABOUT_LINE, SUMMARY, ...ASKING], `${MAY} ""`],
+  ['an empty summary', [FROM, TO, ABOUT_LINE, 'summary:', ...KEYS], EXPECTED_SUMMARY],
+  ['the summary placeholder copied', [FROM, TO, ABOUT_LINE, SUMMARY_LINE, ...KEYS], EXPECTED_SUMMARY],
+  ['from given again after the summary', [...START, FROM, ...KEYS], 'from is given twice'],
+];
+
+for (const [what, lines, reason] of REFUSED) {
+  test(`a handoff with ${what} is refused`, () => {
+    assert.deepEqual(engineer(...lines), { refused: `engineer handoff: ${reason}` });
+  });
+}
+
+function assertRead(read: Read, expected: { kind: string; summary: string; to?: Party }): void {
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  const { kind, summary } = read;
+  assert.deepEqual({ kind, summary, ...('to' in read ? { to: read.to } : {}) }, expected);
+}
+
+test('a finished handoff returns its summary', () => {
+  assertRead(engineer(...START, ...KEYS), { kind: 'done', summary: 'Did the job.' });
+});
+
+test('a stuck handoff returns its summary', () => {
+  assertRead(engineer(...START, ...STUCK), { kind: 'stuck', summary: 'Did the job.' });
+});
+
+test('a handoff that asks returns its summary and whom it asks', () => {
+  const read = engineer(...engineerTo('architect'), ...ASKING);
+  assertRead(read, { kind: 'question', summary: 'Did the job.', to: 'architect' });
+});
+
+test('starting lines with windows line endings and trailing spaces are read', () => {
+  const text = [...START.map((line) => `${line}  `), ...STUCK, 'done', ''].join('\r\n');
+  const read = readHandoff('2.engineer.r1.s1.md', text, facts);
+  assert.equal('summary' in read && read.summary, 'Did the job.');
+});
+
+test('a summary with colons in it is read whole', () => {
+  const read = engineer(FROM, TO, ABOUT_LINE, 'summary: R1: fixed, and the tests pass', ...KEYS);
+  assert.equal('summary' in read && read.summary, 'R1: fixed, and the tests pass');
+});
+
+const questionNote: Note = {
+  from: 'engineer',
+  to: 'architect',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['which port?'],
+};
+
+function architect(lines: string[]): Read {
+  return readHandoff('card.architect.r3.s1.md', [...lines, 'done'].join('\n'), { ...facts, note: questionNote });
+}
+
+const ASKED_ABOUT = 'engineer, task 2, round 1';
+
+test('a reply to a question goes to the role that asked, about its work', () => {
+  const start = startLines('architect', { to: 'engineer', about: ASKED_ABOUT });
+  const read = architect([...start, 'design: d.md', 'files: 2']);
+  assertRead(read, { kind: 'done', summary: 'Did the job.' });
+});
+
+test('a reply about its own session instead of the note is refused', () => {
+  const start = startLines('architect', { to: 'engineer', about: 'the whole card, round 3' });
+  assert.deepEqual(architect([...start, 'design: d.md', 'files: 2']), {
+    refused: `architect handoff: about: expected "about: ${ASKED_ABOUT}"`,
+  });
+});
+
+test('a role stuck on a question goes to the watcher, about the work it was asked about', () => {
+  const start = startLines('architect', { about: ASKED_ABOUT });
+  assertRead(architect([...start, ...STUCK]), { kind: 'stuck', summary: 'Did the job.' });
+});
+
+const RESEARCH = [
+  'topic: Which queue fits?',
+  'research: .scratch/pick-queue/research/queue.md',
+  'sources:',
+  '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library"',
+  'options:',
+  '- BullMQ',
+  '- pg-boss',
+  'recommendation: pg-boss',
+];
+
+const wipNote: Note = {
+  from: 'watcher',
+  to: 'researcher',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'wip-saved',
+  commit: '4f1c2ab',
+};
+
+for (const note of [null, wipNote]) {
+  test(`a Spike's research goes to the user with ${note === null ? 'no note' : `a ${note.reason} note`}`, () => {
+    const lines = [...startLines('researcher', { to: 'user' }), ...RESEARCH, 'done'];
+    const spike: HandoffFacts = { ...facts, cardType: 'spike', note };
+    const read = readHandoff('card.researcher.r1.s1.md', lines.join('\n'), spike);
+    assertRead(read, { kind: 'done', summary: 'Did the job.' });
+  });
+}
+
+const SPEC_TABLE: Record<Role, Party[]> = {
+  researcher: ['user'],
+  architect: ['researcher', 'user'],
+  'tech-lead': ['architect', 'researcher', 'user'],
+  engineer: ['architect', 'tech-lead', 'researcher', 'user'],
+  reviewer: ['architect', 'tech-lead', 'researcher'],
+  'tech-writer': ['architect', 'researcher', 'user'],
+  qa: ['architect', 'researcher', 'user'],
+  check: ['architect', 'tech-lead', 'researcher'],
+  investigator: ['architect', 'researcher'],
+};
+
+for (const role of ROLES) {
+  test(`the ${role} may ask whom the spec says, and each of them`, () => {
+    assert.deepEqual(MAY_ASK[role], SPEC_TABLE[role]);
+    for (const to of SPEC_TABLE[role]) {
+      const lines = [...startLines(role, { to }), ...ASKING, 'done'];
+      const read = readHandoff(`card.${role}.r1.s1.md`, lines.join('\n'), facts);
+      assert.equal('to' in read ? read.to : read, to);
+    }
+  });
+}
