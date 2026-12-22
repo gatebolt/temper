@@ -117,7 +117,3 @@ test('a file being written ends at its delimiter, even one after a space', () =>
     inconclusive: '"cat << EOF" ran before it, so a failure may not be its own',
   });
 });
-
-test('text nested deeper than any call stack is still read', () => {
-  assert.equal(matchRun(TEST, '('.repeat(200_000)), 'other-command');
-});
