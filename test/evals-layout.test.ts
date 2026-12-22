@@ -78,13 +78,13 @@ test('every eval case grades the handoff file and a pattern', () => {
   }
 });
 
-test('every skill a role must load has a Skill grader in each of its cases', () => {
+test('each case has a grader that checks the skill loaded, for every skill its role must load', () => {
   for (const { dir, name, evalCase } of cases()) {
     const graders = gradersOf(dir);
     for (const skill of ROLE_SPECS[evalCase.invocation.role].skills) {
       assert.ok(
         graders.some((grader) => checksSkillLoads(grader, skill)),
-        `${name} has no Skill grader for ${skill}`,
+        `${name} has no grader that checks ${skill} loaded`,
       );
     }
   }

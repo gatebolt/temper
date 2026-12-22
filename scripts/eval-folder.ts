@@ -40,7 +40,7 @@ function copyDependencies(plugins: InstalledPlugin[], folder: string): string[] 
   });
 }
 
-function listPluginsInCases(folder: string, names: string[]): void {
+function addPluginsToCases(folder: string, names: string[]): void {
   const plugins = ['../..', ...names.map((name) => `../../${DEPENDENCIES}/${name}`)];
   for (const dir of caseDirs(join(folder, 'evals'))) {
     appendFileSync(join(dir, 'case.yaml'), `plugins: ${JSON.stringify(plugins)}\n`);
@@ -60,5 +60,5 @@ if (missing.length > 0) {
 }
 
 copyTrackedFiles(folder);
-listPluginsInCases(folder, copyDependencies(plugins, folder));
+addPluginsToCases(folder, copyDependencies(plugins, folder));
 for (const { id, version } of plugins) console.log(`${id} ${version}`);

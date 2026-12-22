@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/temp-dir.ts';
 
-const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (...path: string[]) => readFileSync(join(ROOT, ...path), 'utf8');
 
 type Step = { name?: string; id?: string; if?: string; uses?: string; run?: string; env?: Record<string, unknown> };
