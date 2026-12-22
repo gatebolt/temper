@@ -1,3 +1,4 @@
+import { fileName } from './line-parts.ts';
 import { ROLES, type HandoffName, type Refusal } from './types.ts';
 
 const NAME = /^(card|[1-9]\d*)\.([^.]+)\.r([1-9]\d*)\.([^.]+)\.md$/;
@@ -7,7 +8,7 @@ export function handoffName({ task, role, round, sessionId }: HandoffName): stri
 }
 
 export function parseHandoffName(file: string): HandoffName | Refusal {
-  const name = file.slice(file.lastIndexOf('/') + 1);
+  const name = fileName(file);
   const match = NAME.exec(name);
   if (!match) {
     return { refused: `${name}: a handoff is named <task>.<role>.r<round>.<session>.md, task a number or card` };

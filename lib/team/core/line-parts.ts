@@ -11,3 +11,7 @@ export const LOCATION = '[^\\s:]+:\\d+';
 export function fileOfLocation(location: string): string {
   return repoPath(location.slice(0, location.lastIndexOf(':')));
 }
+
+export function fileName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}

@@ -1,5 +1,5 @@
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../line-parts.ts';
+import { DASH, fileName } from '../line-parts.ts';
 import type {
   DoneHandoff,
   Fields,
@@ -64,7 +64,7 @@ function resultProblem(result: Fields[string], failedIds: readonly string[], doc
 }
 
 function screenshotsProblem(screenshots: Fields[string], failedIds: readonly string[]): string | null {
-  const fileNames = itemsOf(screenshots).map((path) => path.slice(path.lastIndexOf('/') + 1).toLowerCase());
+  const fileNames = itemsOf(screenshots).map((path) => fileName(path).toLowerCase());
   const unshown = failedIds.find((id) => !fileNames.some((name) => name.startsWith(screenshotPrefix(id))));
   return unshown === undefined
     ? null
