@@ -35,7 +35,8 @@ function docFileProblem(changedFiles: readonly string[]): string | null {
 
 function check({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
   const { docs } = fields;
-  const docsProblem = typeof docs === 'string' ? noDocsProblem(docs, fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
+  const docsProblem =
+    typeof docs === 'string' ? noDocsProblem(docs, fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
   return docFileProblem(changedFiles) ?? docsProblem;
 }
 

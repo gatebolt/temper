@@ -16,5 +16,7 @@ export const techLead: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   check: ({ fields }) => positiveCountProblem(fields, 'tasks'),
-  examples: [{ text: ['points: 3', 'plan: .scratch/export-csv/plan.md', 'tasks: 2', 'done', ''].join('\n'), facts: planFacts }],
+  examples: [
+    { text: ['points: 3', 'plan: .scratch/export-csv/plan.md', 'tasks: 2', 'done', ''].join('\n'), facts: planFacts },
+  ],
 };

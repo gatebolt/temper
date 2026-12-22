@@ -7,7 +7,11 @@ const KEYS: readonly KeyRule[] = [
   { key: 'files', shape: 'value', required: true },
 ];
 
-const designFacts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: ['.scratch/export-csv/design.md'] };
+const designFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  designFiles: null,
+  changedFiles: ['.scratch/export-csv/design.md'],
+};
 
 export const architect: RoleSpec = {
   role: 'architect',
@@ -15,5 +19,7 @@ export const architect: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   check: ({ fields }) => positiveCountProblem(fields, 'files'),
-  examples: [{ text: ['design: .scratch/export-csv/design.md', 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
+  examples: [
+    { text: ['design: .scratch/export-csv/design.md', 'files: 4', 'done', ''].join('\n'), facts: designFacts },
+  ],
 };

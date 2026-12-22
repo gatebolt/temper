@@ -3,10 +3,7 @@ import type { BlockingFinding, DoneHandoff, HandoffFacts, KeyRule, RoleSpec } fr
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
 
-const KEYS: readonly KeyRule[] = [
-  { key: 'diff', shape: 'value', required: true },
-  VERDICT,
-];
+const KEYS: readonly KeyRule[] = [{ key: 'diff', shape: 'value', required: true }, VERDICT];
 
 const LINE_NUMBER = /:\d+$/;
 
@@ -25,7 +22,11 @@ function locationProblem(blocking: readonly BlockingFinding[], changedFiles: rea
 
 function check(handoff: DoneHandoff, facts: HandoffFacts): string | null {
   const blocking = blockingIn(handoff.findings);
-  return diffProblem(handoff, facts) ?? verdictProblem(handoff.fields, blocking) ?? locationProblem(blocking, facts.changedFiles);
+  return (
+    diffProblem(handoff, facts) ??
+    verdictProblem(handoff.fields, blocking) ??
+    locationProblem(blocking, facts.changedFiles)
+  );
 }
 
 const reviewFacts: HandoffFacts = { ...STORY_FACTS, reviewRange: '9b2e0d1..4f1c2ab' };

@@ -17,7 +17,15 @@ type ResearchChanges = { sources?: string[]; options?: string[] };
 
 function research(changes: ResearchChanges): string {
   const { sources = [SOURCE], options = ['- BullMQ', '- pg-boss'] } = changes;
-  return handoff('topic: Which queue fits?', 'research: docs/research/queue.md', 'sources:', ...sources, 'options:', ...options, 'recommendation: pg-boss');
+  return handoff(
+    'topic: Which queue fits?',
+    'research: docs/research/queue.md',
+    'sources:',
+    ...sources,
+    'options:',
+    ...options,
+    'recommendation: pg-boss',
+  );
 }
 
 test('the planning roles load their skills', () => {
@@ -37,7 +45,11 @@ test('Researcher: a question alone is a question handoff', () => {
 });
 
 test('Researcher: a question beside the finished research is refused', () => {
-  const read = readHandoff('card.researcher.r1.s1.md', research({}).replace('topic:', 'question: may I use Redis?\ntopic:'), facts);
+  const read = readHandoff(
+    'card.researcher.r1.s1.md',
+    research({}).replace('topic:', 'question: may I use Redis?\ntopic:'),
+    facts,
+  );
   assert.deepEqual(read, { refused: 'researcher handoff: question: a handoff that asks a question has no other keys' });
 });
 
@@ -67,17 +79,29 @@ for (const [what, changes, reason] of [
 
 for (const files of ['0', 'four', '2.5']) {
   test(`Architect: files ${files} is refused`, () => {
-    const read = readHandoff('card.architect.r1.s1.md', handoff('design: .scratch/csv/design.md', `files: ${files}`), facts);
+    const read = readHandoff(
+      'card.architect.r1.s1.md',
+      handoff('design: .scratch/csv/design.md', `files: ${files}`),
+      facts,
+    );
     assert.deepEqual(read, { refused: `architect handoff: files: a whole number above 0: ${files}` });
   });
 }
 
 test('Tech lead: points 4 is refused, naming the points allowed', () => {
-  const read = readHandoff('card.tech-lead.r1.s1.md', handoff('points: 4', 'plan: .scratch/csv/plan.md', 'tasks: 2'), facts);
+  const read = readHandoff(
+    'card.tech-lead.r1.s1.md',
+    handoff('points: 4', 'plan: .scratch/csv/plan.md', 'tasks: 2'),
+    facts,
+  );
   assert.deepEqual(read, { refused: 'tech-lead handoff: points: 4 is not one of 1|2|3|5|8|13' });
 });
 
 test('Tech lead: tasks 0 is refused', () => {
-  const read = readHandoff('card.tech-lead.r1.s1.md', handoff('points: 3', 'plan: .scratch/csv/plan.md', 'tasks: 0'), facts);
+  const read = readHandoff(
+    'card.tech-lead.r1.s1.md',
+    handoff('points: 3', 'plan: .scratch/csv/plan.md', 'tasks: 0'),
+    facts,
+  );
   assert.deepEqual(read, { refused: 'tech-lead handoff: tasks: a whole number above 0: 0' });
 });

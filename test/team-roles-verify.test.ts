@@ -26,9 +26,25 @@ test('the verifying roles load their skills', () => {
 
 type Qa = { level?: string; result?: string; criteria?: string[]; docs?: string; screenshots?: string[] | string };
 
-function qaLines({ level = '1', result = 'pass', criteria = ['C1 pass — ok', 'C2 pass — ok'], docs = 'pass — matches', screenshots = 'none' }: Qa): string[] {
-  const shots = typeof screenshots === 'string' ? [`screenshots: ${screenshots}`] : ['screenshots:', ...screenshots.map((path) => `- ${path}`)];
-  return [`level: ${level}`, `result: ${result}`, 'criteria:', ...criteria.map((line) => `- ${line}`), `docs: ${docs}`, ...shots];
+function qaLines({
+  level = '1',
+  result = 'pass',
+  criteria = ['C1 pass — ok', 'C2 pass — ok'],
+  docs = 'pass — matches',
+  screenshots = 'none',
+}: Qa): string[] {
+  const shots =
+    typeof screenshots === 'string'
+      ? [`screenshots: ${screenshots}`]
+      : ['screenshots:', ...screenshots.map((path) => `- ${path}`)];
+  return [
+    `level: ${level}`,
+    `result: ${result}`,
+    'criteria:',
+    ...criteria.map((line) => `- ${line}`),
+    `docs: ${docs}`,
+    ...shots,
+  ];
 }
 
 function qa(changes: Qa, note: Note | null = null): Read {
@@ -50,23 +66,54 @@ test('QA: failed docs make the result fail with no screenshot', () => {
 
 for (const [what, changes, reason] of [
   ['a missing criterion', { criteria: ['C1 pass — ok'] }, 'criteria: C2 has no line'],
-  ['an extra criterion', { criteria: ['C1 pass — ok', 'C2 pass — ok', 'C3 pass — ok'] }, 'criteria: C3 is not one of the card\'s criteria'],
-  ['a criterion listed twice', { criteria: ['C1 pass — ok', 'C1 pass — ok', 'C2 pass — ok'] }, 'criteria: C1 has two lines'],
-  ['a criterion line with a hyphen', { criteria: ['C1 pass - ok', 'C2 pass — ok'] }, 'criteria: an item is <id> pass|fail — <what>: C1 pass - ok'],
+  [
+    'an extra criterion',
+    { criteria: ['C1 pass — ok', 'C2 pass — ok', 'C3 pass — ok'] },
+    "criteria: C3 is not one of the card's criteria",
+  ],
+  [
+    'a criterion listed twice',
+    { criteria: ['C1 pass — ok', 'C1 pass — ok', 'C2 pass — ok'] },
+    'criteria: C1 has two lines',
+  ],
+  [
+    'a criterion line with a hyphen',
+    { criteria: ['C1 pass - ok', 'C2 pass — ok'] },
+    'criteria: an item is <id> pass|fail — <what>: C1 pass - ok',
+  ],
   ['docs with no reason', { docs: 'pass' }, 'docs: expected "docs: pass|fail — <what>"'],
-  ['result pass with a failed criterion', { criteria: C2_FAILED, screenshots: ['c2-empty.png'] }, 'result: pass, but C2 failed'],
+  [
+    'result pass with a failed criterion',
+    { criteria: C2_FAILED, screenshots: ['c2-empty.png'] },
+    'result: pass, but C2 failed',
+  ],
   ['result pass with failed docs', { docs: 'fail — stale' }, 'result: pass, but the docs failed'],
   ['result fail with nothing failed', { result: 'fail' }, 'result: fail, but no criterion and no docs failed'],
-  ['a screenshots value other than none', { screenshots: 'shot.png' }, 'screenshots: expected "screenshots:" then "- <file>" lines, or "screenshots: none"'],
-  ['a failed criterion with no screenshot', { result: 'fail', criteria: C2_FAILED }, 'screenshots: C2 failed and no file name starts c2-'],
-  ['a failed criterion with another\'s screenshot', { result: 'fail', criteria: C2_FAILED, screenshots: ['c2-x/c1-empty.png'] }, 'screenshots: C2 failed and no file name starts c2-'],
+  [
+    'a screenshots value other than none',
+    { screenshots: 'shot.png' },
+    'screenshots: expected "screenshots:" then "- <file>" lines, or "screenshots: none"',
+  ],
+  [
+    'a failed criterion with no screenshot',
+    { result: 'fail', criteria: C2_FAILED },
+    'screenshots: C2 failed and no file name starts c2-',
+  ],
+  [
+    "a failed criterion with another's screenshot",
+    { result: 'fail', criteria: C2_FAILED, screenshots: ['c2-x/c1-empty.png'] },
+    'screenshots: C2 failed and no file name starts c2-',
+  ],
 ] satisfies [string, Qa, string][]) {
   test(`QA: ${what} is refused`, () => {
     assertRefused(qa(changes), 'qa', reason);
   });
 }
 
-for (const note of [{ reason: 'qa-level', level: 1 }, { reason: 'qa-failed', level: 1, failures: ['C1'] }] satisfies Note[]) {
+for (const note of [
+  { reason: 'qa-level', level: 1 },
+  { reason: 'qa-failed', level: 1, failures: ['C1'] },
+] satisfies Note[]) {
   test(`QA: a level other than the ${note.reason} note's is refused`, () => {
     assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');
   });
@@ -94,7 +141,11 @@ test('Check: the gates become commands that must pass, in any order', () => {
 for (const [what, gates, reason] of [
   ['a gate missing', GATES.slice(1), 'gates: pnpm typecheck is missing: give every gate once'],
   ['a gate listed twice', [...GATES, GATES[1]], 'gates: pnpm lint is extra: give only the gates, each once'],
-  ['a command that is no gate', [...GATES, 'pnpm e2e — clean'], 'gates: pnpm e2e is extra: give only the gates, each once'],
+  [
+    'a command that is no gate',
+    [...GATES, 'pnpm e2e — clean'],
+    'gates: pnpm e2e is extra: give only the gates, each once',
+  ],
 ] as const) {
   test(`Check: ${what} is refused`, () => {
     assertRefused(check(gates), 'check', reason);
@@ -113,7 +164,12 @@ test('Check: blocking with no blocking finding is refused', () => {
 const ROOT_CAUSE: Note = { reason: 'root-cause' };
 const INVESTIGATE: Note = { reason: 'investigate', about: 'the watcher stops' };
 const EVIDENCE = ['evidence:', '- lib/csv.ts:3 — the comma is written raw', '- git log -1 -- lib/csv.ts – one commit'];
-const ROOT_CAUSE_LINES = ['cause: fields are not quoted', 'reproduce: node --test test/csv.test.ts — 1 fail', ...EVIDENCE, 'structure: no'];
+const ROOT_CAUSE_LINES = [
+  'cause: fields are not quoted',
+  'reproduce: node --test test/csv.test.ts — 1 fail',
+  ...EVIDENCE,
+  'structure: no',
+];
 const INVESTIGATE_LINES = ['path: B', 'affects: every card', 'cause: the token expires', ...EVIDENCE];
 
 function investigator(lines: readonly string[], note: Note, changedFiles: string[] = []): Read {
@@ -150,14 +206,26 @@ test('Investigator: a bare path before the dash is read as a command', () => {
 
 test('Investigator: root-cause keys are refused under an investigate note', () => {
   const result = investigator(ROOT_CAUSE_LINES, INVESTIGATE);
-  assertRefused(result, 'investigator', 'unknown keys reproduce, structure; the keys are path, affects, cause, evidence');
+  assertRefused(
+    result,
+    'investigator',
+    'unknown keys reproduce, structure; the keys are path, affects, cause, evidence',
+  );
 });
 
 test('Investigator: investigate keys are refused under a root-cause note', () => {
   const result = investigator(INVESTIGATE_LINES, ROOT_CAUSE);
-  assertRefused(result, 'investigator', 'unknown keys path, affects; the keys are cause, reproduce, evidence, structure');
+  assertRefused(
+    result,
+    'investigator',
+    'unknown keys path, affects; the keys are cause, reproduce, evidence, structure',
+  );
 });
 
 test('Investigator: a commit is refused', () => {
-  assertRefused(investigator(INVESTIGATE_LINES, INVESTIGATE, ['lib/csv.ts']), 'investigator', 'the investigator commits nothing');
+  assertRefused(
+    investigator(INVESTIGATE_LINES, INVESTIGATE, ['lib/csv.ts']),
+    'investigator',
+    'the investigator commits nothing',
+  );
 });

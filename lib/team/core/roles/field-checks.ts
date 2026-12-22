@@ -13,7 +13,8 @@ export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {
 }
 
 export function verdictProblem(fields: Fields, blocking: readonly BlockingFinding[]): string | null {
-  if (fields.verdict === 'blocking') return blocking.length > 0 ? null : 'verdict: blocking needs at least one blocking finding';
+  if (fields.verdict === 'blocking')
+    return blocking.length > 0 ? null : 'verdict: blocking needs at least one blocking finding';
   return blocking.length === 0 ? null : `verdict: clean has no blocking findings, but ${blocking[0].id} is blocking`;
 }
 

@@ -53,6 +53,9 @@ export const investigator: RoleSpec = {
   check: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
   examples: [
     { text: rootCauseHandoff, facts: { ...bugFacts, note: { reason: 'root-cause' } } },
-    { text: investigateHandoff, facts: { ...bugFacts, note: { reason: 'investigate', about: 'the typecheck gate fails on every card' } } },
+    {
+      text: investigateHandoff,
+      facts: { ...bugFacts, note: { reason: 'investigate', about: 'the typecheck gate fails on every card' } },
+    },
   ],
 };

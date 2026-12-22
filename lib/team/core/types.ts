@@ -1,6 +1,16 @@
 import type { Note } from './note.ts';
 
-export const ROLES = ['researcher', 'architect', 'tech-lead', 'engineer', 'reviewer', 'tech-writer', 'qa', 'check', 'investigator'] as const;
+export const ROLES = [
+  'researcher',
+  'architect',
+  'tech-lead',
+  'engineer',
+  'reviewer',
+  'tech-writer',
+  'qa',
+  'check',
+  'investigator',
+] as const;
 export type Role = (typeof ROLES)[number];
 export type TaskRef = number | 'card';
 export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike';
@@ -13,7 +23,13 @@ export type BlockingFinding = { id: string; severity: 'blocking'; location: stri
 export type MinorFinding = { id: string; severity: 'minor'; location: null; text: string };
 export type Finding = BlockingFinding | MinorFinding;
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
-export type DoneHandoff = HandoffName & { kind: 'done'; fields: Fields; proof: CommandProof[]; findings: Finding[]; previous: PreviousAnswer[] };
+export type DoneHandoff = HandoffName & {
+  kind: 'done';
+  fields: Fields;
+  proof: CommandProof[];
+  findings: Finding[];
+  previous: PreviousAnswer[];
+};
 export type StuckHandoff = HandoffName & { kind: 'stuck'; command: string; error: string; commit: string | null };
 export type QuestionHandoff = HandoffName & { kind: 'question'; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
@@ -29,7 +45,14 @@ export type HandoffFacts = {
   gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
-export type KeyRule = { key: string; shape: 'value' | 'list' | 'value-or-list'; required: boolean; choices?: readonly string[]; proof?: CommandProof['mustExit']; allowsLocations?: boolean };
+export type KeyRule = {
+  key: string;
+  shape: 'value' | 'list' | 'value-or-list';
+  required: boolean;
+  choices?: readonly string[];
+  proof?: CommandProof['mustExit'];
+  allowsLocations?: boolean;
+};
 export type RoleSpec = {
   role: Role;
   skills: readonly string[];

@@ -7,7 +7,9 @@ function handoff(...lines: string[]): string {
 }
 
 test('readLines: a value key is a string and a key with items is a list', () => {
-  const read = readLines(handoff('commit: a1b2c3d', 'tests:', '- node --test — 3 pass', '- pnpm lint — clean', '', 'done'));
+  const read = readLines(
+    handoff('commit: a1b2c3d', 'tests:', '- node --test — 3 pass', '- pnpm lint — clean', '', 'done'),
+  );
   assert.deepEqual(read, {
     fields: { commit: 'a1b2c3d', tests: ['node --test — 3 pass', 'pnpm lint — clean'] },
     questions: [],
@@ -32,12 +34,27 @@ for (const [what, text] of [
 }
 
 test('readLines: question items and question values are collected in order, outside the fields', () => {
-  const read = readLines(handoff('question:', '- which database?', '- which port?', 'question: keep the old flag?', 'done'));
-  assert.deepEqual(read, { fields: {}, questions: ['which database?', 'which port?', 'keep the old flag?'], stuck: null });
+  const read = readLines(
+    handoff('question:', '- which database?', '- which port?', 'question: keep the old flag?', 'done'),
+  );
+  assert.deepEqual(read, {
+    fields: {},
+    questions: ['which database?', 'which port?', 'keep the old flag?'],
+    stuck: null,
+  });
 });
 
 test('readLines: everything from stuck to the final done is the error, kept exactly', () => {
-  const error = ['pnpm test failed', 'Error: boom', '- at foo (x.js:1)', 'cause: x', '', 'done', 'Commit: no', '    indented  '];
+  const error = [
+    'pnpm test failed',
+    'Error: boom',
+    '- at foo (x.js:1)',
+    'cause: x',
+    '',
+    'done',
+    'Commit: no',
+    '    indented  ',
+  ];
   const read = readLines(handoff('commit: a1b2c3d', `stuck: ${error[0]}`, ...error.slice(1), '', '', 'done', ''));
   assert.deepEqual(read, { fields: { commit: 'a1b2c3d' }, questions: [], stuck: { error: error.join('\n') } });
 });

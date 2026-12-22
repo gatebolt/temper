@@ -3,9 +3,25 @@ import { itemsOf } from './handoff-lines.ts';
 import { missingProblem, shapeOf } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
 import { isLocationItem, readProofItem, startsLikeLocation } from './proof.ts';
-import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffName, KeyRule, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
+import type {
+  CommandProof,
+  DoneHandoff,
+  Fields,
+  Finding,
+  HandoffFacts,
+  HandoffName,
+  KeyRule,
+  PreviousAnswer,
+  Refusal,
+  RoleSpec,
+} from './types.ts';
 
-export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
+export function readDoneHandoff(
+  spec: RoleSpec,
+  name: HandoffName,
+  written: Fields,
+  facts: HandoffFacts,
+): DoneHandoff | Refusal {
   const noteIds = findingIdsOf(facts.note);
   const roleRules = spec.keys(facts);
   const rules = [...roleRules, ...findingRules(spec, roleRules, noteIds)];
@@ -29,7 +45,11 @@ function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: re
 }
 
 function firstRuleProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
-  return unknownKeysProblem(fields, rules) ?? rules.map((rule) => ruleProblem(rule, fields[rule.key])).find((found) => found !== null) ?? null;
+  return (
+    unknownKeysProblem(fields, rules) ??
+    rules.map((rule) => ruleProblem(rule, fields[rule.key])).find((found) => found !== null) ??
+    null
+  );
 }
 
 function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
@@ -73,7 +93,11 @@ function readCommandBesideLocations(item: string): { command: string } | Refusal
   return 'refused' in read ? { refused: `${read.refused} (or <file>:<line> — <what>)` } : read;
 }
 
-function readAnswers(spec: RoleSpec, fields: Fields, noteIds: readonly string[]): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {
+function readAnswers(
+  spec: RoleSpec,
+  fields: Fields,
+  noteIds: readonly string[],
+): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {
   if (spec.findingPrefix === null) return { findings: [], previous: [] };
   const findings = readFindings(itemsOf(fields.findings), spec.findingPrefix);
   if ('refused' in findings) return { refused: `findings: ${findings.refused}` };

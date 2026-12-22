@@ -20,7 +20,10 @@ function handoff(...lines: string[]): string {
 test('the building roles load their skills', () => {
   assert.deepEqual(ROLE_SPECS.engineer.skills, ['superpowers:test-driven-development', 'temper:stack-skills']);
   assert.deepEqual(ROLE_SPECS.reviewer.skills, ['temper:review-checklist', 'temper:stack-skills']);
-  assert.deepEqual(ROLE_SPECS['tech-writer'].skills, ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing']);
+  assert.deepEqual(ROLE_SPECS['tech-writer'].skills, [
+    'plain-english-content:plain-english-content',
+    'avoid-ai-writing:avoid-ai-writing',
+  ]);
 });
 
 const COMMIT = 'commit: 9f8e7d6';
@@ -37,7 +40,10 @@ function assertEngineerRefused(read: ReturnType<typeof readHandoff>, reason: str
 
 test('Engineer: red and tests become commands that must fail and pass', () => {
   const read = engineer([COMMIT, ...RED, ...TESTS]);
-  assert.deepEqual('proof' in read && read.proof.map(({ key, mustExit }) => [key, mustExit]), [['red', 'fail'], ['tests', 'pass']]);
+  assert.deepEqual('proof' in read && read.proof.map(({ key, mustExit }) => [key, mustExit]), [
+    ['red', 'fail'],
+    ['tests', 'pass'],
+  ]);
 });
 
 test('Engineer: several commits are accepted', () => {
@@ -46,12 +52,18 @@ test('Engineer: several commits are accepted', () => {
 
 for (const sha of ['9f8e7d', '9F8E7D6', 'HEAD~1234', 'a'.repeat(41)]) {
   test(`Engineer: commit ${sha} is refused`, () => {
-    assertEngineerRefused(engineer([`commit: ${sha}`, ...RED, ...TESTS]), `commit: a sha is 7 to 40 lowercase hex characters: ${sha}`);
+    assertEngineerRefused(
+      engineer([`commit: ${sha}`, ...RED, ...TESTS]),
+      `commit: a sha is 7 to 40 lowercase hex characters: ${sha}`,
+    );
   });
 }
 
 test('Engineer: a missing commit is refused showing both shapes', () => {
-  assertEngineerRefused(engineer([...RED, ...TESTS]), 'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines');
+  assertEngineerRefused(
+    engineer([...RED, ...TESTS]),
+    'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines',
+  );
 });
 
 test('Engineer: a story with no red is refused', () => {
@@ -63,7 +75,10 @@ test('Engineer: a chore needs no red', () => {
 });
 
 test('Engineer: red on a chore is refused', () => {
-  assertEngineerRefused(engineer([COMMIT, ...RED, ...TESTS], { cardType: 'chore' }), 'unknown key red; the keys are commit, tests');
+  assertEngineerRefused(
+    engineer([COMMIT, ...RED, ...TESTS], { cardType: 'chore' }),
+    'unknown key red; the keys are commit, tests',
+  );
 });
 
 test('Engineer: a red command naming no changed test file is refused', () => {
@@ -82,7 +97,10 @@ test('Engineer: a changed file outside the design is refused', () => {
 });
 
 test('Engineer: a card with no design allows any changed file', () => {
-  const read = engineer([COMMIT, ...RED, ...TESTS], { designFiles: null, changedFiles: ['test/csv.test.ts', 'lib/other.ts'] });
+  const read = engineer([COMMIT, ...RED, ...TESTS], {
+    designFiles: null,
+    changedFiles: ['test/csv.test.ts', 'lib/other.ts'],
+  });
   assert.equal('kind' in read, true);
 });
 
@@ -129,7 +147,15 @@ test('Reviewer: a finding location written with ./ matches the changed file', ()
 
 test('Reviewer: previous missing an id from the note is refused', () => {
   const finding = { severity: 'blocking', location: 'lib/csv.ts:3', text: 'wrong' } as const;
-  const note: Note = { reason: 'review-blocking', task: 1, round: 1, findings: [{ id: 'R1', ...finding }, { id: 'R2', ...finding }] };
+  const note: Note = {
+    reason: 'review-blocking',
+    task: 1,
+    round: 1,
+    findings: [
+      { id: 'R1', ...finding },
+      { id: 'R2', ...finding },
+    ],
+  };
   const read = review([`diff: ${RANGE}`, 'verdict: clean', 'findings: none', 'previous:', '- R1 fixed'], note);
   assertReviewRefused(read, 'previous does not answer R2');
 });
@@ -175,7 +201,10 @@ test('Tech writer: a docs path that was not changed is refused', () => {
 });
 
 test('Tech writer: docs without a commit is refused', () => {
-  assertWriterRefused(writer(['docs:', '- README.md'], ['README.md']), 'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines');
+  assertWriterRefused(
+    writer(['docs:', '- README.md'], ['README.md']),
+    'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines',
+  );
 });
 
 test('Tech writer: docs none with a changed file is refused naming the first', () => {

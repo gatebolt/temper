@@ -10,7 +10,10 @@ for (const dash of ['—', '–']) {
 }
 
 test('readProofItem: only the first dash separates, so a result may contain one', () => {
-  assert.deepEqual(readProofItem('pnpm lint — clean — no warnings'), { command: 'pnpm lint', result: 'clean — no warnings' });
+  assert.deepEqual(readProofItem('pnpm lint — clean — no warnings'), {
+    command: 'pnpm lint',
+    result: 'clean — no warnings',
+  });
 });
 
 for (const [what, item] of [
@@ -45,5 +48,10 @@ test('testFilesIn: only a whole token names a file', () => {
 });
 
 test('repoPath: only a leading ./ is dropped', () => {
-  assert.deepEqual(['./lib/a.ts', 'lib/a.ts', '../lib/a.ts', 'lib/./a.ts'].map(repoPath), ['lib/a.ts', 'lib/a.ts', '../lib/a.ts', 'lib/./a.ts']);
+  assert.deepEqual(['./lib/a.ts', 'lib/a.ts', '../lib/a.ts', 'lib/./a.ts'].map(repoPath), [
+    'lib/a.ts',
+    'lib/a.ts',
+    '../lib/a.ts',
+    'lib/./a.ts',
+  ]);
 });

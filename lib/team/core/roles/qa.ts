@@ -48,7 +48,9 @@ function screenshotsProblem(screenshots: Fields[string], failedIds: readonly str
   }
   const fileNames = itemsOf(screenshots).map((path) => path.slice(path.lastIndexOf('/') + 1).toLowerCase());
   const unshown = failedIds.find((id) => !fileNames.some((name) => name.startsWith(`${id.toLowerCase()}-`)));
-  return unshown === undefined ? null : `screenshots: ${unshown} failed and no file name starts ${unshown.toLowerCase()}-`;
+  return unshown === undefined
+    ? null
+    : `screenshots: ${unshown} failed and no file name starts ${unshown.toLowerCase()}-`;
 }
 
 function check({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
@@ -56,7 +58,11 @@ function check({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
   if ('refused' in failedIds) return failedIds.refused;
   const docs = DOCS.exec(String(fields.docs));
   if (!docs) return 'docs: expected "docs: pass|fail — <what>"';
-  return levelProblem(fields, facts) ?? resultProblem(fields.result, failedIds, docs[1] === 'fail') ?? screenshotsProblem(fields.screenshots, failedIds);
+  return (
+    levelProblem(fields, facts) ??
+    resultProblem(fields.result, failedIds, docs[1] === 'fail') ??
+    screenshotsProblem(fields.screenshots, failedIds)
+  );
 }
 
 const failedHandoff = [
@@ -78,5 +84,7 @@ export const qa: RoleSpec = {
   findingPrefix: null,
   keys: () => KEYS,
   check,
-  examples: [{ text: failedHandoff, facts: { ...STORY_FACTS, note: { reason: 'qa-level', level: 2 }, changedFiles: [] } }],
+  examples: [
+    { text: failedHandoff, facts: { ...STORY_FACTS, note: { reason: 'qa-level', level: 2 }, changedFiles: [] } },
+  ],
 };

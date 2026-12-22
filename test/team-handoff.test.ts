@@ -26,17 +26,35 @@ for (const spec of Object.values(ROLE_SPECS)) {
   });
 
   test(`${spec.role}: a stuck handoff keeps its error whole`, () => {
-    const error = ['ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/x: Not Found', 'version: 2.0.0', '', 'done'].join('\n');
+    const error = ['ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/x: Not Found', 'version: 2.0.0', '', 'done'].join(
+      '\n',
+    );
     const read = readHandoff(`3.${spec.role}.r2.a1b2.md`, handoff('command: pnpm install', `stuck: ${error}`), facts);
     assert.deepEqual(read, {
-      task: 3, role: spec.role, round: 2, sessionId: 'a1b2', kind: 'stuck', command: 'pnpm install', error, commit: null,
+      task: 3,
+      role: spec.role,
+      round: 2,
+      sessionId: 'a1b2',
+      kind: 'stuck',
+      command: 'pnpm install',
+      error,
+      commit: null,
     });
   });
 
   test(`${spec.role}: a handoff of questions alone is a question handoff`, () => {
-    const read = readHandoff(`card.${spec.role}.r1.a1b2.md`, handoff('question:', '- which port?', '- keep the old flag?'), facts);
+    const read = readHandoff(
+      `card.${spec.role}.r1.a1b2.md`,
+      handoff('question:', '- which port?', '- keep the old flag?'),
+      facts,
+    );
     assert.deepEqual(read, {
-      task: 'card', role: spec.role, round: 1, sessionId: 'a1b2', kind: 'question', questions: ['which port?', 'keep the old flag?'],
+      task: 'card',
+      role: spec.role,
+      round: 1,
+      sessionId: 'a1b2',
+      kind: 'question',
+      questions: ['which port?', 'keep the old flag?'],
     });
   });
 }
@@ -52,12 +70,36 @@ test('a stuck handoff may name the commit it saved', () => {
 
 for (const [what, lines, reason] of [
   ['a stuck handoff without command', ['stuck: boom'], 'a stuck handoff needs "command: <the command that failed>"'],
-  ['a stuck handoff with command items', ['command:', '- pnpm test', 'stuck: boom'], 'a stuck handoff needs "command: <the command that failed>"'],
-  ['a stuck handoff with another key', ['command: pnpm test', 'files: 3', 'stuck: boom'], 'a stuck handoff has only command: and commit:, not files'],
-  ['a stuck handoff with a question', ['command: pnpm test', 'question: why?', 'stuck: boom'], 'a stuck handoff has only command: and commit:, not question'],
-  ['a stuck handoff with commit items', ['command: pnpm test', 'commit:', '- 9f8e7d6', 'stuck: boom'], 'commit: expected "commit: <sha>"'],
-  ['a question beside other keys', ['design: d.md', 'files: 2', 'question: why?'], 'question: a handoff that asks a question has no other keys'],
-  ['an unknown key', ['design: d.md', 'files: 2', 'notes: x', 'extra: y'], 'unknown keys notes, extra; the keys are design, files'],
+  [
+    'a stuck handoff with command items',
+    ['command:', '- pnpm test', 'stuck: boom'],
+    'a stuck handoff needs "command: <the command that failed>"',
+  ],
+  [
+    'a stuck handoff with another key',
+    ['command: pnpm test', 'files: 3', 'stuck: boom'],
+    'a stuck handoff has only command: and commit:, not files',
+  ],
+  [
+    'a stuck handoff with a question',
+    ['command: pnpm test', 'question: why?', 'stuck: boom'],
+    'a stuck handoff has only command: and commit:, not question',
+  ],
+  [
+    'a stuck handoff with commit items',
+    ['command: pnpm test', 'commit:', '- 9f8e7d6', 'stuck: boom'],
+    'commit: expected "commit: <sha>"',
+  ],
+  [
+    'a question beside other keys',
+    ['design: d.md', 'files: 2', 'question: why?'],
+    'question: a handoff that asks a question has no other keys',
+  ],
+  [
+    'an unknown key',
+    ['design: d.md', 'files: 2', 'notes: x', 'extra: y'],
+    'unknown keys notes, extra; the keys are design, files',
+  ],
   ['a missing key', ['design: d.md'], 'files is missing, expected "files: <value>"'],
   ['items for a value key', ['design: d.md', 'files:', '- 2'], 'files: expected "files: <value>"'],
   ['a capitalised key', ['Design: d.md', 'files: 2'], 'keys are lowercase: Design'],
@@ -97,7 +139,10 @@ const proofSpec = spec({
 });
 
 test('readDoneHandoff: proof items become commands that must fail or pass', () => {
-  const fields: Fields = { red: 'node --test test/a.test.ts — 1 fail', tests: ['pnpm lint — clean', 'pnpm test – 12 pass'] };
+  const fields: Fields = {
+    red: 'node --test test/a.test.ts — 1 fail',
+    tests: ['pnpm lint — clean', 'pnpm test – 12 pass'],
+  };
   const read = readDoneHandoff(proofSpec, name, fields, facts);
   assert.deepEqual('proof' in read && read.proof, [
     { key: 'red', command: 'node --test test/a.test.ts', mustExit: 'fail' },
@@ -115,7 +160,9 @@ test('readDoneHandoff: a proof item with a hyphen is refused naming its key', ()
 
 test('readDoneHandoff: a choice outside the list is refused naming the choices', () => {
   const choices = spec({ keys: () => [{ key: 'verdict', shape: 'value', required: true, choices: ['pass', 'fail'] }] });
-  assert.deepEqual(readDoneHandoff(choices, name, { verdict: 'Pass' }, facts), { refused: 'verdict: Pass is not one of pass|fail' });
+  assert.deepEqual(readDoneHandoff(choices, name, { verdict: 'Pass' }, facts), {
+    refused: 'verdict: Pass is not one of pass|fail',
+  });
 });
 
 test('readDoneHandoff: an optional key may be left out', () => {
@@ -149,9 +196,24 @@ for (const findings of ['none', ['none']]) {
 for (const [what, fields, note, reason] of [
   ['findings left out', {}, null, 'findings is missing, expected "findings:" then "- <item>" lines'],
   ['a finding with another prefix', { findings: ['minor: C1 x'] }, null, 'findings: finding ids here are R<n>: C1'],
-  ['previous left out when the note has findings', { findings: ['none'] }, reviewNote, 'previous is missing, expected "previous:" then "- <item>" lines'],
-  ['previous skipping a note id', { findings: ['none'], previous: ['R9 fixed'] }, reviewNote, 'previous answers R9, which the note does not list'],
-  ['previous with no note findings', { findings: ['none'], previous: ['R1 fixed'] }, null, 'unknown key previous; the keys are findings'],
+  [
+    'previous left out when the note has findings',
+    { findings: ['none'] },
+    reviewNote,
+    'previous is missing, expected "previous:" then "- <item>" lines',
+  ],
+  [
+    'previous skipping a note id',
+    { findings: ['none'], previous: ['R9 fixed'] },
+    reviewNote,
+    'previous answers R9, which the note does not list',
+  ],
+  [
+    'previous with no note findings',
+    { findings: ['none'], previous: ['R1 fixed'] },
+    null,
+    'unknown key previous; the keys are findings',
+  ],
 ] satisfies [string, Fields, Note | null, string][]) {
   test(`readDoneHandoff: ${what} is refused`, () => {
     assert.deepEqual(readDoneHandoff(reviewer, name, fields, { ...facts, note }), { refused: reason });

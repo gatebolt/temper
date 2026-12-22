@@ -19,7 +19,8 @@ function readNamedHandoff(name: HandoffName, text: string, facts: HandoffFacts):
   if ('refused' in lines) return lines;
   if (isStuck(lines)) return readStuck(name, lines);
   if (lines.questions.length === 0) return readDoneHandoff(spec, name, lines.fields, facts);
-  if (Object.keys(lines.fields).length > 0) return { refused: 'question: a handoff that asks a question has no other keys' };
+  if (Object.keys(lines.fields).length > 0)
+    return { refused: 'question: a handoff that asks a question has no other keys' };
   return { ...name, kind: 'question', questions: lines.questions };
 }
 
