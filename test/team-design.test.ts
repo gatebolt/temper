@@ -104,6 +104,21 @@ test('readDesign: prose with a dash and fenced lines are ignored', () => {
   assert.deepEqual(readDesign(markdown, EXISTING), [{ path: 'lib/a.ts', change: 'new', job: 'a' }]);
 });
 
+const SKILL_PROSE = '  `.claude/skills/qa/SKILL.md` is test tooling, outside the card.';
+
+for (const line of [SKILL_PROSE, '`src/a.ts` stays as it is.']) {
+  test(`readDesign: the sentence "${line.trim()}" that starts with a path is prose`, () => {
+    assert.deepEqual(readDesign(`lib/a.ts — new — a\n${line}\n`, EXISTING), [
+      { path: 'lib/a.ts', change: 'new', job: 'a' },
+    ]);
+  });
+}
+
+test('readDesign: a design whose Decisions section names a path in a sentence reads fine', () => {
+  const markdown = ['## Files', '- lib/a.ts — new — a', '## Decisions', SKILL_PROSE].join('\n');
+  assert.deepEqual(readDesign(markdown, EXISTING), [{ path: 'lib/a.ts', change: 'new', job: 'a' }]);
+});
+
 test('readDesign: an unclosed code block is refused, not silently skipped', () => {
   assert.deepEqual(readDesign('lib/a.ts — new — a\n```\nlib/b.ts — new — b\n', EXISTING), {
     refused: 'the code block opened on line 2 is never closed',

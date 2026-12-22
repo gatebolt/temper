@@ -10,6 +10,7 @@ const FIRST_TOKEN = new RegExp(`^(?:(?!${DASH})[^\\s:,])*`);
 const LOOKS_LIKE_PATH = /\/|\.[A-Za-z]\w*[`*]*$/;
 const SEPARATOR = `(?:${DASH}|[:,|()]|(?<=\\s)-{1,2}(?=\\s))`;
 const CHANGE_BETWEEN_SEPARATORS = new RegExp(`${SEPARATOR}\\s*(?:new|change)\\s*${SEPARATOR}`, 'i');
+const STARTS_WITH_SEPARATOR = new RegExp(`^\\s*${SEPARATOR}`);
 export const DESIGN_FILE_LINE = '<path> — new|change — <job>';
 const SHAPE = `a file line is "${DESIGN_FILE_LINE}"`;
 
@@ -37,8 +38,11 @@ export function fileOutsideDesign(files: readonly string[], designFiles: readonl
 
 // Wider than FILE_LINE, so that a mistyped file line is refused and not read as prose.
 function isMeantAsFileLine(line: string): boolean {
-  const [firstToken] = FIRST_TOKEN.exec(line.replace(LIST_OR_TABLE_MARKER, '')) ?? [''];
-  return LOOKS_LIKE_PATH.test(firstToken) || CHANGE_BETWEEN_SEPARATORS.test(line);
+  const unmarked = line.replace(LIST_OR_TABLE_MARKER, '');
+  const [firstToken] = FIRST_TOKEN.exec(unmarked) ?? [''];
+  const startsLikeFileLine =
+    LOOKS_LIKE_PATH.test(firstToken) && STARTS_WITH_SEPARATOR.test(unmarked.slice(firstToken.length));
+  return startsLikeFileLine || CHANGE_BETWEEN_SEPARATORS.test(line);
 }
 
 function readFileLine(line: string): DesignFile | Refusal {
