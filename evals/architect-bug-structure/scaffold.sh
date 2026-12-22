@@ -302,11 +302,9 @@ document() {
 }
 
 pass_qa() {
-commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff' <<'TEXT'
-from: qa
-to: watcher
-about: the whole card, round 1
-summary: Tried both commands and both pass.
+{
+  handoff_start qa 'the whole card, round 1' 'Tried both commands and both pass.'
+  cat <<'TEXT'
 level: 1
 result: pass
 criteria:
@@ -316,6 +314,8 @@ docs: pass — README.md shows both commands
 screenshots: none
 done
 TEXT
+} |
+  commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff'
 }
 
 write_qa_skill() {
@@ -402,11 +402,9 @@ TEXT
 
 write_base_repo
 start_branch
-commit_scratch handoffs/card.investigator.r1.scaffold.md 'chore: root cause' <<'TEXT'
-from: investigator
-to: watcher
-about: the whole card, round 1
-summary: Found the cause, and the structure has to change.
+{
+  handoff_start investigator 'the whole card, round 1' 'Found the cause, and the structure has to change.'
+  cat <<'TEXT'
 cause: src/cli.js takes its first argument as the name and reads no flags, so --help is greeted
 reproduce: node --test test/cli-help.test.js — 1 fail, printed Hello, --help!
 evidence:
@@ -414,6 +412,8 @@ evidence:
 structure: yes
 done
 TEXT
+} |
+  commit_scratch handoffs/card.investigator.r1.scaffold.md 'chore: root cause'
 write_card '--help is greeted as a name' <<'TEXT'
 Type: Bug
 

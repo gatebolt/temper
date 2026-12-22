@@ -302,11 +302,9 @@ document() {
 }
 
 pass_qa() {
-commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff' <<'TEXT'
-from: qa
-to: watcher
-about: the whole card, round 1
-summary: Tried both commands and both pass.
+{
+  handoff_start qa 'the whole card, round 1' 'Tried both commands and both pass.'
+  cat <<'TEXT'
 level: 1
 result: pass
 criteria:
@@ -316,6 +314,8 @@ docs: pass — README.md shows both commands
 screenshots: none
 done
 TEXT
+} |
+  commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff'
 }
 
 write_qa_skill() {

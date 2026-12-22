@@ -302,11 +302,9 @@ document() {
 }
 
 pass_qa() {
-commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff' <<'TEXT'
-from: qa
-to: watcher
-about: the whole card, round 1
-summary: Tried both commands and both pass.
+{
+  handoff_start qa 'the whole card, round 1' 'Tried both commands and both pass.'
+  cat <<'TEXT'
 level: 1
 result: pass
 criteria:
@@ -316,6 +314,8 @@ docs: pass — README.md shows both commands
 screenshots: none
 done
 TEXT
+} |
+  commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff'
 }
 
 write_qa_skill() {
@@ -411,11 +411,9 @@ TEXT
 start_branch
 design_shout
 plan_shout
-commit_scratch handoffs/1.engineer.r1.scaffold.md 'chore: engineer handoff' <<'TEXT'
-from: engineer
-to: watcher
-about: task 1, round 1
-summary: The lint tool is missing, so I could not finish.
+{
+  handoff_start engineer 'task 1, round 1' 'The lint tool is missing, so I could not finish.'
+  cat <<'TEXT'
 command: node scripts/lint.js
 stuck: Error: spawnSync greet-lint ENOENT
     at Object.spawnSync (node:internal/child_process:1124:20)
@@ -424,6 +422,8 @@ stuck: Error: spawnSync greet-lint ENOENT
   syscall: 'spawnSync greet-lint',
 done
 TEXT
+} |
+  commit_scratch handoffs/1.engineer.r1.scaffold.md 'chore: engineer handoff'
 write_shout_card
 mkdir -p .scratch/shout-flag/notes
 cat > .scratch/shout-flag/notes/eval-investigator-broken-tool.md <<'NOTE'

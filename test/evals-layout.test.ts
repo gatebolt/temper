@@ -126,20 +126,25 @@ test('the prompts and notes are what the invocations generate', () => {
 
 const HANDOFF_FOLDER = /(?:^|\/)handoffs\/[^/]+\.md$/;
 
-async function refusedScaffoldHandoffs(dir: string): Promise<string[]> {
+type ScaffoldHandoff = { from: string; text: string };
+
+async function scaffoldHandoffs(dir: string): Promise<ScaffoldHandoff[]> {
   const workspace = tempDir('scaffold-');
   await promisify(execFile)('bash', [join(dir, 'scaffold.sh')], { cwd: workspace });
   const scratch = join(workspace, '.scratch');
   if (!existsSync(scratch)) return [];
   return readdirSync(scratch, { recursive: true, encoding: 'utf8' })
     .filter((path) => HANDOFF_FOLDER.test(path))
-    .flatMap((path) => {
-      const read = readLines(readFileSync(join(scratch, path), 'utf8'));
-      return 'refused' in read ? [`${basename(dir)} ${path}: ${read.refused}`] : [];
-    });
+    .map((path) => ({ from: `${basename(dir)} ${path}`, text: readFileSync(join(scratch, path), 'utf8') }));
+}
+
+function refusalOf({ from, text }: ScaffoldHandoff): string[] {
+  const read = readLines(text);
+  return 'refused' in read ? [`${from}: ${read.refused}`] : [];
 }
 
 test('every handoff a case scaffold writes has lines the parser reads', async () => {
-  const refused = await Promise.all(caseDirs(EVALS_DIR).map(refusedScaffoldHandoffs));
-  assert.deepEqual(refused.flat(), []);
+  const handoffs = (await Promise.all(caseDirs(EVALS_DIR).map(scaffoldHandoffs))).flat();
+  assert.ok(handoffs.length > 0, 'no case scaffold writes a handoff');
+  assert.deepEqual(handoffs.flatMap(refusalOf), []);
 });
