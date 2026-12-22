@@ -27,7 +27,7 @@ Give each blocking finding the file and line where it sits, and say what is wron
 
 ## Where you stop
 
-You change no file. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
+You change no file. To see the first test fail before the change, check out the commit before it in a temporary worktree under `$TMPDIR` with `git worktree add`. Remove that worktree when you are done, and never edit the card's worktree. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
 
 ## Your questions
 
