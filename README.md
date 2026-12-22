@@ -138,7 +138,8 @@ temper itself.
 > ```
 >
 > The last two are the Tech writer's skills. Each marketplace is added at the commit
-> whose files were read in full, so they change only when temper's pin does.
+> whose files were read in full, and nothing updates it. When one is at another
+> commit, `temper status` says so and gives the commands to run.
 
 Then load it:
 
@@ -619,8 +620,9 @@ temper update
 
 It waits for the card being built, then updates temper, Superpowers and Matt's
 skills, and starts the watcher again. It also adds a plugin that is missing and
-switches on one that is switched off. The Tech writer's two plugins stay at the commit
-temper pins. When temper is the newest already, it leaves the plugins as they are.
+switches on one that is switched off. It never moves the Tech writer's two plugins:
+when one is at another commit than temper pins, it warns and gives the commands to
+run. When temper is the newest already, it leaves the plugins as they are.
 `--now` cuts the card off instead, and it is built again later. Plain `npm install -g`
 leaves all four plugins as they are, and a card being built then may use files from
 both versions.

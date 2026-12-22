@@ -278,9 +278,11 @@ Install the newest temper, and its plugins with it, after the current card.
 
 It waits for the card being built, switches the watcher off and installs the new
 version. It adds a plugin that is missing and switches on one that is switched
-off. Then it updates Superpowers and Matt's skills and switches the watcher back
-on. A paused or stopped watcher stays so. When temper is the newest already, the
-plugins are left as they are: temper install puts them right.
+off. It never moves the Tech writer's two plugins: one at another commit than
+temper pins is a warning with the commands to run. Then it updates Superpowers
+and Matt's skills and switches the watcher back on. A paused or stopped watcher
+stays so. When temper is the newest already, the plugins are left as they are:
+temper install puts them right.
 
 --now doesn't wait: the card is cut off and built again later. An update that
 was cut off is finished by the next one.`,
