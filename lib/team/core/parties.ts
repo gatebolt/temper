@@ -6,7 +6,7 @@ export type HeaderKey = (typeof HEADER_KEYS)[number];
 export const STUCK_READER: Party = 'watcher';
 
 // These notes are about someone's work, which need not be the session's own.
-const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = ['question', 'investigate'];
+const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = ['question', 'investigate', 'quiet-session'];
 
 export function headerLine(key: HeaderKey, value: string): string {
   return `${key}: ${value}`;

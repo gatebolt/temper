@@ -22,7 +22,19 @@ const INVESTIGATE_KEYS: readonly KeyRule[] = [
   EVIDENCE,
 ];
 
+const LOOK: KeyRule = { key: 'look', shape: 'value', required: true, choices: ['working', 'stuck'] };
+
+const PROGRESS: KeyRule = {
+  key: 'progress',
+  shape: 'value',
+  required: { key: LOOK.key, values: ['working'] },
+  choices: ['yes', 'no'],
+};
+
+const QUIET_SESSION_KEYS: readonly KeyRule[] = [LOOK, PROGRESS, CAUSE, EVIDENCE];
+
 function keys({ note }: RoleContext): readonly KeyRule[] {
+  if (note?.reason === 'quiet-session') return QUIET_SESSION_KEYS;
   return note?.reason === 'root-cause' ? ROOT_CAUSE_KEYS : INVESTIGATE_KEYS;
 }
 
@@ -59,6 +71,21 @@ const investigateHandoff = [
   '',
 ].join('\n');
 
+const quietSessionHandoff = [
+  'from: investigator',
+  'to: watcher',
+  'about: engineer, task 2, round 1',
+  'summary: The Engineer is quiet because the import test is still running, and it has got further.',
+  'look: working',
+  'progress: yes',
+  'cause: the import test reads a large fixture one row at a time',
+  'evidence:',
+  '- ps -o pid,time,command -ax — the test has 13 minutes of processor time, up from 6 at the last look',
+  '- test/import.test.ts:8 — the fixture has 200000 rows',
+  'done',
+  '',
+].join('\n');
+
 export const investigator: RoleSpec = {
   role: 'investigator',
   skills: ['superpowers:systematic-debugging'],
@@ -77,6 +104,23 @@ export const investigator: RoleSpec = {
       facts: {
         ...bugFacts,
         note: { ...fromWatcher, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
+      },
+      task: 'card',
+      round: 1,
+    },
+    {
+      text: quietSessionHandoff,
+      facts: {
+        ...bugFacts,
+        note: {
+          ...fromWatcher,
+          about: { role: 'engineer', task: 2, round: 1 },
+          reason: 'quiet-session',
+          quietMinutes: 15,
+          runningNow: 'node --test test/import.test.ts, for 14 minutes',
+          log: '~/.claude/projects/export-csv/3f2a.jsonl',
+          lastLook: 'working, the test had 6 minutes of processor time',
+        },
       },
       task: 'card',
       round: 1,

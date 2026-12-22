@@ -17,6 +17,7 @@ export const isOneOf =
 export const isTaskRef: Test = (value) => value === 'card' || isWholeAboveZero(value);
 
 const isFilledTextList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
+const isTextOrNull: Test = (value) => value === null || isText(value);
 const isQaLevel = isOneOf([1, 2, 3]);
 
 const isFinding: Test = (value) =>
@@ -51,6 +52,7 @@ const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
   'wip-saved': { commit: isText },
   'root-cause': {},
   investigate: { problem: isText },
+  'quiet-session': { quietMinutes: isWholeAboveZero, runningNow: isTextOrNull, log: isText, lastLook: isTextOrNull },
   question: { questions: isFilledTextList },
 };
 

@@ -76,6 +76,22 @@ const answerNote: Note = {
   answer: 'With a comma.',
 };
 
+const quietNote: Note = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: 'engineer', task: 1, round: 1 },
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: null,
+  log: 'session.jsonl',
+  lastLook: null,
+};
+
+test('a case file takes a quiet-session note', () => {
+  const evalCase = { ...architectCase, invocation: { ...invocation, note: quietNote, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, note] of [
   ["without its reason's own fields", { ...header, reason: 'answer' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
@@ -84,6 +100,7 @@ for (const [what, note] of [
   ['about task 0', { ...answerNote, about: { role: null, task: 0, round: 1 } }],
   ['about a role that does not exist', { ...answerNote, about: { role: 'manager', task: 1, round: 1 } }],
   ['about round 0', { ...answerNote, about: { role: null, task: 1, round: 0 } }],
+  ['quiet for no time', { ...quietNote, quietMinutes: 0 }],
 ] as const) {
   test(`a note ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });

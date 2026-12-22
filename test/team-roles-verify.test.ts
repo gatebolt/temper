@@ -283,6 +283,70 @@ for (const path of ['A', 'B']) {
   });
 }
 
+const QUIET: Note = {
+  ...investigatorHeader,
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: 'node --test test/import.test.ts, for 14 minutes',
+  log: '~/.claude/projects/x/3f2a.jsonl',
+  lastLook: null,
+};
+const PROOF_OF_LOOK = ['cause: the import test is slow', ...EVIDENCE];
+
+function look(lines: readonly string[], about = 'engineer, task 2, round 1'): Read {
+  const text = [...startLines('investigator', { about }), ...lines, 'done'].join('\n');
+  return readHandoff('card.investigator.r1.s1.md', text, { ...facts, note: QUIET });
+}
+
+for (const [what, lines] of [
+  ['working with progress', ['look: working', 'progress: yes']],
+  ['working with no progress', ['look: working', 'progress: no']],
+  ['stuck', ['look: stuck']],
+] satisfies [string, string[]][]) {
+  test(`Investigator: a quiet session found ${what} is read`, () => {
+    const result = look([...lines, ...PROOF_OF_LOOK]);
+    assert.equal('kind' in result && result.kind, 'done');
+  });
+}
+
+for (const [what, lines, reason] of [
+  [
+    'working that does not say whether there is progress',
+    ['look: working', ...PROOF_OF_LOOK],
+    'progress is missing, expected "progress: <value>", one of yes|no, when look is working',
+  ],
+  [
+    'stuck that reports progress',
+    ['look: stuck', 'progress: no', ...PROOF_OF_LOOK],
+    'progress is given only when look is working',
+  ],
+  [
+    'a look that is neither working nor stuck',
+    ['look: idle', ...PROOF_OF_LOOK],
+    'look: idle is not one of working|stuck',
+  ],
+  [
+    'a look with no evidence',
+    ['look: stuck', 'cause: the import test is slow'],
+    'evidence is missing, expected "evidence:" then "- <item>" lines',
+  ],
+  [
+    'a path for a quiet session',
+    ['path: A', 'look: stuck', ...PROOF_OF_LOOK],
+    'unknown key path; the keys are look, progress, cause, evidence',
+  ],
+] satisfies [string, string[], string][]) {
+  test(`Investigator: ${what} is refused`, () => {
+    assertRefused(look(lines), 'investigator', reason);
+  });
+}
+
+test("Investigator: a look that is not about the note's work is refused", () => {
+  const result = look(['look: stuck', ...PROOF_OF_LOOK], 'the whole card, round 1');
+  assertRefused(result, 'investigator', 'about: expected "about: engineer, task 2, round 1"');
+});
+
 test('Investigator: a commit is refused', () => {
   assertRefused(
     investigator(INVESTIGATE_LINES, INVESTIGATE, ['lib/csv.ts']),

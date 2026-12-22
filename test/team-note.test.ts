@@ -105,6 +105,30 @@ const texts: readonly [string, Note, string][] = [
     { ...header, reason: 'question', questions: ['which port?', 'which host?'] },
     `Question:\n${headerText}\nquestion:\n- which port?\n- which host?`,
   ],
+  [
+    'a quiet-session note about a running command',
+    {
+      ...header,
+      reason: 'quiet-session',
+      quietMinutes: 15,
+      runningNow: 'node --test test/import.test.ts, for 14 minutes',
+      log: '~/.claude/projects/x/3f2a.jsonl',
+      lastLook: 'working, the test had used 6 minutes of processor time',
+    },
+    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: node --test test/import.test.ts, for 14 minutes\nlog: ~/.claude/projects/x/3f2a.jsonl\nlast look: working, the test had used 6 minutes of processor time`,
+  ],
+  [
+    'a quiet-session note with nothing running and no look before',
+    {
+      ...header,
+      reason: 'quiet-session',
+      quietMinutes: 15,
+      runningNow: null,
+      log: '~/.claude/projects/x/3f2a.jsonl',
+      lastLook: null,
+    },
+    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nlast look: none`,
+  ],
 ];
 
 for (const [what, note, text] of texts) {

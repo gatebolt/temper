@@ -335,6 +335,28 @@ test('a reply to a question is shown the asker and the work it asked about', () 
   assert.deepEqual(stuck.slice(0, 3), ['from: architect', 'to: watcher', 'about: engineer, task 2, round 1']);
 });
 
+test("a look at a quiet session is shown the note's first line, its work and the look keys", () => {
+  const note: Note = {
+    ...noteTo('investigator'),
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'quiet-session',
+    quietMinutes: 15,
+    runningNow: null,
+    log: 'session.jsonl',
+    lastLook: null,
+  };
+  const block = rulesBlock(invocation('investigator', { note, notePath: 'n.md' }));
+  const [finished] = shownStarts(block);
+  assert.match(block, /Its first line is `Quiet session:`\./);
+  assert.equal(finished[2], 'about: engineer, task 2, round 1');
+  assert.match(block, /^- look, required: "look: <value>", one of working, stuck$/m);
+  assert.match(
+    block,
+    /^- progress, required when look is working and left out otherwise: "progress: <value>", one of yes, no$/m,
+  );
+  assert.match(block, /^look: working$/m);
+});
+
 test('the stuck ending shows its own starting lines', () => {
   const [, stuck] = shownStarts(rulesBlock(invocation('researcher', { cardType: 'spike' })));
   assert.deepEqual(stuck, ['from: researcher', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);

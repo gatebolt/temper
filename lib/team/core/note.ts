@@ -19,6 +19,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'wip-saved': 'WIP saved:',
   'root-cause': 'Root cause:',
   investigate: 'Investigate:',
+  'quiet-session': 'Quiet session:',
   question: 'Question:',
 };
 
@@ -51,12 +52,23 @@ function namedValueLines(note: UnlistedNote): string[] {
       return [`commit: ${note.commit}`];
     case 'investigate':
       return [`problem: ${note.problem}`];
+    case 'quiet-session':
+      return quietSessionLines(note);
     case 'question':
       return questionLines(note.questions);
     case 'qa-level':
     case 'root-cause':
       return [];
   }
+}
+
+function quietSessionLines(note: Extract<Note, { reason: 'quiet-session' }>): string[] {
+  return [
+    `quiet for: ${note.quietMinutes} minutes`,
+    `running now: ${note.runningNow ?? 'none'}`,
+    `log: ${note.log}`,
+    `last look: ${note.lastLook ?? 'none'}`,
+  ];
 }
 
 function questionLines(questions: Questions): string[] {

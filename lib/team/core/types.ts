@@ -50,6 +50,7 @@ export type Note = NoteHeader &
     | { reason: 'wip-saved'; commit: string }
     | { reason: 'root-cause' }
     | { reason: 'investigate'; problem: string }
+    | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
     | { reason: 'question'; questions: Questions }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };

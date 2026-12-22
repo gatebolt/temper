@@ -304,6 +304,18 @@ test('the Check and the Investigator are told how to choose who decides', () => 
   assert.match(brief('check'), /Your choice is used if the next Check fails too\./);
 });
 
+test('the Investigator is told how to look at a quiet session', () => {
+  const investigator = brief('investigator');
+  assert.match(investigator, /Leave it running\./);
+  assert.match(investigator, /stuck only when it cannot finish however long it waits/);
+  assert.match(
+    investigator,
+    /Read its log, then the machine, because a command's output reaches the log only when it ends\./,
+  );
+  assert.match(investigator, /Compare what you see with the last look\./);
+  assert.match(investigator, /With no proof of progress, say there is none\./);
+});
+
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),
