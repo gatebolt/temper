@@ -17,7 +17,6 @@ import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
-import { readPlugins } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { recorded } from '../lib/vm/update-outcome.ts';
@@ -196,25 +195,8 @@ Updated to temper 0.18.0.`,
       added,
       [...pinned, ...installs].map((call) => `claude ${call}`),
     );
-    assert.match(t.output(), / {2}✓ Plain English installed\n {2}✓ Avoid AI writing installed\n/);
+    assert.match(t.output(), / {2}✓ Plain English and Avoid AI writing installed\n/);
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
-  });
-
-  test('a plugin a newer temper needs that is switched off is switched on, and said so', async () => {
-    const enable = `plugin enable ${PLUGINS[0].id} --scope user`;
-    const off = knows({
-      ...CLAUDE,
-      'plugin list --json': `echo '${JSON.stringify([{ ...PLUGINS[0], enabled: false }, ...PLUGINS.slice(1)])}'`,
-      'plugin marketplace update claude-plugins-official': 'true',
-      'plugin update superpowers@claude-plugins-official --scope user': 'true',
-      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
-      [enable]: 'true',
-    });
-    const t = await running({ programs: { claude: off } });
-    assert.equal(await update(t), 0, t.output());
-    assert.ok(t.did().includes(`claude ${enable}`));
-    assert.match(t.output(), / {2}✓ Superpowers switched on\n/);
-    assert.doesNotMatch(t.output(), /Superpowers installed/);
   });
 
   test('a plugin that can not be updated is a warning with the command to run', async () => {
@@ -226,41 +208,6 @@ Updated to temper 0.18.0.`,
     );
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
     assert.equal(t.state.active, 'active');
-  });
-
-  test('a pinned marketplace at another commit is moved to the pin, and its plugin installed again', async () => {
-    const [, openhands] = MARKETPLACES;
-    const remove = 'plugin marketplace remove openhands-extensions --scope user';
-    const add = `plugin marketplace add ${openhands.repo}@${openhands.ref}`;
-    const reinstall = `plugin install ${PLUGINS[2].id} --scope user`;
-    const listing = '"$HOME/marketplaces.json"';
-    const moved = [MARKETPLACES[0], { ...openhands, ref: 'b'.repeat(40) }, MARKETPLACES[2]];
-    const repins = knows({
-      ...CLAUDE,
-      'plugin marketplace list --json': `/bin/cat ${listing}`,
-      'plugin marketplace update claude-plugins-official': 'true',
-      'plugin update superpowers@claude-plugins-official --scope user': 'true',
-      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
-      [remove]: 'true',
-      [add]: `echo '${JSON.stringify(MARKETPLACES)}' > ${listing}`,
-      [reinstall]: 'true',
-    });
-    const t = await running({ programs: { claude: repins } });
-    writeFileSync(join(t.home, 'marketplaces.json'), JSON.stringify(moved));
-    assert.equal(await update(t), 0, t.output());
-    const changed = t.did().filter((call) => /^claude plugin (marketplace (add|remove)|install) /.test(call));
-    assert.deepEqual(
-      changed,
-      [remove, add, reinstall].map((call) => `claude ${call}`),
-    );
-    assert.match(t.output(), / {2}✓ Plain English moved to temper's pin\n/);
-    assert.doesNotMatch(t.output(), /Plain English installed/);
-    const plugins = await readPlugins(t.vm);
-    assert.ok(Array.isArray(plugins));
-    assert.deepEqual(
-      plugins.map((p) => p.state),
-      ['ok', 'ok', 'ok', 'ok'],
-    );
   });
 
   test('a marketplace that can not be updated is named in the warning', async () => {

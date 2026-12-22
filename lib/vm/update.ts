@@ -26,8 +26,8 @@ import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain
 import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
-import { doneLines, setUpPlugins } from './plugin-setup.ts';
-import { limited, readNpm, sameFile, shellQuoted } from './programs.ts';
+import { needsSetup, setUpPlugins } from './plugin-setup.ts';
+import { limited, readNpm, sameFile } from './programs.ts';
 import {
   activity,
   asService,
@@ -166,8 +166,9 @@ function isWhole(vm: Vm, prefix: string) {
   }
 }
 
+const quoted = (file: string) => `'${file.replaceAll("'", `'\\''`)}'`;
 const repairOf = (prefix: string, version: string) =>
-  `rm -rf ${shellQuoted(path.join(path.dirname(packageIn(prefix)), '.temper-'))}*; ${putThere(version)} && temper update`;
+  `rm -rf ${quoted(path.join(path.dirname(packageIn(prefix)), '.temper-'))}*; ${putThere(version)} && temper update`;
 const incomplete = (prefix: string, version: string) =>
   `temper's files may be incomplete, so the watcher stays off. To repair it: ${repairOf(prefix, version)}`;
 
@@ -267,9 +268,9 @@ export const update: Command = {
 Install the newest temper, and its plugins with it, after the current card.
 
 It waits for the card being built, switches the watcher off and installs the new
-version. It adds a plugin that is missing, switches on one that is switched off,
-and moves a pinned marketplace at another commit to temper's pin. Then it updates
-Superpowers and Matt's skills and switches the watcher back on. A paused or stopped watcher stays so. When temper is the newest already, the
+version. It adds a plugin that is missing and switches on one that is switched
+off. Then it updates Superpowers and Matt's skills and switches the watcher back
+on. A paused or stopped watcher stays so. When temper is the newest already, the
 plugins are left as they are: temper install puts them right.
 
 --now doesn't wait: the card is cut off and built again later. An update that
@@ -353,18 +354,21 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   return idle(() => restart(vm, version));
 }
 
-// A newer temper can need plugins the VM doesn't have yet, or a pinned marketplace at another commit.
-async function setUpNeeded(vm: Vm): Promise<string[][]> {
+// A newer temper can need plugins the VM doesn't have yet.
+async function setUpMissing(vm: Vm): Promise<string[][]> {
   const plugins = await readPlugins(vm);
   if (!Array.isArray(plugins)) return [[plugins.found, 'temper install']];
-  const setup = await setUpPlugins(asService(vm), plugins);
-  doneLines(setup).forEach(vm.out);
-  return setup.problem ? [[setup.problem.found, setup.problem.fix]] : [];
+  const missing = needsSetup(plugins);
+  if (!missing.length) return [];
+  const problem = await setUpPlugins(asService(vm), plugins);
+  if (problem) return [[problem.found, problem.fix]];
+  vm.out(`  ✓ ${inWords(missing.map((p) => p.label))} installed`);
+  return [];
 }
 
 async function updatePlugins(vm: Vm) {
   const service = asService(vm);
-  const problems = await setUpNeeded(vm);
+  const problems = await setUpMissing(vm);
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);

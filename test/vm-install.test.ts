@@ -12,7 +12,6 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, statePaths } from '../lib/paths.ts';
-import { readPlugins } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, timerPath, unitPath, updateUnitPath, writeUnit } from '../lib/vm/service.ts';
@@ -34,7 +33,6 @@ import {
 import { BOT, SESSION, SIGN_IN, botFile, botText, json, refusal, saveBot, web } from './helpers/fake-web.ts';
 import type { Route, Space } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
-import { tempDir } from './helpers/temp-dir.ts';
 
 process.env.TZ = 'UTC';
 
@@ -55,12 +53,6 @@ const LOGIN = 'auth login --hostname github.com --with-token --insecure-storage'
 const ADD = 'claude plugin marketplace add anthropics/claude-plugins-official';
 const ADD_OPENHANDS = 'claude plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7';
 const ADD_WORKFLOWS = 'claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97';
-const REMOVE_OPENHANDS = 'claude plugin marketplace remove openhands-extensions --scope user';
-// Adding a marketplace at its pin leaves every one listed as temper pins it.
-const REPINS = {
-  [REMOVE_OPENHANDS.slice('claude '.length)]: 'true',
-  [ADD_OPENHANDS.slice('claude '.length)]: `echo '${JSON.stringify(MARKETPLACES)}' > "$HOME/marketplaces.json"`,
-};
 const PUT = (id: string) =>
   `claude plugin install ${id.includes('@') ? id : `${id}@claude-plugins-official`} --scope user`;
 const READY =
@@ -264,113 +256,37 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.deepEqual([...unread.did(), ...broken.did()], []);
   });
 
-  test('a pinned marketplace at another commit, or from another repo, is moved to the pin', async () => {
-    for (const listing of [
-      { ...MARKETPLACES[1], ref: 'main' },
-      { ...MARKETPLACES[1], repo: 'someone/extensions' },
-    ]) {
-      const t = bare({ answers: [...LOG_IN, TOKEN], claudeDoes: REPINS });
-      writeFileSync(join(t.home, 'marketplaces.json'), JSON.stringify([MARKETPLACES[0], listing, MARKETPLACES[2]]));
-      assert.equal(await install(t), 0, t.output());
-      assert.deepEqual(t.did().slice(0, 4), [
-        REMOVE_OPENHANDS,
-        ADD_OPENHANDS,
-        PUT('plain-english-content@openhands-extensions'),
-        `gh ${LOGIN}`,
-      ]);
-      const plugins = await readPlugins(t.vm);
-      assert.ok(Array.isArray(plugins));
-      assert.deepEqual(
-        plugins.map((p) => p.state),
-        ['ok', 'ok', 'ok', 'ok'],
-      );
-    }
-  });
-
-  test("moving a marketplace to the pin installs again the user's other plugins it removed, and names them", async () => {
-    const other = { ...PLUGINS[3], id: 'code-review@claude-code-workflows' };
-    const inProject = { ...other, scope: 'project', projectPath: join(tempDir('temper-project-'), 'a project') };
-    const before = [...PLUGINS, other, inProject];
-    const list = (plugins: object[]) => `echo '${JSON.stringify(plugins)}' > "$HOME/plugins.json"`;
-    const t = bare({
-      answers: [...LOG_IN, TOKEN],
-      plugins: before,
-      claudeDoes: {
-        'plugin marketplace remove claude-code-workflows --scope user': list(PLUGINS.slice(0, 3)),
-        [ADD_WORKFLOWS.slice('claude '.length)]: `echo '${JSON.stringify(MARKETPLACES)}' > "$HOME/marketplaces.json"`,
-        [`plugin install ${other.id} --scope user`]: 'true',
-        [`plugin install ${other.id} --scope project`]: `[ -e here ] && ${list(before)}`,
-      },
-    });
-    mkdirSync(inProject.projectPath, { recursive: true });
-    writeFileSync(join(inProject.projectPath, 'here'), '');
+  test('a pinned plugin from its marketplace at another commit stops it, and no marketplace is removed', async () => {
+    const t = bare();
     writeFileSync(
       join(t.home, 'marketplaces.json'),
-      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: 'main' }]),
-    );
-    assert.equal(await install(t), 0, t.output());
-    assert.deepEqual(t.did().slice(0, 5), [
-      'claude plugin marketplace remove claude-code-workflows --scope user',
-      ADD_WORKFLOWS,
-      PUT('avoid-ai-writing@claude-code-workflows'),
-      `claude plugin install ${other.id} --scope user`,
-      `claude plugin install ${other.id} --scope project`,
-    ]);
-    assert.match(t.output(), / {2}✓ Avoid AI writing moved to temper's pin\n/);
-    assert.match(
-      t.output(),
-      / {2}✓ code-review@claude-code-workflows installed again \(user\), as the move removed it\n/,
-    );
-    assert.match(
-      t.output(),
-      / {2}✓ code-review@claude-code-workflows installed again \(project\), as the move removed it\n/,
-    );
-    assert.deepEqual(JSON.parse(readFileSync(join(t.home, 'plugins.json'), 'utf8')), before);
-  });
-
-  test("a project's copy that can not be installed again is fixed from that project's folder", async () => {
-    const projectPath = join(tempDir('temper-project-'), "Bob's app");
-    const other = { ...PLUGINS[3], id: 'code-review@claude-code-workflows', scope: 'project', projectPath };
-    const t = bare({
-      answers: [...LOG_IN, TOKEN],
-      plugins: [...PLUGINS, other],
-      claudeDoes: {
-        'plugin marketplace remove claude-code-workflows --scope user': 'true',
-        [ADD_WORKFLOWS.slice('claude '.length)]: 'true',
-        [`plugin install ${other.id} --scope project`]: "echo 'offline' >&2; exit 1",
-      },
-    });
-    writeFileSync(
-      join(t.home, 'marketplaces.json'),
-      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: 'main' }]),
-    );
-    assert.equal(await install(t), 1);
-    assert.ok(
-      t
-        .output()
-        .includes(
-          `Fix: cd '${projectPath.replace("'", "'\\''")}' && claude plugin install ${other.id} --scope project\n`,
-        ),
-      t.output(),
-    );
-  });
-
-  test('a marketplace that can not be removed stops it, and nothing is added', async () => {
-    const t = bare({
-      answers: [...LOG_IN, TOKEN],
-      claudeDoes: { [REMOVE_OPENHANDS.slice('claude '.length)]: "echo 'busy' >&2; exit 1" },
-    });
-    writeFileSync(
-      join(t.home, 'marketplaces.json'),
-      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }, MARKETPLACES[2]]),
+      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }]),
     );
     assert.equal(await install(t), 1);
     assert.match(
       t.output(),
-      /✗ The marketplace OpenHands\/extensions couldn't be removed: busy\n {6}Fix: claude plugin marketplace remove openhands-extensions --scope user\n/,
+      /✗ Plain English isn't at the commit temper pins \(a98e22f\)\n {6}Fix: claude plugin marketplace remove openhands-extensions\n {11}temper install\n/,
     );
-    assert.deepEqual(t.did(), [REMOVE_OPENHANDS]);
-    assert.equal(existsSync(t.bot), false);
+    assert.match(t.output(), /\nNothing was changed\./);
+    assert.deepEqual(t.did(), []);
+
+    const missing = bare({ plugins: PLUGINS.slice(0, 2) });
+    writeFileSync(
+      join(missing.home, 'marketplaces.json'),
+      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: undefined }]),
+    );
+    assert.equal(await install(missing), 1);
+    assert.match(missing.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
+    assert.deepEqual(missing.did(), []);
+
+    const elsewhere = bare();
+    writeFileSync(
+      join(elsewhere.home, 'marketplaces.json'),
+      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], repo: 'someone/agents' }]),
+    );
+    assert.equal(await install(elsewhere), 1);
+    assert.match(elsewhere.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
+    assert.deepEqual(elsewhere.did(), []);
   });
 
   test('a missing claude is one problem, not three', async () => {
@@ -1005,30 +921,6 @@ describe('temper install again', { concurrency: 4 }, () => {
     assert.match(t.output(), READY);
     assert.deepEqual(t.did(), []);
     assert.deepEqual(t.files(), before);
-  });
-
-  test('a pinned marketplace is moved only once the card being built is done', async () => {
-    const t = await running({ claudeDoes: REPINS });
-    writeFileSync(
-      join(t.home, 'marketplaces.json'),
-      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }, MARKETPLACES[2]]),
-    );
-    t.report({ version: VERSION, current: CARD, watcherPaused: null });
-    onSleep(t, [
-      () => {
-        assert.deepEqual(t.did(), []);
-        assert.equal(readPause(t.home)?.by, 'install');
-      },
-      () => idle(t),
-    ]);
-    assert.equal(await install(t), 0, t.output());
-    assert.match(t.output(), /Waiting for LINK-20 to finish\. Ctrl-C to cancel\.\n/);
-    assert.deepEqual(t.did().slice(0, 3), [
-      REMOVE_OPENHANDS,
-      ADD_OPENHANDS,
-      PUT('plain-english-content@openhands-extensions'),
-    ]);
-    assert.equal(readPause(t.home), null);
   });
 
   test('a password or token that no longer works is asked for again, alone', async () => {

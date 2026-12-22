@@ -358,16 +358,12 @@ export async function toolChecks(given: Vm, { installing = false }: { installing
   ];
 }
 
-type InstalledPlugin = { id?: string; scope?: string; enabled?: boolean; errors?: string[]; projectPath?: string };
-// One installed copy of a plugin, temper's or not: what installing it again takes.
-export type InstalledCopy = { id: string; scope: string; projectPath?: string };
+type InstalledPlugin = { id?: string; scope?: string; enabled?: boolean; errors?: string[] };
 type ListedMarketplace = { name?: string; repo?: string; ref?: string };
 export type Plugin = (typeof PLUGINS)[number] & {
   state: 'ok' | 'missing' | 'off' | 'unpinned' | 'failing';
   error: string;
   isMarketplaceListed: boolean;
-  // Every copy installed from the plugin's marketplace, of any plugin: removing the marketplace uninstalls them all.
-  marketplaceCopies: InstalledCopy[];
 };
 
 // What `claude <args>` lists as JSON, or why it can't be read.
@@ -381,12 +377,6 @@ async function listed<T>(service: ReturnType<typeof asService>, args: string[]):
   }
   return r.status === 0 ? "its list can't be read" : whyFailed(r);
 }
-
-const installedCopy = ({ id = '', scope = 'user', projectPath }: InstalledPlugin): InstalledCopy => ({
-  id,
-  scope,
-  projectPath,
-});
 
 // The plugins the watcher needs, as its service finds them, or why they can't be listed.
 export async function readPlugins(given: Vm, options: { installing?: boolean } = {}): Promise<Plugin[] | Check> {
@@ -409,9 +399,7 @@ export async function readPlugins(given: Vm, options: { installing?: boolean } =
     let state: Plugin['state'] = error === undefined ? 'ok' : 'failing';
     if (!enabled.length) state = copies.length ? 'off' : 'missing';
     if (unpinned) state = 'unpinned';
-    const isMarketplaceListed = listing !== undefined;
-    const marketplaceCopies = all.filter((p) => p.id?.endsWith(`@${name}`)).map(installedCopy);
-    return { ...known, state, error: firstLine(error ?? ''), isMarketplaceListed, marketplaceCopies };
+    return { ...known, state, error: firstLine(error ?? ''), isMarketplaceListed: listing !== undefined };
   });
 }
 
@@ -419,7 +407,8 @@ export function pluginCheck({ id, label, is, isnt, marketplace, state, error }: 
   if (state === 'missing') return broken(id, `${label} ${isnt} installed`, 'temper install');
   if (state === 'off') return broken(id, `${label} ${is} switched off`, `claude plugin enable ${id}`);
   if (state === 'unpinned') {
-    return broken(id, `${label} ${isnt} at the commit temper pins (${marketplace.ref?.slice(0, 7)})`, 'temper install');
+    const fix = `claude plugin marketplace remove ${marketplace.name}\ntemper install`;
+    return broken(id, `${label} ${isnt} at the commit temper pins (${marketplace.ref?.slice(0, 7)})`, fix);
   }
   if (state === 'ok') return ok(id, label);
   return broken(id, `${label} can't be loaded: ${error}`, `claude plugin update ${id}`);
