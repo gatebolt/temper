@@ -190,7 +190,7 @@ test('a fix round answers every finding in the note under previous', () => {
 
 test('the rules give the stuck and question formats', () => {
   const block = rulesBlock(invocation('architect'));
-  assert.match(block, /"command: <the command that failed>"/);
+  assert.match(block, /"command: <the command that failed, exactly as you ran it>"/);
   assert.match(block, /"commit: <sha>"/);
   assert.match(block, /"stuck: <the raw error>"/);
   assert.match(block, /"question:" then "- <item>" lines/);

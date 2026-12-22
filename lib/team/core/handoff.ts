@@ -5,7 +5,7 @@ import { ROLE_SPECS } from './role-table.ts';
 import type { Handoff, HandoffFacts, HandoffName, Refusal, StuckHandoff } from './types.ts';
 
 export const STUCK_COMMAND_KEY = 'command';
-export const STUCK_COMMAND_SHAPE = `"${STUCK_COMMAND_KEY}: <the command that failed>"`;
+export const STUCK_COMMAND_SHAPE = `"${STUCK_COMMAND_KEY}: <the command that failed, exactly as you ran it>"`;
 export const STUCK_COMMIT_SHAPE = '"commit: <sha>"';
 
 type StuckLines = HandoffLines & { stuck: { error: string } };

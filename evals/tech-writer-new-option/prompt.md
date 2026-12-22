@@ -106,7 +106,7 @@ Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids
 
 With nothing to change: "docs: none — <why>", and no commit.
 
-When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
+When you cannot finish, the handoff has only these keys: "command: <the command that failed, exactly as you ran it>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 
 Load these skills before you start: `plain-english-content:plain-english-content`, `avoid-ai-writing:avoid-ai-writing`.
 

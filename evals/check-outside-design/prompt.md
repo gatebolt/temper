@@ -57,7 +57,7 @@ Before you end, stop any background command or agent you started. The last line 
 
 You judge the whole branch once, before the pull request opens. You only report; you change nothing. You are not a second line-by-line review, since the Reviewer has judged each task's lines already. You judge what no single task shows:
 
-1. The gates. Run every gate the repo names, once, for the whole branch. Run them on the code as committed, and leave no changed or new file behind.
+1. The gates. Run every gate the repo names, once, for the whole branch. Run each on the code as committed, and undo or delete whatever a gate leaves before you run the next.
 2. The parts fit. The tasks do not repeat each other's work or contradict each other.
 3. The design. The modules, their dependencies and their interfaces match the Architect's design. Code already checks that the diff touches only the design's files.
 4. The card. The whole card is done, every criterion is met, and nothing outside its scope crept in.
@@ -109,7 +109,7 @@ Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids
 
 The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.
 
-When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
+When you cannot finish, the handoff has only these keys: "command: <the command that failed, exactly as you ran it>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 
 Load these skills before you start: `temper:check`.
 

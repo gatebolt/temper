@@ -84,6 +84,22 @@ test("readPlan: a chore's task may change no test", () => {
   assert.deepEqual(read[0].tests, []);
 });
 
+for (const nearMiss of ['None', 'none.', 'none — a rename', 'none needed']) {
+  test(`readPlan: "${nearMiss}" is refused with the line to write`, () => {
+    const markdown = task(1, MODEL, FILES, `- Tests: ${nearMiss}`, CRITERIA);
+    assert.deepEqual(readPlan(markdown, { ...AGAINST, cardType: 'chore' }), {
+      refused: 'task 1: write "- Tests: none" exactly, with nothing after it',
+    });
+  });
+}
+
+test('readPlan: a test file whose name starts with none is a path', () => {
+  const files = ['- Files: none.test.ts', '- Tests: none.test.ts'];
+  const read = readPlan(task(1, MODEL, ...files, CRITERIA), { ...AGAINST, designFiles: null });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.deepEqual(read[0].tests, ['none.test.ts']);
+});
+
 test('readPlan: a task with no tests is refused on every card but a chore', () => {
   const markdown = `${WHOLE}\n${task(2, MODEL, FILES, NO_TESTS, CRITERIA)}`;
   for (const cardType of ['story', 'improvement', 'bug', 'spike'] as const) {

@@ -97,7 +97,7 @@ The last line is `done`, alone.
 
 In the design, give each file one line: "<path> — new|change — <job>".
 
-When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
+When you cannot finish, the handoff has only these keys: "command: <the command that failed, exactly as you ran it>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 
 Load these skills before you start: `mattpocock-skills:codebase-design`.
 

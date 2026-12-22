@@ -76,11 +76,15 @@ test('a commit line after stuck is part of the error, and no commit is saved', (
 });
 
 for (const [what, lines, reason] of [
-  ['a stuck handoff without command', ['stuck: boom'], 'a stuck handoff needs "command: <the command that failed>"'],
+  [
+    'a stuck handoff without command',
+    ['stuck: boom'],
+    'a stuck handoff needs "command: <the command that failed, exactly as you ran it>"',
+  ],
   [
     'a stuck handoff with command items',
     ['command:', '- pnpm test', 'stuck: boom'],
-    'a stuck handoff needs "command: <the command that failed>"',
+    'a stuck handoff needs "command: <the command that failed, exactly as you ran it>"',
   ],
   [
     'a stuck handoff with another key',

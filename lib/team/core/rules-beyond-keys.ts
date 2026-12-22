@@ -21,7 +21,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string
     ].join('\n\n'),
   engineer: (invocation) =>
     ROLE_SPECS.engineer.keys(invocation).includes(RED)
-      ? `Each ${RED.key} command names a ${RED_TEST_FILE_PHRASE}.`
+      ? `Each ${RED.key} command names a ${RED_TEST_FILE_PHRASE}. List every failing run of such a file, the first included.`
       : '',
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
   qa: ({ note }) => {

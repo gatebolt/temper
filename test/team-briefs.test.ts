@@ -166,6 +166,12 @@ test('an Engineer with red proof is told each red command names a test file this
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
 });
 
+test('an Engineer with red proof is told to list every failing run, the first included', () => {
+  const rule = 'List every failing run of such a file, the first included.';
+  assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
+  assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
+});
+
 test('a start message names only keys its role may write', () => {
   for (const role of ROLES) {
     for (const context of contextsOf(role)) {
@@ -297,9 +303,22 @@ test("the tech lead plans no docs-only task: the docs are the Tech writer's", ()
 test('the engineer is told which files are its tests, and who adds one the plan lacks', () => {
   const engineer = brief('engineer');
   assert.match(engineer, /The task's tests are the files under `- Tests:` in the plan\. Every other file is code\./);
-  assert.match(engineer, /a test file the plan lacks, goes to the Tech lead/);
+  assert.match(engineer, /goes to the Tech lead\. So does a test file the design has but the plan lacks\./);
 });
 
-test('the check is told to run the gates on the code as committed', () => {
-  assert.match(brief('check'), /Run them on the code as committed, and leave no changed or new file behind\./);
+test('the engineer clears its leftover files before the last run, not after it', () => {
+  assert.match(brief('engineer'), /5\. Delete any new file you will not commit\. Then run the tests again/);
+});
+
+test('an engineer on a chore that no test names is told what to run', () => {
+  const engineer = brief('engineer');
+  assert.match(engineer, /When no test names the chore's files, list one command that shows the repo still works/);
+  assert.match(engineer, /Apart from a chore's one command, leave the gates and the full suite to the Check/);
+});
+
+test('the check is told to clear what one gate leaves before it runs the next', () => {
+  assert.match(
+    brief('check'),
+    /Run each on the code as committed, and undo or delete whatever a gate leaves before you run the next\./,
+  );
 });

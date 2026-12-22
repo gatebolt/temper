@@ -34,6 +34,7 @@ export const PLAN_TASK_LINES: readonly string[] = [
   '- Criteria: C1, C2',
 ];
 const NO_TESTS = 'none';
+const MEANT_AS_NO_TESTS = /^none(?:\W*|\s.*)$/i;
 export const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
@@ -106,9 +107,13 @@ function readPaths(n: number, lines: readonly string[], key: PathsKey): { entrie
 
 function readTests(n: number, lines: readonly string[]): { entries: string[] } | Refusal {
   const tests = readPaths(n, lines, 'Tests');
-  if ('refused' in tests || !tests.entries.includes(NO_TESTS)) return tests;
-  if (tests.entries.length === 1) return { entries: [] };
-  return { refused: `task ${n}: "${NO_TESTS_LINE}" stands alone: remove ${NO_TESTS}, or the paths beside it` };
+  if ('refused' in tests) return tests;
+  if (tests.entries.includes(NO_TESTS)) {
+    if (tests.entries.length === 1) return { entries: [] };
+    return { refused: `task ${n}: "${NO_TESTS_LINE}" stands alone: remove ${NO_TESTS}, or the paths beside it` };
+  }
+  const isNearMiss = tests.entries.some((entry) => MEANT_AS_NO_TESTS.test(entry));
+  return isNearMiss ? { refused: `task ${n}: write "${NO_TESTS_LINE}" exactly, with nothing after it` } : tests;
 }
 
 function unlistedTestProblem(n: number, tests: readonly string[], files: readonly string[]): string | null {
