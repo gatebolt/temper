@@ -10,6 +10,10 @@ const num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
 // Null when none of the figures is there: unknown, not zero.
 const total = (values: unknown[]) => (values.some(Number.isFinite) ? values.reduce((sum: number, v) => sum + num(v), 0) : null);
 
+type PromptUsage = { input_tokens?: unknown; cache_creation_input_tokens?: unknown; cache_read_input_tokens?: unknown };
+export const promptTokensOf = (usage: PromptUsage) =>
+  total([usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens]);
+
 // modelUsage includes subagents, so sum it when present; cached input counts.
 type ModelUsage = {
   inputTokens?: number; cacheReadInputTokens?: number; cacheCreationInputTokens?: number; outputTokens?: number;
@@ -30,9 +34,9 @@ type StreamEvent = {
 function resultUsage(event: StreamEvent): Usage {
   const models = event.modelUsage && typeof event.modelUsage === 'object' ? Object.values(event.modelUsage) : [];
   const u = event.usage ?? {};
-  const input = total(models.length
-    ? models.flatMap((m) => [m?.inputTokens, m?.cacheReadInputTokens, m?.cacheCreationInputTokens])
-    : [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens]);
+  const input = models.length
+    ? total(models.flatMap((m) => [m?.inputTokens, m?.cacheReadInputTokens, m?.cacheCreationInputTokens]))
+    : promptTokensOf(u);
   const output = total(models.length ? models.map((m) => m?.outputTokens) : [u.output_tokens]);
   const cost = num(event.total_cost_usd) || total([event.total_cost_usd, ...models.map((m) => m?.costUSD)]);
   const perModel: ModelTokens = {};
@@ -62,7 +66,8 @@ export function parseStreamLine(jsonText: string, ticket: string): {
   if (!event || typeof event !== 'object') return { lines: [], activity: false };
 
   if (event.type === 'assistant') {
-    const texts = (event.message?.content ?? []).filter((c) => c?.type === 'text').map((c) => String(c.text));
+    const content = Array.isArray(event.message?.content) ? event.message.content : [];
+    const texts = content.filter((c) => c?.type === 'text').map((c) => String(c.text));
     const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
     return { lines: lines.map((l) => `${ticket} ${l}`), activity: true };
   }

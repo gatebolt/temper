@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { readSessionOutput, type OutputReader } from '../lib/team/core/session-output.ts';
+
+const MAIN = 'claude-main';
+const init = { type: 'system', subtype: 'init', model: MAIN, claude_code_version: '2.1.0', plugins: [] };
+const message = (tokens: number, parent: string | null = null) => ({
+  type: 'assistant',
+  parent_tool_use_id: parent,
+  message: {
+    content: [],
+    usage: { input_tokens: 2, cache_read_input_tokens: tokens - 12, cache_creation_input_tokens: 10 },
+  },
+});
+const compaction = { type: 'system', subtype: 'compact_boundary', compact_metadata: { pre_tokens: 190_000 } };
+const result = (fields: object = {}) => ({ type: 'result', subtype: 'success', is_error: false, ...fields });
+
+function reading(...events: object[]): OutputReader {
+  const output = readSessionOutput();
+  for (const event of events) output.readLine(JSON.stringify(event));
+  return output;
+}
+
+test('the peak is the largest prompt, counting uncached, cache-read and cache-creation tokens', () => {
+  const { peakTokens } = reading(message(30_000), message(61_000), message(40_000)).context();
+  assert.equal(peakTokens, 61_000);
+});
+
+test("a helper agent's prompt does not count", () => {
+  assert.equal(reading(message(30_000), message(150_000, 'toolu_helper')).context().peakTokens, 30_000);
+});
+
+for (const [when, events] of [
+  ['before the result', [message(30_000), compaction, result()]],
+  ['after the result', [message(30_000), result(), compaction]],
+] as const) {
+  test(`a compaction ${when} is recorded, lifts the peak and leaves the final report`, () => {
+    const output = reading(...events);
+    assert.deepEqual(output.context(), {
+      peakTokens: 190_000,
+      windowTokens: null,
+      compactions: [{ tokensBefore: 190_000 }],
+    });
+    assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
+  });
+}
+
+test('a compaction with no size is recorded and leaves the peak alone', () => {
+  const output = reading(message(30_000), { type: 'system', subtype: 'compact_boundary' });
+  assert.deepEqual(output.context(), { peakTokens: 30_000, windowTokens: null, compactions: [{ tokensBefore: null }] });
+});
+
+test('with no result the window and the final report are unknown', () => {
+  const output = reading(init, message(30_000));
+  assert.equal(output.context().windowTokens, null);
+  assert.equal(output.finalReport(), null);
+});
+
+test("a result naming two models gives the main model's window", () => {
+  const modelUsage = { 'claude-helper': { contextWindow: 200_000 }, [MAIN]: { contextWindow: 1_000_000 } };
+  assert.equal(reading(init, result({ modelUsage })).context().windowTokens, 1_000_000);
+});
+
+test('of two results the last one is the final report', () => {
+  const failed = result({ is_error: true, result: 'overloaded' });
+  assert.deepEqual(reading(failed, result()).finalReport(), { isError: false, errorText: '' });
+  assert.deepEqual(reading(result(), failed).finalReport(), { isError: true, errorText: 'overloaded' });
+});
+
+for (const [what, next] of [
+  ['a main-session message', message(10)],
+  ['a new init', init],
+] as const) {
+  test(`a result followed by ${what} is no longer the final report`, () => {
+    assert.equal(reading(init, result(), next).finalReport(), null);
+  });
+}
+
+test("a helper agent's message after the result changes nothing", () => {
+  const output = reading(result(), message(10, 'toolu_helper'));
+  assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
+});
+
+test("a failed result's list of errors is its error text", () => {
+  const failed = result({ is_error: true, subtype: 'error_during_execution', errors: ['no network', 'gave up'] });
+  assert.deepEqual(reading(failed).finalReport(), { isError: true, errorText: 'no network; gave up' });
+});
+
+for (const line of [
+  'null',
+  '42',
+  '[]',
+  '{"type":"assistant"}',
+  '{"type":"assistant","message":{"content":"text"}}',
+  '{"type":"result"}',
+]) {
+  test(`the line ${line} does not throw and is no stray line`, () => {
+    const output = readSessionOutput();
+    output.readLine(line);
+    assert.equal(output.lastStrayLine(), null);
+  });
+}
+
+test('a line that is not JSON is a stray line and no activity, and a blank line does not replace it', () => {
+  const output = readSessionOutput();
+  assert.deepEqual(output.readLine('Error: cannot start'), { isActivity: false });
+  assert.deepEqual(output.readLine(''), { isActivity: false });
+  assert.equal(output.lastStrayLine(), 'Error: cannot start');
+});
+
+test('an event is activity', () => {
+  assert.deepEqual(readSessionOutput().readLine(JSON.stringify(init)), { isActivity: true });
+});
+
+test('usage and versions are unknown before Claude says them', () => {
+  const output = readSessionOutput();
+  assert.equal(output.usage(), null);
+  assert.equal(output.versions(), null);
+});
+
+test('the recorded session with two results gives its peak, window, usage, versions and final report', () => {
+  const output = readSessionOutput();
+  const recorded = readFileSync(new URL('./fixtures/team/stream-two-results.jsonl', import.meta.url), 'utf8');
+  for (const line of recorded.trimEnd().split('\n')) assert.deepEqual(output.readLine(line), { isActivity: true });
+  assert.deepEqual(output.context(), { peakTokens: 32_176, windowTokens: 1_000_000, compactions: [] });
+  assert.deepEqual(output.usage(), {
+    input_tokens: 404_371,
+    output_tokens: 1157,
+    cost_usd: 0.008453040000000002,
+    models: { 'claude-haiku-5-5': { in: 404_371, out: 1157 } },
+  });
+  assert.deepEqual(output.versions(), { claude: '2.1.355', superpowers: '7.0.2', skills: '1.3.1' });
+  assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
+});
