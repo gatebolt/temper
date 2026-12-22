@@ -1387,8 +1387,8 @@ Use a key from its own Claude Console workspace with a monthly spending limit. I
 change the Claude Code version in `.github/workflows/evals.yml`, do a run to check that
 the Skill checks still read its "Launching skill:" message.
 
-The report is in the run's `eval-results` artifact. After a change to a brief,
-`node scripts/eval-prompts.ts` writes the prompts again.
+The report and each session's log are in the run's `eval-results` artifact. After a
+change to a brief, `node scripts/eval-prompts.ts` writes the prompts again.
 
 ## Releasing
 

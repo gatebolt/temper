@@ -61,7 +61,15 @@ jobs:
         run: |
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
-            --no-publish --output-dir "$RESULTS"
+            --no-publish --output-dir "$RESULTS" --keep-temp
+      - name: Keep the sessions' logs
+        if: always()
+        run: |
+          mkdir -p "$RESULTS/logs"
+          for log in "$RUNNER_TEMP"/claude-eval-*/out/trace.jsonl; do
+            session=$(basename "$(dirname "$(dirname "$log")")")
+            cp "$log" "$RESULTS/logs/$session.jsonl"
+          done
       # The repository is public, so anyone signed in to GitHub can download the artifact.
       - name: Delete results that hold the key
         id: key-check

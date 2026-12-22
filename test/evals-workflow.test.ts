@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -95,6 +95,27 @@ test('the workflow pins the marketplaces the README pins', () => {
   const pinned = read('README.md').match(/claude plugin marketplace add [\w./-]+@[0-9a-f]{40}/g) ?? [];
   assert.ok(pinned.length > 0);
   for (const command of pinned) assert.ok(scripts().includes(command), command);
+});
+
+test('every run keeps the log of each session, before the results are searched for the key', () => {
+  assert.match(stepNamed('Run the evals').run!, / --keep-temp( |$)/m);
+  const keepLogs = stepNamed("Keep the sessions' logs");
+  assert.equal(keepLogs.if, 'always()');
+  const names = job().steps.map(({ name }) => name);
+  assert.ok(names.indexOf(keepLogs.name) < names.indexOf('Delete results that hold the key'));
+
+  const [runnerTemp, results] = [tempDir('evals-runner-'), tempDir('evals-results-')];
+  for (const session of ['claude-eval-a', 'claude-eval-b']) {
+    mkdirSync(join(runnerTemp, session, 'out'), { recursive: true });
+    writeFileSync(join(runnerTemp, session, 'out', 'trace.jsonl'), session);
+  }
+  const run = spawnSync('bash', ['-e', '-c', keepLogs.run!], {
+    env: { ...process.env, RUNNER_TEMP: runnerTemp, RESULTS: results },
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(results, 'logs', 'claude-eval-a.jsonl'), 'utf8'), 'claude-eval-a');
+  assert.equal(readFileSync(join(results, 'logs', 'claude-eval-b.jsonl'), 'utf8'), 'claude-eval-b');
 });
 
 test('results that hold the key are deleted', () => {
