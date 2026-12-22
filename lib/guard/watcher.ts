@@ -1,4 +1,5 @@
-// The watcher's own command: a card never stops, starts or sets it up, nor has npm, node or the like do it.
+// A card never stops, starts or sets up the watcher, itself or through npm, node and the like. A temper-board started
+// that way is rechecked, so the board's rules hold however it is started.
 import path from 'node:path';
 import { deny } from './deny.ts';
 import { SHELLS } from './shell.ts';
@@ -35,6 +36,8 @@ const CALLS = /^(-c|--call)$/;
 // For pnpm it takes no value.
 const isPlace = (program: string, flag: string) =>
   PLACES.test(flag) || (flag === '-w' && (program === 'npm' || program === 'npx'));
+// For bun, -r names a module to preload.
+const isSwitch = (program: string, flag: string) => SWITCHES.test(flag) && !(flag === '-r' && program === 'bun');
 
 // Node's flags whose value is neither run nor loaded.
 const NODE_VALUES =
@@ -44,6 +47,9 @@ const withoutVersion = (word: string) => word.replace(/(?<=[^/])@[^/]*$/, '');
 // Any path to the command is the command, and so is the file behind it.
 const nameOf = (word: string) =>
   path.basename(withoutVersion(/(^|\/)bin\/temper\.[jt]s$/.test(word) ? word.slice(0, -3) : word));
+
+// Its file counts in any folder: a repo can have a temper.ts of its own, hardly a temper-board.ts.
+export const isBoardCommand = (word: string) => /^temper-board(\.[jt]s)?$/.test(nameOf(word));
 
 const refuseName = (name: string) => deny(`${name} is the watcher's, never a card session's`);
 
@@ -60,7 +66,8 @@ function refusePackage(word: string) {
 export type Recheck = { script: (text: string) => void; words: (words: string[]) => void };
 
 // Refuses the watcher in each word up to the one that is certainly the command, and gives the words from that one on. A
-// word after a flag this doesn't know can be the flag's value or the command.
+// word after a flag this doesn't know can be the flag's value or the command, so a temper-board there is rechecked as
+// the command and the scan goes on.
 function fromCommand(program: string, args: string[], recheck: Recheck): string[] {
   for (let i = 0; i < args.length; i++) {
     const joined = /^(--?[a-z-]+)=(.*)$/s.exec(args[i]);
@@ -76,8 +83,10 @@ function fromCommand(program: string, args: string[], recheck: Recheck): string[
     } else {
       refusePackage(args[i]);
       const before = args[i - 1];
-      const isValue = before?.startsWith('-') && !before.includes('=') && !SWITCHES.test(before);
-      if (!isValue) return [withoutVersion(args[i]), ...args.slice(i + 1)];
+      const isValue = before?.startsWith('-') && !before.includes('=') && !isSwitch(program, before);
+      const command = [withoutVersion(args[i]), ...args.slice(i + 1)];
+      if (!isValue) return command;
+      if (isBoardCommand(args[i])) recheck.words(command);
     }
   }
   return [];
@@ -85,7 +94,7 @@ function fromCommand(program: string, args: string[], recheck: Recheck): string[
 
 export function checkWatcher(program: string, args: string[], recheck: Recheck) {
   refuse(program);
-  if (NODES.has(program)) return checkNode(program, args);
+  if (NODES.has(program)) return checkNode(program, args, recheck);
   if (program === 'cross-env-shell') return recheck.script(args.join(' '));
   const runner = RUNNERS[program];
   if (!runner) return;
@@ -100,10 +109,10 @@ export function checkWatcher(program: string, args: string[], recheck: Recheck) 
   }
   // `pnpm install` is pnpm's own, not the system's install.
   const named = runner.scripts?.has(verb) ? fromCommand(program, rest, recheck) : runner.bins ? words : [];
-  if (named.length && LAUNCHERS.has(path.basename(named[0]))) recheck.words(named);
+  if (named.length && (LAUNCHERS.has(path.basename(named[0])) || isBoardCommand(named[0]))) recheck.words(named);
 }
 
-function checkNode(program: string, given: string[]) {
+function checkNode(program: string, given: string[], recheck: Recheck) {
   const args = program === 'tsx' && given[0] === 'watch' ? given.slice(1) : given;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -112,6 +121,7 @@ function checkNode(program: string, given: string[]) {
     if (NODE_VALUES.test(arg)) i++;
     else if (!arg.startsWith('-')) {
       refuse(arg);
+      if (isBoardCommand(arg)) recheck.words(args.slice(i));
       // After a flag it can be the flag's value.
       const before = args[i - 1];
       if (!before?.startsWith('-') || before.includes('=') || before.startsWith('--no-')) return;

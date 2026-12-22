@@ -67,6 +67,7 @@ test('the compiled guard itself allows and refuses', () => {
     JSON.stringify({
       clone,
       projectId: 'p',
+      boardAccess: 'write',
       kaneoUrl: 'http://localhost:1',
       stateDir: join(base, 'state'),
       safetyNetDir: join(base, 'state', 'safety-net'),
@@ -130,6 +131,7 @@ test('the plugin folder resolves to dist from the compiled modules', async () =>
     out,
     clone: base,
     projectId: 'p',
+    boardAccess: 'write',
     kaneoUrl: 'http://localhost:1',
     stateDir: join(base, 's'),
     mirrorsDir: join(base, 'm'),

@@ -28,6 +28,7 @@ function writeCardSettings(o: Options, m: Memo, ctx: Ctx, card: Card) {
     out: cardSettingsPath(o, card.ticket),
     clone: ctx.clone,
     projectId: ctx.projectId,
+    boardAccess: 'write',
     kaneoUrl: o.kaneo.url,
     composeProject: composeProjectFor(card.ticket, 'card'),
     stateDir: o.paths.state,

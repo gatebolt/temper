@@ -15,15 +15,16 @@ import {
 import type { Context, Env } from './paths.ts';
 import { SHELLS, parseShell, unwrap } from './shell.ts';
 import type { Command } from './shell.ts';
-import { checkWatcher } from './watcher.ts';
+import { checkWatcher, isBoardCommand } from './watcher.ts';
 
 export { parseShell } from './shell.ts';
-export type { Context } from './paths.ts';
+export type { BoardAccess, Context } from './paths.ts';
 
 export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: string };
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
+const BOARD_ACCESS = new Set(['read', 'write']);
 const DECLARERS = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
 
 export function decide(rawInput: unknown, rawCtx: unknown): Decision {
@@ -36,7 +37,7 @@ export function decide(rawInput: unknown, rawCtx: unknown): Decision {
       deny('malformed hook input');
     }
     if (!ctx || ['clone', 'projectId', 'stateDir', 'safetyNetDir', 'mirrorsDir']
-      .some((k) => typeof ctx[k as keyof Context] !== 'string')) {
+      .some((k) => typeof ctx[k as keyof Context] !== 'string') || !BOARD_ACCESS.has(ctx.boardAccess)) {
       deny('malformed guard context');
     }
     const env = environment(ctx, input.cwd);
@@ -120,7 +121,7 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
   });
   if (program === 'git') checkGit(args, env, cwd);
   else if (program === 'gh') checkGh(args);
-  else if (program === 'temper-board') checkBoard(args, env);
+  else if (isBoardCommand(words[0])) checkBoard(args, env);
   else if (program === 'docker' || program === 'docker-compose') checkDocker(program, args, env, cwd);
   else if (HTTP_CLIENTS.has(program)) checkHttp(args, env);
   else {
