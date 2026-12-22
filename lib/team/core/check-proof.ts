@@ -20,7 +20,7 @@ export type Evidence = {
 export type ProofProblem = Refusal | { brokenTool: string };
 
 type Rule = (handoff: DoneHandoff, evidence: Evidence) => ProofProblem | null;
-type FailedTest = Run & { tests: readonly string[] };
+type FailedTest = Run & { tests: readonly string[]; written: string };
 type Recorded<R extends Run> = R & { changes: Changes };
 
 const RULES: readonly Rule[] = [
@@ -32,7 +32,7 @@ const RULES: readonly Rule[] = [
   everyChoreTestPassedBeforeTheFirstChange,
 ];
 
-const BEFORE_THE_CODE = 'before you change any code';
+const WHILE_CODE_IS_UNCHANGED = 'while the code is unchanged: undo your changes to it first, then put them back';
 const FITTING_EXITS: Record<CommandProof['mustExit'], readonly LoggedExit[]> = {
   fail: ['failed'],
   pass: ['passed'],
@@ -72,15 +72,18 @@ function everyFirstFailureHadItsTestWritten(
 ): ProofProblem | null {
   return firstProblem(claimsOf(proof, RED.key), (claim) => {
     const { key, command } = claim;
+    if (testFiles.length === 0) {
+      return { refused: `${key}: the plan gives this task no test files. Ask the Tech lead to add yours` };
+    }
     const tests = testFilesIn(command, testFiles);
     if (tests.length === 0) {
       return {
         refused: `${key}: ${command} names none of the task's test files: ${testFiles.join(', ')}. Use one of them, or ask the Tech lead to add yours`,
       };
     }
-    const failures = fittingRuns(claim, runs).map((run) => ({ ...run, tests }));
+    const failures = fittingRuns(claim, runs).map((run) => ({ ...run, tests, written: command }));
     return needOneRun(failures, hadItsTestWritten, () => {
-      return `${key}: ${tests[0]} had not changed when ${command} failed. Write the test first, then run it ${BEFORE_THE_CODE}`;
+      return `${key}: ${tests[0]} had not changed when ${command} failed. Write the test first, then run it ${WHILE_CODE_IS_UNCHANGED}`;
     });
   });
 }
@@ -91,15 +94,17 @@ function oneTestFailedBeforeAnyCodeChanged({ proof }: DoneHandoff, { runs, testF
   const codeFilesIn = (files: readonly string[]) => files.filter((file) => !testFiles.includes(file));
   const failures = runs.flatMap((run) => {
     const claim = claims.find((candidate) => fits(candidate, run));
-    return claim === undefined ? [] : [{ ...run, tests: testFilesIn(claim.command, testFiles) }];
+    return claim === undefined
+      ? []
+      : [{ ...run, tests: testFilesIn(claim.command, testFiles), written: claim.command }];
   });
   const cameFirst = (run: Recorded<FailedTest>) =>
     hadItsTestWritten(run) && codeFilesIn(run.changes.before).length === 0;
   return needOneRun(failures, cameFirst, (recorded) => {
-    const [{ changes, tests }] = recorded.filter(hadItsTestWritten);
+    const [{ changes, tests, written }] = recorded.filter(hadItsTestWritten);
     const [code] = codeFilesIn(changes.before);
     const test = tests.find((file) => changes.before.includes(file));
-    return `${RED.key}: ${code} had already changed when ${test} first failed. Write the test and run it before changing ${code}`;
+    return `${RED.key}: ${code} had already changed when ${test} first failed. Undo your changes to the code, run ${written} so that it fails, then put the code back`;
   });
 }
 
@@ -128,7 +133,7 @@ function everyChoreTestPassedBeforeTheFirstChange(
       fittingRuns(claim, runs),
       ({ changes }) => changes.before.length === 0,
       ([first]) =>
-        `${claim.key}: run ${claim.command} before the first change too: ${first.changes.before[0]} had already changed when it first passed`,
+        `${claim.key}: run ${claim.command} before the first change too: ${first.changes.before[0]} had already changed when it first passed. Undo your changes, run it so that it passes, then put them back`,
     );
   });
 }
@@ -178,11 +183,18 @@ function hadItsTestWritten({ tests, changes }: Recorded<FailedTest>): boolean {
 }
 
 function whyNoRunCounts(claim: CommandProof, runs: readonly Run[]): string {
-  const runItAlone = `Run exactly that on its own${claim.key === RED.key ? `, ${BEFORE_THE_CODE}` : ''}`;
-  const latest = runs.findLast((run) => matchRun(claim.command, run.command) !== 'other-command');
-  if (latest === undefined) return `is not in the session's log. ${runItAlone}`;
-  const unclear = whyUnclear(claim, latest);
+  const runItAlone = `Run exactly that on its own${claim.key === RED.key ? ` ${WHILE_CODE_IS_UNCHANGED}` : ''}`;
+  const reasons = runs
+    .filter((run) => matchRun(claim.command, run.command) !== 'other-command')
+    .map((run) => whyUnclear(claim, run));
+  if (reasons.length === 0) return `is not in the session's log. ${runItAlone}`;
+  const unclear = claim.mustExit === 'fail' ? firstUnclear(reasons) : reasons[reasons.length - 1];
   return `does not count: ${unclear === null ? wrongResult(claim) : `${unclear}. ${runItAlone}`}`;
+}
+
+// The same command passes at the end, so its latest run doesn't say what went wrong with the first failure.
+function firstUnclear(reasons: readonly (string | null)[]): string | null {
+  return reasons.find((reason) => reason !== null) ?? null;
 }
 
 function whyUnclear({ command }: CommandProof, run: Run): string | null {
@@ -196,7 +208,7 @@ function wrongResult({ key, mustExit }: CommandProof): string {
   if (mustExit === 'fail') {
     const next =
       key === RED.key
-        ? `Write a test that fails without the code, and run it ${BEFORE_THE_CODE}`
+        ? `Write a test that fails ${WHILE_CODE_IS_UNCHANGED}`
         : 'Give a command that fails because of the bug, and run it';
     return `it passed, but it must fail. ${next}`;
   }

@@ -12,6 +12,8 @@ const A = 'node --test test/a.test.ts';
 const B = 'node --test test/b.test.ts';
 const LINT = 'pnpm lint';
 
+const UNCHANGED_CODE = 'while the code is unchanged: undo your changes to it first, then put them back';
+
 type Exit = Run['exit'];
 const run = (command: string, exit: Exit, before: string[] = [], after: string[] = []): Run => ({
   command,
@@ -87,7 +89,7 @@ for (const [what, runs, reason] of UNCLEAR) {
   });
 
   test(`a first failing test that ${what} is refused, and has to run before the code`, () => {
-    assert.deepEqual(engineer(runs), { refused: `${RED.key}: ${A} ${reason}, before you change any code` });
+    assert.deepEqual(engineer(runs), { refused: `${RED.key}: ${A} ${reason} ${UNCHANGED_CODE}` });
   });
 }
 
@@ -97,7 +99,7 @@ const WRONG_RESULT: [string, Role, CommandProof, Run, string][] = [
     'engineer',
     mustFail(),
     run(A, 'passed'),
-    'does not count: it passed, but it must fail. Write a test that fails without the code, and run it before you change any code',
+    `does not count: it passed, but it must fail. Write a test that fails ${UNCHANGED_CODE}`,
   ],
   [
     'a test that should pass',
@@ -135,13 +137,32 @@ test('when no run counts, the reason is the latest run', () => {
   });
 });
 
+const ONLY_MUST_FAIL: [string, Run[], string][] = [
+  [
+    'an unclear run explains it before a pass, even a later one',
+    [run(A, 'passed'), run(`${A} | tail -5`, 'passed'), passedLast],
+    `does not count: "| tail -5" hides whether it passed or failed. Run exactly that on its own ${UNCHANGED_CODE}`,
+  ],
+  [
+    'the earliest of the unclear runs explains it',
+    [run(A, 'background'), run(`${A} | tail -5`, 'passed'), run(A, 'no-result')],
+    `does not count: it ran in the background, so its result was never recorded. Run exactly that on its own ${UNCHANGED_CODE}`,
+  ],
+];
+
+for (const [what, runs, reason] of ONLY_MUST_FAIL) {
+  test(`when a test that must fail never clearly did, ${what}`, () => {
+    assert.deepEqual(engineer(runs), { refused: `${RED.key}: ${A} ${reason}` });
+  });
+}
+
 test('one clear run is enough, whatever else was tried', () => {
   assert.equal(engineer([run(`${A} | tail -5`, 'passed'), failedFirst, passedLast, run(`${A} | cat`, 'passed')]), null);
 });
 
 test('a first failure with the test file unchanged is refused', () => {
   assert.deepEqual(engineer([run(A, 'failed'), passedLast]), {
-    refused: `${RED.key}: test/a.test.ts had not changed when ${A} failed. Write the test first, then run it before you change any code`,
+    refused: `${RED.key}: test/a.test.ts had not changed when ${A} failed. Write the test first, then run it ${UNCHANGED_CODE}`,
   });
 });
 
@@ -152,8 +173,14 @@ test('a first failure of a file the task does not list is refused', () => {
   });
 });
 
+test('a first failure is refused when the task has no test files', () => {
+  assert.deepEqual(problem('engineer', STORY, [failedFirst, passedLast], { testFiles: [] }), {
+    refused: `${RED.key}: the plan gives this task no test files. Ask the Tech lead to add yours`,
+  });
+});
+
 const CODE_FIRST = {
-  refused: `${RED.key}: a.ts had already changed when test/a.test.ts first failed. Write the test and run it before changing a.ts`,
+  refused: `${RED.key}: a.ts had already changed when test/a.test.ts first failed. Undo your changes to the code, run ${A} so that it fails, then put the code back`,
 };
 
 test('code changed before the first failing test is refused by name', () => {
@@ -180,7 +207,7 @@ test('of two test files in one command, one written first is enough, and is the 
   const proof = [mustFail(both), mustPass()];
   assert.equal(engineer([run(both, 'failed', ['test/b.test.ts']), passedLast], proof), null);
   assert.deepEqual(engineer([run(both, 'failed', ['a.ts', 'test/b.test.ts']), passedLast], proof), {
-    refused: `${RED.key}: a.ts had already changed when test/b.test.ts first failed. Write the test and run it before changing a.ts`,
+    refused: `${RED.key}: a.ts had already changed when test/b.test.ts first failed. Undo your changes to the code, run ${both} so that it fails, then put the code back`,
   });
 });
 
@@ -243,12 +270,30 @@ test('a chore whose tests passed before the first change and after the last has 
 
 test('a chore whose tests only passed after a change is refused', () => {
   assert.deepEqual(chore([passedLast]), {
-    refused: `${TESTS.key}: run ${A} before the first change too: a.ts had already changed when it first passed`,
+    refused: `${TESTS.key}: run ${A} before the first change too: a.ts had already changed when it first passed. Undo your changes, run it so that it passes, then put them back`,
   });
 });
 
 test('a story does not need its tests to pass before the first change', () => {
   assert.equal(engineer([passedLast], [mustPass()]), null);
+});
+
+const REFUSED_FIRST_TRIES: [string, Run[]][] = [
+  ['the code came first', [run(A, 'failed', ['a.ts', 'test/a.test.ts']), passedLast]],
+  ['the first failure was piped', [run(`${A} | tail -5`, 'passed', ['test/a.test.ts'], ['a.ts']), passedLast]],
+  ['the test came after its first failure', [run(A, 'failed', [], ['a.ts', 'test/a.test.ts']), passedLast]],
+  ['the test never failed', [passedLast]],
+];
+
+for (const [what, firstTry] of REFUSED_FIRST_TRIES) {
+  test(`when ${what}, undoing the code, failing the test and putting the code back is accepted`, () => {
+    assert.ok(engineer(firstTry) !== null);
+    assert.equal(engineer([...firstTry, failedFirst, passedLast]), null);
+  });
+}
+
+test('a chore refused for its first pass is accepted once it follows the advice', () => {
+  assert.equal(chore([passedLast, run(A, 'passed', [], ['a.ts'])]), null);
 });
 
 const NO_SNAPSHOT = { brokenTool: `no snapshot was recorded for ${A}` };

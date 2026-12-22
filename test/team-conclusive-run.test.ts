@@ -34,6 +34,39 @@ for (const [what, logged, written = TEST] of CONCLUSIVE) {
   test(`conclusive: ${what}`, () => assert.equal(matchRun(written, logged), 'conclusive'));
 }
 
+const SAME_FOLDER: [string, string][] = [
+  ['packages/b', 'packages/b'],
+  ['packages/b', '/work/app/packages/b'],
+  ['/work/app/packages/b', 'packages/b'],
+  ['packages/b', './packages/b/'],
+  ['./packages/b/', 'packages/b'],
+  ['"packages/b"', 'packages/b'],
+  ['packages/b', '/work/app && cd packages/b'],
+  ['/work/b', '/tmp && cd /work/b'],
+  ['/', '/'],
+];
+
+for (const [written, logged] of SAME_FOLDER) {
+  test(`conclusive: written in ${written}, run in ${logged}`, () => {
+    assert.equal(matchRun(`cd ${written} && ${TEST}`, `cd ${logged} && ${TEST}`), 'conclusive');
+  });
+}
+
+const OTHER_FOLDER: [string, string][] = [
+  ['packages/b', 'packages/a'],
+  ['packages/b', 'packages/bb'],
+  ['b', 'packages/bb'],
+  ['packages/b', 'packages'],
+  ['packages/b', 'packages/b && cd test'],
+  ['/', '/work'],
+];
+
+for (const [written, logged] of OTHER_FOLDER) {
+  test(`other command: written in ${written}, run in ${logged}`, () => {
+    assert.equal(matchRun(`cd ${written} && ${TEST}`, `cd ${logged} && ${TEST}`), 'other-command');
+  });
+}
+
 const OTHER_COMMANDS: [string, string, string?][] = [
   ['a longer last word', 'node --test test/a.test.tsx'],
   ['one more word', `${TEST} test/b.test.ts`],
