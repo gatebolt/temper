@@ -1007,6 +1007,30 @@ describe('temper install again', { concurrency: 4 }, () => {
     assert.deepEqual(t.files(), before);
   });
 
+  test('a pinned marketplace is moved only once the card being built is done', async () => {
+    const t = await running({ claudeDoes: REPINS });
+    writeFileSync(
+      join(t.home, 'marketplaces.json'),
+      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }, MARKETPLACES[2]]),
+    );
+    t.report({ version: VERSION, current: CARD, watcherPaused: null });
+    onSleep(t, [
+      () => {
+        assert.deepEqual(t.did(), []);
+        assert.equal(readPause(t.home)?.by, 'install');
+      },
+      () => idle(t),
+    ]);
+    assert.equal(await install(t), 0, t.output());
+    assert.match(t.output(), /Waiting for LINK-20 to finish\. Ctrl-C to cancel\.\n/);
+    assert.deepEqual(t.did().slice(0, 3), [
+      REMOVE_OPENHANDS,
+      ADD_OPENHANDS,
+      PUT('plain-english-content@openhands-extensions'),
+    ]);
+    assert.equal(readPause(t.home), null);
+  });
+
   test('a password or token that no longer works is asked for again, alone', async () => {
     const bot = await running({ answers: [NEW_PASSWORD], refused: [PASSWORD] });
     assert.equal(await install(bot), 0, bot.output());

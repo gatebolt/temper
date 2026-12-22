@@ -267,7 +267,10 @@ async function change(
 ): Promise<number> {
   const wasCut = isCut(vm);
   if (plugins.some((p) => p.state !== 'ok')) await mark(vm, paused);
-  if (!(await addPlugins(vm, plugins))) return 1;
+  // Moving a marketplace removes the files of its plugins, which a card being built may be using.
+  const isMoving = plugins.some((p) => p.state === 'unpinned');
+  const added = isMoving ? whileIdle(vm, 'install', { now }, () => addPlugins(vm, plugins)) : addPlugins(vm, plugins);
+  if (!(await added)) return 1;
   if (token !== null) {
     const own = finishing(vm);
     await mark(own, paused);
