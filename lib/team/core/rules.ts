@@ -6,14 +6,13 @@ import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
-import { BARE_COMMAND, PROOF_ITEM_SHAPE } from './proof.ts';
+import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
-const LOCATION_ITEM = '"<file>:<line> — <what>"';
 const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   fail: 'must fail',
   pass: 'must pass',
@@ -86,7 +85,7 @@ function keyShape(rule: KeyRule): string {
 
 function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<KeyRule['proof']>): string {
   const exit = `${shape === 'value' ? '; the command' : '; each command'} ${MUST_EXIT[mustExit]}`;
-  return allowsLocations === true ? `${exit}; an item may be ${LOCATION_ITEM}` : exit;
+  return allowsLocations === true ? `${exit}; an item may be "${LOCATION_ITEM_SHAPE}"` : exit;
 }
 
 function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>): string {

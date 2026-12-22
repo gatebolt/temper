@@ -2,6 +2,7 @@ import { DASH, LOCATION, repoPath } from './line-parts.ts';
 import type { Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
+export const LOCATION_ITEM_SHAPE = '<file>:<line> — <what>';
 export const BARE_COMMAND = 'bare, with no backticks and no pipe';
 
 const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);

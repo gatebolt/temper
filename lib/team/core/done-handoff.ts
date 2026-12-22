@@ -2,7 +2,7 @@ import { NO_FINDINGS, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { missingProblem, shapeOf } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
-import { isLocationItem, readProofItem, startsLikeLocation } from './proof.ts';
+import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
 import type {
   CommandProof,
   DoneHandoff,
@@ -112,9 +112,9 @@ function proofFor({ proof, proofWhen }: KeyRule, fields: Fields): KeyRule['proof
 
 // A mistyped location must not be run as a command that may exit with anything.
 function readCommandBesideLocations(item: string): { command: string } | Refusal {
-  if (startsLikeLocation(item)) return { refused: `a location is <file>:<line> — <what>: ${item}` };
+  if (startsLikeLocation(item)) return { refused: `a location is ${LOCATION_ITEM_SHAPE}: ${item}` };
   const read = readProofItem(item);
-  return 'refused' in read ? { refused: `${read.refused} (or <file>:<line> — <what>)` } : read;
+  return 'refused' in read ? { refused: `${read.refused} (or ${LOCATION_ITEM_SHAPE})` } : read;
 }
 
 function readAnswers(
