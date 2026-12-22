@@ -59,7 +59,7 @@ const NPM_LIMITS = {
 };
 // A pinned plugin moves only when temper's pin does, so update leaves it alone.
 const following = PLUGINS.filter((p) => p.marketplace.ref === null);
-// The most `claude plugin` commands that change something finish-update runs: setting up each plugin and its
+// The most `claude plugin` commands finish-update runs that change something: setting up each plugin and its
 // marketplace, then updating each one that follows its marketplace's newest commit.
 const marketplacesOf = (plugins: typeof PLUGINS) => new Set(plugins.map((p) => p.marketplace.name)).size;
 const MOST_PLUGIN_COMMANDS = marketplacesOf(PLUGINS) + PLUGINS.length + marketplacesOf(following) + following.length;
