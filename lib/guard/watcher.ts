@@ -36,17 +36,20 @@ const CALLS = /^(-c|--call)$/;
 // For pnpm it takes no value.
 const isPlace = (program: string, flag: string) =>
   PLACES.test(flag) || (flag === '-w' && (program === 'npm' || program === 'npx'));
+// For bun, -r names a module to preload.
+const isSwitch = (program: string, flag: string) => SWITCHES.test(flag) && !(flag === '-r' && program === 'bun');
 
 // Node's flags whose value is neither run nor loaded.
 const NODE_VALUES =
   /^(-C|--conditions|--title|--env-file|--env-file-if-exists|--test-(name-pattern|skip-pattern|reporter|reporter-destination|concurrency|timeout|shard))$/;
 
 const withoutVersion = (word: string) => word.replace(/(?<=[^/])@[^/]*$/, '');
-// Any path to a command is the command, and so is the file behind it.
+// Any path to the command is the command, and so is the file behind it.
 const nameOf = (word: string) =>
-  path.basename(withoutVersion(/(^|\/)bin\/temper(-board)?\.[jt]s$/.test(word) ? word.slice(0, -3) : word));
+  path.basename(withoutVersion(/(^|\/)bin\/temper\.[jt]s$/.test(word) ? word.slice(0, -3) : word));
 
-export const isBoardCommand = (word: string) => nameOf(word) === 'temper-board';
+// Its file counts in any folder: a repo can have a temper.ts of its own, hardly a temper-board.ts.
+export const isBoardCommand = (word: string) => /^temper-board(\.[jt]s)?$/.test(nameOf(word));
 
 const refuseName = (name: string) => deny(`${name} is the watcher's, never a card session's`);
 
@@ -62,8 +65,9 @@ function refusePackage(word: string) {
 // Checks, as the session's own, a shell command line and the words of a simple command.
 export type Recheck = { script: (text: string) => void; words: (words: string[]) => void };
 
-// Refuses the watcher in each word up to the one that is certainly the command or is the board's, and gives the words
-// from that one on. A word after a flag this doesn't know can be the flag's value or the command.
+// Refuses the watcher in each word up to the one that is certainly the command, and gives the words from that one on. A
+// word after a flag this doesn't know can be the flag's value or the command, so a temper-board there is rechecked as
+// the command and the scan goes on.
 function fromCommand(program: string, args: string[], recheck: Recheck): string[] {
   for (let i = 0; i < args.length; i++) {
     const joined = /^(--?[a-z-]+)=(.*)$/s.exec(args[i]);
@@ -79,8 +83,10 @@ function fromCommand(program: string, args: string[], recheck: Recheck): string[
     } else {
       refusePackage(args[i]);
       const before = args[i - 1];
-      const isValue = before?.startsWith('-') && !before.includes('=') && !SWITCHES.test(before);
-      if (!isValue || isBoardCommand(args[i])) return [withoutVersion(args[i]), ...args.slice(i + 1)];
+      const isValue = before?.startsWith('-') && !before.includes('=') && !isSwitch(program, before);
+      const command = [withoutVersion(args[i]), ...args.slice(i + 1)];
+      if (!isValue) return command;
+      if (isBoardCommand(args[i])) recheck.words(command);
     }
   }
   return [];
@@ -115,7 +121,7 @@ function checkNode(program: string, given: string[], recheck: Recheck) {
     if (NODE_VALUES.test(arg)) i++;
     else if (!arg.startsWith('-')) {
       refuse(arg);
-      if (isBoardCommand(arg)) return recheck.words(args.slice(i));
+      if (isBoardCommand(arg)) recheck.words(args.slice(i));
       // After a flag it can be the flag's value.
       const before = args[i - 1];
       if (!before?.startsWith('-') || before.includes('=') || before.startsWith('--no-')) return;

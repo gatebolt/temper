@@ -485,6 +485,40 @@ test('a card session moves its card however temper-board is started, within a ca
   for (const command of startedEveryWay('projects')) await assertDenied(bash(command, worktree), command);
 });
 
+const FROM_ITS_OWN_FOLDER = ['node temper-board.ts', './temper-board.ts', 'node temper-board.js'];
+
+test('a read-only board holds when temper-board is run from its own folder', async () => {
+  const context = await contextWith('read.json', 'read');
+  for (const start of FROM_ITS_OWN_FOLDER) {
+    const move = `cd /plug/lib/bin && ${start} card-move --project ${PROJECT}`;
+    const got = await decide('Bash', { command: move }, worktree, context);
+    assert.deepEqual(got, { decision: 'deny', reason: READ_ONLY_BOARD }, move);
+    const read = `cd /plug/lib/bin && ${start} card-get --project ${PROJECT}`;
+    await assertAllowed(decide('Bash', { command: read }, worktree, context), read);
+  }
+});
+
+test('the watcher stays refused after a temper-board that is a flag\'s value', async () => {
+  for (const command of [
+    'npx -p temper-board temper stop',
+    'node --import /plug/bin/temper-board /plug/bin/temper stop',
+    'node --require /plug/bin/temper-board /plug/bin/temper stop',
+    'bun -r temper-board temper stop',
+  ]) {
+    const got = await bash(command, worktree);
+    assert.deepEqual(got, { decision: 'deny', reason: "temper guard: temper is the watcher's, never a card session's" },
+      command);
+  }
+});
+
+test('a card session runs other programs after a temper-board that is a flag\'s value', async () => {
+  for (const command of [
+    'npx -p temper-board eslint src',
+    'node --require /plug/bin/temper-board app.js --port 3',
+    'bun -r temper-board app.ts',
+  ]) await assertAllowed(bash(command, worktree), command);
+});
+
 test('a writable board still lets a card session move its card', async () => {
   await assertAllowed(bash(`temper-board card-move --project ${PROJECT} --json '{"ref":"#1"}'`, worktree), 'card-move');
 });
