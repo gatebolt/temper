@@ -55,8 +55,15 @@ const NPM_LIMITS = {
   npm_config_fetch_retry_mintimeout: '2000',
   npm_config_fetch_retry_maxtimeout: '5000',
 };
-// More than all that finish-update does can take.
-const FINISH_UPDATE_MS = 20 * 60_000;
+// A pinned plugin moves only when temper's pin does, so update leaves it alone.
+const following = PLUGINS.filter((p) => p.marketplace.ref === null);
+// The most `claude plugin` commands finish-update runs: setting up each plugin and its marketplace, then updating each
+// one that follows its marketplace's newest commit.
+const marketplacesOf = (plugins: typeof PLUGINS) => new Set(plugins.map((p) => p.marketplace.name)).size;
+const MOST_PLUGIN_COMMANDS = marketplacesOf(PLUGINS) + PLUGINS.length + marketplacesOf(following) + following.length;
+// Renewing the unit and the timer, and starting the watcher again.
+const REST_MS = 14 * 60_000;
+const FINISH_UPDATE_MS = MOST_PLUGIN_COMMANDS * PLUGIN_MS + REST_MS;
 // finish-update's own exit code: all is done, but the watcher doesn't stay up, and it has said why.
 const DOWN = 3;
 
@@ -376,8 +383,6 @@ async function updatePlugins(vm: Vm) {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);
   };
-  // A pinned plugin moves only when temper's pin does.
-  const following = PLUGINS.filter((p) => p.marketplace.ref === null);
   for (const name of new Set(following.map((p) => p.marketplace.name))) {
     await claude(`The marketplace ${name}`, ['plugin', 'marketplace', 'update', name]);
   }
