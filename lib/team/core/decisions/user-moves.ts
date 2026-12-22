@@ -16,11 +16,11 @@ const WATCHDOG = 'watchdog';
 
 export const COMMENT_AN_ANSWER = `comment "${ANSWER} ..."`;
 
-export function userEvent(card: CardOnBoard, userId: string): Event | null {
+export function userEvent(card: CardOnBoard, userId: string, lastAnswerAt: string | null): Event | null {
   const move = moveOf(card);
   if (move?.kind === 'closed') return move;
   const answer = latestAnswer(card, userId);
-  return answer === null ? move : { kind: 'answered', ...answer };
+  return answer === null || isAlreadyTaken(answer, lastAnswerAt) ? move : { kind: 'answered', ...answer };
 }
 
 function latestAnswer({ labels, blockedAt, comments }: CardOnBoard, userId: string): Answer | null {
@@ -33,7 +33,11 @@ function latestAnswer({ labels, blockedAt, comments }: CardOnBoard, userId: stri
   return latest ?? null;
 }
 
-export function isLater(time: string, than: string): boolean {
+export function isAlreadyTaken({ createdAt }: Answer, lastAnswerAt: string | null): boolean {
+  return lastAnswerAt !== null && !isLater(createdAt, lastAnswerAt);
+}
+
+function isLater(time: string, than: string): boolean {
   return Date.parse(time) > Date.parse(than);
 }
 

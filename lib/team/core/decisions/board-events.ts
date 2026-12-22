@@ -5,7 +5,7 @@ import { blockAsImpossible, nextAction } from './next-action.ts';
 import { lacksQaFile, nextStep, NO_QA_FILE } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
 import { NEW_CARD, type CardFacts, type Counters, type Decision, type EventOf, type EventSituation } from './types.ts';
-import { isLater } from './user-moves.ts';
+import { isAlreadyTaken } from './user-moves.ts';
 
 const SESSION_IS_RUNNING = 'A session is still running on this card.';
 const FAILURES_THAT_LEAVE_ONE_TRY = ATTEMPTS.length - 1;
@@ -20,9 +20,7 @@ export function continueAfterMerge({ facts, counters }: EventSituation<EventOf<'
 
 export function takeAnswer({ facts, counters, event }: EventSituation<EventOf<'answered'>>): Decision {
   const { answer, createdAt } = event;
-  const { lastAnswerAt } = counters;
-  if (lastAnswerAt !== null && !isLater(createdAt, lastAnswerAt))
-    return wait(counters, 'This answer is already taken.');
+  if (isAlreadyTaken(event, counters.lastAnswerAt)) return wait(counters, 'This answer is already taken.');
   if (isSpikeWaitingForAnswer(facts, counters)) return finishSpike(facts, counters, event);
   const { failures, questions, decidedLoops, faults, landingFailures, investigated } = NEW_CARD;
   return carryOn(facts, {

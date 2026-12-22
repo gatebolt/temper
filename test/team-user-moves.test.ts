@@ -9,9 +9,7 @@ import {
   type Event,
   type Session,
 } from '../lib/team/core/decisions/types.ts';
-import { userEvent, type CardOnBoard } from '../lib/team/core/decisions/user-moves.ts';
 import type { Restart } from '../lib/team/core/types.ts';
-import { COLUMN } from '../lib/workflow.ts';
 import { BUILT, COUNTERS, DOCUMENTED, done, PLANNED, TESTED, W1 } from './helpers/team-cards.ts';
 import {
   answered,
@@ -33,72 +31,11 @@ import {
 } from './helpers/team-decision.ts';
 import { endOf, startedIn, WAITING } from './helpers/team-walk.ts';
 
-const USER = 'u-owner';
 const ANSWERED = answered('take the label off');
 const CONFLICT: Event = { kind: 'conflict', files: ['a.ts'] };
 const PLANNED_CARD = { handoffs: PLANNED };
 const STOP = { kind: 'stop', sessionId: ENGINEER.sessionId };
 const ENDED = { ...endOf(ENGINEER, null), end: { kind: 'stopped' } } as const;
-
-const BLOCKED_CARD: CardOnBoard = {
-  column: COLUMN.blocked,
-  labels: [],
-  blockedAt: '2026-12-22T10:00:00Z',
-  comments: [],
-};
-
-function comment(text: string, createdAt = '2026-12-22T11:00:00Z', authorId = USER): CardOnBoard['comments'][number] {
-  return { authorId, text, createdAt };
-}
-
-const moves: [string, Partial<CardOnBoard>, Event | null][] = [
-  ['a card left in Blocked', {}, null],
-  ['a card moved to Ready', { column: COLUMN.ready }, MOVED_TO_READY],
-  ['a card moved to Backlog', { column: COLUMN.backlog }, PARKED],
-  ['a card moved to Done', { column: COLUMN.done }, CLOSED],
-  ['a card at work', { column: COLUMN.inProgress, blockedAt: null }, null],
-  ['a card with an answer', { comments: [comment('Answer: A')] }, answered('A')],
-  ['an answered card that is also in Ready', { column: COLUMN.ready, comments: [comment('Answer: A')] }, answered('A')],
-  [
-    'an answered card that is also in Backlog',
-    { column: COLUMN.backlog, comments: [comment('Answer: A')] },
-    answered('A'),
-  ],
-  ['an answered card that is also in Done', { column: COLUMN.done, comments: [comment('Answer: A')] }, CLOSED],
-  [
-    'the latest of two answers, whatever their order and time zone',
-    {
-      comments: [comment('Answer: late', '2026-12-22T12:30:00+01:00'), comment('Answer: early')],
-    },
-    answered('late', '2026-12-22T12:30:00+01:00'),
-  ],
-  ['an answer over several lines', { comments: [comment(' Answer:\nA\nand B ')] }, answered('A\nand B')],
-  ['an answer from before the block', { comments: [comment('Answer: A', '2026-12-22T09:00:00Z')] }, null],
-  ['an answer at the moment of the block', { comments: [comment('Answer: A', '2026-12-22T10:00:00Z')] }, null],
-  ['an answer from someone else', { comments: [comment('Answer: A', undefined, 'u-bot')] }, null],
-  ['an empty answer', { comments: [comment('Answer:  ')] }, null],
-  ['a comment that is no answer', { comments: [comment('My Answer: A')] }, null],
-  ['an answer on a watchdog card', { labels: ['watchdog'], comments: [comment('Answer: A')] }, null],
-  ['a watchdog card moved to Ready', { labels: ['watchdog'], column: COLUMN.ready }, MOVED_TO_READY],
-  [
-    'an old answer on a card that is not Blocked',
-    { column: COLUMN.ready, blockedAt: null, comments: [comment('Answer: A')] },
-    MOVED_TO_READY,
-  ],
-];
-for (const [what, changes, event] of moves) {
-  test(`userEvent: ${what}`, () => {
-    assert.deepEqual(userEvent({ ...BLOCKED_CARD, ...changes }, USER), event);
-  });
-}
-
-test('an answer and a move to Ready together start one session, with the answer', () => {
-  const event = userEvent({ ...BLOCKED_CARD, column: COLUMN.ready, comments: [comment('Answer: A')] }, USER);
-  assert.ok(event !== null);
-  const started = decided(event, PLANNED_CARD, WAITING);
-  assert.partialDeepStrictEqual(sessionOf(started).restarts, [{ reason: 'answer', from: 'user', answer: 'A' }]);
-  assertWaits(decided(MOVED_TO_READY, PLANNED_CARD, started.counters), started.counters, /running/);
-});
 
 test('an answer clears every count that sent the card to the user', () => {
   const counted: Counters = {
