@@ -30,7 +30,7 @@ function installed(ids: string[]) {
   });
   writeFileSync(join(plugins[0].installPath, 'CLAUDE.md'), 'rules\n');
   symlinkSync('CLAUDE.md', join(plugins[0].installPath, 'AGENTS.md'));
-  return [{ id: 'built-in@claude-code', version: '1.0.0' }, ...plugins];
+  return [{ id: 'built-in@claude-code', version: '1.0.0' }, ...plugins.reverse()];
 }
 
 function evalFolder(args: string[], ids: string[] = IDS) {
