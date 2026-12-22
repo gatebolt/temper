@@ -78,6 +78,21 @@ test('a pid file that can not be removed leaves the write its own error', (t) =>
   assert.throws(start, { code: 'EISDIR' });
 });
 
+test('reap kills what ignores SIGTERM in the session\'s group, its output and run id gone', async (t) => {
+  const deaf = "process.on('SIGTERM', () => {}); " + SAY_PID + RUN_ON;
+  const { start, pidIn } = session(
+    `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}, process.argv[1]], ` +
+      "{ env: {}, stdio: 'ignore' }).unref();",
+  );
+  const s = start();
+  await s.exited;
+  await waitFor(() => pidIn(), 'the child to start');
+  const pid = pidIn();
+  t.after(() => alive(pid) && process.kill(pid, 'SIGKILL'));
+  await s.reap();
+  await waitFor(() => !alive(pid), 'the child to die', { tries: 80 });
+});
+
 test('a session is running until every process it left is gone', async () => {
   const child = (detached) =>
     `const c = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(RUN_ON)}], ` +

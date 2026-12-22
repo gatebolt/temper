@@ -88,7 +88,8 @@ export function startSession({
     // Whatever the session left running in its process group goes with it, which also lets stdout close.
     async reap() {
       group('SIGTERM');
-      if (!(await settlesWithin(closed, killGraceMs))) group('SIGKILL');
+      await settlesWithin(closed, killGraceMs);
+      group('SIGKILL');
       reapRun({ rootPid: child.pid, runId });
       rmSync(pidFile, { force: true });
     },
