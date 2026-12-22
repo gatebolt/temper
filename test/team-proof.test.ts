@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readProofItem, testFilesIn } from '../lib/team/core/proof.ts';
+
+for (const dash of ['—', '–']) {
+  test(`readProofItem: ${dash} separates the command from the result`, () => {
+    const read = readProofItem(`node --test test/a.test.js  ${dash}  3 pass `);
+    assert.deepEqual(read, { command: 'node --test test/a.test.js', result: '3 pass' });
+  });
+}
+
+test('readProofItem: only the first dash separates, so a result may contain one', () => {
+  assert.deepEqual(readProofItem('pnpm lint — clean — no warnings'), { command: 'pnpm lint', result: 'clean — no warnings' });
+});
+
+for (const [what, item] of [
+  ['a hyphen as the separator', 'pnpm lint - clean'],
+  ['no result', 'pnpm lint'],
+  ['a dash and nothing after it', 'pnpm lint — '],
+  ['a dash and nothing before it', '— clean'],
+  ['a dash with no spaces', 'pnpm lint—clean'],
+]) {
+  test(`readProofItem: ${what} is refused with the expected shape`, () => {
+    assert.deepEqual(readProofItem(item), { refused: `a proof item is <command> — <result>: ${item}` });
+  });
+}
+
+test('readProofItem: a command with a pipe is refused', () => {
+  const read = readProofItem('node --test test/a.test.js | tail -5 — 3 pass');
+  assert.deepEqual(read, { refused: 'a proof command may not use a pipe: node --test test/a.test.js | tail -5' });
+});
+
+test('readProofItem: a pipe in the result is allowed', () => {
+  assert.deepEqual(readProofItem('pnpm lint — a | b'), { command: 'pnpm lint', result: 'a | b' });
+});
+
+test('testFilesIn: the changed files the command names, in its order, once each', () => {
+  const changed = ['lib/a.ts', 'test/a.test.ts', 'test/b.test.ts'];
+  const named = testFilesIn('node --test  ./test/b.test.ts test/a.test.ts test/b.test.ts test/c.test.ts', changed);
+  assert.deepEqual(named, ['test/b.test.ts', 'test/a.test.ts']);
+});
+
+test('testFilesIn: only a whole token names a file', () => {
+  assert.deepEqual(testFilesIn('node --test test/a.test.ts.bak x/test/a.test.ts', ['test/a.test.ts']), []);
+});
