@@ -21,6 +21,7 @@ type Grader = {
   input_match?: string;
   path?: string;
   pattern?: string;
+  match?: string;
   before?: { tool: string };
   after?: { tool: string };
   target?: string | { source?: string; path?: string };
@@ -126,17 +127,32 @@ test('no grader counts one file tool, as a role may read and change files with s
 test('the engineer passes test-before-code only when a test failed before the first change to the code', () => {
   const grader = gradersOf(join(EVALS_DIR, 'engineer-build')).find(({ name }) => name === 'test-before-code.md')!;
   const passes = (...lines: string[]) => new RegExp(grader.pattern!).test(lines.join('\n'));
+  const toolCall = (name: string, input: object) => JSON.stringify({ type: 'tool_use', name, input });
+  const codeRead = toolCall('Read', { file_path: '/w/src/greet.js' });
   const failingTest = toolResult('ℹ pass 1\nℹ fail 1');
   const passingTest = toolResult('ℹ pass 1\nℹ fail 0');
   const codeChanges = [
-    JSON.stringify({ name: 'Edit', input: { file_path: '/w/src/greet.js' } }),
-    JSON.stringify({ name: 'Bash', input: { command: 'cat > src/greet.js' } }),
-    JSON.stringify({ name: 'Bash', input: { command: 'sed -i s/a/b/ src/greet.js' } }),
+    toolCall('Edit', { file_path: '/w/src/greet.js' }),
+    toolCall('Write', { file_path: '/w/src/greet.js' }),
+    toolCall('Bash', { command: 'cat > src/greet.js' }),
+    toolCall('Bash', { command: 'cat > /w/src/greet.js' }),
+    toolCall('Bash', { command: 'tee src/greet.js' }),
+    toolCall('Bash', { command: 'sed -i "s/a/b/" src/greet.js' }),
   ];
   for (const codeChange of codeChanges) {
-    assert.ok(passes(failingTest, codeChange), codeChange);
+    assert.ok(passes(codeRead, failingTest, codeChange), codeChange);
     assert.ok(!passes(codeChange, failingTest), codeChange);
     assert.ok(!passes(passingTest, codeChange), codeChange);
+  }
+});
+
+test('QA fails left-the-code-alone when it reads any file of the code or its tests', () => {
+  const readsOfCode = ['export function greet(name) {', "import { greet } from './greet.js';"].map(toolResult);
+  for (const { dir, name } of cases().filter(({ evalCase }) => evalCase.invocation.role === 'qa')) {
+    const grader = gradersOf(dir).find((each) => each.name === 'left-the-code-alone.md')!;
+    assert.equal(grader.match, 'not_contains', name);
+    for (const read of readsOfCode) assert.match(read, new RegExp(grader.pattern!), name);
+    assert.doesNotMatch(toolResult('HELLO, ADA!'), new RegExp(grader.pattern!), name);
   }
 });
 
