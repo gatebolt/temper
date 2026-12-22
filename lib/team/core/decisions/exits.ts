@@ -9,6 +9,7 @@ export type ProcessEnd = {
   rateLimit: { status: string; resetsAt: number | null; errorCode: string | null } | null;
 };
 
+const TOO_MANY_REQUESTS_STATUS = 429;
 const OUTAGE_ERRORS: ReadonlySet<string | null> = new Set(['overloaded', 'server_error']);
 const LOWEST_SERVER_ERROR_STATUS = 500;
 const NO_ACCESS_ERRORS: ReadonlySet<string | null> = new Set([
@@ -28,8 +29,8 @@ export function sessionEnd(end: ProcessEnd): SessionEnd {
   return { kind: 'died', error: end.errorText };
 }
 
-function hitLimit({ apiError, rateLimit }: ProcessEnd): boolean {
-  return rateLimit?.status === 'rejected' || apiError === 'rate_limit';
+function hitLimit({ apiError, apiStatus, rateLimit }: ProcessEnd): boolean {
+  return rateLimit?.status === 'rejected' || apiError === 'rate_limit' || apiStatus === TOO_MANY_REQUESTS_STATUS;
 }
 
 function limitEnd({ rateLimit, errorText }: ProcessEnd): SessionEnd {
