@@ -79,6 +79,7 @@ export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyRule = {
   key: string;
+  meaning?: string;
   shape: 'value' | 'list' | 'value-or-list';
   required: boolean;
   valueFormat?: TextFormat;

@@ -155,28 +155,31 @@ function spec(changes: Partial<RoleSpec>): RoleSpec {
 
 const proofSpec = spec({
   keys: () => [
-    { key: 'red', shape: 'value', required: true, proof: 'fail' },
-    { key: 'tests', shape: 'list', required: true, proof: 'pass' },
+    { key: 'test-failed-before-code', shape: 'value', required: true, proof: 'fail' },
+    { key: 'test-passed-after-code', shape: 'list', required: true, proof: 'pass' },
   ],
 });
 
 test('readDoneHandoff: proof items become commands that must fail or pass', () => {
   const fields: Fields = {
-    red: 'node --test test/a.test.ts — 1 fail',
-    tests: ['pnpm lint — clean', 'pnpm test – 12 pass'],
+    'test-failed-before-code': 'node --test test/a.test.ts — 1 fail',
+    'test-passed-after-code': ['pnpm lint — clean', 'pnpm test – 12 pass'],
   };
   const read = readDoneHandoff(proofSpec, start, fields, facts);
   assert.deepEqual('proof' in read && read.proof, [
-    { key: 'red', command: 'node --test test/a.test.ts', mustExit: 'fail' },
-    { key: 'tests', command: 'pnpm lint', mustExit: 'pass' },
-    { key: 'tests', command: 'pnpm test', mustExit: 'pass' },
+    { key: 'test-failed-before-code', command: 'node --test test/a.test.ts', mustExit: 'fail' },
+    { key: 'test-passed-after-code', command: 'pnpm lint', mustExit: 'pass' },
+    { key: 'test-passed-after-code', command: 'pnpm test', mustExit: 'pass' },
   ]);
 });
 
 test('readDoneHandoff: a proof item with a hyphen is refused naming its key', () => {
-  const fields: Fields = { red: 'node --test — 1 fail', tests: ['pnpm lint - clean'] };
+  const fields: Fields = {
+    'test-failed-before-code': 'node --test — 1 fail',
+    'test-passed-after-code': ['pnpm lint - clean'],
+  };
   assert.deepEqual(readDoneHandoff(proofSpec, start, fields, facts), {
-    refused: 'tests: a proof item is <command> — <result>: pnpm lint - clean',
+    refused: 'test-passed-after-code: a proof item is <command> — <result>: pnpm lint - clean',
   });
 });
 

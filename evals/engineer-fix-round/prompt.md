@@ -110,15 +110,15 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
-- red, required: "red:" then "- <command> — <result>" lines; each command must fail
-- tests, required: "tests:" then "- <command> — <result>" lines; each command must pass
+- test-failed-before-code (this test was run before the code was written, and it failed), required: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail
+- test-passed-after-code (this test was run after the code was written, and it passed), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass
 
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
 Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
-Each red command names a test file this task changes.
+Each test-failed-before-code command names a test file this task changes.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 
@@ -143,9 +143,9 @@ to: watcher
 about: task 1, round 2
 summary: Quoted the fields that hold a comma, with a test that failed first.
 commit: 7a3c9e2
-red:
+test-failed-before-code:
 - node --test test/export-csv.test.ts — 1 fail, a field with a comma split into two columns
-tests:
+test-passed-after-code:
 - node --test test/export-csv.test.ts — 4 pass
 done
 ```

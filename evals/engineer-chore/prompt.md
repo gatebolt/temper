@@ -108,7 +108,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
-- tests, required: "tests:" then "- <command> — <result>" lines; each command must pass
+- test-passed-after-code (this test was run after the code was written, and it passed), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass
 
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
@@ -138,7 +138,7 @@ to: watcher
 about: task 1, round 1
 summary: Tidied the export tests; all three pass.
 commit: 2d8e4a1
-tests:
+test-passed-after-code:
 - node --test test/export-csv.test.ts — 3 pass
 done
 ```

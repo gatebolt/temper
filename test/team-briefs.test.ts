@@ -166,8 +166,8 @@ test('the Tech writer is told the nothing-to-change form, and that it takes no c
   assert.ok(message.includes('"docs: none — <why>", and no commit'));
 });
 
-test('an Engineer with red proof is told each red command names a test file this task changes', () => {
-  const rule = 'Each red command names a test file this task changes.';
+test('an Engineer who proves a failing test is told its command names a test file this task changes', () => {
+  const rule = 'Each test-failed-before-code command names a test file this task changes.';
   assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
 });

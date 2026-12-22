@@ -178,15 +178,15 @@ function keptHandoff(repo: string, name: string, text: string): string {
 const ENGINEER_HANDOFF = [
   ...startLines('engineer', { about: 'task 1, round 1' }),
   'commit: abc1234',
-  'red:',
+  'test-failed-before-code:',
   '- node --test test/greet.test.js — 1 fail',
-  'tests:',
+  'test-passed-after-code:',
   '- node --test test/greet.test.js — 2 pass',
   'done',
   '',
 ].join('\n');
 
-test("an engineer's red test is held to the files the run really changed", () => {
+test("an engineer's failing test is held to the files the run really changed", () => {
   const kept = tempDir('kept-');
   const tested = keptRepo(kept, 'tested');
   commitFiles(tested, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
@@ -197,7 +197,7 @@ test("an engineer's red test is held to the files the run really changed", () =>
   assert.deepEqual(checkKeptHandoffs(kept, [engineerCase]), {
     lines: [
       `ok ${good}`,
-      `${bad}: engineer handoff: red: the command names no test file this task changes: node --test test/greet.test.js`,
+      `${bad}: engineer handoff: test-failed-before-code: the command names no test file this task changes: node --test test/greet.test.js`,
     ],
     refused: true,
   });

@@ -117,8 +117,26 @@ test('a key with choices lists them', () => {
 
 test('a proof key asks for the command and its result, and whether the command must fail or pass', () => {
   const block = rulesBlock(invocation('engineer'));
-  assert.match(block, /- red, required: "red:" then "- <command> — <result>" lines; each command must fail/);
-  assert.match(block, /- tests, required: "tests:" then "- <command> — <result>" lines; each command must pass/);
+  assert.match(
+    block,
+    /- test-failed-before-code \(.*\), required: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail/,
+  );
+  assert.match(
+    block,
+    /- test-passed-after-code \(.*\), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass/,
+  );
+});
+
+test('the two test keys are shown with their meaning', () => {
+  const block = rulesBlock(invocation('engineer'));
+  assert.match(
+    block,
+    /^- test-failed-before-code \(this test was run before the code was written, and it failed\), required:/m,
+  );
+  assert.match(
+    block,
+    /^- test-passed-after-code \(this test was run after the code was written, and it passed\), required:/m,
+  );
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
@@ -147,8 +165,8 @@ test('a role with proof is told to run and write each command bare, since its ex
   assert.doesNotMatch(rulesBlock(invocation('architect')), /bare/);
 });
 
-test('a chore engineer is not told about red', () => {
-  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /\bred\b/);
+test('a chore engineer is not told about a failing test', () => {
+  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });
 
 test('a role that writes findings gets their formats and its id prefix', () => {
@@ -215,8 +233,8 @@ test('each session sees exactly one example, the one that best matches it', () =
   );
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
-  assert.doesNotMatch(chore, /^red:$/m);
-  assert.match(chore, /^tests:$/m);
+  assert.doesNotMatch(chore, /^test-failed-before-code:$/m);
+  assert.match(chore, /^test-passed-after-code:$/m);
   const fixRound = rulesBlock(invocation('reviewer', { note: reviewNote, notePath: 'n.md' }));
   assert.match(fixRound, /^previous:$/m);
   for (const block of [rootCause, investigate, chore, fixRound, rulesBlock(invocation('tech-writer'))]) {

@@ -14,7 +14,7 @@ export function greet(name) {
 }
 TEXT
 finish_task 'refactor: name the greeting word' 1 'Named the greeting word; the tests pass.' <<'TEXT'
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 1 pass
 done
 TEXT

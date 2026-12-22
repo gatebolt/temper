@@ -14,9 +14,9 @@ const START = startLines('engineer', { about: ABOUT });
 const [FROM, TO, ABOUT_LINE, SUMMARY] = START;
 const KEYS = [
   'commit: 9f8e7d6',
-  'red:',
+  'test-failed-before-code:',
   '- node --test test/a.test.ts — 1 fail',
-  'tests:',
+  'test-passed-after-code:',
   '- node --test test/a.test.ts — 1 pass',
 ];
 const STUCK = ['command: pnpm test', 'stuck: boom'];

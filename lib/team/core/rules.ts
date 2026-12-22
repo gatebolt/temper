@@ -80,7 +80,8 @@ function handoffPath({ slug, task, role, round, sessionId }: Invocation): string
 }
 
 function keyLine(rule: KeyRule): string {
-  const parts = [`- ${rule.key}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
+  const meaning = rule.meaning === undefined ? '' : ` (${rule.meaning})`;
+  const parts = [`- ${rule.key}${meaning}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
   if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
   if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
   if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));

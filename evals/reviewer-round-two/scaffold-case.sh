@@ -34,9 +34,9 @@ test('cuts a name of 21 characters', () => {
 });
 TEXT
 finish_task 'fix: cut a name of 21 characters' 2 'Cut a name of 21 characters; the tests pass.' <<'TEXT'
-red:
+test-failed-before-code:
 - node --test test/greet.test.js — 1 fail, a name of 21 characters was not cut
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 3 pass
 done
 TEXT

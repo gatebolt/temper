@@ -240,9 +240,9 @@ TEXT
 
 finish_shout_task() {
 finish_task 'feat: shout the greeting' 1 'Added the shout flag; its tests pass.' <<'TEXT'
-red:
+test-failed-before-code:
 - node --test test/greet.test.js — 1 fail, greet ignores shout
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 2 pass
 done
 TEXT
@@ -392,9 +392,9 @@ test('cuts a long name to its first 20 characters', () => {
 });
 TEXT
 finish_task 'feat: cut long names' 1 'Cut long names; the tests pass.' <<'TEXT'
-red:
+test-failed-before-code:
 - node --test test/greet.test.js — 1 fail, the long name was not cut
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 2 pass
 done
 TEXT
@@ -416,7 +416,7 @@ export function greet(name) {
 }
 TEXT
 finish_task 'refactor: name the greeting word' 1 'Named the greeting word; the tests pass.' <<'TEXT'
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 1 pass
 done
 TEXT
