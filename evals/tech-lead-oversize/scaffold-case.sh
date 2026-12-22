@@ -1,6 +1,6 @@
 write_base_repo
 start_branch
-commit_design 13 <<'TEXT'
+commit_design 13 'Designed the languages, the config file and the server, each in a file of its own.' <<'TEXT'
 # Design: greet for the world
 
 src/languages.js — new — the table of greeting words for twelve languages

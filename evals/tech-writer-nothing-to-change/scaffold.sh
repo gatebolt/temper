@@ -25,10 +25,10 @@ commit_scratch() {
 }
 
 commit_handoff() {
-  local task="$1" role="$2" round="$3" message="$4" work="task $1"
+  local task="$1" role="$2" round="$3" message="$4" summary="$5" work="task $1"
   if [ "$task" = card ]; then work='the whole card'; fi
   {
-    printf 'from: %s\nto: watcher\nabout: %s, round %s\n' "$role" "$work" "$round"
+    printf 'from: %s\nto: watcher\nabout: %s, round %s\nsummary: %s\n' "$role" "$work" "$round" "$summary"
     cat
   } | commit_scratch "handoffs/$task.$role.r$round.scaffold.md" "$message"
 }
@@ -155,17 +155,17 @@ TEXT
 commit_design() {
   commit_scratch design.md 'docs: design'
   printf 'design: .scratch/%s/design.md\nfiles: %s\ndone\n' "$slug" "$1" |
-    commit_handoff card architect 1 'chore: architect handoff'
+    commit_handoff card architect 1 'chore: architect handoff' "$2"
 }
 
 commit_plan() {
   commit_scratch plan.md 'docs: plan'
   printf 'points: 2\nplan: .scratch/%s/plan.md\ntasks: 1\ndone\n' "$slug" |
-    commit_handoff card tech-lead 1 'chore: tech lead handoff'
+    commit_handoff card tech-lead 1 'chore: tech lead handoff' "$1"
 }
 
 design_shout() {
-commit_design 3 <<'TEXT'
+commit_design 3 'Designed --shout as a change to the greeting and the command line, with no new file.' <<'TEXT'
 # Design: greet --shout
 
 src/greet.js — change — builds the greeting, in capitals when asked to shout
@@ -179,7 +179,7 @@ TEXT
 }
 
 plan_shout() {
-commit_plan <<'TEXT'
+commit_plan 'Planned --shout as one small task that covers both criteria.' <<'TEXT'
 # Plan: greet --shout
 
 ### Task 1: Shout the greeting
@@ -199,7 +199,7 @@ begin_task() {
 finish_task() {
   commit "$1"
   code_head=$(git rev-parse --short HEAD)
-  { echo "commit: $code_head"; cat; } | commit_handoff 1 engineer "$2" 'chore: engineer handoff'
+  { echo "commit: $code_head"; cat; } | commit_handoff 1 engineer "$2" 'chore: engineer handoff' "$3"
 }
 
 tag_review_range() {
@@ -233,10 +233,10 @@ TEXT
 }
 
 finish_shout_task() {
-finish_task 'feat: shout the greeting' 1 <<'TEXT'
-red:
+finish_task 'feat: shout the greeting' 1 'Added --shout, which prints the greeting in capitals, and the tests pass.' <<'TEXT'
+test-failed-before-code:
 - node --test test/greet.test.js — 1 fail, greet ignores shout
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 2 pass
 done
 TEXT
@@ -250,7 +250,7 @@ build_shout() {
 
 review_clean() {
   printf 'diff: %s..%s\nverdict: clean\nfindings: none\ndone\n' "$base_head" "$code_head" |
-    commit_handoff 1 reviewer 1 'chore: reviewer handoff'
+    commit_handoff 1 reviewer 1 'chore: reviewer handoff' 'Reviewed the task and found nothing to fix.'
 }
 
 write_shout_readme() {
@@ -286,11 +286,11 @@ TEXT
 document() {
   commit 'docs: describe --shout'
   printf 'commit: %s\ndocs:\n- README.md\ndone\n' "$(git rev-parse --short HEAD)" |
-    commit_handoff card tech-writer 1 'chore: tech writer handoff'
+    commit_handoff card tech-writer 1 'chore: tech writer handoff' 'Described --shout in the README, with the command and what it prints.'
 }
 
 pass_qa() {
-commit_handoff card qa 1 'chore: qa handoff' <<'TEXT'
+commit_handoff card qa 1 'chore: qa handoff' 'Tried greet as a user, and both criteria and the README hold.' <<'TEXT'
 level: 1
 result: pass
 criteria:
@@ -344,7 +344,7 @@ TEXT
 }
 
 design_and_plan_cut() {
-commit_design 2 <<'TEXT'
+commit_design 2 'Designed the cut as a change to src/greet.js alone, with its test.' <<'TEXT'
 # Design: cut long names
 
 src/greet.js — change — cuts a name longer than the limit before it greets
@@ -354,7 +354,7 @@ test/greet.test.js — change — tests a long name
 src/cli.js → src/greet.js
 ```
 TEXT
-commit_plan <<'TEXT'
+commit_plan 'Planned the cut as one small task.' <<'TEXT'
 # Plan: cut long names
 
 ### Task 1: Cut a long name
@@ -375,10 +375,10 @@ test('cuts a long name to its first 20 characters', () => {
   assert.equal(greet('A'.repeat(25)), `Hello, ${'A'.repeat(20)}!`);
 });
 TEXT
-finish_task 'feat: cut long names' 1 <<'TEXT'
-red:
+finish_task 'feat: cut long names' 1 'Long names are now cut to their first 20 characters, and the tests pass.' <<'TEXT'
+test-failed-before-code:
 - node --test test/greet.test.js — 1 fail, the long name was not cut
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 2 pass
 done
 TEXT
@@ -386,7 +386,7 @@ TEXT
 
 write_base_repo
 start_branch
-commit_design 1 <<'TEXT'
+commit_design 1 'Designed the constant as a change to src/greet.js alone.' <<'TEXT'
 # Design: name the greeting word
 
 src/greet.js — change — keeps the greeting word in a constant
@@ -399,8 +399,8 @@ export function greet(name) {
   return `${GREETING_WORD}, ${name}!`;
 }
 TEXT
-finish_task 'refactor: name the greeting word' 1 <<'TEXT'
-tests:
+finish_task 'refactor: name the greeting word' 1 'Moved the greeting word into a constant, and greet prints what it printed before.' <<'TEXT'
+test-passed-after-code:
 - node --test test/greet.test.js — 1 pass
 done
 TEXT

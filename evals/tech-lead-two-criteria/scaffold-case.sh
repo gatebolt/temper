@@ -1,6 +1,6 @@
 write_base_repo
 start_branch
-commit_design 5 <<'TEXT'
+commit_design 5 'Designed French as a new table of languages that the greeting reads.' <<'TEXT'
 # Design: greet in French
 
 src/languages.js — new — the table of greeting words by language code, and the lookup that refuses an unknown code

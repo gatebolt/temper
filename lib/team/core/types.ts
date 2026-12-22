@@ -28,6 +28,7 @@ export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike';
 export type Model = 'Haiku' | 'Sonnet' | 'Opus';
 export type QaLevel = 1 | 2 | 3;
 export type HandoffName = { task: TaskRef; role: Role; round: number; sessionId: string };
+export type HandoffStart = HandoffName & { summary: string };
 export type Fields = Record<string, string | string[]>;
 export type CommandProof = { key: string; command: string; mustExit: 'fail' | 'pass' | 'any' };
 export type BlockingFinding = { id: string; severity: 'blocking'; location: string; text: string };
@@ -71,15 +72,15 @@ export type Restart = NoteHeader &
       }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
-export type DoneHandoff = HandoffName & {
+export type DoneHandoff = HandoffStart & {
   kind: 'done';
   fields: Fields;
   proof: CommandProof[];
   findings: Finding[];
   previous: PreviousAnswer[];
 };
-export type StuckHandoff = HandoffName & { kind: 'stuck'; command: string; error: string; commit: string | null };
-export type QuestionHandoff = HandoffName & { kind: 'question'; to: Party; questions: string[] };
+export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; error: string; commit: string | null };
+export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
 type ReviewRange = `${string}..${string}`;
@@ -98,6 +99,7 @@ export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyRule = {
   key: string;
+  meaning?: string;
   shape: 'value' | 'list' | 'value-or-list';
   required: boolean | KeyCondition;
   valueFormat?: TextFormat;

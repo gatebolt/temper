@@ -51,9 +51,9 @@ test('a restarted session with no job note is still sent to its note', () => {
   );
 });
 
-test("the example is marked as another session's, so a role keeps its own first three lines", () => {
+test("the example is marked as another session's, so a role keeps its own starting lines", () => {
   const block = rulesBlock(invocation('engineer'));
-  assert.match(block, /The example below is another session's, so keep your own first three lines\./);
+  assert.match(block, /The example below is another session's, so keep your own starting lines\./);
 });
 
 function examplesIn(block: string): number {
@@ -67,8 +67,8 @@ test('each session sees exactly one example, the one that best matches it', () =
   const investigate = rulesBlock(invocation('investigator', noteFile(investigateNote)));
   assert.match(investigate, /^path: B$/m);
   const chore = rulesBlock(invocation('engineer', { cardType: 'chore' }));
-  assert.doesNotMatch(chore, /^red:$/m);
-  assert.match(chore, /^tests:$/m);
+  assert.doesNotMatch(chore, /^test-failed-before-code:$/m);
+  assert.match(chore, /^test-passed-after-code:$/m);
   const fixRound = rulesBlock(invocation('reviewer', noteFile(reviewNote)));
   assert.match(fixRound, /^previous:$/m);
   for (const block of [rootCause, investigate, chore, fixRound, rulesBlock(invocation('tech-writer'))]) {
@@ -84,7 +84,12 @@ test("a session that matches no example closely gets the role's first", () => {
 
 for (const [what, role, note, shown] of [
   ['an Architect asked a question', 'architect', questionTo('architect'), /^to: engineer\n[^`]*^answer: /m],
-  ['an Architect who decides', 'architect', decisionFor('architect'), /^about: engineer, task 2, round 3\nanswer: /m],
+  [
+    'an Architect who decides',
+    'architect',
+    decisionFor('architect'),
+    /^about: engineer, task 2, round 3\nsummary: .*\nanswer: /m,
+  ],
   ['a Tech lead asked a question', 'tech-lead', questionTo('tech-lead'), /^to: engineer\n[^`]*^answer: /m],
   ['a Tech lead who decides', 'tech-lead', decisionFor('tech-lead'), /^to: watcher\n[^`]*^answer: /m],
   ['an Investigator who looks', 'investigator', quietNote, /^look: working\nprogress: no\ncause: /m],

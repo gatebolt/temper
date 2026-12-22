@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import type { Note, NoteHeader } from '../lib/team/core/types.ts';
 import { assertRefused, facts, read, type Read } from './helpers/card-handoff.ts';
+import { handoffText } from './helpers/handoff-text.ts';
 
 const toInvestigator: NoteHeader = {
   from: 'watcher',
@@ -90,7 +91,7 @@ const QUIET_ENGINEER: Note = {
 };
 
 function aboutEngineer(note: Note, lines: readonly string[]): Read {
-  const text = ['from: investigator', 'to: watcher', 'about: engineer, task 2, round 1', ...lines, 'done'].join('\n');
+  const text = handoffText({ from: 'investigator', about: 'engineer, task 2, round 1' }, lines);
   return readHandoff('card.investigator.r1.s1.md', text, { ...facts, note });
 }
 

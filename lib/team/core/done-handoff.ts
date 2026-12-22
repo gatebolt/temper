@@ -9,7 +9,7 @@ import type {
   Fields,
   Finding,
   HandoffFacts,
-  HandoffName,
+  HandoffStart,
   KeyCondition,
   KeyRule,
   PreviousAnswer,
@@ -20,7 +20,7 @@ import type {
 
 export function readDoneHandoff(
   spec: RoleSpec,
-  name: HandoffName,
+  start: HandoffStart,
   written: Fields,
   facts: HandoffFacts,
 ): DoneHandoff | Refusal {
@@ -33,7 +33,7 @@ export function readDoneHandoff(
   if ('refused' in proof) return proof;
   const answers = readAnswers(spec, fields, noteIds);
   if ('refused' in answers) return answers;
-  const handoff: DoneHandoff = { ...name, kind: 'done', fields, proof: proof.commands, ...answers };
+  const handoff: DoneHandoff = { ...start, kind: 'done', fields, proof: proof.commands, ...answers };
   const refusal = spec.validate(handoff, facts);
   return refusal === null ? handoff : { refused: refusal };
 }

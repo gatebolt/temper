@@ -89,6 +89,7 @@ const failedHandoff = [
   'from: qa',
   'to: watcher',
   'about: the whole card, round 1',
+  'summary: Tried the export as a user, and it fails because a comma splits a field into two columns.',
   'level: 2',
   'result: fail',
   'criteria:',

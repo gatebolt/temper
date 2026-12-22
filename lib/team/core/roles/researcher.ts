@@ -37,6 +37,7 @@ const spikeHandoff = [
   'from: researcher',
   'to: user',
   'about: the whole card, round 1',
+  'summary: Compared two job queues, and pg-boss fits best because it needs no new service.',
   'topic: Which job queue fits a single-node service that already runs Postgres?',
   `research: ${researchNotePath('pick-job-queue', 'job-queue')}`,
   'sources:',

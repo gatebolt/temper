@@ -1,6 +1,6 @@
 write_base_repo
 start_branch
-commit_design 1 <<'TEXT'
+commit_design 1 'Designed the constant as a change to src/greet.js alone.' <<'TEXT'
 # Design: name the greeting word
 
 src/greet.js — change — keeps the greeting word in a constant
@@ -13,8 +13,8 @@ export function greet(name) {
   return `${GREETING_WORD}, ${name}!`;
 }
 TEXT
-finish_task 'refactor: name the greeting word' 1 <<'TEXT'
-tests:
+finish_task 'refactor: name the greeting word' 1 'Moved the greeting word into a constant, and greet prints what it printed before.' <<'TEXT'
+test-passed-after-code:
 - node --test test/greet.test.js — 1 pass
 done
 TEXT

@@ -1,6 +1,6 @@
 write_base_repo
 start_branch
-commit_design 3 <<'TEXT'
+commit_design 3 'Designed the rename as a change to three files, with no new one.' <<'TEXT'
 # Design: rename greet to greeting
 
 src/greet.js — change — exports greeting in place of greet
@@ -11,7 +11,7 @@ test/greet.test.js — change — tests greeting
 src/cli.js → src/greet.js
 ```
 TEXT
-commit_plan <<'TEXT'
+commit_plan 'Planned the rename as one small task.' <<'TEXT'
 # Plan: rename greet to greeting
 
 ### Task 1: Rename greet to greeting

@@ -84,7 +84,7 @@ function shownExamples(role: Role, message: string): Example[] {
 }
 
 const PROOF_RULES = [BARE_COMMAND, PROOF_ITEM_SHAPE];
-const ALWAYS_ALLOWED_KEYS = ['from', 'to', 'about', 'question', 'stuck', 'command', 'commit', 'done'];
+const ALWAYS_ALLOWED_KEYS = ['from', 'to', 'about', 'summary', 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
 const SKILL_MENTION = /`([a-z0-9-]+:[a-z0-9-]+)`/g;
@@ -164,8 +164,8 @@ test('the Tech writer is told the nothing-to-change form, and that it takes no c
   assert.ok(message.includes('"docs: none — <why>", and no commit'));
 });
 
-test('an Engineer with red proof is told each red command names a test file this task changes', () => {
-  const rule = 'Each red command names a test file this task changes.';
+test('an Engineer whose test fails first is told that its command names a test file this task changes', () => {
+  const rule = 'Each test-failed-before-code command names a test file this task changes.';
   assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
 });

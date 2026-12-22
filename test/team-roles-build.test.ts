@@ -25,8 +25,8 @@ test('the building roles load their skills', () => {
 });
 
 const COMMIT = 'commit: 9f8e7d6';
-const RED = ['red:', '- node --test test/csv.test.ts — 1 fail'];
-const TESTS = ['tests:', '- node --test test/csv.test.ts — 3 pass'];
+const TEST_FAILED = ['test-failed-before-code:', '- node --test test/csv.test.ts — 1 fail'];
+const TEST_PASSED = ['test-passed-after-code:', '- node --test test/csv.test.ts — 3 pass'];
 
 function engineer(lines: string[], changes: Partial<HandoffFacts> = {}): ReturnType<typeof readHandoff> {
   return readHandoff('1.engineer.r1.s1.md', handoffText({ from: 'engineer', about: TASK_ONE }, lines), {
@@ -39,22 +39,25 @@ function assertEngineerRefused(read: ReturnType<typeof readHandoff>, reason: str
   assert.deepEqual(read, { refused: `engineer handoff: ${reason}` });
 }
 
-test('Engineer: red and tests become commands that must fail and pass', () => {
-  const read = engineer([COMMIT, ...RED, ...TESTS]);
+test('Engineer: the failed and the passed tests become commands that must fail and pass', () => {
+  const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED]);
   assert.deepEqual('proof' in read && read.proof.map(({ key, mustExit }) => [key, mustExit]), [
-    ['red', 'fail'],
-    ['tests', 'pass'],
+    ['test-failed-before-code', 'fail'],
+    ['test-passed-after-code', 'pass'],
   ]);
 });
 
 test('Engineer: several commits are accepted', () => {
-  assert.equal('kind' in engineer(['commit:', '- 9f8e7d6', `- ${'a'.repeat(40)}`, ...RED, ...TESTS]), true);
+  assert.equal(
+    'kind' in engineer(['commit:', '- 9f8e7d6', `- ${'a'.repeat(40)}`, ...TEST_FAILED, ...TEST_PASSED]),
+    true,
+  );
 });
 
 for (const sha of ['9f8e7d', '9F8E7D6', 'HEAD~1234', 'a'.repeat(41)]) {
   test(`Engineer: commit ${sha} is refused`, () => {
     assertEngineerRefused(
-      engineer([`commit: ${sha}`, ...RED, ...TESTS]),
+      engineer([`commit: ${sha}`, ...TEST_FAILED, ...TEST_PASSED]),
       `commit: expected "commit: <sha>" or "commit:" then "- <sha>" lines: ${sha}`,
     );
   });
@@ -62,46 +65,65 @@ for (const sha of ['9f8e7d', '9F8E7D6', 'HEAD~1234', 'a'.repeat(41)]) {
 
 test('Engineer: a missing commit is refused showing both shapes', () => {
   assertEngineerRefused(
-    engineer([...RED, ...TESTS]),
+    engineer([...TEST_FAILED, ...TEST_PASSED]),
     'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines',
   );
 });
 
-test('Engineer: a story with no red is refused', () => {
-  assertEngineerRefused(engineer([COMMIT, ...TESTS]), 'red is missing, expected "red:" then "- <item>" lines');
-});
-
-test('Engineer: a chore needs no red', () => {
-  assert.equal('kind' in engineer([COMMIT, ...TESTS], { cardType: 'chore' }), true);
-});
-
-test('Engineer: red on a chore is refused', () => {
+test('Engineer: a story with no failed test is refused', () => {
   assertEngineerRefused(
-    engineer([COMMIT, ...RED, ...TESTS], { cardType: 'chore' }),
-    'unknown key red; the keys are commit, tests',
+    engineer([COMMIT, ...TEST_PASSED]),
+    'test-failed-before-code is missing, expected "test-failed-before-code:" then "- <item>" lines',
   );
 });
 
-test('Engineer: a red command naming no changed test file is refused', () => {
-  const read = engineer([COMMIT, ...RED, '- pnpm test — 1 fail', ...TESTS]);
-  assertEngineerRefused(read, 'red: the command names no test file this task changes: pnpm test');
+test('Engineer: a chore needs no failed test', () => {
+  assert.equal('kind' in engineer([COMMIT, ...TEST_PASSED], { cardType: 'chore' }), true);
 });
 
-test('Engineer: a red command with a pipe is refused', () => {
-  const read = engineer([COMMIT, 'red:', '- node --test test/csv.test.ts | tail — 1 fail', ...TESTS]);
+test('Engineer: a failed test on a chore is refused', () => {
+  assertEngineerRefused(
+    engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], { cardType: 'chore' }),
+    'unknown key test-failed-before-code; the keys are commit, test-passed-after-code',
+  );
+});
+
+for (const oldKey of ['red', 'tests']) {
+  test(`Engineer: the old key ${oldKey} is refused as unknown`, () => {
+    assertEngineerRefused(
+      engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED, `${oldKey}:`, '- node --test test/csv.test.ts — 3 pass']),
+      `unknown key ${oldKey}; the keys are commit, test-failed-before-code, test-passed-after-code`,
+    );
+  });
+}
+
+test('Engineer: a failed test command naming no changed test file is refused', () => {
+  const read = engineer([COMMIT, ...TEST_FAILED, '- pnpm test — 1 fail', ...TEST_PASSED]);
+  assertEngineerRefused(read, 'test-failed-before-code: the command names no test file this task changes: pnpm test');
+});
+
+test('Engineer: a failed test command with a pipe is refused', () => {
+  const read = engineer([
+    COMMIT,
+    'test-failed-before-code:',
+    '- node --test test/csv.test.ts | tail — 1 fail',
+    ...TEST_PASSED,
+  ]);
   assertEngineerRefused(
     read,
-    'red: a proof command is written bare, with no backticks and no pipe: node --test test/csv.test.ts | tail',
+    'test-failed-before-code: a proof command is written bare, with no backticks and no pipe: node --test test/csv.test.ts | tail',
   );
 });
 
 test('Engineer: a changed file outside the design is refused', () => {
-  const read = engineer([COMMIT, ...RED, ...TESTS], { changedFiles: ['test/csv.test.ts', 'lib/other.ts'] });
+  const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
+    changedFiles: ['test/csv.test.ts', 'lib/other.ts'],
+  });
   assertEngineerRefused(read, 'lib/other.ts is outside the design: ask the Architect');
 });
 
 test('Engineer: a card with no design allows any changed file', () => {
-  const read = engineer([COMMIT, ...RED, ...TESTS], {
+  const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
     designFiles: null,
     changedFiles: ['test/csv.test.ts', 'lib/other.ts'],
   });

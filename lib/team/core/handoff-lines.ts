@@ -2,7 +2,13 @@ import { HEADER_KEYS, type HeaderKey } from './header.ts';
 import type { Fields, Refusal } from './types.ts';
 
 type Header = Record<HeaderKey, Fields[string]>;
-export type HandoffLines = { header: Header; fields: Fields; questions: string[]; stuck: { error: string } | null };
+export type HandoffLines = {
+  header: Header;
+  summary: string;
+  fields: Fields;
+  questions: string[];
+  stuck: { error: string } | null;
+};
 
 type Entry = { key: string; value: string; items: string[] };
 
@@ -11,6 +17,9 @@ const ITEM = /^- +(.*)$/;
 export const STUCK = 'stuck';
 export const QUESTION = 'question';
 const STUCK_KEY = `${STUCK}:`;
+export const SUMMARY = 'summary';
+export const SUMMARY_LINE = `${SUMMARY}: <one plain sentence: what you did and how it came out, then each ruling>`;
+const START_KEYS: readonly string[] = [...HEADER_KEYS, SUMMARY];
 
 export function readLines(text: string): HandoffLines | Refusal {
   const lines = withoutTrailingBlankLines(text.split('\n'));
@@ -21,9 +30,11 @@ export function readLines(text: string): HandoffLines | Refusal {
   if ('refused' in entries) return entries;
   const header = readHeaderEntries(entries);
   if ('refused' in header) return header;
-  const collected = collectEntries(entries.slice(HEADER_KEYS.length));
+  const summary = readSummary(entries[HEADER_KEYS.length]);
+  if (typeof summary !== 'string') return summary;
+  const collected = collectEntries(entries.slice(START_KEYS.length));
   if ('refused' in collected) return collected;
-  const read = { header, ...collected };
+  const read = { header, summary, ...collected };
   if (stuckAt === -1) return { ...read, stuck: null };
   const error = stuckError(lines.slice(stuckAt));
   return error === '' ? { refused: 'stuck is empty' } : { ...read, stuck: { error } };
@@ -56,6 +67,12 @@ function readHeaderEntries(entries: readonly Entry[]): Header | Refusal {
   return { from, to, about };
 }
 
+function readSummary(entry: Entry | undefined): string | Refusal {
+  if (entry?.key !== SUMMARY || entry.value === '' || entry.items.length > 0)
+    return { refused: `${SUMMARY}: expected "${SUMMARY_LINE}" right after ${HEADER_KEYS.at(-1)}` };
+  return entry.value;
+}
+
 function headerValue({ value, items }: Entry): Fields[string] {
   if (value === '') return items;
   return items.length === 0 ? value : [value, ...items];
@@ -68,7 +85,7 @@ function collectEntries(entries: Entry[]): { fields: Fields; questions: string[]
     if (value === '' && items.length === 0) return { refused: `${key} is empty` };
     if (value !== '' && items.length > 0) return { refused: `${key} has a value and items` };
     if (key === QUESTION) questions.push(...(value === '' ? items : [value]));
-    else if (fields.has(key) || HEADER_KEYS.some((known) => known === key)) return { refused: `${key} is given twice` };
+    else if (fields.has(key) || START_KEYS.includes(key)) return { refused: `${key} is given twice` };
     else fields.set(key, value === '' ? items : value);
   }
   return { fields: Object.fromEntries(fields), questions };

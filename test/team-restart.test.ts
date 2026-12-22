@@ -39,8 +39,14 @@ for (const [what, restart, lines] of [
   ],
   [
     'a refused handoff',
-    { ...retryHeader, reason: 'handoff-refused', attempt: 2, why: 'tests is missing', savedCommit: null },
-    ['Handoff refused:', ...RETRY_HEADER_LINES, 'attempt: 2 of 2', 'why: tests is missing'],
+    {
+      ...retryHeader,
+      reason: 'handoff-refused',
+      attempt: 2,
+      why: 'test-passed-after-code is missing',
+      savedCommit: null,
+    },
+    ['Handoff refused:', ...RETRY_HEADER_LINES, 'attempt: 2 of 2', 'why: test-passed-after-code is missing'],
   ],
 ] satisfies [string, Restart, string[]][]) {
   test(`restartText: ${what}`, () => {

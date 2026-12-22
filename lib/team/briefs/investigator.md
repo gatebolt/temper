@@ -18,7 +18,7 @@ Read the card, the stuck role's handoff, its error and its log. Read the repo, a
 
 ## When a bug needs its root cause
 
-You run first on a bug card. Find the cause, and give a command that fails today because of the bug. The Engineer turns it into the first failing test, so keep it short.
+You run first on a bug card. Find the cause, and give a command that fails today because of the bug. The Engineer turns it into the first failing test, so make it short and exact.
 
 Say whether the fix changes the structure: files added, moved or given a new job. When it does, the Architect designs next. When it does not, the Tech lead plans straight from your cause.
 
@@ -30,7 +30,7 @@ Look at the session and leave it running. It is stuck when it cannot finish howe
 
 A working session that gets no further has made no progress, but it is not stuck.
 
-Read the log the note names. A command's output reaches that log only when the command ends. So look at the machine too: its processes, their CPU and the files they write. Compare it with the last look.
+Read the log the note names. A command's output reaches that log only when the command ends. So look at the machine too: its processes, their CPU and the files they write. Compare it with the last look in the note.
 
 Claim progress only with proof. When you cannot tell, say there is none.
 

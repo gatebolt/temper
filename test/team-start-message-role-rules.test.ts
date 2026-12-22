@@ -69,8 +69,8 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
   );
 });
 
-test('a chore engineer is not told about red', () => {
-  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /\bred\b/);
+test('a chore engineer is not told about a test that fails first', () => {
+  assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });
 
 test('the Architect is given the design file line that code reads', () => {

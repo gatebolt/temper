@@ -7,7 +7,7 @@ export function greet(name) {
   return `Hello, ${shown}!`;
 }
 TEXT
-commit_handoff 1 reviewer 1 'chore: reviewer handoff' <<TEXT
+commit_handoff 1 reviewer 1 'chore: reviewer handoff' 'Long names are cut, but a name of 21 characters is not.' <<TEXT
 diff: $base_head..$code_head
 verdict: blocking
 findings:
@@ -28,10 +28,10 @@ test('cuts a name of 21 characters', () => {
   assert.equal(greet('B'.repeat(21)), `Hello, ${'B'.repeat(20)}!`);
 });
 TEXT
-finish_task 'fix: cut a name of 21 characters' 2 <<'TEXT'
-red:
+finish_task 'fix: cut a name of 21 characters' 2 'A name of 21 characters is now cut too, which fixes R1, and the tests pass.' <<'TEXT'
+test-failed-before-code:
 - node --test test/greet.test.js — 1 fail, a name of 21 characters was not cut
-tests:
+test-passed-after-code:
 - node --test test/greet.test.js — 3 pass
 done
 TEXT

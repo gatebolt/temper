@@ -168,6 +168,7 @@ test('Check: the agreed blocking handoff is read', () => {
     'from: check',
     'to: watcher',
     'about: the whole card, round 2',
+    'summary: The gates pass, but two files own the expiry rule.',
     'verdict: blocking',
     'ask: architect',
     'gates:',

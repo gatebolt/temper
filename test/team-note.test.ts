@@ -152,7 +152,7 @@ const refused: Restart = {
   ...toEngineer,
   reason: 'handoff-refused',
   attempt: 2,
-  why: 'tests is missing',
+  why: 'test-passed-after-code is missing',
   savedCommit: null,
 };
 const answer: Restart = { ...toEngineer, from: 'architect', reason: 'answer', questions: ['Own file?'], answer: 'yes' };
@@ -161,7 +161,7 @@ test('a refused handoff keeps the original job underneath', () => {
   const text = noteText(reviewNote, [refused]);
   assert.match(
     text,
-    /^Handoff refused:\n[^]*attempt: 2 of 2\nwhy: tests is missing\n\nReview blocking on task 2, round 1:\n/,
+    /^Handoff refused:\n[^]*attempt: 2 of 2\nwhy: test-passed-after-code is missing\n\nReview blocking on task 2, round 1:\n/,
   );
   assert.ok(text.endsWith(`\n\n${noteText(reviewNote)}`));
 });

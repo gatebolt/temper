@@ -231,9 +231,9 @@ function keptHandoff(repo: string, name: string, text: string): string {
 }
 
 const ENGINEER_HANDOFF =
-  'from: engineer\nto: watcher\nabout: task 1, round 1\ncommit: abc1234\nred:\n- node --test test/greet.test.js — 1 fail\ntests:\n- node --test test/greet.test.js — 2 pass\ndone\n';
+  'from: engineer\nto: watcher\nabout: task 1, round 1\nsummary: Added the shout, and its tests pass.\ncommit: abc1234\ntest-failed-before-code:\n- node --test test/greet.test.js — 1 fail\ntest-passed-after-code:\n- node --test test/greet.test.js — 2 pass\ndone\n';
 
-test("an engineer's red test is held to the files the run really changed", () => {
+test("an engineer's failed test is held to the files the run really changed", () => {
   const kept = tempDir('kept-');
   const tested = keptRepo(kept, 'tested');
   commitFiles(tested, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
@@ -244,7 +244,7 @@ test("an engineer's red test is held to the files the run really changed", () =>
   assert.deepEqual(checkKeptHandoffs(kept, [engineerCase]), {
     lines: [
       `ok ${good}`,
-      `${bad}: engineer handoff: red: the command names no test file this task changes: node --test test/greet.test.js`,
+      `${bad}: engineer handoff: test-failed-before-code: the command names no test file this task changes: node --test test/greet.test.js`,
     ],
     refused: true,
   });
@@ -263,7 +263,7 @@ test("a reviewer's findings are held to the files of the range it reviewed", () 
   const handoff = keptHandoff(
     repo,
     '1.reviewer.r1.eval-reviewer.md',
-    'from: reviewer\nto: watcher\nabout: task 1, round 1\ndiff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
+    'from: reviewer\nto: watcher\nabout: task 1, round 1\nsummary: The number 20 has no name.\ndiff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
   );
   assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), { lines: [`ok ${handoff}`], refused: false });
 });

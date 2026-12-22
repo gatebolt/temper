@@ -3,7 +3,7 @@ import { readHeader } from './handoff-header.ts';
 import { QUESTION, readLines, type HandoffLines } from './handoff-lines.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import type { Handoff, HandoffFacts, HandoffName, Refusal, StuckHandoff } from './types.ts';
+import type { Handoff, HandoffFacts, HandoffName, HandoffStart, Refusal, StuckHandoff } from './types.ts';
 
 export const STUCK_COMMAND_SHAPE = '"command: <the command that failed>"';
 export const STUCK_COMMIT_SHAPE = '"commit: <sha>"';
@@ -23,22 +23,23 @@ function readNamedHandoff(name: HandoffName, text: string, facts: HandoffFacts):
   if ('refused' in lines) return lines;
   const header = readHeader(name, lines, facts);
   if ('refused' in header) return header;
-  if (isStuck(lines)) return readStuck(name, lines);
-  if (lines.questions.length === 0) return readDoneHandoff(spec, name, lines.fields, facts);
+  const start: HandoffStart = { ...name, summary: lines.summary };
+  if (isStuck(lines)) return readStuck(start, lines);
+  if (lines.questions.length === 0) return readDoneHandoff(spec, start, lines.fields, facts);
   if (Object.keys(lines.fields).length > 0)
     return { refused: `${QUESTION}: a handoff that asks a question has no other keys` };
-  return { ...name, kind: 'question', to: header.to, questions: lines.questions };
+  return { ...start, kind: 'question', to: header.to, questions: lines.questions };
 }
 
 function isStuck(lines: HandoffLines): lines is StuckLines {
   return lines.stuck !== null;
 }
 
-function readStuck(name: HandoffName, { fields, questions, stuck }: StuckLines): StuckHandoff | Refusal {
+function readStuck(start: HandoffStart, { fields, questions, stuck }: StuckLines): StuckHandoff | Refusal {
   const { command, commit, ...others } = fields;
   const extra = [...Object.keys(others), ...(questions.length > 0 ? [QUESTION] : [])];
   if (extra.length > 0) return { refused: `a stuck handoff has only command: and commit:, not ${extra.join(', ')}` };
   if (typeof command !== 'string') return { refused: `a stuck handoff needs ${STUCK_COMMAND_SHAPE}` };
   if (Array.isArray(commit)) return { refused: `commit: expected ${STUCK_COMMIT_SHAPE}` };
-  return { ...name, kind: 'stuck', command, error: stuck.error, commit: commit ?? null };
+  return { ...start, kind: 'stuck', command, error: stuck.error, commit: commit ?? null };
 }

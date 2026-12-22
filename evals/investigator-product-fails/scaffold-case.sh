@@ -10,7 +10,7 @@ finish_shout_task
 review_clean
 write_shout_readme
 document
-commit_handoff card qa 1 'chore: qa handoff' <<'TEXT'
+commit_handoff card qa 1 'chore: qa handoff' 'Stopped before judging any criterion, because greet ends in an error.' <<'TEXT'
 command: node src/cli.js --shout Ada
 stuck: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'src/greeting.js' imported from src/cli.js
 done

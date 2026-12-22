@@ -11,17 +11,26 @@ import {
   rootCauseNote,
 } from './helpers/start-message-session.ts';
 
+const SUMMARY_LINE = 'summary: <one plain sentence: what you did and how it came out, then each ruling>';
+
+test('a role is told to copy every starting line but the summary, which it writes itself', () => {
+  assert.match(
+    rulesBlock(invocation('engineer')),
+    /Copy each line exactly, except `summary:`, which you write yourself\./,
+  );
+});
+
 for (const role of ROLES) {
-  test(`${role}: the rules print the three lines its handoff starts with, done or stuck`, () => {
-    const lines = `\nfrom: ${role}\nto: watcher\nabout: task 2, round 1\n`;
+  test(`${role}: the rules print the lines its handoff starts with, done or stuck, and leave the summary to the role`, () => {
+    const lines = `\nfrom: ${role}\nto: watcher\nabout: task 2, round 1\n${SUMMARY_LINE}\n`;
     assert.equal(rulesBlock(invocation(role)).split(lines).length - 1, 2);
   });
 }
 
-test('a session that cannot finish is told the three lines to start with', () => {
+test('a session that cannot finish is told the lines to start with', () => {
   assert.match(
     rulesBlock(invocation('engineer')),
-    /When you cannot finish, the handoff starts with these three lines:\n/,
+    /When you cannot finish, start the handoff with these lines, copied and summarised the same way:\n/,
   );
 });
 
@@ -62,8 +71,14 @@ test('a key with choices lists them', () => {
 
 test('a proof key asks for the command and its result, and whether the command must fail or pass', () => {
   const block = rulesBlock(invocation('engineer'));
-  assert.match(block, /- red, required: "red:" then "- <command> — <result>" lines; each command must fail/);
-  assert.match(block, /- tests, required: "tests:" then "- <command> — <result>" lines; each command must pass/);
+  assert.match(
+    block,
+    /- test-failed-before-code \(this test was run before the code was written, and it failed\), required: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail/,
+  );
+  assert.match(
+    block,
+    /- test-passed-after-code \(this test was run after the code was written, and it passed\), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass/,
+  );
 });
 
 test('a proof key that takes locations says so, and that the command may pass or fail', () => {
@@ -122,11 +137,11 @@ test('an optional findings key may be left out', () => {
   assert.doesNotMatch(rulesBlock(invocation('check')), /leave it out/);
 });
 
-test('the rules say the handoff holds only its keys, and anything else goes in the summary line', () => {
+test('the rules say the handoff holds only its keys, and anything else goes in the summary', () => {
   for (const role of ['check', 'architect'] as const) {
     assert.match(
       rulesBlock(invocation(role)),
-      /After its first three lines, the handoff holds only these keys and their `- ` items, nothing else\. Say anything else in your summary line\./,
+      /After `summary:`, the handoff holds only these keys and their `- ` items, nothing else\. Say anything else in `summary:` itself\./,
       role,
     );
   }

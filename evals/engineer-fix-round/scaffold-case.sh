@@ -3,7 +3,7 @@ start_branch
 design_shout
 plan_shout
 build_shout
-commit_handoff 1 reviewer 1 'chore: reviewer handoff' <<TEXT
+commit_handoff 1 reviewer 1 'chore: reviewer handoff' 'The shout works, but an empty name is not greeted as the card asks.' <<TEXT
 diff: $base_head..$code_head
 verdict: blocking
 findings:
