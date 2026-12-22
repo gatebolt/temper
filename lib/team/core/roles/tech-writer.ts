@@ -2,6 +2,7 @@ import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { missingProblem } from '../key-shape.ts';
 import { DASH, repoPath } from '../line-parts.ts';
+import { FINDINGS_KEY } from '../findings.ts';
 import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
@@ -13,7 +14,7 @@ const OPTIONAL_COMMIT: KeyRule = { ...COMMIT, required: false };
 const KEYS: readonly KeyRule[] = [
   OPTIONAL_COMMIT,
   { key: 'docs', shape: 'value-or-list', required: true, valueFormat: NO_DOCS, itemFormat: DOC_PATH },
-  { key: 'findings', shape: 'list', required: false },
+  { key: FINDINGS_KEY, shape: 'list', required: false },
 ];
 
 const DOC_FILE = /\.md$|^(?:docs|examples)\//;

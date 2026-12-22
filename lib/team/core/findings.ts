@@ -4,6 +4,8 @@ import type { Finding, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 type FindingPrefix = NonNullable<RoleSpec['findingPrefix']>;
 
 export const NO_FINDINGS = 'none';
+export const FINDINGS_KEY = 'findings';
+export const PREVIOUS_KEY = 'previous';
 const FINDING = /^(blocking|minor): +(\S+) +(.+)$/;
 const LOCATED = new RegExp(`^(${LOCATION}) +(.+)$`);
 const ANSWER = new RegExp(`^(\\S+) +(?:fixed|still +${DASH} +(.+))$`);

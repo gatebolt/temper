@@ -1,6 +1,6 @@
 import { cardFilesSection, scratchDir } from './card-files.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
-import { ANSWER_SHAPES, FINDING_SHAPES, NO_FINDINGS } from './findings.ts';
+import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
@@ -18,8 +18,6 @@ const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   pass: 'must pass',
   any: 'may pass or fail',
 };
-const FINDINGS = 'findings';
-const PREVIOUS = 'previous';
 const FENCE = '```';
 
 export function rulesBlock(invocation: Invocation): string {
@@ -94,14 +92,14 @@ function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>)
 
 function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {
   if (findingPrefix === null) return '';
-  const optional = rules.some(({ key, required }) => key === FINDINGS && !required);
+  const optional = rules.some(({ key, required }) => key === FINDINGS_KEY && !required);
   const lines = [
     `Each finding is ${FINDING_SHAPES}, ids ${findingPrefix}1, ${findingPrefix}2 and on.`,
-    `With none, write "${FINDINGS}: ${NO_FINDINGS}"${optional ? ', or leave it out' : ''}.`,
+    `With none, write "${FINDINGS_KEY}: ${NO_FINDINGS}"${optional ? ', or leave it out' : ''}.`,
   ];
   const noteIds = findingIdsOf(note);
   if (noteIds.length > 0) {
-    lines.push(`The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS}, as ${ANSWER_SHAPES}.`);
+    lines.push(`The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS_KEY}, as ${ANSWER_SHAPES}.`);
   }
   return lines.join(' ');
 }

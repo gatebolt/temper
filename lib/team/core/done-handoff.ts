@@ -1,4 +1,4 @@
-import { NO_FINDINGS, readFindings, readPrevious } from './findings.ts';
+import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { missingProblem, shapeOf } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
@@ -25,7 +25,7 @@ export function readDoneHandoff(
 ): DoneHandoff | Refusal {
   const noteIds = findingIdsOf(facts.note);
   const rules = handoffKeyRules(spec, facts);
-  const fields = written.findings === NO_FINDINGS ? { ...written, findings: [NO_FINDINGS] } : written;
+  const fields = written[FINDINGS_KEY] === NO_FINDINGS ? { ...written, [FINDINGS_KEY]: [NO_FINDINGS] } : written;
   const problem = firstRuleProblem(fields, rules);
   if (problem !== null) return { refused: problem };
   const proof = readProof(rules, fields);
@@ -48,9 +48,9 @@ export function keyNames(rules: readonly KeyRule[]): string {
 
 function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {
   if (spec.findingPrefix === null) return [];
-  const roleHasFindingsRule = roleRules.some(({ key }) => key === 'findings');
-  const findings: KeyRule[] = roleHasFindingsRule ? [] : [{ key: 'findings', shape: 'list', required: true }];
-  return noteIds.length === 0 ? findings : [...findings, { key: 'previous', shape: 'list', required: true }];
+  const roleHasFindingsRule = roleRules.some(({ key }) => key === FINDINGS_KEY);
+  const findings: KeyRule[] = roleHasFindingsRule ? [] : [{ key: FINDINGS_KEY, shape: 'list', required: true }];
+  return noteIds.length === 0 ? findings : [...findings, { key: PREVIOUS_KEY, shape: 'list', required: true }];
 }
 
 function firstRuleProblem(fields: Fields, rules: readonly KeyRule[]): string | null {
@@ -123,8 +123,8 @@ function readAnswers(
   noteIds: readonly string[],
 ): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {
   if (spec.findingPrefix === null) return { findings: [], previous: [] };
-  const findings = readFindings(itemsOf(fields.findings), spec.findingPrefix);
+  const findings = readFindings(itemsOf(fields[FINDINGS_KEY]), spec.findingPrefix);
   if ('refused' in findings) return { refused: `findings: ${findings.refused}` };
-  const previous = readPrevious(itemsOf(fields.previous), noteIds);
+  const previous = readPrevious(itemsOf(fields[PREVIOUS_KEY]), noteIds);
   return 'refused' in previous ? previous : { findings, previous };
 }
