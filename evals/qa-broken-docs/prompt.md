@@ -15,7 +15,13 @@ You are one member of a small team that builds one board card into a pull reques
 
 ## The card
 
-The card is the spec. Read it first with `temper-board card-get`, giving the card's ticket from your rules below. `temper-board card-comments` gives its comments, and `temper-board cards` lists the board. Run `temper-board --help` for the flags. These three are the only way you read the board. Every board write, such as a move, a label or a comment, belongs to the team lead.
+The card is the spec. Read it first. You read the board with these three commands, and in no other way:
+
+- `temper-board card-get --project <id> --json '{"ref":"KAN-12"}'` gives the card.
+- `temper-board card-comments --project <id> --json '{"ref":"KAN-12"}'` gives its comments.
+- `temper-board cards --project <id>` lists the board.
+
+In place of `KAN-12`, give the card's ticket from your rules below. In place of `<id>`, give the project id from the `- Board: kaneo project <id>` line of the repo's `.claude/temper.md`. Every board write, such as a move, a label or a comment, belongs to the team lead.
 
 The card's acceptance criteria, its constraints and its out-of-scope list bind every role. When the repo has an architecture document, follow it. When a note was written for you, read it before anything else, since it says why this session runs.
 

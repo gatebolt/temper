@@ -265,3 +265,10 @@ test('each role brief has the rules marker once, and the shared brief has none',
     assert.equal(brief(role).split(RULES_MARKER).length - 1, 1, `the ${role} brief`);
   }
 });
+
+test('the shared brief shows how to call temper-board, and no brief sends a role to a --help it lacks', () => {
+  assert.match(brief(SHARED), /temper-board card-get --project <id> --json '\{"ref":/);
+  for (const name of [SHARED, ...ROLES]) {
+    assert.doesNotMatch(brief(name), /temper-board --help/, `the ${name} brief`);
+  }
+});
