@@ -61,6 +61,7 @@ export function rig() {
   const scriptFile = join(base, 'script.json');
   const env = hermeticEnv(base, {
     PATH: process.env.PATH, HOME: home, FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: log, ...IDENTITY,
+    GH_TOKEN: 'gh-secret',
   });
   const secrets = [];
   const posts = [];

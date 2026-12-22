@@ -13,7 +13,7 @@ import { addFixRound } from './card-state.ts';
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
 export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
 
-// A card session's settings, env, context and pid files are named by its ticket; the wrappers are shared.
+// A card session's settings, env, context and pid files are named by its ticket.
 const cardSettingsPath = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.settings.json`);
 const cardPidFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.pid`);
 

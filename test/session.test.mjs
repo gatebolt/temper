@@ -59,7 +59,7 @@ test('a pid file that was only half written is removed', (t) => {
   assert.equal(existsSync(pidFile), false);
 });
 
-test('a pid file that can not be removed leaves the write its own error', (t) => {
+test('a pid file that can not be removed leaves the write its own error', { skip: process.getuid() === 0 }, (t) => {
   const folder = tempDir('temper-session-pid-');
   const pidFile = join(folder, 'pid');
   writeFileSync(pidFile, '', { mode: 0o400 });

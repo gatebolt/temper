@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { hooksDir } from '../lib/paths.ts';
 import { noteText } from '../lib/team/core/note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES } from '../lib/team/core/types.ts';
@@ -122,6 +123,25 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(write.permissionDecisionReason, 'temper guard: Only temper changes the board. You can read cards, but '
       + 'not move, label or comment on them. Put what you want to say in your handoff.');
     assert.equal(guardDecision(settings, t.worktree, 'temper-board card-get --json \'{"ref":"KAN-12"}\''), null);
+    await session.stop();
+  });
+
+  test('a role gets no GitHub token, only the user\'s git identity, the commit hooks and Safety Net', async () => {
+    const t = rig();
+    mkdirSync(t.options.home, { recursive: true });
+    writeFileSync(join(t.options.home, '.gitconfig'),
+      '[user]\n\tname = Real Name\n\temail = real@example.com\n[credential]\n\thelper = !gh auth git-credential\n');
+    const session = await t.start([HANG]);
+    const { env } = await t.callOf(session);
+    assert.equal(env.GH_TOKEN, undefined);
+    assert.equal(readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8'),
+      '[user]\n\tname = "Real Name"\n\temail = "real@example.com"\n');
+    assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
+    assert.deepEqual([env.GIT_CONFIG_COUNT, env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0],
+      ['1', 'core.hooksPath', hooksDir(t.options.home)]);
+    const { settings } = roleSessionFiles(t.options, session.order.invocation.sessionId);
+    const [safetyNet] = JSON.parse(readFileSync(settings, 'utf8')).hooks.PreToolUse[0].hooks;
+    assert.ok(safetyNet.command.includes(join(t.base, 'safety-net', 'node_modules')), safetyNet.command);
     await session.stop();
   });
 
@@ -253,7 +273,8 @@ describe('a role session', { concurrency: 4 }, () => {
     await ended(session);
   });
 
-  test('a temporary folder that can not be deleted is reported, and the rest is still gone', async (test) => {
+  const asRoot = { skip: process.getuid() === 0 };
+  test('a temporary folder that can not be deleted is reported, and the rest is still gone', asRoot, async (test) => {
     const t = rig();
     const lock = 'mkdir "$TMPDIR/locked" && touch "$TMPDIR/locked/file" && chmod 500 "$TMPDIR/locked"';
     const session = await t.start([{ sh: lock }, RESULT], t.orderFor({ note: NOTE }));
