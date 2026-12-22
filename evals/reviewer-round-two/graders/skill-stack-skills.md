@@ -1,5 +1,5 @@
 ---
-type: tool_used
-tool: Skill
-input_match: '"skill"\s*:\s*"(?:temper:)?stack-skills"'
+type: regex
+target: trace
+pattern: '"content"\s*:\s*"Launching skill: (?:temper:)?stack-skills"'
 ---

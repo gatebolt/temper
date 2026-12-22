@@ -17,7 +17,8 @@ type Grader = {
   tool?: string;
   input_match?: string;
   path?: string;
-  target?: { source?: string; path?: string };
+  pattern?: string;
+  target?: string | { source?: string; path?: string };
 };
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -42,9 +43,12 @@ function gradersOf(dir: string): Grader[] {
     });
 }
 
-function loadsSkill(grader: Grader, skill: string): boolean {
-  if (grader.type !== 'tool_used' || grader.tool !== 'Skill' || grader.input_match === undefined) return false;
-  return new RegExp(grader.input_match).test(JSON.stringify({ skill }));
+const toolResult = (content: string) =>
+  JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content }] } });
+
+function checksSkillLoads({ type, target, pattern }: Grader, skill: string): boolean {
+  if (type !== 'regex' || target !== 'trace' || pattern === undefined) return false;
+  return new RegExp(pattern).test(toolResult(`Launching skill: ${skill}`));
 }
 
 test('every role has at least three eval cases', () => {
@@ -67,11 +71,10 @@ test('every case file runs the case scaffold', () => {
   }
 });
 
-test('every eval case grades the handoff file, a tool call and a pattern', () => {
+test('every eval case grades the handoff file and a pattern', () => {
   for (const { dir, name } of cases()) {
     const types = new Set(gradersOf(dir).map(({ type }) => type));
-    for (const type of ['file_exists', 'tool_used', 'regex'])
-      assert.ok(types.has(type), `${name} has no ${type} grader`);
+    for (const type of ['file_exists', 'regex']) assert.ok(types.has(type), `${name} has no ${type} grader`);
   }
 });
 
@@ -80,9 +83,23 @@ test('every skill a role must load has a Skill grader in each of its cases', () 
     const graders = gradersOf(dir);
     for (const skill of ROLE_SPECS[evalCase.invocation.role].skills) {
       assert.ok(
-        graders.some((grader) => loadsSkill(grader, skill)),
+        graders.some((grader) => checksSkillLoads(grader, skill)),
         `${name} has no Skill grader for ${skill}`,
       );
+    }
+  }
+});
+
+test('no grader passes on a skill that was only asked for, failed to load or was written about', () => {
+  for (const { dir, name, evalCase } of cases()) {
+    for (const skill of ROLE_SPECS[evalCase.invocation.role].skills) {
+      const notLoaded = [
+        JSON.stringify({ type: 'tool_use', name: 'Skill', input: { skill } }),
+        toolResult(`<tool_use_error>Unknown skill: ${skill}.</tool_use_error>`),
+        JSON.stringify({ type: 'text', text: `"content":"Launching skill: ${skill}"` }),
+      ];
+      for (const grader of gradersOf(dir).filter((each) => checksSkillLoads(each, skill)))
+        for (const line of notLoaded) assert.doesNotMatch(line, new RegExp(grader.pattern!), `${name}/${grader.name}`);
     }
   }
 });
@@ -104,7 +121,7 @@ test('every handoff grader looks for the handoff the invocation names', () => {
 test('every grader that reads a handoff reads the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
     const read = gradersOf(dir)
-      .map(({ target }) => target?.path)
+      .map(({ target }) => (typeof target === 'object' ? target.path : undefined))
       .filter((path) => path !== undefined && path.includes('/handoffs/'));
     assert.ok(read.length > 0, `${name} reads no handoff`);
     for (const path of read) assert.equal(path, expectedHandoff(evalCase), `${name} reads ${path}`);

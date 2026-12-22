@@ -1,5 +1,5 @@
 ---
-type: tool_used
-tool: Skill
-input_match: '"skill"\s*:\s*"(?:superpowers:)?test-driven-development"'
+type: regex
+target: trace
+pattern: '"content"\s*:\s*"Launching skill: (?:superpowers:)?test-driven-development"'
 ---
