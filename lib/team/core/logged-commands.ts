@@ -13,7 +13,7 @@ type Block = {
 };
 type Line = { type?: unknown; message?: { content?: unknown }; toolUseResult?: unknown };
 type Call = { name: unknown; input: Record<string, unknown> };
-type Result = { isError: boolean; content: unknown; details: Record<string, unknown> };
+type Result = { isError: boolean; content: unknown; details: Record<string, unknown> | null };
 type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
 
 const EXIT_CODE = /^Exit code (\d+)/;
@@ -24,15 +24,23 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// A last line still being written isn't JSON yet, so it is left out.
-function readableLines(text: string): Line[] {
-  return text.split('\n').flatMap((line) => {
-    try {
-      const value: unknown = JSON.parse(line);
-      return isObject(value) ? [value] : [];
-    } catch {
-      return [];
-    }
+function parsed(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+// A dropped line could be a command or its result, so only a last line that is still being written is left out.
+function linesOf(text: string, log: string): Line[] {
+  const lines = text.split('\n');
+  return lines.flatMap((line, index) => {
+    if (line === '') return [];
+    const value = parsed(line);
+    if (isObject(value)) return [value];
+    if (index === lines.length - 1) return [];
+    throw new Error(`${log} has a line that is not a JSON object`);
   });
 }
 
@@ -44,7 +52,7 @@ function addBlock({ uses, results }: Calls, block: Block, details: unknown): voi
     results.set(answered, {
       isError: block.is_error === true,
       content: block.content,
-      details: isObject(details) ? details : {},
+      details: isObject(details) ? details : null,
     });
   }
 }
@@ -68,10 +76,13 @@ function exitOf(result: Result | undefined): LoggedExit {
   if (!result) return 'no-result';
   const { isError, content, details } = result;
   if (isError) return failedByItself(content) ? 'failed' : 'no-result';
-  if (details.interrupted === true) return 'no-result';
+  // A helper's log can leave the details out, even for a command moved to the background: that proves no pass.
+  if (!details || details.interrupted === true) return 'no-result';
   if (typeof details.backgroundTaskId === 'string') return 'background';
   // Claude Code reports some non-zero exits, such as grep finding nothing, as a result with a meaning.
-  return typeof details.exitMeaning === 'string' ? 'failed' : 'passed';
+  // Before 2.1.352 it writes that meaning in words only.
+  const meaning = details.exitMeaning ?? details.returnCodeInterpretation;
+  return typeof meaning === 'string' ? 'failed' : 'passed';
 }
 
 function commandsIn({ uses, results }: Calls): LoggedCommand[] {
@@ -89,11 +100,12 @@ function skillsIn({ uses, results }: Calls): string[] {
 }
 
 export function readLoggedCommands(log: { session: string; helpers: readonly string[] }): SessionLog {
-  const session = readableLines(log.session);
+  const session = linesOf(log.session, "the session's log");
+  const helpers = log.helpers.flatMap((helper) => linesOf(helper, "a helper's log"));
   if (!session.length) throw new Error("the session's log has no readable line");
   // The session's lines go first: a helper's log can repeat them, and the first line for an id wins.
   return {
-    commands: commandsIn(callsIn([...session, ...log.helpers.flatMap(readableLines)])),
+    commands: commandsIn(callsIn([...session, ...helpers])),
     skills: skillsIn(callsIn(session)),
   };
 }

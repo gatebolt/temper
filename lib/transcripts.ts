@@ -45,9 +45,21 @@ export function requireRegular(file: string) {
   if (!isRegular(file)) throw new Error(`${file} is not a regular file`);
 }
 
+const SUBAGENT_LOG = /^agent-.*\.jsonl$/;
+
 // The subagents' transcripts sit beside the main one, in <session id>/subagents/.
-export function subagentFiles(file: string) {
-  return subagentEntries(file, /^agent-.*\.jsonl$/);
+function subagentFiles(file: string) {
+  return subagentEntries(file, SUBAGENT_LOG);
+}
+
+// For a reader that must miss none: a log that is not a regular file is listed, and only a missing folder means none.
+export function everySubagentFile(file: string) {
+  try {
+    return namedIn(subagentsDir(file), SUBAGENT_LOG);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
 }
 
 // Each agent's .meta.json is what makes it an agent to readTree, so the kept copy carries them too.
@@ -56,9 +68,17 @@ function subagentMetaFiles(file: string) {
 }
 
 function subagentEntries(file: string, pattern: RegExp) {
-  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+  const dir = subagentsDir(file);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((name) => pattern.test(name)).sort().map((name) => path.join(dir, name)).filter(isRegular);
+  return namedIn(dir, pattern).filter(isRegular);
+}
+
+function subagentsDir(file: string) {
+  return path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+}
+
+function namedIn(dir: string, pattern: RegExp) {
+  return readdirSync(dir).filter((name) => pattern.test(name)).sort().map((name) => path.join(dir, name));
 }
 
 type Counts = { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number };

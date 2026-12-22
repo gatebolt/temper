@@ -64,6 +64,26 @@ for (const [what, results] of WITHOUT_RESULT) {
   });
 }
 
+test("a helper's result that does not say how the command ran is no result, not a pass", () => {
+  const moved = 'Command did not finish in time and was moved to the background with ID: b1.';
+  const helper = text(bash('a'), result('a', 'ok', undefined, false), bash('b'), result('b', moved));
+  const { commands } = read(text(bash('s'), succeeded('s')), [helper]);
+  assert.deepEqual(
+    commands.map(({ toolUseId, exit }) => [toolUseId, exit]),
+    [
+      ['s', 'passed'],
+      ['a', 'no-result'],
+      ['b', 'no-result'],
+    ],
+  );
+});
+
+for (const details of [{ exitMeaning: 'no_match' }, { returnCodeInterpretation: 'Files differ' }]) {
+  test(`a result with ${Object.keys(details)[0]} alone is failed`, () => {
+    assert.deepEqual(exits(bash('a'), succeeded('a', details)), ['failed']);
+  });
+}
+
 test('only Bash calls are commands', () => {
   assert.deepEqual(exits(use('a', 'Monitor', { command: 'ls' }), succeeded('a')), []);
 });
@@ -107,7 +127,35 @@ test('a skill call that failed or has no result does not count', () => {
 });
 
 test('a log with no readable line throws', () => {
-  for (const session of ['', 'not JSON\n[1]\nnull\n']) {
+  for (const session of ['', '\n', '{"type":"user"']) {
     assert.throws(() => read(session), { message: "the session's log has no readable line" });
   }
+});
+
+const DAMAGED = ['not JSON', '[1]', 'null'];
+
+test("a damaged line in the session's log throws", () => {
+  for (const damaged of DAMAGED) {
+    const session = `${text(bash('a'))}${damaged}\n${text(succeeded('a'))}`;
+    assert.throws(() => read(session), { message: "the session's log has a line that is not a JSON object" });
+    assert.throws(() => read(`${damaged}\n`), { message: "the session's log has a line that is not a JSON object" });
+  }
+});
+
+test("a damaged line in a helper's log throws", () => {
+  for (const damaged of DAMAGED) {
+    const helper = `${text(bash('h'))}${damaged}\n${text(succeeded('h'))}`;
+    assert.throws(() => read(text(bash('a')), [helper]), {
+      message: "a helper's log has a line that is not a JSON object",
+    });
+  }
+});
+
+test("a helper's last line cut in half is left out, and its empty log holds nothing", () => {
+  const cut = `${text(bash('h'))}{"type":"user"`;
+  const { commands } = read(text(bash('a')), [cut, '']);
+  assert.deepEqual(
+    commands.map(({ toolUseId }) => toolUseId),
+    ['a', 'h'],
+  );
 });
