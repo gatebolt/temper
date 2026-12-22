@@ -85,20 +85,26 @@ picks how it's built:
 
 Keep a grill record as you go: each decision, with its reason.
 
-**Too big for one card.** When `temper:kinds` says the kind needs a tree (its
-table, or its design step), an Initiative tree is the only way on. Say so and ask
-once: *Grill it as an Initiative tree instead?* A no means the user narrows the
-ask to something that fits one card; the grill then settles the kind again.
+**Too big for one card.** An ask fits one card when it runs to about 400
+hand-written lines or less, doesn't split into pieces that could ship on their
+own, and needs no design step (`temper:kinds` §5).
+
+When `temper:kinds` says the kind needs a tree (its table, or its design step), an
+Initiative tree is the only way on. Say so and ask once: *Grill it as an
+Initiative tree instead?* A no means the user narrows the ask to something that
+fits one card; the grill then settles the kind again.
 
 When the answers show the work only runs past about 400 hand-written lines, or
 splits into pieces that could ship on their own, ask once:
 *Grill it as an Initiative tree instead?*
 
-- **Yes:** create the Initiative in Grilling, with the ask and the grill record so
-  far as its description:
-  `card-create --json '{"type":"initiative","title":"…","description":"<ask and grill record>","column":"Grilling"}'`.
+- **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:
+  `card-move --json '{"ref":"<initiative>","column":"Grilling"}'`. Set its
+  description to the ask and the grill record so far:
+  `card-update --json '{"ref":"<initiative>","description":"<ask and grill record>"}'`.
   Then read `${CLAUDE_PLUGIN_ROOT}/commands/project.md` and follow it from its
-  section 2, step 2, with that Initiative and record. This skill ends there.
+  section 2, step 2, as a tree, with that Initiative and record. This skill ends
+  there.
 - **No:** carry on, and write a Decisions line on the card saying it was kept as
   one card against the size rule, with the user's reason.
 
