@@ -1,10 +1,11 @@
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cardHookEnv, writeCardHooks } from '../card-hooks.ts';
 import { composeProjectFor } from '../docker-cleanup.ts';
 import { botFilePath, keyFilePath } from '../keyfile.ts';
 import { hooksDir, mirrorsDir, trashDir, wrapperDir } from '../paths.ts';
 import { globalGitConfig, withoutSecrets } from '../safe-git.ts';
+import { writeScript } from '../script-file.ts';
 import { writeSessionSettings } from '../settings.ts';
 import { nodeCommand } from '../shell-words.ts';
 import type { CycleOptions, Options } from './types.ts';
@@ -27,9 +28,7 @@ function writeWrappers(o: Options) {
   const dir = wrapperDir(o.home);
   mkdirSync(dir, { recursive: true });
   for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
-    const file = path.join(dir, name);
-    writeFileSync(file, `#!/bin/sh\nexec ${nodeCommand(path.join(o.pluginDir, 'bin', name))} "$@"\n`);
-    chmodSync(file, 0o755);
+    writeScript(path.join(dir, name), `#!/bin/sh\nexec ${nodeCommand(path.join(o.pluginDir, 'bin', name))} "$@"\n`);
   }
   return dir;
 }

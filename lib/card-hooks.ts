@@ -1,8 +1,9 @@
 // The git hooks a card session's commits run. git takes them from core.hooksPath set at command scope, which beats
 // a repo's own core.hooksPath (husky, lefthook), so each hook here also runs the repo's own hook of the same name:
 // from the repo's core.hooksPath if it sets one, else from its hooks folder.
-import { chmodSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { writeScript } from './script-file.ts';
 import { shellWord } from './shell-words.ts';
 
 export const HOOK_NAMES = [
@@ -31,10 +32,8 @@ export function writeCardHooks(dir: string, { commitMsg }: { commitMsg: string }
   const real = realpathSync(dir);
   for (const name of HOOK_NAMES) {
     const own = name === 'commit-msg' ? [`${commitMsg} "$@" || exit $?`] : [];
-    const file = path.join(dir, name);
-    writeFileSync(file, ['#!/bin/sh', `# temper: ${name} for a card session`, ...own, ...forward(name, real), '']
-      .join('\n'));
-    chmodSync(file, 0o755);
+    const lines = ['#!/bin/sh', `# temper: ${name} for a card session`, ...own, ...forward(name, real), ''];
+    writeScript(path.join(dir, name), lines.join('\n'));
   }
   return dir;
 }

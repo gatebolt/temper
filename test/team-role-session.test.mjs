@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { hooksDir, wrapperDir } from '../lib/paths.ts';
 import { reapLeftover } from '../lib/session.ts';
 import { handoffPath, notePathFor } from '../lib/team/core/card-files.ts';
 import { noteText } from '../lib/team/core/note.ts';
@@ -48,6 +49,20 @@ function pauseCleanUp({ options: { keys } }) {
 
 // Each has a repo, a home and sessions of its own.
 describe('a role session', { concurrency: 4 }, () => {
+  test('a second session start leaves the hooks and wrappers of the first as they are', async () => {
+    const t = rig();
+    const scripts = () => [hooksDir(t.home), wrapperDir(t.home)].flatMap((folder) =>
+      readdirSync(folder).map((name) => {
+        const { ino, ctimeMs } = statSync(join(folder, name));
+        return { name, ino, ctimeMs };
+      }));
+    await ended(await t.start([RESULT]));
+    const before = scripts();
+    assert.ok(before.some(({ name }) => name === 'commit-msg') && before.some(({ name }) => name === 'temper-board'));
+    await ended(await t.start([RESULT]));
+    assert.deepEqual(scripts(), before);
+  });
+
   test('a role starts without being waited for, and poll says it runs', async () => {
     const t = rig();
     const order = t.orderFor();
