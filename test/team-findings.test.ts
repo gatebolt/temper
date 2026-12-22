@@ -3,10 +3,9 @@ import { test } from 'node:test';
 import { readFindings, readPrevious } from '../lib/team/core/findings.ts';
 
 test('readFindings: a blocking finding has a location and a minor one has none', () => {
-  const read = readFindings(['blocking: R1 src/a.ts:12 the thing', 'blocking: R2 src/b.ts:3-9 the range', 'minor: R10 a name'], 'R');
+  const read = readFindings(['blocking: R1 src/a.ts:12 the thing', 'minor: R10 a name'], 'R');
   assert.deepEqual(read, [
     { id: 'R1', severity: 'blocking', location: 'src/a.ts:12', text: 'the thing' },
-    { id: 'R2', severity: 'blocking', location: 'src/b.ts:3-9', text: 'the range' },
     { id: 'R10', severity: 'minor', location: null, text: 'a name' },
   ]);
 });
@@ -40,6 +39,10 @@ test('readPrevious: each note id is answered fixed or still', () => {
     { id: 'R2', status: 'still', text: 'the check is missing' },
     { id: 'R1', status: 'fixed', text: '' },
   ]);
+});
+
+test('readPrevious: an en dash after still is accepted too', () => {
+  assert.deepEqual(readPrevious(['R1 still – no'], ['R1']), [{ id: 'R1', status: 'still', text: 'no' }]);
 });
 
 const ANSWER = 'a previous answer is "<id> fixed" or "<id> still — <what>"';

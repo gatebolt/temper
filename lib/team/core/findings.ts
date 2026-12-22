@@ -1,10 +1,12 @@
+import { DASH } from './proof.ts';
 import type { Finding, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
 type FindingPrefix = NonNullable<RoleSpec['findingPrefix']>;
 
 const FINDING = /^(blocking|minor): +(\S+) +(.+)$/;
-const LOCATED = /^([^\s:]+:\d+(?:-\d+)?) +(.+)$/;
-const ANSWER = /^(\S+) +(?:fixed|still +— +(.+))$/;
+const LOCATED = /^([^\s:]+:\d+) +(.+)$/;
+const ANSWER = new RegExp(`^(\\S+) +(?:fixed|still +${DASH} +(.+))$`);
+const BLOCKING_SHAPE = '"blocking: <id> <file:line> <what>"';
 
 export function readFindings(items: readonly string[], prefix: FindingPrefix): Finding[] | Refusal {
   if (items.length === 1 && items[0] === 'none') return [];
@@ -34,12 +36,12 @@ export function readPrevious(items: readonly string[], noteIds: readonly string[
 
 function readFinding(item: string, prefix: FindingPrefix): Finding | Refusal {
   const match = FINDING.exec(item);
-  if (!match) return { refused: `a finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>": ${item}` };
+  if (!match) return { refused: `a finding is ${BLOCKING_SHAPE} or "minor: <id> <what>": ${item}` };
   const [, severity, id, rest] = match;
   if (!new RegExp(`^${prefix}[1-9]\\d*$`).test(id)) return { refused: `finding ids here are ${prefix}<n>: ${id}` };
   if (severity === 'minor') return { id, severity, location: null, text: rest };
   const located = LOCATED.exec(rest);
-  if (!located) return { refused: `a blocking finding is "blocking: <id> <file:line> <what>": ${item}` };
+  if (!located) return { refused: `a blocking finding is ${BLOCKING_SHAPE}: ${item}` };
   const [, location, text] = located;
   return { id, severity: 'blocking', location, text };
 }

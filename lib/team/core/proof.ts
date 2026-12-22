@@ -1,6 +1,8 @@
 import type { Refusal } from './types.ts';
 
-const PROOF_ITEM = /^(.*?) [—–] (.*)$/;
+export const DASH = '[—–]';
+
+const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
 
 export function readProofItem(item: string): { command: string; result: string } | Refusal {
   const match = PROOF_ITEM.exec(item.trim());
