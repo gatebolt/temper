@@ -49,7 +49,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
              types.ts                    the words: parties, notes, keys, handoffs
                 │
      ┌──────────┼───────────┬───────────────┐
- header.ts   may-ask.ts   split.ts     key-shape.ts
+ parties.ts  may-ask.ts   split.ts     conditional-keys.ts
      │          │           │               │
      ├──► handoff-lines.ts ─┼───────────────┤
      │          │           │               │
@@ -64,7 +64,7 @@ Arrows point one way. The reading side and the telling side share the tables and
 
 | File | Its one job | Added lines, about |
 |---|---|---|
-| `core/header.ts` (new) | the text of `from`, `to` and `about`, and what each should be | 45 |
+| `core/parties.ts` (new) | the text of `from`, `to` and `about`, and what each should be | 45 |
 | `core/handoff-header.ts` (new) | refuse a handoff whose starting lines are wrong | 30 |
 | `core/may-ask.ts` (new) | who each role may ask | 13 |
 | `core/split.ts` (new) | read a `split:` item into points, name and criteria | 20 |
@@ -72,17 +72,19 @@ Arrows point one way. The reading side and the telling side share the tables and
 | `core/types.ts` | parties, `about`, the note header, a key's condition and meaning | 45 |
 | `core/note.ts` | notes with a header and named values | 45 |
 | `core/handoff-lines.ts`, `handoff.ts` | split off the starting lines and return the summary | 45 |
-| `core/done-handoff.ts`, `key-shape.ts`, `line-parts.ts` | keys required only when another key has a value | 40 |
+| `core/done-handoff.ts`, `conditional-keys.ts`, `line-format.ts` | keys required only when another key has a value | 40 |
 | `core/rules.ts`, `rules-beyond-keys.ts` | tell the role its starting lines, whom it may ask and when a key applies | 60 |
 | `core/roles/*.ts` | the nine key tables and their examples | 250 |
 | `scripts/eval-shapes.ts`, `eval-case.ts` | accept the new note fields in an eval case | 40 |
 
 About 650 lines in all, below the 960 agreed.
 
+**Names agreed by the user at the start line:** `conditional-keys.ts` (was `key-shape.ts`), `parties.ts` (planned as `header.ts`), and `line-format.ts` (was `line-parts.ts`), which holds the format lines share: the dash, a file and line, and lists.
+
 **Contracts**
 - `readHandoff(fileName, text, facts)` keeps its signature. All three results gain `summary`; a question also gains `to`.
 - `noteText(note)` and `startMessage(templates, invocation)` keep their signatures.
-- A starting line is right only when it equals the text `header.ts` writes for that session, so what a role is told and what is checked are the same string.
+- A starting line is right only when it equals the text `parties.ts` writes for that session, so what a role is told and what is checked are the same string.
 
 **Why this split, against the user's standard**
 - *Readable:* each file name says its one question. No function needs a comment to be followed.
@@ -105,9 +107,9 @@ About 650 lines in all, below the 960 agreed.
 ### Task 1: Notes say who, to whom and about what
 
 **Files:**
-- Create: `lib/team/core/header.ts`, `test/team-header.test.ts`
-- Modify: `lib/team/core/types.ts`, `lib/team/core/note.ts`, `lib/team/core/line-parts.ts`, `lib/team/core/rules.ts` (use `taskText`), the example notes in `lib/team/core/roles/{check,engineer,investigator,qa,reviewer,tech-writer}.ts`, `scripts/eval-shapes.ts`, `scripts/eval-case.ts`, the nine `evals/*/invocation.json` with a note
-- Test: `test/team-note.test.ts`, `test/team-line-parts.test.ts`, `test/eval-scripts.test.ts`, and the notes built in `test/team-{briefs,handoff,start-message,roles-build,roles-verify}.test.ts`
+- Create: `lib/team/core/parties.ts`, `test/team-parties.test.ts`
+- Modify: `lib/team/core/types.ts`, `lib/team/core/note.ts`, `lib/team/core/line-format.ts`, `lib/team/core/rules.ts` (use `taskText`), the example notes in `lib/team/core/roles/{check,engineer,investigator,qa,reviewer,tech-writer}.ts`, `scripts/eval-shapes.ts`, `scripts/eval-case.ts`, the nine `evals/*/invocation.json` with a note
+- Test: `test/team-note.test.ts`, `test/team-line-format.test.ts`, `test/eval-scripts.test.ts`, and the notes built in `test/team-{briefs,handoff,start-message,roles-build,roles-verify}.test.ts`
 
 **Interfaces:**
 - Produces, in `types.ts`:
@@ -115,8 +117,12 @@ About 650 lines in all, below the 960 agreed.
   - `About = { role: Role | null; task: TaskRef; round: number }`
   - `NoteHeader = { from: Party; to: Role; about: About }`
   - `Note = NoteHeader & (…)`: the reasons as today, except `investigate: { problem: string }`, `question: { questions: Questions }` and `answer: { questions: Questions; answer: string }`, with `Questions = [string, ...string[]]`
-- Produces, in `header.ts`: `HEADER_KEYS = ['from', 'to', 'about'] as const`, `HeaderKey`, `headerLine(key: HeaderKey, value: string): string`, `headerLines(header: { from: Party; to: Party; about: About }): string[]`, `aboutText(about: About): string`, `taskText(task: TaskRef): string`
-- Produces, in `line-parts.ts`: `listLines(key: string, items: readonly string[]): string[]`, `valueOrListLines(key: string, values: readonly string[]): string[]`
+- Produces, in `parties.ts`: `HEADER_KEYS = ['from', 'to', 'about'] as const`, `HeaderKey`, `headerLine(key: HeaderKey, value: string): string`, `headerLines(header: { from: Party; to: Party; about: About }): string[]`, `aboutText(about: About): string`, `taskText(task: TaskRef): string`
+- Produces, in `line-format.ts`: `listLines(key: string, items: readonly string[]): string[]`, `valueOrListLines(key: string, values: readonly string[]): string[]`
+
+- [ ] **Step 0: Rename two files, on their own**
+
+With `git mv`: `lib/team/core/key-shape.ts` becomes `conditional-keys.ts`; `lib/team/core/line-parts.ts` becomes `line-format.ts` and `test/team-line-parts.test.ts` becomes `team-line-format.test.ts`. Only the imports change. Run `node --test test/team-*.test.ts` (PASS), then commit `refactor(TEMPER-120): name two team files for what they do`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -154,8 +160,8 @@ In `eval-scripts.test.ts`: a note with no `about` is refused with `invocation.no
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `node --test test/team-header.test.ts test/team-note.test.ts test/eval-scripts.test.ts`
-Expected: FAIL, `header.ts` is not found and the note texts differ.
+Run: `node --test test/team-parties.test.ts test/team-note.test.ts test/eval-scripts.test.ts`
+Expected: FAIL, `parties.ts` is not found and the note texts differ.
 
 - [ ] **Step 3: Implement**
 
@@ -184,15 +190,15 @@ Expected: PASS
 
 **Files:**
 - Create: `lib/team/core/handoff-header.ts`, `lib/team/core/may-ask.ts`, `test/helpers/handoff-text.ts`, `test/team-handoff-header.test.ts`
-- Modify: `lib/team/core/{types,header,handoff-lines,handoff,done-handoff,rules}.ts`, every example in `lib/team/core/roles/*.ts`, `lib/team/briefs/{shared,researcher}.md`, `evals/shared/scaffold-base.sh`, the `scaffold-case.sh` files that write a handoff
+- Modify: `lib/team/core/{types,parties,handoff-lines,handoff,done-handoff,rules}.ts`, every example in `lib/team/core/roles/*.ts`, `lib/team/briefs/{shared,researcher}.md`, `evals/shared/scaffold-base.sh`, the `scaffold-case.sh` files that write a handoff
 - Test: `test/team-{handoff,handoff-lines,start-message,briefs,note,roles-build,roles-planning,roles-verify}.test.ts`, `test/eval-scripts.test.ts`, `test/evals-layout.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1's `header.ts` and types
+- Consumes: Task 1's `parties.ts` and types
 - Produces:
   - `types.ts`: `HandoffStart = HandoffName & { summary: string }`, the base of all three handoff kinds; `QuestionHandoff` gains `to: Party`; `RoleSpec['examples']` items gain `task: TaskRef; round: number`
   - `may-ask.ts`: `MAY_ASK: Record<Role, readonly Party[]>`, exactly the spec's table
-  - `header.ts`: `expectedAbout(session: Pick<HandoffName, 'task' | 'round'>, note: Note | null): About`; `replyTo(role: Role, context: RoleContext): Party`; `STUCK_READER: Party = 'watcher'`
+  - `parties.ts`: `expectedAbout(session: Pick<HandoffName, 'task' | 'round'>, note: Note | null): About`; `replyTo(role: Role, context: RoleContext): Party`; `STUCK_READER: Party = 'watcher'`
   - `handoff-lines.ts`: `HandoffLines` gains `header: Record<HeaderKey, string>` and `summary: string`; exports `SUMMARY` and `SUMMARY_LINE`
   - `handoff-header.ts`: `readHeader(name: HandoffName, lines: HandoffLines, facts: HandoffFacts): { to: Party } | Refusal`
   - `test/helpers/handoff-text.ts`: `startLines(role: Role, start?: { to?: Party; about?: string; summary?: string }): string[]`, defaulting to `watcher`, `the whole card, round 1` and `Did the job.`
@@ -298,14 +304,14 @@ Expected: PASS
 ### Task 4: A key can depend on another, and ask names who decides
 
 **Files:**
-- Modify: `lib/team/core/{types,key-shape,line-parts,done-handoff,rules}.ts`, `lib/team/core/roles/{field-checks,check,investigator}.ts`, `lib/team/briefs/{check,investigator}.md`
-- Test: `test/team-{handoff,line-parts,roles-verify,start-message,briefs}.test.ts`
+- Modify: `lib/team/core/{types,conditional-keys,line-format,done-handoff,rules}.ts`, `lib/team/core/roles/{field-checks,check,investigator}.ts`, `lib/team/briefs/{check,investigator}.md`
+- Test: `test/team-{handoff,line-format,roles-verify,start-message,briefs}.test.ts`
 
 **Interfaces:**
 - Produces:
   - `types.ts`: `KeyCondition = { key: string; values: readonly string[] }`; `KeyRule.required: boolean | KeyCondition`; `KeyRule.proofWhen?: KeyCondition & { proof: CommandProof['mustExit'] }`
-  - `key-shape.ts`: `whenText(condition: KeyCondition): string`, such as `when verdict is blocking`
-  - `line-parts.ts`: `eitherOf(values: readonly string[]): string`, such as `1, 2, 3 or 5`
+  - `conditional-keys.ts`: `whenText(condition: KeyCondition): string`, such as `when verdict is blocking`
+  - `line-format.ts`: `eitherOf(values: readonly string[]): string`, such as `1, 2, 3 or 5`
   - `field-checks.ts`: `askWhen(key: string, value: string): KeyRule`, with the choices `architect` and `tech-lead`
 
 - [ ] **Step 1: Write the failing tests**
@@ -326,7 +332,7 @@ Expected: PASS
 
 - [ ] **Step 2: Run and see them fail**
 
-Run: `node --test test/team-roles-verify.test.ts test/team-line-parts.test.ts`
+Run: `node --test test/team-roles-verify.test.ts test/team-line-format.test.ts`
 Expected: FAIL, `ask` is an unknown key.
 
 - [ ] **Step 3: Implement**
@@ -345,8 +351,8 @@ Expected: PASS
 ### Task 5: A quiet role is looked at
 
 **Files:**
-- Modify: `lib/team/core/{types,note,header}.ts`, `lib/team/core/roles/investigator.ts`, `lib/team/briefs/investigator.md`, `scripts/eval-shapes.ts`
-- Test: `test/team-{note,header,roles-verify,start-message,briefs}.test.ts`, `test/eval-scripts.test.ts`
+- Modify: `lib/team/core/{types,note,parties}.ts`, `lib/team/core/roles/investigator.ts`, `lib/team/briefs/investigator.md`, `scripts/eval-shapes.ts`
+- Test: `test/team-{note,parties,roles-verify,start-message,briefs}.test.ts`, `test/eval-scripts.test.ts`
 
 **Interfaces:**
 - Consumes: Task 4's `KeyCondition`; Task 2's `expectedAbout`
