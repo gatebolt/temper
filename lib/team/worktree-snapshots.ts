@@ -134,9 +134,16 @@ export function readSnapshots(file: string): Map<string, string> | { unreadable:
   return new Map(snapshots.map(({ toolUseId, tree }) => [toolUseId, tree]));
 }
 
+type FileChanges = { all: string[]; added: string[]; deleted: string[] };
+
+export function compareTrees(worktree: string, from: string, to: string): FileChanges {
+  const options = ['-r', '-z', '--name-status', '--no-renames', '--ignore-submodules=none'];
+  const output = git(worktree, ['diff-tree', ...options, from, to, '--', '.', ':(exclude).scratch/']);
+  const changes = [...output.matchAll(/([A-Z])\0([^\0]+)\0/g)].map(([, status, file]) => ({ status, file }));
+  const filesWith = (wanted: string) => changes.filter(({ status }) => status === wanted).map(({ file }) => file);
+  return { all: changes.map(({ file }) => file), added: filesWith('A'), deleted: filesWith('D') };
+}
+
 export function filesBetween(worktree: string, from: string, to: string): string[] {
-  const options = ['-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none'];
-  return git(worktree, ['diff-tree', ...options, from, to, '--', '.', ':(exclude).scratch/'])
-    .split('\0')
-    .filter(Boolean);
+  return compareTrees(worktree, from, to).all;
 }

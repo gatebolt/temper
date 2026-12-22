@@ -6,16 +6,15 @@ import { filesBetween } from './worktree-snapshots.ts';
 
 const git = (worktree: string, args: string[]) => runGit(['-C', worktree, ...args], { maxBuffer: Infinity });
 
-export function committedHandoff(worktree: string, file: string): { text: string } | Refusal {
+export function committedHandoff(worktree: string, file: string): { text: string } | Refusal | null {
   if (git(worktree, ['ls-tree', '-z', '--name-only', 'HEAD', '--', file]) !== '') {
     return { text: git(worktree, ['cat-file', 'blob', `HEAD:${file}`]) };
   }
-  if (existsSync(path.join(worktree, file))) {
-    return {
-      refused: `the handoff at ${file} is not committed. Commit it with git add -f, in a commit of its own`,
-    };
-  }
-  return { refused: `no handoff was written at ${file}. Write it there and commit it with git add -f` };
+  if (!existsSync(path.join(worktree, file))) return null;
+  // The session that reads this is the next one, and its handoff has another path.
+  return {
+    refused: `the handoff at ${file} is not committed. Write yours at the path your rules give, and commit it with git add -f, in a commit of its own`,
+  };
 }
 
 export function changedFiles(worktree: string, range: string): string[] {

@@ -19,7 +19,12 @@ type Exit = Run['exit'];
 const run = (command: string, exit: Exit, before: string[] = [], after: string[] = []): Run => ({
   command,
   exit,
-  changes: { before, after },
+  changes: { before, after, uncommitted: [] },
+});
+const runBesideLeftover = (command: string, exit: Exit, leftover: string): Run => ({
+  command,
+  exit,
+  changes: { before: ['a.ts', leftover], after: ['a.ts', leftover], uncommitted: [leftover] },
 });
 const unrecorded = (command: string, exit: Exit): Run => ({ command, exit, changes: null });
 
@@ -244,6 +249,25 @@ test('a gate that ran before the last change is refused', () => {
     refused: `${GATES.key}: a.ts changed after ${LINT} last passed. Run it again, then commit`,
   });
 });
+
+const LEFTOVER = 'coverage/lcov.info';
+
+test('a file the Engineer left uncommitted is to be committed or deleted, and is named before a changed one', () => {
+  assert.deepEqual(engineer([failedFirst, runBesideLeftover(A, 'passed', LEFTOVER)]), {
+    refused: `${TESTS.key}: ${LEFTOVER} was there when ${A} last passed, but it is not committed. Commit it or delete it, then run ${A} again`,
+  });
+});
+
+for (const [mustExit, exit, ended] of [
+  ['pass', 'passed', 'passed'],
+  ['any', 'failed', 'ran'],
+] as const) {
+  test(`a file left when a gate last ${ended} is to be deleted, since a Check commits nothing`, () => {
+    assert.deepEqual(problem('check', [gate(mustExit)], [runBesideLeftover(LINT, exit, LEFTOVER)]), {
+      refused: `${GATES.key}: ${LEFTOVER} was there when ${LINT} last ${ended}, but it is not committed. Delete it, then run ${LINT} again`,
+    });
+  });
+}
 
 test('a Check with a blocking verdict may list a failing gate', () => {
   assert.equal(problem('check', [gate('any')], [run(LINT, 'failed')]), null);

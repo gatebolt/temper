@@ -7,6 +7,7 @@ import { STUCK_COMMAND_KEY } from '../lib/team/core/handoff.ts';
 import { QUESTION, STUCK } from '../lib/team/core/handoff-lines.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { RED, TESTS } from '../lib/team/core/roles/engineer.ts';
+import { GATES } from '../lib/team/core/roles/check.ts';
 import { COMMIT, VERDICT } from '../lib/team/core/roles/field-checks.ts';
 import { sessionFiles } from '../lib/team/role-command.ts';
 import { readSessionResult } from '../lib/team/session-result.ts';
@@ -99,7 +100,12 @@ describe('the result of an ended session', { concurrency: true }, () => {
     });
   }
 
-  test('no handoff, an uncommitted one, one with no done line and one with an unknown key are refused as such', async () => {
+  test('a session that wrote no handoff has no handoff, not a refused one', async () => {
+    const t = project();
+    assert.deepEqual(resultOf(t, await endedSession(t, [LOOK, CRASH])), { kind: 'no-handoff' });
+  });
+
+  test('an uncommitted handoff, one with no done line and one with an unknown key are refused as such', async () => {
     const refusalAfter = async (...handingOver) => {
       const t = project();
       const session = await endedSession(t, [LOOK, ...handingOver, RESULT]);
@@ -108,17 +114,15 @@ describe('the result of an ended session', { concurrency: true }, () => {
       return refused.replace(handoffPath(session.order.invocation), '<path>');
     };
     const refusals = await Promise.all([
-      refusalAfter(),
       refusalAfter({ ...ENGINEER_HANDOFF, commit: false }),
       refusalAfter(handOver(ENGINEER_LINES.join('\n'))),
       refusalAfter(handOver(text('mood: good', ...ENGINEER_LINES))),
     ]);
-    assert.deepEqual(refusals.slice(0, 3), [
-      'no handoff was written at <path>. Write it there and commit it with git add -f',
-      'the handoff at <path> is not committed. Commit it with git add -f, in a commit of its own',
+    assert.deepEqual(refusals.slice(0, 2), [
+      'the handoff at <path> is not committed. Write yours at the path your rules give, and commit it with git add -f, in a commit of its own',
       'engineer handoff: no done line at the end',
     ]);
-    assert.match(refusals[3], /^engineer handoff: unknown key mood; the keys are /);
+    assert.match(refusals[2], /^engineer handoff: unknown key mood; the keys are /);
   });
 
   test('the committed handoff is read, not a later edit of it', async () => {
@@ -286,7 +290,40 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const handoff = handOver(text(`diff: a..b`, `${VERDICT.key}: clean`, 'findings: none'));
     const session = await endedSession(t, [...skillsOf('reviewer'), LOOK, handoff, RESULT], t.orderFor({ role: 'reviewer' }));
     assert.deepEqual(resultOf(t, session), {
-      kind: 'broken-tool', reason: 'the Reviewer was started with no range to review',
+      kind: 'broken-tool', reason: 'temper could not judge this session: the Reviewer was started with no range to review',
+    });
+  });
+
+  test('a Check whose gate left a file is told to delete it, and is accepted once it has', async () => {
+    const LEFTOVER = 'coverage/lcov.info';
+    const [COVERAGE, LINT] = ['sh gates/coverage.sh', 'sh gates/lint.sh'];
+    const t = rig({
+      files: { 'gates/coverage.sh': `mkdir -p coverage && echo x > ${LEFTOVER}\n`, 'gates/lint.sh': 'exit 0\n' },
+    });
+    const orderCheck = () => t.orderFor({ role: 'check', task: 'card', gates: [COVERAGE, LINT] });
+    const handoff = handOver(text(
+      `${VERDICT.key}: clean`, `${GATES.key}:`, `- ${COVERAGE} — pass`, `- ${LINT} — pass`, 'findings: none',
+    ));
+    const first = await endedSession(t, [
+      ...skillsOf('check'), { bash: COVERAGE }, { bash: LINT }, { bash: LINT }, handoff, RESULT,
+    ], orderCheck());
+    assert.deepEqual(resultOf(t, first), {
+      kind: 'refused',
+      refused: `${GATES.key}: ${LEFTOVER} was there when ${LINT} last passed, but it is not committed. Delete it, then run ${LINT} again`,
+    });
+    const second = await endedSession(t, [
+      ...skillsOf('check'), { bash: `rm ${LEFTOVER}` }, { bash: LINT }, { bash: COVERAGE }, handoff, RESULT,
+    ], { ...orderCheck(), startCommit: first.order.startCommit });
+    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+  });
+
+  test('a committed file deleted after the last pass has changed, and was not left uncommitted', async () => {
+    const t = rig({ files: { ...FILES, 'src/old.txt': 'old\n' } });
+    const session = await endedSession(t, [
+      ...SKILLS, ...TEST_FIRST, { bash: 'git rm -q src/old.txt && git commit -qm "chore: tidy"' }, ENGINEER_HANDOFF, RESULT,
+    ]);
+    assert.deepEqual(resultOf(t, session), {
+      kind: 'refused', refused: `${TESTS.key}: src/old.txt changed after ${RUN_TEST} last passed. Run it again, then commit`,
     });
   });
 
@@ -311,7 +348,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const t = project();
     const order = { ...t.orderFor(), startCommit: 'f'.repeat(40) };
     const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT], order);
-    assertBroken(resultOf(t, session), /^fatal: .*f{40}/);
+    assertBroken(resultOf(t, session), /^temper could not judge this session: fatal: .*f{40}/);
   });
 
   test("a refusal reaches the next session's note file word for word", async () => {

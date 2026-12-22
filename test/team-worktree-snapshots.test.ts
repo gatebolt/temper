@@ -16,7 +16,13 @@ import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { appendSnapshot, filesBetween, readSnapshots, worktreeTree } from '../lib/team/worktree-snapshots.ts';
+import {
+  appendSnapshot,
+  compareTrees,
+  filesBetween,
+  readSnapshots,
+  worktreeTree,
+} from '../lib/team/worktree-snapshots.ts';
 import { makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -79,6 +85,18 @@ test('new, edited, deleted and script-written files show; ignored ones and .scra
   const changed = filesBetween(worktree, start, worktreeTree(worktree));
 
   assert.deepEqual(changed.sort(), ['deleted.txt', 'edited.txt', 'new.txt', 'src/scripted.txt']);
+});
+
+test('a comparison says which files were added and which were deleted', () => {
+  const { worktree, start } = linkedWorktree();
+  write(worktree, 'new.txt', 'new\n');
+  write(worktree, 'edited.txt', 'changed\n');
+  rmSync(join(worktree, 'deleted.txt'));
+  assert.deepEqual(compareTrees(worktree, start, worktreeTree(worktree)), {
+    all: ['deleted.txt', 'edited.txt', 'new.txt'],
+    added: ['new.txt'],
+    deleted: ['deleted.txt'],
+  });
 });
 
 test('a commit of the same content gives no difference', () => {

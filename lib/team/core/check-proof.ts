@@ -9,7 +9,8 @@ import { VERDICT } from './roles/field-checks.ts';
 import type { CardType, CommandProof, DoneHandoff, Refusal, StuckHandoff } from './types.ts';
 
 // `before`: files that differ from the round's start when the command ran. `after`: from then to the commit.
-type Changes = { before: readonly string[]; after: readonly string[] };
+// `uncommitted`: files that were there when it ran, but in neither the start commit nor the last one.
+type Changes = { before: readonly string[]; after: readonly string[]; uncommitted: readonly string[] };
 export type Run = { command: string; exit: LoggedExit; changes: Changes | null };
 export type Evidence = {
   runs: readonly Run[];
@@ -127,7 +128,7 @@ function oneTestFailedBeforeAnyCodeChanged({ proof }: DoneHandoff, { runs, testF
 
 function nothingChangedAfterTheLastPass({ proof }: DoneHandoff, { runs }: Evidence): ProofProblem | null {
   return firstProblem(claimsOf(proof, TESTS.key, GATES.key), (claim) => {
-    const { key, command, mustExit } = claim;
+    const { key, command } = claim;
     return needOneRun(
       fittingRuns(claim, runs),
       ({ changes }) => changes.after.length === 0,
@@ -137,12 +138,17 @@ function nothingChangedAfterTheLastPass({ proof }: DoneHandoff, { runs }: Eviden
         if (laterRuns.some((run) => hasClearResult(claim, run) && run.changes?.after.length === 0)) {
           return `${key}: ${command} does not count: ${wrongResult(claim)}`;
         }
-        const [changed] = last.changes.after;
-        const ended = mustExit === 'any' ? 'ran' : 'passed';
-        return `${key}: ${changed} changed after ${command} last ${ended}. Run it again, then commit`;
+        return `${key}: ${whyNotTheCommit(claim, last.changes)}`;
       },
     );
   });
+}
+
+function whyNotTheCommit({ key, command, mustExit }: CommandProof, { after, uncommitted }: Changes): string {
+  const lastRun = `${command} last ${mustExit === 'any' ? 'ran' : 'passed'}`;
+  if (uncommitted.length === 0) return `${after[0]} changed after ${lastRun}. Run it again, then commit`;
+  const remedy = key === GATES.key ? 'Delete it' : 'Commit it or delete it';
+  return `${uncommitted[0]} was there when ${lastRun}, but it is not committed. ${remedy}, then run ${command} again`;
 }
 
 function everyChoreTestPassedBeforeTheFirstChange(

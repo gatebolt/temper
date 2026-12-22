@@ -8,10 +8,11 @@ import type { SessionLog } from './core/logged-commands.ts';
 import type { DoneHandoff, Handoff, HandoffFacts, Refusal, StuckHandoff } from './core/types.ts';
 import { sessionFiles, type RoleOrder } from './role-command.ts';
 import { readSessionLog } from './session-log.ts';
-import { filesBetween, readSnapshots } from './worktree-snapshots.ts';
+import { compareTrees, readSnapshots } from './worktree-snapshots.ts';
 
 export type SessionResult =
   | { kind: 'accepted'; handoff: Handoff }
+  | { kind: 'no-handoff' }
   | { kind: 'refused'; refused: string }
   | { kind: 'broken-tool'; reason: string };
 export type CardKnowledge = Pick<HandoffFacts, 'criteria' | 'designFiles'> & {
@@ -27,7 +28,7 @@ export function readSessionResult(options: StateOptions, order: RoleOrder, card:
   try {
     return resultOf(options, order, card);
   } catch (err) {
-    return { kind: 'broken-tool', reason: firstLine(err) };
+    return { kind: 'broken-tool', reason: `temper could not judge this session: ${firstLine(err)}` };
   }
 }
 
@@ -35,6 +36,7 @@ function resultOf(options: StateOptions, order: RoleOrder, card: CardKnowledge):
   const record = readRecord(options, order.invocation.sessionId);
   if ('unreadable' in record) return { kind: 'broken-tool', reason: record.unreadable };
   const handoff = readCommittedHandoff(order, card);
+  if (handoff === null) return { kind: 'no-handoff' };
   if ('refused' in handoff) return { kind: 'refused', refused: handoff.refused };
   if (handoff.kind === 'question') return { kind: 'accepted', handoff };
   const problem = problemWithProof(handoff, { options, order, card, record });
@@ -55,10 +57,11 @@ function readRecord({ paths, home, env }: StateOptions, sessionId: string): Sess
   return { log, snapshots };
 }
 
-function readCommittedHandoff(order: RoleOrder, card: CardKnowledge): Handoff | Refusal {
+function readCommittedHandoff(order: RoleOrder, card: CardKnowledge): Handoff | Refusal | null {
   const file = handoffPath(order.invocation);
   const committed = committedHandoff(order.worktree, file);
-  return 'refused' in committed ? committed : readHandoff(file, committed.text, factsFor(order, card));
+  if (committed === null || 'refused' in committed) return committed;
+  return readHandoff(file, committed.text, factsFor(order, card));
 }
 
 function factsFor(order: RoleOrder, { criteria, designFiles }: CardKnowledge): HandoffFacts {
@@ -111,14 +114,19 @@ function readEarlierRecords(
   return { records, lost };
 }
 
-function runsIn(records: readonly SessionRecord[], { worktree, startCommit }: RoleOrder): Run[] {
+function changesAround(tree: string, { worktree, startCommit }: RoleOrder): Run['changes'] {
+  const sinceStart = compareTrees(worktree, startCommit, tree);
+  const untilCommit = compareTrees(worktree, tree, 'HEAD');
+  return {
+    before: sinceStart.all,
+    after: untilCommit.all,
+    uncommitted: untilCommit.deleted.filter((file) => sinceStart.added.includes(file)),
+  };
+}
+
+function runsIn(records: readonly SessionRecord[], order: RoleOrder): Run[] {
   const trees = new Set(records.flatMap(({ snapshots }) => [...snapshots.values()]));
-  const changesByTree = new Map(
-    [...trees].map((tree) => [
-      tree,
-      { before: filesBetween(worktree, startCommit, tree), after: filesBetween(worktree, tree, 'HEAD') },
-    ]),
-  );
+  const changesByTree = new Map([...trees].map((tree) => [tree, changesAround(tree, order)]));
   return records.flatMap(({ log, snapshots }) =>
     log.commands.map(({ toolUseId, command, exit }) => ({
       command,
