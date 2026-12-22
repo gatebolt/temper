@@ -80,20 +80,24 @@ jobs:
           pattern: 'PROBE-WRITE-OK\\n'
           ---
           GRADER
-          managed=/etc/claude-code/managed-settings.json
-          deny_key='"credentials":{"envVars":[{"name":"ANTHROPIC_API_KEY","mode":"deny"}]}'
           probe() {
-            echo "=== PROBE $1"
-            rm -rf /tmp/claude-eval-* 2> /dev/null || true
-            claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --ablation none --allow-tools Bash --case probe \
-              --no-publish --output-dir "$RUNNER_TEMP/probe-$1" --runs 1 --keep-temp > "$RUNNER_TEMP/probe-$1.log" 2>&1 || true
-            grep -E 'score|kept temp' "$RUNNER_TEMP/probe-$1.log" || cat "$RUNNER_TEMP/probe-$1.log"
-            trace=$(sed -n 's/.*kept temp: //p' "$RUNNER_TEMP/probe-$1.log" | head -1)/out/trace.jsonl
-            jq -r 'select(.type == "user") | .message.content[]? | select(.type? == "tool_result") | .content | tostring' "$trace" || true
+            name=$1; shift
+            echo "=== PROBE $name: $(claude --version)"
+            claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --ablation none --case probe --no-publish \
+              --output-dir "$RUNNER_TEMP/probe-$name" --runs 1 --allow-tools "$@" > "$RUNNER_TEMP/probe-$name.log" 2>&1 || true
+            grep -E 'score|error|✗|✓' "$RUNNER_TEMP/probe-$name.log" | head -5 || cat "$RUNNER_TEMP/probe-$name.log"
           }
-          sudo rm "$managed"; probe no-settings
-          echo "{\"sandbox\":{$deny_key}}" | sudo tee "$managed"; probe deny-key
-          echo "{\"sandbox\":{$deny_key,\"filesystem\":{\"allowWrite\":[\"/tmp\"]}}}" | sudo tee "$managed"; probe deny-key-allow-tmp
+          sudo rm /etc/claude-code/managed-settings.json
+          probe latest Bash
+          probe latest-write-edit Bash Write Edit
+          mkdir -p "$HOME/evaltmp"
+          TMPDIR="$HOME/evaltmp" probe latest-tmp-in-home Bash
+          sudo mkdir -p /srv/evaltmp && sudo chown "$USER" /srv/evaltmp
+          TMPDIR=/srv/evaltmp probe latest-tmp-in-srv Bash
+          for version in 2.1.353 2.1.352 2.1.347 2.1.340; do
+            npm install --global --silent "@anthropic-ai/claude-code@$version"
+            probe "v$version" Bash
+          done
       - name: Show the session's tool results
         if: always()
         run: |
