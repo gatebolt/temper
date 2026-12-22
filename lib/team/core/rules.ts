@@ -1,9 +1,8 @@
-import { cardFilesSection, scratchDir } from './card-files.ts';
+import { cardFilesSection, handoffPath } from './card-files.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
-import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
@@ -66,10 +65,6 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
       ? ['', `Run and write each proof command ${BARE_COMMAND}. Its exit code in the session log is the proof.`]
       : []),
   ].join('\n');
-}
-
-function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
-  return `${scratchDir(slug)}handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
 
 function keyLine(rule: KeyRule): string {

@@ -35,12 +35,13 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {compact: preTokens}    the context is compacted, from that many tokens
 //   {handoff: text, commit: boolean}  the text at the handoff path the start message gives, committed alone or not at all
 //   {bash: command}         a Bash call: the settings' PreToolUse hooks, then the command unless one of them blocks it
+//   {edit: file, text}      an Edit call that makes text the file's whole content; no hook runs for it
 //   {skill: name}           a Skill call that loads the skill
 //   {noLog: true}           the session has no transcript, from now on
 //   {unreadableLog: true}   a folder is in the place of its transcript, from now on
 // Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
-// every event it prints, and each sh action's output as a tool result. The entries of prompt, compact, bash and skill
-// have the shape of a real transcript's.
+// every event it prints, and each sh action's output as a tool result. The entries of prompt, compact, bash, edit
+// and skill have the shape of a real transcript's.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -139,6 +140,14 @@ const bash = (command) => {
   const meaning = noMatch ? { returnCodeInterpretation: 'No matches found', exitMeaning: 'no_match' } : {};
   answer(id, output || '(Bash completed with no output)', { stdout: stdout.trimEnd(), stderr: stderr.trimEnd(), interrupted: false, isImage: false, ...meaning, noOutputExpected: false }, { is_error: false });
 };
+const edit = (file, text) => {
+  const filePath = join(process.cwd(), file);
+  const originalFile = readFileSync(filePath, 'utf8');
+  const change = { old_string: originalFile, new_string: text, replace_all: false };
+  const id = call('Edit', { file_path: filePath, ...change });
+  writeFileSync(filePath, text);
+  answer(id, 'The file ' + filePath + ' has been updated successfully.', { filePath, oldString: originalFile, newString: text, originalFile, structuredPatch: [], userModified: false, replaceAll: false });
+};
 const writeHandoff = ({ handoff, commit }) => {
   const [, file] = argv[1].match(/^Write your handoff at \`([^\`]+)\`/m);
   mkdirSync(dirname(file), { recursive: true });
@@ -161,6 +170,7 @@ for (const a of actions) {
   }
   else if ('handoff' in a) writeHandoff(a);
   else if ('bash' in a) bash(a.bash);
+  else if ('edit' in a) edit(a.edit, a.text);
   else if ('skill' in a) answer(call('Skill', { skill: a.skill }), 'Launching skill: ' + a.skill, { success: true, commandName: a.skill });
   else if ('noLog' in a) loseTranscript();
   else if ('unreadableLog' in a) {

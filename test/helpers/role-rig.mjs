@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,6 @@ export const RESULT = { result: { input_tokens: 5, output_tokens: 7 } };
 const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
 let kaneo;
-let sessionsMade = 0;
 const running = new Set();
 
 export async function openRoleRigs() {
@@ -30,8 +30,6 @@ export async function closeRoleRigs() {
   await Promise.all([...running].map((session) => session.stop()));
   await kaneo.close();
 }
-
-const newSessionId = () => `${String(++sessionsMade).padStart(8, '0')}-0000-4000-8000-000000000000`;
 
 function fakeSafetyNet(base) {
   const bin = join(base, 'safety-net', 'node_modules', 'cc-safety-net', 'dist', 'bin');
@@ -64,7 +62,7 @@ export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
   };
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
   const orderFor = ({ note = null, ...changes } = {}) => {
-    const named = { slug: 'export-csv', task: 1, role: 'engineer', round: 1, sessionId: newSessionId() };
+    const named = { slug: 'export-csv', task: 1, role: 'engineer', round: 1, sessionId: randomUUID() };
     const invocation = {
       ...named, ticket: 'KAN-12', base: 'main', cardType: 'story', reviewRange: null, gates: [],
       note, notePath: note && notePathFor(named), ...changes,

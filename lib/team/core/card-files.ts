@@ -1,4 +1,5 @@
-import type { Role } from './types.ts';
+import { handoffName } from './handoff-name.ts';
+import type { HandoffName, Role } from './types.ts';
 
 type CardFile = 'design' | 'plan' | 'research';
 
@@ -27,6 +28,10 @@ const WRITES: Partial<Record<Role, CardFile>> = { researcher: 'research', archit
 
 export function scratchDir(slug: string): string {
   return `.scratch/${slug}/`;
+}
+
+export function handoffPath({ slug, ...name }: HandoffName & { slug: string }): string {
+  return `${scratchDir(slug)}handoffs/${handoffName(name)}`;
 }
 
 export function designPath(slug: string): string {

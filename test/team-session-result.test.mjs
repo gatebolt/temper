@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { handoffPath } from '../lib/team/core/card-files.ts';
+import { STUCK_COMMAND_KEY } from '../lib/team/core/handoff.ts';
+import { QUESTION, STUCK } from '../lib/team/core/handoff-lines.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { RED, TESTS } from '../lib/team/core/roles/engineer.ts';
+import { COMMIT, VERDICT } from '../lib/team/core/roles/field-checks.ts';
+import { sessionFiles } from '../lib/team/role-command.ts';
+import { readSessionResult } from '../lib/team/session-result.ts';
+import { hermeticGit } from './helpers/hermetic.mjs';
+import { closeRoleRigs, ended, openRoleRigs, RESULT, rig, until } from './helpers/role-rig.mjs';
+
+const CODE = 'src/export.txt';
+const TEST = 'test/export.test.sh';
+const RUN_TEST = `sh ${TEST}`;
+const FILES = { [CODE]: 'one\n', [TEST]: 'exit 0\n' };
+
+const WRITE_TEST = { edit: TEST, text: `grep -q two ${CODE}\n` };
+const HALF_CODE = { edit: CODE, text: 'half\n' };
+const WRITE_CODE = { edit: CODE, text: 'two\n' };
+const UNDO_CODE = { edit: CODE, text: 'one\n' };
+const COMMIT_ALL = { bash: 'git add -A && git commit -qm "feat: export"' };
+const LOOK = { bash: 'git status --short' };
+const CRASH = { exit: 3 };
+
+const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
+const SKILLS = skillsOf('engineer');
+const TEST_FIRST = [WRITE_TEST, { bash: RUN_TEST }, WRITE_CODE, { bash: RUN_TEST }, COMMIT_ALL];
+const codeFirst = (writeSomeCode) => [
+  writeSomeCode, WRITE_TEST, { bash: RUN_TEST }, WRITE_CODE, { bash: RUN_TEST }, COMMIT_ALL,
+];
+
+const text = (...lines) => [...lines, 'done', ''].join('\n');
+const ENGINEER_LINES = [
+  `${COMMIT.key}: 4f1c2ab`,
+  `${RED.key}:`,
+  `- ${RUN_TEST} — 1 fail`,
+  `${TESTS.key}:`,
+  `- ${RUN_TEST} — 1 pass`,
+];
+const handOver = (handoff) => ({ handoff, commit: true });
+const ENGINEER_HANDOFF = handOver(text(...ENGINEER_LINES));
+
+before(openRoleRigs);
+after(closeRoleRigs);
+
+const project = () => rig({ files: FILES });
+const headOf = ({ worktree }) => hermeticGit(['-C', worktree, 'rev-parse', 'HEAD']).trim();
+const idOf = ({ order }) => order.invocation.sessionId;
+const snapshotsOf = (t, session) => sessionFiles(t.options, idOf(session)).snapshots;
+
+async function endedSession(t, actions, order = t.orderFor()) {
+  const session = await t.start(actions, order);
+  await ended(session);
+  return session;
+}
+
+const sameRound = (t, first) => ({ ...t.orderFor(), startCommit: first.order.startCommit });
+
+function resultOf(t, { order }, card = {}) {
+  return readSessionResult(t.options, order, {
+    criteria: [], designFiles: null, testFiles: [TEST], earlierSessionIds: [], ...card,
+  });
+}
+
+function assertBroken(result, reason) {
+  assert.equal(result.kind, 'broken-tool', JSON.stringify(result));
+  assert.match(result.reason, reason);
+}
+
+const codeWasFirst = (file) => ({
+  kind: 'refused',
+  refused: `${RED.key}: ${file} had already changed when ${RUN_TEST} failed. Undo your changes to the code, run ${RUN_TEST} so that it fails, then put the code back`,
+});
+
+// Each has a repo, a home and sessions of its own.
+describe('the result of an ended session', { concurrency: true }, () => {
+  test('an Engineer who works test first is accepted', async () => {
+    const t = project();
+    const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT]);
+    const { kind, handoff } = resultOf(t, session);
+    assert.equal(kind, 'accepted');
+    assert.equal(handoff.kind, 'done');
+    assert.equal(handoff.sessionId, idOf(session));
+    assert.deepEqual(handoff.proof.map(({ key, command }) => [key, command]), [[RED.key, RUN_TEST], [TESTS.key, RUN_TEST]]);
+  });
+
+  for (const [how, writeSomeCode] of [
+    ['the edit tool', HALF_CODE],
+    ['a script', { bash: `echo half > ${CODE}` }],
+  ]) {
+    test(`code written first through ${how} is refused, and the file is named`, async () => {
+      const t = project();
+      const session = await endedSession(t, [...SKILLS, ...codeFirst(writeSomeCode), ENGINEER_HANDOFF, RESULT]);
+      assert.deepEqual(resultOf(t, session), codeWasFirst(CODE));
+    });
+  }
+
+  test('no handoff, an uncommitted one, one with no done line and one with an unknown key are refused as such', async () => {
+    const refusalAfter = async (...handingOver) => {
+      const t = project();
+      const session = await endedSession(t, [LOOK, ...handingOver, RESULT]);
+      const { kind, refused } = resultOf(t, session);
+      assert.equal(kind, 'refused');
+      return refused.replace(handoffPath(session.order.invocation), '<path>');
+    };
+    const refusals = await Promise.all([
+      refusalAfter(),
+      refusalAfter({ ...ENGINEER_HANDOFF, commit: false }),
+      refusalAfter(handOver(ENGINEER_LINES.join('\n'))),
+      refusalAfter(handOver(text('mood: good', ...ENGINEER_LINES))),
+    ]);
+    assert.deepEqual(refusals.slice(0, 3), [
+      'no handoff was written at <path>. Write it there and commit it with git add -f',
+      'the handoff at <path> is not committed. Commit it with git add -f, in a commit of its own',
+      'engineer handoff: no done line at the end',
+    ]);
+    assert.match(refusals[3], /^engineer handoff: unknown key mood; the keys are /);
+  });
+
+  test('the committed handoff is read, not a later edit of it', async () => {
+    const t = project();
+    const session = await endedSession(t, [
+      ...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, { handoff: 'not a handoff', commit: false }, RESULT,
+    ]);
+    assert.equal(resultOf(t, session).kind, 'accepted');
+  });
+
+  test('after a crash, a second session that only hands over is accepted with the first, and refused without it', async () => {
+    const t = project();
+    const first = await endedSession(t, [...SKILLS, ...TEST_FIRST, CRASH]);
+    const second = await endedSession(t, [...SKILLS, LOOK, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
+    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+    const alone = resultOf(t, second);
+    assert.equal(alone.kind, 'refused');
+    assert.ok(alone.refused.startsWith(`${RED.key}: ${RUN_TEST} is not in the session's log.`), alone.refused);
+  });
+
+  test("the skills an earlier session loaded are not this session's", async () => {
+    const t = project();
+    const first = await endedSession(t, [...SKILLS, ...TEST_FIRST, CRASH]);
+    const second = await endedSession(t, [LOOK, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
+    const { refused } = resultOf(t, second, { earlierSessionIds: [idOf(first)] });
+    assert.match(refused, /^the skill .+ was not loaded/);
+  });
+
+  test('a refused session, then one that undoes the code, sees the test fail and puts the code back, is accepted', async () => {
+    const t = project();
+    const first = await endedSession(t, [...SKILLS, ...codeFirst(HALF_CODE), ENGINEER_HANDOFF, RESULT]);
+    assert.deepEqual(resultOf(t, first), codeWasFirst(CODE));
+    const second = await endedSession(t, [
+      ...SKILLS, UNDO_CODE, { bash: RUN_TEST }, WRITE_CODE, { bash: RUN_TEST }, LOOK, ENGINEER_HANDOFF, RESULT,
+    ], sameRound(t, first));
+    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+  });
+
+  test('the runs of an earlier session come before those of this one', async () => {
+    const failWith = (file) => [{ bash: `echo x > ${file}` }, WRITE_TEST, { bash: RUN_TEST }, { bash: `rm ${file}` }];
+    const t = project();
+    const first = await endedSession(t, [...failWith('src/first.txt'), CRASH]);
+    const second = await endedSession(t, [
+      ...SKILLS, ...failWith('src/second.txt'), WRITE_CODE, { bash: RUN_TEST }, COMMIT_ALL, ENGINEER_HANDOFF, RESULT,
+    ], sameRound(t, first));
+    assert.deepEqual(resultOf(t, second, { earlierSessionIds: [idOf(first)] }), codeWasFirst('src/first.txt'));
+    assert.deepEqual(resultOf(t, second), codeWasFirst('src/second.txt'));
+  });
+
+  for (const [what, work] of [
+    ['a good handoff', [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF]],
+    ['no handoff', [LOOK]],
+  ]) {
+    test(`${what} with this session's log missing or unreadable is a broken tool`, async () => {
+      const resultAfter = async (loseLog) => {
+        const t = project();
+        return resultOf(t, await endedSession(t, [...work, loseLog, RESULT]));
+      };
+      const [missing, unreadable] = await Promise.all([
+        resultAfter({ noLog: true }),
+        resultAfter({ unreadableLog: true }),
+      ]);
+      assertBroken(missing, /^no log for session /);
+      assertBroken(unreadable, /\.jsonl is not a regular file$/);
+    });
+
+    test(`${what} with this session's snapshots unreadable or missing is a broken tool`, async () => {
+      const t = project();
+      const session = await endedSession(t, [...work, RESULT]);
+      writeFileSync(snapshotsOf(t, session), 'nonsense');
+      assertBroken(resultOf(t, session), /snapshots couldn't be read: .* has no readable snapshot$/);
+      rmSync(snapshotsOf(t, session));
+      assertBroken(resultOf(t, session), /snapshots couldn't be read: ENOENT/);
+    });
+  }
+
+  test('a run the proof needs that has no snapshot is a broken tool', async () => {
+    const t = project();
+    const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT]);
+    const file = snapshotsOf(t, session);
+    writeFileSync(file, readFileSync(file, 'utf8').split('\n').slice(1).join('\n'));
+    assert.deepEqual(resultOf(t, session), {
+      kind: 'broken-tool', reason: `no snapshot was recorded for ${RUN_TEST}`,
+    });
+  });
+
+  for (const [what, crash, lose] of [
+    ['log', [{ noLog: true }, CRASH], () => {}],
+    ['snapshots', [CRASH], rmSync],
+  ]) {
+    test(`an earlier session with no ${what} turns only a refusal of the proof into a broken tool`, async () => {
+      const t = project();
+      const first = await endedSession(t, [...SKILLS, ...TEST_FIRST, ...crash]);
+      lose(snapshotsOf(t, first));
+      const earlier = { earlierSessionIds: [idOf(first)] };
+
+      const unproven = await endedSession(t, [...SKILLS, LOOK, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
+      const result = resultOf(t, unproven, earlier);
+      assertBroken(result, new RegExp(`^earlier session ${idOf(first)} may hold the proof, but `));
+      assert.ok(result.reason.includes(`${RED.key}: ${RUN_TEST} is not in the session's log`), result.reason);
+
+      const badlyWritten = await endedSession(t, [...SKILLS, LOOK, handOver('nonsense'), RESULT], sameRound(t, first));
+      assert.deepEqual(resultOf(t, badlyWritten, earlier), {
+        kind: 'refused', refused: 'engineer handoff: no done line at the end',
+      });
+
+      const proven = await endedSession(t, [
+        ...SKILLS, UNDO_CODE, { bash: RUN_TEST }, WRITE_CODE, { bash: RUN_TEST }, ENGINEER_HANDOFF, RESULT,
+      ], sameRound(t, first));
+      assert.equal(resultOf(t, proven, earlier).kind, 'accepted');
+    });
+  }
+
+  test("an Investigator who commits code is refused, and one who commits only the handoff is accepted", async () => {
+    const handoff = handOver(text('path: B', 'affects: every card', 'cause: a typo', 'evidence:', `- ${CODE}:1 — the typo`));
+    const resultAfter = async (...work) => {
+      const t = project();
+      const order = t.orderFor({ role: 'investigator', task: 'card' });
+      return resultOf(t, await endedSession(t, [...skillsOf('investigator'), LOOK, ...work, handoff, RESULT], order));
+    };
+    const [clean, meddling] = await Promise.all([resultAfter(), resultAfter(WRITE_CODE, COMMIT_ALL)]);
+    assert.equal(clean.kind, 'accepted');
+    assert.deepEqual(meddling, { kind: 'refused', refused: 'investigator handoff: the investigator commits nothing' });
+  });
+
+  test("a Reviewer's changed files are those of the range", async () => {
+    const t = project();
+    const from = headOf(t);
+    writeFileSync(join(t.worktree, CODE), 'two\n');
+    hermeticGit(['-C', t.worktree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'work']);
+    const reviewRange = `${from}..${headOf(t)}`;
+    const review = async (file) => {
+      const handoff = handOver(text(`diff: ${reviewRange}`, `${VERDICT.key}: blocking`, 'findings:', `- blocking: R1 ${file}:1 wrong`));
+      const order = t.orderFor({ role: 'reviewer', reviewRange });
+      return resultOf(t, await endedSession(t, [...skillsOf('reviewer'), LOOK, handoff, RESULT], order));
+    };
+    assert.equal((await review(CODE)).kind, 'accepted');
+    assert.deepEqual(await review(TEST), {
+      kind: 'refused',
+      refused: `reviewer handoff: findings: R1 is in ${TEST}, which the reviewed range does not change`,
+    });
+  });
+
+  test('a Reviewer started with no range is a broken tool', async () => {
+    const t = project();
+    const handoff = handOver(text(`diff: a..b`, `${VERDICT.key}: clean`, 'findings: none'));
+    const session = await endedSession(t, [...skillsOf('reviewer'), LOOK, handoff, RESULT], t.orderFor({ role: 'reviewer' }));
+    assert.deepEqual(resultOf(t, session), {
+      kind: 'broken-tool', reason: 'the Reviewer was started with no range to review',
+    });
+  });
+
+  test('a question needs no proof', async () => {
+    const t = project();
+    const session = await endedSession(t, [LOOK, handOver(text(`${QUESTION}: tabs or commas?`)), RESULT]);
+    const { kind, handoff } = resultOf(t, session);
+    assert.equal(kind, 'accepted');
+    assert.deepEqual(handoff.questions, ['tabs or commas?']);
+  });
+
+  test('a stuck handoff is accepted when its command ran, and refused when it did not', async () => {
+    const t = project();
+    const handoff = handOver(text(`${STUCK_COMMAND_KEY}: ${RUN_TEST}`, `${STUCK}: sh: not found`));
+    const ran = await endedSession(t, [{ bash: RUN_TEST }, handoff, RESULT]);
+    assert.equal(resultOf(t, ran).kind, 'accepted');
+    const didNot = await endedSession(t, [LOOK, handoff, RESULT]);
+    assert.equal(resultOf(t, didNot).kind, 'refused');
+  });
+
+  test("git failing on a commit that is not there is a broken tool with git's message", async () => {
+    const t = project();
+    const order = { ...t.orderFor(), startCommit: 'f'.repeat(40) };
+    const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT], order);
+    assertBroken(resultOf(t, session), /^fatal: .*f{40}/);
+  });
+
+  test("a refusal reaches the next session's note file word for word", async () => {
+    const t = project();
+    const refusedSession = await endedSession(t, [...SKILLS, ...codeFirst(HALF_CODE), ENGINEER_HANDOFF, RESULT]);
+    const { refused } = resultOf(t, refusedSession);
+    assert.equal(refused, codeWasFirst(CODE).refused);
+    const go = join(t.base, 'go');
+    const next = await t.start([until(go), RESULT], t.orderFor({ note: { reason: 'answer', text: refused } }));
+    const note = readFileSync(join(t.worktree, next.order.invocation.notePath), 'utf8');
+    assert.ok(note.split('\n').includes(refused), note);
+    writeFileSync(go, '');
+    await ended(next);
+  });
+});
