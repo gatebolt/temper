@@ -8,7 +8,7 @@ import { RED, TESTS } from './roles/engineer.ts';
 import { VERDICT } from './roles/field-checks.ts';
 import type { CardType, CommandProof, DoneHandoff, Refusal, StuckHandoff } from './types.ts';
 
-// `before`: files that differ from the round's start when the command ran. `after`: from then to the commit.
+// `before`: files the round had changed when the command ran. `after`: files that changed from then to the commit.
 // `uncommitted`: files that were there when it ran, but in neither the start commit nor the last one.
 type Changes = { before: readonly string[]; after: readonly string[]; uncommitted: readonly string[] };
 export type Run = { command: string; exit: LoggedExit; changes: Changes | null };

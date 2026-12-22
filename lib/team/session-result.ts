@@ -1,6 +1,13 @@
 import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
-import { changedFiles, changedFilesNotOnlyByOthers, committedHandoff } from './card-branch.ts';
+import {
+  changedFiles,
+  changedInRound,
+  changedInRoundNotOnlyByOthers,
+  committedHandoff,
+  roundSince,
+  type Round,
+} from './card-branch.ts';
 import { handoffPath } from './core/card-files.ts';
 import { proofProblem, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
@@ -77,18 +84,17 @@ function factsFor(order: RoleOrder, card: CardKnowledge): HandoffFacts {
   };
 }
 
-function filesToJudge(
-  { invocation, worktree, startCommit }: RoleOrder,
-  { earlierSessionIds }: CardKnowledge,
-): string[] {
-  const { role, reviewRange, sessionId } = invocation;
-  const sinceStart = `${startCommit}..HEAD`;
+const roundOf = ({ invocation, worktree, startCommit }: RoleOrder): Round =>
+  roundSince(worktree, startCommit, invocation.base);
+
+function filesToJudge(order: RoleOrder, { earlierSessionIds }: CardKnowledge): string[] {
+  const { role, reviewRange, sessionId } = order.invocation;
+  if (role === 'reviewer') return changedFiles(order.worktree, reviewRange);
+  const round = roundOf(order);
   // An Investigator can work beside another role, in the same worktree.
-  if (role === 'investigator') {
-    return changedFilesNotOnlyByOthers(worktree, sinceStart, [sessionId, ...earlierSessionIds]);
-  }
-  if (role !== 'reviewer') return changedFiles(worktree, sinceStart);
-  return changedFiles(worktree, reviewRange);
+  return role === 'investigator'
+    ? changedInRoundNotOnlyByOthers(round, [sessionId, ...earlierSessionIds])
+    : changedInRound(round);
 }
 
 function problemWithProof(
@@ -122,19 +128,21 @@ function readEarlierRecords(
   return { records, lost };
 }
 
-function changesAround(tree: string, { worktree, startCommit }: RoleOrder): Run['changes'] {
+function changesAround(tree: string, round: Round): Run['changes'] {
+  const { worktree, startCommit } = round;
   const sinceStart = compareTrees(worktree, startCommit, tree);
   const untilCommit = compareTrees(worktree, tree, 'HEAD');
   return {
-    before: sinceStart.all,
+    before: changedInRound(round, tree),
     after: untilCommit.all,
     uncommitted: untilCommit.deleted.filter((file) => sinceStart.added.includes(file)),
   };
 }
 
 function runsIn(records: readonly SessionRecord[], order: RoleOrder): Run[] {
+  const round = roundOf(order);
   const trees = new Set(records.flatMap(({ snapshots }) => [...snapshots.values()]));
-  const changesByTree = new Map([...trees].map((tree) => [tree, changesAround(tree, order)]));
+  const changesByTree = new Map([...trees].map((tree) => [tree, changesAround(tree, round)]));
   return records.flatMap(({ log, snapshots }) =>
     log.commands.map(({ toolUseId, command, exit }) => ({
       command,

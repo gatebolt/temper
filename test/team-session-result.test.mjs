@@ -258,6 +258,66 @@ describe('the result of an ended session', { concurrency: true }, () => {
     });
   }
 
+  const LANDED = 'src/landed.txt';
+  const OUTSIDE = 'src/outside.txt';
+  const IN_DESIGN = { designFiles: [CODE, TEST] };
+  const MERGE_BASE = { bash: 'git merge -q --no-edit origin/main' };
+  const outsideDesign = (file) => ({
+    kind: 'refused', refused: `engineer handoff: ${file} is outside the design: ask the Architect`,
+  });
+
+  test('an Engineer who merges the base and resolves its conflict test first is accepted', async () => {
+    const t = project();
+    writeFileSync(join(t.worktree, CODE), 'card\n');
+    outsideGit(t, 'commit', '-qam', 'work');
+    t.landOnBase({ [CODE]: 'base\n', [LANDED]: 'landed\n' });
+    const session = await endedSession(t, [
+      ...SKILLS, MERGE_BASE, { edit: CODE, text: 'card\n' }, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT,
+    ]);
+    assert.equal(outsideGit(t, 'log', '--merges', '--format=%s').trim(), 'feat(KAN-12): export', 'the conflict was resolved');
+    const result = resultOf(t, session, IN_DESIGN);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test("code from an Engineer's own side branch counts, with the base merged too", async () => {
+    const t = project();
+    t.landOnBase({ [LANDED]: 'landed\n' });
+    const mergeSideBranch = [
+      'git checkout -q -b side', `echo x > ${OUTSIDE}`, 'git add -A', 'git commit -qm "feat: side"',
+      'git checkout -q -', 'git merge -q --no-ff -m "chore: merge" side',
+    ].join(' && ');
+    const session = await endedSession(t, [
+      ...SKILLS, ...TEST_FIRST, MERGE_BASE, { bash: mergeSideBranch }, ENGINEER_HANDOFF, RESULT,
+    ]);
+    assert.deepEqual(resultOf(t, session, IN_DESIGN), outsideDesign(OUTSIDE));
+  });
+
+  test('a file the base also has counts when the base was not merged', async () => {
+    const t = project();
+    t.landOnBase({ [LANDED]: 'landed\n' });
+    const writeTheSame = { bash: `echo landed > ${LANDED}` };
+    const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, writeTheSame, COMMIT_ALL, ENGINEER_HANDOFF, RESULT]);
+    assert.deepEqual(resultOf(t, session, IN_DESIGN), outsideDesign(LANDED));
+  });
+
+  test('a file put back as the base has it counts when the base was merged before the round', async () => {
+    const t = project();
+    t.landOnBase({ [LANDED]: 'landed\n' });
+    outsideGit(t, 'merge', '-q', 'origin/main');
+    writeFileSync(join(t.worktree, LANDED), 'card\n');
+    outsideGit(t, 'commit', '-qam', 'work');
+    const session = await endedSession(t, [
+      ...SKILLS, ...TEST_FIRST, { edit: LANDED, text: 'landed\n' }, COMMIT_ALL, ENGINEER_HANDOFF, RESULT,
+    ]);
+    assert.deepEqual(resultOf(t, session, IN_DESIGN), outsideDesign(LANDED));
+  });
+
+  test('a base that is not there is a broken tool that names it', async () => {
+    const t = project();
+    const session = await endedSession(t, [...SKILLS, ...TEST_FIRST, ENGINEER_HANDOFF, RESULT], t.orderFor({ base: 'gone' }));
+    assertBroken(resultOf(t, session), /^temper could not judge this session: fatal: .*origin\/gone/);
+  });
+
   const INVESTIGATOR_COMMITTED = {
     kind: 'refused',
     refused: `investigator handoff: ${CODE} was committed, but the Investigator commits only its handoff: revert that change in a commit of its own`,
@@ -289,6 +349,14 @@ describe('the result of an ended session', { concurrency: true }, () => {
 
   test('an Investigator is not blamed for what an Engineer commits meanwhile', async () => {
     const result = await resultWithWorkBeside((t) => endedSession(t, [WRITE_CODE, COMMIT_ALL, RESULT]));
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('an Investigator is not blamed for the base an Engineer merges meanwhile', async () => {
+    const result = await resultWithWorkBeside((t) => {
+      t.landOnBase({ [LANDED]: 'landed\n' });
+      return endedSession(t, [{ bash: 'git merge -q --no-ff -m "chore: merge" origin/main' }, RESULT]);
+    });
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
   });
 

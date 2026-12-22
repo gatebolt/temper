@@ -49,6 +49,14 @@ export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
   const clone = makeRepo(join(base, 'clone'), { files: { '.gitignore': '.scratch/\n', ...files } });
   const worktree = join(clone, '.claude', 'worktrees', 'export-csv');
   hermeticGit(['-C', clone, 'worktree', 'add', '-q', '-b', 'feat/KAN-12-export-csv', worktree]);
+  const landOnBase = (landed) => {
+    for (const [name, text] of Object.entries(landed)) writeFileSync(join(clone, name), text);
+    hermeticGit(['-C', clone, 'add', '--', ...Object.keys(landed)]);
+    hermeticGit(['-C', clone, 'commit', '-qm', 'feat: landed'], { env: { ...process.env, ...IDENTITY } });
+    fetchBase();
+  };
+  const fetchBase = () => hermeticGit(['-C', clone, 'update-ref', 'refs/remotes/origin/main', 'main']);
+  fetchBase();
   const log = join(base, 'claude.jsonl');
   const scriptFile = join(base, 'script.json');
   const env = hermeticEnv(base, {
@@ -96,7 +104,7 @@ export function rig({ files = { 'a.txt': 'one\n' } } = {}) {
     const folder = join(home, '.claude', 'projects', worktree.replace(/[^A-Za-z0-9]/g, '-'));
     return join(folder, `${order.invocation.sessionId}.jsonl`);
   };
-  return { base, home, worktree, options, context, posts, secrets, orderFor, start, callOf, heldKeys, keyLeftInKaneo, logOf };
+  return { base, home, worktree, landOnBase, options, context, posts, secrets, orderFor, start, callOf, heldKeys, keyLeftInKaneo, logOf };
 }
 
 export async function ended(session) {

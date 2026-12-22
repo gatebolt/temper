@@ -4,6 +4,9 @@ import { runGit } from '../safe-git.ts';
 import type { Refusal } from './core/types.ts';
 import { filesBetween } from './worktree-snapshots.ts';
 
+// `mergedBase`: the newest commit of the base branch that was merged since the start, or null.
+export type Round = { worktree: string; startCommit: string; mergedBase: string | null };
+
 type SessionCommit = { id: string; sessionIds: string[] };
 
 const SESSION_IDS = '%(trailers:key=Temper-Sessions,valueonly,separator=%x2C)';
@@ -27,21 +30,34 @@ export function changedFiles(worktree: string, range: string): string[] {
   return filesBetween(worktree, from, to);
 }
 
+// The watcher fetches the base to origin/*, where a card's worktree starts and what a conflict is merged from.
+export function roundSince(worktree: string, startCommit: string, base: string): Round {
+  const mergeBase = (one: string, other: string) => git(worktree, ['merge-base', one, other]).trim();
+  const sharedWithBase = mergeBase('HEAD', `refs/remotes/origin/${base}`);
+  const wasInStart = mergeBase(sharedWithBase, startCommit) === sharedWithBase;
+  return { worktree, startCommit, mergedBase: wasInStart ? null : sharedWithBase };
+}
+
+// A file that is as the merged base has it came from there. One the round resolved or edited differs from both.
+export function changedInRound({ worktree, startCommit, mergedBase }: Round, tree = 'HEAD'): string[] {
+  const changed = filesBetween(worktree, startCommit, tree);
+  if (mergedBase === null) return changed;
+  const differsFromBase = new Set(filesBetween(worktree, mergedBase, tree));
+  return changed.filter((file) => differsFromBase.has(file));
+}
+
 // A file that both another session and this round touched counts, and so does one that no commit explains.
-export function changedFilesNotOnlyByOthers(
-  worktree: string,
-  range: string,
-  roundSessionIds: readonly string[],
-): string[] {
+export function changedInRoundNotOnlyByOthers(round: Round, roundSessionIds: readonly string[]): string[] {
+  const { worktree, startCommit } = round;
   const isFromAnotherSession = ({ sessionIds }: SessionCommit) =>
     sessionIds.length > 0 && !sessionIds.some((id) => roundSessionIds.includes(id));
-  const commits = commitsIn(worktree, range);
+  const commits = commitsIn(worktree, `${startCommit}..HEAD`);
   const touchedByOthers = filesTouchedBy(worktree, commits.filter(isFromAnotherSession));
   const touchedByRound = filesTouchedBy(
     worktree,
     commits.filter((commit) => !isFromAnotherSession(commit)),
   );
-  return changedFiles(worktree, range).filter((file) => touchedByRound.has(file) || !touchedByOthers.has(file));
+  return changedInRound(round).filter((file) => touchedByRound.has(file) || !touchedByOthers.has(file));
 }
 
 function commitsIn(worktree: string, range: string): SessionCommit[] {
