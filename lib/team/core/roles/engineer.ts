@@ -1,4 +1,4 @@
-import { fileOutsideDesign } from '../line-parts.ts';
+import { fileOutsideDesign } from '../design.ts';
 import { testFilesIn } from '../proof.ts';
 import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';

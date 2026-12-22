@@ -1,4 +1,4 @@
-import { fileName } from './line-parts.ts';
+import { fileName } from './paths.ts';
 import { ROLES, type HandoffName, type Refusal } from './types.ts';
 
 const NAME = /^(card|[1-9]\d*)\.([^.]+)\.r([1-9]\d*)\.([^.]+)\.md$/;

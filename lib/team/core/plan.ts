@@ -1,5 +1,6 @@
 import { withoutFencedBlocksOrComments } from './markdown.ts';
-import { DASH, fileOutsideDesign, repoPath } from './line-parts.ts';
+import { fileOutsideDesign } from './design.ts';
+import { DASH, repoPath } from './line-parts.ts';
 import type { Model, Refusal } from './types.ts';
 
 export type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[]; criteria: string[] };

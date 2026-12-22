@@ -29,6 +29,12 @@ export function readDesign(markdown: string, existingFiles: ReadonlySet<string>)
   return files.size === 0 ? { refused: `the design lists no file; ${SHAPE}` } : [...files.values()];
 }
 
+export function fileOutsideDesign(files: readonly string[], designFiles: readonly string[] | null): string | undefined {
+  if (designFiles === null) return undefined;
+  const designed = new Set(designFiles.map(repoPath));
+  return files.find((file) => !designed.has(file));
+}
+
 // Wider than FILE_LINE, so that a mistyped file line is refused and not read as prose.
 function isMeantAsFileLine(line: string): boolean {
   const [firstToken] = FIRST_TOKEN.exec(line.replace(LIST_OR_TABLE_MARKER, '')) ?? [''];

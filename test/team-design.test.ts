@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readDesign } from '../lib/team/core/design.ts';
+import { fileOutsideDesign, readDesign } from '../lib/team/core/design.ts';
 
 const EXISTING = new Set(['lib/old.ts', 'Makefile']);
 const SHAPE = 'a file line is "<path> — new|change — <job>"';
@@ -108,4 +108,10 @@ test('readDesign: an unclosed code block is refused, not silently skipped', () =
   assert.deepEqual(readDesign('lib/a.ts — new — a\n```\nlib/b.ts — new — b\n', EXISTING), {
     refused: 'the code block opened on line 2 is never closed',
   });
+});
+
+test('fileOutsideDesign: the first file the design does not list, written with or without ./', () => {
+  assert.equal(fileOutsideDesign(['lib/a.ts', 'lib/b.ts'], ['./lib/a.ts']), 'lib/b.ts');
+  assert.equal(fileOutsideDesign(['lib/a.ts'], ['./lib/a.ts']), undefined);
+  assert.equal(fileOutsideDesign(['lib/a.ts'], null), undefined);
 });
