@@ -330,6 +330,7 @@ test("the reviewer sees the task's tests fail at the commit before it, in a fold
   );
   assert.doesNotMatch(reviewer, /\$TMPDIR/);
   assert.match(reviewer, /copy in the task's test files, run them, and see them fail for the reason the task states/);
+  assert.match(reviewer, /copy what they need into the folder and run them again/);
   assert.match(reviewer, /Then remove the folder/);
   // Claude Code's sandbox keeps .git/worktrees read-only.
   assert.doesNotMatch(reviewer, /git worktree/);
