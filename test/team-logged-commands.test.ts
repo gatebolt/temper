@@ -57,6 +57,8 @@ test("an error result's content may be a list of text blocks", () => {
 const UNCERTAIN: [string, object[]][] = [
   ['a command the guard denied', [errored('a', 'PreToolUse:Bash hook error: temper guard: no')]],
   ['a command that timed out', [errored('a', 'Exit code 143\nCommand timed out after 10m 0s')]],
+  ['a command that was killed', [errored('a', 'Exit code 137')]],
+  ['a command that was told to stop', [errored('a', 'Exit code 143\nstopping')]],
   ['a call with no result', []],
   ['an interrupted command', [succeeded('a', { interrupted: true })]],
   ['a result that says nothing of how the command ran', [result('a', 'ok')]],

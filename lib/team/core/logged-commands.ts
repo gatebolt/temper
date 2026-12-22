@@ -17,8 +17,9 @@ type Call = { id: string; name: unknown; input: Record<string, unknown> };
 type Result = { isError: boolean; text: string; details: unknown };
 type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
 
-const EXIT_CODE = /^Exit code \d+/;
-const TIMED_OUT = /^Exit code \d+\nCommand timed out/;
+const EXIT_CODE = /^Exit code (\d+)/;
+// 128 + SIGKILL and 128 + SIGTERM: a command killed part way, as a timeout kills it, neither passed nor failed.
+const KILLED_CODES = new Set(['137', '143']);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -61,10 +62,15 @@ function addLine(calls: Calls, line: Line): void {
   for (const block of content.filter(isObject)) addBlock(calls, block, line.toolUseResult);
 }
 
+function failedByItself(text: string): boolean {
+  const code = EXIT_CODE.exec(text)?.[1];
+  return code !== undefined && !KILLED_CODES.has(code);
+}
+
 function exitOf(result: Result | undefined): LoggedExit {
   if (!result) return 'no-result';
   const { isError, text, details } = result;
-  if (isError) return EXIT_CODE.test(text) && !TIMED_OUT.test(text) ? 'failed' : 'no-result';
+  if (isError) return failedByItself(text) ? 'failed' : 'no-result';
   if (!isObject(details)) return 'no-result';
   if (typeof details.backgroundTaskId === 'string') return 'background';
   if (details.interrupted === true) return 'no-result';

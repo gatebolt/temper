@@ -18,8 +18,8 @@ function rig() {
   return { home, log: join(project, `${SESSION}.jsonl`), helper: join(helpers, 'agent-a1.jsonl'), helpers };
 }
 
-const unreadableFor = (home: string, env: NodeJS.ProcessEnv = {}) => {
-  const read = readSessionLog(home, SESSION, env);
+const unreadableFor = (home: string) => {
+  const read = readSessionLog(home, SESSION, {});
   assert.ok('unreadable' in read, JSON.stringify(read));
   return read.unreadable;
 };
@@ -58,20 +58,20 @@ test("a folder in the log's place is unreadable", () => {
 test('a log with no readable line is unreadable', () => {
   const { home, log } = rig();
   writeFileSync(log, 'not JSON\n');
-  assert.equal(unreadableFor(home), `${log}: the session's log has no readable line`);
+  assert.equal(unreadableFor(home), "the session's log has no readable line");
 });
 
 test("a log that can't be opened is unreadable", () => {
   const { home, log } = rig();
   writeFileSync(log, line('a', 'ls'), { mode: 0 });
-  assert.match(unreadableFor(home), new RegExp(`^${log} couldn't be read: EACCES`));
+  assert.match(unreadableFor(home), new RegExp(`^the session's log couldn't be read: EACCES.*'${log}'$`));
 });
 
 test("a helper agent's log that can't be opened makes the whole log unreadable", () => {
   const { home, log, helper } = rig();
   writeFileSync(log, line('a', 'ls'));
   writeFileSync(helper, line('b', 'ls'), { mode: 0 });
-  assert.match(unreadableFor(home), new RegExp(`^${helper} couldn't be read: EACCES`));
+  assert.match(unreadableFor(home), new RegExp(`^the session's log couldn't be read: EACCES.*'${helper}'$`));
 });
 
 test("a helper folder that can't be listed makes the whole log unreadable", () => {
@@ -79,7 +79,7 @@ test("a helper folder that can't be listed makes the whole log unreadable", () =
   writeFileSync(log, line('a', 'ls'));
   chmodSync(helpers, 0);
   try {
-    assert.match(unreadableFor(home), new RegExp(`^${helpers} couldn't be read: EACCES`));
+    assert.match(unreadableFor(home), new RegExp(`^the session's log couldn't be read: EACCES.*'${helpers}'$`));
   } finally {
     chmodSync(helpers, 0o700);
   }
