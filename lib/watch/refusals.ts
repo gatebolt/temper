@@ -20,6 +20,9 @@ export class ClaudeMissing extends Error {
   }
 }
 
+export const missingClaude = (command: string, code: unknown): ClaudeMissing | null =>
+  code === 'ENOENT' || code === 'EACCES' ? new ClaudeMissing(`${command}: ${code}`) : null;
+
 export class VersionChanged extends Error {
   declare from: string;
   declare to: string;

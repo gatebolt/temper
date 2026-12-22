@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { redact } from './events.ts';
@@ -15,15 +15,13 @@ const groupAlive = (pgid: number) => {
   try { process.kill(-pgid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM'; }
 };
 
-function lastLineOf(file: string, from: number) {
-  try {
-    const text = readFileSync(file, 'utf8').slice(from);
-    return text.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? null;
-  } catch { return null; }
+function appendIfPossible(file: string, text: string) {
+  // A full disk loses the line: thrown from an output handler, it would stop the watcher and every other session.
+  try { appendFileSync(file, text); } catch { /* the log is short of this line */ }
 }
 
 // How a session's process ended, or why it could not be started.
-type SessionExit = { code: number | string | null; signal: NodeJS.Signals | null };
+export type SessionExit = { code: number | string | null; signal: NodeJS.Signals | null };
 
 export type Session = {
   readonly exit: SessionExit | null;
@@ -45,12 +43,15 @@ export function startSession({
 }): Session {
   const runId = newRunId();
   mkdirSync(path.dirname(stderrLog), { recursive: true });
-  const stderrFrom = existsSync(stderrLog) ? statSync(stderrLog).size : 0;
   const child = spawn(command, args, {
     cwd, env: { ...env, [RUN_ID_VAR]: runId }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
-  createInterface({ input: child.stderr })
-    .on('line', (text) => appendFileSync(stderrLog, `${redact(text, secrets())}\n`));
+  let lastStderrLine: string | null = null;
+  createInterface({ input: child.stderr }).on('line', (text) => {
+    const line = redact(text, secrets());
+    lastStderrLine = line.trim() || lastStderrLine;
+    appendIfPossible(stderrLog, `${line}\n`);
+  });
   // A loop that dies uncleanly leaves this for the next to stop.
   try {
     if (child.pid) writeFileSync(pidFile, `${child.pid} ${runId}\n`);
@@ -58,6 +59,7 @@ export function startSession({
     // The caller gets no session to stop, and no later watcher would find this one.
     try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
     reapRun({ rootPid: child.pid, runId });
+    try { rmSync(pidFile, { force: true }); } catch { /* the write's error says more */ }
     throw err;
   }
   let exit: SessionExit | null = null;
@@ -86,12 +88,13 @@ export function startSession({
     // Whatever the session left running in its process group goes with it, which also lets stdout close.
     async reap() {
       group('SIGTERM');
-      if (!(await settlesWithin(closed, killGraceMs))) group('SIGKILL');
+      await settlesWithin(closed, killGraceMs);
+      group('SIGKILL');
       reapRun({ rootPid: child.pid, runId });
       rmSync(pidFile, { force: true });
     },
     running: () => !exit || groupAlive(child.pid!) || runLeft(runId),
-    lastStderrLine: () => lastLineOf(stderrLog, stderrFrom),
+    lastStderrLine: () => lastStderrLine,
   };
 }
 

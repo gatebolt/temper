@@ -42,8 +42,8 @@ before(async () => {
   safetyNet = { dir: join(stateDir, 'safety-net'), pkgDir: join(stateDir, 'safety-net', 'pkg') };
   keyFile = join(HOME, '.config', 'temper', 'kaneo');
   out = join(stateDir, 'cards', 'settings.json');
-  const made = writeSessionSettings({ out, clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337',
-    composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile });
+  const made = writeSessionSettings({ out, clone: loop, projectId: 'proj-1', boardAccess: 'write',
+    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile });
   assert.equal(made.settingsPath, out);
   settings = JSON.parse(await readFile(out, 'utf8'));
   const command = settings.hooks.PreToolUse[1].hooks[0].command;
@@ -70,8 +70,8 @@ test('the key file and safety net folder are denied', () => {
 test('card settings deny reading the bot login file', async () => {
   const botFile = join(HOME, '.config', 'temper', 'kaneo-bot');
   const file = join(base, 'bot-settings.json');
-  writeSessionSettings({ out: file, clone: loop, projectId: 'p', kaneoUrl: 'http://localhost:1337',
-    composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile });
+  writeSessionSettings({ out: file, clone: loop, projectId: 'p', boardAccess: 'write',
+    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile });
   const { deny } = JSON.parse(await readFile(file, 'utf8')).permissions;
   for (const secret of [botFile, `${botFile}.tmp`]) assert.ok(deny.includes(`Read(/${secret})`), secret);
 });
@@ -90,7 +90,7 @@ test('settings hold the safety net hook before the temper guard', () => {
 
 test('session settings refuse a Kaneo URL that does not parse', () => {
   assert.throws(() => writeSessionSettings({ out: join(base, 'run', 'bad.json'), clone: loop, projectId: 'proj-1',
-    kaneoUrl: 'not a url', stateDir, safetyNet, keyFile }), /the Kaneo URL is not a URL/);
+    kaneoUrl: 'not a url', boardAccess: 'write', stateDir, safetyNet, keyFile }), /the Kaneo URL is not a URL/);
 });
 
 test('hook registration', () => {
@@ -122,8 +122,8 @@ test('the hook command quotes paths with spaces and shell characters', async () 
 
 test('context file holds the watcher facts', async () => {
   const ctx = JSON.parse(await readFile(context, 'utf8'));
-  assert.deepEqual(ctx, { clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337', stateDir,
-    safetyNetDir: safetyNet.dir, mirrorsDir: join(base, 'mirrors') });
+  assert.deepEqual(ctx, { clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337',
+    boardAccess: 'write', stateDir, safetyNetDir: safetyNet.dir, mirrorsDir: join(base, 'mirrors') });
 });
 
 test('settings never contain the token', async () => {

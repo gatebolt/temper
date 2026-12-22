@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { redact } from './events.ts';
-import type { ModelTokens, Usage } from './relay.ts';
+import { promptTokensOf, type ModelTokens, type Usage } from './relay.ts';
 
 export const UPLOAD_LIMIT = 10 * 1024 * 1024;
 // Room under Kaneo's limit for anything it counts beyond the bytes themselves; a limit too small for that room
@@ -89,7 +89,7 @@ export function transcriptUsage(file: string): Usage | null {
   let output = 0;
   const n = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
   for (const { model, usage: u } of last.values()) {
-    const tokensIn = n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens);
+    const tokensIn = promptTokensOf(u) ?? 0;
     const tokensOut = n(u.output_tokens);
     const entry = (models[model] ??= { in: 0, out: 0 });
     entry.in += tokensIn;
@@ -98,6 +98,11 @@ export function transcriptUsage(file: string): Usage | null {
     output += tokensOut;
   }
   return { input_tokens: input, output_tokens: output, cost_usd: null, models };
+}
+
+export function sessionUsage(home: string, sessionId: string, env: NodeJS.ProcessEnv): Usage | null {
+  const file = findTranscript(home, sessionId, env);
+  return file ? transcriptUsage(file) : null;
 }
 
 // A transcript is JSONL: a secret holding a quote, a backslash or a control character is stored escaped.

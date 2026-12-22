@@ -1,0 +1,49 @@
+import { globSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { sessionSpawn, type Spawn } from '../watch/session-environment.ts';
+import type { CycleOptions, Options } from '../watch/types.ts';
+import { startMessage } from './core/start-message.ts';
+import type { Invocation, Model } from './core/types.ts';
+
+export type TeamContext = { options: CycleOptions; safetyNetDir: string; clone: string; projectId: string };
+export type RoleOrder = { invocation: Invocation; model: Model; worktree: string };
+
+const BRIEFS = new URL('./briefs/', import.meta.url);
+
+const brief = (name: string) => readFileSync(new URL(`${name}.md`, BRIEFS), 'utf8');
+
+export const roleStartMessage = (invocation: Invocation): string =>
+  startMessage({ shared: brief('shared'), role: brief(invocation.role) }, invocation);
+
+export function roleSessionFiles(options: Pick<Options, 'paths'>, sessionId: string) {
+  const file = (ending: string) => path.join(options.paths.cards, `${sessionId}.${ending}`);
+  return { settings: file('settings.json'), pid: file('pid'), stderr: file('stderr.log') };
+}
+
+export function deleteSettingsFiles({ paths }: Pick<Options, 'paths'>, sessionId: string): void {
+  for (const name of globSync(`${sessionId}.settings.*`, { cwd: paths.cards })) rmSync(path.join(paths.cards, name));
+}
+
+export function roleCommand(
+  { options, safetyNetDir, clone, projectId }: TeamContext,
+  { invocation, model, worktree }: RoleOrder,
+  { prompt, keyFile, temporaryFolder }: { prompt: string; keyFile: string; temporaryFolder: string },
+): Spawn {
+  const spawn = sessionSpawn(options, {
+    prompt,
+    ticket: invocation.ticket,
+    sessionId: invocation.sessionId,
+    projectId,
+    clone,
+    cwd: worktree,
+    settingsFile: roleSessionFiles(options, invocation.sessionId).settings,
+    safetyNetDir,
+    sessionKeyFile: keyFile,
+    boardAccess: 'read',
+  });
+  return {
+    ...spawn,
+    args: [...spawn.args, '--model', model.toLowerCase()],
+    env: { ...spawn.env, TMPDIR: temporaryFolder },
+  };
+}

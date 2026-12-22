@@ -7,6 +7,8 @@ import type { Env } from './paths.ts';
 const BOARD_NOT_FOR_CARDS = new Set(['workspaces', 'projects', 'project-create', 'project-link', 'project-rename',
   'projects-linked', 'project-find-grilling', 'go', 'column-delete-todo', 'columns-ensure',
   'columns-check', 'columns-fix', 'bot-role']);
+// An allow list, so a verb added to temper-board later stays closed to a read-only session.
+const BOARD_READ_VERBS = new Set(['card-get', 'card-comments', 'cards']);
 const KANEO_API = /\/api\/(task|project|column|comment|label|workspace|task-relation|activity|search|time-entry)\b/;
 export const HTTP_CLIENTS = new Set(['curl', 'wget', 'http', 'https', 'xh']);
 
@@ -16,6 +18,10 @@ export function checkTokenWords(words: string[]) {
 }
 
 export function checkBoard(args: string[], env: Env) {
+  if (env.boardAccess === 'read' && !BOARD_READ_VERBS.has(args[0])) {
+    deny('Only temper changes the board. You can read cards, but not move, label or comment on them. '
+      + 'Put what you want to say in your handoff.');
+  }
   if (BOARD_NOT_FOR_CARDS.has(args[0])) deny(`temper-board ${args[0]} is not for a card session`);
   if (args.some((a) => a === '--workspace' || a.startsWith('--workspace='))) {
     deny('temper-board --workspace is not for a card session');

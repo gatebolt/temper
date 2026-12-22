@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { findTranscript, keepTranscript, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
+import { findTranscript, keepTranscript, sessionUsage, transcriptUsage, uploadParts } from '../lib/transcripts.ts';
 import { readTree } from '../lib/agent-tree.ts';
 import { installFixture } from './helpers/agent-tree-fixtures.ts';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -61,6 +61,20 @@ test('findTranscript finds the session\'s file and returns null when there is no
   mkdirSync(join(config, 'projects', 'p'), { recursive: true });
   writeFileSync(join(config, 'projects', 'p', `${ID}.jsonl`), 'y');
   assert.equal(findTranscript(home, ID, { CLAUDE_CONFIG_DIR: config }), join(config, 'projects', 'p', `${ID}.jsonl`));
+});
+
+test('sessionUsage counts the tokens in the session\'s transcript', async () => {
+  const home = await temp();
+  const project = join(home, '.claude', 'projects', '-home-me-repo');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, `${ID}.jsonl`), message('msg_1', 'm', { input_tokens: 1, output_tokens: 2 }) + '\n');
+  assert.deepEqual(sessionUsage(home, ID, {}), {
+    input_tokens: 1, output_tokens: 2, cost_usd: null, models: { m: { in: 1, out: 2 } },
+  });
+});
+
+test('sessionUsage is null when the session has no transcript', async () => {
+  assert.equal(sessionUsage(await temp(), ID, {}), null);
 });
 
 test('keepTranscript copies it to transcripts/<ticket>/<session id>.jsonl', async () => {

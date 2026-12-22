@@ -8,10 +8,10 @@ import { safeGit, ticketBranches } from '../safe-git.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import type { Session } from '../session.ts';
 import { sessionEntry } from '../time-cost.ts';
-import { findTranscript, transcriptUsage } from '../transcripts.ts';
+import { sessionUsage } from '../transcripts.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
-import { ClaudeMissing } from './refusals.ts';
+import { missingClaude } from './refusals.ts';
 import type { CardRun, CardState, Ctx, CycleOptions, Job, Memo, Options } from './types.ts';
 import { writeJson } from './json-file.ts';
 import { sessionGone, setCurrent } from './status.ts';
@@ -139,14 +139,13 @@ export async function runCard(
     run.startHead = head;
     const failed = await session.spawned;
     if (failed) m.session = null;
-    if (failed && ['ENOENT', 'EACCES'].includes(failed.code as string))
-      throw new ClaudeMissing(`${how.command}: ${failed.code}`);
+    const missing = failed && missingClaude(how.command, failed.code);
+    if (missing) throw missing;
     let over = await supervise(o, ctx, job, head);
     await session.reap();
     if (!run.result) {
       try {
-        const file = findTranscript(o.env.HOME ?? o.home, run.sessionId, o.env);
-        run.usage = (file ? transcriptUsage(file) : null) ?? run.usage;
+        run.usage = sessionUsage(o.env.HOME ?? o.home, run.sessionId, o.env) ?? run.usage;
       } catch (err) {
         o.post(`${card.ticket} watch: note — tokens not read: ${redact(firstLine(err), o.secrets())}`);
       }

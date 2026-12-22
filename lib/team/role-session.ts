@@ -1,0 +1,180 @@
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { redact } from '../events.ts';
+import type { KeyRecord } from '../keys.ts';
+import type { Usage, Versions } from '../relay.ts';
+import { startSession, type Session, type SessionExit } from '../session.ts';
+import { sessionUsage, withJsonForms } from '../transcripts.ts';
+import { missingClaude } from '../watch/refusals.ts';
+import { firstLine } from '../watch/text.ts';
+import { notePathFor } from './core/card-files.ts';
+import type { ContextSize } from './core/context-size.ts';
+import { noteText } from './core/note.ts';
+import { sessionOutputReader, type OutputReader } from './core/session-output.ts';
+import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
+import type { RoleOrder, TeamContext } from './role-command.ts';
+
+export type SessionEnded = {
+  state: 'ended';
+  exit: SessionExit;
+  stoppedByWatcher: boolean;
+  reportedError: boolean | null;
+  errorText: string;
+  usage: Usage | null;
+  versions: Versions | null;
+  context: ContextSize;
+  keys: KeyRecord[];
+  startedAt: number;
+  endedAt: number;
+};
+export type SessionPoll = { state: 'running'; lastActivityAt: number; context: ContextSize } | SessionEnded;
+export type RoleSession = {
+  readonly order: RoleOrder;
+  readonly startMessage: string;
+  poll(): SessionPoll;
+  stop(): Promise<void>;
+};
+
+type Preparation = { team: TeamContext; order: RoleOrder; prompt: string; temporaryFolder: string };
+type RunningRole = { session: Session; output: OutputReader; startedAt: number; lastActivityAt: () => number };
+
+export async function startRole(team: TeamContext, order: RoleOrder): Promise<RoleSession> {
+  refuseUnusable(order);
+  const prompt = roleStartMessage(order.invocation);
+  const temporaryFolder = mkdtempSync(path.join(tmpdir(), `temper-${order.invocation.sessionId}-`));
+  const preparation = { team, order, prompt, temporaryFolder };
+  try {
+    writeNote(order);
+    return follow(preparation, await startProcess(preparation));
+  } catch (err) {
+    await cleanUp(preparation);
+    throw err;
+  }
+}
+
+function refuseUnusable({ invocation, worktree }: RoleOrder): void {
+  if (!statSync(worktree, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`the worktree ${worktree} is not a folder: make it before starting the ${invocation.role}`);
+  }
+  const expected = notePathFor(invocation);
+  if (invocation.note !== null && invocation.notePath !== expected) {
+    throw new Error(`the note path is ${invocation.notePath}, but this session's note belongs at ${expected}`);
+  }
+}
+
+function writeNote({ invocation, worktree }: RoleOrder): void {
+  if (invocation.note === null) return;
+  const file = path.join(worktree, invocation.notePath);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, noteText(invocation.note));
+}
+
+async function startProcess({ team, order, prompt, temporaryFolder }: Preparation): Promise<RunningRole> {
+  const { options, projectId } = team;
+  const { sessionId, ticket } = order.invocation;
+  const { file: keyFile } = await options.keys.sessionKey({ ticket, sessionId, projectId });
+  const command = roleCommand(team, order, { prompt, keyFile, temporaryFolder });
+  const { pid: pidFile, stderr: stderrLog } = roleSessionFiles(options, sessionId);
+  const output = sessionOutputReader();
+  const startedAt = options.now();
+  let lastActivityAt = startedAt;
+  const session = startSession({
+    ...command,
+    pidFile,
+    stderrLog,
+    secrets: options.secrets,
+    killGraceMs: options.limits.killGraceMs,
+    onLine: (line) => {
+      if (output.readLine(line).isActivity) lastActivityAt = options.now();
+    },
+  });
+  const failed = await session.spawned;
+  if (failed) {
+    throw missingClaude(command.command, failed.code) ?? new Error(`${command.command} did not start: ${failed.code}`);
+  }
+  return { session, output, startedAt, lastActivityAt: () => lastActivityAt };
+}
+
+function follow(preparation: Preparation, running: RunningRole): RoleSession {
+  const { session, output, startedAt, lastActivityAt } = running;
+  let end: SessionEnded | null = null;
+  let stoppedByWatcher = false;
+
+  const finished = session.exited.then(async (exit) => {
+    const endedAt = preparation.team.options.now();
+    await attempt(preparation, 'end what it left running', session.reap);
+    const facts = await finalFacts(preparation, running);
+    const keys = await cleanUp(preparation);
+    end = { state: 'ended', exit, stoppedByWatcher, ...facts, keys, startedAt, endedAt };
+  });
+
+  return {
+    order: preparation.order,
+    startMessage: preparation.prompt,
+    poll: () => end ?? { state: 'running', lastActivityAt: lastActivityAt(), context: output.context() },
+    async stop() {
+      if (session.exit === null) {
+        stoppedByWatcher = true;
+        await session.stop();
+      }
+      await finished;
+    },
+  };
+}
+
+async function finalFacts(preparation: Preparation, { session, output }: RunningRole) {
+  const { team, order } = preparation;
+  const { env, home, secrets } = team.options;
+  const usageInTranscript = () => sessionUsage(env.HOME ?? home, order.invocation.sessionId, env);
+  const report = output.finalReport();
+  const transcriptUsage = report ? null : await attempt(preparation, 'read its tokens', usageInTranscript);
+  return {
+    reportedError: report?.isError ?? null,
+    errorText: redact(errorTextOf(session, output), withJsonForms(secrets())),
+    usage: transcriptUsage ?? output.usage(),
+    versions: output.versions(),
+    context: output.context(),
+  };
+}
+
+function errorTextOf(session: Session, output: OutputReader): string {
+  const report = output.finalReport();
+  if (report?.isError === false) return '';
+  return report?.errorText || session.lastStderrLine() || output.lastStrayLine() || '';
+}
+
+async function cleanUp(preparation: Preparation): Promise<KeyRecord[]> {
+  const { order, temporaryFolder } = preparation;
+  const { options } = preparation.team;
+  const { sessionId } = order.invocation;
+  const deleteFolder = () => rm(temporaryFolder, { recursive: true, force: true });
+  const keyRecords = await attempt(preparation, 'end its key', () => options.keys.endSession(sessionId));
+  await attempt(preparation, 'delete its note', () => deleteNote(order));
+  await attempt(preparation, 'delete its temporary folder', deleteFolder);
+  await attempt(preparation, 'delete its settings files', () => deleteSettingsFiles(options, sessionId));
+  return keyRecords ?? [];
+}
+
+function deleteNote({ invocation, worktree }: RoleOrder): void {
+  if (invocation.note !== null) rmSync(path.join(worktree, invocation.notePath), { force: true });
+}
+
+async function attempt<T>(preparation: Preparation, action: string, run: () => T | Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (err) {
+    say(preparation, `could not ${action}: ${firstLine(err)}`);
+    return null;
+  }
+}
+
+function say({ team, order }: Preparation, note: string): void {
+  const { ticket, role } = order.invocation;
+  try {
+    team.options.post(`${ticket} ${role}: note — ${redact(note, team.options.secrets())}`);
+  } catch {
+    // A full disk refuses the event log: the clean-up still has to go on.
+  }
+}
