@@ -1,11 +1,11 @@
-import { DASH } from './line-parts.ts';
+import { DASH, LOCATION } from './line-parts.ts';
 import type { Finding, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
 type FindingPrefix = NonNullable<RoleSpec['findingPrefix']>;
 
 export const NO_FINDINGS = 'none';
 const FINDING = /^(blocking|minor): +(\S+) +(.+)$/;
-const LOCATED = /^([^\s:]+:\d+) +(.+)$/;
+const LOCATED = new RegExp(`^(${LOCATION}) +(.+)$`);
 const ANSWER = new RegExp(`^(\\S+) +(?:fixed|still +${DASH} +(.+))$`);
 const BLOCKING_SHAPE = '"blocking: <id> <file:line> <what>"';
 export const FINDING_SHAPES = `${BLOCKING_SHAPE} or "minor: <id> <what>"`;

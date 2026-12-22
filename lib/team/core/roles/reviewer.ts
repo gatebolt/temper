@@ -1,11 +1,9 @@
-import { repoPath } from '../line-parts.ts';
+import { fileOfLocation } from '../line-parts.ts';
 import type { BlockingFinding, DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [{ key: 'diff', shape: 'value', required: true }, VERDICT];
-
-const LINE_NUMBER = /:\d+$/;
 
 function diffProblem({ fields }: DoneHandoff, { reviewRange }: HandoffFacts): string | null {
   if (fields.diff === reviewRange) return null;
@@ -14,7 +12,7 @@ function diffProblem({ fields }: DoneHandoff, { reviewRange }: HandoffFacts): st
 
 function locationProblem(blocking: readonly BlockingFinding[], changedFiles: readonly string[]): string | null {
   for (const { id, location } of blocking) {
-    const file = repoPath(location.replace(LINE_NUMBER, ''));
+    const file = fileOfLocation(location);
     if (!changedFiles.includes(file)) return `findings: ${id} is in ${file}, which the reviewed range does not change`;
   }
   return null;
