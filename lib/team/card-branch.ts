@@ -1,21 +1,23 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { runGit } from '../safe-git.ts';
+import {
+  splitBySession,
+  withoutFilesFromBase,
+  withoutFilesOnlyOthersTouched,
+  type SessionCommit,
+} from './core/round-files.ts';
 import type { Refusal } from './core/types.ts';
 import { filesBetween } from './worktree-snapshots.ts';
 
 // `baseCommit`: the newest commit of the base branch that the round's work has.
-// `changedByBase`: the files the base branch had changed in what the round merged of it, if it merged any.
-// `changedBefore`: the files the card had changed before the round.
 export type Round = {
   worktree: string;
   startCommit: string;
   baseCommit: string;
-  changedByBase: readonly string[];
-  changedBefore: readonly string[];
+  filesMergedFromBase: readonly string[];
+  filesChangedBeforeRound: readonly string[];
 };
-
-type SessionCommit = { id: string; sessionIds: string[] };
 
 const SESSION_IDS = '%(trailers:key=Temper-Sessions,valueonly,separator=%x2C)';
 
@@ -43,35 +45,29 @@ export function roundSince(worktree: string, startCommit: string, base: string):
   const mergeBase = (one: string, other: string) => git(worktree, ['merge-base', one, other]).trim();
   const baseCommit = mergeBase('HEAD', `refs/remotes/origin/${base}`);
   const baseCommitAtStart = mergeBase(startCommit, baseCommit);
-  const changedByBase = filesBetween(worktree, baseCommitAtStart, baseCommit);
-  const changedBefore = filesBetween(worktree, baseCommitAtStart, startCommit);
-  return { worktree, startCommit, baseCommit, changedByBase, changedBefore };
+  return {
+    worktree,
+    startCommit,
+    baseCommit,
+    filesMergedFromBase: filesBetween(worktree, baseCommitAtStart, baseCommit),
+    filesChangedBeforeRound: filesBetween(worktree, baseCommitAtStart, startCommit),
+  };
 }
 
-// A file came from the base when the base changed it, the card had not, and it is still as the base has it. A file that
-// is as the base has it for any other reason is one where the round undid the card's own work.
 export function changedInRound(round: Round, tree = 'HEAD'): string[] {
-  const { worktree, startCommit, baseCommit, changedByBase, changedBefore } = round;
+  const { worktree, startCommit, baseCommit, filesMergedFromBase } = round;
   const changed = filesBetween(worktree, startCommit, tree);
-  if (changedByBase.length === 0) return changed;
-  const differsFromBase = new Set(filesBetween(worktree, baseCommit, tree));
-  const cardFiles = new Set(changedBefore);
-  const cameFromBase = new Set(changedByBase.filter((file) => !cardFiles.has(file) && !differsFromBase.has(file)));
-  return changed.filter((file) => !cameFromBase.has(file));
+  if (filesMergedFromBase.length === 0) return changed;
+  return withoutFilesFromBase(changed, { ...round, filesUnlikeBase: filesBetween(worktree, baseCommit, tree) });
 }
 
-// A file that both another session and this round touched counts, and so does one that no commit explains.
 export function changedInRoundNotOnlyByOthers(round: Round, roundSessionIds: readonly string[]): string[] {
   const { worktree, startCommit } = round;
-  const isFromAnotherSession = ({ sessionIds }: SessionCommit) =>
-    sessionIds.length > 0 && !sessionIds.some((id) => roundSessionIds.includes(id));
-  const commits = commitsIn(worktree, `${startCommit}..HEAD`);
-  const touchedByOthers = filesTouchedBy(worktree, commits.filter(isFromAnotherSession));
-  const touchedByRound = filesTouchedBy(
-    worktree,
-    commits.filter((commit) => !isFromAnotherSession(commit)),
-  );
-  return changedInRound(round).filter((file) => touchedByRound.has(file) || !touchedByOthers.has(file));
+  const { ofRound, ofOthers } = splitBySession(commitsIn(worktree, `${startCommit}..HEAD`), roundSessionIds);
+  return withoutFilesOnlyOthersTouched(changedInRound(round), {
+    byRound: filesTouchedBy(worktree, ofRound),
+    byOthers: filesTouchedBy(worktree, ofOthers),
+  });
 }
 
 function commitsIn(worktree: string, range: string): SessionCommit[] {
