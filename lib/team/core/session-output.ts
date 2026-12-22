@@ -1,4 +1,4 @@
-import { parseStreamLine, type Usage, type Versions } from '../../relay.ts';
+import { parseStreamLine, promptTokensOf, type Usage, type Versions } from '../../relay.ts';
 import { NO_CONTEXT, withCompaction, withPrompt, withWindow, type ContextSize } from './context-size.ts';
 
 export type ProcessEnd = {
@@ -36,7 +36,7 @@ type ClaudeEvent = {
   errors?: unknown;
 };
 
-type Heard = {
+type ReadSoFar = {
   context: ContextSize;
   usage: Usage | null;
   versions: Versions | null;
@@ -49,72 +49,66 @@ type Heard = {
   rateLimit: ProcessEnd['rateLimit'];
 };
 
-const textOr = (value: unknown) => (typeof value === 'string' ? value : null);
-const numberOr = (value: unknown) => (typeof value === 'number' ? value : null);
+const textOrNull = (value: unknown) => (typeof value === 'string' ? value : null);
+const numberOrNull = (value: unknown) => (typeof value === 'number' ? value : null);
 
-function promptTokens(event: ClaudeEvent): number {
-  const usage = event.message?.usage;
-  const parts = [usage?.input_tokens, usage?.cache_read_input_tokens, usage?.cache_creation_input_tokens];
-  return parts.reduce<number>((sum, part) => sum + (numberOr(part) ?? 0), 0);
-}
-
-function hearAssistant(heard: Heard, event: ClaudeEvent): void {
+function readAssistant(soFar: ReadSoFar, event: ClaudeEvent): void {
   if (event.parent_tool_use_id !== null) return;
-  heard.apiError = textOr(event.error);
-  heard.context = withPrompt(heard.context, promptTokens(event));
+  soFar.apiError = textOrNull(event.error);
+  soFar.context = withPrompt(soFar.context, promptTokensOf(event.message?.usage ?? {}) ?? 0);
 }
 
-function hearSystem(heard: Heard, event: ClaudeEvent): void {
-  if (event.subtype === 'init') heard.mainModel = textOr(event.model);
-  const tokensBefore = numberOr(event.compact_metadata?.pre_tokens);
+function readSystem(soFar: ReadSoFar, event: ClaudeEvent): void {
+  if (event.subtype === 'init') soFar.mainModel = textOrNull(event.model);
+  const tokensBefore = numberOrNull(event.compact_metadata?.pre_tokens);
   if (event.subtype === 'compact_boundary' && tokensBefore !== null) {
-    heard.context = withCompaction(heard.context, tokensBefore);
+    soFar.context = withCompaction(soFar.context, tokensBefore);
   }
 }
 
-function hearRateLimit(heard: Heard, event: ClaudeEvent): void {
+function readRateLimit(soFar: ReadSoFar, event: ClaudeEvent): void {
   const info = event.rate_limit_info;
-  const status = textOr(info?.status);
+  const status = textOrNull(info?.status);
   if (status === null) return;
-  heard.rateLimit = { status, resetsAt: numberOr(info?.resetsAt), errorCode: textOr(info?.errorCode) };
+  soFar.rateLimit = { status, resetsAt: numberOrNull(info?.resetsAt), errorCode: textOrNull(info?.errorCode) };
 }
 
 function errorTextOf(event: ClaudeEvent): string {
   if (!event.is_error) return '';
   const errors = Array.isArray(event.errors) ? event.errors.filter((error) => typeof error === 'string') : [];
-  return textOr(event.result) || errors.join('; ');
+  return textOrNull(event.result) || errors.join('; ');
 }
 
-function hearResult(heard: Heard, event: ClaudeEvent): void {
-  heard.resultIsError = Boolean(event.is_error);
-  heard.resultError = errorTextOf(event);
-  heard.apiStatus = numberOr(event.api_error_status);
-  const window = heard.mainModel === null ? null : numberOr(event.modelUsage?.[heard.mainModel]?.contextWindow);
-  if (window !== null) heard.context = withWindow(heard.context, window);
+function readResult(soFar: ReadSoFar, event: ClaudeEvent): void {
+  soFar.resultIsError = Boolean(event.is_error);
+  soFar.resultError = errorTextOf(event);
+  soFar.apiStatus = numberOrNull(event.api_error_status);
+  const window = soFar.mainModel === null ? null : numberOrNull(event.modelUsage?.[soFar.mainModel]?.contextWindow);
+  if (window !== null) soFar.context = withWindow(soFar.context, window);
 }
 
-const HEARERS = new Map<unknown, (heard: Heard, event: ClaudeEvent) => void>([
-  ['assistant', hearAssistant],
-  ['system', hearSystem],
-  ['rate_limit_event', hearRateLimit],
-  ['result', hearResult],
+const EVENT_READERS = new Map<unknown, (soFar: ReadSoFar, event: ClaudeEvent) => void>([
+  ['assistant', readAssistant],
+  ['system', readSystem],
+  ['rate_limit_event', readRateLimit],
+  ['result', readResult],
 ]);
 
-function hearLine(heard: Heard, text: string): { activity: boolean } {
+function readLine(soFar: ReadSoFar, text: string): { activity: boolean } {
   const { activity, usage, versions } = parseStreamLine(text, '');
   if (!activity) {
-    heard.strayLine = text.trim() || heard.strayLine;
+    soFar.strayLine = text.trim() || soFar.strayLine;
     return { activity };
   }
   const event: ClaudeEvent = JSON.parse(text);
-  heard.usage = usage ?? heard.usage;
-  heard.versions = versions ?? heard.versions;
-  HEARERS.get(event.type)?.(heard, event);
+  soFar.usage = usage ?? soFar.usage;
+  soFar.versions = versions ?? soFar.versions;
+  EVENT_READERS.get(event.type)?.(soFar, event);
   return { activity };
 }
 
 export function readOutput(): OutputReader {
-  const heard: Heard = {
+  const soFar: ReadSoFar = {
     context: NO_CONTEXT,
     usage: null,
     versions: null,
@@ -127,17 +121,17 @@ export function readOutput(): OutputReader {
     rateLimit: null,
   };
   return {
-    line: (text) => hearLine(heard, text),
-    context: () => heard.context,
-    usage: () => heard.usage,
-    versions: () => heard.versions,
+    line: (text) => readLine(soFar, text),
+    context: () => soFar.context,
+    usage: () => soFar.usage,
+    versions: () => soFar.versions,
     end: ({ stoppedByWatcher, lastErrorLine }) => ({
       stoppedByWatcher,
-      resultIsError: heard.resultIsError,
-      errorText: heard.resultError || lastErrorLine || heard.strayLine,
-      apiError: heard.apiError,
-      apiStatus: heard.apiStatus,
-      rateLimit: heard.rateLimit,
+      resultIsError: soFar.resultIsError,
+      errorText: soFar.resultError || lastErrorLine || soFar.strayLine,
+      apiError: soFar.apiError,
+      apiStatus: soFar.apiStatus,
+      rateLimit: soFar.rateLimit,
     }),
   };
 }
