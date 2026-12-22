@@ -24,7 +24,7 @@ A tool is anything outside the repo's tracked files: a binary, a key, the networ
 
 When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and name who should answer it, as your role text says. A question ends your session, so first look for the answer in the card, the repo and its docs.
 
-Some skills you load ask the user to choose. Nobody can answer here, so take the option the skill gives first and carry on. Keep a note of each such choice for your summary.
+Nobody can answer here. Where a loaded skill would ask the user, take its first option and record it as a ruling in your summary line.
 
 ## Finishing
 
@@ -32,4 +32,4 @@ Write your handoff last, at the path your rules give, in exactly the format they
 
 The team lead reads the stage of the card from committed handoffs, so commit yours. First commit your work. Then commit the handoff alone, in a commit of its own. The handoff sits in a folder git ignores, so add it with `git add -f`. Any other file your role writes in that folder, such as research notes, a design or a plan, is added the same way.
 
-Before you end, stop any background command or agent you started. The last line you print is your summary. It starts with one plain sentence that says what you did and how it came out. After that sentence, on the same line, name each choice you took from a skill. The team lead posts the line on the card, so print nothing after it.
+Before you end, stop any background command or agent you started. The last line you print is your summary. It starts with one plain sentence that says what you did and how it came out. After that sentence, on the same line, give each ruling. The team lead posts the line on the card, so print nothing after it.
