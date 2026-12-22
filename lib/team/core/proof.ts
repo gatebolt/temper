@@ -1,11 +1,9 @@
+import { DASH, repoPath } from './line-parts.ts';
 import type { Refusal } from './types.ts';
-
-export const DASH = '[—–]';
 
 const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
 const LOCATION_ITEM = new RegExp(`^[^\\s:]+:\\d+ ${DASH} .+$`);
 const STARTS_WITH_LOCATION = /^[^\s:]+:\d+/;
-const LEADING_DOT_SLASH = /^\.\//;
 
 export function readProofItem(item: string): { command: string; result: string } | Refusal {
   const match = PROOF_ITEM.exec(item.trim());
@@ -21,10 +19,6 @@ export function isLocationItem(item: string): boolean {
 
 export function startsLikeLocation(item: string): boolean {
   return STARTS_WITH_LOCATION.test(item.trim());
-}
-
-export function repoPath(path: string): string {
-  return path.replace(LEADING_DOT_SLASH, '');
 }
 
 export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {

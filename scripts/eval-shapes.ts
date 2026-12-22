@@ -1,4 +1,4 @@
-import type { Note } from '../lib/team/core/note.ts';
+import type { Note } from '../lib/team/core/types.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;

@@ -1,5 +1,5 @@
-import { withoutFencedBlocks } from './markdown.ts';
-import { DASH, repoPath } from './proof.ts';
+import { withoutFencedBlocksOrComments } from './markdown.ts';
+import { DASH, repoPath } from './line-parts.ts';
 import type { Refusal } from './types.ts';
 
 export type DesignFile = { path: string; change: 'new' | 'change'; job: string };
@@ -15,7 +15,7 @@ const SHAPE = `a file line is "${DESIGN_FILE_LINE}"`;
 
 export function readDesign(markdown: string, existingFiles: ReadonlySet<string>): DesignFile[] | Refusal {
   const files = new Map<string, DesignFile>();
-  const lines = withoutFencedBlocks(markdown.split('\n'));
+  const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
   if ('refused' in lines) return lines;
   for (const line of lines.map((raw) => raw.trim())) {
     if (!isMeantAsFileLine(line)) continue;

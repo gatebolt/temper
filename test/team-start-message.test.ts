@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Note } from '../lib/team/core/note.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import type { Invocation, Role } from '../lib/team/core/types.ts';
+import type { Invocation, Note, Role } from '../lib/team/core/types.ts';
 
 function invocation(role: Role, changes: Partial<Invocation> = {}): Invocation {
   return {

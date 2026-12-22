@@ -1,4 +1,4 @@
-import { FENCE_PLACEHOLDER, LIST_MARKER, QUOTE_MARKER, withoutFencedBlocks } from './markdown.ts';
+import { FENCE_PLACEHOLDER, LIST_MARKER, QUOTE_MARKER, withoutFencedBlocksOrComments } from './markdown.ts';
 
 export type ProseProblem = { kind: 'long-sentence' | 'banned-word' | 'unclosed-fence'; text: string };
 
@@ -58,15 +58,12 @@ const FIXED_PHRASES = [
 // Tier 1 of https://github.com/wshobson/agents/blob/9b7e23a38c2224c4e5d04bcda73b690a529f9e97/plugins/avoid-ai-writing/skills/avoid-ai-writing/references/word-tiers.md (MIT, Conor Bronsdon); qualified and context-dependent entries are left out on purpose.
 export const BANNED_WORDS: readonly string[] = [...INFLECTING, ...FIXED_PHRASES];
 
-// A phrase ending in one of these is led by its content word; any other ends with it.
-const PARTICLES: readonly string[] = ['as', 'into', 'to'];
+const TRAILING_PARTICLES: readonly string[] = ['as', 'into', 'to'];
 const BANNED = new RegExp(`(?<![\\w-])(?:${BANNED_WORDS.map(phrasePattern).join('|')})(?![\\w-])`, 'gi');
 const NOT_PROSE = new RegExp(`^\\s*(?:$|${FENCE_PLACEHOLDER}$|#{1,6}(?:\\s|$)|\\|)`);
 const INDENTED = /^(?: {4}|\t)/;
 const UNINDENTED = /^\S/;
 const FRONT_MATTER = /^---\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)(?=\r?\n|$)/;
-// Fenced blocks and code spans are matched too, so that a comment marker written as code is kept.
-const CODE_OR_COMMENT = /(^[ \t>*+\-\d.)]*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?\n[ \t>]*\2|`[^`\n]*`)|<!--[\s\S]*?-->/gm;
 const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
 const LINK_TARGET = /\]\([^()\s]*(?:\s+"[^"]*")?\)/g;
 // Leaves the punctuation after a URL, which may end its sentence.
@@ -75,18 +72,13 @@ const SENTENCE_BREAK = /(?<=[.!?])\s+/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 export function proseProblems(markdown: string): ProseProblem[] {
-  const uncommented = withoutComments(withoutFrontMatter(markdown));
-  const lines = withoutFencedBlocks(uncommented.split('\n'));
+  const lines = withoutFencedBlocksOrComments(withoutFrontMatter(markdown).split('\n'));
   if ('refused' in lines) return [{ kind: 'unclosed-fence', text: lines.refused }];
   return readBlocks(lines).flatMap(sentencesIn).flatMap(sentenceProblems);
 }
 
 function withoutFrontMatter(markdown: string): string {
   return markdown.replace(FRONT_MATTER, blanked);
-}
-
-function withoutComments(markdown: string): string {
-  return markdown.replace(CODE_OR_COMMENT, (match, code: string | undefined) => code ?? blanked(match));
 }
 
 // Blanked rather than removed, so that later line numbers still match the file.
@@ -126,8 +118,13 @@ function sentenceProblems(sentence: string): ProseProblem[] {
 function phrasePattern(phrase: string): string {
   const words = phrase.split(' ');
   if (FIXED_PHRASES.includes(phrase)) return words.join('\\s+');
-  const content = PARTICLES.includes(words[words.length - 1]) ? 0 : words.length - 1;
-  return words.map((word, index) => (index === content ? inflectedPattern(word) : word)).join('\\s+');
+  const inflecting = inflectingWordIndex(words);
+  return words.map((word, index) => (index === inflecting ? inflectedPattern(word) : word)).join('\\s+');
+}
+
+function inflectingWordIndex(words: readonly string[]): number {
+  const endsInParticle = TRAILING_PARTICLES.includes(words[words.length - 1]);
+  return endsInParticle ? 0 : words.length - 1;
 }
 
 function inflectedPattern(word: string): string {

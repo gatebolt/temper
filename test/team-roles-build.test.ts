@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import type { Note } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { HandoffFacts } from '../lib/team/core/types.ts';
+import type { HandoffFacts, Note } from '../lib/team/core/types.ts';
 
 const facts: HandoffFacts = {
   ...STORY_FACTS,

@@ -21,6 +21,11 @@ test('readDesign: file lines are read and every other line is ignored', () => {
   ]);
 });
 
+test('readDesign: a file line in an HTML comment is skipped', () => {
+  const markdown = 'lib/csv.ts — new — writes the rows\n<!-- lib/b.ts — new — x -->\n<!--\nlib/c.ts new\n-->\n';
+  assert.deepEqual(readDesign(markdown, EXISTING), [{ path: 'lib/csv.ts', change: 'new', job: 'writes the rows' }]);
+});
+
 for (const [what, line] of [
   ['another change word', 'lib/csv.ts — added — writes'],
   ['a capitalised change word', 'lib/csv.ts — New — writes'],

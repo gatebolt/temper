@@ -1,4 +1,4 @@
-import { DASH } from './proof.ts';
+import { DASH } from './line-parts.ts';
 import type { Finding, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
 type FindingPrefix = NonNullable<RoleSpec['findingPrefix']>;

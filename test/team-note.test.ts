@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf, noteText, type Note } from '../lib/team/core/note.ts';
+import { findingIdsOf, noteText } from '../lib/team/core/note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Finding, HandoffFacts } from '../lib/team/core/types.ts';
+import type { Finding, HandoffFacts, Note } from '../lib/team/core/types.ts';
 
 const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;
 

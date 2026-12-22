@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readProofItem, repoPath, testFilesIn } from '../lib/team/core/proof.ts';
+import { readProofItem, testFilesIn } from '../lib/team/core/proof.ts';
 
 for (const dash of ['—', '–']) {
   test(`readProofItem: ${dash} separates the command from the result`, () => {
@@ -45,13 +45,4 @@ test('testFilesIn: the changed files the command names, in its order, once each'
 
 test('testFilesIn: only a whole token names a file', () => {
   assert.deepEqual(testFilesIn('node --test test/a.test.ts.bak x/test/a.test.ts', ['test/a.test.ts']), []);
-});
-
-test('repoPath: only a leading ./ is dropped', () => {
-  assert.deepEqual(['./lib/a.ts', 'lib/a.ts', '../lib/a.ts', 'lib/./a.ts'].map(repoPath), [
-    'lib/a.ts',
-    'lib/a.ts',
-    '../lib/a.ts',
-    'lib/./a.ts',
-  ]);
 });

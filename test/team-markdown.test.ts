@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { withoutFencedBlocks } from '../lib/team/core/markdown.ts';
+import { withoutFencedBlocksOrComments } from '../lib/team/core/markdown.ts';
 
 for (const [what, lines, kept] of [
   ['a backtick fence with a language', ['a', '```ts', 'b', '```', 'c'], ['a', '```', 'c']],
@@ -23,13 +23,31 @@ for (const [what, lines, kept] of [
   ['a fence line with text, which closes nothing', ['```', '``` not the end', 'b', '```', 'c'], ['```', 'c']],
   ['inline code of three backticks', ['```a``` is code', 'b'], ['```a``` is code', 'b']],
 ] as const) {
-  test(`withoutFencedBlocks: ${what}`, () => {
-    assert.deepEqual(withoutFencedBlocks(lines), kept);
+  test(`withoutFencedBlocksOrComments: ${what}`, () => {
+    assert.deepEqual(withoutFencedBlocksOrComments(lines), kept);
   });
 }
 
-test('withoutFencedBlocks: a fence never closed is refused, naming the line that opened it', () => {
-  assert.deepEqual(withoutFencedBlocks(['a', '```', 'b']), {
+test('withoutFencedBlocksOrComments: a fence never closed is refused, naming the line that opened it', () => {
+  assert.deepEqual(withoutFencedBlocksOrComments(['a', '```', 'b']), {
     refused: 'the code block opened on line 2 is never closed',
   });
 });
+
+for (const [what, lines, kept] of [
+  ['a comment within a line', ['a <!-- b --> c'], ['a  c']],
+  [
+    'a comment over several lines, blanked so later lines keep their numbers',
+    ['a', '<!--', 'b', '-->', 'c'],
+    ['a', '', '', '', 'c'],
+  ],
+  ['text after a comment that ends mid-line', ['<!-- a', 'b --> c'], ['', ' c']],
+  ['a fence line in a comment, which opens nothing', ['<!--', '```', '-->', 'c'], ['', '', '', 'c']],
+  ['a comment opener in a fenced block, which opens nothing', ['```', '<!--', '```', 'c -->'], ['```', 'c -->']],
+  ['a comment opener written as code', ['`<!--` b -->'], ['`<!--` b -->']],
+  ['a comment opener never closed, which is text', ['a <!-- b', 'c'], ['a <!-- b', 'c']],
+] as const) {
+  test(`withoutFencedBlocksOrComments: ${what}`, () => {
+    assert.deepEqual(withoutFencedBlocksOrComments(lines), kept);
+  });
+}

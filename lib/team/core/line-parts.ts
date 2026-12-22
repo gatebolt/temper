@@ -1,0 +1,7 @@
+export const DASH = '[—–]';
+
+const LEADING_DOT_SLASH = /^\.\//;
+
+export function repoPath(path: string): string {
+  return path.replace(LEADING_DOT_SLASH, '');
+}

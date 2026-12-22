@@ -13,6 +13,12 @@ function task(n: number, ...lines: string[]): string {
 
 const WHOLE = task(1, MODEL, FILES, CRITERIA);
 
+test('readPlan: a task heading in an HTML comment is skipped', () => {
+  const read = readPlan(`<!-- ### Task 2: later -->\n${WHOLE}\n<!--\nTask two: later\n-->`, AGAINST);
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.equal(read.length, 1);
+});
+
 test('readPlan: each task is read, with free text around its fixed lines', () => {
   const markdown = [
     '# Plan',

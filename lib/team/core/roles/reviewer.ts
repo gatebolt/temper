@@ -1,4 +1,4 @@
-import { repoPath } from '../proof.ts';
+import { repoPath } from '../line-parts.ts';
 import type { BlockingFinding, DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';

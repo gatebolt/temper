@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
-import { NOTE_PREFIXES, type Note } from '../lib/team/core/note.ts';
+import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
@@ -13,6 +13,7 @@ import {
   ROLES,
   type HandoffFacts,
   type Invocation,
+  type Note,
   type Role,
   type RoleContext,
   type RoleSpec,

@@ -1,6 +1,6 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { missingProblem } from '../key-shape.ts';
-import { DASH, repoPath } from '../proof.ts';
+import { DASH, repoPath } from '../line-parts.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT, commitProblem } from './field-checks.ts';

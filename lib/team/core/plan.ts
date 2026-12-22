@@ -1,5 +1,5 @@
-import { withoutFencedBlocks } from './markdown.ts';
-import { DASH, repoPath } from './proof.ts';
+import { withoutFencedBlocksOrComments } from './markdown.ts';
+import { DASH, repoPath } from './line-parts.ts';
 import type { Model, Refusal } from './types.ts';
 
 export type PlanTask = { n: number; name: string; model: Model; reason: string; files: string[]; criteria: string[] };
@@ -46,7 +46,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
 
 function readSections(markdown: string): Section[] | Refusal {
   const sections: Section[] = [];
-  const lines = withoutFencedBlocks(markdown.split('\n'));
+  const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
   if ('refused' in lines) return lines;
   for (const line of lines.map((raw) => raw.trimEnd())) {
     const heading = TASK_HEADING.exec(line);

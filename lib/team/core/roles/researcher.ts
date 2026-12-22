@@ -1,5 +1,5 @@
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../proof.ts';
+import { DASH } from '../line-parts.ts';
 import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 

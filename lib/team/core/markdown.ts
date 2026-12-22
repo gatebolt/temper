@@ -8,28 +8,68 @@ export const FENCE_PLACEHOLDER = '```';
 
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
+const COMMENT_OPEN = '<!--';
+const COMMENT_CLOSE = '-->';
+// Code spans are matched too, so that a comment opener written as code stays text.
+const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
 
 type Fence = { marks: string; line: number; quoted: boolean };
+type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
 
-export function withoutFencedBlocks(lines: readonly string[]): string[] | Refusal {
-  const kept: string[] = [];
-  let open: Fence | null = null;
+// Lines inside a comment are blanked rather than removed, so that later line numbers still match the file.
+export function withoutFencedBlocksOrComments(lines: readonly string[]): string[] | Refusal {
+  const reading: Reading = { kept: [], fence: null, inComment: false };
   for (const [index, line] of lines.entries()) {
-    if (open?.quoted && !QUOTE_MARKER.test(line)) open = null;
-    if (open !== null) {
-      if (closes(line, open)) open = null;
-      continue;
-    }
-    const marks = FENCE.exec(line.replace(QUOTE_MARKER, '').replace(LIST_MARKER, ''))?.[1];
-    if (marks === undefined) kept.push(line);
-    else {
-      open = { marks, line: index + 1, quoted: QUOTE_MARKER.test(line) };
-      kept.push(line.slice(0, line.indexOf(marks)) + FENCE_PLACEHOLDER);
-    }
+    if (reading.fence?.quoted && !QUOTE_MARKER.test(line)) reading.fence = null;
+    if (reading.fence === null) readLine(reading, line, () => closesLater(lines, index), index + 1);
+    else if (closes(line, reading.fence)) reading.fence = null;
   }
-  return open === null || open.quoted
+  const { kept, fence } = reading;
+  return fence === null || fence.quoted
     ? kept
-    : { refused: `the code block opened on line ${open.line} is never closed` };
+    : { refused: `the code block opened on line ${fence.line} is never closed` };
+}
+
+function readLine(reading: Reading, line: string, isClosedLater: () => boolean, lineNumber: number): void {
+  const text = reading.inComment ? afterComment(line) : line;
+  reading.inComment = text === null;
+  if (text === null) {
+    reading.kept.push('');
+    return;
+  }
+  const marks = FENCE.exec(text.replace(QUOTE_MARKER, '').replace(LIST_MARKER, ''))?.[1];
+  if (marks === undefined) {
+    const uncommented = withoutLineComments(text, isClosedLater);
+    reading.inComment = uncommented.opensComment;
+    reading.kept.push(uncommented.text);
+  } else {
+    reading.fence = { marks, line: lineNumber, quoted: QUOTE_MARKER.test(text) };
+    reading.kept.push(text.slice(0, text.indexOf(marks)) + FENCE_PLACEHOLDER);
+  }
+}
+
+function afterComment(line: string): string | null {
+  const end = line.indexOf(COMMENT_CLOSE);
+  return end === -1 ? null : line.slice(end + COMMENT_CLOSE.length);
+}
+
+// A comment opener with no closer after it is text, as it is in HTML.
+function withoutLineComments(line: string, isClosedLater: () => boolean): { text: string; opensComment: boolean } {
+  const start = commentStart(line);
+  if (start === -1) return { text: line, opensComment: false };
+  const end = line.indexOf(COMMENT_CLOSE, start + COMMENT_OPEN.length);
+  if (end !== -1)
+    return withoutLineComments(line.slice(0, start) + line.slice(end + COMMENT_CLOSE.length), isClosedLater);
+  return isClosedLater() ? { text: line.slice(0, start), opensComment: true } : { text: line, opensComment: false };
+}
+
+function commentStart(line: string): number {
+  const opener = [...line.matchAll(CODE_SPAN_OR_COMMENT_OPEN)].find(([found]) => found === COMMENT_OPEN);
+  return opener?.index ?? -1;
+}
+
+function closesLater(lines: readonly string[], index: number): boolean {
+  return lines.slice(index + 1).some((line) => line.includes(COMMENT_CLOSE));
 }
 
 function closes(line: string, open: Fence): boolean {

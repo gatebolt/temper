@@ -1,6 +1,5 @@
-import type { Note } from '../note.ts';
 import { testFilesIn } from '../proof.ts';
-import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
+import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT, commitProblem } from './field-checks.ts';
 
