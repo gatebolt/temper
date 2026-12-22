@@ -58,3 +58,32 @@ test('testFilesIn: the changed files the command names, in its order, once each'
 test('testFilesIn: only a whole token names a file', () => {
   assert.deepEqual(testFilesIn('node --test test/a.test.ts.bak x/test/a.test.ts', ['test/a.test.ts']), []);
 });
+
+for (const [what, command, planned] of [
+  ['a relative folder', 'cd pkg && node --test test/a.test.js', 'pkg/test/a.test.js'],
+  ['a folder written with ./ and a closing slash', 'cd ./pkg/ && node --test ./test/a.test.js', 'pkg/test/a.test.js'],
+  ['a quoted folder', 'cd "my app" && node --test test/a.test.js', 'my app/test/a.test.js'],
+  ['a path that climbs out of the folder', 'cd pkg && node --test ../test/a.test.js', 'test/a.test.js'],
+  ['two folder changes', 'cd packages && cd a && node --test test/a.test.js', 'packages/a/test/a.test.js'],
+  ['a second folder beside the first', 'cd packages/a && cd ../b && node --test a.test.js', 'packages/b/a.test.js'],
+  ['the worktree itself', 'cd /work/tree && node --test test/a.test.js', 'test/a.test.js'],
+  ['an absolute folder in the worktree', 'cd /work/tree/pkg && node --test test/a.test.js', 'pkg/test/a.test.js'],
+  ['a folder worked out by a command', 'cd $(git rev-parse --show-toplevel) && node --test a.test.js', 'a.test.js'],
+  ['a folder in the home', 'cd ~/tree && node --test test/a.test.js', 'test/a.test.js'],
+] as const) {
+  test(`testFilesIn: a file is found from ${what}`, () => {
+    assert.deepEqual(testFilesIn(command, ['lib/a.js', planned]), [planned]);
+  });
+}
+
+for (const [what, command, planned] of [
+  ['another package', 'cd other && node --test test/a.test.js', 'pkg/test/a.test.js'],
+  ['another package, by its absolute folder', 'cd /work/other && node --test test/a.test.js', 'pkg/test/a.test.js'],
+  ['a package, when the plan means the root', 'cd pkg && node --test test/a.test.js', 'test/a.test.js'],
+  ['a folder whose name only ends the same', 'cd /work/my-pkg && node --test a.test.js', 'pkg/a.test.js'],
+  ['the root, when the plan means a package', 'node --test test/a.test.js', 'pkg/test/a.test.js'],
+] as const) {
+  test(`testFilesIn: a file of the same name in ${what} is not the planned one`, () => {
+    assert.deepEqual(testFilesIn(command, [planned]), []);
+  });
+}

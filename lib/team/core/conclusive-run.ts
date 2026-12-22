@@ -31,6 +31,11 @@ export function runsSeveralCommands(written: string): boolean {
   return commands.length - folderChangesBefore(commands) > 1;
 }
 
+// The folder a command changes to before it does anything else, or '' when it changes to none.
+export function folderChangedTo(written: string): string {
+  return folderOf(shellCommands(written));
+}
+
 function folderChangesBefore(commands: readonly ShellCommand[]): number {
   const first = commands.findIndex((command) => !isFolderChange(command));
   return first === -1 ? commands.length : first;

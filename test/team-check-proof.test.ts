@@ -62,6 +62,13 @@ test('an Engineer who worked test first has no problem', () => {
   assert.equal(engineer([failedFirst, passedLast]), null);
 });
 
+test("an Engineer who worked test first in a package's folder has no problem", () => {
+  const command = 'cd pkg && node --test test/a.test.ts';
+  const runs = [run(command, 'failed', ['pkg/test/a.test.ts']), run(command, 'passed', ['pkg/a.ts'])];
+  const proof = [mustFail(command), mustPass(command)];
+  assert.equal(problem('engineer', proof, runs, { testFiles: ['pkg/test/a.test.ts'] }), null);
+});
+
 test('a skill that was not loaded is refused by name', () => {
   const runs = [failedFirst, passedLast];
   assert.deepEqual(problem('engineer', STORY, runs, { skills: ['temper:stack-skills'] }), {

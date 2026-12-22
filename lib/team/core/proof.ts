@@ -1,4 +1,6 @@
+import { folderChangedTo } from './conclusive-run.ts';
 import { DASH, LOCATION, repoPath } from './line-parts.ts';
+import { pathFrom } from './paths.ts';
 import type { Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
@@ -8,6 +10,8 @@ export const BARE_COMMAND = 'bare, with no backticks and no pipe';
 const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
 const LOCATION_ITEM = new RegExp(`^${LOCATION} ${DASH} .+$`);
 const STARTS_WITH_LOCATION = new RegExp(`^${LOCATION}`);
+// Only the shell knows where these are: an absolute folder, one in the home, or one it works out.
+const FOLDER_OUTSIDE_THE_TEXT = /^[/~]|\$/;
 
 export function readProofItem(item: string): { command: string; result: string } | Refusal {
   const match = PROOF_ITEM.exec(item.trim());
@@ -26,6 +30,13 @@ export function startsLikeLocation(item: string): boolean {
 }
 
 export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
-  const named = new Set(command.split(/\s+/).map(repoPath));
-  return [...named].filter((token) => changedFiles.includes(token));
+  const folder = folderChangedTo(command);
+  const named = command.split(/\s+/).flatMap((word) => changedFiles.filter((file) => isNamedBy(word, folder, file)));
+  return [...new Set(named)];
+}
+
+function isNamedBy(word: string, folder: string, file: string): boolean {
+  if (folder === '') return repoPath(word) === file;
+  const path = pathFrom(folder, word);
+  return FOLDER_OUTSIDE_THE_TEXT.test(folder) ? path.endsWith(`/${file}`) : path === file;
 }
