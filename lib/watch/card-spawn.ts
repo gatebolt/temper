@@ -1,18 +1,12 @@
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { redact } from '../events.ts';
-import { cardHookEnv } from '../card-hooks.ts';
-import { botFilePath, keyFilePath } from '../keyfile.ts';
-import { hooksDir, mirrorsDir, trashDir, wrapperDir } from '../paths.ts';
 import { parseStreamLine } from '../relay.ts';
-import { withoutSecrets } from '../safe-git.ts';
-import { writeSessionSettings } from '../settings.ts';
-import { composeProjectFor } from '../docker-cleanup.ts';
 import { startSession } from '../session.ts';
 import type { CardRun, CardState, Ctx, CycleOptions, Memo, Options } from './types.ts';
 import { setCurrent } from './status.ts';
 import { addFixRound } from './card-state.ts';
-import { claudeArgs, writeCardGitConfig, writeHooks, writeWrappers } from './session-environment.ts';
+import { sessionSpawn, type Spawn } from './session-environment.ts';
 
 // The shapes skills/card's progress and fix lines use, relayed with the ticket.
 const PROGRESS_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: .+ — /;
@@ -22,27 +16,7 @@ export const FIX_LINE = /^[A-Z][A-Z0-9-]*-\d+ [a-z][\w-]*: fixes — round\b/;
 const cardSettingsPath = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.settings.json`);
 const cardPidFile = (o: Options, ticket: string) => path.join(o.paths.cards, `${ticket}.pid`);
 
-function writeCardSettings(o: Options, m: Memo, ctx: Ctx, card: Card) {
-  return writeSessionSettings({
-    out: cardSettingsPath(o, card.ticket),
-    clone: ctx.clone,
-    projectId: ctx.projectId,
-    boardAccess: 'write',
-    kaneoUrl: o.kaneo.url,
-    composeProject: composeProjectFor(card.ticket, 'card'),
-    stateDir: o.paths.state,
-    mirrorsDir: mirrorsDir(o.home),
-    trashDir: trashDir(o.home),
-    protectedDirs: [wrapperDir(o.home), hooksDir(o.home)],
-    safetyNet: { dir: o.paths.safetyNet, pkgDir: m.safetyNet as string },
-    keyFile: keyFilePath(o.home),
-    botFile: botFilePath(o.home),
-  });
-}
-
-type Spawn = { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
-
-export function onVm(
+export const onVm = (
   o: CycleOptions,
   m: Memo,
   ctx: Ctx,
@@ -50,29 +24,19 @@ export function onVm(
   prompt: string,
   run: CardRun,
   keyFile: string,
-): Spawn {
-  const { settingsPath, envFile } = writeCardSettings(o, m, ctx, card);
-  const wrappers = writeWrappers(o);
-  // No Kaneo key in the session's environment, where /proc/<pid>/environ would show it: temper-board reads the
-  // session's own key file.
-  return {
-    command: o.claude,
-    args: [...claudeArgs(prompt, run.sessionId, settingsPath), '--plugin-dir', o.pluginDir],
+): Spawn =>
+  sessionSpawn(o, {
+    prompt,
+    ticket: card.ticket,
+    sessionId: run.sessionId,
+    projectId: ctx.projectId,
+    clone: ctx.clone,
     cwd: ctx.clone,
-    env: {
-      ...withoutSecrets(o.env),
-      PATH: `${wrappers}:${o.env.PATH ?? ''}`,
-      TEMPER_KANEO_PROJECT: ctx.projectId,
-      TEMPER_CARD: card.ticket,
-      CLAUDE_ENV_FILE: envFile,
-      GIT_CONFIG_GLOBAL: writeCardGitConfig(o),
-      GIT_CONFIG_NOSYSTEM: '1',
-      ...cardHookEnv(writeHooks(o)),
-      TEMPER_KANEO_KEY_FILE: keyFile,
-      TEMPER_SESSION_ID: run.sessionId,
-    },
-  };
-}
+    settingsFile: cardSettingsPath(o, card.ticket),
+    boardAccess: 'write',
+    safetyNetDir: m.safetyNet as string,
+    keyFile,
+  });
 
 export function startCard(o: CycleOptions, m: Memo, card: Card, run: CardRun, state: CardState, how: Spawn) {
   const session = startSession({

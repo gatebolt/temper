@@ -20,6 +20,10 @@ export class ClaudeMissing extends Error {
   }
 }
 
+// Null when the program was found and could not be started for another reason.
+export const missingClaude = (command: string, code: unknown): ClaudeMissing | null =>
+  code === 'ENOENT' || code === 'EACCES' ? new ClaudeMissing(`${command}: ${code}`) : null;
+
 export class VersionChanged extends Error {
   declare from: string;
   declare to: string;

@@ -100,6 +100,12 @@ export function transcriptUsage(file: string): Usage | null {
   return { input_tokens: input, output_tokens: output, cost_usd: null, models };
 }
 
+// Null when the session has no transcript, or one in which nothing counted.
+export function sessionUsage(home: string, sessionId: string, env: NodeJS.ProcessEnv): Usage | null {
+  const file = findTranscript(home, sessionId, env);
+  return file ? transcriptUsage(file) : null;
+}
+
 // A transcript is JSONL: a secret holding a quote, a backslash or a control character is stored escaped.
 export const withJsonForms = (secrets: string[]) => secrets.filter(Boolean)
   .flatMap((s) => [s, JSON.stringify(s).slice(1, -1)]).filter((s, i, all) => all.indexOf(s) === i);

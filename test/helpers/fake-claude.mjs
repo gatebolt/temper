@@ -7,7 +7,8 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 
 // A stand-in for `claude -p "/temper:card <ticket> [resume] base=<branch>"`. It appends {pid, argv, cwd, env} as one JSON
 // line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the ticket:
-// the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Actions:
+// the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Any other prompt is a role's start message:
+// its session id takes the ticket's place in these keys. Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
 //   {result: usage}         a result event carrying that usage
@@ -30,29 +31,46 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
 //   {tree: {file, dir}}     the session's transcript is a copy of `file`, and `dir` is copied beside it as <session id>/
 //   {transcript: text}      the session's transcript is exactly this text, from now on
+//   {prompt: tokens}        an assistant message whose prompt held that many tokens
+//   {compact: preTokens}    the context is compacted, from that many tokens
+//   {handoff: text, commit: boolean}  the text at the handoff path the start message gives, committed alone or not at all
+//   {bash: command}         a Bash call: the settings' PreToolUse hooks, then the command unless one of them blocks it
+//   {skill: name}           a Skill call that loads the skill
+//   {noLog: true}           the session has no transcript, from now on
+//   {unreadableLog: true}   a folder is in the place of its transcript, from now on
 // Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
-// every event it prints, and each sh action's output as a tool result.
+// every event it prints, and each sh action's output as a tool result. The entries of prompt, compact, bash and skill
+// have the shape of a real transcript's.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-// Every git here goes through the tests' hermetic wrapper: a named repo under a temp root, no GIT_DIR.
-const { hermeticGit } = await import(pathToFileURL(${JSON.stringify(HERMETIC)}).href);
-
 const argv = process.argv.slice(2);
-const [, ticket] = argv[1].split(' ');
+const sessionIdIn = (args) => args[args.indexOf('--session-id') + 1];
+const isForCard = (args) => args[1].startsWith('/temper:card ');
+const keyOf = (args) => (isForCard(args) ? args[1].split(' ')[1] : sessionIdIn(args));
+const key = keyOf(argv);
+const isCard = isForCard(argv);
+const ticket = isCard ? key : process.env.TEMPER_CARD;
+// Every git here goes through the tests' hermetic wrapper: a named repo under a temp root, no GIT_DIR. It takes the temp
+// root from TMPDIR as it loads, and a role's own TMPDIR is a folder in that root.
+const givenTemp = process.env.TMPDIR;
+if (!isCard) process.env.TMPDIR = dirname(givenTemp);
+const { hermeticGit } = await import(pathToFileURL(${JSON.stringify(HERMETIC)}).href);
+if (!isCard) process.env.TMPDIR = givenTemp;
 const base = argv[1].match(/ base=(\S+)/)?.[1];
 const log = process.env.FAKE_CLAUDE_LOG;
 const previous = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
-const run = previous.filter((c) => c.argv[1].split(' ')[1] === ticket).length + 1;
+const run = previous.filter((c) => keyOf(c.argv) === key).length + 1;
 appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
-const actions = script[ticket + '#' + run] ?? script[ticket] ?? script['*'] ?? [];
+const actions = script[key + '#' + run] ?? script[key] ?? script['*'] ?? [];
 
 const hasSession = argv.includes('--session-id');
-const sessionId = argv[argv.indexOf('--session-id') + 1];
+const sessionId = sessionIdIn(argv);
 const transcriptDir = join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
 const transcript = join(transcriptDir, sessionId + '.jsonl');
 let transcriptGiven = false;
@@ -74,8 +92,78 @@ const hooksPath = () => {
 };
 let worktree = process.cwd();
 
+let lastEntry = null;
+const logEntry = (entry) => {
+  const uuid = randomUUID();
+  record({ parentUuid: lastEntry, isSidechain: false, ...entry, uuid, timestamp: new Date().toISOString(), userType: 'external', entrypoint: 'sdk-cli', cwd: process.cwd(), sessionId, version: '2.1.355', gitBranch: 'main' });
+  lastEntry = uuid;
+};
+const print = (event) => process.stdout.write(JSON.stringify({ ...event, session_id: sessionId, uuid: randomUUID() }) + '\\n');
+const newId = (prefix) => prefix + randomUUID().replaceAll('-', '');
+const say = (content, tokens = 1) => {
+  const usage = { input_tokens: tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
+  const message = { model: 'claude-fake', id: newId('msg_'), type: 'message', role: 'assistant', content: [content], usage };
+  logEntry({ type: 'assistant', message });
+  print({ type: 'assistant', message, parent_tool_use_id: null });
+};
+const call = (name, input) => {
+  const id = newId('toolu_');
+  say({ type: 'tool_use', id, name, input, caller: { type: 'direct' } });
+  return id;
+};
+const answer = (id, content, toolUseResult, fields = {}) => {
+  const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...fields }] };
+  logEntry({ type: 'user', message, toolUseResult });
+  print({ type: 'user', message, parent_tool_use_id: null });
+};
+const fail = (id, content) => answer(id, content, 'Error: ' + content, { is_error: true });
+// Why a hook blocks the call, or null.
+const blockedBy = ({ command, onFailure }, input) => {
+  const ran = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(input), encoding: 'utf8' });
+  if (ran.status !== 0) return ran.status === 2 || onFailure === 'block' ? ran.stderr.trim() : null;
+  const said = ran.stdout.trim() ? JSON.parse(ran.stdout).hookSpecificOutput : null;
+  return said?.permissionDecision === 'deny' ? said.permissionDecisionReason : null;
+};
+const bash = (command) => {
+  const id = call('Bash', { command });
+  const { hooks } = JSON.parse(readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
+  const input = { session_id: sessionId, transcript_path: transcript, cwd: process.cwd(), hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: id };
+  const reasons = hooks.PreToolUse.filter(({ matcher }) => matcher === '*' || matcher.split('|').includes('Bash'))
+    .flatMap((group) => group.hooks).map((hook) => blockedBy(hook, input)).filter((reason) => reason !== null);
+  if (reasons.length) return fail(id, 'PreToolUse:Bash hook error: ' + reasons[0]);
+  const { status, stdout, stderr } = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
+  const output = [stdout, stderr].map((text) => text.trimEnd()).filter(Boolean).join('\\n');
+  if (status !== 0) return fail(id, ['Exit code ' + status, output].filter(Boolean).join('\\n'));
+  answer(id, output || '(Bash completed with no output)', { stdout: stdout.trimEnd(), stderr: stderr.trimEnd(), interrupted: false, isImage: false, noOutputExpected: false }, { is_error: false });
+};
+const writeHandoff = ({ handoff, commit }) => {
+  const [, file] = argv[1].match(/^Write your handoff at \`([^\`]+)\`/m);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, handoff);
+  if (!commit) return;
+  hermeticGit([...ID, '-C', worktree, 'add', '-f', file], { stdio: 'ignore' });
+  hermeticGit([...ID, ...hooksPath(), '-C', worktree, 'commit', '-q', '-m', 'chore: hand over', '--', file], { stdio: 'ignore' });
+};
+const loseTranscript = () => {
+  rmSync(transcript, { force: true });
+  transcriptGiven = true;
+};
+
 for (const a of actions) {
   if ('emit' in a) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: a.emit }] } });
+  else if ('prompt' in a) say({ type: 'text', text: 'working' }, a.prompt);
+  else if ('compact' in a) {
+    logEntry({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', level: 'info', compactMetadata: { trigger: 'auto', preTokens: a.compact } });
+    print({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: a.compact } });
+  }
+  else if ('handoff' in a) writeHandoff(a);
+  else if ('bash' in a) bash(a.bash);
+  else if ('skill' in a) answer(call('Skill', { skill: a.skill }), 'Launching skill: ' + a.skill, { success: true, commandName: a.skill });
+  else if ('noLog' in a) loseTranscript();
+  else if ('unreadableLog' in a) {
+    loseTranscript();
+    mkdirSync(transcript);
+  }
   else if ('raw' in a) process.stdout.write(a.raw + '\\n');
   else if ('stderr' in a) process.stderr.write(a.stderr + '\\n');
   else if ('result' in a) out({ type: 'result', subtype: 'success', is_error: false, usage: a.result });

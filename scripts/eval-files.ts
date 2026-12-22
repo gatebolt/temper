@@ -1,15 +1,14 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startMessage } from '../lib/team/core/start-message.ts';
 import type { Model, Role } from '../lib/team/core/types.ts';
+import { roleStartMessage } from '../lib/team/role-command.ts';
 import { readEvalCase, type EvalCase } from './eval-case.ts';
 import { scaffoldScript } from './eval-scaffold.ts';
 
 type RoleRun = { model: Lowercase<Model>; maxTurns: number; timeoutSeconds: number };
 
 export const EVALS_DIR = fileURLToPath(new URL('../evals/', import.meta.url));
-const BRIEFS_DIR = fileURLToPath(new URL('../lib/team/briefs/', import.meta.url));
 const CASE_FILE = 'invocation.json';
 const CASE_MARKERS = [CASE_FILE, 'prompt.md', 'case.yaml'];
 const RUNS = 3;
@@ -80,10 +79,5 @@ function promptFile(name: string, { invocation }: EvalCase): string {
     `model: ${model}`,
     `append_system_prompt: ${JSON.stringify(NO_BOARD)}`,
   ];
-  const message = startMessage({ shared: brief('shared'), role: brief(role) }, invocation);
-  return ['---', ...frontmatter, '---', '', message.trimEnd(), ''].join('\n');
-}
-
-function brief(name: string): string {
-  return readFileSync(join(BRIEFS_DIR, `${name}.md`), 'utf8');
+  return ['---', ...frontmatter, '---', '', roleStartMessage(invocation).trimEnd(), ''].join('\n');
 }
