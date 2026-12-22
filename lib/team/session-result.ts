@@ -46,6 +46,8 @@ function resultOf(options: StateOptions, order: RoleOrder, card: CardKnowledge):
 function readRecord({ paths, home, env }: StateOptions, sessionId: string): SessionRecord | Unreadable {
   const log = readSessionLog(env.HOME ?? home, sessionId, env);
   if ('unreadable' in log) return log;
+  // The snapshots file is made by the first command's hook.
+  if (log.commands.length === 0) return { log, snapshots: new Map() };
   const snapshots = readSnapshots(sessionFiles({ paths }, sessionId).snapshots);
   if ('unreadable' in snapshots) {
     return { unreadable: `the session's snapshots couldn't be read: ${snapshots.unreadable}` };

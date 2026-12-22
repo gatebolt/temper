@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { handoffPath } from '../lib/team/core/card-files.ts';
@@ -194,6 +194,25 @@ describe('the result of an ended session', { concurrency: true }, () => {
       assertBroken(resultOf(t, session), /snapshots couldn't be read: ENOENT/);
     });
   }
+
+  test('a session that writes its handoff and runs no command is told to commit it', async () => {
+    const t = project();
+    const session = await endedSession(t, [...SKILLS, { ...ENGINEER_HANDOFF, commit: false }, RESULT]);
+    assert.equal(existsSync(snapshotsOf(t, session)), false);
+    const { kind, refused } = resultOf(t, session);
+    assert.equal(kind, 'refused');
+    assert.match(refused, /^the handoff at .+ is not committed\./);
+  });
+
+  test('an earlier session that crashed before its first command leaves a refusal of the proof as it is', async () => {
+    const t = project();
+    const first = await endedSession(t, [...SKILLS, WRITE_TEST, CRASH]);
+    assert.equal(existsSync(snapshotsOf(t, first)), false);
+    const second = await endedSession(t, [...SKILLS, COMMIT_ALL, ENGINEER_HANDOFF, RESULT], sameRound(t, first));
+    const { kind, refused } = resultOf(t, second, { earlierSessionIds: [idOf(first)] });
+    assert.equal(kind, 'refused');
+    assert.ok(refused.startsWith(`${RED.key}: ${RUN_TEST} is not in the session's log.`), refused);
+  });
 
   test('a run the proof needs that has no snapshot is a broken tool', async () => {
     const t = project();
