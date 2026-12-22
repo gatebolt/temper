@@ -92,7 +92,10 @@ test('the Researcher is told the shape of a source, how many options, and where 
 
 test('the Architect and the Tech lead are told the file they write', () => {
   assert.match(rulesBlock(invocation('architect')), /Write the design at `\.scratch\/export-csv\/design\.md`/);
-  assert.match(rulesBlock(invocation('tech-lead')), /Write the plan at `\.scratch\/export-csv\/plan\.md`/);
+  assert.match(
+    rulesBlock(invocation('tech-lead')),
+    /When you write a plan, write it at `\.scratch\/export-csv\/plan\.md`\./,
+  );
 });
 
 test('each role that reads the design or the plan is told where they are, and QA is not', () => {
@@ -285,6 +288,7 @@ test('the Tech lead is told a split takes the place of a plan, and is shown the 
   );
   assert.match(block, /^plan: /m);
   assert.doesNotMatch(block, /^split:$/m);
+  assert.doesNotMatch(block, /Write the plan at/);
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {

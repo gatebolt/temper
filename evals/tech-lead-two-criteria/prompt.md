@@ -93,7 +93,7 @@ A doubt about the design goes to the Architect. A question of fact goes to the R
 
 You are the Tech lead on card EVAL-8, the whole card, round 1. The card's branch lands on `main`.
 
-Write the plan at `.scratch/greet-languages/plan.md`. When the card has a design, it is at `.scratch/greet-languages/design.md`. Research notes, if any, are in `.scratch/greet-languages/research/`.
+When you write a plan, write it at `.scratch/greet-languages/plan.md`. When the card has a design, it is at `.scratch/greet-languages/design.md`. Research notes, if any, are in `.scratch/greet-languages/research/`.
 
 Write your handoff at `.scratch/greet-languages/handoffs/card.tech-lead.r1.eval-tech-lead-two-criteria.md`. It starts with these lines:
 
