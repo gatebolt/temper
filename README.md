@@ -885,7 +885,8 @@ claude plugin uninstall temper@temper --prune
 ```
 
 `--prune` also removes the four plugins, but only the copies temper installed for
-you — a copy you installed yourself stays. Leave `--prune` off to keep them. Add `-y` when running it from a script.
+you — a copy you installed yourself stays. Leave `--prune` off to keep them. Add
+`-y` when running it from a script.
 
 Uninstalling always happens user-wide: `--scope project` is refused, because
 enabling temper for a repo doesn't install it there.
