@@ -20,9 +20,9 @@ function handoff(...lines: string[]): string {
 }
 
 test('the building roles load their skills', () => {
-  assert.deepEqual(ROLE_SPECS.engineer?.skills, ['superpowers:test-driven-development', 'temper:stack-skills']);
-  assert.deepEqual(ROLE_SPECS.reviewer?.skills, ['temper:review-checklist', 'temper:stack-skills']);
-  assert.deepEqual(ROLE_SPECS['tech-writer']?.skills, ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing']);
+  assert.deepEqual(ROLE_SPECS.engineer.skills, ['superpowers:test-driven-development', 'temper:stack-skills']);
+  assert.deepEqual(ROLE_SPECS.reviewer.skills, ['temper:review-checklist', 'temper:stack-skills']);
+  assert.deepEqual(ROLE_SPECS['tech-writer'].skills, ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing']);
 });
 
 const COMMIT = 'commit: 9f8e7d6';

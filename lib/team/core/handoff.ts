@@ -15,7 +15,6 @@ export function readHandoff(fileName: string, text: string, facts: HandoffFacts)
 
 function readNamedHandoff(name: HandoffName, text: string, facts: HandoffFacts): Handoff | Refusal {
   const spec = ROLE_SPECS[name.role];
-  if (spec === undefined) return { refused: 'this role has no handoff rules yet' };
   const lines = readLines(text);
   if ('refused' in lines) return lines;
   if (isStuck(lines)) return readStuck(name, lines);

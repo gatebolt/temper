@@ -3,6 +3,7 @@ import type { Refusal } from './types.ts';
 export const DASH = '[—–]';
 
 const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
+const LOCATION_ITEM = new RegExp(`^[^\\s:]+:\\d+ ${DASH} .+$`);
 const LEADING_DOT_SLASH = /^\.\//;
 
 export function readProofItem(item: string): { command: string; result: string } | Refusal {
@@ -11,6 +12,10 @@ export function readProofItem(item: string): { command: string; result: string }
   const [command, result] = [match[1].trim(), match[2].trim()];
   if (command.includes('|')) return { refused: `a proof command may not use a pipe: ${command}` };
   return { command, result };
+}
+
+export function isLocationItem(item: string): boolean {
+  return LOCATION_ITEM.test(item.trim());
 }
 
 export function repoPath(path: string): string {

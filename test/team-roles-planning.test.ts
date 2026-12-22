@@ -28,9 +28,9 @@ function research(changes: ResearchChanges): string {
 }
 
 test('the planning roles load their skills', () => {
-  assert.deepEqual(ROLE_SPECS.researcher?.skills, ['mattpocock-skills:research']);
-  assert.deepEqual(ROLE_SPECS.architect?.skills, ['mattpocock-skills:codebase-design']);
-  assert.deepEqual(ROLE_SPECS['tech-lead']?.skills, []);
+  assert.deepEqual(ROLE_SPECS.researcher.skills, ['mattpocock-skills:research']);
+  assert.deepEqual(ROLE_SPECS.architect.skills, ['mattpocock-skills:codebase-design']);
+  assert.deepEqual(ROLE_SPECS['tech-lead'].skills, []);
 });
 
 test('Researcher: the subject of the research is the topic key', () => {

@@ -29,7 +29,7 @@ export type HandoffFacts = {
   gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
-export type KeyRule = { key: string; shape: 'value' | 'list' | 'value-or-list'; required: boolean; choices?: readonly string[]; proof?: CommandProof['mustExit'] };
+export type KeyRule = { key: string; shape: 'value' | 'list' | 'value-or-list'; required: boolean; choices?: readonly string[]; proof?: CommandProof['mustExit']; allowsLocations?: boolean };
 export type RoleSpec = {
   role: Role;
   skills: readonly string[];

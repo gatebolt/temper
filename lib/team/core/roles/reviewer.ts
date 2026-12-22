@@ -1,10 +1,11 @@
 import { repoPath } from '../proof.ts';
 import type { BlockingFinding, DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
+import { blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [
   { key: 'diff', shape: 'value', required: true },
-  { key: 'verdict', shape: 'value', required: true, choices: ['clean', 'blocking'] },
+  VERDICT,
 ];
 
 const LINE_NUMBER = /:\d+$/;
@@ -12,11 +13,6 @@ const LINE_NUMBER = /:\d+$/;
 function diffProblem({ fields }: DoneHandoff, { reviewRange }: HandoffFacts): string | null {
   if (fields.diff === reviewRange) return null;
   return `diff: ${String(fields.diff)} is not the range to review, ${String(reviewRange)}`;
-}
-
-function verdictProblem({ fields }: DoneHandoff, blocking: readonly BlockingFinding[]): string | null {
-  if (fields.verdict === 'blocking') return blocking.length > 0 ? null : 'verdict: blocking needs at least one blocking finding';
-  return blocking.length === 0 ? null : `verdict: clean has no blocking findings, but ${blocking[0].id} is blocking`;
 }
 
 function locationProblem(blocking: readonly BlockingFinding[], changedFiles: readonly string[]): string | null {
@@ -28,8 +24,8 @@ function locationProblem(blocking: readonly BlockingFinding[], changedFiles: rea
 }
 
 function check(handoff: DoneHandoff, facts: HandoffFacts): string | null {
-  const blocking = handoff.findings.filter((finding) => finding.severity === 'blocking');
-  return diffProblem(handoff, facts) ?? verdictProblem(handoff, blocking) ?? locationProblem(blocking, facts.changedFiles);
+  const blocking = blockingIn(handoff.findings);
+  return diffProblem(handoff, facts) ?? verdictProblem(handoff.fields, blocking) ?? locationProblem(blocking, facts.changedFiles);
 }
 
 const reviewFacts: HandoffFacts = { ...STORY_FACTS, reviewRange: '9b2e0d1..4f1c2ab' };

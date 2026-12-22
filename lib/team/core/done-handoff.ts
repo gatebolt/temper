@@ -2,7 +2,7 @@ import { NO_FINDINGS, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { missingProblem, shapeOf } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
-import { readProofItem } from './proof.ts';
+import { isLocationItem, readProofItem } from './proof.ts';
 import type { CommandProof, DoneHandoff, Fields, Finding, HandoffFacts, HandoffName, KeyRule, PreviousAnswer, Refusal, RoleSpec } from './types.ts';
 
 export function readDoneHandoff(spec: RoleSpec, name: HandoffName, written: Fields, facts: HandoffFacts): DoneHandoff | Refusal {
@@ -54,11 +54,12 @@ function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {
 
 function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
   const commands: CommandProof[] = [];
-  for (const { key, proof: mustExit } of rules) {
+  for (const { key, proof: mustExit, allowsLocations = false } of rules) {
     if (mustExit === undefined) continue;
     for (const item of itemsOf(fields[key])) {
+      if (allowsLocations && isLocationItem(item)) continue;
       const read = readProofItem(item);
-      if ('refused' in read) return { refused: `${key}: ${read.refused}` };
+      if ('refused' in read) return { refused: `${key}: ${read.refused}${allowsLocations ? ' (or <file>:<line> — <what>)' : ''}` };
       commands.push({ key, command: read.command, mustExit });
     }
   }
