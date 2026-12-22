@@ -95,16 +95,16 @@ export type HandoffFacts = {
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
 export type TextFormat = { shape: string; pattern: RegExp };
+export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyRule = {
   key: string;
   shape: 'value' | 'list' | 'value-or-list';
-  required: boolean;
-  requiredWhen?: { key: string; values: readonly string[] };
+  required: boolean | KeyCondition;
   valueFormat?: TextFormat;
   itemFormat?: TextFormat;
   choices?: readonly string[];
   proof?: CommandProof['mustExit'];
-  proofWhen?: { key: string; value: string; proof: CommandProof['mustExit'] };
+  proofWhen?: KeyCondition & { proof: CommandProof['mustExit'] };
   allowsLocations?: boolean;
 };
 export type RoleSpec = {

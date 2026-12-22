@@ -1,10 +1,10 @@
 import { planPath } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { PIECE_POINTS, readSplit, SPLIT_PIECE } from '../split.ts';
-import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import type { DoneHandoff, HandoffFacts, KeyCondition, KeyRule, RoleSpec } from '../types.ts';
 import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { positiveCountProblem } from './field-checks.ts';
+import { COUNT } from './field-checks.ts';
 
 const POINTS_TO_PLAN = PIECE_POINTS.map(String);
 const POINTS_TO_SPLIT = ['8', '13'];
@@ -15,27 +15,25 @@ const POINTS: KeyRule = {
   required: true,
   choices: [...POINTS_TO_PLAN, ...POINTS_TO_SPLIT],
 };
-const WHEN_PLANNED: KeyRule['requiredWhen'] = { key: POINTS.key, values: POINTS_TO_PLAN };
-const WHEN_SPLIT: KeyRule['requiredWhen'] = { key: POINTS.key, values: POINTS_TO_SPLIT };
-const TASKS: KeyRule = { key: 'tasks', shape: 'value', required: false, requiredWhen: WHEN_PLANNED };
+const WHEN_PLANNED: KeyCondition = { key: POINTS.key, values: POINTS_TO_PLAN };
+const WHEN_SPLIT: KeyCondition = { key: POINTS.key, values: POINTS_TO_SPLIT };
 const SPLIT: KeyRule = {
   key: 'split',
   shape: 'list',
-  required: false,
-  requiredWhen: WHEN_SPLIT,
+  required: WHEN_SPLIT,
   itemFormat: SPLIT_PIECE,
 };
 
 const PLAN_KEYS: readonly KeyRule[] = [
   POINTS,
-  { key: 'plan', shape: 'value', required: false, requiredWhen: WHEN_PLANNED },
-  TASKS,
+  { key: 'plan', shape: 'value', required: WHEN_PLANNED },
+  { key: 'tasks', shape: 'value', required: WHEN_PLANNED, valueFormat: COUNT },
   SPLIT,
 ];
 
 function validate({ fields }: DoneHandoff, { criteria }: HandoffFacts): string | null {
   const split = fields[SPLIT.key];
-  if (split === undefined) return positiveCountProblem(fields, TASKS.key);
+  if (split === undefined) return null;
   const pieces = readSplit(itemsOf(split), criteria);
   return 'refused' in pieces ? `${SPLIT.key}: ${pieces.refused}` : null;
 }

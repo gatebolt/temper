@@ -113,7 +113,7 @@ Then give these keys:
 
 - points, required: "points: <value>", one of 1, 2, 3, 5, 8, 13
 - plan, required when points is 1, 2, 3 or 5 and left out otherwise: "plan: <value>"
-- tasks, required when points is 1, 2, 3 or 5 and left out otherwise: "tasks: <value>"
+- tasks, required when points is 1, 2, 3 or 5 and left out otherwise: "tasks: <a whole number above 0>"
 - split, required when points is 8 or 13 and left out otherwise: "split:" then "- <points> points — <name> — C1, C2" lines
 
 After its first three lines, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.

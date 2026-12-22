@@ -1,6 +1,6 @@
 import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
-import { missingProblem, shapeOf, whenText } from './key-shape.ts';
+import { missingProblem, oneOf, shapeOf, whenText } from './key-shape.ts';
 import { findingIdsOf } from './note.ts';
 import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
 import type {
@@ -10,6 +10,7 @@ import type {
   Finding,
   HandoffFacts,
   HandoffName,
+  KeyCondition,
   KeyRule,
   PreviousAnswer,
   Refusal,
@@ -70,23 +71,22 @@ function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string |
 
 function ruleProblem(rule: KeyRule, fields: Fields): string | null {
   const value = fields[rule.key];
-  if (value === undefined) return isRequired(rule, fields) ? missingProblem(rule) : null;
-  if (rule.requiredWhen !== undefined && !isRequired(rule, fields))
-    return `${rule.key} is given only ${whenText(rule.requiredWhen)}`;
+  const { required } = rule;
+  const isRequired = typeof required === 'boolean' ? required : isMet(required, fields);
+  if (value === undefined) return isRequired ? missingProblem(rule) : null;
+  if (typeof required !== 'boolean' && !isRequired) return `${rule.key} is given only ${whenText(required)}`;
   if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
   return choiceProblem(rule, value) ?? formatProblem(rule, value);
 }
 
-function isRequired({ required, requiredWhen }: KeyRule, fields: Fields): boolean {
-  return requiredWhen === undefined
-    ? required
-    : requiredWhen.values.some((value) => value === fields[requiredWhen.key]);
+function isMet({ key, values }: KeyCondition, fields: Fields): boolean {
+  return values.some((value) => value === fields[key]);
 }
 
 function choiceProblem({ key, choices }: KeyRule, value: Fields[string]): string | null {
   if (choices === undefined) return null;
   const outside = itemsOf(value).find((item) => !choices.includes(item));
-  return outside === undefined ? null : `${key}: ${outside} is not one of ${choices.join('|')}`;
+  return outside === undefined ? null : `${key}: ${outside} is not ${oneOf(choices)}`;
 }
 
 function formatProblem(rule: KeyRule, value: Fields[string]): string | null {
@@ -116,7 +116,7 @@ function readProof(rules: readonly KeyRule[], fields: Fields): { commands: Comma
 }
 
 function proofFor({ proof, proofWhen }: KeyRule, fields: Fields): KeyRule['proof'] {
-  return proofWhen !== undefined && fields[proofWhen.key] === proofWhen.value ? proofWhen.proof : proof;
+  return proofWhen !== undefined && isMet(proofWhen, fields) ? proofWhen.proof : proof;
 }
 
 // A mistyped location must not be run as a command that may exit with anything.

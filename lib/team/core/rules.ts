@@ -11,6 +11,7 @@ import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
+import { VERDICT, VERDICT_RULE } from './roles/field-checks.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Party, type RoleSpec } from './types.ts';
 
@@ -85,8 +86,8 @@ function keyLine(rule: KeyRule): string {
   return parts.join('');
 }
 
-function needText({ required, requiredWhen }: KeyRule): string {
-  if (requiredWhen !== undefined) return `required ${whenText(requiredWhen)} and left out otherwise`;
+function needText({ required }: KeyRule): string {
+  if (typeof required !== 'boolean') return `required ${whenText(required)} and left out otherwise`;
   return required ? 'required' : 'optional';
 }
 
@@ -99,8 +100,8 @@ function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<Ke
   return allowsLocations === true ? `${exit}; an item may be "${LOCATION_ITEM_SHAPE}"` : exit;
 }
 
-function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>): string {
-  return `, or ${MUST_EXIT[proof]} when ${key} is ${value}`;
+function proofWhenRule(proofWhen: NonNullable<KeyRule['proofWhen']>): string {
+  return `, or ${MUST_EXIT[proofWhen.proof]} ${whenText(proofWhen)}`;
 }
 
 function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {
@@ -110,6 +111,7 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rule
     `Each finding is ${FINDING_SHAPES}, ids ${findingPrefix}1, ${findingPrefix}2 and on.`,
     `With none, write "${FINDINGS_KEY}: ${NO_FINDINGS}"${optional ? ', or leave it out' : ''}.`,
   ];
+  if (rules.some(({ key }) => key === VERDICT.key)) lines.push(VERDICT_RULE);
   const noteIds = findingIdsOf(note);
   if (noteIds.length > 0) {
     lines.push(`The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS_KEY}, as ${ANSWER_SHAPES}.`);

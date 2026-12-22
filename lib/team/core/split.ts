@@ -1,3 +1,4 @@
+import { unknownCriterionProblem } from './card-criteria.ts';
 import { DASH, eitherOf } from './line-parts.ts';
 import type { Refusal, TextFormat } from './types.ts';
 
@@ -34,8 +35,8 @@ function readPiece(item: string): SplitPiece | Refusal {
 }
 
 function criteriaProblem(given: readonly string[], onCard: readonly string[]): string | null {
-  const unknown = given.find((id) => !onCard.includes(id));
-  if (unknown !== undefined) return `${unknown} is not a criterion on the card`;
+  const unknown = unknownCriterionProblem(given, onCard);
+  if (unknown !== null) return unknown;
   const repeated = given.find((id, index) => given.indexOf(id) !== index);
-  return repeated === undefined ? null : `${repeated} is given twice`;
+  return repeated === undefined ? null : `${repeated} is given twice: put each criterion in exactly one piece`;
 }

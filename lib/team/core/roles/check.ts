@@ -8,7 +8,7 @@ const GATES: KeyRule = {
   shape: 'list',
   required: true,
   proof: 'pass',
-  proofWhen: { key: VERDICT.key, value: BLOCKING_VERDICT, proof: 'any' },
+  proofWhen: { key: VERDICT.key, values: [BLOCKING_VERDICT], proof: 'any' },
 };
 
 const KEYS: readonly KeyRule[] = [VERDICT, askWhen(VERDICT.key, BLOCKING_VERDICT), GATES];

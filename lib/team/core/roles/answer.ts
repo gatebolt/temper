@@ -6,6 +6,10 @@ export function needsAnswer(note: Note | null): boolean {
   return note?.reason === 'question' || note?.reason === 'decision-needed';
 }
 
+function optionalBesideAnswer(rule: KeyRule): KeyRule {
+  return rule.required === true ? { ...rule, required: false } : rule;
+}
+
 export function withAnswer(workKeys: readonly KeyRule[], note: Note | null): readonly KeyRule[] {
-  return needsAnswer(note) ? [...workKeys.map((rule) => ({ ...rule, required: false })), ANSWER] : workKeys;
+  return needsAnswer(note) ? [...workKeys.map(optionalBesideAnswer), ANSWER] : workKeys;
 }

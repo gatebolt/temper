@@ -106,7 +106,7 @@ about: the whole card, round 1
 Then give these keys:
 
 - design, required: "design: <value>"
-- files, required: "files: <value>"
+- files, required: "files: <a whole number above 0>"
 
 After its first three lines, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.

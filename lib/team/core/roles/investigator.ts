@@ -31,8 +31,7 @@ const QUIET_SESSION_KEYS: readonly KeyRule[] = [
   {
     key: 'progress',
     shape: 'value',
-    required: false,
-    requiredWhen: { key: LOOK.key, values: [WORKING] },
+    required: { key: LOOK.key, values: [WORKING] },
     choices: ['yes', 'no'],
   },
   CAUSE,

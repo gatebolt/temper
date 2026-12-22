@@ -90,7 +90,9 @@ for (const files of ['0', 'four', '2.5']) {
       handoffText({ from: 'architect' }, ['design: .scratch/csv/design.md', `files: ${files}`]),
       facts,
     );
-    assert.deepEqual(read, { refused: `architect handoff: files: a whole number above 0: ${files}` });
+    assert.deepEqual(read, {
+      refused: `architect handoff: files: expected "files: <a whole number above 0>": ${files}`,
+    });
   });
 }
 
@@ -100,7 +102,7 @@ test('Tech lead: points 4 is refused, naming the points allowed', () => {
     handoffText({ from: 'tech-lead' }, ['points: 4', 'plan: .scratch/csv/plan.md', 'tasks: 2']),
     facts,
   );
-  assert.deepEqual(read, { refused: 'tech-lead handoff: points: 4 is not one of 1|2|3|5|8|13' });
+  assert.deepEqual(read, { refused: 'tech-lead handoff: points: 4 is not one of 1, 2, 3, 5, 8, 13' });
 });
 
 test('Tech lead: tasks 0 is refused', () => {
@@ -109,7 +111,7 @@ test('Tech lead: tasks 0 is refused', () => {
     handoffText({ from: 'tech-lead' }, ['points: 3', 'plan: .scratch/csv/plan.md', 'tasks: 0']),
     facts,
   );
-  assert.deepEqual(read, { refused: 'tech-lead handoff: tasks: a whole number above 0: 0' });
+  assert.deepEqual(read, { refused: 'tech-lead handoff: tasks: expected "tasks: <a whole number above 0>": 0' });
 });
 
 function noteHeader(to: Role, from: Party, round: number): NoteHeader {
@@ -185,7 +187,11 @@ for (const [role, workLines] of [
 for (const [role, lines, reason] of [
   ['architect', [DESIGN_LINES[0]], 'files is missing: give design and files, or neither'],
   ['architect', [DESIGN_LINES[1]], 'design is missing: give design and files, or neither'],
-  ['tech-lead', PLAN_LINES.slice(0, 2), 'tasks is missing, expected "tasks: <value>", when points is 1, 2, 3 or 5'],
+  [
+    'tech-lead',
+    PLAN_LINES.slice(0, 2),
+    'tasks is missing, expected "tasks: <a whole number above 0>", when points is 1, 2, 3 or 5',
+  ],
   ['tech-lead', PLAN_LINES.slice(1), 'plan is given only when points is 1, 2, 3 or 5'],
 ] satisfies [Role, string[], string][]) {
   test(`${role}: an answer beside only ${lines.join(' and ')} is refused`, () => {

@@ -1,3 +1,4 @@
+import { unknownCriterionProblem } from './card-criteria.ts';
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-parts.ts';
@@ -40,7 +41,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
   }
   const problem =
     designProblem(tasks, against.designFiles) ??
-    unknownCriterionProblem(tasks, against.criteria) ??
+    planCriteriaProblem(tasks, against.criteria) ??
     coverageProblem(tasks, against.criteria);
   return problem === null ? tasks : { refused: problem };
 }
@@ -128,10 +129,10 @@ function designProblem(tasks: readonly PlanTask[], designFiles: readonly string[
   return null;
 }
 
-function unknownCriterionProblem(tasks: readonly PlanTask[], onCard: readonly string[]): string | null {
+function planCriteriaProblem(tasks: readonly PlanTask[], onCard: readonly string[]): string | null {
   for (const { n, criteria } of tasks) {
-    const unknown = criteria.find((id) => !onCard.includes(id));
-    if (unknown !== undefined) return `task ${n}: ${unknown} is not a criterion on the card`;
+    const unknown = unknownCriterionProblem(criteria, onCard);
+    if (unknown !== null) return `task ${n}: ${unknown}`;
   }
   return null;
 }

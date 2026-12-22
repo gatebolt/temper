@@ -2,10 +2,10 @@ import { designPath } from '../card-files.ts';
 import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { positiveCountProblem } from './field-checks.ts';
+import { COUNT } from './field-checks.ts';
 
 const DESIGN: KeyRule = { key: 'design', shape: 'value', required: true };
-const FILES: KeyRule = { key: 'files', shape: 'value', required: true };
+const FILES: KeyRule = { key: 'files', shape: 'value', required: true, valueFormat: COUNT };
 const DESIGN_KEYS: readonly KeyRule[] = [DESIGN, FILES];
 
 function halfDesignProblem(fields: Fields): string | null {
@@ -79,7 +79,7 @@ export const architect: RoleSpec = {
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
   keys: ({ note }) => withAnswer(DESIGN_KEYS, note),
-  validate: ({ fields }) => halfDesignProblem(fields) ?? positiveCountProblem(fields, FILES.key),
+  validate: ({ fields }) => halfDesignProblem(fields),
   examples: [
     { task: 'card', round: 1, text: designHandoff, facts: designFacts },
     { task: 'card', round: 1, text: answerWithDesign, facts: questionFacts },

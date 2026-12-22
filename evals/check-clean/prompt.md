@@ -115,7 +115,7 @@ The last line is `done`, alone.
 
 Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
-Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids C1, C2 and on. With none, write "findings: none".
+Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids C1, C2 and on. With none, write "findings: none". A blocking verdict needs at least one blocking finding, and a clean verdict has none.
 
 The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.
 

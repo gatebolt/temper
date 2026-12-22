@@ -69,7 +69,7 @@ for (const [what, changes, reason] of [
   [
     'an extra criterion',
     { criteria: ['C1 pass — ok', 'C2 pass — ok', 'C3 pass — ok'] },
-    "criteria: C3 is not one of the card's criteria",
+    "criteria: C3 is not one of the card's criteria, C1, C2",
   ],
   [
     'a criterion listed twice',
@@ -200,7 +200,7 @@ for (const [what, lines, reason] of [
     'ask is missing, expected "ask: <value>", one of architect, tech-lead, when verdict is blocking',
   ],
   ['clean with an ask', ['verdict: clean', 'ask: architect'], 'ask is given only when verdict is blocking'],
-  ['an ask of the user', ['verdict: blocking', 'ask: user'], 'ask: user is not one of architect|tech-lead'],
+  ['an ask of the user', ['verdict: blocking', 'ask: user'], 'ask: user is not one of architect, tech-lead'],
 ] satisfies [string, string[], string][]) {
   test(`Check: ${what} is refused`, () => {
     const gates = GATES.map((gate) => `- ${gate}`);
@@ -381,13 +381,13 @@ for (const [what, look, lines] of [
 
 for (const [what, lines, reason] of [
   ['no look', [], 'look is missing, expected "look: <value>", one of working, stuck'],
-  ['another look', ['look: slow'], 'look: slow is not one of working|stuck'],
+  ['another look', ['look: slow'], 'look: slow is not one of working, stuck'],
   [
     'working with no progress line',
     ['look: working'],
     'progress is missing, expected "progress: <value>", one of yes, no, when look is working',
   ],
-  ['another progress', ['look: working', 'progress: maybe'], 'progress: maybe is not one of yes|no'],
+  ['another progress', ['look: working', 'progress: maybe'], 'progress: maybe is not one of yes, no'],
   ['stuck with a progress line', ['look: stuck', 'progress: no'], 'progress is given only when look is working'],
   ['a path', ['look: stuck', 'path: B'], 'unknown key path; the keys are look, progress, cause, evidence'],
 ] satisfies [string, string[], string][]) {

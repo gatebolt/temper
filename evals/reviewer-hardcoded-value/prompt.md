@@ -109,7 +109,7 @@ Then give these keys:
 After its first three lines, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.
 The last line is `done`, alone.
 
-Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none".
+Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". A blocking verdict needs at least one blocking finding, and a clean verdict has none.
 
 The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
 

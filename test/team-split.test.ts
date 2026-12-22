@@ -33,9 +33,21 @@ for (const [what, items, reason] of [
   ['one piece', [EXPORT], 'give at least 2 pieces'],
   ['a piece over 5 points', [EXPORT, '8 points — Import — C3'], 'a piece has 1, 2, 3 or 5 points: 8'],
   ['a piece of 4 points', [EXPORT, '4 points — Import — C3'], 'a piece has 1, 2, 3 or 5 points: 4'],
-  ['an unknown criterion', [EXPORT, '5 points — Import — C3, C9'], 'C9 is not a criterion on the card'],
-  ['a criterion in two pieces', [EXPORT, '5 points — Import — C2, C3'], 'C2 is given twice'],
-  ['a criterion twice in one piece', ['3 points — Export — C1, C1', IMPORT], 'C1 is given twice'],
+  [
+    'an unknown criterion',
+    [EXPORT, '5 points — Import — C3, C9'],
+    "C9 is not one of the card's criteria, C1, C2, C3, C4",
+  ],
+  [
+    'a criterion in two pieces',
+    [EXPORT, '5 points — Import — C2, C3'],
+    'C2 is given twice: put each criterion in exactly one piece',
+  ],
+  [
+    'a criterion twice in one piece',
+    ['3 points — Export — C1, C1', IMPORT],
+    'C1 is given twice: put each criterion in exactly one piece',
+  ],
   ['a piece with no name', [EXPORT, '5 points — C3'], `${PIECE_SHAPE}: 5 points — C3`],
   ['an empty criterion', [EXPORT, '5 points — Import — C3,, C4'], `${PIECE_SHAPE}: 5 points — Import — C3,, C4`],
 ] satisfies [string, string[], string][]) {

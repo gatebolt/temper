@@ -106,7 +106,7 @@ for (const [what, markdown, reason] of [
   [
     'a criterion not on the card',
     task(1, MODEL, FILES, '- Criteria: C1, C3'),
-    'task 1: C3 is not a criterion on the card',
+    "task 1: C3 is not one of the card's criteria, C1, C2",
   ],
   ['an uncovered criterion', task(1, MODEL, FILES, '- Criteria: C1'), 'no task covers C2'],
   ['a bold heading', `${WHOLE}\n**Task 2: x**`, `${HEADING}: **Task 2: x**`],

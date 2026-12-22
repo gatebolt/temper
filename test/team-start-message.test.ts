@@ -451,3 +451,17 @@ test('an Architect and a Tech lead are told what to leave out when they only ans
   assert.doesNotMatch(rulesBlock(invocation('architect')), /only answer/);
   assert.doesNotMatch(rulesBlock(invocation('tech-lead')), /only answer/);
 });
+
+test('the Architect and the Tech lead are told their counts are whole numbers', () => {
+  assert.match(rulesBlock(invocation('architect')), /- files, required: "files: <a whole number above 0>"/);
+  assert.match(rulesBlock(invocation('tech-lead')), /- tasks, required when .*: "tasks: <a whole number above 0>"/);
+});
+
+test('each role with a verdict, and no other, is told which findings go with it', () => {
+  const rule = /A blocking verdict needs at least one blocking finding, and a clean verdict has none\./;
+  for (const role of ROLES) {
+    const block = rulesBlock(invocation(role));
+    if (role === 'reviewer' || role === 'check') assert.match(block, rule, role);
+    else assert.doesNotMatch(block, rule, role);
+  }
+});

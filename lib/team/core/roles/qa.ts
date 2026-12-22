@@ -1,3 +1,4 @@
+import { unknownCriterionProblem } from '../card-criteria.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../line-parts.ts';
 import { fileName } from '../paths.ts';
@@ -43,7 +44,8 @@ function readFailedIds(items: readonly string[], ids: readonly string[]): string
   const failedIds: string[] = [];
   const judgements = items.map((item) => CRITERION.pattern.exec(item)).filter((match) => match !== null);
   for (const [, id, result] of judgements) {
-    if (!ids.includes(id)) return { refused: `criteria: ${id} is not one of the card's criteria` };
+    const unknown = unknownCriterionProblem([id], ids);
+    if (unknown !== null) return { refused: `criteria: ${unknown}` };
     if (judged.has(id)) return { refused: `criteria: ${id} has two lines` };
     judged.add(id);
     if (result === 'fail') failedIds.push(id);
