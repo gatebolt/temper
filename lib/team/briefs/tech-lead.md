@@ -20,7 +20,7 @@ Read the card, the design, any research notes, and on a bug the root cause with 
 
 ## What you write
 
-Write the plan at the path your rules give, and commit it. Use the fixed task lines the plan format needs: a heading per task, then its model with the reason, its files and its criteria. Code reads these lines, so keep each one to its shape.
+When you split the card, the handoff is all you write: no plan. Otherwise, write the plan at the path your rules give, and commit it. Use the fixed task lines the plan format needs: a heading per task, then its model with the reason, its files and its criteria. Code reads these lines, so keep each one to its shape.
 
 Every task's files come from the design. Every acceptance criterion on the card is covered by at least one task. Code checks both. Order the tasks so each one builds on work already done, and the tests pass after each.
 

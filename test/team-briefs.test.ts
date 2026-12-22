@@ -330,4 +330,5 @@ test('the tech lead splits a card over five points, and asks the user only when 
   assert.match(techLead, /Put each unfinished criterion in exactly one piece, and add no new ones\./);
   assert.match(techLead, /Put the piece to build first at the top\./);
   assert.match(techLead, /The card's size goes to the user only when you cannot split it that way\./);
+  assert.match(techLead, /When you split the card, the handoff is all you write: no plan\./);
 });

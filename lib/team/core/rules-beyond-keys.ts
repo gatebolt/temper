@@ -13,7 +13,7 @@ const SHOWN_CRITERION = 'C2';
 const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string>> = {
   researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
   architect: () => `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
-  'tech-lead': () => `In the plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
+  'tech-lead': () => `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
   engineer: (invocation) =>
     ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
       ? `Each ${TEST_FAILED.key} command names a ${CHANGED_TEST_FILE_WORDING}.`

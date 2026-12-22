@@ -264,6 +264,7 @@ test('the Architect is given the design file line that code reads', () => {
 
 test('the Tech lead is given the plan lines that code reads', () => {
   const block = rulesBlock(invocation('tech-lead'));
+  assert.match(block, /^When you write a plan, give each task these lines:$/m);
   for (const line of [
     '### Task N: <name>',
     '- Model: Haiku|Sonnet|Opus — <reason>',
