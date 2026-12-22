@@ -1070,3 +1070,20 @@ test('nothing names a removed sandbox piece', () => {
   const hits = files.filter((f) => removed.test(readFileSync(join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, []);
 });
+
+test("the reviewer's checklist names the seven points, stays 600 to 800 words and credits its sources", () => {
+  const path = join(ROOT, 'skills', 'review-checklist', 'SKILL.md');
+  assert.ok(existsSync(path), 'skills/review-checklist/SKILL.md');
+  const text = readFileSync(path, 'utf8');
+  assert.match(text, /^---\nname: review-checklist\n/);
+  const body = text.slice(text.indexOf('\n---\n') + 5);
+  for (const point of ['Done and efficient', 'Readable', 'One place', 'Robust', 'Hides secrets', 'Isolates assumptions', 'Open']) {
+    assert.match(body, new RegExp(`^### \\d\\. ${point}$`, 'm'), point);
+  }
+  const words = body.split(/\s+/).filter(Boolean).length;
+  assert.ok(words >= 600 && words <= 800, `${words} words`);
+  assert.doesNotMatch(body, /\b(IMPORTANT|MUST|NEVER|ALWAYS|CRITICAL)\b|\*\*/);
+  const credits = body.slice(body.indexOf('## Credits'));
+  for (const source of ['obra/superpowers', 'mattpocock/skills', 'James Koppel', 'The 11 aspects of good code']) assert.ok(credits.includes(source), source);
+  assert.match(credits, /MIT/);
+});
