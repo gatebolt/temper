@@ -1,12 +1,19 @@
 import { designPath } from '../card-files.ts';
-import type { HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import type { Fields, HandoffFacts, KeyRule, Note, RoleSpec } from '../types.ts';
+import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { positiveCountProblem } from './field-checks.ts';
+import { COUNT } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [
   { key: 'design', shape: 'value', required: true },
-  { key: 'files', shape: 'value', required: true },
+  { key: 'files', shape: 'value', required: true, valueFormat: COUNT },
 ];
+
+// Only an answer may leave these out, so only an answer can give just one.
+function halfDesignProblem({ design, files }: Fields): string | null {
+  if ((design === undefined) === (files === undefined)) return null;
+  return `${design === undefined ? 'design' : 'files'} is missing: give design and files together, or neither`;
+}
 
 const designFacts: HandoffFacts = {
   ...STORY_FACTS,
@@ -14,11 +21,43 @@ const designFacts: HandoffFacts = {
   changedFiles: [],
 };
 
+const designHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Designed the CSV export: four files, with the quoting in one place.',
+  `design: ${designPath('export-csv')}`,
+  'files: 4',
+  'done',
+  '',
+].join('\n');
+
+const designQuestion: Note = {
+  from: 'engineer',
+  to: 'architect',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Which file quotes a field that holds a comma?'],
+};
+
+const answerHandoff = [
+  'from: architect',
+  'to: engineer',
+  'about: engineer, task 2, round 1',
+  'summary: Answered where the quoting goes; the design stays as it is.',
+  'answer: quoteField in lib/export/csv.ts quotes it, and lib/export/rows.ts passes fields through unquoted.',
+  'done',
+  '',
+].join('\n');
+
 export const architect: RoleSpec = {
   role: 'architect',
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
-  keys: () => KEYS,
-  validate: ({ fields }) => positiveCountProblem(fields, 'files'),
-  examples: [{ text: [`design: ${designPath('export-csv')}`, 'files: 4', 'done', ''].join('\n'), facts: designFacts }],
+  keys: ({ note }) => withAnswer(KEYS, note),
+  validate: ({ fields }) => halfDesignProblem(fields),
+  examples: [
+    { text: designHandoff, facts: designFacts, task: 'card', round: 1 },
+    { text: answerHandoff, facts: { ...designFacts, note: designQuestion }, task: 'card', round: 1 },
+  ],
 };

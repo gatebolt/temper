@@ -3,6 +3,6 @@ type: regex
 target:
   source: file
   path: .scratch/shout-flag/handoffs/1.engineer.r1.eval-engineer-build.md
-pattern: '^tests:'
+pattern: '^test-passed-after-code:'
 flags: m
 ---

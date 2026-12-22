@@ -2,7 +2,8 @@ import { DESIGN_FILE_LINE } from './design.ts';
 import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import { RED, RED_TEST_FILE_PHRASE } from './roles/engineer.ts';
+import { ANSWER, isQuestion } from './roles/answer.ts';
+import { CHANGED_TEST_FILE_WORDING, TEST_FAILED } from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
@@ -10,13 +11,30 @@ import type { Invocation, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 
+function answeringRule({ note }: Invocation, work: string, workKeys: string): string {
+  if (!isQuestion(note)) return '';
+  return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}.`;
+}
+
+function paragraphs(...rules: string[]): string {
+  return rules.filter((rule) => rule !== '').join('\n\n');
+}
+
 const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string>> = {
   researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
-  architect: () => `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
-  'tech-lead': () => `In the plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
+  architect: (invocation) =>
+    paragraphs(
+      `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
+      answeringRule(invocation, 'design', 'design and files, both together,'),
+    ),
+  'tech-lead': (invocation) =>
+    paragraphs(
+      `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
+      answeringRule(invocation, 'plan', 'points and the keys its value calls for'),
+    ),
   engineer: (invocation) =>
-    ROLE_SPECS.engineer.keys(invocation).includes(RED)
-      ? `Each ${RED.key} command names a ${RED_TEST_FILE_PHRASE}.`
+    ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
+      ? `Each ${TEST_FAILED.key} command names a ${CHANGED_TEST_FILE_WORDING}.`
       : '',
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
   qa: ({ note }) => {

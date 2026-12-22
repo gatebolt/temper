@@ -1,16 +1,18 @@
 import { cardFilesSection, scratchDir } from './card-files.ts';
+import { choicesText, shapeOf, whenText } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
-import { QUESTION, STUCK } from './handoff-lines.ts';
+import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
-import { shapeOf } from './key-shape.ts';
 import { fencedText } from './markdown.ts';
+import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
+import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
-import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
+import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Party, type RoleSpec } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
@@ -30,7 +32,7 @@ export function rulesBlock(invocation: Invocation): string {
     keysSection(invocation, rules),
     findingsSection(spec, invocation, rules),
     rulesBeyondKeys(invocation),
-    otherEndingsSection(),
+    otherEndingsSection(invocation),
     skillsSection(spec),
     exampleSection(bestExample(spec, invocation, rules)),
   ];
@@ -41,12 +43,8 @@ function sessionSection({ role, ticket, task, round, base }: Invocation): string
   return [
     '## The rules for this session',
     '',
-    `You are the ${ROLE_NAMES[role]} on card ${ticket}, ${workOn(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
+    `You are the ${ROLE_NAMES[role]} on card ${ticket}, ${taskText(task)}, round ${round}. The card's branch lands on \`${base}\`.`,
   ].join('\n');
-}
-
-function workOn(task: TaskRef): string {
-  return task === 'card' ? 'the whole card' : `task ${task}`;
 }
 
 function noteSection({ note, notePath }: Invocation): string {
@@ -56,11 +54,15 @@ function noteSection({ note, notePath }: Invocation): string {
 
 function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {
   return [
-    `Write your handoff at \`${handoffPath(invocation)}\`, with these keys:`,
+    `Write your handoff at \`${handoffPath(invocation)}\`. It starts with these lines:`,
+    '',
+    startingLines(invocation, replyTo(invocation.role, invocation)),
+    '',
+    `Copy each line exactly, except \`${SUMMARY}:\`, which you write yourself. Then give these keys:`,
     '',
     ...rules.map(keyLine),
     '',
-    'The handoff holds only these keys and their `- ` items, nothing else. Say anything else in your summary line.',
+    `After \`${SUMMARY}:\`, the handoff holds only these keys and their \`- \` items, nothing else. Say anything else in \`${SUMMARY}:\` itself.`,
     'The last line is `done`, alone.',
     ...(rules.some(({ proof }) => proof !== undefined)
       ? ['', `Run and write each proof command ${BARE_COMMAND}. Its exit code in the session log is the proof.`]
@@ -68,16 +70,27 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
   ].join('\n');
 }
 
+function startingLines({ role, task, round, note }: Invocation, to: Party): string {
+  const about = expectedAbout({ task, round }, note);
+  return fencedText([...headerLines({ from: role, to, about }), SUMMARY_LINE].join('\n'));
+}
+
 function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
   return `${scratchDir(slug)}handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
 
 function keyLine(rule: KeyRule): string {
-  const parts = [`- ${rule.key}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
-  if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
+  const meaning = rule.meaning === undefined ? '' : ` (${rule.meaning})`;
+  const parts = [`- ${rule.key}${meaning}, ${requirementText(rule.required)}: ${keyShape(rule)}`];
+  if (rule.choices !== undefined) parts.push(`, ${choicesText(rule.choices)}`);
   if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
   if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));
   return parts.join('');
+}
+
+function requirementText(required: KeyRule['required']): string {
+  if (typeof required === 'boolean') return required ? 'required' : 'optional';
+  return `required ${whenText(required)} and left out otherwise`;
 }
 
 function keyShape(rule: KeyRule): string {
@@ -89,8 +102,8 @@ function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<Ke
   return allowsLocations === true ? `${exit}; an item may be "${LOCATION_ITEM_SHAPE}"` : exit;
 }
 
-function proofWhenRule({ key, value, proof }: NonNullable<KeyRule['proofWhen']>): string {
-  return `, or ${MUST_EXIT[proof]} when ${key} is ${value}`;
+function proofWhenRule(proofWhen: NonNullable<KeyRule['proofWhen']>): string {
+  return `, or ${MUST_EXIT[proofWhen.proof]} ${whenText(proofWhen)}`;
 }
 
 function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rules: readonly KeyRule[]): string {
@@ -107,12 +120,24 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rule
   return lines.join(' ');
 }
 
-function otherEndingsSection(): string {
+function otherEndingsSection(invocation: Invocation): string {
+  return [
+    'When you cannot finish, start the handoff with these lines, copied and summarised the same way:',
+    startingLines(invocation, STUCK_READER),
+    [
+      `Then it has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
+      'The error may run over many lines, up to the done line.',
+    ].join(' '),
+    questionRule(invocation),
+  ].join('\n\n');
+}
+
+function questionRule({ role }: Invocation): string {
+  const toLines = MAY_ASK[role].map((party) => `\`${startingLine('to', party)}\``).join(', ');
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
-    `When you cannot finish, the handoff has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
-    'The error may run over many lines, up to the done line.',
-    `A handoff that asks has only ${question}, one question each, with its options and your recommendation.`,
+    `A handoff that asks starts the same way, with its \`to:\` line naming the one person you ask: ${toLines}.`,
+    `Then it has only ${question}, one question each, on one line with its options and your recommendation.`,
   ].join(' ');
 }
 
@@ -136,5 +161,6 @@ function noteReason({ note }: Pick<HandoffFacts, 'note'>): string | null {
 }
 
 function exampleSection({ text }: Example): string {
-  return `A finished handoff looks like this:\n\n${fencedText(text.trimEnd())}`;
+  const lead = "The example below is another session's, so keep your own starting lines.";
+  return `${lead} A finished handoff looks like this:\n\n${fencedText(text.trimEnd())}`;
 }

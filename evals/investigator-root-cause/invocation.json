@@ -9,6 +9,9 @@
     "base": "main",
     "cardType": "bug",
     "note": {
+      "from": "watcher",
+      "to": "investigator",
+      "about": { "role": null, "task": "card", "round": 1 },
       "reason": "root-cause"
     },
     "notePath": ".scratch/trim-name/notes/eval-investigator-root-cause.md",

@@ -4,21 +4,35 @@ import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContex
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
 
-export const RED_TEST_FILE_PHRASE = 'test file this task changes';
+export const CHANGED_TEST_FILE_WORDING = 'test file this task changes';
 
-export const RED: KeyRule = { key: 'red', shape: 'list', required: true, proof: 'fail' };
-const TESTS: KeyRule = { key: 'tests', shape: 'list', required: true, proof: 'pass' };
+export const TEST_FAILED: KeyRule = {
+  key: 'test-failed-before-code',
+  meaning: 'this test was run before the code was written, and it failed',
+  shape: 'list',
+  required: true,
+  proof: 'fail',
+};
+const TEST_PASSED: KeyRule = {
+  key: 'test-passed-after-code',
+  meaning: 'this test was run after the code was written, and it passed',
+  shape: 'list',
+  required: true,
+  proof: 'pass',
+};
 
 // A chore changes no behaviour, so it has no test that could fail first.
 function keys({ cardType }: RoleContext): readonly KeyRule[] {
-  return cardType === 'chore' ? [COMMIT, TESTS] : [COMMIT, RED, TESTS];
+  return cardType === 'chore' ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
 }
 
-function redProblem(proof: readonly CommandProof[], changedFiles: readonly string[]): string | null {
-  const untested = proof.find(({ key, command }) => key === RED.key && testFilesIn(command, changedFiles).length === 0);
+function failedTestProblem(proof: readonly CommandProof[], changedFiles: readonly string[]): string | null {
+  const untested = proof.find(
+    ({ key, command }) => key === TEST_FAILED.key && testFilesIn(command, changedFiles).length === 0,
+  );
   return untested === undefined
     ? null
-    : `${RED.key}: the command names no ${RED_TEST_FILE_PHRASE}: ${untested.command}`;
+    : `${TEST_FAILED.key}: the command names no ${CHANGED_TEST_FILE_WORDING}: ${untested.command}`;
 }
 
 function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {
@@ -27,34 +41,53 @@ function designProblem({ changedFiles, designFiles }: HandoffFacts): string | nu
 }
 
 function validate({ proof }: DoneHandoff, facts: HandoffFacts): string | null {
-  return redProblem(proof, facts.changedFiles) ?? designProblem(facts);
+  return failedTestProblem(proof, facts.changedFiles) ?? designProblem(facts);
 }
 
 const storyHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 1',
+  'summary: Added the CSV export; its tests failed first and now pass.',
   'commit: 4f1c2ab',
-  'red:',
+  'test-failed-before-code:',
   '- node --test test/export-csv.test.ts — 1 fail, toCsv is not defined',
-  'tests:',
+  'test-passed-after-code:',
   '- node --test test/export-csv.test.ts — 3 pass',
   'done',
   '',
 ].join('\n');
 
-const choreHandoff = ['commit: 2d8e4a1', 'tests:', '- node --test test/export-csv.test.ts — 3 pass', 'done', ''].join(
-  '\n',
-);
+const choreHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 1',
+  'summary: Tidied the export tests; all three pass.',
+  'commit: 2d8e4a1',
+  'test-passed-after-code:',
+  '- node --test test/export-csv.test.ts — 3 pass',
+  'done',
+  '',
+].join('\n');
 
 const fixHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 2',
+  'summary: Quoted the fields that hold a comma, with a test that failed first.',
   'commit: 7a3c9e2',
-  'red:',
+  'test-failed-before-code:',
   '- node --test test/export-csv.test.ts — 1 fail, a field with a comma split into two columns',
-  'tests:',
+  'test-passed-after-code:',
   '- node --test test/export-csv.test.ts — 4 pass',
   'done',
   '',
 ].join('\n');
 
 const reviewNote: Note = {
+  from: 'reviewer',
+  to: 'engineer',
+  about: { role: null, task: 1, round: 2 },
   reason: 'review-blocking',
   task: 1,
   round: 1,
@@ -68,8 +101,8 @@ export const engineer: RoleSpec = {
   keys,
   validate,
   examples: [
-    { text: storyHandoff, facts: STORY_FACTS },
-    { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' } },
-    { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote } },
+    { text: storyHandoff, facts: STORY_FACTS, task: 1, round: 1 },
+    { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' }, task: 1, round: 1 },
+    { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote }, task: 1, round: 2 },
   ],
 };

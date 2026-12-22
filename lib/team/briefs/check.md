@@ -26,6 +26,8 @@ Read the card, the design, the plan, the branch's full diff against the base, an
 
 Give each blocking finding the file and line where it sits, and say what is wrong in one plain sentence. Name the gate and its error when a gate fails.
 
+When you block, name who should decide what happens next. Choose the Architect when the trouble is in the structure, and the Tech lead when it is in the plan or its tasks. Your choice is used if the next Check fails too.
+
 ## Where you stop
 
 You change no file and fix nothing, even a one-line slip. A fix you make yourself would go unreviewed.

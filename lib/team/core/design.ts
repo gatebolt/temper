@@ -1,5 +1,5 @@
 import { LIST_MARKER, withoutFencedBlocksOrComments } from './markdown.ts';
-import { DASH, repoPath } from './line-parts.ts';
+import { DASH, repoPath } from './line-format.ts';
 import type { Refusal } from './types.ts';
 
 export type DesignFile = { path: string; change: 'new' | 'change'; job: string };

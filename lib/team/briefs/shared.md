@@ -28,9 +28,9 @@ When you start containers, the compose project already has its name, and the wat
 
 A tool is anything outside the repo's tracked files: a binary, a key, the network, Docker, a hook or the machine itself. When a tool fails, you leave it as it is and end your session stuck, with the command and its raw error. A fix to a tool hides the fault from the person who can mend it for every card. Do the same for anything else outside your job that stops you. Give the raw error, not a guess or a workaround. A failing test while you build is normal work, not a reason to stop.
 
-When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and name who should answer it, as your role text says. A question ends your session, so first look for the answer in the card, the repo and its docs.
+When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and put the one person who should answer on its `to` line. A question ends your session, so first look for the answer in the card, the repo and its docs.
 
-Nobody can answer here. Where a loaded skill would ask the user, take its first option and record it as a ruling in your summary line.
+Nobody can answer here. Where a loaded skill would ask the user, take its first option and record it as a ruling in the handoff's summary.
 
 ## Finishing
 
@@ -38,4 +38,4 @@ Write your handoff last, at the path your rules give, in exactly the format they
 
 The team lead reads the stage of the card from committed handoffs, so commit yours. First commit your work. Then commit the handoff alone, in a commit of its own. The handoff sits in a folder git ignores, so add it with `git add -f`. Any other file your role writes in that folder, such as research notes, a design or a plan, is added the same way.
 
-Before you end, stop any background command or agent you started. The last line you print is your summary. It starts with one plain sentence that says what you did and how it came out. After that sentence, on the same line, give each ruling. The team lead posts the line on the card, so print nothing after it.
+Before you end, stop any background command or agent you started. The team lead posts your handoff's summary on the card, so write it for someone who has not seen your work.

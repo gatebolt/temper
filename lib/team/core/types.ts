@@ -31,30 +31,39 @@ export type CommandProof = { key: string; command: string; mustExit: 'fail' | 'p
 export type BlockingFinding = { id: string; severity: 'blocking'; location: string; text: string };
 export type MinorFinding = { id: string; severity: 'minor'; location: null; text: string };
 export type Finding = BlockingFinding | MinorFinding;
-export type Note =
-  | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
-  | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
-  | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
-  | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
-  | { reason: 'land-failed'; detail: string }
-  | { reason: 'ci-failed'; log: string }
-  | { reason: 'conflict'; files: [string, ...string[]] }
-  | { reason: 'answer'; text: string }
-  | { reason: 'qa-level'; level: QaLevel }
-  | { reason: 'wip-saved'; commit: string }
-  | { reason: 'root-cause' }
-  | { reason: 'investigate'; about: string }
-  | { reason: 'question'; from: Role; question: string };
+export const PARTIES = [...ROLES, 'watcher', 'user'] as const;
+export type Party = (typeof PARTIES)[number];
+export type About = { role: Role | null; task: TaskRef; round: number };
+export type NoteHeader = { from: Party; to: Role; about: About };
+export type Questions = [string, ...string[]];
+export type Note = NoteHeader &
+  (
+    | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
+    | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
+    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
+    | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
+    | { reason: 'land-failed'; detail: string }
+    | { reason: 'ci-failed'; log: string }
+    | { reason: 'conflict'; files: [string, ...string[]] }
+    | { reason: 'answer'; questions: Questions; answer: string }
+    | { reason: 'qa-level'; level: QaLevel }
+    | { reason: 'wip-saved'; commit: string }
+    | { reason: 'root-cause' }
+    | { reason: 'investigate'; problem: string }
+    | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
+    | { reason: 'question'; questions: Questions }
+  );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
-export type DoneHandoff = HandoffName & {
+export type HandoffStart = HandoffName & { summary: string };
+export type DoneHandoff = HandoffStart & {
   kind: 'done';
   fields: Fields;
   proof: CommandProof[];
   findings: Finding[];
   previous: PreviousAnswer[];
 };
-export type StuckHandoff = HandoffName & { kind: 'stuck'; command: string; error: string; commit: string | null };
-export type QuestionHandoff = HandoffName & { kind: 'question'; questions: string[] };
+export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; error: string; commit: string | null };
+export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
 export type HandoffFacts = {
@@ -69,15 +78,17 @@ export type HandoffFacts = {
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
 export type TextFormat = { shape: string; pattern: RegExp };
+export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyRule = {
   key: string;
+  meaning?: string;
   shape: 'value' | 'list' | 'value-or-list';
-  required: boolean;
+  required: boolean | KeyCondition;
   valueFormat?: TextFormat;
   itemFormat?: TextFormat;
   choices?: readonly string[];
   proof?: CommandProof['mustExit'];
-  proofWhen?: { key: string; value: string; proof: CommandProof['mustExit'] };
+  proofWhen?: KeyCondition & { proof: CommandProof['mustExit'] };
   allowsLocations?: boolean;
 };
 export type RoleSpec = {
@@ -86,7 +97,7 @@ export type RoleSpec = {
   findingPrefix: 'R' | 'C' | 'W' | null;
   keys: (context: RoleContext) => readonly KeyRule[];
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
-  examples: readonly { text: string; facts: HandoffFacts }[];
+  examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
 export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
 export type Invocation = Pick<HandoffFacts, 'cardType' | 'reviewRange' | 'gates'> &

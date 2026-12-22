@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { noteText } from '../lib/team/core/note.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
+import { startMessage } from '../lib/team/core/start-message.ts';
+import type { Handoff, Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+
+const QUESTIONS = ['Which file quotes a field?', 'Does the header row quote too?'];
+const ANSWER = 'quoteField in lib/export/csv.ts quotes every field, the header row too.';
+
+function invocation(role: Role, noteFile: NoteFile): Invocation {
+  return {
+    role,
+    ticket: 'KAN-12',
+    slug: 'export-csv',
+    task: 2,
+    round: 1,
+    sessionId: 's1',
+    base: 'main',
+    cardType: 'story',
+    reviewRange: null,
+    gates: STORY_FACTS.gates,
+    ...noteFile,
+  };
+}
+
+function brief(name: string): string {
+  return readFileSync(new URL(`../lib/team/briefs/${name}.md`, import.meta.url), 'utf8');
+}
+
+function messageFor(run: Invocation): string {
+  return startMessage({ shared: brief('shared'), role: brief(run.role) }, run);
+}
+
+function startingLines(message: string): string[] {
+  const shown = /```text\n(from: [\s\S]*?)\n```/.exec(message);
+  assert.ok(shown, message);
+  return shown[1].split('\n').slice(0, -1);
+}
+
+function written(starting: string[], ...lines: string[]): string {
+  return [...starting, 'summary: Did the job.', ...lines, 'done'].join('\n');
+}
+
+function read(run: Invocation, text: string): Handoff {
+  const handoff = readHandoff(handoffName(run), text, { ...STORY_FACTS, note: run.note });
+  assert.ok(!('refused' in handoff), 'refused' in handoff ? handoff.refused : '');
+  return handoff;
+}
+
+test("an Engineer's two questions come back from the Architect with their answer", () => {
+  const engineer = invocation('engineer', { note: null, notePath: null });
+  const engineerMessage = messageFor(engineer);
+  const toArchitect = /`(to: architect)`/.exec(engineerMessage);
+  assert.ok(toArchitect, engineerMessage);
+  const asking = startingLines(engineerMessage).map((line) => (line.startsWith('to: ') ? toArchitect[1] : line));
+  const asked = read(engineer, written(asking, 'question:', ...QUESTIONS.map((question) => `- ${question}`)));
+  assert.ok(asked.kind === 'question' && asked.to === 'architect');
+
+  const [first, ...rest] = asked.questions;
+  const question: Note = {
+    from: asked.role,
+    to: asked.to,
+    about: { role: asked.role, task: asked.task, round: asked.round },
+    reason: 'question',
+    questions: [first, ...rest],
+  };
+  const architect = invocation('architect', { note: question, notePath: 'n.md' });
+  const reply = read(architect, written(startingLines(messageFor(architect)), `answer: ${ANSWER}`));
+  assert.ok(reply.kind === 'done' && typeof reply.fields.answer === 'string');
+
+  const answer: Note = {
+    from: reply.role,
+    to: asked.role,
+    about: question.about,
+    reason: 'answer',
+    questions: question.questions,
+    answer: reply.fields.answer,
+  };
+  assert.equal(
+    noteText(answer),
+    [
+      'Answer:',
+      'from: architect',
+      'to: engineer',
+      'about: engineer, task 2, round 1',
+      'question:',
+      ...QUESTIONS.map((text) => `- ${text}`),
+      `answer: ${ANSWER}`,
+    ].join('\n'),
+  );
+});

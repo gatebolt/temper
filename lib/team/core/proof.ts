@@ -1,4 +1,4 @@
-import { DASH, LOCATION, repoPath } from './line-parts.ts';
+import { DASH, LOCATION, repoPath } from './line-format.ts';
 import type { Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';

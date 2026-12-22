@@ -5,11 +5,12 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteText } from '../lib/team/core/note.ts';
-import type { Invocation } from '../lib/team/core/types.ts';
+import type { Invocation, Note } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
 import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
+import { startLines } from './helpers/handoff-text.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -67,13 +68,47 @@ test('a case file with a wrong value is refused, naming the key', () => {
   assert.throws(() => readEvalCase(file), { message: `${file}: invocation.round is not a whole number above 0` });
 });
 
-test("a note without its reason's own fields is refused", () => {
-  const note = { reason: 'answer' };
-  const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
-  assert.throws(() => readEvalCase(file), {
-    message: `${file}: invocation.note is not null or a note with its reason's fields`,
-  });
+const header = { from: 'architect', to: 'engineer', about: { role: null, task: 'card', round: 1 } } as const;
+const answerNote: Note = {
+  ...header,
+  reason: 'answer',
+  questions: ['How should it greet'],
+  answer: 'With a comma.',
+};
+
+const quietNote: Note = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: 'engineer', task: 1, round: 1 },
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: null,
+  log: 'session.jsonl',
+  lastLook: null,
+};
+
+test('a case file takes a quiet-session note', () => {
+  const evalCase = { ...architectCase, invocation: { ...invocation, note: quietNote, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
+
+for (const [what, note] of [
+  ["without its reason's own fields", { ...header, reason: 'answer' }],
+  ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
+  ['from a party that does not exist', { ...answerNote, from: 'manager' }],
+  ['to someone who is not a role', { ...answerNote, to: 'user' }],
+  ['about task 0', { ...answerNote, about: { role: null, task: 0, round: 1 } }],
+  ['about a role that does not exist', { ...answerNote, about: { role: 'manager', task: 1, round: 1 } }],
+  ['about round 0', { ...answerNote, about: { role: null, task: 1, round: 0 } }],
+  ['quiet for no time', { ...quietNote, quietMinutes: 0 }],
+] as const) {
+  test(`a note ${what} is refused`, () => {
+    const file = caseFile({ ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } });
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.note is not null or a note with its header and its reason's fields`,
+    });
+  });
+}
 
 test('a note path with no note is refused', () => {
   const file = caseFile({ ...architectCase, invocation: { ...invocation, notePath: 'n.md' } });
@@ -108,14 +143,13 @@ test('a changed scaffold part makes the scaffold stale', () => {
 });
 
 test('the scaffold writes the note at its path and tags where the run starts', () => {
-  const note = { reason: 'answer', text: 'Greet with a comma.' } as const;
   const notePath = '.scratch/greet-name/notes/eval-architect.md';
-  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note, notePath } });
+  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note: answerNote, notePath } });
   writeCaseFiles(evals);
   const workspace = tempDir('workspace-');
   const run = spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(note)}\n`));
+  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(answerNote)}\n`));
   assert.equal(git(workspace, 'tag', '--list'), 'eval-start\n');
 });
 
@@ -158,10 +192,18 @@ function keptHandoff(repo: string, name: string, text: string): string {
   return path;
 }
 
-const ENGINEER_HANDOFF =
-  'commit: abc1234\nred:\n- node --test test/greet.test.js — 1 fail\ntests:\n- node --test test/greet.test.js — 2 pass\ndone\n';
+const ENGINEER_HANDOFF = [
+  ...startLines('engineer', { about: 'task 1, round 1' }),
+  'commit: abc1234',
+  'test-failed-before-code:',
+  '- node --test test/greet.test.js — 1 fail',
+  'test-passed-after-code:',
+  '- node --test test/greet.test.js — 2 pass',
+  'done',
+  '',
+].join('\n');
 
-test("an engineer's red test is held to the files the run really changed", () => {
+test("an engineer's failing test is held to the files the run really changed", () => {
   const kept = tempDir('kept-');
   const tested = keptRepo(kept, 'tested');
   commitFiles(tested, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
@@ -172,7 +214,7 @@ test("an engineer's red test is held to the files the run really changed", () =>
   assert.deepEqual(checkKeptHandoffs(kept, [engineerCase]), {
     lines: [
       `ok ${good}`,
-      `${bad}: engineer handoff: red: the command names no test file this task changes: node --test test/greet.test.js`,
+      `${bad}: engineer handoff: test-failed-before-code: the command names no test file this task changes: node --test test/greet.test.js`,
     ],
     refused: true,
   });
@@ -191,7 +233,15 @@ test("a reviewer's findings are held to the files of the range it reviewed", () 
   const handoff = keptHandoff(
     repo,
     '1.reviewer.r1.eval-reviewer.md',
-    'diff: review-from..review-to\nverdict: blocking\nfindings:\n- blocking: R1 src/greet.js:1 20 has no name\ndone\n',
+    [
+      ...startLines('reviewer', { about: 'task 1, round 1' }),
+      'diff: review-from..review-to',
+      'verdict: blocking',
+      'findings:',
+      '- blocking: R1 src/greet.js:1 20 has no name',
+      'done',
+      '',
+    ].join('\n'),
   );
   assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), { lines: [`ok ${handoff}`], refused: false });
 });

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { readLines } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 type Grader = {
   name: string;
@@ -136,4 +139,29 @@ test('every case runs under its own session id', () => {
 test('the prompts and notes are what the invocations generate', () => {
   const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'eval-prompts.ts'), '--check'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+const HANDOFF_FOLDER = /(?:^|\/)handoffs\/[^/]+\.md$/;
+
+type ScaffoldHandoff = { location: string; text: string };
+
+async function scaffoldHandoffs(dir: string): Promise<ScaffoldHandoff[]> {
+  const workspace = tempDir('scaffold-');
+  await promisify(execFile)('bash', [join(dir, 'scaffold.sh')], { cwd: workspace });
+  const scratch = join(workspace, '.scratch');
+  if (!existsSync(scratch)) return [];
+  return readdirSync(scratch, { recursive: true, encoding: 'utf8' })
+    .filter((path) => HANDOFF_FOLDER.test(path))
+    .map((path) => ({ location: `${basename(dir)} ${path}`, text: readFileSync(join(scratch, path), 'utf8') }));
+}
+
+function refusalOf({ location, text }: ScaffoldHandoff): string[] {
+  const read = readLines(text);
+  return 'refused' in read ? [`${location}: ${read.refused}`] : [];
+}
+
+test('every handoff a case scaffold writes has lines the parser reads', async () => {
+  const handoffs = (await Promise.all(caseDirs(EVALS_DIR).map(scaffoldHandoffs))).flat();
+  assert.ok(handoffs.length > 0, 'no case scaffold writes a handoff');
+  assert.deepEqual(handoffs.flatMap(refusalOf), []);
 });
