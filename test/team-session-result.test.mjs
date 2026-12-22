@@ -292,6 +292,41 @@ describe('the result of an ended session', { concurrency: true }, () => {
     assert.deepEqual(resultOf(t, session, IN_DESIGN), outsideDesign(OUTSIDE));
   });
 
+  const EARLIER_EDIT = 'src/edited-earlier.txt';
+  const EARLIER_FILE = 'src/added-earlier.txt';
+
+  function projectAfterAnEarlierTask() {
+    const t = rig({ files: { ...FILES, [EARLIER_EDIT]: 'old\n' } });
+    writeFileSync(join(t.worktree, EARLIER_EDIT), 'card\n');
+    writeFileSync(join(t.worktree, EARLIER_FILE), 'card\n');
+    outsideGit(t, 'add', '-A');
+    outsideGit(t, 'commit', '-qm', 'earlier task');
+    t.landOnBase({ [LANDED]: 'landed\n' });
+    return t;
+  }
+
+  for (const [what, file, undo] of [
+    ['edit is reverted', EARLIER_EDIT, `echo old > ${EARLIER_EDIT}`],
+    ['new file is deleted', EARLIER_FILE, `rm ${EARLIER_FILE}`],
+  ]) {
+    test(`an earlier task's ${what} after a merge of the base: the file counts as changed`, async () => {
+      const t = projectAfterAnEarlierTask();
+      const session = await endedSession(t, [
+        ...SKILLS, MERGE_BASE, ...TEST_FIRST, { bash: undo }, COMMIT_ALL, ENGINEER_HANDOFF, RESULT,
+      ]);
+      assert.deepEqual(resultOf(t, session, IN_DESIGN), outsideDesign(file));
+    });
+
+    test(`an earlier task's ${what} only while the test fails: the code had already changed`, async () => {
+      const t = projectAfterAnEarlierTask();
+      const session = await endedSession(t, [
+        ...SKILLS, MERGE_BASE, { bash: undo }, WRITE_TEST, { bash: RUN_TEST }, { bash: `echo card > ${file}` },
+        WRITE_CODE, { bash: RUN_TEST }, COMMIT_ALL, ENGINEER_HANDOFF, RESULT,
+      ]);
+      assert.deepEqual(resultOf(t, session, IN_DESIGN), codeWasFirst(file));
+    });
+  }
+
   test('a file the base also has counts when the base was not merged', async () => {
     const t = project();
     t.landOnBase({ [LANDED]: 'landed\n' });

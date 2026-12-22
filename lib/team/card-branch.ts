@@ -4,8 +4,14 @@ import { runGit } from '../safe-git.ts';
 import type { Refusal } from './core/types.ts';
 import { filesBetween } from './worktree-snapshots.ts';
 
-// `mergedBase`: the newest commit of the base branch that was merged since the start, or null.
-export type Round = { worktree: string; startCommit: string; mergedBase: string | null };
+// `baseCommit`: the newest commit of the base branch that the round's work has.
+// `changedByBase`: the files the base branch had changed in what the round merged of it, if it merged any.
+export type Round = {
+  worktree: string;
+  startCommit: string;
+  baseCommit: string;
+  changedByBase: readonly string[];
+};
 
 type SessionCommit = { id: string; sessionIds: string[] };
 
@@ -33,17 +39,21 @@ export function changedFiles(worktree: string, range: string): string[] {
 // The watcher fetches the base to origin/*, where a card's worktree starts and what a conflict is merged from.
 export function roundSince(worktree: string, startCommit: string, base: string): Round {
   const mergeBase = (one: string, other: string) => git(worktree, ['merge-base', one, other]).trim();
-  const sharedWithBase = mergeBase('HEAD', `refs/remotes/origin/${base}`);
-  const wasInStart = mergeBase(sharedWithBase, startCommit) === sharedWithBase;
-  return { worktree, startCommit, mergedBase: wasInStart ? null : sharedWithBase };
+  const baseCommit = mergeBase('HEAD', `refs/remotes/origin/${base}`);
+  const baseCommitAtStart = mergeBase(startCommit, baseCommit);
+  const changedByBase = filesBetween(worktree, baseCommitAtStart, baseCommit);
+  return { worktree, startCommit, baseCommit, changedByBase };
 }
 
-// A file that is as the merged base has it came from there. One the round resolved or edited differs from both.
-export function changedInRound({ worktree, startCommit, mergedBase }: Round, tree = 'HEAD'): string[] {
+// A file came from the base when the base changed it and it is still as the base has it. A file that is as the base
+// has it for any other reason is one where the round undid the card's own work.
+export function changedInRound(round: Round, tree = 'HEAD'): string[] {
+  const { worktree, startCommit, baseCommit, changedByBase } = round;
   const changed = filesBetween(worktree, startCommit, tree);
-  if (mergedBase === null) return changed;
-  const differsFromBase = new Set(filesBetween(worktree, mergedBase, tree));
-  return changed.filter((file) => differsFromBase.has(file));
+  if (changedByBase.length === 0) return changed;
+  const differsFromBase = new Set(filesBetween(worktree, baseCommit, tree));
+  const cameFromBase = new Set(changedByBase.filter((file) => !differsFromBase.has(file)));
+  return changed.filter((file) => !cameFromBase.has(file));
 }
 
 // A file that both another session and this round touched counts, and so does one that no commit explains.
