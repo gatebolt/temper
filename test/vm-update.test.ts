@@ -21,7 +21,7 @@ import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { recorded } from '../lib/vm/update-outcome.ts';
 import { incompleteFile, timerPath, unitPath } from '../lib/vm/service.ts';
-import { NOON, ROOT, fakeVm, installed } from './helpers/fake-vm.ts';
+import { CLAUDE, MARKETPLACES, NOON, PLUGINS, ROOT, fakeVm, installed, knows } from './helpers/fake-vm.ts';
 import { saveBot, web } from './helpers/fake-web.ts';
 import {
   AWAY,
@@ -174,6 +174,29 @@ Updated to temper 0.18.0.`,
     assert.deepEqual(t.did(), [INSTALL, ...FINISHED.slice(0, 3)]);
     assert.equal(existsSync(unitPath(t.home)), false);
     assert.match(t.output(), /No watcher is installed on this VM: run temper install\./);
+  });
+
+  test('the plugins a newer temper needs are added, with their marketplaces at the pinned commits', async () => {
+    const pinned = MARKETPLACES.slice(1).map(({ repo, ref }) => `plugin marketplace add ${repo}@${ref}`);
+    const installs = PLUGINS.slice(2).map(({ id }) => `plugin install ${id} --scope user`);
+    const before = knows({
+      ...CLAUDE,
+      'plugin list --json': `echo '${JSON.stringify(PLUGINS.slice(0, 2))}'`,
+      'plugin marketplace list --json': `echo '${JSON.stringify(MARKETPLACES.slice(0, 1))}'`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+      ...Object.fromEntries([...pinned, ...installs].map((call) => [call, 'true'])),
+    });
+    const t = await running({ programs: { claude: before } });
+    assert.equal(await update(t), 0, t.output());
+    const added = t.did().filter((call) => /^claude plugin (marketplace add|install) /.test(call));
+    assert.deepEqual(
+      added,
+      [...pinned, ...installs].map((call) => `claude ${call}`),
+    );
+    assert.match(t.output(), / {2}✓ Plain English and Avoid AI writing installed\n/);
+    assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
   });
 
   test('a plugin that can not be updated is a warning with the command to run', async () => {

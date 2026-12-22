@@ -7,7 +7,6 @@ import { readVersion, versionText } from '../version.ts';
 import {
   LOGOUT_FIX,
   PLUGINS,
-  PLUGIN_MS,
   inWords,
   keyringChecks,
   otherVersion,
@@ -28,20 +27,11 @@ import { clearMark, readMark, writeMark } from './install-mark.ts';
 import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause, takePause } from './pause.ts';
+import { setUpPlugins } from './plugin-setup.ts';
 import { findClaude, limited } from './programs.ts';
 import { SECRETS } from './secrets.ts';
 import type { Secret } from './secrets.ts';
-import {
-  activityNow,
-  asService,
-  enable,
-  isUnitCurrent,
-  strayWatcher,
-  unfit,
-  unitPath,
-  whyFailed,
-  writeUnit,
-} from './service.ts';
+import { activityNow, asService, enable, isUnitCurrent, strayWatcher, unfit, unitPath, writeUnit } from './service.ts';
 import { settingsCheck } from './settings-check.ts';
 import { Cancelled } from './terminal.ts';
 import { syncTimer } from './timer-sync.ts';
@@ -219,25 +209,11 @@ async function mark(vm: Vm, paused: boolean, { token = false } = {}) {
 
 // False when a plugin couldn't be put there, which is said.
 async function addPlugins(vm: Vm, plugins: Plugin[]): Promise<boolean> {
-  const service = asService(vm, INSTALLING);
-  const change = async (what: string, args: string[]) => {
-    const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
-    if (vm.signal.aborted) throw new Cancelled();
-    if (r.status === 0) return true;
-    printChecks(vm, [broken('plugin', `${what}: ${whyFailed(r)}`, `claude ${args.join(' ')}`)]);
+  const problem = await setUpPlugins(asService(vm, INSTALLING), plugins);
+  if (problem) {
+    printChecks(vm, [broken('plugin', problem.found, problem.fix)]);
     vm.out('No password or token was saved. Once that command works, run temper install again.');
     return false;
-  };
-  const unlisted = plugins.filter((p) => p.state === 'missing' && !p.isMarketplaceListed).map((p) => p.marketplace);
-  const toAdd = new Map(unlisted.map((m) => [m.name, m]));
-  for (const { repo, ref } of toAdd.values()) {
-    const add = ['plugin', 'marketplace', 'add', ref === null ? repo : `${repo}@${ref}`];
-    if (!(await change(`The marketplace ${repo} couldn't be added`, add))) return false;
-  }
-  for (const { id, label, state } of plugins) {
-    if (state === 'ok') continue;
-    const [verb, done] = state === 'off' ? ['enable', 'switched on'] : ['install', 'installed'];
-    if (!(await change(`${label} couldn't be ${done}`, ['plugin', verb, id, '--scope', 'user']))) return false;
   }
   vm.out(PLUGINS_FINE);
   return true;

@@ -15,6 +15,7 @@ import {
   otherCopyCheck,
   otherVersion,
   printChecks,
+  readPlugins,
   serviceFacts,
 } from './checks.ts';
 import type { ServiceFacts } from './checks.ts';
@@ -25,6 +26,7 @@ import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain
 import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
+import { needsSetup, setUpPlugins } from './plugin-setup.ts';
 import { limited, readNpm, sameFile } from './programs.ts';
 import {
   activity,
@@ -266,9 +268,9 @@ export const update: Command = {
 Install the newest temper, and its plugins with it, after the current card.
 
 It waits for the card being built, switches the watcher off, installs the new
-version and the newest Superpowers and Matt's skills, and switches the watcher
-back on. A paused or stopped watcher stays so. When temper is the newest already,
-the plugins are left as they are.
+version, adds any plugin it needs that is missing, updates Superpowers and
+Matt's skills, and switches the watcher back on. A paused or stopped watcher
+stays so. When temper is the newest already, the plugins are left as they are.
 
 --now doesn't wait: the card is cut off and built again later. An update that
 was cut off is finished by the next one.`,
@@ -351,9 +353,21 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   return idle(() => restart(vm, version));
 }
 
+// A newer temper can need plugins the VM doesn't have yet.
+async function setUpMissing(vm: Vm): Promise<string[][]> {
+  const plugins = await readPlugins(vm);
+  if (!Array.isArray(plugins)) return [[plugins.found, 'temper install']];
+  const missing = needsSetup(plugins);
+  if (!missing.length) return [];
+  const problem = await setUpPlugins(asService(vm), plugins);
+  if (problem) return [[problem.found, problem.fix]];
+  vm.out(`  ✓ ${inWords(missing.map((p) => p.label))} installed`);
+  return [];
+}
+
 async function updatePlugins(vm: Vm) {
   const service = asService(vm);
-  const problems: string[][] = [];
+  const problems = await setUpMissing(vm);
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);
