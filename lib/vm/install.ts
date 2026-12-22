@@ -372,9 +372,10 @@ Set up this VM, or check and repair that setup. Safe to run twice.
 It checks the tools first and changes nothing until all are right. It installs
 no tools itself: it says how to. Then it asks for the email and password of
 AI Snr Dev, the Kaneo account the watcher acts as, and for the GitHub token,
-unless those that are stored work, and tests them. Last it adds the plugins
-that are missing, moves a pinned marketplace at another commit to temper's pin,
-saves what you gave and starts the watcher.
+unless those that are stored work, and tests them. Last it adds a plugin that
+is missing, switches on one that is switched off, and moves a pinned marketplace
+at another commit to temper's pin. Then it saves what you gave and starts the
+watcher.
 
 A watcher that runs already finishes its card first. --now cuts the card off,
 and it is built again later. One that temper stop switched off stays off.

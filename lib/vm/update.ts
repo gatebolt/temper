@@ -267,10 +267,10 @@ export const update: Command = {
 
 Install the newest temper, and its plugins with it, after the current card.
 
-It waits for the card being built, switches the watcher off, installs the new
-version, adds any plugin it needs that is missing or moves it to the commit
-temper pins, updates Superpowers and Matt's skills, and switches the watcher back
-on. A paused or stopped watcher stays so. When temper is the newest already, the
+It waits for the card being built, switches the watcher off and installs the new
+version. It adds a plugin that is missing, switches on one that is switched off,
+and moves a pinned marketplace at another commit to temper's pin. Then it updates
+Superpowers and Matt's skills and switches the watcher back on. A paused or stopped watcher stays so. When temper is the newest already, the
 plugins are left as they are: temper install puts them right.
 
 --now doesn't wait: the card is cut off and built again later. An update that

@@ -546,9 +546,9 @@ temper install
 ```
 
 `temper install` checks the VM and changes nothing until all is right. Then it asks
-for AI Snr Dev's sign-in and the GitHub token, and tests them. It adds any of the four
-plugins that is missing, moves a pinned marketplace at another commit back to
-temper's pin, saves the token and the sign-in, and starts
+for AI Snr Dev's sign-in and the GitHub token, and tests them. It adds a plugin that
+is missing, switches on one that is switched off, and moves a pinned marketplace at
+another commit to temper's pin. Then it saves the token and the sign-in, and starts
 the `temper-watch` service. With `--paused` no card is built until `temper resume`.
 Run it again at any time to repair the setup.
 
@@ -618,12 +618,12 @@ temper update
 ```
 
 It waits for the card being built, then updates temper, Superpowers and Matt's
-skills, and starts the watcher again. It also adds any plugin the new version needs
-that is missing, and moves a pinned marketplace at another commit back to temper's
-pin. The Tech writer's two plugins stay at that pin. When temper is the newest
-already, it leaves the plugins as they are. `--now` cuts the card off instead, and
-it is built again later. Plain `npm install -g` updates neither plugin, and a card being
-built then may use files from both versions.
+skills, and starts the watcher again. It also adds a plugin that is missing,
+switches on one that is switched off, and moves a pinned marketplace at another
+commit to temper's pin. The Tech writer's two plugins stay at that pin. When temper
+is the newest already, it leaves the plugins as they are. `--now` cuts the card off
+instead, and it is built again later. Plain `npm install -g` leaves all four plugins
+as they are, and a card being built then may use files from both versions.
 
 Each VM also runs `temper update` by itself each night after 03:00, waiting for the
 card being built. A version with a new first number (1.0.0) is left for you to
