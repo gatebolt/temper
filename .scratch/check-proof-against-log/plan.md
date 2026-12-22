@@ -50,7 +50,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 
 Arrows point one way. Everything in `core/` is pure: no files, no git, no processes.
 
-| File | Its one job | Added lines | PR |
+| File | Its one job | Added lines | Part |
 |---|---|---|---|
 | `lib/team/worktree-snapshots.ts` (new) | save, read and compare the state of the worktree's files | 85 | a |
 | `bin/temper-worktree-snapshot`, `lib/bin/temper-worktree-snapshot.ts` (new) | the hook's entry | 16 | a |
@@ -73,7 +73,7 @@ Arrows point one way. Everything in `core/` is pure: no files, no git, no proces
 | **4.3c total** | | **110** | |
 | **Total** | tests, briefs and eval files not counted | **about 720** | |
 
-Earlier slices came out 13% to 14% over their plans, so a and b leave room under 400.
+The groups a, b and c are parts of one pull request. Earlier slices came out 13% to 14% over their plans.
 
 **The interface slice 4.4 uses**
 
@@ -232,8 +232,6 @@ type ReviewInput =
 - [ ] **Step 4: Run them again.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-122): give the reviewer its range and the engineer's handoff`
 
-*End of 4.3a. The controller tags this commit locally as the end of the first pull request.*
-
 ### Task 5: Say when a logged call shows a command's own result
 
 **Files:**
@@ -353,8 +351,6 @@ Order inside: died → log and saved states → committed handoff → `readHando
 - [ ] **Step 4: Run them again,** with `test/team-role-session.test.mjs` and `test/team-start-message.test.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-122): say whether an ended session's report is true`
 
-*End of 4.3b. The controller tags this commit locally.*
-
 ### Task 8: A Researcher's sources can be checked
 
 **Files:**
@@ -392,6 +388,10 @@ Open fact for the controller: whether `curl` reaches the web inside the CI evals
 - [ ] **Step 4:** Start the watcher again. Write each role's answer, cost, time and the hook's delay per command on TEMPER-122, with what was not tested.
 - [ ] **Step 5:** At most two fix rounds. After that, stop and report.
 
-## Pull requests
+## Pull request
 
-All nine tasks are built here and live-tested together, so the live test passes before any pull request opens. Then three pull requests are cut at the marked commits: 4.3a into `main`, 4.3b and 4.3c each based on the one before. GitHub points the next one at `main` when the one below it is merged. The user merges them, in order.
+One pull request into `main`, about 720 added lines (user, 2026-12-22; this lifts the 400-line cap for this slice). It opens only after the live test passes. The user merges it.
+
+## If the session compacts
+
+After any compaction, of the controller or of a helper, re-check every finished task against TEMPER-122 and the spec before going on. Say in the pull request that it happened, what was re-checked and what was found.
