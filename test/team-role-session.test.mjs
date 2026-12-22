@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -222,6 +223,29 @@ describe('a role session', { concurrency: true }, () => {
     await ended(session);
   });
 
+  test('a stop during the clean-up waits for it, and does not count as stopped by the watcher', async () => {
+    const t = rig();
+    const { endSession } = t.options.keys;
+    const ending = Promise.withResolvers();
+    const asked = Promise.withResolvers();
+    t.options.keys.endSession = async (sessionId) => {
+      asked.resolve();
+      await ending.promise;
+      return endSession(sessionId);
+    };
+    const session = await t.start([RESULT]);
+    await asked.promise;
+    let hasStopped = false;
+    const stopping = session.stop().then(() => (hasStopped = true));
+    await new Promise((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
+    assert.equal(hasStopped, false);
+    assert.equal(session.poll().state, 'running');
+    ending.resolve();
+    await stopping;
+    assert.equal(session.poll().process.stoppedByWatcher, false);
+    assertNothingLeft(t, session.order);
+  });
+
   test('a compaction shows while the session runs and at its end', async () => {
     const t = rig();
     const go = join(t.base, 'go');
@@ -298,6 +322,17 @@ describe('a role session', { concurrency: true }, () => {
     assert.equal(session.poll(), end);
   });
 
+  test('a session that ignores SIGTERM is killed', async () => {
+    const t = rig();
+    const session = await t.start([{ onTerm: { file: join(t.base, 'term'), ms: 600_000 } }, { prompt: 1 }, HANG]);
+    await waitFor(() => session.poll().context.peakTokens === 1, 'the session to ignore SIGTERM');
+    await session.stop();
+    const end = session.poll();
+    assert.deepEqual(end.exit, { code: null, signal: 'SIGKILL' });
+    assert.equal(end.process.stoppedByWatcher, true);
+    assertNothingLeft(t, session.order);
+  });
+
   test('two stops at once both wait for the end', async () => {
     const t = rig();
     const session = await t.start([HANG]);
@@ -347,6 +382,31 @@ describe('a role session', { concurrency: true }, () => {
     const order = t.orderFor({ note: NOTE });
     await assert.rejects(t.start([], order), /Kaneo is down/);
     assertNothingLeft(t, order);
+  });
+
+  test('a start whose key file can not be written gives that error and leaves no key', async () => {
+    const t = rig();
+    const order = t.orderFor({ note: NOTE });
+    const { sessionId } = order.invocation;
+    // The key is written whole to a .tmp file, which then can't take the place of a folder.
+    const keyFile = join(t.options.paths.state, 'keys', sessionId);
+    mkdirSync(keyFile, { recursive: true });
+    await assert.rejects(t.start([], order), { syscall: 'rename' });
+    assert.equal(t.keyLeftInKaneo(sessionId), false);
+    assert.equal(existsSync(`${keyFile}.tmp`), false);
+    assert.deepEqual(foldersOf(sessionId), []);
+  });
+
+  test('a start whose pid file can not be written gives that error and leaves nothing, no process either', async () => {
+    const t = rig();
+    const order = t.orderFor({ note: NOTE });
+    const { sessionId } = order.invocation;
+    mkdirSync(sessionFiles(t.options, sessionId).pid, { recursive: true });
+    await assert.rejects(t.start([HANG], order), { code: 'EISDIR' });
+    const processes = () => execFileSync('ps', ['-ww', '-axo', 'stat=,command='], { encoding: 'utf8' }).split('\n');
+    await waitFor(() => !processes().some((line) => line.includes(t.base) && !line.startsWith('Z')), 'claude to die');
+    assertNothingLeft(t, order);
+    assert.deepEqual(readdirSync(t.options.paths.cards), []);
   });
 
   test('a clean-up step that fails is said, and the others and the outcome stay', async () => {

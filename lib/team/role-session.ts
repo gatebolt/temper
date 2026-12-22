@@ -111,7 +111,7 @@ function deleteStateFilesOf({ options }: RoleContext, sessionId: string): void {
   const { cards } = options.paths;
   if (!existsSync(cards)) return;
   for (const name of readdirSync(cards)) {
-    if (name.startsWith(`${sessionId}.`)) rmSync(path.join(cards, name), { force: true });
+    if (name.startsWith(`${sessionId}.`)) rmSync(path.join(cards, name), { recursive: true, force: true });
   }
 }
 

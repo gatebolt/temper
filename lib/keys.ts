@@ -36,6 +36,8 @@ export function shortTicket(ticket: string) {
   return number && number.length < TICKET_MAX ? prefix.slice(0, TICKET_MAX - number.length) + number : ticket.slice(-TICKET_MAX);
 }
 
+const halfWritten = (file: string) => `${file}.tmp`;
+
 // `temper-<hash> watcher <YYMMDDhhmm>` and `temper-<hash> <TICKET> <8 hex>`; `ours` matches only those two.
 export const keyNames = (host: string) => {
   const tag = hostTag(host);
@@ -120,9 +122,16 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
   // Written whole under a new name, then renamed over the old: temper-board never reads half a file.
   function writeKeyFile(file: string, key: string) {
     mkdirSync(keysDir, { recursive: true, mode: 0o700 });
-    const temp = `${file}.tmp`;
+    const temp = halfWritten(file);
     writeFileSync(temp, `url=${login.url}\nkey=${key}\n`, { mode: 0o600 });
     renameSync(temp, file);
+  }
+
+  // One that can't be deleted is said: the key in it still has to end.
+  function deleteKeyFile(file: string, name: string) {
+    try { rmSync(file, { force: true }); } catch (err) {
+      post(`watch: note — could not delete ${name}'s key file: ${(err as Error).message}`);
+    }
   }
 
   const record = (k: HeldKey): KeyRecord => ({ name: k.name, id: k.id, start: k.start, createdAt: new Date(k.createdAt).toISOString(),
@@ -195,9 +204,10 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
     async sessionKey({ ticket, sessionId, projectId }: { ticket: string; sessionId: string; projectId: string }) {
       const file = path.join(keysDir, sessionId);
       const key = await session((s) => createSessionKey(s, names.session(ticket, sessionId)));
-      writeKeyFile(file, key.key);
+      // Held before its file is written: when that fails, endSession still finds the key to delete.
       sessions.set(sessionId, { ticket, projectId, file, current: key, used: [key], swapProblem: null });
       post(keyLine('created', key));
+      writeKeyFile(file, key.key);
       return { file, record: record(key) };
     },
     // As the watcher's own swap, and said on the card too: the session goes on with the new key from the same file.
@@ -233,8 +243,8 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       const held = sessions.get(sessionId);
       if (!held) return [];
       sessions.delete(sessionId);
-      rmSync(held.file, { force: true });
       const last = held.current;
+      for (const file of [held.file, halfWritten(held.file)]) deleteKeyFile(file, last.name);
       try {
         await session((s) => s.deleteKey(last.id));
         last.deletedAt = now();
