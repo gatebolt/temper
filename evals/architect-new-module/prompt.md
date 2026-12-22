@@ -79,7 +79,7 @@ A question of fact, such as what a library supports or how a service behaves, go
 
 You are the Architect on card EVAL-5, the whole card, round 1. The card's branch lands on `main`.
 
-Write the design at `.scratch/greet-languages/design.md`. Find the research notes at `.scratch/greet-languages/research/`.
+Write the design at `.scratch/greet-languages/design.md`. Research notes, if any, are in `.scratch/greet-languages/research/`.
 
 Write your handoff at `.scratch/greet-languages/handoffs/card.architect.r1.eval-architect-new-module.md`, with these keys:
 

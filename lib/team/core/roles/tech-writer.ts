@@ -4,7 +4,7 @@ import { missingProblem } from '../key-shape.ts';
 import { DASH, repoPath } from '../line-parts.ts';
 import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { COMMIT, commitProblem } from './field-checks.ts';
+import { COMMIT } from './field-checks.ts';
 
 export const NO_DOCS: TextFormat = { shape: 'none — <why>', pattern: new RegExp(`^none ${DASH} .+$`) };
 const DOC_PATH: TextFormat = { shape: '<path>', pattern: /^\S+$/ };
@@ -26,7 +26,7 @@ function noDocsProblem({ commit }: Fields, changedFiles: readonly string[]): str
 function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): string | null {
   if (fields.commit === undefined) return missingProblem(OPTIONAL_COMMIT);
   const unchanged = itemsOf(fields.docs).find((path) => !changedFiles.includes(repoPath(path)));
-  return unchanged === undefined ? commitProblem(fields) : `docs: ${unchanged} is not among the changed files`;
+  return unchanged === undefined ? null : `docs: ${unchanged} is not among the changed files`;
 }
 
 function docFileProblem(changedFiles: readonly string[]): string | null {

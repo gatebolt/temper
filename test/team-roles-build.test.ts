@@ -53,7 +53,7 @@ for (const sha of ['9f8e7d', '9F8E7D6', 'HEAD~1234', 'a'.repeat(41)]) {
   test(`Engineer: commit ${sha} is refused`, () => {
     assertEngineerRefused(
       engineer([`commit: ${sha}`, ...RED, ...TESTS]),
-      `commit: a sha is 7 to 40 lowercase hex characters: ${sha}`,
+      `commit: expected "commit: <sha>" or "commit:" then "- <sha>" lines: ${sha}`,
     );
   });
 }
@@ -61,7 +61,7 @@ for (const sha of ['9f8e7d', '9F8E7D6', 'HEAD~1234', 'a'.repeat(41)]) {
 test('Engineer: a missing commit is refused showing both shapes', () => {
   assertEngineerRefused(
     engineer([...RED, ...TESTS]),
-    'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines',
+    'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines',
   );
 });
 
@@ -87,7 +87,10 @@ test('Engineer: a red command naming no changed test file is refused', () => {
 
 test('Engineer: a red command with a pipe is refused', () => {
   const read = engineer([COMMIT, 'red:', '- node --test test/csv.test.ts | tail — 1 fail', ...TESTS]);
-  assertEngineerRefused(read, 'red: a proof command may not use a pipe: node --test test/csv.test.ts | tail');
+  assertEngineerRefused(
+    read,
+    'red: a proof command is written bare, with no backticks and no pipe: node --test test/csv.test.ts | tail',
+  );
 });
 
 test('Engineer: a changed file outside the design is refused', () => {
@@ -202,7 +205,7 @@ test('Tech writer: a docs path that was not changed is refused', () => {
 test('Tech writer: docs without a commit is refused', () => {
   assertWriterRefused(
     writer(['docs:', '- README.md'], ['README.md']),
-    'commit is missing, expected "commit: <value>" or "commit:" then "- <item>" lines',
+    'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines',
   );
 });
 
@@ -217,7 +220,7 @@ test('Tech writer: a commit beside docs none is refused', () => {
 
 test('Tech writer: a commit that is not a sha is refused', () => {
   const read = writer(['commit: latest', 'docs:', '- README.md'], ['README.md']);
-  assertWriterRefused(read, 'commit: a sha is 7 to 40 lowercase hex characters: latest');
+  assertWriterRefused(read, 'commit: expected "commit: <sha>" or "commit:" then "- <sha>" lines: latest');
 });
 
 for (const docs of ['README.md', 'none', 'none - nothing changed']) {

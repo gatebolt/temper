@@ -4,6 +4,13 @@ type CardFile = 'design' | 'plan' | 'research';
 
 const NAMES: Record<CardFile, string> = { design: 'the design', plan: 'the plan', research: 'the research notes' };
 
+// Only the plan is on every card that reads it: a bug needs no design, and few cards need research.
+const WHERE_TO_FIND: Record<CardFile, (path: string) => string> = {
+  design: (path) => `When the card has a design, it is at \`${path}\`.`,
+  plan: (path) => `The plan is at \`${path}\`.`,
+  research: (path) => `Research notes, if any, are in \`${path}\`.`,
+};
+
 const READS: Record<Role, readonly CardFile[]> = {
   researcher: [],
   architect: ['research'],
@@ -34,8 +41,8 @@ function researchNotesDir(slug: string): string {
   return `${scratchDir(slug)}research/`;
 }
 
-export function researchNotePath(slug: string, topic: string): string {
-  return `${researchNotesDir(slug)}${topic}.md`;
+export function researchNotePath(slug: string, shortName: string): string {
+  return `${researchNotesDir(slug)}${shortName}.md`;
 }
 
 const READ_PATHS: Record<CardFile, (slug: string) => string> = {
@@ -46,13 +53,12 @@ const READ_PATHS: Record<CardFile, (slug: string) => string> = {
 
 const WRITE_PATHS: Record<CardFile, (slug: string) => string> = {
   ...READ_PATHS,
-  research: (slug) => researchNotePath(slug, '<topic>'),
+  research: (slug) => researchNotePath(slug, '<short-name>'),
 };
 
 export function cardFilesSection(role: Role, slug: string): string {
   const written = WRITES[role];
-  const reads = READS[role].map((file) => `${NAMES[file]} at \`${READ_PATHS[file](slug)}\``);
-  const sentences = written === undefined ? [] : [`Write ${NAMES[written]} at \`${WRITE_PATHS[written](slug)}\`.`];
-  if (reads.length > 0) sentences.push(`Find ${reads.join(' and ')}.`);
-  return sentences.join(' ');
+  const reads = READS[role].map((file) => WHERE_TO_FIND[file](READ_PATHS[file](slug)));
+  const writes = written === undefined ? [] : [`Write ${NAMES[written]} at \`${WRITE_PATHS[written](slug)}\`.`];
+  return [...writes, ...reads].join(' ');
 }

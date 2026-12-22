@@ -79,7 +79,7 @@ A question of fact, such as what a library supports or how a service behaves, go
 
 You are the Architect on card EVAL-6, the whole card, round 1. The card's branch lands on `main`.
 
-Write the design at `.scratch/help-flag/design.md`. Find the research notes at `.scratch/help-flag/research/`.
+Write the design at `.scratch/help-flag/design.md`. Research notes, if any, are in `.scratch/help-flag/research/`.
 
 Write your handoff at `.scratch/help-flag/handoffs/card.architect.r1.eval-architect-bug-structure.md`, with these keys:
 

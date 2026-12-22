@@ -6,7 +6,10 @@ import { STORY_FACTS } from './example-facts.ts';
 
 export const FEWEST_OPTIONS = 2;
 
-const QUOTED_SOURCE: TextFormat = { shape: '<link> — "<quote>"', pattern: new RegExp(`^https?://\\S+ ${DASH} ".+"$`) };
+const QUOTED_SOURCE: TextFormat = {
+  shape: '<https link> — "<quote>"',
+  pattern: new RegExp(`^https://\\S+ ${DASH} ".+"$`),
+};
 
 const KEYS: readonly KeyRule[] = [
   { key: 'topic', shape: 'value', required: true },

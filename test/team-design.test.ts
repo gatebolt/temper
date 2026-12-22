@@ -21,6 +21,14 @@ test('readDesign: file lines are read and every other line is ignored', () => {
   ]);
 });
 
+for (const marker of ['- ', '* ']) {
+  test(`readDesign: a file line written as a "${marker.trim()}" list item is read`, () => {
+    assert.deepEqual(readDesign(`${marker}lib/csv.ts — new — writes the rows\n`, EXISTING), [
+      { path: 'lib/csv.ts', change: 'new', job: 'writes the rows' },
+    ]);
+  });
+}
+
 test('readDesign: a file line in an HTML comment is skipped', () => {
   const markdown = 'lib/csv.ts — new — writes the rows\n<!-- lib/b.ts — new — x -->\n<!--\nlib/c.ts new\n-->\n';
   assert.deepEqual(readDesign(markdown, EXISTING), [{ path: 'lib/csv.ts', change: 'new', job: 'writes the rows' }]);
@@ -32,7 +40,6 @@ for (const [what, line] of [
   ['no job', 'lib/csv.ts — new'],
   ['a hyphen for the first dash', 'lib/csv.ts - new — writes'],
   ['a hyphen for the second dash', 'lib/csv.ts — new - writes'],
-  ['a list dash before the path', '- lib/csv.ts — new — writes'],
   ['backticks around the path', '`lib/csv.ts` — new — writes'],
 ] as const) {
   test(`readDesign: ${what} is refused`, () => {
@@ -61,8 +68,6 @@ for (const [what, markdown, reason] of [
 }
 
 for (const line of [
-  '* lib/x.ts — new — writes',
-  '1. lib/x.ts — new — writes',
   'lib/x.ts—new—job',
   'lib/x.ts -- new -- w',
   'lib/x.ts : new — w',

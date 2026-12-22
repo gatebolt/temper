@@ -53,7 +53,7 @@ test('Researcher: a question beside the finished research is refused', () => {
   assert.deepEqual(read, { refused: 'researcher handoff: question: a handoff that asks a question has no other keys' });
 });
 
-const MISFIT_SOURCE = 'sources: expected "sources:" then "- <link> — "<quote>"" lines: ';
+const MISFIT_SOURCE = 'sources: expected "sources:" then "- <https link> — "<quote>"" lines: ';
 
 for (const [what, changes, reason] of [
   ['one option', { options: ['- BullMQ'] }, 'options: give at least 2 options, one "- <option>" each'],

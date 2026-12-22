@@ -30,12 +30,14 @@ for (const [what, item] of [
 
 test('readProofItem: a command with a pipe is refused', () => {
   const read = readProofItem('node --test test/a.test.js | tail -5 — 3 pass');
-  assert.deepEqual(read, { refused: 'a proof command may not use a pipe: node --test test/a.test.js | tail -5' });
+  assert.deepEqual(read, {
+    refused: 'a proof command is written bare, with no backticks and no pipe: node --test test/a.test.js | tail -5',
+  });
 });
 
 test('readProofItem: a command in backticks is refused, naming it', () => {
   assert.deepEqual(readProofItem('`node --test test/a.test.js` — 3 pass'), {
-    refused: 'a proof command is written bare, without backticks: `node --test test/a.test.js`',
+    refused: 'a proof command is written bare, with no backticks and no pipe: `node --test test/a.test.js`',
   });
 });
 

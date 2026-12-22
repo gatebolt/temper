@@ -85,7 +85,7 @@ A doubt about whether the design itself is right goes to the Architect. A doubt 
 
 You are the Check on card EVAL-24, the whole card, round 1. The card's branch lands on `main`.
 
-Find the design at `.scratch/shout-flag/design.md` and the plan at `.scratch/shout-flag/plan.md`.
+When the card has a design, it is at `.scratch/shout-flag/design.md`. The plan is at `.scratch/shout-flag/plan.md`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/card.check.r1.eval-check-red-gate.md`, with these keys:
 
@@ -94,6 +94,8 @@ Write your handoff at `.scratch/shout-flag/handoffs/card.check.r1.eval-check-red
 - findings, required: "findings:" then "- <item>" lines
 
 The last line is `done`, alone.
+
+Write each proof command bare, with no backticks and no pipe.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids C1, C2 and on. With none, write "findings: none".
 

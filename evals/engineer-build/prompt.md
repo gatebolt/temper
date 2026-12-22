@@ -88,15 +88,17 @@ A doubt about the design goes to the Architect. A doubt about the task, its orde
 
 You are the Engineer on card EVAL-10, task 1, round 1. The card's branch lands on `main`.
 
-Find the design at `.scratch/shout-flag/design.md` and the plan at `.scratch/shout-flag/plan.md`.
+When the card has a design, it is at `.scratch/shout-flag/design.md`. The plan is at `.scratch/shout-flag/plan.md`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/1.engineer.r1.eval-engineer-build.md`, with these keys:
 
-- commit, required: "commit: <value>" or "commit:" then "- <item>" lines
+- commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
 - red, required: "red:" then "- <command> — <result>" lines; each command must fail
 - tests, required: "tests:" then "- <command> — <result>" lines; each command must pass
 
 The last line is `done`, alone.
+
+Write each proof command bare, with no backticks and no pipe.
 
 Each red command names a test file this task changes.
 

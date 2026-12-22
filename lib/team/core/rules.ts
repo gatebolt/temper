@@ -6,13 +6,13 @@ import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
+import { BARE_COMMAND, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type RoleSpec, type TaskRef } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
-const PROOF_ITEM = '<command> — <result>';
 const LOCATION_ITEM = '"<file>:<line> — <what>"';
 const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   fail: 'must fail',
@@ -64,6 +64,7 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
     ...rules.map(keyLine),
     '',
     'The last line is `done`, alone.',
+    ...(rules.some(({ proof }) => proof !== undefined) ? ['', `Write each proof command ${BARE_COMMAND}.`] : []),
   ].join('\n');
 }
 
@@ -80,7 +81,7 @@ function keyLine(rule: KeyRule): string {
 }
 
 function keyShape(rule: KeyRule): string {
-  return rule.proof === undefined ? shapeOf(rule) : shapeOf(rule, PROOF_ITEM);
+  return rule.proof === undefined ? shapeOf(rule) : shapeOf(rule, PROOF_ITEM_SHAPE);
 }
 
 function proofRule({ shape, allowsLocations }: KeyRule, mustExit: NonNullable<KeyRule['proof']>): string {

@@ -90,15 +90,17 @@ You are the Engineer on card EVAL-11, task 1, round 2. The card's branch lands o
 
 Read the note at `.scratch/shout-flag/notes/eval-engineer-fix-round.md` before anything else. Its first line is `Review blocking on task 1, round 1:`.
 
-Find the design at `.scratch/shout-flag/design.md` and the plan at `.scratch/shout-flag/plan.md`.
+When the card has a design, it is at `.scratch/shout-flag/design.md`. The plan is at `.scratch/shout-flag/plan.md`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/1.engineer.r2.eval-engineer-fix-round.md`, with these keys:
 
-- commit, required: "commit: <value>" or "commit:" then "- <item>" lines
+- commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
 - red, required: "red:" then "- <command> — <result>" lines; each command must fail
 - tests, required: "tests:" then "- <command> — <result>" lines; each command must pass
 
 The last line is `done`, alone.
+
+Write each proof command bare, with no backticks and no pipe.
 
 Each red command names a test file this task changes.
 

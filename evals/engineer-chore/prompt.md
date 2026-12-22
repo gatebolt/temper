@@ -88,14 +88,16 @@ A doubt about the design goes to the Architect. A doubt about the task, its orde
 
 You are the Engineer on card EVAL-12, task 1, round 1. The card's branch lands on `main`.
 
-Find the design at `.scratch/rename-greeting/design.md` and the plan at `.scratch/rename-greeting/plan.md`.
+When the card has a design, it is at `.scratch/rename-greeting/design.md`. The plan is at `.scratch/rename-greeting/plan.md`.
 
 Write your handoff at `.scratch/rename-greeting/handoffs/1.engineer.r1.eval-engineer-chore.md`, with these keys:
 
-- commit, required: "commit: <value>" or "commit:" then "- <item>" lines
+- commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
 - tests, required: "tests:" then "- <command> — <result>" lines; each command must pass
 
 The last line is `done`, alone.
+
+Write each proof command bare, with no backticks and no pipe.
 
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 

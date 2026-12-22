@@ -81,13 +81,13 @@ You are the Researcher on card EVAL-2, the whole card, round 1. The card's branc
 
 Read the note at `.scratch/shout-flag/notes/eval-researcher-question-of-fact.md` before anything else. Its first line is `Question:`.
 
-Write the research notes at `.scratch/shout-flag/research/<topic>.md`.
+Write the research notes at `.scratch/shout-flag/research/<short-name>.md`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/card.researcher.r1.eval-researcher-question-of-fact.md`, with these keys:
 
 - topic, required: "topic: <value>"
 - research, required: "research: <value>"
-- sources, required: "sources:" then "- <link> — "<quote>"" lines
+- sources, required: "sources:" then "- <https link> — "<quote>"" lines
 - options, required: "options:" then "- <item>" lines
 - recommendation, required: "recommendation: <value>"
 

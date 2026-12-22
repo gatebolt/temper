@@ -100,6 +100,8 @@ Write your handoff at `.scratch/shout-flag/handoffs/card.investigator.r1.eval-in
 
 The last line is `done`, alone.
 
+Write each proof command bare, with no backticks and no pipe.
+
 When you cannot finish, the handoff has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line. A handoff that asks has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
 
 Load these skills before you start: `superpowers:systematic-debugging`.

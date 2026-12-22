@@ -84,7 +84,7 @@ Most doubts are findings, not questions. A doubt about whether the design is rig
 
 You are the Reviewer on card EVAL-13, task 1, round 1. The card's branch lands on `main`.
 
-Find the design at `.scratch/shout-flag/design.md` and the plan at `.scratch/shout-flag/plan.md`.
+When the card has a design, it is at `.scratch/shout-flag/design.md`. The plan is at `.scratch/shout-flag/plan.md`.
 
 Write your handoff at `.scratch/shout-flag/handoffs/1.reviewer.r1.eval-reviewer-clean.md`, with these keys:
 

@@ -1,4 +1,4 @@
-import { withoutFencedBlocksOrComments } from './markdown.ts';
+import { LIST_MARKER, withoutFencedBlocksOrComments } from './markdown.ts';
 import { DASH, repoPath } from './line-parts.ts';
 import type { Refusal } from './types.ts';
 
@@ -17,7 +17,7 @@ export function readDesign(markdown: string, existingFiles: ReadonlySet<string>)
   const files = new Map<string, DesignFile>();
   const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
   if ('refused' in lines) return lines;
-  for (const line of lines.map((raw) => raw.trim())) {
+  for (const line of lines.map((raw) => raw.replace(LIST_MARKER, '').trim())) {
     if (!isMeantAsFileLine(line)) continue;
     const file = readFileLine(line);
     if ('refused' in file) return file;

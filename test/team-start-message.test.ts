@@ -46,7 +46,7 @@ test('the rules say who the session is and where the card lands', () => {
 
 test('each key is listed with its shape and whether it is required', () => {
   const block = rulesBlock(invocation('tech-writer'));
-  assert.match(block, /- commit, optional: "commit: <value>" or "commit:" then "- <item>" lines/);
+  assert.match(block, /- commit, optional: "commit: <sha>" or "commit:" then "- <sha>" lines/);
 });
 
 test('the Tech writer is told docs is paths or "none — <why>", and no other value', () => {
@@ -74,9 +74,9 @@ test('QA is told the level its note asks for', () => {
 
 test('the Researcher is told the shape of a source, how many options, and where its notes go', () => {
   const block = rulesBlock(invocation('researcher', { cardType: 'spike' }));
-  assert.match(block, /- sources, required: "sources:" then "- <link> — "<quote>"" lines/);
+  assert.match(block, /- sources, required: "sources:" then "- <https link> — "<quote>"" lines/);
   assert.match(block, /Give at least 2 options\./);
-  assert.match(block, /Write the research notes at `\.scratch\/export-csv\/research\/<topic>\.md`/);
+  assert.match(block, /Write the research notes at `\.scratch\/export-csv\/research\/<short-name>\.md`/);
 });
 
 test('the Architect and the Tech lead are told the file they write', () => {
@@ -85,15 +85,18 @@ test('the Architect and the Tech lead are told the file they write', () => {
 });
 
 test('each role that reads the design or the plan is told where they are, and QA is not', () => {
-  const design = /the design at `\.scratch\/export-csv\/design\.md`/;
-  const plan = /the plan at `\.scratch\/export-csv\/plan\.md`/;
+  const design = /When the card has a design, it is at `\.scratch\/export-csv\/design\.md`\./;
+  const plan = /The plan is at `\.scratch\/export-csv\/plan\.md`\./;
   for (const role of ['tech-lead', 'engineer', 'reviewer', 'check', 'tech-writer'] as const) {
     assert.match(rulesBlock(invocation(role)), design, role);
   }
   for (const role of ['engineer', 'reviewer', 'check'] as const) {
     assert.match(rulesBlock(invocation(role)), plan, role);
   }
-  assert.match(rulesBlock(invocation('tech-lead')), /the research notes at `\.scratch\/export-csv\/research\/`/);
+  assert.match(
+    rulesBlock(invocation('tech-lead')),
+    /Research notes, if any, are in `\.scratch\/export-csv\/research\/`\./,
+  );
   assert.doesNotMatch(rulesBlock(invocation('qa')), /design|plan\.md/);
 });
 
@@ -121,6 +124,11 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
     rulesBlock(invocation('check')),
     /- gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking/,
   );
+});
+
+test('a role with proof is told to write each command bare', () => {
+  assert.match(rulesBlock(invocation('engineer')), /Write each proof command bare, with no backticks and no pipe\./);
+  assert.doesNotMatch(rulesBlock(invocation('architect')), /bare/);
 });
 
 test('a chore engineer is not told about red', () => {

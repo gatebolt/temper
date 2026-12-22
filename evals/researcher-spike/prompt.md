@@ -79,13 +79,13 @@ You ask the user only when the question itself is unclear, such as two readings 
 
 You are the Researcher on card EVAL-1, the whole card, round 1. The card's branch lands on `main`.
 
-Write the research notes at `.scratch/flag-parsing/research/<topic>.md`.
+Write the research notes at `.scratch/flag-parsing/research/<short-name>.md`.
 
 Write your handoff at `.scratch/flag-parsing/handoffs/card.researcher.r1.eval-researcher-spike.md`, with these keys:
 
 - topic, required: "topic: <value>"
 - research, required: "research: <value>"
-- sources, required: "sources:" then "- <link> — "<quote>"" lines
+- sources, required: "sources:" then "- <https link> — "<quote>"" lines
 - options, required: "options:" then "- <item>" lines
 - recommendation, required: "recommendation: <value>"
 

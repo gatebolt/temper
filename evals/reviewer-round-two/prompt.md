@@ -86,7 +86,7 @@ You are the Reviewer on card EVAL-15, task 1, round 2. The card's branch lands o
 
 Read the note at `.scratch/cut-names/notes/eval-reviewer-round-two.md` before anything else. Its first line is `Review blocking on task 1, round 1:`.
 
-Find the design at `.scratch/cut-names/design.md` and the plan at `.scratch/cut-names/plan.md`.
+When the card has a design, it is at `.scratch/cut-names/design.md`. The plan is at `.scratch/cut-names/plan.md`.
 
 Write your handoff at `.scratch/cut-names/handoffs/1.reviewer.r2.eval-reviewer-round-two.md`, with these keys:
 

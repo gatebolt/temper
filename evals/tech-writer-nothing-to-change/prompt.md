@@ -85,11 +85,11 @@ A doubt about how the change is meant to work goes to the Architect. A question 
 
 You are the Tech writer on card EVAL-17, the whole card, round 1. The card's branch lands on `main`.
 
-Find the design at `.scratch/tidy-greet/design.md`.
+When the card has a design, it is at `.scratch/tidy-greet/design.md`.
 
 Write your handoff at `.scratch/tidy-greet/handoffs/card.tech-writer.r1.eval-tech-writer-nothing-to-change.md`, with these keys:
 
-- commit, optional: "commit: <value>" or "commit:" then "- <item>" lines
+- commit, optional: "commit: <sha>" or "commit:" then "- <sha>" lines
 - docs, required: "docs: none — <why>" or "docs:" then "- <path>" lines
 - findings, optional: "findings:" then "- <item>" lines
 

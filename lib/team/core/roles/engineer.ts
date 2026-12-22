@@ -1,7 +1,7 @@
 import { testFilesIn } from '../proof.ts';
 import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { COMMIT, commitProblem } from './field-checks.ts';
+import { COMMIT } from './field-checks.ts';
 
 export const RED_TEST_FILE_PHRASE = 'test file this task changes';
 
@@ -26,8 +26,8 @@ function designProblem({ changedFiles, designFiles }: HandoffFacts): string | nu
   return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
 }
 
-function check({ fields, proof }: DoneHandoff, facts: HandoffFacts): string | null {
-  return commitProblem(fields) ?? redProblem(proof, facts.changedFiles) ?? designProblem(facts);
+function check({ proof }: DoneHandoff, facts: HandoffFacts): string | null {
+  return redProblem(proof, facts.changedFiles) ?? designProblem(facts);
 }
 
 const storyHandoff = [
