@@ -60,17 +60,18 @@ jobs:
             echo "::warning::Test split $SHARD took ${took}s, past ${WARN_AFTER_SECONDS}s: raise the split count in .github/workflows/ci.yml."
           fi
 
-  # The one check main requires for the tests. It always runs, as GitHub counts a skipped required check as passed.
+  # The one check main requires for typecheck, lint and the tests. It always runs, as GitHub counts a skipped required check as passed.
   test:
-    needs: tests
+    needs: [checks, tests]
     if: always()
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
-      - name: Fail unless every split passed
+      - name: Fail unless typecheck, lint and every split passed
         env:
-          RESULT: ${{ needs.tests.result }}
-        run: test "$RESULT" = success
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: test "$CHECKS $TESTS" = "success success"
 
   validate:
     runs-on: blacksmith-2vcpu-ubuntu-2404
