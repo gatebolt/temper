@@ -13,7 +13,7 @@ export function greet(name) {
   return `${GREETING_WORD}, ${name}!`;
 }
 TEXT
-finish_task 'refactor: name the greeting word' 1.engineer.r1.scaffold.md <<'TEXT'
+finish_task 'refactor: name the greeting word' 1 <<'TEXT'
 tests:
 - node --test test/greet.test.js — 1 pass
 done

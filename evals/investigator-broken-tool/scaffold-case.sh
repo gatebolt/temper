@@ -9,7 +9,7 @@ TEXT
 start_branch
 design_shout
 plan_shout
-commit_scratch handoffs/1.engineer.r1.scaffold.md 'chore: engineer handoff' <<'TEXT'
+commit_handoff 1 engineer 1 'chore: engineer handoff' <<'TEXT'
 command: node scripts/lint.js
 stuck: Error: spawnSync greet-lint ENOENT
     at Object.spawnSync (node:internal/child_process:1124:20)

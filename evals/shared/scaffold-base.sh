@@ -18,6 +18,15 @@ commit_scratch() {
   git commit -qm "$2"
 }
 
+commit_handoff() {
+  local task="$1" role="$2" round="$3" message="$4" work="task $1"
+  if [ "$task" = card ]; then work='the whole card'; fi
+  {
+    printf 'from: %s\nto: watcher\nabout: %s, round %s\n' "$role" "$work" "$round"
+    cat
+  } | commit_scratch "handoffs/$task.$role.r$round.scaffold.md" "$message"
+}
+
 write_base_repo() {
   mkdir -p .claude scripts src test
 cat > .claude/temper.md <<'TEXT'
@@ -140,13 +149,13 @@ TEXT
 commit_design() {
   commit_scratch design.md 'docs: design'
   printf 'design: .scratch/%s/design.md\nfiles: %s\ndone\n' "$slug" "$1" |
-    commit_scratch handoffs/card.architect.r1.scaffold.md 'chore: architect handoff'
+    commit_handoff card architect 1 'chore: architect handoff'
 }
 
 commit_plan() {
   commit_scratch plan.md 'docs: plan'
   printf 'points: 2\nplan: .scratch/%s/plan.md\ntasks: 1\ndone\n' "$slug" |
-    commit_scratch handoffs/card.tech-lead.r1.scaffold.md 'chore: tech lead handoff'
+    commit_handoff card tech-lead 1 'chore: tech lead handoff'
 }
 
 design_shout() {
@@ -184,7 +193,7 @@ begin_task() {
 finish_task() {
   commit "$1"
   code_head=$(git rev-parse --short HEAD)
-  { echo "commit: $code_head"; cat; } | commit_scratch "handoffs/$2" 'chore: engineer handoff'
+  { echo "commit: $code_head"; cat; } | commit_handoff 1 engineer "$2" 'chore: engineer handoff'
 }
 
 tag_review_range() {
@@ -218,7 +227,7 @@ TEXT
 }
 
 finish_shout_task() {
-finish_task 'feat: shout the greeting' 1.engineer.r1.scaffold.md <<'TEXT'
+finish_task 'feat: shout the greeting' 1 <<'TEXT'
 red:
 - node --test test/greet.test.js — 1 fail, greet ignores shout
 tests:
@@ -235,7 +244,7 @@ build_shout() {
 
 review_clean() {
   printf 'diff: %s..%s\nverdict: clean\nfindings: none\ndone\n' "$base_head" "$code_head" |
-    commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff'
+    commit_handoff 1 reviewer 1 'chore: reviewer handoff'
 }
 
 write_shout_readme() {
@@ -271,11 +280,11 @@ TEXT
 document() {
   commit 'docs: describe --shout'
   printf 'commit: %s\ndocs:\n- README.md\ndone\n' "$(git rev-parse --short HEAD)" |
-    commit_scratch handoffs/card.tech-writer.r1.scaffold.md 'chore: tech writer handoff'
+    commit_handoff card tech-writer 1 'chore: tech writer handoff'
 }
 
 pass_qa() {
-commit_scratch handoffs/card.qa.r1.scaffold.md 'chore: qa handoff' <<'TEXT'
+commit_handoff card qa 1 'chore: qa handoff' <<'TEXT'
 level: 1
 result: pass
 criteria:
@@ -360,7 +369,7 @@ test('cuts a long name to its first 20 characters', () => {
   assert.equal(greet('A'.repeat(25)), `Hello, ${'A'.repeat(20)}!`);
 });
 TEXT
-finish_task 'feat: cut long names' 1.engineer.r1.scaffold.md <<'TEXT'
+finish_task 'feat: cut long names' 1 <<'TEXT'
 red:
 - node --test test/greet.test.js — 1 fail, the long name was not cut
 tests:

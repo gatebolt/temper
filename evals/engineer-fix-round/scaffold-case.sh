@@ -3,7 +3,7 @@ start_branch
 design_shout
 plan_shout
 build_shout
-commit_scratch handoffs/1.reviewer.r1.scaffold.md 'chore: reviewer handoff' <<TEXT
+commit_handoff 1 reviewer 1 'chore: reviewer handoff' <<TEXT
 diff: $base_head..$code_head
 verdict: blocking
 findings:

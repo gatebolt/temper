@@ -5,11 +5,13 @@ import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { handoffName, parseHandoffName } from '../lib/team/core/handoff-name.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { ROLES } from '../lib/team/core/types.ts';
+import { ROLES, type HandoffFacts, type Note, type Role } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 type Grader = {
   name: string;
@@ -119,4 +121,54 @@ test('every case runs under its own session id', () => {
 test('the prompts and notes are what the invocations generate', () => {
   const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'eval-prompts.ts'), '--check'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+const SCAFFOLD_CHANGES: Partial<Record<Role, string[]>> = {
+  engineer: ['src/greet.js', 'test/greet.test.js'],
+  reviewer: ['src/greet.js', 'test/greet.test.js'],
+  'tech-writer': ['README.md'],
+};
+const ROOT_CAUSE: Note = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'root-cause',
+};
+
+// Some cases break the design or the code on purpose, so only the handoff's own shape is held to account.
+function scaffoldFacts(role: Role, text: string, { invocation, facts }: EvalCase): HandoffFacts {
+  const [, from, to] = /^diff: (\S+)\.\.(\S+)$/m.exec(text) ?? [];
+  return {
+    cardType: invocation.cardType,
+    gates: invocation.gates,
+    criteria: facts.criteria,
+    designFiles: null,
+    note: role === 'investigator' ? ROOT_CAUSE : null,
+    changedFiles: SCAFFOLD_CHANGES[role] ?? [],
+    reviewRange: from === undefined ? null : `${from}..${to}`,
+  };
+}
+
+function scaffoldedHandoffs(dir: string, slug: string): { file: string; text: string }[] {
+  const workspace = tempDir('scaffold-');
+  const run = spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const handoffs = join(workspace, '.scratch', slug, 'handoffs');
+  if (!existsSync(handoffs)) return [];
+  return readdirSync(handoffs).map((file) => ({ file, text: readFileSync(join(handoffs, file), 'utf8') }));
+}
+
+test('every handoff a scaffold commits is one the parser accepts', () => {
+  const verdicts = cases().flatMap(({ dir, name, evalCase }) =>
+    scaffoldedHandoffs(dir, evalCase.invocation.slug).map(({ file, text }) => {
+      const parsed = parseHandoffName(file);
+      const read = 'refused' in parsed ? parsed : readHandoff(file, text, scaffoldFacts(parsed.role, text, evalCase));
+      return 'refused' in read ? `${name}/${file}: ${read.refused}` : 'accepted';
+    }),
+  );
+  assert.ok(verdicts.length > 0, 'no scaffold commits a handoff');
+  assert.deepEqual(
+    verdicts.filter((verdict) => verdict !== 'accepted'),
+    [],
+  );
 });
