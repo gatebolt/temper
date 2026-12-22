@@ -59,9 +59,15 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CASE: ${{ inputs.case || '*' }}
         run: |
-          claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
-            --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
-            --no-publish --output-dir "$RESULTS"
+          for pattern in 'reviewer-*' 'tech-lead-*' engineer-build architect-new-module architect-small-story; do
+            claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
+              --allow-tools Bash Write Edit WebFetch WebSearch --case "$pattern" --concurrency 4 \
+              --no-publish --output-dir "$RESULTS/${pattern%-*}" --runs 1 --keep-temp || true
+          done
+          mkdir -p "$RESULTS/traces"
+          for trace in "$RUNNER_TEMP"/claude-eval-*/out/trace.jsonl; do
+            cp "$trace" "$RESULTS/traces/$(basename "$(dirname "$(dirname "$trace")")").jsonl"
+          done
       # The repository is public, so anyone signed in to GitHub can download the artifact.
       - name: Delete results that hold the key
         id: key-check
