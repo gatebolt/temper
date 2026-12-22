@@ -126,8 +126,11 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
   );
 });
 
-test('a role with proof is told to write each command bare', () => {
-  assert.match(rulesBlock(invocation('engineer')), /Write each proof command bare, with no backticks and no pipe\./);
+test('a role with proof is told to run and write each command bare, since its exit code is the proof', () => {
+  assert.match(
+    rulesBlock(invocation('engineer')),
+    /Run and write each proof command bare, with no backticks and no pipe\. Its exit code in the session log is the proof\./,
+  );
   assert.doesNotMatch(rulesBlock(invocation('architect')), /bare/);
 });
 
