@@ -1,4 +1,5 @@
 import { DESIGN_FILE_LINE } from './design.ts';
+import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { RED, RED_TEST_FILE_PHRASE } from './roles/engineer.ts';
@@ -7,14 +8,12 @@ import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
 import type { Invocation, Role } from './types.ts';
 
-const FENCE = '```';
 const SHOWN_CRITERION = 'C2';
 
 const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string>> = {
   researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
   architect: () => `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
-  'tech-lead': () =>
-    `In the plan, give each task these lines:\n\n${FENCE}text\n${PLAN_TASK_LINES.join('\n')}\n${FENCE}`,
+  'tech-lead': () => `In the plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
   engineer: (invocation) =>
     ROLE_SPECS.engineer.keys(invocation).includes(RED)
       ? `Each ${RED.key} command names a ${RED_TEST_FILE_PHRASE}.`

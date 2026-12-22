@@ -5,6 +5,7 @@ import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { shapeOf } from './key-shape.ts';
+import { fencedText } from './markdown.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
 import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -18,7 +19,6 @@ const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   pass: 'must pass',
   any: 'may pass or fail',
 };
-const FENCE = '```';
 
 export function rulesBlock(invocation: Invocation): string {
   const spec = ROLE_SPECS[invocation.role];
@@ -133,5 +133,5 @@ function noteReason({ note }: Pick<HandoffFacts, 'note'>): string | null {
 }
 
 function exampleSection({ text }: Example): string {
-  return `A finished handoff looks like this:\n\n${FENCE}text\n${text.trimEnd()}\n${FENCE}`;
+  return `A finished handoff looks like this:\n\n${fencedText(text.trimEnd())}`;
 }

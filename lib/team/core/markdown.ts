@@ -2,9 +2,10 @@ import type { Refusal } from './types.ts';
 
 export const QUOTE_MARKER = /^\s*(?:>\s?)+/;
 export const LIST_MARKER = /^\s*(?:(?:[-*+]|\d+[.)])\s+)+/;
+const CODE_FENCE = '```';
 
 // Keeps apart the text on either side of a removed block.
-export const FENCE_PLACEHOLDER = '```';
+export const FENCE_PLACEHOLDER = CODE_FENCE;
 
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
@@ -15,6 +16,10 @@ const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
 
 type Fence = { marks: string; line: number; quoted: boolean };
 type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
+
+export function fencedText(body: string): string {
+  return `${CODE_FENCE}text\n${body}\n${CODE_FENCE}`;
+}
 
 export function withoutFencedBlocksOrComments(lines: readonly string[]): string[] | Refusal {
   const reading: Reading = { kept: [], fence: null, inComment: false };
