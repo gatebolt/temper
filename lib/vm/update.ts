@@ -27,7 +27,7 @@ import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
 import { doneLines, setUpPlugins } from './plugin-setup.ts';
-import { limited, readNpm, sameFile } from './programs.ts';
+import { limited, readNpm, sameFile, shellQuoted } from './programs.ts';
 import {
   activity,
   asService,
@@ -166,9 +166,8 @@ function isWhole(vm: Vm, prefix: string) {
   }
 }
 
-const quoted = (file: string) => `'${file.replaceAll("'", `'\\''`)}'`;
 const repairOf = (prefix: string, version: string) =>
-  `rm -rf ${quoted(path.join(path.dirname(packageIn(prefix)), '.temper-'))}*; ${putThere(version)} && temper update`;
+  `rm -rf ${shellQuoted(path.join(path.dirname(packageIn(prefix)), '.temper-'))}*; ${putThere(version)} && temper update`;
 const incomplete = (prefix: string, version: string) =>
   `temper's files may be incomplete, so the watcher stays off. To repair it: ${repairOf(prefix, version)}`;
 

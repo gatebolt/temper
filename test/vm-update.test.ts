@@ -230,7 +230,7 @@ Updated to temper 0.18.0.`,
 
   test('a pinned marketplace at another commit is moved to the pin, and its plugin installed again', async () => {
     const [, openhands] = MARKETPLACES;
-    const remove = 'plugin marketplace remove openhands-extensions';
+    const remove = 'plugin marketplace remove openhands-extensions --scope user';
     const add = `plugin marketplace add ${openhands.repo}@${openhands.ref}`;
     const reinstall = `plugin install ${PLUGINS[2].id} --scope user`;
     const listing = '"$HOME/marketplaces.json"';

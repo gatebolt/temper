@@ -34,6 +34,7 @@ import {
 import { BOT, SESSION, SIGN_IN, botFile, botText, json, refusal, saveBot, web } from './helpers/fake-web.ts';
 import type { Route, Space } from './helpers/fake-web.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
+import { tempDir } from './helpers/temp-dir.ts';
 
 process.env.TZ = 'UTC';
 
@@ -54,7 +55,7 @@ const LOGIN = 'auth login --hostname github.com --with-token --insecure-storage'
 const ADD = 'claude plugin marketplace add anthropics/claude-plugins-official';
 const ADD_OPENHANDS = 'claude plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7';
 const ADD_WORKFLOWS = 'claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97';
-const REMOVE_OPENHANDS = 'claude plugin marketplace remove openhands-extensions';
+const REMOVE_OPENHANDS = 'claude plugin marketplace remove openhands-extensions --scope user';
 // Adding a marketplace at its pin leaves every one listed as temper pins it.
 const REPINS = {
   [REMOVE_OPENHANDS.slice('claude '.length)]: 'true',
@@ -286,6 +287,74 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     }
   });
 
+  test("moving a marketplace to the pin installs again the user's other plugins it removed, and names them", async () => {
+    const other = { ...PLUGINS[3], id: 'code-review@claude-code-workflows' };
+    const inProject = { ...other, scope: 'project', projectPath: join(tempDir('temper-project-'), 'a project') };
+    const before = [...PLUGINS, other, inProject];
+    const list = (plugins: object[]) => `echo '${JSON.stringify(plugins)}' > "$HOME/plugins.json"`;
+    const t = bare({
+      answers: [...LOG_IN, TOKEN],
+      plugins: before,
+      claudeDoes: {
+        'plugin marketplace remove claude-code-workflows --scope user': list(PLUGINS.slice(0, 3)),
+        [ADD_WORKFLOWS.slice('claude '.length)]: `echo '${JSON.stringify(MARKETPLACES)}' > "$HOME/marketplaces.json"`,
+        [`plugin install ${other.id} --scope user`]: 'true',
+        [`plugin install ${other.id} --scope project`]: `[ -e here ] && ${list(before)}`,
+      },
+    });
+    mkdirSync(inProject.projectPath, { recursive: true });
+    writeFileSync(join(inProject.projectPath, 'here'), '');
+    writeFileSync(
+      join(t.home, 'marketplaces.json'),
+      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: 'main' }]),
+    );
+    assert.equal(await install(t), 0, t.output());
+    assert.deepEqual(t.did().slice(0, 5), [
+      'claude plugin marketplace remove claude-code-workflows --scope user',
+      ADD_WORKFLOWS,
+      PUT('avoid-ai-writing@claude-code-workflows'),
+      `claude plugin install ${other.id} --scope user`,
+      `claude plugin install ${other.id} --scope project`,
+    ]);
+    assert.match(t.output(), / {2}✓ Avoid AI writing moved to temper's pin\n/);
+    assert.match(
+      t.output(),
+      / {2}✓ code-review@claude-code-workflows installed again \(user\), as the move removed it\n/,
+    );
+    assert.match(
+      t.output(),
+      / {2}✓ code-review@claude-code-workflows installed again \(project\), as the move removed it\n/,
+    );
+    assert.deepEqual(JSON.parse(readFileSync(join(t.home, 'plugins.json'), 'utf8')), before);
+  });
+
+  test("a project's copy that can not be installed again is fixed from that project's folder", async () => {
+    const projectPath = join(tempDir('temper-project-'), "Bob's app");
+    const other = { ...PLUGINS[3], id: 'code-review@claude-code-workflows', scope: 'project', projectPath };
+    const t = bare({
+      answers: [...LOG_IN, TOKEN],
+      plugins: [...PLUGINS, other],
+      claudeDoes: {
+        'plugin marketplace remove claude-code-workflows --scope user': 'true',
+        [ADD_WORKFLOWS.slice('claude '.length)]: 'true',
+        [`plugin install ${other.id} --scope project`]: "echo 'offline' >&2; exit 1",
+      },
+    });
+    writeFileSync(
+      join(t.home, 'marketplaces.json'),
+      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: 'main' }]),
+    );
+    assert.equal(await install(t), 1);
+    assert.ok(
+      t
+        .output()
+        .includes(
+          `Fix: cd '${projectPath.replace("'", "'\\''")}' && claude plugin install ${other.id} --scope project\n`,
+        ),
+      t.output(),
+    );
+  });
+
   test('a marketplace that can not be removed stops it, and nothing is added', async () => {
     const t = bare({
       answers: [...LOG_IN, TOKEN],
@@ -298,7 +367,7 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.equal(await install(t), 1);
     assert.match(
       t.output(),
-      /✗ The marketplace OpenHands\/extensions couldn't be removed: busy\n {6}Fix: claude plugin marketplace remove openhands-extensions\n/,
+      /✗ The marketplace OpenHands\/extensions couldn't be removed: busy\n {6}Fix: claude plugin marketplace remove openhands-extensions --scope user\n/,
     );
     assert.deepEqual(t.did(), [REMOVE_OPENHANDS]);
     assert.equal(existsSync(t.bot), false);

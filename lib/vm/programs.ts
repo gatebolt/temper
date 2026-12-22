@@ -19,6 +19,9 @@ export const readNpm = (vm: Vm, args: string[]): Promise<RunResult> =>
   });
 
 // The program's file in the first of these folders that has it, or null.
+// A path as one word of a shell command, whatever it holds.
+export const shellQuoted = (file: string) => `'${file.replaceAll("'", `'\\''`)}'`;
+
 export function locate(name: string, folders: string | undefined): string | null {
   for (const folder of (folders ?? '').split(':')) {
     const file = path.join(folder, name);
