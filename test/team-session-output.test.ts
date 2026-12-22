@@ -82,6 +82,41 @@ test("a helper agent's message after the result changes nothing", () => {
   assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
 });
 
+test("a message that names no parent is the main session's", () => {
+  const unnamed = { type: 'assistant', message: { content: [], usage: { input_tokens: 70_000 } } };
+  const output = reading(result(), unnamed);
+  assert.equal(output.finalReport(), null);
+  assert.equal(output.context().peakTokens, 70_000);
+});
+
+const userMessage = (parent: string | null) => ({ type: 'user', parent_tool_use_id: parent, message: { content: [] } });
+
+test('a result followed by a main-session user message is no longer the final report', () => {
+  assert.equal(reading(result(), userMessage(null)).finalReport(), null);
+});
+
+test("a helper agent's user message after the result changes nothing", () => {
+  const output = reading(result(), userMessage('toolu_helper'));
+  assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
+});
+
+for (const [what, size] of [
+  ['an infinite', '1e999'],
+  ['a negative', '-5'],
+]) {
+  test(`${what} size or window is unknown`, () => {
+    const output = reading(init);
+    output.readLine(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":${size}}}`);
+    output.readLine(`{"type":"result","modelUsage":{"${MAIN}":{"contextWindow":${size}}}}`);
+    assert.deepEqual(output.context(), { peakTokens: 0, windowTokens: null, compactions: [{ tokensBefore: null }] });
+  });
+}
+
+test('a failed result with an empty text gives its errors as the error text', () => {
+  const failed = result({ is_error: true, result: '', errors: ['no network'] });
+  assert.deepEqual(reading(failed).finalReport(), { isError: true, errorText: 'no network' });
+});
+
 test("a failed result's list of errors is its error text", () => {
   const failed = result({ is_error: true, subtype: 'error_during_execution', errors: ['no network', 'gave up'] });
   assert.deepEqual(reading(failed).finalReport(), { isError: true, errorText: 'no network; gave up' });
@@ -94,6 +129,8 @@ for (const line of [
   '{"type":"assistant"}',
   '{"type":"assistant","message":{"content":"text"}}',
   '{"type":"result"}',
+  '{"type":"assistant","message":{"content":[{"type":"text","text":{"toString":1,"valueOf":1}}]}}',
+  '{"type":"assistant","message":{"content":[{"type":"text","text":[{"toString":1,"valueOf":1}]}]}}',
 ]) {
   test(`the line ${line} does not throw and is no stray line`, () => {
     const output = readSessionOutput();

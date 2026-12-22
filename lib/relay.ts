@@ -10,7 +10,7 @@ const num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
 // Null when none of the figures is there: unknown, not zero.
 const total = (values: unknown[]) => (values.some(Number.isFinite) ? values.reduce((sum: number, v) => sum + num(v), 0) : null);
 
-type PromptUsage = { input_tokens?: unknown; cache_creation_input_tokens?: unknown; cache_read_input_tokens?: unknown };
+export type PromptUsage = { input_tokens?: unknown; cache_creation_input_tokens?: unknown; cache_read_input_tokens?: unknown };
 export const promptTokensOf = (usage: PromptUsage) =>
   total([usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens]);
 
@@ -67,7 +67,7 @@ export function parseStreamLine(jsonText: string, ticket: string): {
 
   if (event.type === 'assistant') {
     const content = Array.isArray(event.message?.content) ? event.message.content : [];
-    const texts = content.filter((c) => c?.type === 'text').map((c) => String(c.text));
+    const texts = content.flatMap((c) => (c?.type === 'text' && typeof c.text === 'string' ? [c.text] : []));
     const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
     return { lines: lines.map((l) => `${ticket} ${l}`), activity: true };
   }
