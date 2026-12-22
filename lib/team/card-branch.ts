@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { SESSIONS_TRAILER } from '../conventional.ts';
 import { runGit } from '../safe-git.ts';
 import {
   splitBySession,
@@ -19,7 +20,7 @@ export type Round = {
   filesChangedBeforeRound: readonly string[];
 };
 
-const SESSION_IDS = '%(trailers:key=Temper-Sessions,valueonly,separator=%x2C)';
+const SESSION_IDS = `%(trailers:key=${SESSIONS_TRAILER},valueonly,separator=%x2C)`;
 
 const git = (worktree: string, args: string[], input?: string) =>
   runGit(['-C', worktree, ...args], { input, maxBuffer: Infinity });

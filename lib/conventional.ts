@@ -17,18 +17,22 @@ export function scopeTitle(title: string, ticket: string): { ok: true; title: st
   return { ok: true, title: `${m[1]}(${ticket})${m[3] ?? ''}: ${m[4]}` };
 }
 
+export const SESSIONS_TRAILER = 'Temper-Sessions';
+
+const SESSIONS_LINE = new RegExp(`^${SESSIONS_TRAILER}: (.*)$`);
+
 // Adds or merges Temper-Card and Temper-Sessions trailers; a repeated session id is kept once.
 export function withTrailers(message: string, { card, sessions }: { card: string; sessions: string[] }) {
   const lines = message.replace(/\s+$/, '').split('\n');
   const known: string[] = [];
   const rest = lines.filter((l) => {
-    const m = /^Temper-Sessions: (.*)$/.exec(l);
+    const m = SESSIONS_LINE.exec(l);
     if (m) known.push(...m[1].split(',').map((s) => s.trim()).filter(Boolean));
     return !m && !/^Temper-Card: /.test(l);
   });
   while (rest.length && rest[rest.length - 1] === '') rest.pop();
   const ids = [...new Set([...known, ...sessions])];
-  const trailers = [`Temper-Card: ${card}`, ...(ids.length ? [`Temper-Sessions: ${ids.join(', ')}`] : [])];
+  const trailers = [`Temper-Card: ${card}`, ...(ids.length ? [`${SESSIONS_TRAILER}: ${ids.join(', ')}`] : [])];
   return `${rest.join('\n')}${endsInTrailers(rest) ? '\n' : '\n\n'}${trailers.join('\n')}\n`;
 }
 
