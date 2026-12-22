@@ -272,3 +272,11 @@ test('the shared brief shows how to call temper-board, and no brief sends a role
     assert.doesNotMatch(brief(name), /temper-board --help/, `the ${name} brief`);
   }
 });
+
+test("the reviewer sees the task's tests fail at the commit before it, in a worktree it removes", () => {
+  const reviewer = brief('reviewer');
+  assert.match(reviewer, /temporary worktree under `\$TMPDIR` at the commit before the task/);
+  assert.match(reviewer, /copy in the task's test files, run them, and see them fail for the reason the task states/);
+  assert.match(reviewer, /Then remove the worktree/);
+  assert.match(reviewer, /You change no file in the card's worktree/);
+});
