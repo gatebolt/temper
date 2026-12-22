@@ -201,8 +201,9 @@ for (const [what, verdict, reason] of [
   });
 }
 
-const ROOT_CAUSE: Note = { ...header, reason: 'root-cause' };
-const INVESTIGATE: Note = { ...header, reason: 'investigate', problem: 'the watcher stops' };
+const investigatorHeader = { ...header, to: 'investigator' } as const;
+const ROOT_CAUSE: Note = { ...investigatorHeader, reason: 'root-cause' };
+const INVESTIGATE: Note = { ...investigatorHeader, reason: 'investigate', problem: 'the watcher stops' };
 const EVIDENCE = ['evidence:', '- lib/csv.ts:3 — the comma is written raw', '- git log -1 -- lib/csv.ts – one commit'];
 const ROOT_CAUSE_LINES = [
   'cause: fields are not quoted',

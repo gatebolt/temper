@@ -113,7 +113,15 @@ for (const [what, note, text] of texts) {
   });
 }
 
-const reviewNote: Note = { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [blocking, minor] };
+const reviewNote: Note = {
+  ...header,
+  from: 'reviewer',
+  to: 'reviewer',
+  reason: 'review-blocking',
+  task: 2,
+  round: 1,
+  findings: [blocking, minor],
+};
 
 test('noteText: its finding lines read back as the findings they came from', () => {
   const lines = noteText(reviewNote).split('\n');

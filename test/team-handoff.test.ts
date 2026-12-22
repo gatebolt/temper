@@ -135,7 +135,7 @@ test('readHandoff: a bad file name is refused by its name', () => {
   });
 });
 
-const header = { from: 'reviewer', to: 'engineer', about: { role: null, task: 2, round: 2 } } as const;
+const header = { from: 'reviewer', to: 'reviewer', about: { role: null, task: 2, round: 2 } } as const;
 
 const start: HandoffStart = { task: 2, role: 'reviewer', round: 2, sessionId: 'a1b2', summary: 'Did the job.' };
 const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;

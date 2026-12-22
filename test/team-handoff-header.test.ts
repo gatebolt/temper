@@ -127,6 +127,40 @@ test('a role stuck on a question goes to the watcher, about the work it was aske
   assertRead(architect([...start, ...STUCK]), { kind: 'stuck', summary: 'Did the job.' });
 });
 
+const INVESTIGATED_ABOUT = 'engineer, task 1, round 1';
+
+const investigateNote: Note = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: 'engineer', task: 1, round: 1 },
+  reason: 'investigate',
+  problem: 'the Engineer got stuck',
+};
+
+function investigator(about: string): Read {
+  const lines = [
+    ...startLines('investigator', { about }),
+    'path: B',
+    'affects: this card',
+    'cause: the port is taken',
+    'evidence:',
+    '- lib/a.ts:3 — the port is hard-coded',
+    'done',
+  ];
+  const investigating: HandoffFacts = { ...facts, changedFiles: [], note: investigateNote };
+  return readHandoff('card.investigator.r1.s1.md', lines.join('\n'), investigating);
+}
+
+test('a reply to an investigate note is about the work the note names', () => {
+  assertRead(investigator(INVESTIGATED_ABOUT), { kind: 'done', summary: 'Did the job.' });
+});
+
+test('a reply to an investigate note about its own session is refused', () => {
+  assert.deepEqual(investigator('the whole card, round 1'), {
+    refused: `investigator handoff: about: expected "about: ${INVESTIGATED_ABOUT}"`,
+  });
+});
+
 const RESEARCH = [
   'topic: Which queue fits?',
   'research: .scratch/pick-queue/research/queue.md',
