@@ -50,7 +50,9 @@ before(openRoleRigs);
 after(closeRoleRigs);
 
 const project = () => rig({ files: FILES });
-const headOf = ({ worktree }) => hermeticGit(['-C', worktree, 'rev-parse', 'HEAD']).trim();
+const outsideGit = ({ worktree }, ...args) =>
+  hermeticGit(['-C', worktree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+const headOf = (t) => outsideGit(t, 'rev-parse', 'HEAD').trim();
 const idOf = ({ order }) => order.invocation.sessionId;
 const snapshotsOf = (t, session) => sessionFiles(t.options, idOf(session)).snapshots;
 
@@ -280,9 +282,6 @@ describe('the result of an ended session', { concurrency: true }, () => {
     return resultOf(t, investigator);
   }
 
-  const outsideGit = ({ worktree }, ...args) =>
-    hermeticGit(['-C', worktree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
-
   test('an Investigator who commits only the handoff is accepted', async () => {
     const t = project();
     assert.equal(resultOf(t, await endedSession(t, investigate(), orderInvestigator(t))).kind, 'accepted');
@@ -346,7 +345,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     const t = project();
     const from = headOf(t);
     writeFileSync(join(t.worktree, CODE), 'two\n');
-    hermeticGit(['-C', t.worktree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'work']);
+    outsideGit(t, 'commit', '-qam', 'work');
     const reviewRange = `${from}..${headOf(t)}`;
     const review = async (file) => {
       const handoff = handOver(text(`diff: ${reviewRange}`, `${VERDICT.key}: blocking`, 'findings:', `- blocking: R1 ${file}:1 wrong`));

@@ -34,6 +34,18 @@ function assertNothingLeft(t, { invocation, worktree }) {
   if (notePath) assert.equal(existsSync(join(worktree, notePath)), false, 'its note');
 }
 
+function pauseCleanUp({ options: { keys } }) {
+  const { endSession } = keys;
+  const started = Promise.withResolvers();
+  const allowed = Promise.withResolvers();
+  keys.endSession = async (sessionId) => {
+    started.resolve();
+    await allowed.promise;
+    return endSession(sessionId);
+  };
+  return { cleanUpStarted: started.promise, letItFinish: allowed.resolve };
+}
+
 // Each has a repo, a home and sessions of its own.
 describe('a role session', { concurrency: true }, () => {
   test('a role starts without being waited for, and poll says it runs', async () => {
@@ -118,39 +130,25 @@ describe('a role session', { concurrency: true }, () => {
 
   test('the session is running until its clean-up has finished', async () => {
     const t = rig();
-    const { endSession } = t.options.keys;
-    const ending = Promise.withResolvers();
-    const asked = Promise.withResolvers();
-    t.options.keys.endSession = async (sessionId) => {
-      asked.resolve();
-      await ending.promise;
-      return endSession(sessionId);
-    };
+    const { cleanUpStarted, letItFinish } = pauseCleanUp(t);
     const session = await t.start([RESULT]);
-    await asked.promise;
+    await cleanUpStarted;
     assert.equal(session.poll().state, 'running');
-    ending.resolve();
+    letItFinish();
     await ended(session);
   });
 
   test('a stop during the clean-up waits for it, and does not count as stopped by the watcher', async () => {
     const t = rig();
-    const { endSession } = t.options.keys;
-    const ending = Promise.withResolvers();
-    const asked = Promise.withResolvers();
-    t.options.keys.endSession = async (sessionId) => {
-      asked.resolve();
-      await ending.promise;
-      return endSession(sessionId);
-    };
+    const { cleanUpStarted, letItFinish } = pauseCleanUp(t);
     const session = await t.start([RESULT]);
-    await asked.promise;
+    await cleanUpStarted;
     let hasStopped = false;
     const stopping = session.stop().then(() => (hasStopped = true));
     await new Promise((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
     assert.equal(hasStopped, false);
     assert.equal(session.poll().state, 'running');
-    ending.resolve();
+    letItFinish();
     await stopping;
     assert.equal(session.poll().process.stoppedByWatcher, false);
     assertNothingLeft(t, session.order);
