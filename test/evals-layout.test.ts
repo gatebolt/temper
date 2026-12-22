@@ -21,6 +21,8 @@ type Grader = {
   input_match?: string;
   path?: string;
   pattern?: string;
+  before?: { tool: string };
+  after?: { tool: string };
   target?: string | { source?: string; path?: string };
 };
 
@@ -111,6 +113,32 @@ function expectedHandoff({ invocation }: EvalCase): string {
   const { slug, task, role, round, sessionId } = invocation;
   return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
+
+test('no grader counts one file tool, as a role may read and change files with shell commands', () => {
+  const FILE_TOOLS = ['Read', 'Edit', 'Write'];
+  for (const { dir, name } of cases()) {
+    for (const { name: file, tool, before, after } of gradersOf(dir))
+      for (const counted of [tool, before?.tool, after?.tool])
+        assert.ok(!FILE_TOOLS.includes(counted ?? ''), `${name}/${file} counts ${counted}`);
+  }
+});
+
+test('the engineer passes test-before-code only when a test failed before the first change to the code', () => {
+  const grader = gradersOf(join(EVALS_DIR, 'engineer-build')).find(({ name }) => name === 'test-before-code.md')!;
+  const passes = (...lines: string[]) => new RegExp(grader.pattern!).test(lines.join('\n'));
+  const failingTest = toolResult('ℹ pass 1\nℹ fail 1');
+  const passingTest = toolResult('ℹ pass 1\nℹ fail 0');
+  const codeChanges = [
+    JSON.stringify({ name: 'Edit', input: { file_path: '/w/src/greet.js' } }),
+    JSON.stringify({ name: 'Bash', input: { command: 'cat > src/greet.js' } }),
+    JSON.stringify({ name: 'Bash', input: { command: 'sed -i s/a/b/ src/greet.js' } }),
+  ];
+  for (const codeChange of codeChanges) {
+    assert.ok(passes(failingTest, codeChange), codeChange);
+    assert.ok(!passes(codeChange, failingTest), codeChange);
+    assert.ok(!passes(passingTest, codeChange), codeChange);
+  }
+});
 
 test('every handoff grader looks for the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
