@@ -34,6 +34,10 @@ export function isRefusal(result: SessionEnded['result']): result is Refusal {
   return result !== null && 'refused' in result;
 }
 
+export function wasStopped({ event, stopping }: Pick<Ending, 'event' | 'stopping'>): boolean {
+  return stopping !== null || event.end.kind === 'stopped';
+}
+
 export function waitingAfter(ending: Ending, earlierFailures: readonly string[] = []): Waiting {
   const { session, event } = ending;
   const cause = whyItStartsAgain(ending);
@@ -42,24 +46,25 @@ export function waitingAfter(ending: Ending, earlierFailures: readonly string[] 
   return { session, because, restartAs: 'retry', openQuestions: [], savedCommit: event.savedCommit };
 }
 
-function whyItStartsAgain({ event: { result }, stopping, how }: Ending): string {
-  if (stopping === null) return how;
-  const stopped = stoppedText(stopping);
+function whyItStartsAgain(ending: Ending): string {
+  if (!wasStopped(ending)) return ending.how;
+  const { result } = ending.event;
+  const stopped = stoppedText(ending.stopping);
   return isHandoff(result) && result.kind !== 'done'
     ? `${stopped}, after it ${UNFINISHED_REPORT[result.kind]}`
     : stopped;
 }
 
-function stoppedText({ because }: Stopping): string {
-  return `stopped, because ${because}`;
+function stoppedText(stopping: Stopping | null): string {
+  return stopping === null ? 'stopped by the watcher' : `stopped, because ${stopping.because}`;
 }
 
-function howItEnded({ result, end }: SessionEnded, stopping: Stopping | null): string {
+function howItEnded(event: SessionEnded, stopping: Stopping | null): string {
+  const { result, end } = event;
   if (isHandoff(result)) return HOW_A_HANDOFF_ENDED[result.kind];
   const pauseCause = pauseCauseOf(end);
   if (pauseCause !== null) return pauseCause;
-  if (stopping !== null) return stoppedText(stopping);
-  if (end.kind === 'stopped') return 'stopped by the watcher';
+  if (wasStopped({ event, stopping })) return stoppedText(stopping);
   if (isRefusal(result)) return `wrote a handoff that was refused: ${result.refused}`;
   return end.kind === 'died' ? `crashed: ${end.error}` : 'wrote no handoff';
 }

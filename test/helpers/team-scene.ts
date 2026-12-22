@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { decide } from '../../lib/team/core/decisions/decide.ts';
 import type { CardFacts, Counters, Decision, Event, EventOf, Session } from '../../lib/team/core/decisions/types.ts';
 import { noteText } from '../../lib/team/core/note.ts';
@@ -29,6 +30,12 @@ export function finish(scene: Scene, written: Written, end: Partial<EventOf<'ses
   return play(scene, { ...endOf(session, written(session)), ...end });
 }
 
+export function finishRunning(scene: Scene, written: Written, end: Partial<EventOf<'session-ended'>> = {}): Scene {
+  const { running } = scene.last.counters;
+  assert.ok(running !== null);
+  return play(scene, { ...endOf(running, written(running)), ...end });
+}
+
 export function crash(scene: Scene): Scene {
   return finish(scene, () => null, { end: { kind: 'died', error: 'killed' } });
 }
@@ -37,6 +44,24 @@ export function asks(to: QuestionHandoff['to'], ...questions: string[]): Written
   return ({ role, task, round, sessionId }) => {
     return { role, task, round, sessionId, summary: SUMMARY, kind: 'question', to, questions };
   };
+}
+
+export function writesNothing(): null {
+  return null;
+}
+
+export function getsStuck({ role, task, round, sessionId }: Session): Handoff {
+  const stuck = { command: 'pnpm test', error: 'no database', commit: null };
+  return { role, task, round, sessionId, summary: SUMMARY, kind: 'stuck', ...stuck };
+}
+
+export function reports(path: 'A' | 'B' | 'C', cause: string, fields: Fields = {}): Written {
+  return writes({ path, affects: 'this card', cause, evidence: ['src/token.ts:12 — it is there'], ...fields });
+}
+
+export function looks(look: 'yes' | 'no' | 'stuck', cause: string): Written {
+  const seen: Fields = look === 'stuck' ? { look } : { look: 'working', progress: look };
+  return writes({ ...seen, cause, evidence: ['ps -p 4121 — 98% CPU'] });
 }
 
 export function writes(

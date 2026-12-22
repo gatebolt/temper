@@ -200,6 +200,8 @@ function changedFilesBehind(role: Role, findings: readonly Finding[]): string[] 
 function noteBehind(role: Role, fields: Fields, previous: readonly PreviousAnswer[]): Note | null {
   const header: NoteHeader = { from: 'watcher', to: role, about: { role: null, task: 'card', round: 1 } };
   if (fields.answer !== undefined) return { ...header, from: 'engineer', reason: 'question', questions: ['Why?'] };
+  if (fields.look !== undefined)
+    return { ...header, reason: 'quiet-session', quietMinutes: 15, runningNow: null, log: 'a.jsonl', lastLook: null };
   if (fields.reproduce !== undefined) return { ...header, reason: 'root-cause' };
   const [first, ...rest] = previous.map(({ id, text }): Finding => ({ id, severity: 'minor', location: null, text }));
   return previous.length === 0 ? null : { ...header, reason: 'check-blocking', findings: [first, ...rest] };

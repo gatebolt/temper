@@ -20,7 +20,6 @@ import {
   MOVED_TO_READY,
   PARKED,
   sessionOf,
-  STUCK,
   textOf,
 } from './helpers/team-decision.ts';
 import {
@@ -312,10 +311,7 @@ const SPLIT_TEXT = exampleText('tech-lead', 0)
 const TECH_LEAD = { ...ENGINEER_PLAN, role: 'tech-lead', task: 'card', sessionId: 's-lead' } as const;
 const running = (session: Counters['running']): Counters => ({ ...COUNTERS, running: session });
 const eventsWithNoRule: [string, Event, Counters, RegExp][] = [
-  ['a stuck handoff', endOf(ENGINEER, STUCK), ENGINEER_RUNNING, /got stuck/],
   ['a split', endOf(TECH_LEAD, handoffOf(TECH_LEAD, SPLIT_TEXT, 'story')), running(TECH_LEAD), /split the card/],
-  ['a look that ended', endOf(ENGINEER, null), { ...COUNTERS, looking: ENGINEER }, /session-ended: .*look/],
-  ['a quiet session', { kind: 'quiet', minutes: 15, runningNow: null, log: 'a.jsonl' }, NEW_CARD, /quiet/],
   ['a conflict', { kind: 'conflict', files: ['a.ts'] }, NEW_CARD, /conflict/],
   ['a failed land', { kind: 'land-failed', detail: 'red' }, NEW_CARD, /land-failed/],
   ['a red CI run', { kind: 'ci-failed', log: 'red' }, NEW_CARD, /ci-failed/],

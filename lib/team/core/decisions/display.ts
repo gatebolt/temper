@@ -63,9 +63,16 @@ export function roleComment(
 ): string {
   return [
     `${roleAtWork(session)} ${how}${summary === null ? '.' : `: ${summary}`}`,
-    `Model: ${session.model}. Reason: ${session.reason}`,
-    `Cost: ${dollars(costUsd)}. Card total: ${dollars(totalUsd)}.`,
+    ...costLines(session, costUsd, totalUsd),
   ].join('\n');
+}
+
+export function costLines({ model, reason }: Session, costUsd: number, totalUsd: number): string[] {
+  return [`Model: ${model}. Reason: ${reason}`, `Cost: ${dollars(costUsd)}. Card total: ${dollars(totalUsd)}.`];
+}
+
+export function redirectedToUser(expert: Role, obstacle: string): string {
+  return `This was for the ${ROLE_NAMES[expert]}, but ${obstacle}, so it comes to you.`;
 }
 
 export function askedComment(asker: Role, asked: Role, questions: readonly string[]): Action {

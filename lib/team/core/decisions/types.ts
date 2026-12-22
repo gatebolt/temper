@@ -52,7 +52,7 @@ export type CardFacts = {
   costLimitUsd: number | null;
   freshSessionId: string;
 };
-export type LoopKey = `review:${TaskRef}` | 'docs' | 'qa' | 'check' | 'fault' | 'landing';
+export type LoopKey = `review:${TaskRef}` | 'docs' | 'qa' | 'check' | `fault:${TaskRef}` | 'landing';
 export type Counters = {
   running: Session | null;
   looking: Session | null;
@@ -60,8 +60,11 @@ export type Counters = {
   // What the last Blocked note told the user, with the options an answer may name.
   askedUser: readonly string[];
   unreadAnswers: readonly UnreadAnswer[];
+  // Had by a role whose step gave way to a fix, for when that step comes again.
+  answersForLater: readonly AnswerRestart[];
   lastAnswerAt: string | null;
-  stopping: { because: string } | null;
+  // A session stopped for being stuck has failed a try; one stopped for the user has not.
+  stopping: { because: string; isStuck: boolean } | null;
   // The user has to act before anything starts.
   onHold: boolean;
   // The causes of the failed tries in a row of the session at work.
@@ -69,7 +72,8 @@ export type Counters = {
   looksWithoutProgress: number;
   lastLook: string | null;
   questions: { card: number; tasks: Record<string, number> };
-  investigated: boolean;
+  // Set once an Investigator has started; its cause is null until it reports.
+  investigated: { cause: string | null } | null;
   faults: number;
   landingFailures: number;
   // Handoffs before this index predate the user's last answer.
@@ -91,6 +95,7 @@ export const NEW_CARD: Counters = {
   waiting: [],
   askedUser: [],
   unreadAnswers: [],
+  answersForLater: [],
   lastAnswerAt: null,
   stopping: null,
   onHold: false,
@@ -98,7 +103,7 @@ export const NEW_CARD: Counters = {
   looksWithoutProgress: 0,
   lastLook: null,
   questions: { card: 0, tasks: {} },
-  investigated: false,
+  investigated: null,
   faults: 0,
   landingFailures: 0,
   freshFrom: 0,

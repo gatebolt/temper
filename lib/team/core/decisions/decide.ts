@@ -1,6 +1,7 @@
 import { closeCard, continueAfterMerge, parkCard, takeAnswer, takeUpCard } from './board-events.ts';
 import { wait } from './build-decision.ts';
 import { blockWithNoRule } from './next-action.ts';
+import { lookAtQuiet } from './quiet-sessions.ts';
 import { endSession, withoutSession } from './session-end.ts';
 import type { CardFacts, Counters, Decision, Event, EventOf, EventSituation, TeamSettings } from './types.ts';
 
@@ -14,7 +15,7 @@ const HANDLERS: Handlers = {
   parked: parkCard,
   closed: closeCard,
   'session-ended': endSession,
-  quiet: blockUnhandled,
+  quiet: lookAtQuiet,
   'base-merged': continueAfterMerge,
   conflict: blockUnhandled,
   'land-failed': blockUnhandled,

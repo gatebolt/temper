@@ -2,23 +2,16 @@ import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { listLines } from '../line-parts.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import { ROLE_NAMES, type About, type DoneHandoff, type Note, type Role } from '../types.ts';
+import type { DoneHandoff, Role } from '../types.ts';
 import { blockingRun } from './card-history.ts';
-import { fromWatcher, questionOf, type Blocked } from './display.ts';
 import { loopJudgedBy } from './loop-decisions.ts';
 import { isDocsOnly } from './pipeline.ts';
-import { planSession } from './session-plans.ts';
-import type { Action, CardFacts, Counters, LoopKey, SessionPlan, Waiting } from './types.ts';
-import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { firstStart, firstStartAfterAnswer } from './waiting-sessions.ts';
+import { deciderOf, raiseToExpert, raiseToUser, type RaisedToExpert, type RaisedToUser } from './raise-decision.ts';
+import type { CardFacts, Counters, LoopKey, SessionPlan } from './types.ts';
 
 type Judge = 'reviewer' | 'tech-writer' | 'qa' | 'check';
 type Loop = { key: LoopKey; judge: Judge; result: DoneHandoff };
-type Decider = 'architect' | 'tech-lead';
-export type Escalation =
-  | { to: 'nobody' }
-  | { to: 'user'; blocked: Blocked; fix: Waiting; counters: Counters }
-  | { to: 'expert'; comment: Action; counters: Counters };
+export type Escalation = { to: 'nobody' } | RaisedToUser | RaisedToExpert;
 
 const NOBODY: Escalation = { to: 'nobody' };
 const FAILURES: Record<Judge, { what: string; mostInARow: number }> = {
@@ -39,34 +32,23 @@ export function escalate(facts: CardFacts, counters: Counters, fix: SessionPlan)
     : askExpert(facts, counters, fix, loop, why);
 }
 
-function askUser(counters: Counters, fix: SessionPlan, loop: Loop, why: string): Escalation {
-  const blocked = choiceForUser(fix, loop.result, why);
-  const questions = questionOf(blocked);
-  return {
-    to: 'user',
-    blocked,
-    fix: firstStartAfterAnswer(fix, why, questions),
-    counters: { ...counters, lastRaised: raised(loop, questions) },
-  };
+function askUser(counters: Counters, fix: SessionPlan, { key, result }: Loop, why: string): Escalation {
+  const undecided = { loop: key, raisedBy: result.sessionId, fix, why };
+  return raiseToUser(counters, undecided, { fixers: fixersOf(fix, result), openResults: openResultLines(result) });
 }
 
-function askExpert(facts: CardFacts, counters: Counters, fix: SessionPlan, loop: Loop, reason: string): Escalation {
-  const why = withQaFailures(reason, loop.result);
-  const expert = planDecider(facts, fix, loop, why);
-  return {
-    to: 'expert',
-    comment: { kind: 'comment', text: `Watcher asked the ${ROLE_NAMES[expert.role]} to decide: ${why}` },
-    counters: {
-      ...counters,
-      lastRaised: raised(loop, [why]),
-      decidedLoops: [...counters.decidedLoops, loop.key],
-      waiting: [...counters.waiting, firstStartAfterAnswer(fix, why, [why]), firstStart(expert)],
-    },
-  };
-}
-
-function raised({ key, result }: Loop, questions: readonly string[]): Counters['lastRaised'] {
-  return { loop: key, sessionId: result.sessionId, questions };
+function askExpert(
+  facts: CardFacts,
+  counters: Counters,
+  fix: SessionPlan,
+  { key, result }: Loop,
+  reason: string,
+): Escalation {
+  const undecided = { loop: key, raisedBy: result.sessionId, fix, why: withQaFailures(reason, result) };
+  return raiseToExpert(facts, counters, undecided, {
+    decider: deciderOf(result),
+    findings: blockingIn(result.findings),
+  });
 }
 
 function isRaised({ lastRaised }: Counters, { result }: Loop): boolean {
@@ -115,33 +97,6 @@ function qaFailureLines({ fields }: DoneHandoff): string[] {
   return [...product, ...docs];
 }
 
-function planDecider(facts: CardFacts, fix: SessionPlan, { result }: Loop, why: string): SessionPlan {
-  const to = deciderOf(result);
-  const findings = blockingIn(result.findings);
-  const note: Note = { from: 'watcher', to, about: aboutFix(fix), reason: 'decision-needed', why, findings };
-  return planSession(facts, to, () => note, `Someone has to decide, because ${why}.`);
-}
-
-// Only a Check names who decides, and the parser takes no other name than these two.
-function deciderOf({ fields }: DoneHandoff): Decider {
-  return fields.ask === 'architect' ? 'architect' : 'tech-lead';
-}
-
-function choiceForUser(fix: SessionPlan, result: DoneHandoff, why: string): Blocked {
-  const fixers = fixersOf(fix, result)
-    .map((role) => `the ${ROLE_NAMES[role]}`)
-    .join(' and ');
-  const blocked = fromWatcher(
-    aboutFix(fix),
-    [`You need to decide, because ${why}.`],
-    [
-      `${COMMENT_AN_ANSWER} to tell ${fixers} how to settle it`,
-      `move the card to Ready to give ${fixers} one more round`,
-    ],
-  );
-  return { ...blocked, openResults: openResultLines(result) };
-}
-
 function fixersOf(fix: SessionPlan, { role, fields }: DoneHandoff): Role[] {
   if (role !== 'qa') return [fix.role];
   const { product, docs } = qaFailures(fields);
@@ -156,8 +111,4 @@ function openResultLines(result: DoneHandoff): string[] {
   return result.role === 'qa'
     ? listLines('failures', qaFailureLines(result))
     : listLines(FINDINGS_KEY, blockingIn(result.findings).map(findingLine));
-}
-
-function aboutFix({ role, task, round }: SessionPlan): About {
-  return { role, task, round };
 }

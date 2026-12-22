@@ -1,13 +1,15 @@
 import { expectedAbout } from '../header.ts';
-import { ATTEMPTS, type NoteHeader, type Restart, type ReviewRange, type Role } from '../types.ts';
+import type { Expert } from '../may-ask.ts';
+import { ATTEMPTS, ROLE_NAMES, type NoteHeader, type Restart, type ReviewRange, type Role } from '../types.ts';
 import { isDocsOnly } from './pipeline.ts';
 import type { AnswerRestart, CardFacts, Counters, SessionPlan, UnreadAnswer, Waiting } from './types.ts';
 
 const DOCS_ONLY_TEAM: readonly Role[] = ['tech-writer', 'check'];
+const MOST_HOPS = 2;
 
 export function planAgain(facts: CardFacts, counters: Counters, waiting: Waiting): SessionPlan {
   const { session } = waiting;
-  const restarts = [...session.restarts.filter(isAnswer), ...whyItStartsAgain(waiting, counters)];
+  const restarts = [...answersOf(session), ...whyItStartsAgain(waiting, counters)];
   const reviewRange = session.reviewRange && endingAt(facts.headCommit, session.reviewRange);
   return { ...session, restarts, reviewRange };
 }
@@ -34,13 +36,28 @@ export function withoutDocsOnlyTeam(facts: CardFacts, counters: Counters): Count
   if (isDocsOnly(facts) || facts.plan !== null) return counters;
   const dropped = counters.waiting.filter(({ session }) => DOCS_ONLY_TEAM.includes(session.role));
   if (dropped.length === 0) return counters;
-  const answers = dropped.flatMap(({ session }) => session.restarts.filter(isAnswer));
+  const answers = dropped.flatMap(({ session }) => answersOf(session));
   return {
     ...counters,
     failures: [],
     waiting: counters.waiting.filter((waiting) => !dropped.includes(waiting)),
     unreadAnswers: [...answers, ...counters.unreadAnswers],
   };
+}
+
+export function answersOf({ restarts }: SessionPlan): AnswerRestart[] {
+  return restarts.filter(isAnswer);
+}
+
+export function isKeptFor({ to, about }: AnswerRestart, { role, task }: SessionPlan): boolean {
+  return to === role && about.task === task;
+}
+
+// The last of these is the role that asks.
+export function whyCannotAsk(waiting: readonly Waiting[], expert: Expert): string | null {
+  if (waiting.some(({ session }) => session.role === expert))
+    return `the ${ROLE_NAMES[expert]} is itself waiting for an answer`;
+  return waiting.length > MOST_HOPS ? `${waiting.length - 1} roles are already waiting for an answer` : null;
 }
 
 function isAnswer(restart: Restart): restart is AnswerRestart {

@@ -45,7 +45,7 @@ test('an answer clears every count that sent the card to the user', () => {
     decidedLoops: ['qa'],
     faults: 2,
     landingFailures: 2,
-    investigated: true,
+    investigated: { cause: 'no database' },
   };
   const { counters } = decided(ANSWERED, PLANNED_CARD, counted);
   const { failures, questions, decidedLoops, faults, landingFailures, investigated } = NEW_CARD;

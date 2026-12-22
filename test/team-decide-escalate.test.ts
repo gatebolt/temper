@@ -17,16 +17,7 @@ import {
   TESTED,
   W1,
 } from './helpers/team-cards.ts';
-import {
-  answered,
-  assertBlocks,
-  CLAIMED,
-  kinds,
-  MOVED_TO_READY,
-  PARKED,
-  STUCK,
-  textOf,
-} from './helpers/team-decision.ts';
+import { answered, assertBlocks, CLAIMED, kinds, MOVED_TO_READY, PARKED, textOf } from './helpers/team-decision.ts';
 import {
   answers,
   asks,
@@ -34,9 +25,11 @@ import {
   failsQa,
   finds,
   finish,
+  getsStuck,
   openScene,
   play,
   readBy,
+  reports,
   workerIn,
   writes,
   type Scene,
@@ -265,11 +258,11 @@ test('a decision needed at a usage limit is asked for once the card is claimed a
   assert.equal(workerIn(play(paused, CLAIMED)), 'tech-lead card r2');
 });
 
-test('one blocking review is put to the user only once, even when the session that fixes it is lost', () => {
+test('one blocking review is put to the user only once, even when the session that fixes it gets stuck', () => {
   const blocked = blockedAfterDecision();
-  const stuck = finish(play(blocked, MOVED_TO_READY), ({ sessionId }) => ({ ...STUCK, sessionId }));
-  assertBlocks(stuck.last, /got stuck/);
-  assert.equal(workerIn(play(stuck, MOVED_TO_READY)), 'engineer 1 r4');
+  const stuck = finish(play(blocked, MOVED_TO_READY), getsStuck);
+  const broken = finish(stuck, reports('A', 'no database'));
+  assert.equal(workerIn(play(broken, MOVED_TO_READY)), 'engineer 1 r4');
 });
 
 test('a second blocking Check starts a task that was just added to the plan, and needs no decision yet', () => {

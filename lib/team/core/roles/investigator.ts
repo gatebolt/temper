@@ -1,6 +1,16 @@
-import type { HandoffFacts, KeyRule, NoteHeader, RoleContext, RoleSpec } from '../types.ts';
+import { itemsOf } from '../handoff-lines.ts';
+import type { DoneHandoff, Fields, HandoffFacts, KeyRule, Note, NoteHeader, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { askWhen } from './field-checks.ts';
+
+export type NoteToInvestigate = Extract<Note, { reason: 'investigate' }>;
+export type Report = {
+  path: 'broken-tool' | 'product-fault' | 'decision';
+  affectsEveryCard: boolean;
+  cause: string;
+  evidence: string[];
+};
+export type Look = { state: 'moving' | 'not-moving' | 'stuck'; cause: string };
 
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
 const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
@@ -12,27 +22,34 @@ const ROOT_CAUSE_KEYS: readonly KeyRule[] = [
   { key: 'structure', shape: 'value', required: true, choices: ['yes', 'no'] },
 ];
 
+const TOOL_PATH = 'A';
+const PRODUCT_PATH = 'B';
 const DECISION_PATH = 'C';
-const PATH: KeyRule = { key: 'path', shape: 'value', required: true, choices: ['A', 'B', DECISION_PATH] };
+const PATH: KeyRule = {
+  key: 'path',
+  shape: 'value',
+  required: true,
+  choices: [TOOL_PATH, PRODUCT_PATH, DECISION_PATH],
+};
+const PATHS: Record<string, Report['path']> = { [TOOL_PATH]: 'broken-tool', [PRODUCT_PATH]: 'product-fault' };
 
-const INVESTIGATE_KEYS: readonly KeyRule[] = [
-  PATH,
-  { key: 'affects', shape: 'value', required: true, choices: ['this card', 'every card'] },
-  askWhen(PATH.key, DECISION_PATH),
-  CAUSE,
-  EVIDENCE,
-];
+const EVERY_CARD = 'every card';
+const AFFECTS: KeyRule = { key: 'affects', shape: 'value', required: true, choices: ['this card', EVERY_CARD] };
+
+const INVESTIGATE_KEYS: readonly KeyRule[] = [PATH, AFFECTS, askWhen(PATH.key, DECISION_PATH), CAUSE, EVIDENCE];
 
 const WORKING = 'working';
+const PROGRESS = 'progress';
+const HAS_PROGRESS = 'yes';
 const LOOK: KeyRule = { key: 'look', shape: 'value', required: true, choices: [WORKING, 'stuck'] };
 
 const QUIET_SESSION_KEYS: readonly KeyRule[] = [
   LOOK,
   {
-    key: 'progress',
+    key: PROGRESS,
     shape: 'value',
     required: { key: LOOK.key, values: [WORKING] },
-    choices: ['yes', 'no'],
+    choices: [HAS_PROGRESS, 'no'],
   },
   CAUSE,
   EVIDENCE,
@@ -41,6 +58,29 @@ const QUIET_SESSION_KEYS: readonly KeyRule[] = [
 function keys({ note }: RoleContext): readonly KeyRule[] {
   if (note?.reason === 'root-cause') return ROOT_CAUSE_KEYS;
   return note?.reason === 'quiet-session' ? QUIET_SESSION_KEYS : INVESTIGATE_KEYS;
+}
+
+export function isInvestigation(note: Note | null): note is NoteToInvestigate {
+  return note?.reason === 'investigate';
+}
+
+export function reportOf({ fields }: DoneHandoff): Report {
+  return {
+    path: PATHS[String(fields[PATH.key])] ?? 'decision',
+    affectsEveryCard: fields[AFFECTS.key] === EVERY_CARD,
+    cause: causeOf(fields),
+    evidence: itemsOf(fields[EVIDENCE.key]),
+  };
+}
+
+export function lookOf({ fields }: DoneHandoff): Look {
+  const cause = causeOf(fields);
+  if (fields[LOOK.key] !== WORKING) return { state: 'stuck', cause };
+  return { state: fields[PROGRESS] === HAS_PROGRESS ? 'moving' : 'not-moving', cause };
+}
+
+function causeOf(fields: Fields): string {
+  return itemsOf(fields[CAUSE.key]).join(' ');
 }
 
 const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };

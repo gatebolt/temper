@@ -1,6 +1,6 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { valueOrListLines } from '../line-parts.ts';
-import type { About, DoneHandoff } from '../types.ts';
+import type { About, DoneHandoff, Restart } from '../types.ts';
 import { decision, precededBy, wait } from './build-decision.ts';
 import {
   blockedFrom,
@@ -16,9 +16,9 @@ import { escalate } from './escalate.ts';
 import { decisionsFor, notYetGiven } from './loop-decisions.ts';
 import { nextStep, type Obstacle } from './pipeline.ts';
 import { stopRunning } from './stop-session.ts';
-import type { Action, CardFacts, Counters, Decision, SessionPlan, Waiting } from './types.ts';
+import type { Action, CardFacts, Counters, Decision, Session, SessionPlan, Waiting } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { answersFor, firstStartAfterAnswer, planAgain, withoutDocsOnlyTeam } from './waiting-sessions.ts';
+import { answersFor, firstStartAfterAnswer, isKeptFor, planAgain, withoutDocsOnlyTeam } from './waiting-sessions.ts';
 
 export function start(
   facts: CardFacts,
@@ -28,21 +28,41 @@ export function start(
 ): Decision {
   const limit = reachedCostLimit(facts);
   if (limit !== null) return precededBy(actions, blockAtCostLimit(facts, counters, plan, limit));
-  const given = [...plan.restarts, ...answersFor(plan, notYetGiven(counters.unreadAnswers, plan.restarts))];
-  const restarts = [...answersFor(plan, notYetGiven(decisionsFor(plan, counters), given)), ...given];
-  const session = { ...plan, restarts, sessionId: facts.freshSessionId };
+  const session = { ...plan, restarts: restartsFor(plan, counters), sessionId: facts.freshSessionId };
   return decision(
     [...actions, ...roleLabelChanges(facts, plan.role)],
     { kind: 'start', session },
-    { ...counters, running: session, unreadAnswers: [], taskStarts: taskStartsWith(facts, counters, plan) },
+    {
+      ...counters,
+      running: session,
+      unreadAnswers: [],
+      answersForLater: counters.answersForLater.filter((answer) => !isKeptFor(answer, plan)),
+      looksWithoutProgress: 0,
+      lastLook: null,
+      taskStarts: taskStartsWith(facts, counters, plan),
+    },
   );
+}
+
+export function startLook(facts: CardFacts, counters: Counters, lookedAt: Session, plan: SessionPlan): Decision {
+  const limit = reachedCostLimit(facts);
+  if (limit !== null) return blockAtCostLimit(facts, counters, lookedAt, limit);
+  const session = { ...plan, sessionId: facts.freshSessionId };
+  return decision([], { kind: 'start', session }, { ...counters, looking: session });
+}
+
+function restartsFor(plan: SessionPlan, counters: Counters): Restart[] {
+  const kept = counters.answersForLater.filter((answer) => isKeptFor(answer, plan));
+  const own = [...plan.restarts, ...answersFor(plan, notYetGiven(kept, plan.restarts))];
+  const given = [...own, ...answersFor(plan, notYetGiven(counters.unreadAnswers, own))];
+  return [...answersFor(plan, notYetGiven(decisionsFor(plan, counters), given)), ...given];
 }
 
 export function block(facts: CardFacts, counters: Counters, blocked: Blocked, resume: Waiting | null): Decision {
   const waiting = resume === null ? counters.waiting : [...counters.waiting, resume];
   const stopped = stopRunning(
     { ...counters, waiting, askedUser: questionOf(blocked), onHold: true },
-    'the card was Blocked',
+    { because: 'the card was Blocked', isStuck: false },
   );
   return decision(
     [...stopped.actions, ...roleLabelChanges(facts, null)],

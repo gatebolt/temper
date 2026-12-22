@@ -63,7 +63,7 @@ function carryOn(facts: CardFacts, before: Counters): Decision {
 }
 
 function stopForUser(facts: CardFacts, counters: Counters, because: string): Decision {
-  const stopped = stopRunning(counters, because);
+  const stopped = stopRunning(counters, { because, isStuck: false });
   const before = [...stopped.actions, ...roleLabelChanges(facts, null)];
   return precededBy(before, wait(stopped.counters, `Nothing starts, because ${because}.`));
 }

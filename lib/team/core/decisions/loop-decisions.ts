@@ -25,14 +25,15 @@ export function withDecisionKept(counters: Counters, answer: UnreadAnswer): Coun
 }
 
 export function withoutSettledLoop(counters: Counters, result: DoneHandoff): Counters {
-  const settled = loopJudgedBy(result.role, result.task);
-  if (settled === null || isBlocking(result)) return counters;
+  const judged = loopJudgedBy(result.role, result.task);
+  if (judged === null || isBlocking(result)) return counters;
+  const settled: readonly LoopKey[] = result.role === 'reviewer' ? [judged, `fault:${result.task}`] : [judged];
   const { lastRaised } = counters;
   return {
     ...counters,
-    lastRaised: lastRaised?.loop === settled ? null : lastRaised,
-    decidedLoops: counters.decidedLoops.filter((loop) => loop !== settled),
-    loopDecisions: counters.loopDecisions.filter(({ loop }) => loop !== settled),
+    lastRaised: lastRaised !== null && settled.includes(lastRaised.loop) ? null : lastRaised,
+    decidedLoops: counters.decidedLoops.filter((loop) => !settled.includes(loop)),
+    loopDecisions: counters.loopDecisions.filter(({ loop }) => !settled.includes(loop)),
   };
 }
 
@@ -44,9 +45,10 @@ export function notYetGiven(answers: readonly UnreadAnswer[], given: readonly Re
   return answers.filter((answer) => !given.some((restart) => isSameAnswer(restart, answer)));
 }
 
-// The review of a plan task concerns that task alone; every other loop is about the whole card.
+// A loop that names no task is about the whole card.
 function concerns(loop: LoopKey, { task }: SessionPlan): boolean {
-  return loop === `review:${task}` || (task === 'card' && !loop.startsWith('review:'));
+  const [, about = 'card'] = loop.split(':');
+  return about === String(task);
 }
 
 function isSameAnswer(restart: Restart, { from, questions, answer }: UnreadAnswer): boolean {
