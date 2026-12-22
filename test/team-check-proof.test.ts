@@ -254,7 +254,7 @@ const LEFTOVER = 'coverage/lcov.info';
 
 test('a file the Engineer left uncommitted is to be committed or deleted, and is named before a changed one', () => {
   assert.deepEqual(engineer([failedFirst, runBesideLeftover(A, 'passed', LEFTOVER)]), {
-    refused: `${TESTS.key}: ${LEFTOVER} was there when ${A} last passed, but it is not committed. Commit it or delete it, then run ${A} again`,
+    refused: `${TESTS.key}: ${LEFTOVER} was there when ${A} last passed, but it is not in the last commit. Commit it or delete it, then run ${A} again`,
   });
 });
 
@@ -264,7 +264,7 @@ for (const [mustExit, exit, ended] of [
 ] as const) {
   test(`a file left when a gate last ${ended} is to be deleted, since a Check commits nothing`, () => {
     assert.deepEqual(problem('check', [gate(mustExit)], [runBesideLeftover(LINT, exit, LEFTOVER)]), {
-      refused: `${GATES.key}: ${LEFTOVER} was there when ${LINT} last ${ended}, but it is not committed. Delete it, then run ${LINT} again`,
+      refused: `${GATES.key}: ${LEFTOVER} was there when ${LINT} last ${ended}, but it is not in the last commit. Delete it, then run ${LINT} again`,
     });
   });
 }

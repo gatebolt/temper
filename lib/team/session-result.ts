@@ -1,6 +1,6 @@
 import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
-import { changedFiles, committedHandoff } from './card-branch.ts';
+import { changedFiles, changedFilesNotOnlyByOthers, committedHandoff } from './card-branch.ts';
 import { handoffPath } from './core/card-files.ts';
 import { proofProblem, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
@@ -64,23 +64,32 @@ function readCommittedHandoff(order: RoleOrder, card: CardKnowledge): Handoff | 
   return readHandoff(file, committed.text, factsFor(order, card));
 }
 
-function factsFor(order: RoleOrder, { criteria, designFiles }: CardKnowledge): HandoffFacts {
+function factsFor(order: RoleOrder, card: CardKnowledge): HandoffFacts {
   const { cardType, note, reviewRange, gates } = order.invocation;
   return {
     cardType,
     note,
     reviewRange,
     gates,
-    criteria,
-    designFiles,
-    changedFiles: changedFiles(order.worktree, rangeToRead(order)),
+    criteria: card.criteria,
+    designFiles: card.designFiles,
+    changedFiles: filesToJudge(order, card),
   };
 }
 
-function rangeToRead({ invocation: { role, reviewRange }, startCommit }: RoleOrder): string {
-  if (role !== 'reviewer') return `${startCommit}..HEAD`;
+function filesToJudge(
+  { invocation, worktree, startCommit }: RoleOrder,
+  { earlierSessionIds }: CardKnowledge,
+): string[] {
+  const { role, reviewRange, sessionId } = invocation;
+  const sinceStart = `${startCommit}..HEAD`;
+  // An Investigator can work beside another role, in the same worktree.
+  if (role === 'investigator') {
+    return changedFilesNotOnlyByOthers(worktree, sinceStart, [sessionId, ...earlierSessionIds]);
+  }
+  if (role !== 'reviewer') return changedFiles(worktree, sinceStart);
   if (reviewRange === null) throw new Error('the Reviewer was started with no range to review');
-  return reviewRange;
+  return changedFiles(worktree, reviewRange);
 }
 
 function problemWithProof(

@@ -150,7 +150,7 @@ function whyNotTheCommit({ key, command, mustExit }: CommandProof, { after, unco
   const isGate = key === GATES.key;
   if (uncommitted.length > 0) {
     const remedy = isGate ? 'Delete it' : 'Commit it or delete it';
-    return `${uncommitted[0]} was there when ${lastRun}, but it is not committed. ${remedy}, then run ${command} again`;
+    return `${uncommitted[0]} was there when ${lastRun}, but it is not in the last commit. ${remedy}, then run ${command} again`;
   }
   return isGate
     ? `${after[0]} was not as committed when ${lastRun}. Undo the change to it, then run ${command} again`

@@ -13,6 +13,7 @@ import { sessionFiles } from '../lib/team/role-command.ts';
 import { readSessionResult } from '../lib/team/session-result.ts';
 import { hermeticGit } from './helpers/hermetic.mjs';
 import { closeRoleRigs, ended, openRoleRigs, RESULT, rig, until } from './helpers/role-rig.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 
 const CODE = 'src/export.txt';
 const TEST = 'test/export.test.sh';
@@ -255,16 +256,87 @@ describe('the result of an ended session', { concurrency: true }, () => {
     });
   }
 
-  test("an Investigator who commits code is refused, and one who commits only the handoff is accepted", async () => {
-    const handoff = handOver(text('path: B', 'affects: every card', 'cause: a typo', 'evidence:', `- ${CODE}:1 — the typo`));
-    const resultAfter = async (...work) => {
-      const t = project();
-      const order = t.orderFor({ role: 'investigator', task: 'card' });
-      return resultOf(t, await endedSession(t, [...skillsOf('investigator'), LOOK, ...work, handoff, RESULT], order));
-    };
-    const [clean, meddling] = await Promise.all([resultAfter(), resultAfter(WRITE_CODE, COMMIT_ALL)]);
-    assert.equal(clean.kind, 'accepted');
-    assert.deepEqual(meddling, { kind: 'refused', refused: 'investigator handoff: the investigator commits nothing' });
+  const INVESTIGATOR_COMMITTED = { kind: 'refused', refused: 'investigator handoff: the investigator commits nothing' };
+  const FINDINGS = handOver(
+    text('path: B', 'affects: every card', 'cause: a typo', 'evidence:', `- ${CODE}:1 — the typo`),
+  );
+  const orderInvestigator = (t) => t.orderFor({ role: 'investigator', task: 'card' });
+  const investigate = (...work) => [...skillsOf('investigator'), LOOK, ...work, FINDINGS, RESULT];
+
+  async function resultWithWorkBeside(work) {
+    const t = project();
+    const order = orderInvestigator(t);
+    const [looked, go] = [join(t.base, 'looked'), join(t.base, 'go')];
+    const investigator = await t.start(investigate({ sh: `touch '${looked}'` }, until(go)), order);
+    // Its git status and a commit made at the same moment would want the same index lock.
+    await waitFor(() => existsSync(looked), 'the Investigator to look');
+    await work(t, order.invocation.sessionId);
+    assert.notEqual(headOf(t), order.startCommit, 'the work was not committed');
+    writeFileSync(go, '');
+    await ended(investigator);
+    return resultOf(t, investigator);
+  }
+
+  const outsideGit = ({ worktree }, ...args) =>
+    hermeticGit(['-C', worktree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+
+  test('an Investigator who commits only the handoff is accepted', async () => {
+    const t = project();
+    assert.equal(resultOf(t, await endedSession(t, investigate(), orderInvestigator(t))).kind, 'accepted');
+  });
+
+  test('an Investigator is not blamed for what an Engineer commits meanwhile', async () => {
+    const result = await resultWithWorkBeside((t) => endedSession(t, [WRITE_CODE, COMMIT_ALL, RESULT]));
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('a commit marked with the Investigator beside another session counts against it', async () => {
+    const result = await resultWithWorkBeside((t, investigatorId) => {
+      const commit = `git commit -qam "feat: export" -m "Temper-Sessions: ${investigatorId}"`;
+      return endedSession(t, [WRITE_CODE, { bash: commit }, RESULT]);
+    });
+    assert.deepEqual(result, INVESTIGATOR_COMMITTED);
+  });
+
+  test('a commit with no session mark counts against an Investigator', async () => {
+    const result = await resultWithWorkBeside((t) => {
+      writeFileSync(join(t.worktree, CODE), 'two\n');
+      outsideGit(t, 'commit', '-qam', 'work');
+    });
+    assert.deepEqual(result, INVESTIGATOR_COMMITTED);
+  });
+
+  test("an edit made in an unmarked merge counts against an Investigator, though an Engineer's commit touched the file", async () => {
+    const result = await resultWithWorkBeside(async (t) => {
+      await endedSession(t, [WRITE_CODE, COMMIT_ALL, RESULT]);
+      const tree = outsideGit(t, 'rev-parse', 'HEAD^{tree}').trim();
+      const side = outsideGit(t, 'commit-tree', tree, '-p', 'HEAD', '-m', 'side').trim();
+      outsideGit(t, 'commit', '-q', '--allow-empty', '-m', 'main');
+      outsideGit(t, 'merge', '-q', '--no-ff', '--no-commit', side);
+      writeFileSync(join(t.worktree, CODE), 'three\n');
+      outsideGit(t, 'commit', '-qam', 'merge');
+    });
+    assert.deepEqual(result, INVESTIGATOR_COMMITTED);
+  });
+
+  test('an Investigator who commits code is refused, and accepted once a second session reverts it', async () => {
+    const t = project();
+    const first = await endedSession(t, investigate(WRITE_CODE, COMMIT_ALL), orderInvestigator(t));
+    assert.deepEqual(resultOf(t, first), INVESTIGATOR_COMMITTED);
+    const revert = { bash: 'git revert -n HEAD~1 && git commit -qm "revert: export"' };
+    const second = await endedSession(t, investigate(revert), {
+      ...orderInvestigator(t), startCommit: first.order.startCommit,
+    });
+    assert.equal(resultOf(t, second, { earlierSessionIds: [idOf(first)] }).kind, 'accepted');
+  });
+
+  test("what an earlier Investigator session committed still counts in this one", async () => {
+    const t = project();
+    const first = await endedSession(t, investigate(WRITE_CODE, COMMIT_ALL), orderInvestigator(t));
+    const second = await endedSession(t, investigate(), {
+      ...orderInvestigator(t), startCommit: first.order.startCommit,
+    });
+    assert.deepEqual(resultOf(t, second, { earlierSessionIds: [idOf(first)] }), INVESTIGATOR_COMMITTED);
   });
 
   test("a Reviewer's changed files are those of the range", async () => {
@@ -309,7 +381,7 @@ describe('the result of an ended session', { concurrency: true }, () => {
     ], orderCheck());
     assert.deepEqual(resultOf(t, first), {
       kind: 'refused',
-      refused: `${GATES.key}: ${LEFTOVER} was there when ${LINT} last passed, but it is not committed. Delete it, then run ${LINT} again`,
+      refused: `${GATES.key}: ${LEFTOVER} was there when ${LINT} last passed, but it is not in the last commit. Delete it, then run ${LINT} again`,
     });
     const second = await endedSession(t, [
       ...skillsOf('check'), { bash: `rm ${LEFTOVER}` }, { bash: LINT }, { bash: COVERAGE }, handoff, RESULT,
