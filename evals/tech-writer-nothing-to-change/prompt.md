@@ -126,7 +126,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Then it has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line.
 
-A handoff that asks starts the same way, with its `to:` line naming the one person you ask: `to: architect`, `to: researcher`, `to: user`. Then it has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
+A handoff that asks starts the same way, with its `to:` line naming the one person you ask: `to: architect`, `to: researcher`, `to: user`. Then it has only "question:" then "- <item>" lines, one question each, on one line with its options and your recommendation.
 
 Load these skills before you start: `plain-english-content:plain-english-content`, `avoid-ai-writing:avoid-ai-writing`.
 

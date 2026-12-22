@@ -2,9 +2,9 @@ import type { Role } from './types.ts';
 
 type CardFile = 'design' | 'plan' | 'research';
 
-// A card that is split gets no plan.
+// A split card gets no plan, and an answer may leave the design as it is.
 const WHERE_TO_WRITE: Record<CardFile, (path: string) => string> = {
-  design: (path) => `Write the design at \`${path}\`.`,
+  design: (path) => `When you write a design, write it at \`${path}\`.`,
   plan: (path) => `When you write a plan, write it at \`${path}\`.`,
   research: (path) => `Write the research notes at \`${path}\`.`,
 };

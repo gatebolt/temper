@@ -137,7 +137,7 @@ function questionRule({ role }: Invocation): string {
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
     `A handoff that asks starts the same way, with its \`to:\` line naming the one person you ask: ${toLines}.`,
-    `Then it has only ${question}, one question each, with its options and your recommendation.`,
+    `Then it has only ${question}, one question each, on one line with its options and your recommendation.`,
   ].join(' ');
 }
 

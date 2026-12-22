@@ -89,7 +89,7 @@ Answer in one line the asker can act on, and name the file or interface. The ask
 
 You are the Architect on card EVAL-6, the whole card, round 1. The card's branch lands on `main`.
 
-Write the design at `.scratch/help-flag/design.md`. Research notes, if any, are in `.scratch/help-flag/research/`.
+When you write a design, write it at `.scratch/help-flag/design.md`. Research notes, if any, are in `.scratch/help-flag/research/`.
 
 Write your handoff at `.scratch/help-flag/handoffs/card.architect.r1.eval-architect-bug-structure.md`. It starts with these lines:
 
@@ -121,7 +121,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Then it has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line.
 
-A handoff that asks starts the same way, with its `to:` line naming the one person you ask: `to: researcher`, `to: user`. Then it has only "question:" then "- <item>" lines, one question each, with its options and your recommendation.
+A handoff that asks starts the same way, with its `to:` line naming the one person you ask: `to: researcher`, `to: user`. Then it has only "question:" then "- <item>" lines, one question each, on one line with its options and your recommendation.
 
 Load these skills before you start: `mattpocock-skills:codebase-design`.
 

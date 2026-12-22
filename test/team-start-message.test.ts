@@ -91,7 +91,10 @@ test('the Researcher is told the shape of a source, how many options, and where 
 });
 
 test('the Architect and the Tech lead are told the file they write', () => {
-  assert.match(rulesBlock(invocation('architect')), /Write the design at `\.scratch\/export-csv\/design\.md`/);
+  assert.match(
+    rulesBlock(invocation('architect')),
+    /When you write a design, write it at `\.scratch\/export-csv\/design\.md`\./,
+  );
   assert.match(
     rulesBlock(invocation('tech-lead')),
     /When you write a plan, write it at `\.scratch\/export-csv\/plan\.md`\./,
@@ -209,6 +212,7 @@ test('the rules give the stuck and question formats', () => {
   assert.match(block, /"commit: <sha>"/);
   assert.match(block, /"stuck: <the raw error>"/);
   assert.match(block, /"question:" then "- <item>" lines/);
+  assert.match(block, /one question each, on one line with its options and your recommendation\./);
 });
 
 test('done comes after every key', () => {

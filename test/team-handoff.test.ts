@@ -269,3 +269,9 @@ for (const [what, fields, note, reason] of [
     assert.deepEqual(readDoneHandoff(reviewer, start, fields, { ...facts, note }), { refused: reason });
   });
 }
+
+test('readHandoff: a question with its options and recommendation on one line is read whole', () => {
+  const question = 'Keep the old flag? Options are keep or drop. I recommend drop, since nobody sets it.';
+  const read = architectAsking(`question: ${question}`);
+  assert.deepEqual('kind' in read && read.kind === 'question' && read.questions, [question]);
+});
