@@ -46,7 +46,7 @@ const secondRound = [
   'from: reviewer',
   'to: watcher',
   'about: task 1, round 2',
-  'diff: 4f1c2ab..7a3c9e2',
+  'diff: 9b2e0d1..7a3c9e2',
   'verdict: clean',
   'previous:',
   '- R1 fixed',
@@ -59,7 +59,7 @@ const secondRound = [
 
 const secondRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
-  reviewRange: '4f1c2ab..7a3c9e2',
+  reviewRange: '9b2e0d1..7a3c9e2',
   note: {
     from: 'reviewer',
     to: 'reviewer',

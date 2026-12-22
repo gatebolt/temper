@@ -1,3 +1,4 @@
+import { eitherOf } from './line-parts.ts';
 import type { KeyRule } from './types.ts';
 
 export function shapeOf({ key, shape, valueFormat, itemFormat }: KeyRule, proofItem?: string): string {
@@ -8,5 +9,14 @@ export function shapeOf({ key, shape, valueFormat, itemFormat }: KeyRule, proofI
 }
 
 export function missingProblem(rule: KeyRule): string {
-  return `${rule.key} is missing, expected ${shapeOf(rule)}`;
+  const when = rule.requiredWhen === undefined ? '' : `, ${whenText(rule.requiredWhen)}`;
+  return `${rule.key} is missing, expected ${shapeOf(rule)}${choicesText(rule)}${when}`;
+}
+
+export function choicesText({ choices }: KeyRule): string {
+  return choices === undefined ? '' : `, one of ${choices.join(', ')}`;
+}
+
+export function whenText({ key, values }: NonNullable<KeyRule['requiredWhen']>): string {
+  return `when ${key} is ${eitherOf(values)}`;
 }

@@ -127,8 +127,16 @@ test('QA: with no note level, any level is accepted', () => {
 
 const GATES = facts.gates.map((gate) => `${gate} — clean`);
 
+const ASK_BY_VERDICT: Record<string, string[]> = { clean: [], blocking: ['ask: architect'] };
+
 function check(gates: readonly string[], verdict = 'clean', findings = ['findings: none']): Read {
-  return read('check', [`verdict: ${verdict}`, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings]);
+  return read('check', [
+    `verdict: ${verdict}`,
+    ...ASK_BY_VERDICT[verdict],
+    'gates:',
+    ...gates.map((gate) => `- ${gate}`),
+    ...findings,
+  ]);
 }
 
 test('Check: the gates become commands that must pass, in any order', () => {
@@ -167,6 +175,38 @@ test('Check: clean with a blocking finding is refused', () => {
 test('Check: blocking with no blocking finding is refused', () => {
   assertRefused(check(GATES, 'blocking'), 'check', 'verdict: blocking needs at least one blocking finding');
 });
+
+test('Check: the agreed blocking handoff is read', () => {
+  const text = [
+    'from: check',
+    'to: watcher',
+    'about: the whole card, round 2',
+    'verdict: blocking',
+    'ask: architect',
+    'gates:',
+    '- pnpm test — 42 pass',
+    'findings:',
+    '- blocking: C1 src/token.ts:4 two files both own the expiry rule',
+    'done',
+  ].join('\n');
+  const result = readHandoff('card.check.r2.s1.md', text, { ...facts, gates: ['pnpm test'] });
+  assert.equal('fields' in result && result.fields.ask, 'architect');
+});
+
+for (const [what, lines, reason] of [
+  [
+    'blocking with no ask',
+    ['verdict: blocking'],
+    'ask is missing, expected "ask: <value>", one of architect, tech-lead, when verdict is blocking',
+  ],
+  ['clean with an ask', ['verdict: clean', 'ask: architect'], 'ask is given only when verdict is blocking'],
+  ['an ask of the user', ['verdict: blocking', 'ask: user'], 'ask: user is not one of architect|tech-lead'],
+] satisfies [string, string[], string][]) {
+  test(`Check: ${what} is refused`, () => {
+    const gates = GATES.map((gate) => `- ${gate}`);
+    assertRefused(read('check', [...lines, 'gates:', ...gates, 'findings: none']), 'check', reason);
+  });
+}
 
 const toInvestigator: NoteHeader = {
   from: 'watcher',
@@ -221,7 +261,7 @@ test('Investigator: root-cause keys are refused under an investigate note', () =
   assertRefused(
     result,
     'investigator',
-    'unknown keys reproduce, structure; the keys are path, affects, cause, evidence',
+    'unknown keys reproduce, structure; the keys are path, affects, ask, cause, evidence',
   );
 });
 
@@ -240,4 +280,158 @@ test('Investigator: a commit is refused', () => {
     'investigator',
     'the investigator commits nothing',
   );
+});
+
+const aboutTheEngineer: NoteHeader = { ...toInvestigator, about: { role: 'engineer', task: 2, round: 1 } };
+const STUCK_ENGINEER: Note = { ...aboutTheEngineer, reason: 'investigate', problem: 'the Engineer got stuck' };
+const QUIET_ENGINEER: Note = {
+  ...aboutTheEngineer,
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: 'node --test test/import.test.ts, for 14 minutes',
+  log: '~/.claude/projects/…/3f2a.jsonl',
+  lastLook: null,
+};
+
+function aboutEngineer(note: Note, lines: readonly string[]): Read {
+  const text = ['from: investigator', 'to: watcher', 'about: engineer, task 2, round 1', ...lines, 'done'].join('\n');
+  return readHandoff('card.investigator.r1.s1.md', text, { ...facts, note });
+}
+
+test('Investigator: the agreed path C handoff is read', () => {
+  const result = aboutEngineer(STUCK_ENGINEER, [
+    'path: C',
+    'affects: this card',
+    'ask: tech-lead',
+    'cause: tasks 2 and 3 both change the same function',
+    'evidence:',
+    '- src/token.ts:12 — both tasks edit this function',
+  ]);
+  assert.equal('fields' in result && result.fields.ask, 'tech-lead');
+});
+
+for (const [what, lines, reason] of [
+  [
+    'path C with no ask',
+    ['path: C'],
+    'ask is missing, expected "ask: <value>", one of architect, tech-lead, when path is C',
+  ],
+  ['path A with an ask', ['path: A', 'ask: tech-lead'], 'ask is given only when path is C'],
+  ['path B with an ask', ['path: B', 'ask: tech-lead'], 'ask is given only when path is C'],
+] satisfies [string, string[], string][]) {
+  test(`Investigator: ${what} is refused`, () => {
+    const result = aboutEngineer(STUCK_ENGINEER, [...lines, 'affects: this card', 'cause: x', ...EVIDENCE]);
+    assertRefused(result, 'investigator', reason);
+  });
+}
+
+for (const [what, look, lines] of [
+  [
+    'working and moving',
+    { look: 'working', progress: 'yes' },
+    [
+      'look: working',
+      'progress: yes',
+      'cause: the tests are slow but moving, from 140 of 800 at the last look to 210 now',
+      'evidence:',
+      '- tail -n 5 /tmp/import-test.log — the last line is test 210 of 800',
+      '- ps -o etime,pcpu -p 4121 — running for 31 minutes at 98% CPU',
+    ],
+  ],
+  [
+    'working but not moving',
+    { look: 'working', progress: 'no' },
+    [
+      'look: working',
+      'progress: no',
+      'cause: still on test 140 of 800, the same as the last look',
+      'evidence:',
+      '- tail -n 5 /tmp/import-test.log — the last line is still test 140 of 800',
+      '- ps -o etime,pcpu -p 4121 — running for 46 minutes at 0% CPU',
+    ],
+  ],
+  [
+    'cannot tell',
+    { look: 'working', progress: 'no' },
+    [
+      'look: working',
+      'progress: no',
+      'cause: the process is alive, but nothing shows whether it is moving',
+      'evidence:',
+      '- ps -o etime,pcpu -p 4121 — running for 20 minutes at 3% CPU',
+    ],
+  ],
+  [
+    'stuck',
+    { look: 'stuck', progress: undefined },
+    [
+      'look: stuck',
+      'cause: the test is waiting for a database that never started',
+      'evidence:',
+      '- docker ps — no database container is running',
+    ],
+  ],
+] satisfies [string, { look: string; progress: string | undefined }, string[]][]) {
+  test(`Investigator: the agreed look that is ${what} is read`, () => {
+    const result = aboutEngineer(QUIET_ENGINEER, lines);
+    assert.ok('fields' in result, 'refused' in result ? result.refused : '');
+    assert.deepEqual({ look: result.fields.look, progress: result.fields.progress }, look);
+  });
+}
+
+for (const [what, lines, reason] of [
+  ['no look', [], 'look is missing, expected "look: <value>", one of working, stuck'],
+  ['another look', ['look: slow'], 'look: slow is not one of working|stuck'],
+  [
+    'working with no progress line',
+    ['look: working'],
+    'progress is missing, expected "progress: <value>", one of yes, no, when look is working',
+  ],
+  ['another progress', ['look: working', 'progress: maybe'], 'progress: maybe is not one of yes|no'],
+  ['stuck with a progress line', ['look: stuck', 'progress: no'], 'progress is given only when look is working'],
+  ['a path', ['look: stuck', 'path: B'], 'unknown key path; the keys are look, progress, cause, evidence'],
+] satisfies [string, string[], string][]) {
+  test(`Investigator: on a quiet session, ${what} is refused`, () => {
+    assertRefused(aboutEngineer(QUIET_ENGINEER, [...lines, 'cause: x', ...EVIDENCE]), 'investigator', reason);
+  });
+}
+
+const FIRST_REVIEW: Note = {
+  from: 'reviewer',
+  to: 'reviewer',
+  about: { role: 'engineer', task: 1, round: 2 },
+  reason: 'review-blocking',
+  task: 1,
+  round: 1,
+  findings: [{ id: 'R1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'the quoting is repeated' }],
+};
+
+test('Reviewer: a finding still open in a file the fix did not touch is read, since the range is the whole task', () => {
+  const lines = [
+    'diff: 9b2e0d1..7a3c9e2',
+    'verdict: blocking',
+    'previous:',
+    '- R1 still — the quoting is repeated',
+    'findings:',
+    '- blocking: R1 lib/export/rows.ts:8 the quoting is repeated',
+  ];
+  const result = readHandoff(
+    '1.reviewer.r2.s1.md',
+    handoffText({ from: 'reviewer', about: 'task 1, round 2' }, lines),
+    {
+      ...facts,
+      note: FIRST_REVIEW,
+      reviewRange: '9b2e0d1..7a3c9e2',
+      changedFiles: ['lib/export/csv.ts', 'lib/export/rows.ts'],
+    },
+  );
+  assert.deepEqual('previous' in result && result.previous, [
+    { id: 'R1', status: 'still', text: 'the quoting is repeated' },
+  ]);
+});
+
+test('Reviewer: the second-round example has the range of the whole task', () => {
+  const [firstRound, secondRound] = ROLE_SPECS.reviewer.examples;
+  assert.equal(firstRound.facts.reviewRange, '9b2e0d1..4f1c2ab');
+  assert.equal(secondRound.facts.reviewRange, '9b2e0d1..7a3c9e2');
 });

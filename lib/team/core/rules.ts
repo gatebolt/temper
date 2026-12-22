@@ -5,7 +5,7 @@ import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { expectedAbout, headerLine, headerLines, replyTo, STUCK_READER, taskText } from './header.ts';
-import { shapeOf } from './key-shape.ts';
+import { choicesText, shapeOf, whenText } from './key-shape.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
@@ -79,11 +79,15 @@ function handoffPath({ slug, task, role, round, sessionId }: Invocation): string
 }
 
 function keyLine(rule: KeyRule): string {
-  const parts = [`- ${rule.key}, ${rule.required ? 'required' : 'optional'}: ${keyShape(rule)}`];
-  if (rule.choices !== undefined) parts.push(`, one of ${rule.choices.join(', ')}`);
+  const parts = [`- ${rule.key}, ${needText(rule)}: ${keyShape(rule)}${choicesText(rule)}`];
   if (rule.proof !== undefined) parts.push(proofRule(rule, rule.proof));
   if (rule.proofWhen !== undefined) parts.push(proofWhenRule(rule.proofWhen));
   return parts.join('');
+}
+
+function needText({ required, requiredWhen }: KeyRule): string {
+  if (requiredWhen !== undefined) return `required ${whenText(requiredWhen)} and left out otherwise`;
+  return required ? 'required' : 'optional';
 }
 
 function keyShape(rule: KeyRule): string {

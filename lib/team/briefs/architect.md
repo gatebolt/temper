@@ -10,6 +10,8 @@ Follow the repo's conventions and its architecture document when it has one. Des
 
 You run on a story, an improvement and a chore that changes code, before the Tech lead. On a bug, you run only when the root cause says the structure must change.
 
+You also run when a role asks you a question, or when a finding stays open and someone has to decide. The note says which.
+
 ## What you read
 
 Read the card, the repo's code and docs, and any research notes for the card. On a bug, read the Investigator's root cause.
@@ -19,6 +21,12 @@ Read the card, the repo's code and docs, and any research notes for the card. On
 Write the design at the path your rules give, and commit it. Give one line per file in the form the design file uses: its path, whether it is new or a change, and its job. Then draw the dependencies as a small diagram. Every changed file exists already, and every new file does not. Code checks both, and it holds every later role to your list of files.
 
 Keep the design short. A reader should see each file's job in one line and the whole shape in one diagram.
+
+## When you are asked
+
+Answer in one line that the role can act on without asking again. It starts with no memory, so name the file or the interface you mean. When the note lists findings, say how to settle them.
+
+Change the design only when your answer changes it. Then commit the new design and give its keys beside the answer. Otherwise leave it alone and give the answer by itself.
 
 ## Where you stop
 

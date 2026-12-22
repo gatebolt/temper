@@ -371,3 +371,83 @@ test('the check lists every gate under gates once, a failing one too, explained 
     /The gates are `pnpm typecheck`, `pnpm test`\. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it\./,
   );
 });
+
+function questionTo(role: 'architect' | 'tech-lead'): Note {
+  return {
+    from: 'engineer',
+    to: role,
+    about: { role: null, task: 2, round: 1 },
+    reason: 'question',
+    questions: ['Its own file?'],
+  };
+}
+
+function decisionFor(role: 'architect' | 'tech-lead'): Note {
+  return {
+    from: 'watcher',
+    to: role,
+    about: { role: 'engineer', task: 2, round: 3 },
+    reason: 'decision-needed',
+    why: 'the same finding is still open after 2 rounds',
+    findings: [],
+  };
+}
+
+const quietNote: Note = {
+  ...toInvestigator,
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: null,
+  log: 'a.jsonl',
+  lastLook: null,
+};
+
+for (const [what, role, note, shown] of [
+  ['an Architect asked a question', 'architect', questionTo('architect'), /^to: engineer\n[^`]*^answer: /m],
+  ['an Architect who decides', 'architect', decisionFor('architect'), /^about: engineer, task 2, round 3\nanswer: /m],
+  ['a Tech lead asked a question', 'tech-lead', questionTo('tech-lead'), /^to: engineer\n[^`]*^answer: /m],
+  ['a Tech lead who decides', 'tech-lead', decisionFor('tech-lead'), /^to: watcher\n[^`]*^answer: /m],
+  ['an Investigator who looks', 'investigator', quietNote, /^look: working\nprogress: no\ncause: /m],
+] satisfies [string, Role, Note, RegExp][]) {
+  test(`${what} is shown the example written for its note`, () => {
+    const block = rulesBlock(invocation(role, noteFile(note)));
+    assert.match(block.slice(block.indexOf('A finished handoff looks like this:')), shown);
+  });
+}
+
+test('a key needed only with some values of another key says so', () => {
+  assert.match(
+    rulesBlock(invocation('check')),
+    /- ask, required when verdict is blocking and left out otherwise: "ask: <value>", one of architect, tech-lead\n/,
+  );
+  assert.match(
+    rulesBlock(invocation('investigator', noteFile(investigateNote))),
+    /- ask, required when path is C and left out otherwise: /,
+  );
+  assert.match(
+    rulesBlock(invocation('investigator', noteFile(quietNote))),
+    /- progress, required when look is working and left out otherwise: "progress: <value>", one of yes, no\n/,
+  );
+  const techLead = rulesBlock(invocation('tech-lead'));
+  assert.match(techLead, /- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /);
+  assert.match(techLead, /- tasks, required when points is 1, 2, 3 or 5 and left out otherwise: /);
+  assert.match(techLead, /- split, required when points is 8 or 13 and left out otherwise: /);
+});
+
+test('the Tech lead is told what a split holds', () => {
+  assert.match(
+    rulesBlock(invocation('tech-lead')),
+    /A split has at least 2 pieces, each of 1, 2, 3 or 5 points, with each unfinished criterion in exactly one piece\./,
+  );
+});
+
+test('an Architect and a Tech lead are told what to leave out when they only answer, and only when asked', () => {
+  const architect =
+    /When you only answer, give answer alone\. When the design changes too, give design and files as well\./;
+  const techLead =
+    /When you only answer, give answer alone\. When the plan changes too, give points and the keys that go with it as well\./;
+  assert.match(rulesBlock(invocation('architect', noteFile(questionTo('architect')))), architect);
+  assert.match(rulesBlock(invocation('tech-lead', noteFile(decisionFor('tech-lead')))), techLead);
+  assert.doesNotMatch(rulesBlock(invocation('architect')), /only answer/);
+  assert.doesNotMatch(rulesBlock(invocation('tech-lead')), /only answer/);
+});

@@ -1,5 +1,6 @@
 import type { HandoffFacts, KeyRule, NoteHeader, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
+import { askWhen } from './field-checks.ts';
 
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
 const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
@@ -11,15 +12,36 @@ const ROOT_CAUSE_KEYS: readonly KeyRule[] = [
   { key: 'structure', shape: 'value', required: true, choices: ['yes', 'no'] },
 ];
 
+const DECISION_PATH = 'C';
+const PATH: KeyRule = { key: 'path', shape: 'value', required: true, choices: ['A', 'B', DECISION_PATH] };
+
 const INVESTIGATE_KEYS: readonly KeyRule[] = [
-  { key: 'path', shape: 'value', required: true, choices: ['A', 'B', 'C'] },
+  PATH,
   { key: 'affects', shape: 'value', required: true, choices: ['this card', 'every card'] },
+  askWhen(PATH.key, DECISION_PATH),
+  CAUSE,
+  EVIDENCE,
+];
+
+const WORKING = 'working';
+const LOOK: KeyRule = { key: 'look', shape: 'value', required: true, choices: [WORKING, 'stuck'] };
+
+const QUIET_SESSION_KEYS: readonly KeyRule[] = [
+  LOOK,
+  {
+    key: 'progress',
+    shape: 'value',
+    required: false,
+    requiredWhen: { key: LOOK.key, values: [WORKING] },
+    choices: ['yes', 'no'],
+  },
   CAUSE,
   EVIDENCE,
 ];
 
 function keys({ note }: RoleContext): readonly KeyRule[] {
-  return note?.reason === 'root-cause' ? ROOT_CAUSE_KEYS : INVESTIGATE_KEYS;
+  if (note?.reason === 'root-cause') return ROOT_CAUSE_KEYS;
+  return note?.reason === 'quiet-session' ? QUIET_SESSION_KEYS : INVESTIGATE_KEYS;
 }
 
 const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };
@@ -30,7 +52,7 @@ const noteHeader: NoteHeader = {
   about: { role: null, task: 'card', round: 1 },
 };
 
-const stuckEngineer: NoteHeader = { ...noteHeader, about: { role: 'engineer', task: 2, round: 1 } };
+const aboutTheEngineer: NoteHeader = { ...noteHeader, about: { role: 'engineer', task: 2, round: 1 } };
 
 const rootCauseHandoff = [
   'from: investigator',
@@ -59,6 +81,33 @@ const investigateHandoff = [
   '',
 ].join('\n');
 
+const lookHandoff = [
+  'from: investigator',
+  'to: watcher',
+  'about: engineer, task 2, round 1',
+  'look: working',
+  'progress: no',
+  'cause: still on test 140 of 800, the same as the last look',
+  'evidence:',
+  '- tail -n 5 /tmp/import-test.log — the last line is still test 140 of 800',
+  '- ps -o etime,pcpu -p 4121 — running for 46 minutes at 0% CPU',
+  'done',
+  '',
+].join('\n');
+
+const quietFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  changedFiles: [],
+  note: {
+    ...aboutTheEngineer,
+    reason: 'quiet-session',
+    quietMinutes: 15,
+    runningNow: 'node --test test/import.test.ts, for 45 minutes',
+    log: '~/.claude/projects/export-csv/3f2a.jsonl',
+    lastLook: 'on test 140 of 800',
+  },
+};
+
 export const investigator: RoleSpec = {
   role: 'investigator',
   skills: ['superpowers:systematic-debugging'],
@@ -78,8 +127,9 @@ export const investigator: RoleSpec = {
       text: investigateHandoff,
       facts: {
         ...bugFacts,
-        note: { ...stuckEngineer, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
+        note: { ...aboutTheEngineer, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
       },
     },
+    { task: 'card', round: 1, text: lookHandoff, facts: quietFacts },
   ],
 };

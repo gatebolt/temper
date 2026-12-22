@@ -79,6 +79,8 @@ Read the card, the design, the plan, the branch's full diff against the base, an
 
 Give each blocking finding the file and line where it sits, and say what is wrong in one plain sentence. Name the gate and its error when a gate fails.
 
+A blocking verdict also names who decides if the next Check fails too. Choose the Architect when the trouble is in the structure: the modules, their dependencies or who owns a rule. Choose the Tech lead when it is in the plan, such as a criterion no task covers or two tasks that clash. When both fit, choose the one your worst finding points to.
+
 ## Where you stop
 
 You change no file and fix nothing, even a one-line slip. A fix you make yourself would go unreviewed.
@@ -104,6 +106,7 @@ about: the whole card, round 1
 Then give these keys:
 
 - verdict, required: "verdict: <value>", one of clean, blocking
+- ask, required when verdict is blocking and left out otherwise: "ask: <value>", one of architect, tech-lead
 - gates, required: "gates:" then "- <command> — <result>" lines; each command must pass, or may pass or fail when verdict is blocking
 - findings, required: "findings:" then "- <item>" lines
 

@@ -12,6 +12,10 @@ export function fileOfLocation(location: string): string {
   return repoPath(location.slice(0, location.lastIndexOf(':')));
 }
 
+export function eitherOf(values: readonly (string | number)[]): string {
+  return values.join(', ').replace(/, (?=[^,]*$)/, ' or ');
+}
+
 export function listLines(key: string, items: readonly string[]): string[] {
   return items.length === 0 ? [] : [`${key}:`, ...items.map((item) => `- ${item}`)];
 }

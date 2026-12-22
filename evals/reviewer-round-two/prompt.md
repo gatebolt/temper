@@ -72,7 +72,7 @@ You run after every Engineer round on a task. On a later round, the note lists y
 
 ## What you read
 
-Read the card, the task in the plan, the design, the Engineer's handoff and the diff of the task's commits. Review only that diff. A problem in a file the diff does not touch belongs to the Check, or to a new card.
+Read the card, the task in the plan, the design, the Engineer's handoff and the diff of the task's commits. The range covers the whole task on every round, not only the last fix. Review only that diff. A problem in a file the diff does not touch belongs to the Check, or to a new card.
 
 ## What you write
 
@@ -136,7 +136,7 @@ The example below is another session's, so keep your own first three lines. A fi
 from: reviewer
 to: watcher
 about: task 1, round 2
-diff: 4f1c2ab..7a3c9e2
+diff: 9b2e0d1..7a3c9e2
 verdict: clean
 previous:
 - R1 fixed

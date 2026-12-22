@@ -15,7 +15,6 @@ findings:
 - minor: R2 a test of a name of exactly 20 characters would show the edge
 done
 TEXT
-begin_task
 cat > src/greet.js <<'TEXT'
 const MAX_NAME_LENGTH = 20;
 

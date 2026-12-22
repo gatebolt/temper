@@ -19,7 +19,7 @@ You run after every Engineer round on a task. On a later round, the note lists y
 
 ## What you read
 
-Read the card, the task in the plan, the design, the Engineer's handoff and the diff of the task's commits. Review only that diff. A problem in a file the diff does not touch belongs to the Check, or to a new card.
+Read the card, the task in the plan, the design, the Engineer's handoff and the diff of the task's commits. The range covers the whole task on every round, not only the last fix. Review only that diff. A problem in a file the diff does not touch belongs to the Check, or to a new card.
 
 ## What you write
 

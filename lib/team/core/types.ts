@@ -99,6 +99,7 @@ export type KeyRule = {
   key: string;
   shape: 'value' | 'list' | 'value-or-list';
   required: boolean;
+  requiredWhen?: { key: string; values: readonly string[] };
   valueFormat?: TextFormat;
   itemFormat?: TextFormat;
   choices?: readonly string[];
