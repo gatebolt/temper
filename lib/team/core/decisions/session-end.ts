@@ -97,7 +97,6 @@ function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): D
   );
 }
 
-// Main may be merged in before the next card fix, so that fix needs a start of its own.
 function withoutReviewedStart(counters: Counters, result: DoneHandoff): Counters {
   if (result.role !== 'reviewer' || isBlocking(result)) return counters;
   return { ...counters, taskStarts: counters.taskStarts.filter(({ task }) => task !== result.task) };

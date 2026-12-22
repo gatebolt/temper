@@ -32,6 +32,12 @@ const DOCS_CHORE: Partial<CardFacts> = {
 };
 const TWO_PIECES = ['3 points — Import — C3', '5 points — Merge — C4'];
 
+const AFTER_LANDING_DECISION: Counters = {
+  ...REVIEWED,
+  landingFailures: 2,
+  loopDecisions: [{ loop: 'landing', answer: { from: 'tech-lead', questions: ['CI?'], answer: 'pin it' } }],
+};
+
 const engineerAtWork = (): Scene => openScene({ handoffs: CHECKED }, REVIEWED, CHANGES);
 const techWriterAtWork = (plan: CardFacts['plan']): Scene =>
   play(openScene({ ...DOCS_CHORE, plan }, REVIEWED, CHANGES), MOVED_TO_READY);
@@ -113,17 +119,20 @@ test('all the work of a card fix is in the review of the first piece, when a tas
 });
 
 test('a round of change requests starts without the decision on an earlier landing', () => {
-  const decided: Counters = {
-    ...REVIEWED,
-    landingFailures: 2,
-    loopDecisions: [{ loop: 'landing', answer: { from: 'tech-lead', questions: ['CI?'], answer: 'pin it' } }],
-  };
-  const fixing = openScene({ handoffs: CHECKED }, decided, CHANGES);
+  const fixing = openScene({ handoffs: CHECKED }, AFTER_LANDING_DECISION, CHANGES);
   const reviewing = finish(fixing, writes());
   for (const scene of [fixing, reviewing]) assert.ok(!readBy(scene).includes('answer: pin it'));
   assert.equal(reviewing.last.counters.landingFailures, 2);
-  const waited = openScene({ handoffs: CHECKED }, { ...decided, onHold: true }, CHANGES);
-  assert.deepEqual(waited.last.counters.loopDecisions, decided.loopDecisions);
+  const waited = openScene({ handoffs: CHECKED }, { ...AFTER_LANDING_DECISION, onHold: true }, CHANGES);
+  assert.deepEqual(waited.last.counters.loopDecisions, AFTER_LANDING_DECISION.loopDecisions);
+});
+
+test('change requests on a docs-only Chore start without the decision on an earlier landing', () => {
+  const asked = openScene({ ...DOCS_CHORE, plan: null }, AFTER_LANDING_DECISION, CHANGES);
+  const writing = play(asked, MOVED_TO_READY);
+  assert.equal(workerIn(writing), 'tech-writer card r2');
+  assert.deepEqual(changesReadIn(writing), CHANGE_LINES);
+  assert.ok(!readBy(writing).includes('answer: pin it'));
 });
 
 test('an answer during a round of change requests is not kept as the decision on an earlier landing', () => {
