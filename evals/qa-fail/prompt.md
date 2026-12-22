@@ -110,7 +110,7 @@ The last line is `done`, alone.
 
 Give "level: 1", the level the note asks for. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: qa

@@ -87,6 +87,13 @@ for (const role of ROLES) {
   });
 }
 
+test('a session that cannot finish is told the three lines to start with', () => {
+  assert.match(
+    rulesBlock(invocation('engineer')),
+    /When you cannot finish, the handoff starts with these three lines:\n/,
+  );
+});
+
 test('a session that answers is told to write to the asker, about what the question is about, and to the watcher when stuck', () => {
   const question: Note = {
     from: 'engineer',

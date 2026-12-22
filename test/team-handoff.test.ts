@@ -181,6 +181,40 @@ for (const [what, from, header, lines, note, reason] of [
   });
 }
 
+for (const [what, lines, reason] of [
+  [
+    'a from with two roles',
+    ['from:', '- engineer', '- qa', 'to: watcher', 'about: task 2, round 1'],
+    'from: expected "from: engineer"',
+  ],
+  ['an empty from', ['from:', 'to: watcher', 'about: task 2, round 1'], 'from: expected "from: engineer"'],
+  [
+    'a to with two people',
+    ['from: engineer', 'to:', '- watcher', '- user', 'about: task 2, round 1'],
+    'to: expected "to: watcher"',
+  ],
+  [
+    'a question to two people',
+    ['from: engineer', 'to:', '- architect', '- tech-lead', 'about: task 2, round 1', 'question: why?'],
+    'to: names one person, and an engineer asks one of architect, tech-lead, researcher, user',
+  ],
+  [
+    'a question to nobody',
+    ['from: engineer', 'to:', 'about: task 2, round 1', 'question: why?'],
+    'to: names one person, and an engineer asks one of architect, tech-lead, researcher, user',
+  ],
+  [
+    'an about with two tasks',
+    ['from: engineer', 'to: watcher', 'about:', '- task 2, round 1', '- task 3, round 1'],
+    'about: expected "about: task 2, round 1"',
+  ],
+] satisfies [string, string[], string][]) {
+  test(`readHandoff: ${what} is refused, naming what the line may say`, () => {
+    const text = [...lines, 'done'].join('\n');
+    assert.deepEqual(readHandoff('2.engineer.r1.a1b2.md', text, facts), { refused: `engineer handoff: ${reason}` });
+  });
+}
+
 function architect(...lines: string[]): ReturnType<typeof readHandoff> {
   return readHandoff('card.architect.r1.a1b2.md', handoffText({ from: 'architect' }, lines), facts);
 }

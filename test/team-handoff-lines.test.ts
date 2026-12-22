@@ -71,14 +71,25 @@ test('readLines: an error may start on the line after stuck', () => {
   assert.deepEqual(read, { header, fields: {}, questions: [], stuck: { error: 'Error: boom' } });
 });
 
-const HEADER_FIRST = 'a handoff starts with from, to and about';
+for (const [what, toLines, to] of [
+  ['with items', ['to:', '- architect', '- tech-lead'], ['architect', 'tech-lead']],
+  ['with a value and items', ['to: architect', '- tech-lead'], ['architect', 'tech-lead']],
+  ['with nothing', ['to:'], []],
+] satisfies [string, string[], string[]][]) {
+  test(`readLines: a header line ${what} is kept as a list, for the header check to refuse`, () => {
+    const read = readLines(handoff('from: engineer', ...toLines, 'about: task 2, round 1', 'done'));
+    assert.deepEqual('header' in read && read.header.to, to);
+  });
+}
+
+const HEADER_FIRST = 'a handoff starts with from, to, about';
 
 const REFUSED: [what: string, lines: string[], reason: string][] = [
-  ['a key with no value and no items', ['commit:', 'done'], 'commit is empty'],
-  ['a question with nothing', ['question:', '', 'done'], 'question is empty'],
+  ['a key with no value and no items', [...HEADER_LINES, 'commit:', 'done'], 'commit is empty'],
+  ['a question with nothing', [...HEADER_LINES, 'question:', '', 'done'], 'question is empty'],
   ['a stuck with no error', [...HEADER_LINES, 'stuck: ', '', 'done'], 'stuck is empty'],
-  ['a key with a value and items', ['tests: all', '- a', 'done'], 'tests has a value and items'],
-  ['a key given twice', ['commit: a', 'commit: b', 'done'], 'commit is given twice'],
+  ['a key with a value and items', [...HEADER_LINES, 'tests: all', '- a', 'done'], 'tests has a value and items'],
+  ['a key given twice', [...HEADER_LINES, 'commit: a', 'commit: b', 'done'], 'commit is given twice'],
   ['a capitalised key', ['Commit: a1b2c3d', 'done'], 'keys are lowercase: Commit'],
   ['prose', ['I fixed it.', 'done'], 'not a key, item or blank line: I fixed it.'],
   ['a key with no space before its value', ['commit:a1b', 'done'], 'not a key, item or blank line: commit:a1b'],
@@ -91,11 +102,6 @@ const REFUSED: [what: string, lines: string[], reason: string][] = [
   ['a header in another order', ['to: watcher', 'from: engineer', 'about: task 2, round 1', 'done'], HEADER_FIRST],
   ['a question before the header', ['question: why?', ...HEADER_LINES, 'done'], HEADER_FIRST],
   ['a header line given twice', [...HEADER_LINES, 'to: user', 'done'], 'to is given twice'],
-  [
-    'a header line with items',
-    ['from: engineer', 'to:', '- architect', '- tech-lead', 'about: task 2, round 1', 'done'],
-    'to: expected "to: <value>"',
-  ],
   ['an earlier done', ['done', 'commit: a', 'done'], 'not a key, item or blank line: done'],
 ];
 

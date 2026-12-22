@@ -1,6 +1,7 @@
 import type { About, HandoffName, Note, Party, Role, RoleContext, TaskRef } from './types.ts';
 
 export const HEADER_KEYS = ['from', 'to', 'about'] as const;
+export type HeaderKey = (typeof HEADER_KEYS)[number];
 
 export const STUCK_READER: Party = 'watcher';
 
@@ -13,15 +14,12 @@ const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = [
 ];
 
 export function headerLines({ from, to, about }: { from: Party; to: Party; about: About }): string[] {
-  return [`from: ${from}`, toLine(to), aboutLine(about)];
+  const values: Record<HeaderKey, string> = { from, to, about: aboutText(about) };
+  return HEADER_KEYS.map((key) => headerLine(key, values[key]));
 }
 
-export function toLine(to: Party): string {
-  return `to: ${to}`;
-}
-
-export function aboutLine(about: About): string {
-  return `about: ${aboutText(about)}`;
+export function headerLine(key: HeaderKey, value: string): string {
+  return `${key}: ${value}`;
 }
 
 export function aboutText({ role, task, round }: About): string {

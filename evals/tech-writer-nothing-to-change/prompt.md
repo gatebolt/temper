@@ -114,7 +114,7 @@ Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids
 
 With nothing to change: "docs: none — <why>", and no commit.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: tech-writer

@@ -108,7 +108,7 @@ The last line is `done`, alone.
 
 Give at least 2 options.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: researcher

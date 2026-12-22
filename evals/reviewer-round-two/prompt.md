@@ -116,7 +116,7 @@ Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids
 
 The commits to review are `review-from..review-to`. Give that range as the diff, exactly.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: reviewer

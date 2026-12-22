@@ -1,8 +1,7 @@
-import { HEADER_KEYS } from './header.ts';
-import { shapeOf } from './key-shape.ts';
+import { HEADER_KEYS, type HeaderKey } from './header.ts';
 import type { Fields, Refusal } from './types.ts';
 
-type Header = Record<(typeof HEADER_KEYS)[number], string>;
+type Header = Record<HeaderKey, Fields[string]>;
 export type HandoffLines = { header: Header; fields: Fields; questions: string[]; stuck: { error: string } | null };
 
 type Entry = { key: string; value: string; items: string[] };
@@ -20,12 +19,11 @@ export function readLines(text: string): HandoffLines | Refusal {
   const stuckAt = lines.findIndex((line) => line.startsWith(STUCK_KEY));
   const entries = readEntries(stuckAt === -1 ? lines : lines.slice(0, stuckAt));
   if ('refused' in entries) return entries;
-  const collected = collectEntries(entries);
-  if ('refused' in collected) return collected;
   const header = readHeaderEntries(entries);
   if ('refused' in header) return header;
-  const { fields, questions } = collected;
-  const read = { header, fields: withoutHeader(fields), questions };
+  const collected = collectEntries(entries.slice(HEADER_KEYS.length));
+  if ('refused' in collected) return collected;
+  const read = { header, ...collected };
   if (stuckAt === -1) return { ...read, stuck: null };
   const error = stuckError(lines.slice(stuckAt));
   return error === '' ? { refused: 'stuck is empty' } : { ...read, stuck: { error } };
@@ -53,26 +51,24 @@ function readEntries(lines: string[]): Entry[] | Refusal {
 
 function readHeaderEntries(entries: readonly Entry[]): Header | Refusal {
   if (HEADER_KEYS.some((key, index) => entries[index]?.key !== key))
-    return { refused: 'a handoff starts with from, to and about' };
-  const [from, to, about] = entries;
-  const listed = [from, to, about].find(({ value }) => value === '');
-  if (listed !== undefined)
-    return { refused: `${listed.key}: expected ${shapeOf({ key: listed.key, shape: 'value', required: true })}` };
-  return { from: from.value, to: to.value, about: about.value };
+    return { refused: `a handoff starts with ${HEADER_KEYS.join(', ')}` };
+  const [from, to, about] = entries.map(headerValue);
+  return { from, to, about };
 }
 
-function withoutHeader(fields: Fields): Fields {
-  return Object.fromEntries(Object.entries(fields).filter(([key]) => !HEADER_KEYS.some((known) => known === key)));
+function headerValue({ value, items }: Entry): Fields[string] {
+  if (value === '') return items;
+  return items.length === 0 ? value : [value, ...items];
 }
 
 function collectEntries(entries: Entry[]): { fields: Fields; questions: string[] } | Refusal {
-  const fields = new Map<string, string | string[]>();
+  const fields = new Map<string, Fields[string]>();
   const questions: string[] = [];
   for (const { key, value, items } of entries) {
     if (value === '' && items.length === 0) return { refused: `${key} is empty` };
     if (value !== '' && items.length > 0) return { refused: `${key} has a value and items` };
     if (key === QUESTION) questions.push(...(value === '' ? items : [value]));
-    else if (fields.has(key)) return { refused: `${key} is given twice` };
+    else if (fields.has(key) || HEADER_KEYS.some((known) => known === key)) return { refused: `${key} is given twice` };
     else fields.set(key, value === '' ? items : value);
   }
   return { fields: Object.fromEntries(fields), questions };

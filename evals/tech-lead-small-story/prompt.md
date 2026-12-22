@@ -119,7 +119,7 @@ In the plan, give each task these lines:
 - Criteria: C1, C2
 ```
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: tech-lead

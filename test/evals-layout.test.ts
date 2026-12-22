@@ -136,6 +136,7 @@ const ROOT_CAUSE: Note = {
 };
 
 // Some cases break the design or the code on purpose, so only the handoff's own shape is held to account.
+// The review range comes from the handoff's own diff line, so the range check cannot fail here.
 function scaffoldFacts(role: Role, text: string, { invocation, facts }: EvalCase): HandoffFacts {
   const [, from, to] = /^diff: (\S+)\.\.(\S+)$/m.exec(text) ?? [];
   return {

@@ -30,6 +30,8 @@ const noteHeader: NoteHeader = {
   about: { role: null, task: 'card', round: 1 },
 };
 
+const stuckEngineer: NoteHeader = { ...noteHeader, about: { role: 'engineer', task: 2, round: 1 } };
+
 const rootCauseHandoff = [
   'from: investigator',
   'to: watcher',
@@ -47,7 +49,7 @@ const rootCauseHandoff = [
 const investigateHandoff = [
   'from: investigator',
   'to: watcher',
-  'about: the whole card, round 1',
+  'about: engineer, task 2, round 1',
   'path: B',
   'affects: every card',
   'cause: the gate runs before the dependencies are installed',
@@ -76,7 +78,7 @@ export const investigator: RoleSpec = {
       text: investigateHandoff,
       facts: {
         ...bugFacts,
-        note: { ...noteHeader, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
+        note: { ...stuckEngineer, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
       },
     },
   ],

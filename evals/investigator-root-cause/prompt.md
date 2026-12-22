@@ -117,7 +117,7 @@ The last line is `done`, alone.
 
 Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: investigator

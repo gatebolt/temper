@@ -117,7 +117,7 @@ The last line is `done`, alone.
 
 Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: investigator
@@ -136,7 +136,7 @@ The example below is another session's, so keep your own first three lines. A fi
 ```text
 from: investigator
 to: watcher
-about: the whole card, round 1
+about: engineer, task 2, round 1
 path: B
 affects: every card
 cause: the gate runs before the dependencies are installed

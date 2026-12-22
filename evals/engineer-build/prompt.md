@@ -117,7 +117,7 @@ Run and write each proof command bare, with no backticks and no pipe. Its exit c
 
 Each red command names a test file this task changes.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: engineer

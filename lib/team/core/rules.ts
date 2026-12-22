@@ -4,7 +4,7 @@ import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY 
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
-import { expectedAbout, headerLines, replyTo, STUCK_READER, taskText, toLine } from './header.ts';
+import { expectedAbout, headerLine, headerLines, replyTo, STUCK_READER, taskText } from './header.ts';
 import { shapeOf } from './key-shape.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
@@ -115,7 +115,7 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rule
 
 function otherEndingsSection(invocation: Invocation): string {
   return [
-    'When you cannot finish, the handoff starts with these three lines instead:',
+    'When you cannot finish, the handoff starts with these three lines:',
     startLines(invocation, STUCK_READER),
     [
       `Then it has only these keys: ${STUCK_COMMAND_SHAPE}, ${STUCK_COMMIT_SHAPE} if you saved work, and last "${STUCK}: <the raw error>".`,
@@ -126,7 +126,7 @@ function otherEndingsSection(invocation: Invocation): string {
 }
 
 function questionRule({ role }: Invocation): string {
-  const toLines = MAY_ASK[role].map((party) => `\`${toLine(party)}\``).join(', ');
+  const toLines = MAY_ASK[role].map((party) => `\`${headerLine('to', party)}\``).join(', ');
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
     `A handoff that asks starts with the same three lines, with the second one naming the one person you ask: ${toLines}.`,

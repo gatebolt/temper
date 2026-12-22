@@ -116,7 +116,7 @@ Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids
 
 The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: check

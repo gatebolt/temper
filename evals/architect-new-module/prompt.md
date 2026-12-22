@@ -105,7 +105,7 @@ The last line is `done`, alone.
 
 In the design, give each file one line: "<path> — new|change — <job>".
 
-When you cannot finish, the handoff starts with these three lines instead:
+When you cannot finish, the handoff starts with these three lines:
 
 ```text
 from: architect
