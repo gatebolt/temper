@@ -36,7 +36,11 @@ export const C2_FAILED = 'C2 fail — a comma splits a field';
 export const DOCS_FAILED = 'fail — the README names no flag';
 
 export const TASK_3: PlanTask = { n: 3, name: 'New', model: 'Haiku', reason: 'one file', files: [], criteria: [] };
-export const COUNTERS: Counters = { ...NEW_CARD, taskStarts: { 1: 'start1', 2: 'start2', card: 'startC' } };
+export const TASKS_STARTED: Counters['taskStarts'] = [
+  { task: 1, commit: 'start1' },
+  { task: 2, commit: 'start2' },
+];
+export const COUNTERS: Counters = { ...NEW_CARD, taskStarts: [...TASKS_STARTED, { task: 'card', commit: 'startC' }] };
 export const R1: BlockingFinding = { id: 'R1', severity: 'blocking', location: `${CODE_FILE}:12`, text: 'no quotes' };
 export const W1: BlockingFinding = {
   id: 'W1',

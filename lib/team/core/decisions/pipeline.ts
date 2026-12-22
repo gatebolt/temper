@@ -147,9 +147,9 @@ function reviewBuild({ facts, counters }: Situation, work: Work, build: PlacedHa
   const task = taskOf(work);
   const review = lastOf(facts.handoffs, 'reviewer', task);
   if (review === null || comesAfter(build, review)) {
-    const startCommit = counters.taskStarts[task];
-    if (startCommit === undefined) return impossible(noStartCommit(task));
-    const reviewed = { build: build.handoff, startCommit };
+    const start = counters.taskStarts.find((started) => started.task === task);
+    if (start === undefined) return impossible(noStartCommit(task));
+    const reviewed = { build: build.handoff, startCommit: start.commit };
     const reason = `The Engineer finished ${roundText(build)}.`;
     return run(planReviewer(facts, work, reviewed, ownReviewNote(review?.handoff), reason));
   }

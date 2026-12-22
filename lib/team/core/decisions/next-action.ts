@@ -50,6 +50,7 @@ export function start(
       looksWithoutProgress: 0,
       lastLook: null,
       taskStarts: taskStartsWith(facts, counters, plan),
+      handledChangeRequests: handledWith(counters, plan),
     },
   );
 }
@@ -151,8 +152,7 @@ export function blockAsImpossible(
 function resume(facts: CardFacts, counters: Counters, waiting: Waiting): Decision {
   const { actions, counters: after } = start(facts, counters, planAgain(facts, counters, waiting));
   if (after.running === null) return { actions, counters: after };
-  const handledChangeRequests = [...after.handledChangeRequests, ...(waiting.changeRequests ?? [])];
-  return { actions, counters: { ...after, handledChangeRequests, waiting: after.waiting.slice(0, -1) } };
+  return { actions, counters: { ...after, waiting: after.waiting.slice(0, -1) } };
 }
 
 export function blockedAtCostLimit(facts: CardFacts, counters: Counters, session: SessionPlan): Decision | null {
@@ -177,10 +177,15 @@ export function spikeQuestion({ role, task, round, summary, fields }: DoneHandof
   return blockedFrom(role, { role: null, task, round }, why, options);
 }
 
+function handledWith({ handledChangeRequests }: Counters, { changeRequests = [] }: SessionPlan): readonly string[] {
+  return [...new Set([...handledChangeRequests, ...changeRequests.map(({ id }) => id)])];
+}
+
 function taskStartsWith(
   { headCommit }: CardFacts,
   { taskStarts }: Counters,
   { role, task }: SessionPlan,
 ): Counters['taskStarts'] {
-  return role === 'engineer' ? { [task]: headCommit, ...taskStarts } : taskStarts;
+  const isStarted = taskStarts.some((started) => started.task === task);
+  return role !== 'engineer' || isStarted ? taskStarts : [...taskStarts, { task, commit: headCommit }];
 }

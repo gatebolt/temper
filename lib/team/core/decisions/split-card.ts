@@ -1,15 +1,15 @@
 import { itemsOf } from '../handoff-lines.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { readSplit, type SplitPiece } from '../split.ts';
-import type { DoneHandoff, Refusal, TaskRef } from '../types.ts';
+import type { DoneHandoff, Refusal } from '../types.ts';
 import { decision } from './build-decision.ts';
-import { finishedTasks, isReviewedClean, lastOf } from './card-history.ts';
+import { finishedTasks, lastOf } from './card-history.ts';
 import { pointsLabels, roleLabelChanges } from './display.ts';
 import { isHandoff, refusedText, type Ending } from './how-session-ended.ts';
 import { NO_NOTE } from './step-notes.ts';
 import { planSession } from './session-plans.ts';
 import type { CardFacts, Counters, Decision } from './types.ts';
-import { firstStart, withAnswersSetAside } from './waiting-sessions.ts';
+import { firstStart, withAnswersSetAside, withoutWaiting } from './waiting-sessions.ts';
 
 type Split = { pieces: readonly SplitPiece[] };
 
@@ -58,8 +58,14 @@ export function splitProblem(pieces: readonly SplitPiece[], facts: CardFacts): s
 
 export function splitCard(facts: CardFacts, counters: Counters, pieces: readonly SplitPiece[]): Decision {
   const labels = [...roleLabelChanges(facts, null), ...pointsLabels(facts, latestOfTechLead(facts))];
-  const split = { kind: 'split', pieces, reviewFrom: reviewFrom(facts, counters) } as const;
-  return withAnswersSetAside({ ...counters, waiting: [] }, (after) =>
+  const [first] = counters.taskStarts;
+  const split = {
+    kind: 'split',
+    pieces,
+    reviewFrom: first?.commit ?? facts.headCommit,
+    changeRequests: counters.waiting.flatMap(({ session }) => session.changeRequests ?? []),
+  } as const;
+  return withAnswersSetAside(withoutWaiting(counters, counters.waiting), (after) =>
     decision(labels, split, { ...after, split: true }),
   );
 }
@@ -89,16 +95,4 @@ function finishedCriteria(facts: CardFacts): string[] {
     const covering = (facts.plan ?? []).filter(({ criteria }) => criteria.includes(id));
     return covering.length > 0 && covering.every((task) => finished.includes(task));
   });
-}
-
-function reviewFrom(facts: CardFacts, { taskStarts }: Counters): string {
-  const planned = (facts.plan ?? []).map(({ n }) => n);
-  const started = Object.keys(taskStarts)
-    .filter((task) => task !== 'card')
-    .map(Number);
-  const dropped = started.filter((n) => !planned.includes(n));
-  const unreviewed = [...dropped, ...planned].filter((n) => !isReviewedClean(facts.handoffs, n));
-  const inOrder: TaskRef[] = [...unreviewed, 'card'];
-  const [first] = inOrder.flatMap((task) => taskStarts[task] ?? []);
-  return first ?? facts.headCommit;
 }

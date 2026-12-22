@@ -20,6 +20,7 @@ import {
 import {
   asks,
   change,
+  finds,
   finish,
   finishRunning,
   openScene,
@@ -63,15 +64,14 @@ function splitIn({ last }: Scene): unknown {
   return last.actions.find(({ kind }) => kind === 'split');
 }
 
-function reviewFrom(changes: Partial<CardFacts>, taskStarts: Counters['taskStarts']): unknown {
-  const facts = card({ criteria: BIG_CARD_CRITERIA, plan: BIG_PLAN, ...changes });
-  const { actions } = splitCard(facts, { ...COUNTERS, taskStarts }, PIECES);
+function reviewFrom(taskStarts: Counters['taskStarts']): unknown {
+  const { actions } = splitCard(card(), { ...COUNTERS, taskStarts }, PIECES);
   return actions.flatMap((action) => (action.kind === 'split' ? [action.reviewFrom] : []))[0];
 }
 
 test('a card over 5 points is split, with the pieces in the order they are built', () => {
   const scene = finish(
-    planning({ labels: ['role:tech-lead', 'points:5'] }, { ...COUNTERS, taskStarts: {} }),
+    planning({ labels: ['role:tech-lead', 'points:5'] }, { ...COUNTERS, taskStarts: [] }),
     splits(...PIECES),
   );
   assert.deepEqual(kinds(scene.last), ['comment', 'unlabel', 'unlabel', 'label', 'split']);
@@ -79,7 +79,7 @@ test('a card over 5 points is split, with the pieces in the order they are built
     { kind: 'unlabel', name: 'role:tech-lead' },
     { kind: 'unlabel', name: 'points:5' },
     { kind: 'label', name: 'points:8' },
-    { kind: 'split', pieces: PIECES, reviewFrom: 'head999' },
+    { kind: 'split', pieces: PIECES, reviewFrom: 'head999', changeRequests: [] },
   ]);
 });
 
@@ -141,34 +141,42 @@ test('a criterion that no task covers is not finished', () => {
   );
 });
 
-test('the review of the first piece starts at a task that is half done, whether its Engineer has finished or not', () => {
-  const starts = { 1: 'start1', 2: 'start2' };
-  assert.equal(reviewFrom({ handoffs: FINISHED_1 }, starts), 'start2');
-  assert.equal(reviewFrom({ handoffs: [...FINISHED_1, done('engineer', 2, 1)] }, starts), 'start2');
-  const blocking = done('reviewer', 2, 1, undefined, [R1]);
-  assert.equal(reviewFrom({ handoffs: [...FINISHED_1, done('engineer', 2, 1), blocking] }, starts), 'start2');
-});
-
-test('the review of the first piece starts at a dropped task first, then in the order of the plan, then at the card', () => {
-  const starts = { 1: 'start1', 2: 'start2', 9: 'start9', card: 'startC' };
-  assert.equal(reviewFrom({ handoffs: PLANNED }, starts), 'start9');
-  assert.equal(reviewFrom({ handoffs: PLANNED }, { ...starts, 9: 'start1' }), 'start1');
-  const plan = [BIG_PLAN[1], BIG_PLAN[0]];
-  assert.equal(reviewFrom({ handoffs: PLANNED, plan }, { 1: 'start1', 2: 'start2', card: 'startC' }), 'start2');
-  assert.equal(reviewFrom({ handoffs: FINISHED_1_AND_2 }, { 1: 'start1', 2: 'start2', card: 'startC' }), 'startC');
+test('the review of the first piece starts at the unreviewed work that started first, whatever it is', () => {
+  const task2 = { task: 2, commit: 'start2' };
+  const dropped = { task: 9, commit: 'start9' };
+  const cardFix = { task: 'card', commit: 'startC' } as const;
+  assert.equal(reviewFrom([cardFix, task2, dropped]), 'startC');
+  assert.equal(reviewFrom([dropped, task2, cardFix]), 'start9');
+  assert.equal(reviewFrom([task2, cardFix]), 'start2');
 });
 
 test('with everything reviewed, the review of the first piece starts at the current commit', () => {
-  assert.equal(reviewFrom({ handoffs: FINISHED_1_AND_2 }, { 1: 'start1', 2: 'start2' }), 'head999');
+  assert.equal(reviewFrom([]), 'head999');
+});
+
+test('only a clean review takes work out of the review of the first piece', () => {
+  const reviewing = finish(openScene({ handoffs: PLANNED }, { ...COUNTERS, taskStarts: [] }), writes());
+  const started = [{ task: 1, commit: 'head999' }];
+  assert.deepEqual(finish(reviewing, finds([R1])).last.counters.taskStarts, started);
+  const next = finish(change(reviewing, { headCommit: 'h2' }), writes());
+  assert.deepEqual(next.last.counters.taskStarts, [{ task: 2, commit: 'h2' }]);
 });
 
 test('an Engineer that waits for the answer is dropped when the Tech lead splits the card instead', () => {
-  const building = openScene({ criteria: BIG_CARD_CRITERIA, handoffs: PLANNED }, { ...COUNTERS, taskStarts: {} });
+  const building = openScene({ criteria: BIG_CARD_CRITERIA, handoffs: PLANNED }, { ...COUNTERS, taskStarts: [] });
   const asked = finish(building, asks('tech-lead', 'Is it all one card?'));
   const split = finish(asked, writes({ ...splitFields(PIECES), answer: 'no, two' }));
-  assert.deepEqual(splitIn(split), { kind: 'split', pieces: PIECES, reviewFrom: 'head999' });
+  assert.deepEqual(splitIn(split), { kind: 'split', pieces: PIECES, reviewFrom: 'head999', changeRequests: [] });
   assert.deepEqual(split.last.counters.waiting, []);
   assert.equal(kinds(split.last).filter((kind) => kind === 'comment').length, 1);
+});
+
+test('a split on a card that has a plan sets the points of the split alone', () => {
+  const building = openScene({ criteria: BIG_CARD_CRITERIA, handoffs: PLANNED, labels: ['points:3'] });
+  const asked = finish(building, asks('tech-lead', 'Is it all one card?'));
+  const split = finish(change(asked, { labels: [] }), writes({ ...splitFields(PIECES), answer: 'no, two' }));
+  const labels = split.last.actions.filter(({ kind }) => kind === 'label');
+  assert.deepEqual(labels, [{ kind: 'label', name: 'points:8' }]);
 });
 
 test('a split on a parked card is made once the card is Ready', () => {
@@ -226,12 +234,28 @@ test('a second split with a problem goes to the user, with only options that wor
   );
 });
 
-test('after a refused split, a move and an answer both start the Tech lead, told why', () => {
-  for (const event of [MOVED_TO_READY, answered('C4 goes with the import')]) {
-    const again = play(refusedTwice(), event);
-    assert.equal(workerIn(again), 'tech-lead card r1');
-    assert.ok(readBy(again).includes(`why: ${REFUSED}`) || readBy(again).join('\n').includes(REFUSED));
-  }
+test('after two refused splits, a move and an answer both start the Tech lead, told why', () => {
+  const refused = ['Retry:', 'from: watcher', 'to: tech-lead', 'about: tech-lead, the whole card, round 1'];
+  const why = `why: wrote a handoff that was refused: ${REFUSED}`;
+  assert.deepEqual(readBy(play(refusedTwice(), MOVED_TO_READY)), [...refused, 'attempt: 2 of 2', why]);
+  assert.deepEqual(readBy(play(refusedTwice(), answered('C4 goes with the import'))), [
+    ...refused,
+    'attempt: 1 of 2',
+    why,
+    '',
+    'Answer:',
+    'from: user',
+    'to: tech-lead',
+    'about: the whole card, round 1',
+    'question:',
+    '- The last 2 tries of the Tech lead failed.',
+    `- Try 1: wrote a handoff that was refused: ${REFUSED}`,
+    '- Try 2: the same',
+    '- A: make the card smaller, then move it to Ready (recommended)',
+    '- B: comment "Answer: ..." to say how to split it',
+    '- C: move the card to Backlog to leave it for later',
+    'answer: C4 goes with the import',
+  ]);
 });
 
 test('a refused split is not made when the card is smaller by then', () => {

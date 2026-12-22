@@ -27,13 +27,16 @@ export function withDecisionKept(counters: Counters, answer: UnreadAnswer): Coun
 export function withoutSettledLoop(counters: Counters, result: DoneHandoff): Counters {
   const judged = loopJudgedBy(result.role, result.task);
   if (judged === null || isBlocking(result)) return counters;
-  const settled: readonly LoopKey[] = result.role === 'reviewer' ? [judged, `fault:${result.task}`] : [judged];
+  return withoutLoops(counters, result.role === 'reviewer' ? [judged, `fault:${result.task}`] : [judged]);
+}
+
+export function withoutLoops(counters: Counters, over: readonly LoopKey[]): Counters {
   const { lastRaised } = counters;
   return {
     ...counters,
-    lastRaised: lastRaised !== null && settled.includes(lastRaised.loop) ? null : lastRaised,
-    decidedLoops: counters.decidedLoops.filter((loop) => !settled.includes(loop)),
-    loopDecisions: counters.loopDecisions.filter(({ loop }) => !settled.includes(loop)),
+    lastRaised: lastRaised !== null && over.includes(lastRaised.loop) ? null : lastRaised,
+    decidedLoops: counters.decidedLoops.filter((loop) => !over.includes(loop)),
+    loopDecisions: counters.loopDecisions.filter(({ loop }) => !over.includes(loop)),
   };
 }
 

@@ -70,9 +70,10 @@ function afterHandoff(
 }
 
 function afterDone(facts: CardFacts, before: Counters, ending: Ending, handoff: DoneHandoff): Decision {
-  const reviewed = withoutReviewedCardFix(withoutInvestigation(before, ending.session), handoff);
+  const reviewed = withoutReviewedStart(withoutInvestigation(before, ending.session), handoff);
   const counters = withoutSettledLoop(reviewed, handoff);
-  return precededBy(progressLabels(facts), actOnDone(facts, counters, ending, handoff));
+  const labels = isSplit(handoff) ? [] : progressLabels(facts);
+  return precededBy(labels, actOnDone(facts, counters, ending, handoff));
 }
 
 function actOnDone(facts: CardFacts, counters: Counters, ending: Ending, handoff: DoneHandoff): Decision {
@@ -97,11 +98,9 @@ function afterNoHandoff(facts: CardFacts, counters: Counters, ending: Ending): D
 }
 
 // Main may be merged in before the next card fix, so that fix needs a start of its own.
-function withoutReviewedCardFix(counters: Counters, result: DoneHandoff): Counters {
-  const isFixReviewed = result.role === 'reviewer' && result.task === 'card' && !isBlocking(result);
-  if (!isFixReviewed) return counters;
-  const openStarts = Object.entries(counters.taskStarts).filter(([task]) => task !== result.task);
-  return { ...counters, taskStarts: Object.fromEntries(openStarts) };
+function withoutReviewedStart(counters: Counters, result: DoneHandoff): Counters {
+  if (result.role !== 'reviewer' || isBlocking(result)) return counters;
+  return { ...counters, taskStarts: counters.taskStarts.filter(({ task }) => task !== result.task) };
 }
 
 function handoffsWith({ handoffs }: CardFacts, result: DoneHandoff): CardFacts['handoffs'] {

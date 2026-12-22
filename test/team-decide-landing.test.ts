@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DOCS_ONLY } from '../lib/team/core/decisions/pipeline.ts';
 import type { CardFacts, ChangeRequest, Counters, Event } from '../lib/team/core/decisions/types.ts';
-import { BUILT, COUNTERS, done, TESTED } from './helpers/team-cards.ts';
+import { BUILT, COUNTERS, done, TASKS_STARTED, TESTED } from './helpers/team-cards.ts';
 import {
   answered,
   assertBlocks,
@@ -36,7 +36,7 @@ const RENAME: ChangeRequest = { id: 'r1', text: 'rename "Export" to "Download"' 
 const SORT: ChangeRequest = { id: 'r2', text: 'sort the columns' };
 const CHANGES: Event = { kind: 'changes-requested', requests: [RENAME, SORT] };
 const TO_ENGINEER = ['from: watcher', 'to: engineer', 'about: the whole card, round 1'];
-const BEFORE_LANDING: Counters = { ...COUNTERS, taskStarts: { 1: 'start1', 2: 'start2' } };
+const BEFORE_LANDING: Counters = { ...COUNTERS, taskStarts: TASKS_STARTED };
 const CHECKED = [...TESTED, done('check', 'card', 1)];
 const DOCS_CHORE: Partial<CardFacts> = {
   type: 'chore',
@@ -79,7 +79,7 @@ for (const [event, note] of failures) {
     assert.deepEqual(fixing.last.actions[0], UNLABEL);
     assert.equal(workerIn(fixing), 'engineer card r1');
     assert.deepEqual(readBy(fixing), note);
-    assert.equal(fixing.last.counters.taskStarts.card, 'head999');
+    assert.deepEqual(fixing.last.counters.taskStarts.at(-1), { task: 'card', commit: 'head999' });
   });
 }
 

@@ -8,7 +8,7 @@ import { ENGINEER_PLAN, ENGINEER_WAITING, WAITING, startedIn } from './helpers/t
 const BLOCKED: Blocked = { from: 'watcher', about: null, why: ['Why.'], options: ['one'], recommended: 0 };
 
 test('start commit: an Engineer with no known start gets the current commit', () => {
-  assert.deepEqual(start(card(), NEW_CARD, ENGINEER_PLAN).counters.taskStarts, { 1: 'head999' });
+  assert.deepEqual(start(card(), NEW_CARD, ENGINEER_PLAN).counters.taskStarts, [{ task: 1, commit: 'head999' }]);
 });
 
 test('start commit: a known start is never replaced, for a task or the whole card', () => {
@@ -19,7 +19,7 @@ test('start commit: a known start is never replaced, for a task or the whole car
 
 test('start commit: only an Engineer sets one', () => {
   const plan: SessionPlan = { ...ENGINEER_PLAN, role: 'tech-writer', task: 'card' };
-  assert.deepEqual(start(card(), NEW_CARD, plan).counters.taskStarts, {});
+  assert.deepEqual(start(card(), NEW_CARD, plan).counters.taskStarts, []);
 });
 
 test('start: runs the session under the fresh id, after the actions it is given', () => {

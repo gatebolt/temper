@@ -21,7 +21,7 @@ import type {
   Waiting,
 } from './types.ts';
 import { COMMENT_AN_ANSWER } from './user-moves.ts';
-import { answersOf, firstStart, whyCannotAsk } from './waiting-sessions.ts';
+import { answersOf, firstStart, whyCannotAsk, withoutWaiting } from './waiting-sessions.ts';
 
 type FaultNote = Extract<Note, { reason: 'fault-found' }>;
 type Stuck = { ending: Ending; handoff: StuckHandoff };
@@ -140,12 +140,12 @@ function fixFor(
   report: Report,
 ): { fix: Waiting; counters: Counters } {
   const stuck = counters.waiting.at(-1);
-  const after = { ...counters, waiting: counters.waiting.slice(0, -1) };
-  if (stuck?.session.role === 'engineer') return { fix: withFault(stuck, report), counters: after };
+  if (stuck?.session.role === 'engineer')
+    return { fix: withFault(stuck, report), counters: { ...counters, waiting: counters.waiting.slice(0, -1) } };
   const fix = firstStart(planFix(facts, about, report));
-  if (stuck === undefined) return { fix, counters: after };
+  if (stuck === undefined) return { fix, counters };
   const answersForLater = [...counters.answersForLater, ...answersOf(stuck.session)];
-  return { fix, counters: { ...after, answersForLater } };
+  return { fix, counters: { ...withoutWaiting(counters, [stuck]), answersForLater } };
 }
 
 function withFault(stuck: Waiting, report: Report): Waiting {

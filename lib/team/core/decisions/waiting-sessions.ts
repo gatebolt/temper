@@ -50,10 +50,18 @@ export function withoutDocsOnlyTeam(facts: CardFacts, counters: Counters): Count
   if (dropped.length === 0) return counters;
   const answers = dropped.flatMap(({ session }) => answersOf(session));
   return {
-    ...counters,
+    ...withoutWaiting(counters, dropped),
     failures: [],
-    waiting: counters.waiting.filter((waiting) => !dropped.includes(waiting)),
     unreadAnswers: [...answers, ...counters.unreadAnswers],
+  };
+}
+
+export function withoutWaiting(counters: Counters, dropped: readonly Waiting[]): Counters {
+  const openAgain = dropped.flatMap(({ session }) => session.changeRequests ?? []).map(({ id }) => id);
+  return {
+    ...counters,
+    waiting: counters.waiting.filter((waiting) => !dropped.includes(waiting)),
+    handledChangeRequests: counters.handledChangeRequests.filter((id) => !openAgain.includes(id)),
   };
 }
 

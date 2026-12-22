@@ -1,6 +1,7 @@
 import type { Role } from '../types.ts';
 import { precededBy, wait } from './build-decision.ts';
 import { firstUpper, fromWatcher, questionOf, readyToLandOff } from './display.ts';
+import { withoutLoops } from './loop-decisions.ts';
 import { block, blockedAtCostLimit, nextAction } from './next-action.ts';
 import { isDocsOnly, noOneChangesCode } from './pipeline.ts';
 import { raiseToExpert, raiseToUser, type Undecided } from './raise-decision.ts';
@@ -23,7 +24,7 @@ type ToFix = {
   what: string;
   details: string;
   noteTo: (role: Role) => NoteForRound;
-  changeRequests: readonly string[];
+  changeRequests: readonly ChangeRequest[];
 };
 // What cannot start is not kept, since the watcher sends its event again while it is true.
 type StartFix = (fix: SessionPlan) => Decision;
@@ -34,14 +35,16 @@ export function fixLanding({ facts, counters, event }: EventSituation<LandingFai
 }
 
 export function makeChanges({ facts, counters, event }: EventSituation<EventOf<'changes-requested'>>): Decision {
-  const [first, ...rest] = event.requests.filter(({ id }) => !counters.handledChangeRequests.includes(id));
+  const ids = event.requests.map(({ id }) => id);
+  const [first, ...rest] = event.requests.filter(
+    ({ id }, at) => ids.indexOf(id) === at && !counters.handledChangeRequests.includes(id),
+  );
   if (first === undefined) return wait(counters, 'Every one of these change requests is handled already.');
-  const requests: [ChangeRequest, ...ChangeRequest[]] = [first, ...rest];
-  const changeRequests = requests.map(({ id }) => id);
+  const changeRequests: [ChangeRequest, ...ChangeRequest[]] = [first, ...rest];
   const toFix = {
     what: 'the user asked for changes',
-    details: requests.map(({ text }) => text).join('; '),
-    noteTo: (role: Role) => changesNote(requests, role),
+    details: changeRequests.map(({ text }) => text).join('; '),
+    noteTo: (role: Role) => changesNote(changeRequests, role),
     changeRequests,
   };
   return sendBack(
@@ -50,7 +53,7 @@ export function makeChanges({ facts, counters, event }: EventSituation<EventOf<'
     toFix,
     (fix) =>
       blockedAtCostLimit(facts, counters, fix) ??
-      nextAction(facts, { ...counters, waiting: [{ ...firstStart(fix), changeRequests }] }),
+      nextAction(facts, { ...withoutLoops(counters, ['landing']), waiting: [firstStart(fix)] }),
   );
 }
 
@@ -79,12 +82,13 @@ function sendBack(facts: CardFacts, counters: Counters, toFix: ToFix, startFix: 
 
 function startOrAskUser(facts: CardFacts, counters: Counters, toFix: ToFix, startFix: StartFix): Decision {
   const { what, noteTo, changeRequests } = toFix;
-  if (!isDocsOnly(facts)) return startFix(planEngineer(facts, 'card', noteTo('engineer'), `${firstUpper(what)}.`));
+  const reasonToStart = `${firstUpper(what)}.`;
+  if (!isDocsOnly(facts))
+    return startFix({ ...planEngineer(facts, 'card', noteTo('engineer'), reasonToStart), changeRequests });
   const { reason, options } = noOneChangesCode(firstUpper(problemOf(toFix)));
   const blocked = fromWatcher(null, [reason], options);
-  const fix = planSession(facts, 'tech-writer', noteTo('tech-writer'), `${firstUpper(what)}.`);
-  const waiting = { ...firstStartAfterAnswer(fix, reason, questionOf(blocked)), changeRequests };
-  return block(facts, counters, blocked, waiting);
+  const fix = { ...planSession(facts, 'tech-writer', noteTo('tech-writer'), reasonToStart), changeRequests };
+  return block(facts, counters, blocked, firstStartAfterAnswer(fix, reason, questionOf(blocked)));
 }
 
 function fixOrRaise(facts: CardFacts, before: Counters, fix: SessionPlan, problem: string): Decision {

@@ -211,9 +211,9 @@ test('a blocking review of a card fix keeps its start, and a clean one ends it',
   const startAfter = (findings: Finding[]): string | undefined => {
     const review = { ...done('reviewer', 'card', 1, undefined, findings), sessionId: reviewer.sessionId };
     const ended = decided(endOf(reviewer, review), { handoffs }, { ...COUNTERS, running: reviewer });
-    return ended.counters.taskStarts.card;
+    return ended.counters.taskStarts.find(({ task }) => task === 'card')?.commit;
   };
-  assert.equal(startAfter([R1]), COUNTERS.taskStarts.card);
+  assert.equal(startAfter([R1]), 'startC');
   assert.equal(startAfter([]), undefined);
 });
 

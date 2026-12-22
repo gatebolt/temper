@@ -81,7 +81,7 @@ export function unreviewedBuildOfDroppedTask({ plan, handoffs }: CardFacts): Pla
   return build === undefined ? null : lastOf(handoffs, 'engineer', build.task);
 }
 
-export function isReviewedClean(handoffs: readonly DoneHandoff[], task: TaskRef): boolean {
+function isReviewedClean(handoffs: readonly DoneHandoff[], task: TaskRef): boolean {
   const build = lastOf(handoffs, 'engineer', task);
   const review = lastOf(handoffs, 'reviewer', task);
   return build !== null && review !== null && comesAfter(review, build) && !isBlocking(review.handoff);

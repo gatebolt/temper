@@ -24,7 +24,9 @@ export type SessionPlan = {
   note: Note | null;
   restarts: readonly Restart[];
   reviewRange: ReviewRange | null;
+  changeRequests?: readonly ChangeRequest[];
 };
+export type ChangeRequest = { id: string; text: string };
 export type Session = SessionPlan & { sessionId: string };
 export type AnswerRestart = Extract<Restart, { reason: 'answer' }>;
 export type FaultRestart = Extract<Restart, { reason: 'fault-found' }>;
@@ -37,8 +39,6 @@ export type Waiting = {
   // Once these are answered, the answer is all it is told, unless it has saved work.
   openQuestions: readonly string[];
   savedCommit: string | null;
-  // Handled once this session starts, and not before.
-  changeRequests?: readonly string[];
 };
 export type Blocked = {
   from: Party;
@@ -49,7 +49,6 @@ export type Blocked = {
   options: string[];
   recommended: number;
 };
-export type ChangeRequest = { id: string; text: string };
 export type CardFacts = {
   type: CardType;
   labels: readonly string[];
@@ -99,7 +98,9 @@ export type Counters = {
   lastRaised: { loop: LoopKey; questions: readonly string[] } | null;
   // Kept after the user's answer too, until a clean result ends the loop.
   loopDecisions: readonly { loop: LoopKey; answer: UnreadAnswer }[];
-  taskStarts: Record<string, string>;
+  // Work with no clean review yet, the first to start first.
+  taskStarts: readonly { task: TaskRef; commit: string }[];
+  // Their session has started; one that is dropped before it finished opens them again.
   handledChangeRequests: readonly string[];
   limitSaid: boolean;
   // The session whose split was refused: it stays refused, however the card changes.
@@ -129,7 +130,7 @@ export const NEW_CARD: Counters = {
   decidedLoops: [],
   lastRaised: null,
   loopDecisions: [],
-  taskStarts: {},
+  taskStarts: [],
   handledChangeRequests: [],
   limitSaid: false,
   refusedSplit: null,
@@ -168,7 +169,7 @@ export type Action =
   | { kind: 'stop'; sessionId: string }
   | { kind: 'merge-base' }
   | { kind: 'ready-to-land'; reviewRecord: string }
-  | { kind: 'split'; pieces: readonly SplitPiece[]; reviewFrom: string }
+  | { kind: 'split'; pieces: readonly SplitPiece[]; reviewFrom: string; changeRequests: readonly ChangeRequest[] }
   | { kind: 'block'; text: string }
   | { kind: 'done' }
   | { kind: 'comment'; text: string }
