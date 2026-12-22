@@ -16,6 +16,8 @@ export type Note =
   | { reason: 'investigate'; about: string }
   | { reason: 'question'; from: Role; question: string };
 
+type UnlistedNote = Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>;
+
 export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'review-blocking': 'Review blocking on task <n>, round <r>:',
   'docs-blocking': 'Docs blocking:',
@@ -53,13 +55,24 @@ function listed(items: readonly string[]): string[] {
   return items.map((item) => `- ${item}`);
 }
 
-function freeTextLines(note: Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>): string[] {
-  if ('detail' in note) return [note.detail];
-  if ('log' in note) return [note.log];
-  if ('text' in note) return [note.text];
-  if ('commit' in note) return [note.commit];
-  if ('about' in note) return [note.about];
-  return 'question' in note ? [`from: ${note.from}`, note.question] : [];
+function freeTextLines(note: UnlistedNote): string[] {
+  switch (note.reason) {
+    case 'land-failed':
+      return [note.detail];
+    case 'ci-failed':
+      return [note.log];
+    case 'answer':
+      return [note.text];
+    case 'wip-saved':
+      return [note.commit];
+    case 'investigate':
+      return [note.about];
+    case 'question':
+      return [`from: ${note.from}`, note.question];
+    case 'qa-level':
+    case 'root-cause':
+      return [];
+  }
 }
 
 export function findingIdsOf(note: Note | null): string[] {
