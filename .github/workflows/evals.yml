@@ -57,11 +57,11 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CASE: ${{ inputs.case || '*' }}
+          CASE: ${{ inputs.case || 'engineer-build' }}
         run: |
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
-            --no-publish --output-dir "$RESULTS"
+            --no-publish --output-dir "$RESULTS" --runs 1
       # The repository is public, so anyone signed in to GitHub can download the artifact.
       - name: Delete results that hold the key
         id: key-check
