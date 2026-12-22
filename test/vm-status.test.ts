@@ -441,17 +441,13 @@ const BROKEN: [string, Options, ((t: Fixture) => unknown) | null, string][] = [
     'a pinned plugin from its marketplace at another commit',
     marketplaces([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'b'.repeat(40) }, MARKETPLACES[2]]),
     null,
-    "  ✗ Plain English isn't at the commit temper pins (a98e22f)\n" +
-      '      Fix: claude plugin marketplace remove openhands-extensions\n' +
-      '           temper install',
+    "  ✗ Plain English isn't at the commit temper pins (a98e22f)\n      Fix: temper install",
   ],
   [
     'a pinned plugin from its marketplace with no pin',
     marketplaces([MARKETPLACES[0], MARKETPLACES[1], { ...MARKETPLACES[2], ref: undefined }]),
     null,
-    "  ✗ Avoid AI writing isn't at the commit temper pins (9b7e23a)\n" +
-      '      Fix: claude plugin marketplace remove claude-code-workflows\n' +
-      '           temper install',
+    "  ✗ Avoid AI writing isn't at the commit temper pins (9b7e23a)\n      Fix: temper install",
   ],
   [
     'a service that would not come back after a reboot',

@@ -407,8 +407,7 @@ export function pluginCheck({ id, label, is, isnt, marketplace, state, error }: 
   if (state === 'missing') return broken(id, `${label} ${isnt} installed`, 'temper install');
   if (state === 'off') return broken(id, `${label} ${is} switched off`, `claude plugin enable ${id}`);
   if (state === 'unpinned') {
-    const fix = `claude plugin marketplace remove ${marketplace.name}\ntemper install`;
-    return broken(id, `${label} ${isnt} at the commit temper pins (${marketplace.ref?.slice(0, 7)})`, fix);
+    return broken(id, `${label} ${isnt} at the commit temper pins (${marketplace.ref?.slice(0, 7)})`, 'temper install');
   }
   if (state === 'ok') return ok(id, label);
   return broken(id, `${label} can't be loaded: ${error}`, `claude plugin update ${id}`);

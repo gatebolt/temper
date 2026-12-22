@@ -268,9 +268,10 @@ export const update: Command = {
 Install the newest temper, and its plugins with it, after the current card.
 
 It waits for the card being built, switches the watcher off, installs the new
-version, adds any plugin it needs that is missing, updates Superpowers and
-Matt's skills, and switches the watcher back on. A paused or stopped watcher
-stays so. When temper is the newest already, the plugins are left as they are.
+version, adds any plugin it needs that is missing or moves it to the commit
+temper pins, updates Superpowers and Matt's skills, and switches the watcher back
+on. A paused or stopped watcher stays so. When temper is the newest already, the
+plugins are left as they are: temper install puts them right.
 
 --now doesn't wait: the card is cut off and built again later. An update that
 was cut off is finished by the next one.`,
@@ -353,8 +354,8 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   return idle(() => restart(vm, version));
 }
 
-// A newer temper can need plugins the VM doesn't have yet.
-async function setUpMissing(vm: Vm): Promise<string[][]> {
+// A newer temper can need plugins the VM doesn't have yet, or a pinned marketplace at another commit.
+async function setUpNeeded(vm: Vm): Promise<string[][]> {
   const plugins = await readPlugins(vm);
   if (!Array.isArray(plugins)) return [[plugins.found, 'temper install']];
   const missing = needsSetup(plugins);
@@ -367,7 +368,7 @@ async function setUpMissing(vm: Vm): Promise<string[][]> {
 
 async function updatePlugins(vm: Vm) {
   const service = asService(vm);
-  const problems = await setUpMissing(vm);
+  const problems = await setUpNeeded(vm);
   const claude = async (what: string, args: string[]) => {
     const r = await service.run(service.claude, args, { timeoutMs: PLUGIN_MS });
     if (r.status !== 0) problems.push([`${what} couldn't be updated: ${whyFailed(r)}`, `claude ${args.join(' ')}`]);

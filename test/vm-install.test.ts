@@ -12,6 +12,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, statePaths } from '../lib/paths.ts';
+import { readPlugins } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { isLeftBy, readPause, writePause } from '../lib/vm/pause.ts';
 import { enable, incompleteFile, timerPath, unitPath, updateUnitPath, writeUnit } from '../lib/vm/service.ts';
@@ -53,6 +54,12 @@ const LOGIN = 'auth login --hostname github.com --with-token --insecure-storage'
 const ADD = 'claude plugin marketplace add anthropics/claude-plugins-official';
 const ADD_OPENHANDS = 'claude plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7';
 const ADD_WORKFLOWS = 'claude plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97';
+const REMOVE_OPENHANDS = 'claude plugin marketplace remove openhands-extensions';
+// Adding a marketplace at its pin leaves every one listed as temper pins it.
+const REPINS = {
+  [REMOVE_OPENHANDS.slice('claude '.length)]: 'true',
+  [ADD_OPENHANDS.slice('claude '.length)]: `echo '${JSON.stringify(MARKETPLACES)}' > "$HOME/marketplaces.json"`,
+};
 const PUT = (id: string) =>
   `claude plugin install ${id.includes('@') ? id : `${id}@claude-plugins-official`} --scope user`;
 const READY =
@@ -256,37 +263,45 @@ Nothing was changed. Fix these 2 and run temper install again.`),
     assert.deepEqual([...unread.did(), ...broken.did()], []);
   });
 
-  test('a pinned plugin from its marketplace at another commit stops it, and no marketplace is removed', async () => {
-    const t = bare();
+  test('a pinned marketplace at another commit, or from another repo, is moved to the pin', async () => {
+    for (const listing of [
+      { ...MARKETPLACES[1], ref: 'main' },
+      { ...MARKETPLACES[1], repo: 'someone/extensions' },
+    ]) {
+      const t = bare({ answers: [...LOG_IN, TOKEN], claudeDoes: REPINS });
+      writeFileSync(join(t.home, 'marketplaces.json'), JSON.stringify([MARKETPLACES[0], listing, MARKETPLACES[2]]));
+      assert.equal(await install(t), 0, t.output());
+      assert.deepEqual(t.did().slice(0, 4), [
+        REMOVE_OPENHANDS,
+        ADD_OPENHANDS,
+        PUT('plain-english-content@openhands-extensions'),
+        `gh ${LOGIN}`,
+      ]);
+      const plugins = await readPlugins(t.vm);
+      assert.ok(Array.isArray(plugins));
+      assert.deepEqual(
+        plugins.map((p) => p.state),
+        ['ok', 'ok', 'ok', 'ok'],
+      );
+    }
+  });
+
+  test('a marketplace that can not be removed stops it, and nothing is added', async () => {
+    const t = bare({
+      answers: [...LOG_IN, TOKEN],
+      claudeDoes: { [REMOVE_OPENHANDS.slice('claude '.length)]: "echo 'busy' >&2; exit 1" },
+    });
     writeFileSync(
       join(t.home, 'marketplaces.json'),
-      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }]),
+      JSON.stringify([MARKETPLACES[0], { ...MARKETPLACES[1], ref: 'main' }, MARKETPLACES[2]]),
     );
     assert.equal(await install(t), 1);
     assert.match(
       t.output(),
-      /✗ Plain English isn't at the commit temper pins \(a98e22f\)\n {6}Fix: claude plugin marketplace remove openhands-extensions\n {11}temper install\n/,
+      /✗ The marketplace OpenHands\/extensions couldn't be removed: busy\n {6}Fix: claude plugin marketplace remove openhands-extensions\n/,
     );
-    assert.match(t.output(), /\nNothing was changed\./);
-    assert.deepEqual(t.did(), []);
-
-    const missing = bare({ plugins: PLUGINS.slice(0, 2) });
-    writeFileSync(
-      join(missing.home, 'marketplaces.json'),
-      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], ref: undefined }]),
-    );
-    assert.equal(await install(missing), 1);
-    assert.match(missing.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
-    assert.deepEqual(missing.did(), []);
-
-    const elsewhere = bare();
-    writeFileSync(
-      join(elsewhere.home, 'marketplaces.json'),
-      JSON.stringify([...MARKETPLACES.slice(0, 2), { ...MARKETPLACES[2], repo: 'someone/agents' }]),
-    );
-    assert.equal(await install(elsewhere), 1);
-    assert.match(elsewhere.output(), /✗ Avoid AI writing isn't at the commit temper pins \(9b7e23a\)/);
-    assert.deepEqual(elsewhere.did(), []);
+    assert.deepEqual(t.did(), [REMOVE_OPENHANDS]);
+    assert.equal(existsSync(t.bot), false);
   });
 
   test('a missing claude is one problem, not three', async () => {

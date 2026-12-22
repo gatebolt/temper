@@ -17,6 +17,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { statePaths } from '../lib/paths.ts';
+import { readPlugins } from '../lib/vm/checks.ts';
 import { main } from '../lib/vm/main.ts';
 import { readPause, writePause } from '../lib/vm/pause.ts';
 import { recorded } from '../lib/vm/update-outcome.ts';
@@ -208,6 +209,39 @@ Updated to temper 0.18.0.`,
     );
     assert.match(t.output(), /Updated to temper 0\.18\.0\.$/);
     assert.equal(t.state.active, 'active');
+  });
+
+  test('a pinned marketplace at another commit is moved to the pin, and its plugin installed again', async () => {
+    const [, openhands] = MARKETPLACES;
+    const remove = 'plugin marketplace remove openhands-extensions';
+    const add = `plugin marketplace add ${openhands.repo}@${openhands.ref}`;
+    const reinstall = `plugin install ${PLUGINS[2].id} --scope user`;
+    const listing = '"$HOME/marketplaces.json"';
+    const moved = [MARKETPLACES[0], { ...openhands, ref: 'b'.repeat(40) }, MARKETPLACES[2]];
+    const repins = knows({
+      ...CLAUDE,
+      'plugin marketplace list --json': `/bin/cat ${listing}`,
+      'plugin marketplace update claude-plugins-official': 'true',
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+      [remove]: 'true',
+      [add]: `echo '${JSON.stringify(MARKETPLACES)}' > ${listing}`,
+      [reinstall]: 'true',
+    });
+    const t = await running({ programs: { claude: repins } });
+    writeFileSync(join(t.home, 'marketplaces.json'), JSON.stringify(moved));
+    assert.equal(await update(t), 0, t.output());
+    const changed = t.did().filter((call) => /^claude plugin (marketplace (add|remove)|install) /.test(call));
+    assert.deepEqual(
+      changed,
+      [remove, add, reinstall].map((call) => `claude ${call}`),
+    );
+    const plugins = await readPlugins(t.vm);
+    assert.ok(Array.isArray(plugins));
+    assert.deepEqual(
+      plugins.map((p) => p.state),
+      ['ok', 'ok', 'ok', 'ok'],
+    );
   });
 
   test('a marketplace that can not be updated is named in the warning', async () => {

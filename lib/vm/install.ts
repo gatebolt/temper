@@ -84,7 +84,7 @@ async function survey(vm: Vm): Promise<{ warnings: Check[]; plugins: Plugin[]; f
     keyringChecks(vm, LOGOUT_FIX.install, INSTALLING),
   ]);
   const checks = [...settingsCheck(vm), ...tools, ...keyring, ...(await serviceProblems(vm, facts))];
-  const stopsInstall = (p: Plugin) => p.state === 'failing' || p.state === 'unpinned';
+  const stopsInstall = (p: Plugin) => p.state === 'failing';
   if (Array.isArray(plugins)) checks.push(...plugins.filter(stopsInstall).map(pluginCheck));
   // A claude that is missing or broken has a check that says so.
   else if (!tools.some((c) => c.name === 'claude' && c.result === 'broken'))
@@ -371,7 +371,8 @@ It checks the tools first and changes nothing until all are right. It installs
 no tools itself: it says how to. Then it asks for the email and password of
 AI Snr Dev, the Kaneo account the watcher acts as, and for the GitHub token,
 unless those that are stored work, and tests them. Last it adds the plugins
-that are missing, saves what you gave and starts the watcher.
+that are missing, moves a pinned marketplace at another commit to temper's pin,
+saves what you gave and starts the watcher.
 
 A watcher that runs already finishes its card first. --now cuts the card off,
 and it is built again later. One that temper stop switched off stays off.
