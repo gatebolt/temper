@@ -64,6 +64,26 @@ test('of two results the last one says whether the session failed', () => {
   assert.equal(reading(result(), result({ is_error: true })).end(exited).resultIsError, true);
 });
 
+for (const [when, firstEvent] of [
+  ['before it says anything', init],
+  ['after a message', prompt(10)],
+] as const) {
+  test(`a second turn that crashes ${when} has no result, whatever the first one's was`, () => {
+    const failed = result({ is_error: true, api_error_status: 529, result: 'overloaded' });
+    for (const first of [result(), failed]) {
+      const { resultIsError, apiStatus, errorText } = reading(init, prompt(10), first, firstEvent).end({
+        stoppedByWatcher: false,
+        lastErrorLine: 'it broke',
+      });
+      assert.deepEqual([resultIsError, apiStatus, errorText], [null, null, 'it broke']);
+    }
+  });
+}
+
+test("a helper agent's message after the result starts no turn", () => {
+  assert.equal(reading(result(), prompt(10, 'toolu_helper')).end(exited).resultIsError, false);
+});
+
 test('with no result the error state is unknown', () => {
   assert.equal(reading(init).end(exited).resultIsError, null);
 });

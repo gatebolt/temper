@@ -52,14 +52,25 @@ type ReadSoFar = {
 const textOrNull = (value: unknown) => (typeof value === 'string' ? value : null);
 const numberOrNull = (value: unknown) => (typeof value === 'number' ? value : null);
 
+const NO_RESULT = { resultIsError: null, resultError: '', apiStatus: null };
+
+// A session can start another turn after a result, which then says nothing about how the session ended.
+function forgetEarlierResult(soFar: ReadSoFar): void {
+  Object.assign(soFar, NO_RESULT);
+}
+
 function readAssistant(soFar: ReadSoFar, event: ClaudeEvent): void {
   if (event.parent_tool_use_id !== null) return;
+  forgetEarlierResult(soFar);
   soFar.apiError = textOrNull(event.error);
   soFar.context = withPrompt(soFar.context, promptTokensOf(event.message?.usage ?? {}) ?? 0);
 }
 
 function readSystem(soFar: ReadSoFar, event: ClaudeEvent): void {
-  if (event.subtype === 'init') soFar.mainModel = textOrNull(event.model);
+  if (event.subtype === 'init') {
+    forgetEarlierResult(soFar);
+    soFar.mainModel = textOrNull(event.model);
+  }
   const tokensBefore = numberOrNull(event.compact_metadata?.pre_tokens);
   if (event.subtype === 'compact_boundary' && tokensBefore !== null) {
     soFar.context = withCompaction(soFar.context, tokensBefore);
@@ -113,11 +124,9 @@ export function readOutput(): OutputReader {
     usage: null,
     versions: null,
     mainModel: null,
-    resultIsError: null,
-    resultError: '',
+    ...NO_RESULT,
     strayLine: '',
     apiError: null,
-    apiStatus: null,
     rateLimit: null,
   };
   return {
