@@ -101,7 +101,7 @@ Write your handoff at `.scratch/help-flag/handoffs/card.architect.r1.eval-archit
 from: architect
 to: watcher
 about: the whole card, round 1
-summary: <one plain sentence: what you did and how it came out, then each ruling>
+summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>
 ```
 
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
@@ -120,7 +120,7 @@ When you cannot finish, start the handoff with these lines, copied and summarise
 from: architect
 to: watcher
 about: the whole card, round 1
-summary: <one plain sentence: what you did and how it came out, then each ruling>
+summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>
 ```
 
 Then it has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line.

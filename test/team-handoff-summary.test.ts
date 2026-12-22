@@ -6,7 +6,7 @@ import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 
 const SUMMARY = 'Designed the export in two files. Ruling: kept the comma as the separator.';
 const EXPECTED =
-  'summary: expected "summary: <one plain sentence: what you did and how it came out, then each ruling>" right after about';
+  'summary: expected "summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>" right after about';
 const HEADER_LINES = ['from: architect', 'to: watcher', 'about: the whole card, round 1'];
 const QUESTION_HEADER_LINES = ['from: architect', 'to: user', 'about: the whole card, round 1'];
 
@@ -27,6 +27,10 @@ for (const [kind, header, rest] of [
   for (const [what, summaryLines] of [
     ['no summary', []],
     ['an empty summary', ['summary:']],
+    [
+      'the placeholder left as its summary',
+      ['summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>'],
+    ],
     ['a summary written as a list', ['summary:', '- designed it', '- kept the comma']],
     ['a summary with items under it', ['summary: designed it', '- kept the comma']],
   ] satisfies [string, string[]][]) {

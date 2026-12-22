@@ -104,7 +104,7 @@ Write your handoff at `.scratch/shout-flag/handoffs/1.engineer.r2.eval-engineer-
 from: engineer
 to: watcher
 about: task 1, round 2
-summary: <one plain sentence: what you did and how it came out, then each ruling>
+summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>
 ```
 
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
@@ -126,7 +126,7 @@ When you cannot finish, start the handoff with these lines, copied and summarise
 from: engineer
 to: watcher
 about: task 1, round 2
-summary: <one plain sentence: what you did and how it came out, then each ruling>
+summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>
 ```
 
 Then it has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line.

@@ -4,7 +4,7 @@ import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContex
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
 
-export const CHANGED_TEST_FILE = 'test file this task changes';
+export const CHANGED_TEST_FILE_WORDING = 'test file this task changes';
 
 export const TEST_FAILED: KeyRule = {
   key: 'test-failed-before-code',
@@ -32,7 +32,7 @@ function failedTestProblem(proof: readonly CommandProof[], changedFiles: readonl
   );
   return untested === undefined
     ? null
-    : `${TEST_FAILED.key}: the command names no ${CHANGED_TEST_FILE}: ${untested.command}`;
+    : `${TEST_FAILED.key}: the command names no ${CHANGED_TEST_FILE_WORDING}: ${untested.command}`;
 }
 
 function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {

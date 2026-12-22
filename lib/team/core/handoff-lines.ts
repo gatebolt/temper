@@ -18,7 +18,8 @@ export const STUCK = 'stuck';
 export const QUESTION = 'question';
 const STUCK_KEY = `${STUCK}:`;
 export const SUMMARY = 'summary';
-export const SUMMARY_LINE = `${SUMMARY}: <one plain sentence: what you did and how it came out, then each ruling>`;
+const SUMMARY_PLACEHOLDER = '<one plain sentence: what you did and how it came out, then each ruling on the same line>';
+export const SUMMARY_LINE = `${SUMMARY}: ${SUMMARY_PLACEHOLDER}`;
 const START_KEYS: readonly string[] = [...HEADER_KEYS, SUMMARY];
 
 export function readLines(text: string): HandoffLines | Refusal {
@@ -62,13 +63,13 @@ function readEntries(lines: string[]): Entry[] | Refusal {
 
 function readHeaderEntries(entries: readonly Entry[]): Header | Refusal {
   if (HEADER_KEYS.some((key, index) => entries[index]?.key !== key))
-    return { refused: `a handoff starts with ${HEADER_KEYS.join(', ')}` };
+    return { refused: `a handoff starts with ${START_KEYS.join(', ')}` };
   const [from, to, about] = entries.map(headerValue);
   return { from, to, about };
 }
 
 function readSummary(entry: Entry | undefined): string | Refusal {
-  if (entry?.key !== SUMMARY || entry.value === '' || entry.items.length > 0)
+  if (entry?.key !== SUMMARY || ['', SUMMARY_PLACEHOLDER].includes(entry.value) || entry.items.length > 0)
     return { refused: `${SUMMARY}: expected "${SUMMARY_LINE}" right after ${HEADER_KEYS.at(-1)}` };
   return entry.value;
 }

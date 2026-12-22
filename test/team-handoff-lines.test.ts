@@ -100,7 +100,7 @@ for (const [what, toLines, to] of [
   });
 }
 
-const HEADER_FIRST = 'a handoff starts with from, to, about';
+const HEADER_FIRST = 'a handoff starts with from, to, about, summary';
 
 const REFUSED: [what: string, lines: string[], reason: string][] = [
   ['a key with no value and no items', [...START_LINES, 'commit:', 'done'], 'commit is empty'],

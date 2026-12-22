@@ -11,7 +11,8 @@ import {
   rootCauseNote,
 } from './helpers/start-message-session.ts';
 
-const SUMMARY_LINE = 'summary: <one plain sentence: what you did and how it came out, then each ruling>';
+const SUMMARY_PLACEHOLDER_LINE =
+  'summary: <one plain sentence: what you did and how it came out, then each ruling on the same line>';
 
 test('a role is told to copy every starting line but the summary, which it writes itself', () => {
   assert.match(
@@ -22,7 +23,7 @@ test('a role is told to copy every starting line but the summary, which it write
 
 for (const role of ROLES) {
   test(`${role}: the rules print the lines its handoff starts with, done or stuck, and leave the summary to the role`, () => {
-    const lines = `\nfrom: ${role}\nto: watcher\nabout: task 2, round 1\n${SUMMARY_LINE}\n`;
+    const lines = `\nfrom: ${role}\nto: watcher\nabout: task 2, round 1\n${SUMMARY_PLACEHOLDER_LINE}\n`;
     assert.equal(rulesBlock(invocation(role)).split(lines).length - 1, 2);
   });
 }
