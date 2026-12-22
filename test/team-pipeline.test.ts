@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DOCS_ONLY, isDocsOnly, nextStep, type Step } from '../lib/team/core/decisions/pipeline.ts';
+import { NEW_CARD, type CardFacts } from '../lib/team/core/decisions/types.ts';
+import type { PlanTask } from '../lib/team/core/plan.ts';
+import type { CardType, DoneHandoff, Role, TaskRef } from '../lib/team/core/types.ts';
+import {
+  BUILT,
+  C1,
+  card,
+  CHORE_BUILD,
+  COUNTERS,
+  DOCUMENTED,
+  done,
+  PLANNED,
+  R1,
+  TESTED,
+  W1,
+} from './helpers/team-cards.ts';
+
+const TASK_3: PlanTask = { n: 3, name: 'New', model: 'Haiku', reason: 'one file', files: [], criteria: [] };
+const DOCS_CHORE: Partial<CardFacts> = { type: 'chore', labels: [DOCS_ONLY], plan: null };
+const WRITTEN = done('tech-writer', 'card', 1);
+
+function next(handoffs: readonly DoneHandoff[], changes: Partial<CardFacts> = {}, baseMerged = true): Step {
+  return nextStep(card({ handoffs, ...changes }), COUNTERS, baseMerged);
+}
+
+function assertStarts(step: Step, role: Role, task: TaskRef, round: number): void {
+  assert.partialDeepStrictEqual(step, { kind: 'run', plan: { role, task, round } });
+}
+
+function assertImpossible(step: Step, reason: RegExp): void {
+  assert.equal(step.kind, 'impossible');
+  assert.match(step.kind === 'impossible' ? step.reason : '', reason);
+}
+
+const firstRoles: [CardType, Role][] = [
+  ['story', 'architect'],
+  ['improvement', 'architect'],
+  ['chore', 'architect'],
+  ['bug', 'investigator'],
+  ['spike', 'researcher'],
+];
+for (const [type, role] of firstRoles) {
+  test(`a new ${type} starts with the ${role}`, () => {
+    assertStarts(next([], { type, plan: null }), role, 'card', 1);
+  });
+}
+
+test('a researched Spike is put to the user', () => {
+  const research = done('researcher', 'card', 1);
+  assert.deepEqual(next([research], { type: 'spike', plan: null }), { kind: 'ask-spike', handoff: research });
+});
+
+test('a Bug whose structure stays goes from its root cause to the Tech lead', () => {
+  assertStarts(next([done('investigator', 'card', 1)], { type: 'bug', plan: null }), 'tech-lead', 'card', 1);
+});
+
+test('a Bug whose structure changes goes from its root cause to the Architect', () => {
+  const { fields } = done('investigator', 'card', 1);
+  const rootCause = done('investigator', 'card', 1, { ...fields, structure: 'yes' });
+  assertStarts(next([rootCause], { type: 'bug', plan: null }), 'architect', 'card', 1);
+});
+
+test('an investigation of a failure is not the root cause of a Bug', () => {
+  const investigation = done('investigator', 'card', 1, {
+    path: 'B',
+    affects: 'this card',
+    cause: 'the tool is missing',
+    evidence: ['pnpm test — command not found'],
+  });
+  assertStarts(next([investigation], { type: 'bug', plan: null }), 'investigator', 'card', 1);
+});
+
+test('a designed card goes to the Tech lead', () => {
+  assertStarts(next([PLANNED[0]], { plan: null }), 'tech-lead', 'card', 1);
+});
+
+test('an Architect who only answered has not designed the card', () => {
+  assertStarts(next([done('architect', 'card', 1, { answer: 'yes' })], { plan: null }), 'architect', 'card', 1);
+});
+
+test('a Tech lead who only answered has not planned the card', () => {
+  const answered = done('tech-lead', 'card', 1, { answer: 'no' });
+  assertStarts(next([PLANNED[0], answered], { plan: null }), 'tech-lead', 'card', 1);
+});
+
+test('a finished Tech lead with no readable plan is impossible', () => {
+  assertImpossible(next(PLANNED, { plan: null }), /plan/);
+});
+
+test('a planned card has its first task built, then reviewed, then its second task built', () => {
+  assertStarts(next(PLANNED), 'engineer', 1, 1);
+  assertStarts(next(BUILT.slice(0, 3)), 'reviewer', 1, 1);
+  assertStarts(next(BUILT.slice(0, 4)), 'engineer', 2, 1);
+});
+
+test('a blocking review sends the task back for another round, which is reviewed again', () => {
+  const blocked = [...BUILT.slice(0, 3), done('reviewer', 1, 1, undefined, [R1])];
+  assertStarts(next(blocked), 'engineer', 1, 2);
+  assertStarts(next([...blocked, done('engineer', 1, 2)]), 'reviewer', 1, 2);
+});
+
+test('a clean review of an older round never completes a newer one', () => {
+  assertStarts(next([...BUILT.slice(0, 4), done('engineer', 1, 2)]), 'reviewer', 1, 2);
+});
+
+test('building task 2 does not reopen task 1', () => {
+  assertStarts(next(BUILT.slice(0, 5)), 'reviewer', 2, 1);
+});
+
+test('a design or plan changed while answering reopens no finished step or task', () => {
+  const answers = [
+    done('architect', 'card', 1, { ...PLANNED[0].fields, answer: 'its own file' }),
+    done('tech-lead', 'card', 1, { ...PLANNED[1].fields, answer: 'a task of its own' }),
+  ];
+  assertStarts(next([...BUILT, ...answers]), 'tech-writer', 'card', 1);
+});
+
+test('a task added to the plan is built, and the docs are written after its review', () => {
+  const changes = { plan: [...(card().plan ?? []), TASK_3] };
+  const answered = [...TESTED, done('tech-lead', 'card', 1, { answer: 'a task of its own' })];
+  assertStarts(next(answered, changes), 'engineer', 3, 1);
+  const added = [...answered, done('engineer', 3, 1), done('reviewer', 3, 1)];
+  assertStarts(next(added, changes), 'tech-writer', 'card', 2);
+});
+
+test('a Reviewer with no known start of the task is impossible, naming the task', () => {
+  const facts = card({ handoffs: BUILT.slice(0, 3) });
+  assertImpossible(nextStep(facts, NEW_CARD), /task 1/);
+});
+
+test('blocking docs go to the Engineer, the Reviewer and back to the Tech writer', () => {
+  const blocked = [...BUILT, done('tech-writer', 'card', 1, undefined, [W1])];
+  assertStarts(next(blocked), 'engineer', 'card', 1);
+  const fixed = [...blocked, done('engineer', 'card', 1)];
+  assertStarts(next(fixed), 'reviewer', 'card', 1);
+  assertStarts(next([...fixed, done('reviewer', 'card', 1)]), 'tech-writer', 'card', 2);
+});
+
+test('a blocking review of the whole card means another Engineer round on it', () => {
+  const blocked = [
+    ...BUILT,
+    done('tech-writer', 'card', 1, undefined, [W1]),
+    done('engineer', 'card', 1),
+    done('reviewer', 'card', 1, undefined, [R1]),
+  ];
+  assertStarts(next(blocked), 'engineer', 'card', 2);
+  assertStarts(next([...blocked, done('engineer', 'card', 2)]), 'reviewer', 'card', 2);
+});
+
+test('a card with its docs written has the base merged in before QA', () => {
+  assert.deepEqual(next(DOCUMENTED, {}, false), { kind: 'merge-base' });
+  assertStarts(next(DOCUMENTED), 'qa', 'card', 1);
+});
+
+test('a missing QA file is impossible once QA is reached, and not before', () => {
+  assertStarts(next(BUILT, { qaFile: 'missing' }), 'tech-writer', 'card', 1);
+  assertImpossible(next(DOCUMENTED, { qaFile: 'missing' }, false), /QA/);
+});
+
+test('a card whose QA file comes from another card skips QA and the merge before it', () => {
+  assertStarts(next(DOCUMENTED, { qaFile: { comesFrom: 'KAN-9' } }, false), 'check', 'card', 1);
+});
+
+const FAILED_CRITERION = 'C2 fail — a comma splits a field';
+const FAILED_DOCS = 'fail — the README names no flag';
+
+function failedQa(round: number, { product, docs }: { product: boolean; docs: boolean }): DoneHandoff {
+  return done('qa', 'card', round, {
+    level: '1',
+    result: 'fail',
+    criteria: ['C1 pass — it downloads', product ? FAILED_CRITERION : 'C2 pass — a comma is quoted'],
+    docs: docs ? FAILED_DOCS : 'pass — right',
+    screenshots: product ? ['c2-split.png'] : 'none',
+  });
+}
+
+const ENGINEER_FIX = [done('engineer', 'card', 1), done('reviewer', 'card', 1)];
+
+test('a product that fails QA goes to the Engineer, the Reviewer and QA again, not to the Tech writer', () => {
+  const failed = [...DOCUMENTED, failedQa(1, { product: true, docs: false })];
+  assertStarts(next(failed), 'engineer', 'card', 1);
+  assertStarts(next([...failed, ENGINEER_FIX[0]]), 'reviewer', 'card', 1);
+  assert.deepEqual(next([...failed, ...ENGINEER_FIX], {}, false), { kind: 'merge-base' });
+  assertStarts(next([...failed, ...ENGINEER_FIX]), 'qa', 'card', 2);
+});
+
+test('docs that fail QA go to the Tech writer and QA again', () => {
+  const failed = [...DOCUMENTED, failedQa(1, { product: false, docs: true })];
+  assertStarts(next(failed), 'tech-writer', 'card', 2);
+  assertStarts(next([...failed, done('tech-writer', 'card', 2)]), 'qa', 'card', 2);
+});
+
+test('a product and docs that both fail QA go to the Engineer first, then to the Tech writer', () => {
+  const failed = [...DOCUMENTED, failedQa(1, { product: true, docs: true })];
+  assertStarts(next(failed), 'engineer', 'card', 1);
+  assertStarts(next([...failed, ...ENGINEER_FIX]), 'tech-writer', 'card', 2);
+  assertStarts(next([...failed, ...ENGINEER_FIX, done('tech-writer', 'card', 2)]), 'qa', 'card', 2);
+});
+
+test('a card that passes QA is checked, and lands when the Check is clean', () => {
+  assertStarts(next(TESTED), 'check', 'card', 1);
+  assert.deepEqual(next([...TESTED, done('check', 'card', 1)]), { kind: 'land' });
+});
+
+test('a blocking Check goes to the Engineer, the Reviewer, QA and the Check again', () => {
+  const blocked = [...TESTED, done('check', 'card', 1, undefined, [C1])];
+  assertStarts(next(blocked), 'engineer', 'card', 1);
+  assertStarts(next([...blocked, ENGINEER_FIX[0]]), 'reviewer', 'card', 1);
+  assertStarts(next([...blocked, ...ENGINEER_FIX]), 'qa', 'card', 2);
+  assertStarts(next([...blocked, ...ENGINEER_FIX, done('qa', 'card', 2)]), 'check', 'card', 2);
+});
+
+test('an Engineer round after a clean Check is reviewed, tested and checked again', () => {
+  const changed = [...TESTED, done('check', 'card', 1), ENGINEER_FIX[0]];
+  assertStarts(next(changed), 'reviewer', 'card', 1);
+  assertStarts(next([...changed, ENGINEER_FIX[1]]), 'qa', 'card', 2);
+  assertStarts(next([...changed, ENGINEER_FIX[1], done('qa', 'card', 2)]), 'check', 'card', 2);
+});
+
+test('a Check from before the first QA does not count as the last word', () => {
+  const testedLate = [...DOCUMENTED, done('check', 'card', 1), done('qa', 'card', 1)];
+  assertStarts(next(testedLate), 'check', 'card', 2);
+});
+
+test('isDocsOnly: only a Chore with the label is docs-only', () => {
+  assert.equal(isDocsOnly(card(DOCS_CHORE)), true);
+  assert.equal(isDocsOnly(card({ type: 'chore' })), false);
+  assert.equal(isDocsOnly(card({ type: 'story', labels: [DOCS_ONLY] })), false);
+});
+
+test('a docs-only Chore is the Tech writer, then the Check, then lands', () => {
+  assertStarts(next([], DOCS_CHORE), 'tech-writer', 'card', 1);
+  assertStarts(next([WRITTEN], { ...DOCS_CHORE, qaFile: 'missing' }, false), 'check', 'card', 1);
+  assert.deepEqual(next([WRITTEN, done('check', 'card', 1)], DOCS_CHORE), { kind: 'land' });
+});
+
+test('a blocking Check on a docs-only Chore goes to the Tech writer and the Check again', () => {
+  const blocked = [WRITTEN, done('check', 'card', 1, undefined, [C1])];
+  assertStarts(next(blocked, DOCS_CHORE), 'tech-writer', 'card', 2);
+  assertStarts(next([...blocked, done('tech-writer', 'card', 2)], DOCS_CHORE), 'check', 'card', 2);
+});
+
+test('a docs-only Chore whose Tech writer finds a code problem is impossible, naming the label', () => {
+  assertImpossible(next([done('tech-writer', 'card', 1, undefined, [W1])], DOCS_CHORE), /docs-only/);
+});
+
+test('an Engineer round on a docs-only Chore is reviewed before the Check runs again', () => {
+  const landed = [WRITTEN, done('check', 'card', 1), done('engineer', 'card', 1, CHORE_BUILD)];
+  assertStarts(next(landed, DOCS_CHORE), 'reviewer', 'card', 1);
+  assertStarts(next([...landed, ENGINEER_FIX[1]], DOCS_CHORE), 'check', 'card', 2);
+});
+
+test('a Chore whose docs-only label was taken off gets the whole team, and its docs written again', () => {
+  const begun = [WRITTEN, done('check', 'card', 1)];
+  assertStarts(next(begun, { type: 'chore', plan: null }), 'architect', 'card', 1);
+  const built = BUILT.map((handoff) =>
+    handoff.role === 'engineer' ? done('engineer', handoff.task, handoff.round, CHORE_BUILD) : handoff,
+  );
+  assertStarts(next([...begun, ...built], { type: 'chore' }), 'tech-writer', 'card', 2);
+});

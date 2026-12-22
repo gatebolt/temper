@@ -1,0 +1,89 @@
+import { blockingIn } from '../roles/field-checks.ts';
+import { qaFailures } from '../roles/qa.ts';
+import type { About, DoneHandoff, Finding, Note, QaLevel, Role } from '../types.ts';
+
+type NonEmpty<T> = [T, ...T[]];
+export type NoteForRound = (round: number) => Note | null;
+
+const QA_LEVEL: QaLevel = 1;
+
+const CARD_FINDINGS_REASON = { 'tech-writer': 'docs-blocking', check: 'check-blocking' } as const;
+type CardJudge = keyof typeof CARD_FINDINGS_REASON;
+
+export const NO_NOTE: NoteForRound = () => null;
+
+export const rootCauseNote: NoteForRound = (round) => ({
+  from: 'watcher',
+  to: 'investigator',
+  about: wholeCard(round),
+  reason: 'root-cause',
+});
+
+export function blockingFindings({ findings }: DoneHandoff): NonEmpty<Finding> | null {
+  return nonEmpty(blockingIn(findings));
+}
+
+export function failedCriteria({ fields }: DoneHandoff): NonEmpty<string> | null {
+  return nonEmpty(qaFailures(fields).product);
+}
+
+export function failedDocs({ fields }: DoneHandoff): NonEmpty<string> | null {
+  return nonEmpty(qaFailures(fields).docs);
+}
+
+export function reviewNote(
+  review: DoneHandoff,
+  to: 'engineer' | 'reviewer',
+  findings: NonEmpty<Finding> | null,
+): NoteForRound {
+  const { task, round: reviewedRound } = review;
+  return (round) =>
+    findings && {
+      from: 'reviewer',
+      to,
+      about: { role: 'engineer', task, round },
+      reason: 'review-blocking',
+      task,
+      round: reviewedRound,
+      findings,
+    };
+}
+
+export function cardFindingsNote(from: CardJudge, to: Role, findings: NonEmpty<Finding> | null): NoteForRound {
+  return (round) => findings && { from, to, about: wholeCard(round), reason: CARD_FINDINGS_REASON[from], findings };
+}
+
+export function qaFailedNote(to: Role, failures: NonEmpty<string>): NoteForRound {
+  return (round) => ({ from: 'qa', to, about: wholeCard(round), reason: 'qa-failed', level: QA_LEVEL, failures });
+}
+
+const qaLevelNote: NoteForRound = (round) => ({
+  from: 'watcher',
+  to: 'qa',
+  about: wholeCard(round),
+  reason: 'qa-level',
+  level: QA_LEVEL,
+});
+
+export function ownReviewNote(lastReview: DoneHandoff | undefined): NoteForRound {
+  return lastReview === undefined ? NO_NOTE : reviewNote(lastReview, 'reviewer', nonEmpty(lastReview.findings));
+}
+
+export function ownFindingsNote(judge: CardJudge, last: DoneHandoff | undefined): NoteForRound {
+  return cardFindingsNote(judge, judge, nonEmpty(last?.findings ?? []));
+}
+
+export function ownQaNote(lastQa: DoneHandoff | undefined): NoteForRound {
+  if (lastQa === undefined) return qaLevelNote;
+  const { product, docs } = qaFailures(lastQa.fields);
+  const failures = nonEmpty([...product, ...docs]);
+  return failures === null ? qaLevelNote : qaFailedNote('qa', failures);
+}
+
+function wholeCard(round: number): About {
+  return { role: null, task: 'card', round };
+}
+
+function nonEmpty<T>([first, ...rest]: readonly T[]): NonEmpty<T> | null {
+  return first === undefined ? null : [first, ...rest];
+}

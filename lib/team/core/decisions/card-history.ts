@@ -1,0 +1,71 @@
+import type { PlanTask } from '../plan.ts';
+import { blockingIn } from '../roles/field-checks.ts';
+import { qaFailures } from '../roles/qa.ts';
+import type { DoneHandoff, Role, TaskRef } from '../types.ts';
+import type { CardFacts } from './types.ts';
+
+export type PlacedHandoff = { at: number; handoff: DoneHandoff };
+
+// These roles also answer questions and look into failures, which completes no step.
+const KEY_OF_A_COMPLETED_STEP: Partial<Record<Role, string>> = {
+  architect: 'design',
+  'tech-lead': 'plan',
+  investigator: 'reproduce',
+};
+
+export function lastOf(handoffs: readonly DoneHandoff[], role: Role, task: TaskRef): PlacedHandoff | null {
+  const at = handoffs.findLastIndex((handoff) => isBy(handoff, role, task));
+  return at === -1 ? null : { at, handoff: handoffs[at] };
+}
+
+export function lastCompletedStep(handoffs: readonly DoneHandoff[], role: Role): DoneHandoff | undefined {
+  return handoffs.findLast((handoff) => handoff.role === role && completesStep(handoff));
+}
+
+export function nextRound(handoffs: readonly DoneHandoff[], role: Role, task: TaskRef): number {
+  return handoffs.filter((handoff) => isBy(handoff, role, task) && completesStep(handoff)).length + 1;
+}
+
+export function handoffsSince(handoffs: readonly DoneHandoff[], { at }: PlacedHandoff): readonly DoneHandoff[] {
+  return handoffs.slice(at + 1);
+}
+
+export function hasWorkedSince(
+  handoffs: readonly DoneHandoff[],
+  since: PlacedHandoff,
+  roles: readonly Role[],
+): boolean {
+  return handoffsSince(handoffs, since).some(({ role }) => roles.includes(role));
+}
+
+export function comesAfter(later: PlacedHandoff, earlier: PlacedHandoff): boolean {
+  return later.at > earlier.at;
+}
+
+export function finishedTasks({ plan, handoffs }: CardFacts): PlanTask[] {
+  return (plan ?? []).filter(({ n }) => {
+    const build = lastOf(handoffs, 'engineer', n);
+    const review = lastOf(handoffs, 'reviewer', n);
+    return build !== null && review !== null && comesAfter(review, build) && !isBlocking(review.handoff);
+  });
+}
+
+export function blockingRun(handoffs: readonly DoneHandoff[], role: Role, task: TaskRef, from: number): DoneHandoff[] {
+  const results = handoffs.slice(from).filter((handoff) => isBy(handoff, role, task));
+  return results.slice(results.findLastIndex((result) => !isBlocking(result)) + 1);
+}
+
+export function isBlocking({ role, fields, findings }: DoneHandoff): boolean {
+  if (role !== 'qa') return blockingIn(findings).length > 0;
+  const { product, docs } = qaFailures(fields);
+  return product.length > 0 || docs.length > 0;
+}
+
+function isBy(handoff: DoneHandoff, role: Role, task: TaskRef): boolean {
+  return handoff.role === role && handoff.task === task;
+}
+
+function completesStep({ role, fields }: DoneHandoff): boolean {
+  const key = KEY_OF_A_COMPLETED_STEP[role];
+  return key === undefined || fields[key] !== undefined;
+}

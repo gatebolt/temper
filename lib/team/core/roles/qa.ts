@@ -39,6 +39,15 @@ export function noteLevel(note: Note | null): QaLevel | null {
   return note?.reason === 'qa-level' || note?.reason === 'qa-failed' ? note.level : null;
 }
 
+export function qaFailures(fields: Fields): { product: string[]; docs: string[] } {
+  return {
+    product: itemsOf(fields.criteria).filter((item) => CRITERION.pattern.exec(item)?.[2] === 'fail'),
+    docs: itemsOf(fields.docs)
+      .filter((docs) => DOCS.pattern.exec(docs)?.[1] === 'fail')
+      .map((docs) => `docs ${docs}`),
+  };
+}
+
 function readFailedIds(items: readonly string[], ids: readonly string[]): string[] | Refusal {
   const judged = new Set<string>();
   const failedIds: string[] = [];
@@ -77,7 +86,7 @@ function screenshotsProblem(screenshots: Fields[string], failedIds: readonly str
 function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
   const failedIds = readFailedIds(itemsOf(fields.criteria), facts.criteria);
   if ('refused' in failedIds) return failedIds.refused;
-  const docsFailed = DOCS.pattern.exec(String(fields.docs))?.[1] === 'fail';
+  const docsFailed = qaFailures(fields).docs.length > 0;
   return (
     levelProblem(fields.level, facts) ??
     resultProblem(fields.result, failedIds, docsFailed) ??
