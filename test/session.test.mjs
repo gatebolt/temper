@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startSession } from '../lib/session.ts';
@@ -39,6 +40,42 @@ test('a session whose pid file can not be written is stopped, as nothing would f
   } finally {
     if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
   }
+});
+
+test('a pid file that was only half written is removed', (t) => {
+  const pidFile = join(tempDir('temper-session-pid-'), 'pid');
+  const { start } = session(RUN_ON, { pidFile });
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file, text) => {
+    write(file, text.slice(0, 3));
+    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.throws(start, { code: 'ENOSPC' });
+  assert.equal(existsSync(pidFile), false);
+});
+
+test('a folder in the pid file\'s place is removed', () => {
+  const pidFile = join(tempDir('temper-session-pid-'), 'pid');
+  mkdirSync(pidFile);
+  const { start } = session(RUN_ON, { pidFile });
+  assert.throws(start, { code: 'EISDIR' });
+  assert.equal(existsSync(pidFile), false);
+});
+
+test('a pid file that can not be removed leaves the write its own error', (t) => {
+  const folder = tempDir('temper-session-pid-');
+  const pidFile = join(folder, 'pid');
+  mkdirSync(pidFile);
+  writeFileSync(join(pidFile, 'kept'), '');
+  chmodSync(folder, 0o500);
+  t.after(() => chmodSync(folder, 0o700));
+  const { start } = session(RUN_ON, { pidFile });
+  assert.throws(start, { code: 'EISDIR' });
 });
 
 test('a session is running until every process it left is gone', async () => {
