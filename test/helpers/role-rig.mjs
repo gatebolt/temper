@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyManager } from '../../lib/keys.ts';
@@ -16,6 +18,12 @@ import { waitFor } from './wait-for.mjs';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const RESULT = { result: { input_tokens: 5, output_tokens: 7 } };
+export const HANG = { sleep: 600_000 };
+export const NOTE = {
+  from: 'user', to: 'engineer', about: { role: null, task: 1, round: 1 },
+  reason: 'answer', questions: ['Which option?'], answer: 'Use the second one.',
+};
+export const FILES_WHILE_RUNNING = ['pid', 'settings.context.json', 'settings.env.sh', 'settings.json'];
 const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 
 let kaneo;
@@ -103,4 +111,27 @@ export async function ended(session) {
 export function gate({ base }) {
   const file = join(base, `gate-${randomUUID()}`);
   return { closed: { sh: `while [ ! -e '${file}' ]; do sleep 0.01; done` }, open: () => writeFileSync(file, '') };
+}
+
+export const temporaryFoldersOf = (sessionId) => readdirSync(tmpdir()).filter((name) => name.includes(sessionId));
+
+export const cardsFilesOf = ({ options }, sessionId) => readdirSync(options.paths.cards)
+  .filter((name) => name.startsWith(sessionId)).map((name) => name.slice(sessionId.length + 1)).sort();
+
+export function assertKeyAndNoteGone(t, { invocation, worktree }) {
+  assert.equal(t.hasKeyFile(invocation.sessionId), false, 'its key file');
+  assert.equal(t.hasKeyInKaneo(invocation.sessionId), false, 'its key in Kaneo');
+  assert.equal(existsSync(join(worktree, invocation.notePath)), false, 'its note');
+}
+
+export function pauseCleanUp({ options: { keys } }) {
+  const { endSession } = keys;
+  const started = Promise.withResolvers();
+  const allowed = Promise.withResolvers();
+  keys.endSession = async (sessionId) => {
+    started.resolve();
+    await allowed.promise;
+    return endSession(sessionId);
+  };
+  return { cleanUpStarted: started.promise, letItFinish: allowed.resolve };
 }
