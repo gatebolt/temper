@@ -3,7 +3,7 @@ import type { Refusal } from './types.ts';
 export const QUOTE_MARKER = /^\s*(?:>\s?)+/;
 export const LIST_MARKER = /^\s*(?:(?:[-*+]|\d+[.)])\s+)+/;
 
-// Stands for a removed block, keeping apart the text around it.
+// Keeps apart the text on either side of a removed block.
 export const FENCE_PLACEHOLDER = '```';
 
 // A backtick later on the line makes it inline code, not a fence.
@@ -16,7 +16,6 @@ const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
 type Fence = { marks: string; line: number; quoted: boolean };
 type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
 
-// Lines inside a comment are blanked rather than removed, so that later line numbers still match the file.
 export function withoutFencedBlocksOrComments(lines: readonly string[]): string[] | Refusal {
   const reading: Reading = { kept: [], fence: null, inComment: false };
   for (const [index, line] of lines.entries()) {
@@ -25,6 +24,7 @@ export function withoutFencedBlocksOrComments(lines: readonly string[]): string[
     else if (closes(line, reading.fence)) reading.fence = null;
   }
   const { kept, fence } = reading;
+  // A quoted fence ends with its quote, so it is never left unclosed.
   return fence === null || fence.quoted
     ? kept
     : { refused: `the code block opened on line ${fence.line} is never closed` };

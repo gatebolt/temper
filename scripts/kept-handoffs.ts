@@ -38,7 +38,6 @@ function handoffVerdict(path: string, cases: readonly EvalCase[]): Verdict {
     : { line: `ok ${path}`, refused: false };
 }
 
-// A Reviewer commits nothing, so its changed files are those of the range it reviewed.
 function changedFiles(repo: string, range: string): { files: string[] } | { refused: string } {
   try {
     const names = execFileSync('git', ['-C', repo, 'diff', '--name-only', range], { encoding: 'utf8', stdio: 'pipe' });

@@ -98,7 +98,7 @@ function escapedForRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// A prefix typed as plain text counts too: it starts like a real one and runs to a colon.
+// A prefix typed as plain text counts too.
 function typedPrefixes(text: string): string[] {
   const leads = PREFIX_HEADS.map((head) => escapedForRegExp(head.split(/ <|:/)[0]));
   const plain = leads.flatMap((lead) =>

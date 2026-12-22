@@ -36,11 +36,7 @@ test('withoutFencedBlocksOrComments: a fence never closed is refused, naming the
 
 for (const [what, lines, kept] of [
   ['a comment within a line', ['a <!-- b --> c'], ['a  c']],
-  [
-    'a comment over several lines, blanked so later lines keep their numbers',
-    ['a', '<!--', 'b', '-->', 'c'],
-    ['a', '', '', '', 'c'],
-  ],
+  ['a comment over several lines, each left as an empty line', ['a', '<!--', 'b', '-->', 'c'], ['a', '', '', '', 'c']],
   ['text after a comment that ends mid-line', ['<!-- a', 'b --> c'], ['', ' c']],
   ['a fence line in a comment, which opens nothing', ['<!--', '```', '-->', 'c'], ['', '', '', 'c']],
   ['a comment opener in a fenced block, which opens nothing', ['```', '<!--', '```', 'c -->'], ['```', 'c -->']],
