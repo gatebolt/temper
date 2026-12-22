@@ -1,6 +1,6 @@
 import type { BlockingFinding, Fields, Finding, KeyRule, TextFormat } from '../types.ts';
 
-const WHOLE_NUMBER_ABOVE_ZERO = /^[1-9]\d*$/;
+export const COUNT: TextFormat = { shape: '<a whole number above 0>', pattern: /^[1-9]\d*$/ };
 
 export const VERDICT: KeyRule = { key: 'verdict', shape: 'value', required: true, choices: ['clean', 'blocking'] };
 
@@ -26,10 +26,4 @@ export function verdictProblem(fields: Fields, blocking: readonly BlockingFindin
   if (fields.verdict === 'blocking')
     return blocking.length > 0 ? null : 'verdict: blocking needs at least one blocking finding';
   return blocking.length === 0 ? null : `verdict: clean has no blocking findings, but ${blocking[0].id} is blocking`;
-}
-
-export function positiveCountProblem(fields: Fields, key: string): string | null {
-  const value = fields[key];
-  if (typeof value !== 'string') return `${key}: expected "${key}: <value>"`;
-  return WHOLE_NUMBER_ABOVE_ZERO.test(value) ? null : `${key}: a whole number above 0: ${value}`;
 }

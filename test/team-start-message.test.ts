@@ -275,6 +275,17 @@ test('the Tech lead is given the plan lines that code reads', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
 });
 
+test('the Tech lead is told a split takes the place of a plan, and is shown the plan example', () => {
+  const block = rulesBlock(invocation('tech-lead'));
+  assert.match(block, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m);
+  assert.match(
+    block,
+    /^- split, required when points is 8 or 13 and left out otherwise: "split:" then "- <points> points — <name> — C1, C2" lines$/m,
+  );
+  assert.match(block, /^plan: /m);
+  assert.doesNotMatch(block, /^split:$/m);
+});
+
 test('the Reviewer is given the range its diff is checked against', () => {
   assert.match(rulesBlock(invocation('reviewer', { reviewRange: '9b2e0d1..4f1c2ab' })), /`9b2e0d1\.\.4f1c2ab`/);
 });

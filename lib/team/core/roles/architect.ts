@@ -1,11 +1,11 @@
 import { designPath } from '../card-files.ts';
 import type { HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { positiveCountProblem } from './field-checks.ts';
+import { COUNT } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [
   { key: 'design', shape: 'value', required: true },
-  { key: 'files', shape: 'value', required: true },
+  { key: 'files', shape: 'value', required: true, valueFormat: COUNT },
 ];
 
 const designFacts: HandoffFacts = {
@@ -30,6 +30,6 @@ export const architect: RoleSpec = {
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
   keys: () => KEYS,
-  validate: ({ fields }) => positiveCountProblem(fields, 'files'),
+  validate: () => null,
   examples: [{ text: designHandoff, facts: designFacts, task: 'card', round: 1 }],
 };

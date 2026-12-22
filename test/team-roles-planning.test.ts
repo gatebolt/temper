@@ -82,31 +82,60 @@ for (const [what, changes, reason] of [
   });
 }
 
-for (const files of ['0', 'four', '2.5']) {
+const COUNT_SHAPE = '<a whole number above 0>';
+
+for (const files of ['0', 'four', '2.5', 'none']) {
   test(`Architect: files ${files} is refused`, () => {
     const read = readHandoff(
       'card.architect.r1.s1.md',
       handoff(...startLines('architect'), 'design: .scratch/csv/design.md', `files: ${files}`),
       facts,
     );
-    assert.deepEqual(read, { refused: `architect handoff: files: a whole number above 0: ${files}` });
+    assert.deepEqual(read, { refused: `architect handoff: files: expected "files: ${COUNT_SHAPE}": ${files}` });
   });
 }
 
+function techLead(...lines: string[]): ReturnType<typeof readHandoff> {
+  return readHandoff('card.tech-lead.r1.s1.md', handoff(...startLines('tech-lead'), ...lines), facts);
+}
+
+const PLAN = 'plan: .scratch/csv/plan.md';
+const SPLIT = ['split:', '- 5 points — Export to CSV — C1', '- 3 points — Import from CSV — C2'];
+
 test('Tech lead: points 4 is refused, naming the points allowed', () => {
-  const read = readHandoff(
-    'card.tech-lead.r1.s1.md',
-    handoff(...startLines('tech-lead'), 'points: 4', 'plan: .scratch/csv/plan.md', 'tasks: 2'),
-    facts,
-  );
-  assert.deepEqual(read, { refused: 'tech-lead handoff: points: 4 is not one of 1|2|3|5|8|13' });
+  assert.deepEqual(techLead('points: 4', PLAN, 'tasks: 2'), {
+    refused: 'tech-lead handoff: points: 4 is not one of 1|2|3|5|8|13',
+  });
 });
 
 test('Tech lead: tasks 0 is refused', () => {
-  const read = readHandoff(
-    'card.tech-lead.r1.s1.md',
-    handoff(...startLines('tech-lead'), 'points: 3', 'plan: .scratch/csv/plan.md', 'tasks: 0'),
-    facts,
-  );
-  assert.deepEqual(read, { refused: 'tech-lead handoff: tasks: a whole number above 0: 0' });
+  assert.deepEqual(techLead('points: 3', PLAN, 'tasks: 0'), {
+    refused: `tech-lead handoff: tasks: expected "tasks: ${COUNT_SHAPE}": 0`,
+  });
 });
+
+for (const points of ['8', '13']) {
+  test(`Tech lead: at ${points} points a split is the whole handoff, with no plan`, () => {
+    const read = techLead(`points: ${points}`, ...SPLIT);
+    assert.ok('fields' in read, JSON.stringify(read));
+    assert.equal(read.fields.points, points);
+  });
+}
+
+const SPLIT_ITEMS = '"split:" then "- <points> points — <name> — C1, C2" lines';
+
+for (const [what, lines, reason] of [
+  ['8 points and no split', ['points: 8'], `split is missing, expected ${SPLIT_ITEMS}, when points is 8 or 13`],
+  ['a split at 5 points', ['points: 5', PLAN, 'tasks: 2', ...SPLIT], 'split is given only when points is 8 or 13'],
+  ['a plan at 8 points', ['points: 8', PLAN, ...SPLIT], 'plan is given only when points is 1, 2, 3 or 5'],
+  ['tasks at 8 points', ['points: 8', 'tasks: 2', ...SPLIT], 'tasks is given only when points is 1, 2, 3 or 5'],
+  [
+    'a piece in another shape',
+    ['points: 8', 'split:', '- Export to CSV'],
+    'split: expected "split:" then "- <points> points — <name> — C1, C2" lines: Export to CSV',
+  ],
+] satisfies [string, string[], string][]) {
+  test(`Tech lead: ${what} is refused`, () => {
+    assert.deepEqual(techLead(...lines), { refused: `tech-lead handoff: ${reason}` });
+  });
+}

@@ -322,3 +322,12 @@ test("the tech lead plans no docs-only task: the docs are the Tech writer's", ()
     /The docs belong to the Tech writer, who runs after the tasks, so no task is only docs\./,
   );
 });
+
+test('the tech lead splits a card over five points, and asks the user only when no split works', () => {
+  const techLead = brief('tech-lead');
+  assert.match(techLead, /When your estimate is over five, split the card in place of writing a plan\./);
+  assert.match(techLead, /Make each piece five points or less, and make each one work on its own\./);
+  assert.match(techLead, /Put each unfinished criterion in exactly one piece, and add no new ones\./);
+  assert.match(techLead, /Put the piece to build first at the top\./);
+  assert.match(techLead, /The card's size goes to the user only when you cannot split it that way\./);
+});

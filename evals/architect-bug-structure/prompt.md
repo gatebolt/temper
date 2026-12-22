@@ -99,7 +99,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - design, required: "design: <value>"
-- files, required: "files: <value>"
+- files, required: "files: <a whole number above 0>"
 
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.

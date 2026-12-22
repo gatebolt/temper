@@ -114,8 +114,8 @@ for (const [what, lines, reason] of [
     ['design: d.md', 'files: 2', 'notes: x', 'extra: y'],
     'unknown keys notes, extra; the keys are design, files',
   ],
-  ['a missing key', ['design: d.md'], 'files is missing, expected "files: <value>"'],
-  ['items for a value key', ['design: d.md', 'files:', '- 2'], 'files: expected "files: <value>"'],
+  ['a missing key', ['design: d.md'], 'files is missing, expected "files: <a whole number above 0>"'],
+  ['items for a value key', ['design: d.md', 'files:', '- 2'], 'files: expected "files: <a whole number above 0>"'],
   ['a capitalised key', ['Design: d.md', 'files: 2'], 'keys are lowercase: Design'],
 ] as const) {
   test(`readHandoff: ${what} is refused`, () => {
