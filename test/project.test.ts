@@ -42,3 +42,16 @@ test('setup gives the install line of each plugin, and adds a pinned marketplace
       assert.ok(setup.includes(`/plugin marketplace add ${marketplace.repo}@${marketplace.ref}\n`), marketplace.repo);
   }
 });
+
+const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+
+test("the README's clone section gives the install line of each plugin, and adds a pinned marketplace at its commit", () => {
+  for (const { id, marketplace } of PLUGINS) {
+    assert.ok(README.includes(`claude plugin install ${id}\n`), id);
+    if (marketplace.ref !== null)
+      assert.ok(
+        README.includes(`claude plugin marketplace add ${marketplace.repo}@${marketplace.ref}\n`),
+        marketplace.repo,
+      );
+  }
+});
