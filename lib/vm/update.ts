@@ -375,7 +375,7 @@ async function updatePlugins(vm: Vm) {
   // A pinned plugin moves only when temper's pin does.
   const following = PLUGINS.filter((p) => p.marketplace.ref === null);
   for (const name of new Set(following.map((p) => p.marketplace.name))) {
-    await claude("Claude Code's list of plugins", ['plugin', 'marketplace', 'update', name]);
+    await claude(`The marketplace ${name}`, ['plugin', 'marketplace', 'update', name]);
   }
   for (const { id } of following) await claude(`The plugin ${id}`, ['plugin', 'update', id, '--scope', 'user']);
   if (!problems.length) vm.out(`  ✓ ${inWords(following.map((p) => p.label))} are up to date`);

@@ -210,6 +210,21 @@ Updated to temper 0.18.0.`,
     assert.equal(t.state.active, 'active');
   });
 
+  test('a marketplace that can not be updated is named in the warning', async () => {
+    const offline = knows({
+      ...CLAUDE,
+      'plugin marketplace update claude-plugins-official': "echo 'no network' >&2; exit 1",
+      'plugin update superpowers@claude-plugins-official --scope user': 'true',
+      'plugin update mattpocock-skills@claude-plugins-official --scope user': 'true',
+    });
+    const t = await running({ programs: { claude: offline } });
+    assert.equal(await update(t), 0);
+    assert.match(
+      t.output(),
+      / {2}! The marketplace claude-plugins-official couldn't be updated: no network\n {6}Fix: claude plugin marketplace update claude-plugins-official\n/,
+    );
+  });
+
   test('a failed npm install starts the old version again', async () => {
     const t = await running({ install: "echo 'npm error code ENOSPC' >&2; exit 1" });
     assert.equal(await update(t), 1);
