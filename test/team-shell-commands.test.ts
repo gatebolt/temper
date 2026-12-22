@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shellCommands } from '../lib/team/core/shell-commands.ts';
+import { shellCommands, withoutQuotes } from '../lib/team/core/shell-commands.ts';
 
 type Read = [string[], string | null][];
 
@@ -38,6 +38,23 @@ const CASES: [string, string, Read][] = [
       [['c'], null],
     ],
   ],
+  [
+    'a command in curly brackets is one word',
+    '{ a; { b & }; (c) } 2>&1 | d',
+    [
+      [['{ a; { b & }; (c) }'], '|'],
+      [['d'], null],
+    ],
+  ],
+  [
+    'a curly bracket that starts no command is text',
+    'a { b; c }',
+    [
+      [['a', '{', 'b'], ';'],
+      [['c', '}'], null],
+    ],
+  ],
+  ['a curly bracket that never closes takes the rest', '{ a; b', [[['{ a; b'], null]]],
   ['a backslash joins two lines', 'a \\\n  b', [[['a', 'b'], null]]],
   [
     'an operator joins what is on the next line',
@@ -99,6 +116,17 @@ test("a command's text is as it was typed, redirections and all", () => {
     ['a  b 2>&1', 'c'],
   );
 });
+
+for (const [word, expected] of [
+  ['"a b"', 'a b'],
+  ['\'a \\ "b"\'', 'a \\ "b"'],
+  [String.raw`"say \"a b\" \d"`, String.raw`say "a b" \d`],
+  [String.raw`a\ \(b\)`, 'a (b)'],
+  [String.raw`'it'\''s'`, "it's"],
+  ['"never closed', 'never closed'],
+]) {
+  test(`${word} without its quotes is ${expected}`, () => assert.equal(withoutQuotes(word), expected));
+}
 
 test('text nested deeper than any call stack is still read', () => {
   assert.equal(shellCommands('('.repeat(200_000)).length, 1);

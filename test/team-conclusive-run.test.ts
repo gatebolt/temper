@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchRun, runsSeveralCommands, unclearOperator } from '../lib/team/core/conclusive-run.ts';
+import { matchRun, runsSeveralCommands, turnsResultRound, unclearOperator } from '../lib/team/core/conclusive-run.ts';
+import { shellCommands } from '../lib/team/core/shell-commands.ts';
 
 const TEST = 'node --test test/a.test.ts';
 const HIDDEN_BY_TAIL = '"| tail -5" hides whether it passed or failed';
@@ -29,6 +30,7 @@ const CONCLUSIVE: [string, string, string?][] = [
   ['a written folder that the log leaves out', TEST, `cd app && ${TEST}`],
   ['a written variable that the log leaves out', TEST, `CI=1 ${TEST}`],
   ['a written redirection that the log leaves out', TEST, `${TEST} 2>&1`],
+  ['a written group in curly brackets', `{ ${TEST}; }`, `{ ${TEST}; }`],
   ['a written command of two parts', 'cd app && pnpm lint && pnpm test', 'pnpm lint && pnpm test'],
 ];
 
@@ -196,7 +198,21 @@ const WRITTEN: [string, string | null, boolean][] = [
 
 for (const [written, operator, several] of WRITTEN) {
   test(`written as ${written}: ${operator ?? 'nothing'} makes it unclear, ${several ? 'several commands' : 'one command'}`, () => {
-    assert.equal(unclearOperator(written), operator);
-    assert.equal(runsSeveralCommands(written), several);
+    assert.equal(unclearOperator(shellCommands(written)), operator);
+    assert.equal(runsSeveralCommands(shellCommands(written)), several);
+  });
+}
+
+for (const [written, isTurnedRound] of [
+  [`! ${TEST}`, true],
+  [`cd app && ! ${TEST}`, true],
+  [`!(${TEST})`, true],
+  [`time -p ! ${TEST}`, true],
+  [TEST, false],
+  ['[ ! -f a.txt ]', false],
+  ['node --test "! a"', false],
+] as const) {
+  test(`written as ${written}: its result is ${isTurnedRound ? 'turned round' : 'its own'}`, () => {
+    assert.equal(turnsResultRound(shellCommands(written)), isTurnedRound);
   });
 }

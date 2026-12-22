@@ -5,6 +5,8 @@ export type RunMatch = 'conclusive' | 'other-command' | { inconclusive: string }
 
 export const RAN_IN_BACKGROUND = 'it ran in the background, so its result was never recorded';
 
+const TIMING = /^(?:time|-p)$/;
+const NEGATION = /^!(?:$|\()/;
 const SETTING = /^([A-Za-z_]\w*)\+?=([^]*)$/;
 
 export function matchRun(written: string, logged: string): RunMatch {
@@ -17,18 +19,20 @@ export function matchRun(written: string, logged: string): RunMatch {
   return reason === null ? 'conclusive' : { inconclusive: reason };
 }
 
-// The operator that keeps a written command from having one clear result, however it is run.
-export function unclearOperator(written: string): string | null {
-  const commands = shellCommands(written);
+// The operator that keeps written commands from having one clear result, however they are run.
+export function unclearOperator(commands: readonly ShellCommand[]): string | null {
   const unclear = commands.find(({ operator }, index) => {
     return operator === '&' || (operator !== '&&' && index < commands.length - 1);
   });
   return unclear?.operator ?? null;
 }
 
-export function runsSeveralCommands(written: string): boolean {
-  const commands = shellCommands(written);
+export function runsSeveralCommands(commands: readonly ShellCommand[]): boolean {
   return commands.length - folderChangesBefore(commands) > 1;
+}
+
+export function turnsResultRound(commands: readonly ShellCommand[]): boolean {
+  return commands.some(({ words }) => NEGATION.test(words.find((word) => !TIMING.test(word)) ?? ''));
 }
 
 // The folder a command changes to before it does anything else, or '' when it changes to none.

@@ -352,6 +352,70 @@ test('a reproducing command of several commands has to be the failing one alone,
   assert.equal(problem('investigator', [reproduce], [bothFailed, run(A, 'failed')]), null);
 });
 
+const ONE_PER_LINE =
+  'Change the line: list each command on its own line, and join a folder change to its command with &&. Then run each one as listed';
+const NO_NEGATION =
+  'turns its result round, so a pass looks like a failure and a failure like a pass. List it without the "!", or list another command. If it never ran like that, run it';
+
+const HIDDEN_INSIDE: [string, string][] = [
+  [`sh -c "${A}; true"`, `can't have one clear result, because of the ";" in its sh -c. ${ONE_PER_LINE}`],
+  [`(${A}; true)`, `can't have one clear result, because of the ";" in its ( ). ${ONE_PER_LINE}`],
+  [`{ ${A}; true; }`, `can't have one clear result, because of the ";" in its { }. ${ONE_PER_LINE}`],
+  [`sh -c "${A} & wait"`, `can't have one clear result, because of the "&" in its sh -c. ${ONE_PER_LINE}`],
+  [
+    `docker compose exec app bash -lc "(${A}; true)"`,
+    `can't have one clear result, because of the ";" in its ( ). ${ONE_PER_LINE}`,
+  ],
+  [`! ${A}`, `can't count: its "!" ${NO_NEGATION}`],
+  [`sh -c "! ${A}"`, `can't count: the "!" in its sh -c ${NO_NEGATION}`],
+];
+
+for (const [command, reason] of HIDDEN_INSIDE) {
+  test(`a passing command written as ${command} is refused, though it ran like that`, () => {
+    assert.deepEqual(engineer([failedFirst, run(command, 'passed')], [mustFail(), mustPass(command)]), {
+      refused: `${TESTS.key}: ${command} ${reason}`,
+    });
+  });
+}
+
+test('a first failure turned round has to be written without it, and run before the code', () => {
+  const command = `! ${A}`;
+  assert.deepEqual(
+    engineer([run(command, 'failed', ['test/a.test.ts']), passedLast], [mustFail(command), mustPass()]),
+    {
+      refused: `${RED.key}: ${command} can't count: its "!" ${NO_NEGATION} ${UNCHANGED_CODE}`,
+    },
+  );
+});
+
+for (const [command, wrapper] of [
+  [`(pnpm lint && ${A})`, '( )'],
+  [`docker compose exec app sh -c "cd /app && pnpm lint && ${A}"`, 'sh -c'],
+]) {
+  test(`a first failure written as ${command} has to be the test alone`, () => {
+    const runs = [run(command, 'failed', ['test/a.test.ts']), passedLast];
+    assert.deepEqual(engineer(runs, [mustFail(command), mustPass()]), {
+      refused: `${RED.key}: ${command} runs several commands, so the failure may be another one's. List the test alone in its ${wrapper}, with only "cd <folder> &&" or a setting before it. If it never ran like that, run it ${UNCHANGED_CODE}`,
+    });
+  });
+}
+
+for (const command of [
+  `(${A} --bail)`,
+  `{ ${A} --bail; }`,
+  `docker compose exec app sh -c "cd /app && CI=1 ${A} --bail"`,
+]) {
+  test(`one clear command written as ${command} may fail first and pass last`, () => {
+    const runs = [run(command, 'failed', ['test/a.test.ts'], ['a.ts']), run(command, 'passed', ['a.ts'])];
+    assert.equal(engineer(runs, [mustFail(command), mustPass(command)]), null);
+  });
+}
+
+test('commands joined with && in a group may pass together', () => {
+  const both = `(pnpm lint && ${A})`;
+  assert.equal(engineer([failedFirst, run(both, 'passed')], [mustFail(), mustPass(both)]), null);
+});
+
 test('commands joined with && may pass together', () => {
   const both = `pnpm lint && ${A}`;
   assert.equal(engineer([failedFirst, run(both, 'passed')], [mustFail(), mustPass(both)]), null);

@@ -1,6 +1,13 @@
-import { matchRun, RAN_IN_BACKGROUND, runsSeveralCommands, unclearOperator } from './conclusive-run.ts';
+import {
+  matchRun,
+  RAN_IN_BACKGROUND,
+  runsSeveralCommands,
+  turnsResultRound,
+  unclearOperator,
+} from './conclusive-run.ts';
 import { STUCK_COMMAND_KEY } from './handoff.ts';
 import type { LoggedExit } from './logged-commands.ts';
+import { commandLevels, type CommandLevel } from './nested-commands.ts';
 import { testFilesIn } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { GATES } from './roles/check.ts';
@@ -62,20 +69,31 @@ function everySkillWasLoaded({ role }: DoneHandoff, { skills }: Evidence): Proof
 }
 
 function everyCommandIsWrittenToHaveOneResult({ proof }: DoneHandoff): ProofProblem | null {
-  return firstProblem(proof, ({ key, command, mustExit }) => {
-    if (mustExit === 'fail' && runsSeveralCommands(command)) {
-      const [alone, when] =
-        key === RED.key ? ['the test', ` ${WHILE_CODE_IS_UNCHANGED}`] : ['the command that shows the bug', ''];
-      return {
-        refused: `${key}: ${command} runs several commands, so the failure may be another one's. List ${alone} alone, with only "cd <folder> &&" or a setting before it. If it never ran like that, run it${when}`,
-      };
-    }
-    const operator = unclearOperator(command);
-    if (operator === null) return null;
-    return {
-      refused: `${key}: ${command} can't have one clear result, because of its "${operator}". Change the line: list each command on its own line, and join a folder change to its command with &&. Then run each one as listed`,
-    };
+  return firstProblem(proof, (claim) => {
+    return firstProblem(commandLevels(claim.command), (level) => whyNoOneResult(claim, level));
   });
+}
+
+function whyNoOneResult({ key, command, mustExit }: CommandProof, { wrapper, commands }: CommandLevel): Refusal | null {
+  const inWrapper = wrapper === null ? '' : ` in its ${wrapper}`;
+  const cause = (sign: string) => (wrapper === null ? `its "${sign}"` : `the "${sign}"${inWrapper}`);
+  const runIt = `If it never ran like that, run it${key === RED.key ? ` ${WHILE_CODE_IS_UNCHANGED}` : ''}`;
+  if (turnsResultRound(commands)) {
+    return {
+      refused: `${key}: ${command} can't count: ${cause('!')} turns its result round, so a pass looks like a failure and a failure like a pass. List it without the "!", or list another command. ${runIt}`,
+    };
+  }
+  if (mustExit === 'fail' && runsSeveralCommands(commands)) {
+    const alone = `${key === RED.key ? 'the test' : 'the command that shows the bug'} alone${inWrapper}`;
+    return {
+      refused: `${key}: ${command} runs several commands, so the failure may be another one's. List ${alone}, with only "cd <folder> &&" or a setting before it. ${runIt}`,
+    };
+  }
+  const operator = unclearOperator(commands);
+  if (operator === null) return null;
+  return {
+    refused: `${key}: ${command} can't have one clear result, because of ${cause(operator)}. Change the line: list each command on its own line, and join a folder change to its command with &&. Then run each one as listed`,
+  };
 }
 
 function everyCommandHasAClearResult({ proof }: DoneHandoff, { runs }: Evidence): ProofProblem | null {

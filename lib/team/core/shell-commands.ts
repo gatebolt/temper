@@ -11,13 +11,15 @@ const REDIRECTION = /(?:\d+|&)?(?:<<<|<<-?|<&|<>|>>|>\||>&|<|>)(?!\()/y;
 const SPACES = /(?:[ \t\r]|\\\r?\n)*/y;
 const WORD_END = /[ \t\r\n;&|]|[<>](?!\()/y;
 const KEEPS_THE_RESULT = /^[\d&]*>|^0?<\s*\/dev\/null$/;
+const QUOTED_OR_ESCAPED = /'([^']*)'?|"((?:\\[^]|[^"\\])*)"?|\\([^])/g;
+const ESCAPED_IN_DOUBLE_QUOTES = /\\(["$`\\])/g;
 const HEREDOC = /^\d*<<(?!<)(-?)\s*([^]+)$/;
 
 // lib/guard/shell.ts drops the operators and the quotes, and throws on odd input, so it can't answer this.
 export function shellCommands(source: string): ShellCommand[] {
   const commands: { start: number; end: number; words: string[]; operator: string | null }[] = [];
   let isOpen = false;
-  for (const { kind, start, end } of tokensOf(source)) {
+  for (const { kind, start, end } of withCurlyGroupsAsWords(source, tokensOf(source))) {
     const text = source.slice(start, end);
     if (kind === 'operator') {
       if (isOpen) commands[commands.length - 1].operator = text;
@@ -34,7 +36,28 @@ export function shellCommands(source: string): ShellCommand[] {
 }
 
 export function withoutQuotes(word: string): string {
-  return word.replace(/['"\\]/g, '');
+  return word.replace(QUOTED_OR_ESCAPED, (_, single?: string, double?: string, escaped?: string) => {
+    return single ?? double?.replace(ESCAPED_IN_DOUBLE_QUOTES, '$1') ?? escaped ?? '';
+  });
+}
+
+// The shell reads a curly bracket as one only where a command can start.
+function withCurlyGroupsAsWords(source: string, tokens: readonly Token[]): Token[] {
+  const joined: Token[] = [];
+  let openGroups = 0;
+  let canStartCommand = true;
+  for (const { kind, start, end } of tokens) {
+    const text = source.slice(start, end);
+    const opens: boolean = canStartCommand && text === '{';
+    const closes: boolean = canStartCommand && text === '}' && openGroups > 0;
+    if (openGroups > 0) joined[joined.length - 1].end = end;
+    else joined.push({ kind, start, end });
+    if (opens) openGroups++;
+    if (closes) openGroups--;
+    const endsRoundGroup: boolean = canStartCommand && text.startsWith('(');
+    canStartCommand = kind === 'operator' || opens || closes || endsRoundGroup;
+  }
+  return joined;
 }
 
 function tokensOf(source: string): Token[] {
