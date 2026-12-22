@@ -44,6 +44,7 @@ test('setup gives the install line of each plugin, and adds a pinned marketplace
 });
 
 const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const INSTALL = README.slice(README.indexOf('## Install'), README.indexOf('### From a clone'));
 
 test("the README's clone section gives the install line of each plugin, and adds a pinned marketplace at its commit", () => {
   for (const { id, marketplace } of PLUGINS) {
@@ -53,5 +54,13 @@ test("the README's clone section gives the install line of each plugin, and adds
         README.includes(`claude plugin marketplace add ${marketplace.repo}@${marketplace.ref}\n`),
         marketplace.repo,
       );
+  }
+});
+
+test("the README's install adds each pinned marketplace at its commit before it installs temper", () => {
+  const temper = INSTALL.indexOf('/plugin install temper@temper\n');
+  for (const { repo, ref } of PLUGINS.map((p) => p.marketplace).filter((m) => m.ref !== null)) {
+    const pinned = INSTALL.indexOf(`/plugin marketplace add ${repo}@${ref}\n`);
+    assert.ok(pinned !== -1 && pinned < temper, repo);
   }
 });

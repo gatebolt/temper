@@ -30,8 +30,10 @@ never edit.
 
 - **Claude Code**, with the [GitHub CLI](https://cli.github.com) signed in, in a
   repo with a GitHub remote.
-- **`mattpocock-skills`** and **`superpowers`**, which installing temper brings in.
-  temper declares both as dependencies from Anthropic's official marketplace, and
+- Four plugins, which installing temper brings in: **`mattpocock-skills`** and
+  **`superpowers`** from Anthropic's official marketplace, and the Tech writer's
+  **`plain-english-content`** and **`avoid-ai-writing`**, each from its own
+  marketplace at a pinned commit. temper declares all four as dependencies, and
   enabling temper for a repo enables them there too.
 - **For `/temper:project` and `/temper:board`:** Node 26+, a Kaneo board and its key
   file (see [Board work](#board-work)). They run anywhere, macOS included.
@@ -48,13 +50,13 @@ never edit.
 
   - `git`, and `gh` 2.50 or newer, from
     [GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
-  - [Claude Code](https://code.claude.com/docs/en/setup), signed in.
+  - [Claude Code](https://code.claude.com/docs/en/setup) 2.1.324 or newer, signed in.
   - Docker, only if your repos' tests use it.
 
   temper installs none of these. `temper install` checks them and says how to fix
   what is missing.
 
-If either plugin is missing anyway — turned off by hand, or temper came from a
+If any of them is missing anyway — turned off by hand, or temper came from a
 marketplace that doesn't allow dependencies from other marketplaces — `/temper:setup`
 stops and says what to install, because a command that loads a skill which isn't
 there improvises the method instead of failing.
@@ -67,14 +69,20 @@ goes, the louder it gets.
 ## Install
 
 ```
+/plugin marketplace add OpenHands/extensions@a98e22f5b2a75c10cd11ca4191575b3b940974b7
+/plugin marketplace add wshobson/agents@9b7e23a38c2224c4e5d04bcda73b690a529f9e97
 /plugin marketplace add gatebolt/temper
 /plugin install temper@temper
 ```
 
-That installs `mattpocock-skills` and `superpowers` from `claude-plugins-official`
-along with it. Claude Code registers that marketplace the first time it starts
-interactively; if it isn't there, add it first with
-`/plugin marketplace add anthropics/claude-plugins-official`.
+That installs the four plugins along with temper. The first two lines add the Tech
+writer's marketplaces, each at the commit temper pins: without them those two
+plugins can't install, and neither can temper. A pinned commit needs Claude Code
+2.1.324 or newer.
+
+`mattpocock-skills` and `superpowers` come from `claude-plugins-official`. Claude
+Code registers that marketplace the first time it starts interactively; if it isn't
+there, add it first with `/plugin marketplace add anthropics/claude-plugins-official`.
 
 If you already have Matt's skills from his own marketplace, uninstall that copy
 first with `/plugin uninstall mattpocock-skills@mattpocock`, so there aren't two
@@ -538,8 +546,8 @@ temper install
 ```
 
 `temper install` checks the VM and changes nothing until all is right. Then it asks
-for AI Snr Dev's sign-in and the GitHub token, and tests them. It adds Superpowers
-and Matt's skills if they are missing, saves the token and the sign-in, and starts
+for AI Snr Dev's sign-in and the GitHub token, and tests them. It adds any of the four
+plugins that is missing, saves the token and the sign-in, and starts
 the `temper-watch` service. With `--paused` no card is built until `temper resume`.
 Run it again at any time to repair the setup.
 
@@ -874,9 +882,8 @@ On each machine that has it:
 claude plugin uninstall temper@temper --prune
 ```
 
-`--prune` also removes Matt's skills and Superpowers, but only the copies temper
-installed for you — a copy you installed yourself stays. Leave `--prune` off to keep
-both. Add `-y` when running it from a script.
+`--prune` also removes the four plugins, but only the copies temper installed for
+you — a copy you installed yourself stays. Leave `--prune` off to keep them. Add `-y` when running it from a script.
 
 Uninstalling always happens user-wide: `--scope project` is refused, because
 enabling temper for a repo doesn't install it there.
