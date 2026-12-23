@@ -107,7 +107,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     clearScratch() {
       refuseUnsafeCommit();
       const base = git('merge-base', 'HEAD', fetchedMain(ctx)).trim();
-      if (git('diff-tree', base, 'HEAD', '--', SCRATCH) === '') return;
+      if (git('diff-tree', '--ignore-submodules=none', base, 'HEAD', '--', SCRATCH) === '') return;
       git('reset', '-q');
       git('restore', `--source=${base}`, '--staged', '--', SCRATCH);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));

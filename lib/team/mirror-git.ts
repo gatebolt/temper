@@ -35,16 +35,30 @@ export function mergeNewestMain(ctx: Ctx, branch: string, message: string): Merg
 }
 
 function mergedTree(ctx: Ctx, mine: string, newest: string): { tree: string } | { conflicts: string[] } {
-  const flags = ['--write-tree', '-z', '--name-only', '--no-messages'];
+  // The .gitattributes on GitHub's main say how a file merges: a role could say its own always merge.
+  const mergeTree = [`--attr-source=${newest}`, 'merge-tree', '--write-tree', '-z', '--name-only'];
   try {
-    const [tree] = nulSeparated(inMirror(ctx, 'merge-tree', ...flags, mine, newest));
+    const [tree] = nulSeparated(inMirror(ctx, ...mergeTree, mine, newest));
     return { tree };
   } catch (err) {
     const { status, stdout } = err as { status: unknown; stdout: unknown };
     if (status !== CONFLICTED) throw err;
-    const [, ...conflicts] = nulSeparated(String(stdout));
-    return { conflicts };
+    return { conflicts: conflictsIn(String(stdout)) };
   }
+}
+
+// The tree and the conflicted files, an empty field, then the messages. A folder that was split conflicts in no file.
+function conflictsIn(output: string): string[] {
+  const filesEnd = output.indexOf('\0\0');
+  const [, ...files] = output.slice(0, filesEnd).split('\0');
+  return files.length > 0 ? files : [conflictMessages(output.slice(filesEnd)).join('; ')];
+}
+
+// Each message follows its type, and ends in a newline.
+function conflictMessages(output: string): string[] {
+  const fields = output.split('\0');
+  const isMessage = (field: string, i: number) => field.endsWith('\n') && fields[i - 1].startsWith('CONFLICT');
+  return fields.filter(isMessage).map((message) => message.trim());
 }
 
 function inMirror({ host }: Ctx, ...args: string[]): string {

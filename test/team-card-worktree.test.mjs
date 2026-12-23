@@ -244,6 +244,57 @@ test('a merge that fails with no conflict throws its reason', () => {
   assert.throws(() => worktree.mergeBase(), { stderr: /would be overwritten/ });
 });
 
+test('a merge that conflicts in no one file says what git said, and is not taken for done', () => {
+  const files = Object.fromEntries([1, 2, 3, 4].map((n) => [`d/${n}.txt`, `the text of file ${n}\n`.repeat(5)]));
+  const { worktree, pushFiles } = cardAtWork({ files });
+  mkdirSync(join(worktree.path, 'e'));
+  mkdirSync(join(worktree.path, 'f'));
+  for (const [n, folder] of [
+    [1, 'e'],
+    [2, 'e'],
+    [3, 'f'],
+    [4, 'f'],
+  ])
+    git(worktree.path, 'mv', `d/${n}.txt`, `${folder}/${n}.txt`);
+  git(worktree.path, 'commit', '-q', '-m', 'split the folder');
+  const mine = worktree.head();
+  pushFiles({ 'd/new.txt': 'new\n' });
+  const { conflicts } = worktree.mergeBase();
+  assert.equal(conflicts.length, 1);
+  assert.match(conflicts[0], /^CONFLICT \(directory rename split\): .*\bd\b.*[^\n]$/);
+  assert.equal(worktree.head(), mine);
+});
+
+test("the .gitattributes on GitHub's main decide how files merge, never a role's", () => {
+  const start = { 'log.md': 'start\n', 'lock.txt': '1\n2\n3\n4\n5\n', 'code.txt': 'start\n' };
+  const attributes = 'log.md merge=union\nlock.txt -merge\n';
+  const { worktree, pushFiles } = cardAtWork({ files: { ...start, '.gitattributes': attributes } });
+  commitFiles(worktree.path, { 'log.md': 'start\nmine\n' });
+  pushFiles({ 'log.md': 'start\ntheirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  assert.deepEqual(worktree.read('log.md').split('\n').sort(), ['', 'mine', 'start', 'theirs']);
+  commitFiles(worktree.path, {
+    '.gitattributes': '* merge=union\n',
+    'lock.txt': 'mine\n2\n3\n4\n5\n',
+    'code.txt': 'mine\n',
+  });
+  pushFiles({ 'lock.txt': '1\n2\n3\n4\ntheirs\n', 'code.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['code.txt', 'lock.txt'] });
+});
+
+test('an attribute cannot name a program: a merge driver planted in the mirror is refused', () => {
+  const { base, host, worktree, pushFiles } = cardAtWork({
+    files: { '.gitattributes': '* merge=x\n', 'a.txt': 'old\n' },
+  });
+  const { program, ran } = plantedProgram(base);
+  commitFiles(worktree.path, { 'a.txt': 'mine\n' });
+  pushFiles({ 'a.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['a.txt'] });
+  git(host.mirror, 'config', 'merge.x.driver', program);
+  assert.throws(() => worktree.mergeBase(), /config the watcher didn't write \(merge\.x\.driver\)/);
+  assert.equal(ran(), false);
+});
+
 test('a merge that git could not finish can be tried again', () => {
   const { clone, worktree, pushFiles } = cardAtWork();
   commitFiles(worktree.path, { 'mine.txt': 'mine\n' });
@@ -454,6 +505,17 @@ test('merging two versions of a nested repo runs no program that it names for fe
   git(nested, 'config', 'remote.origin.url', `ext::${program} x`);
   assert.equal(ran(), false, 'before the merge');
   assert.deepEqual(worktree.mergeBase(), { conflicts: ['nested'] });
+  assert.equal(ran(), false);
+});
+
+test('.scratch that is itself a nested repo is cleared, also when .gitmodules says to ignore it', () => {
+  const { base, worktree } = cardAtWork();
+  const { program, ran } = plantedProgram(base);
+  plantNestedRepo(worktree.path, '.scratch', program);
+  commitFiles(worktree.path, { '.gitmodules': '[submodule "x"]\n path=.scratch\n url=x\n ignore=all\n' });
+  assert.equal(worktree.files().has('.scratch'), true);
+  worktree.clearScratch();
+  assert.equal(worktree.files().has('.scratch'), false);
   assert.equal(ran(), false);
 });
 
