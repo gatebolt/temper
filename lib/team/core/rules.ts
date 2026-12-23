@@ -8,8 +8,9 @@ import { handoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
+import { OWN_RESULT_RULE } from './own-result.ts';
 import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
-import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
+import { LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Party, type RoleSpec } from './types.ts';
@@ -64,9 +65,7 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
     '',
     `After \`${SUMMARY}:\`, the handoff holds only these keys and their \`- \` items, nothing else. Say anything else in \`${SUMMARY}:\` itself.`,
     'The last line is `done`, alone.',
-    ...(rules.some(({ proof }) => proof !== undefined)
-      ? ['', `Run and write each proof command ${BARE_COMMAND}. Its exit code in the session log is the proof.`]
-      : []),
+    ...(rules.some(({ proof }) => proof !== undefined) ? ['', OWN_RESULT_RULE] : []),
   ].join('\n');
 }
 

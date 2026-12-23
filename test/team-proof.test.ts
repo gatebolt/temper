@@ -28,18 +28,28 @@ for (const [what, item] of [
   });
 }
 
-test('readProofItem: a command with a pipe is refused', () => {
-  const read = readProofItem('node --test test/a.test.js | tail -5 — 3 pass');
-  assert.deepEqual(read, {
-    refused: 'a proof command is written bare, with no backticks and no pipe: node --test test/a.test.js | tail -5',
-  });
-});
+const HIDING = [
+  'npm test | tail -5',
+  '`npm test`',
+  'npm test; echo $?',
+  'npm test || true',
+  'npm test &',
+  '! npm test',
+];
 
-test('readProofItem: a command in backticks is refused, naming it', () => {
-  assert.deepEqual(readProofItem('`node --test test/a.test.js` — 3 pass'), {
-    refused: 'a proof command is written bare, with no backticks and no pipe: `node --test test/a.test.js`',
+for (const command of HIDING) {
+  test(`readProofItem: ${command} is refused, since it hides its result`, () => {
+    assert.deepEqual(readProofItem(`${command} — 3 pass`), {
+      refused: `a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, ! or line break: ${command}`,
+    });
   });
-});
+}
+
+for (const command of ['npm run build && npm test', 'npm test 2>&1']) {
+  test(`readProofItem: ${command} is read`, () => {
+    assert.deepEqual(readProofItem(`${command} — 3 pass`), { command, result: '3 pass' });
+  });
+}
 
 test('readProofItem: backticks in the result are allowed', () => {
   assert.deepEqual(readProofItem('pnpm lint — `a.ts` is clean'), { command: 'pnpm lint', result: '`a.ts` is clean' });

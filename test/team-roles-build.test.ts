@@ -112,7 +112,7 @@ test('Engineer: a failing-test command with a pipe is refused', () => {
   ]);
   assertEngineerRefused(
     read,
-    'test-failed-before-code: a proof command is written bare, with no backticks and no pipe: node --test test/csv.test.ts | tail',
+    'test-failed-before-code: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, ! or line break: node --test test/csv.test.ts | tail',
   );
 });
 

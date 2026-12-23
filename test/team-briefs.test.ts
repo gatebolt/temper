@@ -6,8 +6,9 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
+import { OWN_RESULT_RULE } from '../lib/team/core/own-result.ts';
 import { HEADER_KEYS } from '../lib/team/core/parties.ts';
-import { BARE_COMMAND, PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
+import { PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
@@ -86,7 +87,6 @@ function shownExamples(role: Role, message: string): Example[] {
   return ROLE_SPECS[role].examples.filter(({ text }) => message.includes(text.trimEnd()));
 }
 
-const PROOF_RULES = [BARE_COMMAND, PROOF_ITEM_SHAPE];
 const ALWAYS_ALLOWED_KEYS = [...HEADER_KEYS, SUMMARY, 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
@@ -248,19 +248,19 @@ test('the parser refuses no choice a start message lists', () => {
   }
 });
 
-test('every proof refusal names a rule the start message prints', () => {
-  const bad = ['pnpm lint', '`pnpm lint` — clean', 'pnpm lint | tail — clean'];
+test('every start message that asks for proof prints the rule behind each proof refusal', () => {
+  const refusedFor = [
+    { item: 'pnpm lint', rule: PROOF_ITEM_SHAPE },
+    { item: '`pnpm lint` — clean', rule: OWN_RESULT_RULE },
+    { item: 'pnpm lint | tail — clean', rule: OWN_RESULT_RULE },
+  ];
+  for (const { item } of refusedFor) assert.ok('refused' in readProofItem(item), item);
   for (const role of ROLES) {
     for (const context of contextsOf(role)) {
       const hasProof = handoffKeyRules(ROLE_SPECS[role], context).some(({ proof }) => proof !== undefined);
       if (!hasProof) continue;
       const message = messageFor(role, context);
-      for (const item of bad) {
-        const read = readProofItem(item);
-        assert.ok('refused' in read, item);
-        const rule = PROOF_RULES.find((printed) => read.refused.includes(printed));
-        assert.ok(rule !== undefined && message.includes(rule), `${role}: ${read.refused}`);
-      }
+      for (const { rule } of refusedFor) assert.ok(message.includes(rule), `${role} is not told: ${rule}`);
     }
   }
 });

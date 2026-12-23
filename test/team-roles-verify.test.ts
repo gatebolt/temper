@@ -234,6 +234,12 @@ test('Investigator: evidence that is neither a location nor a command is refused
   assertRefused(evidence('the comma is raw'), 'investigator', reason);
 });
 
+test('Investigator: an evidence command that hides its result is refused, naming both shapes', () => {
+  const reason =
+    'evidence: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, ! or line break: git log | head (or <file>:<line> — <what>)';
+  assertRefused(evidence('git log | head — one commit'), 'investigator', reason);
+});
+
 for (const item of ['lib/a.ts:3-9 — x', 'lib/a.ts:3:4 — x', 'lib/a.ts:3 - x', 'lib/a.ts:3']) {
   test(`Investigator: the near-miss location "${item}" is refused, not run`, () => {
     assertRefused(evidence(item), 'investigator', `evidence: a location is <file>:<line> — <what>: ${item}`);

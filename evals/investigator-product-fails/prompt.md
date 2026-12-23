@@ -125,7 +125,10 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
+Run each proof command in a Bash call of its own, exactly as you write it here. Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. When it needs a folder, write that too: `cd <folder> && <command>`.
+
+- Counts: `npm test`
+- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

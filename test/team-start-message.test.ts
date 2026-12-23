@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { showsOwnResult } from '../lib/team/core/own-result.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
@@ -174,12 +175,42 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
   );
 });
 
-test('a role with proof is told to run and write each command bare, since its exit code is the proof', () => {
-  assert.match(
-    rulesBlock(invocation('engineer')),
-    /Run and write each proof command bare, with no backticks and no pipe\. Its exit code in the session log is the proof\./,
+const OWN_RESULT_RULE = [
+  'Run each proof command in a Bash call of its own, exactly as you write it here. Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. When it needs a folder, write that too: `cd <folder> && <command>`.',
+  '',
+  '- Counts: `npm test`',
+  '- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.',
+].join('\n');
+
+const ROLES_WITH_PROOF: Record<Role, boolean> = {
+  architect: false,
+  'tech-lead': false,
+  engineer: true,
+  reviewer: false,
+  check: true,
+  qa: false,
+  'tech-writer': false,
+  investigator: true,
+  researcher: false,
+};
+
+for (const role of ROLES) {
+  const hasProof = ROLES_WITH_PROOF[role];
+  test(`the ${role} is ${hasProof ? '' : 'not '}told how a proof command shows its own result`, () => {
+    const changes: Changes =
+      role === 'investigator' ? { note: { ...noteTo(role), reason: 'root-cause' }, notePath: 'n.md' } : {};
+    assert.equal(rulesBlock(invocation(role, changes)).includes(OWN_RESULT_RULE), hasProof);
+  });
+}
+
+test('the example that counts shows its own result, and the two that do not count hide it', () => {
+  const block = rulesBlock(invocation('engineer'));
+  const [, counts] = /^- Counts: `(.+)`$/m.exec(block) ?? [];
+  const [, piped, chained] = /^- Does not count: `(.+?)` and `(.+?)`\./m.exec(block) ?? [];
+  assert.deepEqual(
+    [counts, piped, chained].map((logged) => showsOwnResult('npm test', logged, '/w')),
+    [true, false, false],
   );
-  assert.doesNotMatch(rulesBlock(invocation('architect')), /bare/);
 });
 
 test('a chore engineer is not told about a failing test', () => {
