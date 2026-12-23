@@ -22,6 +22,7 @@ export function roleSessionFiles(options: Pick<Options, 'paths'>, sessionId: str
     pid: file('pid'),
     stderr: file('stderr.log'),
     snapshots: file('snapshots.jsonl'),
+    startMessage: file('start-message.md'),
   };
 }
 

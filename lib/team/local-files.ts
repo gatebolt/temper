@@ -1,0 +1,156 @@
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { clearTreeCache, sessionBytes } from '../agent-tree.ts';
+import { redact } from '../events.ts';
+import { buildRecord, recordParts } from '../session-record.ts';
+import {
+  everySubagentFile,
+  findTranscript,
+  gzipParts,
+  keepTranscript,
+  partSize,
+  requireRegular,
+  uploadParts,
+  withJsonForms,
+} from '../transcripts.ts';
+import { firstLine } from '../watch/text.ts';
+import type { Options } from '../watch/types.ts';
+import { committedFilesIn } from './card-branch.ts';
+import { sourceCopiesDir } from './core/card-files.ts';
+import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+
+export type UploadPart = { name: string; bytes: Buffer; contentType: string };
+export type LocalFile = { name: string; keptAt: string | null; read: () => UploadPart[] };
+
+const GZIP = 'application/gzip';
+const MARKDOWN = 'text/markdown';
+const PLAIN_TEXT = 'text/plain';
+const ANY_BYTES = 'application/octet-stream';
+const MEGABYTE = 1024 * 1024;
+
+export function startMessageFile(options: Options, sessionId: string, startMessage: string): LocalFile {
+  const name = `${sessionId}.start-message.md`;
+  return {
+    name,
+    keptAt: roleSessionFiles(options, sessionId).startMessage,
+    read: () => redactedParts(options, name, Buffer.from(startMessage), MARKDOWN),
+  };
+}
+
+export function historyFiles(options: Options, order: RoleOrder): LocalFile[] {
+  const { sessionId, role } = order.invocation;
+  const sources = role === 'researcher' ? sourceFiles(options, order) : [];
+  return [...logFiles(options, order), ...stderrFiles(options, sessionId), ...sources];
+}
+
+function logFiles(options: Options, { invocation: { sessionId, ticket } }: RoleOrder): LocalFile[] {
+  const claudesCopy = findTranscript(options.env.HOME ?? options.home, sessionId, options.env);
+  if (claudesCopy === null) {
+    return [unreadable(`${sessionId}.jsonl`, null, new Error('the session left no log'))];
+  }
+  const log = keptOrClaudesCopy(options, ticket, sessionId, claudesCopy);
+  return [
+    { name: `${sessionId}.log.md`, keptAt: log, read: () => readableLogParts(options, log) },
+    { name: `${sessionId}.jsonl`, keptAt: log, read: () => rawLogParts(options, log) },
+    ...subagentLogFiles(options, sessionId, { claudesCopy, log }),
+  ];
+}
+
+function keptOrClaudesCopy(options: Options, ticket: string, sessionId: string, claudesCopy: string): string {
+  try {
+    return keepTranscript({ from: claudesCopy, stateDir: options.paths.state, ticket, sessionId });
+  } catch (err) {
+    const reason = redact(firstLine(err), withJsonForms(options.secrets()));
+    options.post(`${ticket} watch: note — the log of session ${sessionId} is not kept on the VM: ${reason}`);
+    return claudesCopy;
+  }
+}
+
+function subagentLogFiles(
+  options: Options,
+  sessionId: string,
+  { claudesCopy, log }: { claudesCopy: string; log: string },
+): LocalFile[] {
+  const folderBeside = (file: string) => path.join(path.dirname(file), sessionId, 'subagents');
+  try {
+    return everySubagentFile(claudesCopy).map((original) => {
+      const copy = path.join(folderBeside(log), path.basename(original));
+      const file = existsSync(copy) ? copy : original;
+      const read = () => rawLogParts(options, file).map((part) => ({ ...part, name: `${sessionId}.${part.name}` }));
+      return { name: `${sessionId}.${path.basename(file)}`, keptAt: file, read };
+    });
+  } catch (err) {
+    return [unreadable(`${sessionId}.subagents`, folderBeside(claudesCopy), err)];
+  }
+}
+
+function unreadable(name: string, keptAt: string | null, why: unknown): LocalFile {
+  return {
+    name,
+    keptAt,
+    read: () => {
+      throw why;
+    },
+  };
+}
+
+function rawLogParts({ secrets, limits }: Options, file: string): UploadPart[] {
+  requireRegular(file);
+  return asGzip(uploadParts({ file, secrets: secrets(), limit: limits.uploadLimitBytes }));
+}
+
+function readableLogParts({ limits, now, secrets }: Options, file: string): UploadPart[] {
+  requireRegular(file);
+  const bytes = sessionBytes(file);
+  if (bytes > limits.treeLimitBytes) throw new Error(`it is too large to read (${Math.round(bytes / MEGABYTE)} MB)`);
+  try {
+    const parts = recordParts(buildRecord(file, { now: now() }), {
+      secrets: secrets(),
+      limit: limits.uploadLimitBytes,
+    });
+    return parts.map((part) => ({ ...part, contentType: MARKDOWN }));
+  } finally {
+    clearTreeCache();
+  }
+}
+
+function stderrFiles(options: Options, sessionId: string): LocalFile[] {
+  const { stderr } = roleSessionFiles(options, sessionId);
+  const found = lstatSync(stderr, { throwIfNoEntry: false });
+  if (found === undefined || (found.isFile() && found.size === 0)) return [];
+  const name = `${sessionId}.stderr.log`;
+  const read = () => {
+    requireRegular(stderr);
+    return redactedParts(options, name, readFileSync(stderr), PLAIN_TEXT);
+  };
+  return [{ name, keptAt: stderr, read }];
+}
+
+function sourceFiles(options: Options, { invocation, worktree }: RoleOrder): LocalFile[] {
+  const folder = sourceCopiesDir(invocation.slug);
+  return committedFilesIn(worktree, 'HEAD', folder).map((file) => {
+    const name = redact(file.path.slice(folder.length), withJsonForms(options.secrets()));
+    return {
+      name,
+      keptAt: path.join(worktree, file.path),
+      read: () => redactedParts(options, name, file.bytes, ANY_BYTES),
+    };
+  });
+}
+
+function redactedParts(options: Options, name: string, content: Buffer, contentType: string): UploadPart[] {
+  if (content.length === 0) throw new Error('it is empty');
+  const { uploadLimitBytes } = options.limits;
+  const bytes = redactBytes(content, withJsonForms(options.secrets()));
+  if (bytes.length <= partSize(uploadLimitBytes)) return [{ name, bytes, contentType }];
+  return asGzip(gzipParts(name, bytes, uploadLimitBytes));
+}
+
+const asGzip = (parts: { name: string; bytes: Buffer }[]): UploadPart[] =>
+  parts.map((part) => ({ ...part, contentType: GZIP }));
+
+// Latin-1 gives every byte its own character, so a file that is not text comes back unchanged.
+function redactBytes(bytes: Buffer, secrets: string[]): Buffer {
+  const secretsAsLatin1 = secrets.map((secret) => Buffer.from(secret).toString('latin1'));
+  return Buffer.from(redact(bytes.toString('latin1'), secretsAsLatin1), 'latin1');
+}

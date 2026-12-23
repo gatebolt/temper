@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, before, test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
@@ -50,6 +50,8 @@ async function setUp({ role = 'engineer', log = LOG, stderr = '', sources = {}, 
   const transcript = join(home, '.claude', 'projects', 'p', `${sessionId}.jsonl`);
   mkdirSync(dirname(transcript), { recursive: true });
   if (log !== null) writeFileSync(transcript, log);
+  const subagents = join(dirname(transcript), sessionId, 'subagents');
+  mkdirSync(subagents, { recursive: true });
   mkdirSync(paths.cards, { recursive: true });
   const local = roleSessionFiles(options, sessionId);
   writeFileSync(local.stderr, stderr);
@@ -57,7 +59,7 @@ async function setUp({ role = 'engineer', log = LOG, stderr = '', sources = {}, 
   const card = { id: fake.state.addTask({ projectId: project.id, column: 'Ready' }).id, ticket: 'KAN-1' };
   const kept = join(paths.state, 'transcripts', 'KAN-1', `${sessionId}.jsonl`);
   const order = { invocation: { ticket: 'KAN-1', slug: SLUG, role, sessionId }, model: 'Sonnet', worktree };
-  return { files: sessionFiles(options, board, card), sessionId, posts, transcript, local, kept, order, worktree };
+  return { files: sessionFiles(options, board, card), sessionId, posts, transcript, subagents, local, kept, order, worktree };
 }
 
 const uploads = () => fake.state.uploads;
@@ -72,19 +74,21 @@ const textOf = (name) => bytesOf(name).toString('utf8');
 const joined = (pattern) =>
   gunzipSync(Buffer.concat(uploads().filter(({ filename }) => pattern.test(filename)).map(({ bytes }) => bytes)));
 
-function refuseStorageAfter(count) {
-  Object.defineProperty(fake.state, 'storageRefusal', {
-    configurable: true,
-    get: () => (uploads().length >= count ? 503 : null),
-  });
+function answerStorage(statusFor) {
+  const nameSent = () => [...fake.state.pendingUploads.keys()].at(-1);
+  Object.defineProperty(fake.state, 'storageRefusal', { configurable: true, get: () => statusFor(nameSent()) });
 }
-const acceptStorage = () => Object.defineProperty(fake.state, 'storageRefusal', { value: null });
+const refuse = (ending, status) => answerStorage((name) => (name.endsWith(ending) ? status : null));
+const acceptStorage = () => answerStorage(() => null);
+const missingFile = (name, reason, keptAt, refused = false) => ({ name, reason, keptAt, refused });
+const noteOf = ({ name, reason }) => `KAN-1 watch: note — ${name} is not attached: ${reason}`;
 
 test('the readable log, the raw log and stderr are attached, without the secret', async () => {
   const { files, order, sessionId, posts, kept } = await setUp({ stderr: `failed with ${SECRET}\n` });
-  const links = await files.attachHistory(order);
+  const { links, missing } = await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`, `${sessionId}.stderr.log`]);
   assert.deepEqual(links, uploaded());
+  assert.deepEqual(missing, []);
   assert.match(textOf(`${sessionId}.log.md`), /found \[redacted\]/);
   assert.match(gunzipSync(bytesOf(`${sessionId}.jsonl.gz`)).toString(), /"found \[redacted\]"/);
   assert.equal(textOf(`${sessionId}.stderr.log`), 'failed with ***\n');
@@ -100,15 +104,15 @@ test('an empty stderr is not attached', async () => {
 
 test('each file is attached once, though a later one fails and the call is made again', async () => {
   const { files, order, sessionId, local, transcript } = await setUp({ stderr: 'oops\n' });
-  refuseStorageAfter(2);
+  refuse('.stderr.log', 503);
   await assert.rejects(files.attachHistory(order), (err) => err instanceof UploadRefused && err.status === 503);
   await assert.rejects(files.attachHistory(order), UploadRefused);
   for (const file of [local.stderr, local.snapshots, transcript]) assert.ok(existsSync(file), file);
   acceptStorage();
-  const links = await files.attachHistory(order);
+  const attached = await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`, `${sessionId}.stderr.log`]);
-  assert.deepEqual(links, uploaded());
-  assert.deepEqual(await files.attachHistory(order), links);
+  assert.deepEqual(attached, { links: uploaded(), missing: [] });
+  assert.deepEqual(await files.attachHistory(order), attached);
   assert.equal(uploads().length, 3);
 });
 
@@ -121,10 +125,10 @@ test("Kaneo's own error is thrown as it is", async () => {
 test('the start message is attached once, without the secret', async () => {
   const { files, sessionId } = await setUp();
   const session = { sessionId, startMessage: `# Engineer\nuse ${SECRET}\n` };
-  const links = await files.attachStartMessage(session);
+  const attached = await files.attachStartMessage(session);
   assert.equal(textOf(`${sessionId}.start-message.md`), '# Engineer\nuse ***\n');
-  assert.deepEqual(links, uploaded());
-  assert.deepEqual(await files.attachStartMessage(session), links);
+  assert.deepEqual(attached, { links: uploaded(), missing: [] });
+  assert.deepEqual(await files.attachStartMessage(session), attached);
   assert.equal(uploads().length, 1);
 });
 
@@ -136,17 +140,18 @@ test("a Researcher's committed sources are attached as committed, without the se
   });
   writeFileSync(join(worktree, SOURCES, 'a page.html'), 'changed');
   writeFileSync(join(worktree, SOURCES, 'new.html'), 'not committed');
-  const links = await files.attachHistory(order);
+  const { links } = await files.attachHistory(order);
   assert.deepEqual(names(), ['a page.html', 'deep/paper.pdf']);
   assert.deepEqual(links, uploaded());
   assert.equal(textOf('a page.html'), '<p>é ***</p>\n');
   assert.deepEqual(bytesOf('deep/paper.pdf'), PDF);
 });
 
-test('an empty source, which Kaneo refuses, is a note', async () => {
-  const { files, order, posts } = await setUp({ role: 'researcher', sources: { 'empty.html': '' } });
-  await files.attachHistory(order);
-  assert.deepEqual(posts, ['KAN-1 researcher: note — the source copy empty.html is empty, so it is not attached']);
+test('an empty source, which Kaneo refuses, is missing', async () => {
+  const { files, order, posts, worktree } = await setUp({ role: 'researcher', sources: { 'empty.html': '' } });
+  const { missing } = await files.attachHistory(order);
+  assert.deepEqual(missing, [missingFile('empty.html', 'it is empty', join(worktree, SOURCES, 'empty.html'))]);
+  assert.deepEqual(posts, missing.map(noteOf));
 });
 
 test("another role's session does not attach the Researcher's sources again", async () => {
@@ -155,40 +160,127 @@ test("another role's session does not attach the Researcher's sources again", as
   assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`]);
 });
 
-test('a session with no log gives no links and one note', async () => {
+test('a session with no log gives no links, one missing file and one note', async () => {
   const { files, order, sessionId, posts } = await setUp({ log: null });
-  assert.deepEqual(await files.attachHistory(order), []);
-  assert.deepEqual(await files.attachHistory(order), []);
-  assert.deepEqual(posts, [`KAN-1 engineer: note — session ${sessionId} left no log to attach`]);
+  const missing = [missingFile(`${sessionId}.jsonl`, 'the session left no log', null)];
+  assert.deepEqual(await files.attachHistory(order), { links: [], missing });
+  assert.deepEqual(await files.attachHistory(order), { links: [], missing });
+  assert.deepEqual(posts, missing.map(noteOf));
 });
 
-test('a log that is not a regular file is a note, and stderr is still attached', async () => {
-  const { files, order, sessionId, posts, transcript } = await setUp({ log: null, stderr: 'oops\n' });
+test('a log that is not a regular file is missing, and stderr is still attached', async () => {
+  const { files, order, sessionId, transcript } = await setUp({ log: null, stderr: 'oops\n' });
   execFileSync('mkfifo', [transcript]);
-  await files.attachHistory(order);
+  const { missing } = await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.stderr.log`]);
-  assert.deepEqual(posts, [
-    `KAN-1 engineer: note — the log of session ${sessionId} is not attached: ${transcript} is not a regular file`,
+  const reason = `${transcript} is not a regular file`;
+  assert.deepEqual(missing, [
+    missingFile(`${sessionId}.log.md`, reason, transcript),
+    missingFile(`${sessionId}.jsonl`, reason, transcript),
   ]);
 });
 
-test('a stderr file swapped for a link to another file is a note, and that file stays off the card', async () => {
-  const { files, order, sessionId, posts, local, worktree } = await setUp();
-  rmSync(local.stderr);
-  symlinkSync(join(worktree, 'README.md'), local.stderr);
-  await files.attachHistory(order);
+test("a log that cannot be kept on the VM is attached from Claude's copy, with a note", async () => {
+  const { files, order, sessionId, posts, kept } = await setUp();
+  mkdirSync(kept, { recursive: true });
+  const { missing } = await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`]);
-  assert.deepEqual(posts, [
-    `KAN-1 engineer: note — the stderr of session ${sessionId} is not attached: ${local.stderr} is not a regular file`,
+  assert.deepEqual(missing, []);
+  assert.equal(posts.length, 1);
+  assert.match(posts[0], /^KAN-1 watch: note — the log of session \S+ is not kept on the VM: /);
+});
+
+for (const [what, target] of [['another file', 'README.md'], ['no file', 'gone.md']])
+  test(`a stderr file swapped for a link to ${what} is missing, and stays on the VM`, async () => {
+    const { files, order, sessionId, local, worktree } = await setUp();
+    rmSync(local.stderr);
+    symlinkSync(join(worktree, target), local.stderr);
+    const { missing } = await files.attachHistory(order);
+    assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`]);
+    assert.deepEqual(missing, [
+      missingFile(`${sessionId}.stderr.log`, `${local.stderr} is not a regular file`, local.stderr),
+    ]);
+    files.deleteLocalCopies(sessionId);
+    assert.ok(lstatSync(local.stderr).isSymbolicLink());
+    assert.equal(existsSync(local.snapshots), false);
+  });
+
+test('a file Kaneo refuses for good is missing, and the ones after it are attached', async () => {
+  const { files, order, sessionId, kept } = await setUp({ stderr: 'oops\n' });
+  refuse('.jsonl.gz', 413);
+  const attached = await files.attachHistory(order);
+  const name = `${sessionId}.jsonl.gz`;
+  assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.stderr.log`]);
+  assert.deepEqual(attached, {
+    links: uploaded(),
+    missing: [missingFile(name, `the upload of ${name} was refused (413)`, kept, true)],
+  });
+  assert.deepEqual(await files.attachHistory(order), attached);
+});
+
+test('a stderr Kaneo refuses for good stays on the VM', async () => {
+  const { files, order, sessionId, local } = await setUp({ stderr: 'oops\n' });
+  refuse('.stderr.log', 415);
+  const { missing } = await files.attachHistory(order);
+  assert.deepEqual(missing.map(({ keptAt, refused }) => ({ keptAt, refused })), [{ keptAt: local.stderr, refused: true }]);
+  files.deleteLocalCopies(sessionId);
+  assert.equal(readFileSync(local.stderr, 'utf8'), 'oops\n');
+});
+
+test('a start message Kaneo refuses for good is written on the VM, without the secret', async () => {
+  const { files, sessionId, local } = await setUp();
+  rmSync(dirname(local.startMessage), { recursive: true });
+  refuse('.start-message.md', 413);
+  const { links, missing } = await files.attachStartMessage({ sessionId, startMessage: `use ${SECRET}\n` });
+  assert.deepEqual(links, []);
+  assert.deepEqual(missing.map(({ keptAt, refused }) => ({ keptAt, refused })), [
+    { keptAt: local.startMessage, refused: true },
   ]);
+  files.deleteLocalCopies(sessionId);
+  assert.equal(readFileSync(local.startMessage, 'utf8'), 'use ***\n');
+});
+
+test("every subagent's raw log is attached under its session's name, without the secret", async () => {
+  const { files, order, sessionId, subagents } = await setUp();
+  writeFileSync(join(subagents, 'agent-a1.jsonl'), LOG);
+  symlinkSync('/etc/hosts', join(subagents, 'agent-b2.jsonl'));
+  const { links, missing } = await files.attachHistory(order);
+  const name = `${sessionId}.agent-a1.jsonl.gz`;
+  assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`, name]);
+  assert.deepEqual(links, uploaded());
+  assert.match(gunzipSync(bytesOf(name)).toString(), /"found \[redacted\]"/);
+  const linked = join(subagents, 'agent-b2.jsonl');
+  assert.deepEqual(missing, [
+    missingFile(`${sessionId}.agent-b2.jsonl`, `${linked} is not a regular file`, linked),
+  ]);
+});
+
+test("a refused subagent's log is named at its kept copy", async () => {
+  const { files, order, sessionId, subagents, kept } = await setUp();
+  writeFileSync(join(subagents, 'agent-a1.jsonl'), LOG);
+  refuse('agent-a1.jsonl.gz', 413);
+  const { missing } = await files.attachHistory(order);
+  assert.deepEqual(missing.map(({ keptAt }) => keptAt), [
+    join(dirname(kept), sessionId, 'subagents', 'agent-a1.jsonl'),
+  ]);
+});
+
+test('a subagents folder that cannot be listed is missing, and the rest is attached', async () => {
+  const { files, order, sessionId, subagents } = await setUp();
+  rmdirSync(subagents);
+  writeFileSync(subagents, 'not a folder');
+  const { missing } = await files.attachHistory(order);
+  assert.deepEqual(missing.map(({ name, keptAt }) => ({ name, keptAt })), [
+    { name: `${sessionId}.subagents`, keptAt: subagents },
+  ]);
+  assert.ok(names().includes(`${sessionId}.jsonl.gz`));
 });
 
 test('a log too large to read leaves the raw log attached and says why', async () => {
-  const { files, order, sessionId, posts } = await setUp({ limits: { treeLimitBytes: 10 } });
-  await files.attachHistory(order);
+  const { files, order, sessionId, kept } = await setUp({ limits: { treeLimitBytes: 10 } });
+  const { missing } = await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.jsonl.gz`]);
-  assert.equal(posts.length, 1);
-  assert.match(posts[0], /^KAN-1 engineer: note — the readable log of session \S+ is not attached: .*too large to read/);
+  assert.deepEqual(missing, [missingFile(`${sessionId}.log.md`, 'it is too large to read (0 MB)', kept)]);
 });
 
 test('an oversized log, stderr and source are split into parts that join back', async () => {
