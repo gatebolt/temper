@@ -25,7 +25,7 @@ export function worktreeProblem(worktree: CardWorktree, lastAtWork: string): str
   return withDetails(`After ${lastAtWork}, these files are changed but not committed`, changed);
 }
 
-export function mergeProblem(worktree: CardWorktree, base: string): string | null {
+export function mergeNewestBase(worktree: CardWorktree, base: string): string | null {
   const { conflicts } = worktree.mergeBase();
   return conflicts.length === 0 ? null : withDetails(`Merging the newest ${base} into the branch conflicts`, conflicts);
 }

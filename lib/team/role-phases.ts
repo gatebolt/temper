@@ -6,7 +6,7 @@ import { atLineStart, workerInWords } from './core/parties.ts';
 import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
-import { announceRole, readEndedRole, saveRole, type EndedRole } from './role-steps.ts';
+import { announceRole, saveRole, settleEndedRole, type EndedRole } from './role-steps.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf } from './session-result.ts';
 
@@ -53,7 +53,7 @@ export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'run
   const ended = session.poll();
   if (ended.state === 'running') throw new Error(`${workerInWords(round.step)} is still at work`);
   const team = { card: build.onTeam, plan: build.progress.plan, worktree: worktreeOf(build), repo: ctx.host.repo };
-  const role = readEndedRole(build, team, round, ended);
+  const role = settleEndedRole(build, team, round, ended);
   const phase = { kind: 'ended', role } as const;
   if (build.ending !== null || role.problem === null) return { phase };
   return { phase, changes: { ending: { kind: 'block', needs: role.problem } } };

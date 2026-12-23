@@ -12,7 +12,7 @@ import { startInstall } from './install.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
-import { handToLanding, mergeProblem, worktreeProblem } from './temper-steps.ts';
+import { handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
 // changed. When it throws, nothing has changed and the same work is done again.
@@ -102,7 +102,7 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
     case 'run':
       return orderRole(build, step);
     case 'merge-base': {
-      const conflict = mergeProblem(worktree, onTeam.base);
+      const conflict = mergeNewestBase(worktree, onTeam.base);
       if (conflict !== null) return blocked(stopped(conflict, branch));
       const did = `temper merged ${onTeam.base} into the branch`;
       return finishOwnStep(build, { ...progress, baseMerged: true }, did);

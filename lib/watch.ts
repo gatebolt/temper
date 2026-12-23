@@ -13,7 +13,7 @@ import {
   resolveClaude,
 } from './watch/refusals.ts';
 import type { Memo, Options, WatchOptions } from './watch/types.ts';
-import { noBuildHeld, stopBuild } from './watch/building.ts';
+import { dropBuildIfOver, stopBuild } from './watch/building.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
 import { memoOf, resolveOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
@@ -26,7 +26,8 @@ import { runCycle } from './watch/cycle.ts';
 // Sleeps a back-off a poll at a time, so a pause or a new version is seen about as soon as when Kaneo answers.
 async function backOff(o: Options, m: Memo, ms: number) {
   for (let left = ms; left > 0 && !o.signal?.aborted;) {
-    if (noBuildHeld(m)) {
+    dropBuildIfOver(m);
+    if (m.build === null) {
       stopIfUpdated(o, m);
       pausedNow(o, m);
     }
@@ -47,7 +48,8 @@ async function refuse(o: Options, m: Memo, err: WatchRefused): Promise<void> {
 // The last word on the card being built, and on a pause written or cleared since the last cycle that got this far.
 async function stopFor(o: Options, m: Memo, err: Error): Promise<never> {
   await stopBuild(o, m, withDetails('temper stopped while it was building this card', [err.message]));
-  if (noBuildHeld(m)) pausedNow(o, m);
+  dropBuildIfOver(m);
+  if (m.build === null) pausedNow(o, m);
   throw err;
 }
 

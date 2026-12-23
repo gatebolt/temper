@@ -1,5 +1,5 @@
 import { COLUMN } from '../workflow.ts';
-import { claimNext, noBuildHeld, tickBuild, type CycleStatus } from './building.ts';
+import { claimNext, dropBuildIfOver, tickBuild, type CycleStatus } from './building.ts';
 import { resolveClaude } from './refusals.ts';
 import type { Ctx, CycleOptions, Memo, Options, WatchOptions } from './types.ts';
 import { writeStatus } from './status.ts';
@@ -77,7 +77,8 @@ async function cycle(o: CycleOptions, m: Memo): Promise<CycleStatus> {
   await eachBoard((ctx) => settleBoard(o, m, ctx));
   writeStatus(o, m);
   if (o.signal?.aborted) return 'idle';
-  if (noBuildHeld(m)) {
+  dropBuildIfOver(m);
+  if (m.build === null) {
     stopIfUpdated(o, m);
     if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
   }

@@ -108,7 +108,7 @@ function backUpWhileBuilding(build: Build): void {
 
 async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
   if (build.phase.kind === 'finished') return 'finished';
-  if (await isOutOfItsHands(build, ctx)) return 'finished';
+  if (await finishIfCardIsGone(build, ctx)) return 'finished';
   if (build.ending !== null) await startEnding(build, ctx, build.ending);
   return goOn(build, ctx);
 }
@@ -117,7 +117,7 @@ async function stopNow(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   if (build.phase.kind === 'finished') return;
   // Before Kaneo is asked anything, as it may not answer.
   await stopWhoeverIsAtWork(build.phase);
-  if (await isOutOfItsHands(build, ctx, columnOrLastKnown)) return;
+  if (await finishIfCardIsGone(build, ctx, columnOrLastKnown)) return;
   await startEnding(build, ctx, ending.kind === 'leave' ? ending : (build.ending ?? ending));
   while (!RELEASES_THE_CARD.includes(build.phase.kind)) {
     try {
@@ -129,8 +129,9 @@ async function stopNow(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   enter(build, await advance(build, ctx));
 }
 
-// Whether the card was deleted or handed over, which finishes the build. A card the user moved gets its ending.
-async function isOutOfItsHands(build: Build, ctx: Ctx, readColumn = columnOnBoard): Promise<boolean> {
+// Gone is deleted, or handed over to landing. A card that the user moved gets its ending. Gives whether the build is
+// finished.
+async function finishIfCardIsGone(build: Build, ctx: Ctx, readColumn = columnOnBoard): Promise<boolean> {
   const { card, phase, ticket } = build;
   const listed = ctx.cards.find(({ id }) => id === card.id);
   if (phase.kind === 'handing-over' && listed !== undefined && isHandedOver(listed)) {

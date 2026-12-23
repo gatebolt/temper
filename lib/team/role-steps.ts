@@ -61,7 +61,7 @@ export async function announceRole(work: RoleWork, { step, order }: Round, next:
 }
 
 // What is done here is done once, however often the ticket has to be written again.
-export function readEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
+export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
   const { step, order, startCommit } = round;
   // The role may have found a token that is newer than the last cycle.

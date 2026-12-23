@@ -11,11 +11,10 @@ import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 // 'ran': there is more to do at once. 'working': a card is being built, and the next poll looks at it again.
 export type CycleStatus = 'ran' | 'working' | 'idle';
 
-// Whether no build is left. One that has finished is held until everything it started is gone: until then no pause is
-// acknowledged and no other card is claimed.
-export function noBuildHeld(m: Memo): boolean {
+// A build that has finished is held until everything it started is gone: until then no pause is acknowledged and no
+// other card is claimed.
+export function dropBuildIfOver(m: Memo): void {
   if (m.build?.isOver()) m.build = null;
-  return m.build === null;
 }
 
 export async function tickBuild(o: CycleOptions, m: Memo, build: CardBuild, ctxs: Ctx[]): Promise<CycleStatus> {
@@ -38,7 +37,8 @@ function statusAfter(
   said: Awaited<ReturnType<CardBuild['tick']>>,
 ): CycleStatus {
   if (said !== 'finished') return said === 'moved-on' ? 'ran' : 'working';
-  if (noBuildHeld(m)) return 'ran';
+  dropBuildIfOver(m);
+  if (m.build === null) return 'ran';
   o.noteOnce(`${card.ticket} watch: note — what it started is still running; no other card starts until it is gone`);
   return 'working';
 }
