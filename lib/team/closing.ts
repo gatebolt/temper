@@ -1,4 +1,3 @@
-import { prStore } from '../prs.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
@@ -35,7 +34,6 @@ export const movedTo = (column: string): Ending => ({ kind: 'leave', why: `the c
 export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   const { o, card, ticket } = build;
   const lastPush = pushCommits(build);
-  prStore(o.paths.prs).update(card.id, { hasUnpushedCommits: !lastPush.isPushed });
   const column = await ctx.board.columnOf(card.id);
   if (column === null) {
     o.post(`${card.ticket} watch: note — deleted from the board before temper could say why it stopped`);

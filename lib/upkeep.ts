@@ -7,7 +7,8 @@ import type { GitHost } from './githost/github.ts';
 import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.ts';
 import { statePaths } from './paths.ts';
 import type { PrRecord, PrStore } from './prs.ts';
-import { runGit, safeGit } from './safe-git.ts';
+import { distrustedConfig, runGit, safeGit } from './safe-git.ts';
+import { firstLine } from './watch/text.ts';
 import { pullRequestStopped, withDetails } from './team/core/decisions/stops.ts';
 import { pullRequestEnded, readyToMerge, waitsForChecks } from './team/core/ticket/story-changes.ts';
 import { redact } from './events.ts';
@@ -30,14 +31,29 @@ function hasBranch(clone: string, branch: string) {
   try { safeGit(clone, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
 }
 
-type CleanUp = { clone: string; host: GitHost; say: (what: string) => void; hasUnpushedCommits: boolean };
+type CleanUp = { clone: string; host: GitHost; say: (what: string) => void };
 
-// The PR's local worktree and branch go once it is merged or closed.
-function cleanUp({ clone, host, say, hasUnpushedCommits }: CleanUp, branch: string) {
+// Why the pull request's local worktree and branch must stay, or null. A card can write the clone's refs, so only
+// GitHub says what GitHub has.
+function whyKept({ clone, host }: CleanUp, { branch, number }: PrRecord): string | null {
+  try {
+    const risky = distrustedConfig(clone, host.remote);
+    if (risky) return `clone ${risky}`;
+    if (!hasBranch(clone, branch) || host.hasEveryCommit(clone, branch, number)) return null;
+    return 'it has commits that GitHub lacks';
+  } catch (err) {
+    return `temper could not compare it with GitHub: ${firstLine(err)}`;
+  }
+}
+
+// The PR's local worktree and branch go once it is merged or closed, unless that would lose commits.
+function cleanUp(from: CleanUp, rec: PrRecord) {
+  const { clone, host, say } = from;
   const step = (name: string, what: string) => say(`${name} — ${what}`);
-  removeWorktree({ clone, host, step }, branch);
-  if (hasUnpushedCommits) return step('clone', `${branch} is kept: its newest commits are not on GitHub`);
-  if (hasBranch(clone, branch)) deleteBranch({ clone, host, step }, branch);
+  const why = whyKept(from, rec);
+  if (why !== null) return step('clone', `${rec.branch} and its worktree are kept: ${why}`);
+  removeWorktree({ clone, host, step }, rec.branch);
+  if (hasBranch(clone, rec.branch)) deleteBranch({ clone, host, step }, rec.branch);
 }
 
 // Whether <main> is in the PR's branch, as the host's mirror last fetched them from GitHub: never the clone's refs,
@@ -122,9 +138,7 @@ export async function upkeepPr({
     if (card.column !== to) {
       await board.moveCard(card.id, to, merged ? `Merged: ${rec.url}` : `PR closed without merging: ${rec.url}`);
     }
-    // Asked again, as stopping the build made its last push.
-    const { phase, hasUnpushedCommits = phase === 'building' } = prs.get(rec.cardId) ?? rec;
-    cleanUp({ clone, host, say, hasUnpushedCommits }, rec.branch);
+    cleanUp({ clone, host, say }, rec);
     prs.drop(rec.cardId);
     say(`${state} — ${rec.url}`);
     return merged ? 'done' : 'backlog';

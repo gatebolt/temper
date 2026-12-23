@@ -190,6 +190,10 @@ export function distrustedConfig(cwd: string, expectedRemote: string) {
   return null;
 }
 
+// What to do about either problem. "Remove it" could be read as the clone, which holds the cards' branches.
+export const cloneRefusal = (problem: string) =>
+  `clone ${problem}; remove that from it, but keep the clone, which can hold unpushed commits`;
+
 // The loop folder's .claude and .claude/worktrees must be real folders: a symlink at either would point the
 // cards' worktrees, and the runner's reads of them, elsewhere. Phrased to follow "loop folder", or null.
 export function worktreesDirProblem(loopFolder: string) {

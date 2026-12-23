@@ -54,6 +54,8 @@ async function setup({ kind = 'ticket', column = 'In Progress', labels = [], che
   git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, 'origin/main']);
   commitFile(worktree, 'thing.txt', 'one\n', 'task one');
   git(['-C', clone, 'push', '-q', 'origin', `${branch}:refs/heads/${branch}`]);
+  // GitHub keeps the pull request's head here, the branch deleted or not.
+  git(['--git-dir', remote, 'update-ref', 'refs/pull/1/head', `refs/heads/${branch}`]);
 
   // A git on the host's PATH that records each argv, then runs the real git.
   const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
@@ -331,14 +333,69 @@ test('a card that waits to land when its pull request is closed is not landing\'
   assert.deepEqual(t.told, ['temper has stopped, as its pull request was closed']);
 });
 
-test('the branch of a closed draft is kept when its last push failed, and the worktree goes', async () => {
+const commitByHand = (t) => commitFile(t.worktree, 'by-hand.txt', 'mine\n', 'a commit by hand');
+
+function assertBothKept(t, why) {
+  assert.ok(t.hasBranch(), 'the branch is kept');
+  assert.ok(existsSync(t.worktree), 'the worktree is kept');
+  const line = `${t.branch} and its worktree are kept: ${why}`;
+  assert.ok(t.lines.some((l) => l.includes(line)), t.lines.join('\n'));
+}
+
+function assertBothRemoved(t) {
+  assert.equal(t.hasBranch(), false, 'the branch is deleted');
+  assert.equal(existsSync(t.worktree), false, 'the worktree is removed');
+}
+
+function deleteBranchOnGithub(t) {
+  git(['--git-dir', t.remote, 'update-ref', '-d', `refs/heads/${t.branch}`]);
+}
+
+for (const [state, phase] of [['CLOSED', 'blocked'], ['CLOSED', 'building'], ['MERGED', 'review']]) {
+  test(`a commit made by hand is kept when a ${phase} pull request is ${state.toLowerCase()}`, async () => {
+    const t = await setup({ phase });
+    commitByHand(t);
+    t.setPr({ state });
+    await t.upkeep();
+    assertBothKept(t, 'it has commits that GitHub lacks');
+  });
+}
+
+test('a squash merge whose branch GitHub deleted is cleaned up', async () => {
+  const t = await setup({ phase: 'review' });
+  moveMain(t, 'thing.txt', 'one\n');
+  deleteBranchOnGithub(t);
+  t.setPr({ state: 'MERGED' });
+  assert.equal(await t.upkeep(), 'done');
+  assertBothRemoved(t);
+});
+
+test('a branch that GitHub is ahead of is cleaned up', async () => {
+  const t = await setup({ phase: 'review' });
+  git(['-C', t.seed, 'fetch', '-q', 'origin', t.branch]);
+  git(['-C', t.seed, 'checkout', '-q', '--detach', `origin/${t.branch}`]);
+  commitFile(t.seed, 'more.txt', 'more\n', 'more on GitHub');
+  git(['-C', t.seed, 'push', '-q', 'origin', `HEAD:refs/heads/${t.branch}`]);
+  t.setPr({ state: 'MERGED' });
+  assert.equal(await t.upkeep(), 'done');
+  assertBothRemoved(t);
+});
+
+test('a commit that the stopped build pushed last is on GitHub, so its branch goes', async () => {
   const t = await setup({ phase: 'building' });
+  commitByHand(t);
   t.setPr({ state: 'CLOSED' });
-  const stopBuild = async () => { t.prs.update(t.card.id, { hasUnpushedCommits: true }); };
+  const stopBuild = async () => { git(['-C', t.clone, 'push', '-q', 'origin', t.branch]); };
   assert.equal(await t.upkeep({ stopBuild }), 'backlog');
-  assert.ok(t.hasBranch());
-  assert.equal(existsSync(t.worktree), false);
-  assert.ok(t.lines.some((line) => line.includes(`${t.branch} is kept: its newest commits are not on GitHub`)), t.lines.join('\n'));
+  assertBothRemoved(t);
+});
+
+test('both are kept when GitHub cannot say what the pull request held', async () => {
+  const t = await setup({ phase: 'review' });
+  git(['--git-dir', t.remote, 'update-ref', '-d', 'refs/pull/1/head']);
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'backlog');
+  assertBothKept(t, 'temper could not compare it with GitHub');
 });
 
 test('a card labelled ready-to-land is left alone', async () => {

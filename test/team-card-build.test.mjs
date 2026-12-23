@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
@@ -208,6 +208,27 @@ test('GitHub out of reach before the worktree is made: made at a later poll', as
   back();
   await t.untilRunning('architect card');
   assert.deepEqual(t.needsYou(), []);
+});
+
+test('a folder where the worktree would go stops the card, and NEEDS YOU says to leave it', async () => {
+  const t = await claimed();
+  const folder = join(t.ctx.clone, '.claude', 'worktrees', 'kan-1-export-csv');
+  mkdirSync(folder, { recursive: true });
+  await t.finish();
+  assert.equal(await t.column(), 'Blocked');
+  assert.deepEqual(t.needsYou(), [
+    [
+      '🔀 temper: Moved to Blocked',
+      '',
+      '✋ **NEEDS YOU**',
+      `**What happened:** temper did not make the card's worktree, as \`${folder}\` is already there. It may hold work, so leave it.`,
+      '**What you can do:**',
+      '- A (recommended): make a new card with the same type and description, and move that one to Ready: it gets a folder of its own',
+      '- B: build it yourself with /temper:work',
+    ].join('\n'),
+  ]);
+  assert.ok(existsSync(folder));
+  assert.deepEqual(t.ran(), []);
 });
 
 test('a crash between saving the story and writing the ticket loses nothing', async () => {

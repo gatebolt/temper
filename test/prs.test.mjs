@@ -29,12 +29,14 @@ test('track records a pr waiting on ci, and persists it', () => {
   assert.deepEqual(readdirSync(join(tmp, 'state')), ['prs.json'], 'no temp file is left');
 });
 
+const FAILURE = { message: 'no', count: 1, since: 0, blocked: false };
+
 test('tracking a card again waits on ci again, keeping what is known but the empty checks', () => {
   const prs = prStore(file);
   prs.track(rec());
-  prs.update('c1', { hasUnpushedCommits: true, noneSeen: 1, phase: 'review' });
+  prs.update('c1', { failure: FAILURE, noneSeen: 1, phase: 'review' });
   prs.track(rec({ number: 7 }));
-  assert.deepEqual(prs.all(), [{ ...rec(), hasUnpushedCommits: true, phase: 'ci' }]);
+  assert.deepEqual(prs.all(), [{ ...rec(), failure: FAILURE, phase: 'ci' }]);
 });
 
 test('a draft is tracked as building, and tracking it again without a phase waits on ci', () => {

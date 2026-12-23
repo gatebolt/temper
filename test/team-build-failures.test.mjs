@@ -5,6 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { landCard } from '../lib/land.ts';
+import { keepPullHeads } from './helpers/git-fixture.mjs';
 import { prStore } from '../lib/prs.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
@@ -60,7 +61,6 @@ describe('the last push', { concurrency: 4 }, () => {
     assert.equal(git(t.host.remote, 'rev-parse', BRANCH), git(t.worktree, 'rev-parse', 'HEAD'));
     assert.match(t.comment('STATUS'), /\*\*Pull request:\*\* https:\/\/github\.com\/o\/r\/pull\/1/);
     assert.doesNotMatch(t.comment('STATUS'), ONLY_IN_THE_CLONE);
-    assert.equal(prStore(t.o.paths.prs).get(t.task.id).hasUnpushedCommits, false);
   });
 
   for (const [what, spoil, reason] of [
@@ -79,7 +79,6 @@ describe('the last push', { concurrency: 4 }, () => {
       assert.match(needsYou, /The watcher was told to stop\./);
       assert.match(needsYou, ONLY_IN_THE_CLONE);
       assert.match(needsYou, reason);
-      assert.equal(prStore(t.o.paths.prs).get(t.task.id).hasUnpushedCommits, true);
     });
 
     test(`that fails as ${what} is a step on STATUS when the user moved the card`, async () => {
@@ -142,8 +141,10 @@ describe('commits that no push took to GitHub are kept when the pull request end
   const atWork = (t) => ({ board: t.ctx.board, host: t.ctx.host, clone: t.ctx.clone, prs: prStore(t.o.paths.prs),
     home: t.o.home, secrets: t.o.secrets, ...cardSpeaker(t.o, t.ctx) });
   const tipInClone = (t) => git(t.ctx.clone, 'rev-parse', `refs/heads/${BRANCH}`);
-  const endPullRequest = (t, state) =>
+  const endPullRequest = (t, state) => {
+    keepPullHeads(t.host.remote, t.github.state().prs);
     t.github.setState({ prs: t.github.state().prs.map((pr) => ({ ...pr, state })) });
+  };
 
   for (const state of ['MERGED', 'CLOSED']) {
     test(`${state} after the watcher was killed during the build`, async () => {

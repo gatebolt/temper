@@ -3,10 +3,10 @@ import { costOver } from '../watch/card-state.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
-import { makeWorktree } from './card-worktree.ts';
+import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { close } from './closing.ts';
 import { nextStep, type Progress, type RoleStep } from './core/decisions/next-step.ts';
-import { stopped, withDetails } from './core/decisions/stops.ts';
+import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { startInstall } from './install.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
@@ -68,6 +68,8 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
 }
 
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
+  const taken = folderInTheWay(ctx, build.names);
+  if (taken !== null) return blocked(worktreeFolderTaken(taken));
   const worktree = makeWorktree(ctx, build.names);
   return { phase: { kind: 'checked-out' }, changes: { worktree, backup: build.startBackup(worktree) } };
 }

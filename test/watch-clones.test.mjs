@@ -48,7 +48,7 @@ test('a clone off main, or with a command in its git config, waits; the command 
   git(['-C', t.clone(), 'config', 'core.fsmonitor', hook]);
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(existsSync(marker), false);
-  assert.match(t.events(), /^watch: waiting — KAN \(o\/app\): clone git config has core\.fsmonitor; remove it$/m);
+  assert.match(t.events(), /^watch: waiting — KAN \(o\/app\): clone git config has core\.fsmonitor; remove that from it, but keep the clone, which can hold unpushed commits$/m);
   git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
   git(['-C', t.clone(), 'checkout', '-q', '-b', 'side']);
   assert.equal(await runCycle(t.opts), 'idle');
@@ -88,7 +88,7 @@ test('status.json names each board whose clone or mirror can not be opened, with
   assert.deepEqual(await skipped(), kan('clone is not on main', `git -C "${t.clone()}" switch main`));
   git(['-C', t.clone(), 'checkout', '-q', 'main']);
   git(['-C', t.clone(), 'config', 'core.fsmonitor', '/nonexistent/hook']);
-  assert.deepEqual(await skipped(), kan('clone git config has core.fsmonitor; remove it', null));
+  assert.deepEqual(await skipped(), kan('clone git config has core.fsmonitor; remove that from it, but keep the clone, which can hold unpushed commits', null));
   git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
   const mirror = mirrorDir(t.home, 'o/app');
   git(['--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);

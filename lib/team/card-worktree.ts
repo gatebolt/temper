@@ -50,12 +50,18 @@ export function existingBranch(ctx: Ctx, ticket: string): string | null {
   return inClone ?? branchesOnGithub(ctx).find((branch) => isTicketBranch(branch, ticket)) ?? null;
 }
 
-export function makeWorktree(ctx: Ctx, names: CardNames): CardWorktree {
+const worktreeFolder = (ctx: Ctx, { slug }: CardNames) => path.join(ctx.clone, '.claude', 'worktrees', slug);
+
+export function folderInTheWay(ctx: Ctx, names: CardNames): string | null {
   refuseUnsafeClone(ctx);
-  const folder = path.join(ctx.clone, '.claude', 'worktrees', names.slug);
-  if (lstatSync(folder, { throwIfNoEntry: false })) {
-    throw new Error(`${folder} is already there and may hold work, so leave it: a new card gets a folder of its own`);
-  }
+  const folder = worktreeFolder(ctx, names);
+  return lstatSync(folder, { throwIfNoEntry: false }) ? folder : null;
+}
+
+export function makeWorktree(ctx: Ctx, names: CardNames): CardWorktree {
+  const taken = folderInTheWay(ctx, names);
+  if (taken !== null) throw new Error(`${taken} is already there`);
+  const folder = worktreeFolder(ctx, names);
   safeGit(ctx.clone, ['branch', names.branch, fetchNewestMain(ctx)]);
   try {
     safeGit(ctx.clone, ['worktree', 'add', '-q', folder, names.branch]);

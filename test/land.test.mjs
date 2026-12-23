@@ -155,7 +155,7 @@ test('a ticket is pushed and a PR opened', async () => {
   assert.ok(!card.labels.includes('ready-to-land'));
   assert.ok(t.comments().some((c) => c.includes('https://github.com/o/app/pull/1')), t.comments().join('\n'));
   assert.deepEqual(t.prs.all(), [{ cardId: t.card.id, projectId: t.project.id, repo: 'o/app', number: 1,
-    url: 'https://github.com/o/app/pull/1', branch: t.branch, kind: 'ticket', hasUnpushedCommits: false, phase: 'ci' }]);
+    url: 'https://github.com/o/app/pull/1', branch: t.branch, kind: 'ticket', phase: 'ci' }]);
   assert.ok(existsSync(t.worktree), 'the ticket keeps its worktree until its PR is merged');
   assert.equal(t.scratchLeft(), false, 'the scratch clone is removed');
 });
@@ -185,9 +185,10 @@ function trackDraft(t) {
   state.prs.push({ number: 5, head: t.branch, base: 'main', url: 'https://github.com/o/app/pull/5', state: 'OPEN',
     checks: [], title: 'feat(KAN-1): add thing', body: 'old', draft: true });
   writeFileSync(t.stateFile, JSON.stringify(state));
+  // GitHub keeps the pull request's head here.
+  git(['--git-dir', t.remote, 'update-ref', 'refs/pull/5/head', t.onRemote(`refs/heads/${t.branch}`) ?? 'refs/heads/main']);
   t.prs.track({ cardId: t.card.id, projectId: t.project.id, repo: 'o/app', number: 5,
-    url: 'https://github.com/o/app/pull/5', branch: t.branch, kind: 'ticket', phase: 'building',
-    hasUnpushedCommits: true });
+    url: 'https://github.com/o/app/pull/5', branch: t.branch, kind: 'ticket', phase: 'building' });
 }
 
 const setDraft = (t, changes) => {
@@ -203,7 +204,7 @@ test('the open draft gets its title and text and is marked ready', async () => {
   assert.deepEqual(t.prCreates(), []);
   assert.equal(result.pr.number, 5);
   assert.match((await t.getCard()).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/5$/m);
-  assert.deepEqual(t.prs.all().map((r) => [r.number, r.phase, r.hasUnpushedCommits]), [[5, 'ci', false]]);
+  assert.deepEqual(t.prs.all().map((r) => [r.number, r.phase]), [[5, 'ci']]);
   const [pr] = t.ghState().prs;
   assert.deepEqual([pr.draft, pr.title], [false, 'feat(KAN-1): add thing']);
   assert.match(pr.body, /^- Adds the thing\.\n[^]*\n\nTemper-Card: KAN-1\nTemper-Sessions: s1\n$/);
@@ -251,7 +252,6 @@ test('a draft closed while the gates run keeps its branch when GitHub lacks its 
   pushFromClone(t);
   commitFile(t.worktree, 'last.txt', 'last\n', 'the last commit');
   trackDraft(t);
-  t.prs.update(t.card.id, { hasUnpushedCommits: false });
   const tip = t.tipInClone();
   await landWhileTheDraftCloses(t);
   assert.equal(await t.upkeep(), 'backlog');
@@ -273,7 +273,6 @@ test('a pull request merged after somebody else pushed keeps the commits that te
   pushSomebodysCommit(t);
   commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
   trackDraft(t);
-  t.prs.update(t.card.id, { hasUnpushedCommits: false });
   const tip = t.tipInClone();
   assert.equal((await t.land()).ok, false);
   setDraft(t, { state: 'MERGED' });

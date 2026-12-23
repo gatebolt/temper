@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { distrustedConfig, realish, safeGit, worktreesDirProblem } from '../safe-git.ts';
+import { cloneRefusal, distrustedConfig, realish, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import type { Ctx } from '../watch/types.ts';
 
 export type MadeWorktree = { path: string; gitFolder: string };
@@ -11,9 +11,9 @@ export function madeWorktreeAt(folder: string): MadeWorktree {
 
 export function refuseUnsafeClone({ clone, host }: Ctx): void {
   const problem = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
-  if (problem) throw new Error(`clone ${problem}; remove it`);
+  if (problem) throw new Error(cloneRefusal(problem));
   if (gitFoldersOf(clone).shared !== gitFolderIn(clone)) {
-    throw new Error(`clone ${clone} uses the .git of another repo; remove it`);
+    throw new Error(`clone ${clone} uses the .git of another repo; move it elsewhere, as its worktrees may hold work`);
   }
 }
 

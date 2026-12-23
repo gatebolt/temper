@@ -387,8 +387,6 @@ async function pushTicket(land: Land, branch: string): Promise<Pr> {
   const { card, host, main, prs } = land;
   const scratch = makeScratch(land);
   const tip = checkoutBranch(land, scratch, branch);
-  const isOnGithub = isAncestor(land.sg, scratch, tip, `refs/remotes/origin/${branch}`);
-  prs.update(card.id, { hasUnpushedCommits: !isOnGithub });
   await land.tell(card, runsTheGates());
   await gate(land, scratch, branch);
   const tracked = prs.get(card.id);
@@ -396,7 +394,6 @@ async function pushTicket(land: Land, branch: string): Promise<Pr> {
   const state = tracked && host.prState(tracked.number);
   if (state === 'merged' || state === 'closed') throw new PullRequestEnded(state);
   host.push(tip, branch);
-  prs.update(card.id, { hasUnpushedCommits: false });
   const text = { title: prTitle(card),
     body: withTrailers(reviewSummary(card.description), { card: card.ticket, sessions: land.sessions }) };
   const open = tracked?.branch === branch ? tracked : openPrOf(host, branch);
@@ -581,7 +578,6 @@ async function finishTicket(land: Land, branch: string, pr: Pr): Promise<LandRes
   await recordPr(board, card, pr.url, version);
   prs.track({
     cardId: card.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch, kind: 'ticket',
-    hasUnpushedCommits: false,
   });
   await land.tell(card, waitsForChecks(pr.url));
   await board.unlabel(card.id, LABEL.readyToLand);

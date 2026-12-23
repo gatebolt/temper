@@ -82,7 +82,7 @@ test('a clone config planted while the project branch is made is refused before 
   await runCycle(t.opts);
   assert.deepEqual(intoAfter, []);
   assert.deepEqual(targets, []);
-  assert.match(t.events(), /^watch: note — landing KAN-3 failed: clone git config has core\.fsmonitor; remove it$/m);
+  assert.match(t.events(), /^watch: note — landing KAN-3 failed: clone git config has core\.fsmonitor; remove that from it, but keep the clone, which can hold unpushed commits$/m);
 });
 
 test('a project branch already on GitHub is kept, even after the Initiative is renamed', async () => {

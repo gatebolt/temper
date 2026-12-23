@@ -4,8 +4,6 @@ import path from 'node:path';
 // A record: { cardId, projectId, repo, number, url, branch, kind: 'ticket' | 'project',
 // phase: 'building' | 'ci' | 'review' | 'blocked', noneSeen, failure }. 'building' is a draft whose card is
 // still being built. `failure` is the upkeep failure repeating now: { message, count, since, blocked }.
-// `hasUnpushedCommits`: the clone's branch is the only one with the card's newest commits, as the last push failed or
-// the land has not pushed them yet. Not known while the phase is 'building' and nothing is written.
 export type PrRecord = {
   cardId: string;
   projectId: string;
@@ -16,7 +14,6 @@ export type PrRecord = {
   kind: 'ticket' | 'project';
   phase: 'building' | 'ci' | 'review' | 'blocked';
   noneSeen?: number;
-  hasUnpushedCommits?: boolean;
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
 

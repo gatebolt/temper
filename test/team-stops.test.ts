@@ -12,8 +12,8 @@ import { startLines } from './helpers/handoff-text.ts';
 
 const { stopAfter, stopped, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
-const START_AGAIN =
-  "start again: make a new card with the same type and description, and move that one to Ready. This card's branch keeps its commits";
+const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
+const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const OPTIONS = [`finish it yourself from the branch ${BRANCH}`, START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
@@ -187,6 +187,7 @@ test('no NEEDS YOU advises deleting anything', () => {
     stopAfter: [stopFor('architect', { kind: 'died' })],
     stopped: [stopped('It failed.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
+    worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],
     pullRequestStopped: [stops.pullRequestStopped('It failed.', BRANCH)],
     othersPushed: [null, '/clone/wt'].map((wt) => stops.othersPushed('It failed.', BRANCH, wt)),
     othersPushedWhileBuilding: [null, '/clone/wt'].map((wt) => stops.othersPushedWhileBuilding('No.', BRANCH, wt)),
@@ -211,6 +212,14 @@ test('no NEEDS YOU advises deleting anything', () => {
     assert.ok(needs);
     assert.doesNotMatch(needsYouText(needs), /delet|remov|prune|branch -d/i);
   }
+});
+
+test('a folder where the worktree would go is left, and the card is made again', () => {
+  assert.deepEqual(stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x'), {
+    happened:
+      "temper did not make the card's worktree, as `/clone/.claude/worktrees/kan-1-x` is already there. It may hold work, so leave it.",
+    options: [`${NEW_CARD}: it gets a folder of its own`, 'build it yourself with /temper:work'],
+  });
 });
 
 test('a Story in Ready that stands alone can be built', () => {

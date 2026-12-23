@@ -17,6 +17,7 @@ const GITHUB_REFS = '+refs/heads/*:refs/remotes/origin/*';
 const ORIGIN_REFS = '+refs/remotes/origin/*:refs/remotes/origin/*';
 // Where a branch taken from a clone waits in the mirror for its push.
 const INCOMING = 'refs/temper/incoming';
+const PULL_HEADS = 'refs/temper/pulls';
 const LOG_LINES = 200;
 // The mirror's whole config as `git init --bare` writes it, with no user config: the keys and the values each may
 // have. Any other key, or value, was written by someone else.
@@ -163,6 +164,7 @@ export type GitHost = {
   take(dir: string, branch: string): string;
   push(sha: string, branch: string): void;
   pushBranch(dir: string, branch: string): void;
+  hasEveryCommit(dir: string, branch: string, number: number): boolean;
   ensureClone(dir: string, main: string): void;
   createBranch(from: string, branch: string): void;
   findPr(head: string): { number: number; url: string; state: string } | null;
@@ -249,10 +251,21 @@ export function githubHost({
     netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`], pushFailureKind);
   };
 
+  // Whether GitHub has every commit on `dir`'s branch: on one of its branches, or under the pull request's head, which
+  // it keeps once the branch is deleted or squashed.
+  const hasEveryCommit = (dir: string, branch: string, number: number) => {
+    fetch();
+    const head = `${PULL_HEADS}/${number}`;
+    netGit(['fetch', '-q', '--no-tags', remote, `+refs/pull/${number}/head:${head}`]);
+    const tip = take(dir, branch);
+    return inMirror(['rev-list', '--max-count=1', tip, '--not', '--remotes=origin', head]) === '';
+  };
+
   return {
     repo,
     remote,
     mirror,
+    hasEveryCommit,
     defaultBranch: () => run(['repo', 'view', repo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']).trim(),
     fetch,
     fetchInto,

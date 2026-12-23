@@ -22,8 +22,9 @@ const LATER_TYPES = new Map([
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
 const GIT_WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
-// A new card gets a branch of its own. temper cannot tell whether this one holds commits that are nowhere else.
-const START_AGAIN = `start again: make a new card with the same type and description, and move that one to ${COLUMN.ready}. This card's branch keeps its commits`;
+// A new card gets a branch and a folder of its own, so what this one has is left alone.
+const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
+const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
   happened:
@@ -44,6 +45,13 @@ export function stopped(happened: string, branch: string): NeedsYou {
 
 export function notStarted(happened: string): NeedsYou {
   return { happened, options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF] };
+}
+
+export function worktreeFolderTaken(folder: string): NeedsYou {
+  return {
+    happened: `temper did not make the card's worktree, as \`${folder}\` is already there. It may hold work, so leave it.`,
+    options: [`${NEW_CARD}: it gets a folder of its own`, BUILD_IT_YOURSELF],
+  };
 }
 
 export function pullRequestStopped(happened: string, branch: string): NeedsYou {

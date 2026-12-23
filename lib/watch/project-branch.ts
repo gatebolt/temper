@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { distrustedConfig, runGit } from '../safe-git.ts';
+import { cloneRefusal, distrustedConfig, runGit } from '../safe-git.ts';
 import { COLUMN, isTicket, topOf } from '../workflow.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
@@ -45,7 +45,7 @@ function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
   ctx.host.fetch();
   // A card session may have put a command in the clone's config since openClone checked it.
   const risky = distrustedConfig(ctx.clone, ctx.host.remote);
-  if (risky) throw new Error(`clone ${risky}; remove it`);
+  if (risky) throw new Error(cloneRefusal(risky));
   ctx.host.fetchInto(ctx.clone);
   o.post(`${initiative.ticket} watch: project branch — ${branch} from ${ctx.main}`);
   return branch;

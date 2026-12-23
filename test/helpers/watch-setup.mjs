@@ -9,7 +9,7 @@ import { hermeticEnv, hermeticGit, sealProcessEnv } from './hermetic.mjs';
 import { IDENTITY } from './board-fixture.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
 import { gate } from './role-rig.mjs';
-import { makeBare, makeRepo } from './git-fixture.mjs';
+import { makeBare, makeRepo, keepPullHeads } from './git-fixture.mjs';
 import { DESCRIPTION, DONE, REPO_FILES, TITLE } from './build-rig.mjs';
 import { fakeClaude } from './fake-claude.mjs';
 import { fakeGh, fakeGhEnv } from './fake-gh.mjs';
@@ -181,7 +181,10 @@ export async function setup({
     labelsNow: (key) => fake.state.taskLabels.filter((l) => l.taskId === tasks[key].id).map(({ name }) => name),
     comment: (key, title) => t.comments(key).filter((text) => text.includes(`**${title}**`)).join('\n'),
     needsYou: (key) => t.comments(key).filter((text) => text.includes('**NEEDS YOU**')),
-    setGh: (changes, repo = 'o/app') => writeFileSync(repos[repo].stateFile, JSON.stringify({ ...t.ghState(repo), ...changes })),
+    setGh: (changes, repo = 'o/app') => {
+      keepPullHeads(repos[repo].remote, changes.prs ?? []);
+      writeFileSync(repos[repo].stateFile, JSON.stringify({ ...t.ghState(repo), ...changes }));
+    },
     cardState: (ticket) => JSON.parse(readFileSync(join(state, 'cards', `${ticket}.json`), 'utf8')),
     status: () => JSON.parse(readFileSync(join(state, 'status.json'), 'utf8')),
     ghState: (repo = 'o/app') => JSON.parse(readFileSync(repos[repo].stateFile, 'utf8')),

@@ -2,7 +2,7 @@ import type { LinkedBoard } from '../board.ts';
 import { MirrorRefusal } from '../githost/github.ts';
 import type { GitHost } from '../githost/github.ts';
 import { cloneDir } from '../paths.ts';
-import { cloneProblem, distrustedConfig, safeGit, worktreesDirProblem } from '../safe-git.ts';
+import { cloneRefusal, cloneProblem, distrustedConfig, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import { shellWord } from '../shell-words.ts';
 import { firstLine } from './text.ts';
 import type { Options } from './types.ts';
@@ -41,7 +41,7 @@ export function openClone(o: Options, project: LinkedBoard): Opened {
   try {
     host.ensureClone(clone, main);
     const risky = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
-    if (risky) return { problem: `clone ${risky}; remove it` };
+    if (risky) return { problem: cloneRefusal(risky) };
     host.fetchInto(clone);
   } catch (err) {
     return { problem: firstLine(err) };
