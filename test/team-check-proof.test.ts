@@ -18,7 +18,7 @@ const CODE_FILE = 'lib/csv.ts';
 const TEST = `node --test ${TEST_FILE}`;
 const FAILED_KEY = 'test-failed-before-code';
 const PASSED_KEY = 'test-passed-after-code';
-const NO_CHANGES: Changes = { before: [], after: [], leftBehind: [] };
+const NO_CHANGES: Changes = { changedBeforeRun: [], differsInCommit: [], leftUncommitted: [] };
 
 function run(exit: LoggedExit, changes: Partial<Changes> = {}, command = TEST, folder = '/w'): Run {
   return { command, exit, folder, changes: { ...NO_CHANGES, ...changes } };
@@ -34,8 +34,8 @@ function withoutFolder(exit: LoggedExit, command = TEST): Run {
   return { command, exit, folder: null, problem: PROBLEM };
 }
 
-const FAILED_FIRST = run('failed', { before: [TEST_FILE], after: [CODE_FILE] });
-const PASSED_LAST = run('passed', { before: [CODE_FILE, TEST_FILE] });
+const FAILED_FIRST = run('failed', { changedBeforeRun: [TEST_FILE], differsInCommit: [CODE_FILE] });
+const PASSED_LAST = run('passed', { changedBeforeRun: [CODE_FILE, TEST_FILE] });
 
 function proofOf(key: string, mustExit: CommandProof['mustExit'], command = TEST): CommandProof {
   return { key, command, mustExit };
@@ -56,7 +56,7 @@ function stuck(command: string): StuckHandoff {
 
 function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Evidence {
   const skills = ROLES.flatMap((role) => ROLE_SPECS[role].skills);
-  return { runs, skills, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', lostRuns: null, ...changes };
+  return { runs, skills, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', whyRunsWereLost: null, ...changes };
 }
 
 const NOTHING_SAVED: ProofProblem = {
@@ -181,7 +181,7 @@ refuses(
   `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}, test/b.test.ts): with the code undone, run one of them so that it fails, then put the code back`,
   {
     what: 'a failing command that names no test file',
-    runs: [run('failed', { before: [TEST_FILE] }, 'npm test')],
+    runs: [run('failed', { changedBeforeRun: [TEST_FILE] }, 'npm test')],
     proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
     given: { testFiles: [TEST_FILE, 'test/b.test.ts'] },
   },
@@ -189,14 +189,17 @@ refuses(
 for (const command of [`cd test && ${TEST}`, 'node --test csv.test.ts', `node --tset ${TEST_FILE}`]) {
   refuses(`${PASSED_KEY}: ${command} ${NEVER_PASSED}`, {
     what: `${command}, which never ran the test`,
-    runs: [run('failed', { before: [TEST_FILE] }, command), run('failed', { before: [CODE_FILE, TEST_FILE] }, command)],
+    runs: [
+      run('failed', { changedBeforeRun: [TEST_FILE] }, command),
+      run('failed', { changedBeforeRun: [CODE_FILE, TEST_FILE] }, command),
+    ],
     proof: [proofOf(FAILED_KEY, 'fail', command), proofOf(PASSED_KEY, 'pass', command)],
   });
 }
 for (const command of ['cd packages/a && node --test test/x.test.ts', 'pnpm --filter a test test/x.test.ts']) {
   accepts({
     what: `${command} names packages/a/test/x.test.ts`,
-    runs: [run('failed', { before: ['packages/a/test/x.test.ts'] }, command)],
+    runs: [run('failed', { changedBeforeRun: ['packages/a/test/x.test.ts'] }, command)],
     proof: [proofOf(FAILED_KEY, 'fail', command)],
     given: { testFiles: ['packages/a/test/x.test.ts'] },
   });
@@ -213,7 +216,7 @@ refuses(
 const SECOND_TEST = 'node --test test/b.test.ts';
 const TWO_TESTS = [TEST_FAILED, proofOf(FAILED_KEY, 'fail', SECOND_TEST)];
 const TWO_TEST_FILES = { testFiles: [TEST_FILE, 'test/b.test.ts'] };
-const SECOND_FAILED_AFTER_CODE = run('failed', { before: [CODE_FILE, 'test/b.test.ts'] }, SECOND_TEST);
+const SECOND_FAILED_AFTER_CODE = run('failed', { changedBeforeRun: [CODE_FILE, 'test/b.test.ts'] }, SECOND_TEST);
 accepts({
   what: 'a second test that failed after the first code',
   runs: [FAILED_FIRST, SECOND_FAILED_AFTER_CODE],
@@ -224,7 +227,7 @@ refuses(
   `${FAILED_KEY}: ${CODE_FILE} had already changed when ${SECOND_TEST} failed: undo the code, run the test so that it fails, then put the code back`,
   {
     what: 'no test that failed before the code, only one that ran before it was written',
-    runs: [run('failed'), run('failed', { before: ['lib/a.ts', TEST_FILE] }), SECOND_FAILED_AFTER_CODE],
+    runs: [run('failed'), run('failed', { changedBeforeRun: ['lib/a.ts', TEST_FILE] }), SECOND_FAILED_AFTER_CODE],
     proof: TWO_TESTS,
     given: TWO_TEST_FILES,
   },
@@ -234,7 +237,7 @@ refuses(
   `${PASSED_KEY}: ${CODE_FILE} is not the same in the commit as when ${TEST} ran: commit your work or undo that change, then run ${TEST} again`,
   {
     what: 'work changed after its last pass',
-    runs: [run('passed', { after: ['lib/a.ts'] }), run('passed', { after: [CODE_FILE] })],
+    runs: [run('passed', { differsInCommit: ['lib/a.ts'] }), run('passed', { differsInCommit: [CODE_FILE] })],
   },
 );
 const GATE_PASSED = proofOf('gates', 'pass', 'pnpm lint');
@@ -242,16 +245,16 @@ refuses(
   `gates: ${CODE_FILE} is not the same in the commit as when pnpm lint ran: commit your work or undo that change, then run pnpm lint again`,
   {
     what: 'a gate that ran before the last change',
-    runs: [run('passed', { after: [CODE_FILE] }, 'pnpm lint')],
+    runs: [run('passed', { differsInCommit: [CODE_FILE] }, 'pnpm lint')],
     proof: [GATE_PASSED],
     role: 'check',
   },
 );
 
-const LEFT_BEHIND = { leftBehind: ['coverage/index.html'] };
+const LEFT_UNCOMMITTED = { leftUncommitted: ['coverage/index.html'] };
 accepts({
   what: 'a gate beside a file an earlier gate left',
-  runs: [run('passed', LEFT_BEHIND, 'pnpm lint')],
+  runs: [run('passed', LEFT_UNCOMMITTED, 'pnpm lint')],
   proof: [GATE_PASSED],
   role: 'check',
 });
@@ -259,7 +262,7 @@ refuses(
   `${PASSED_KEY}: coverage/index.html was there when ${TEST} passed, but it is not in the commit: commit it or delete it, then run ${TEST} again`,
   {
     what: "an Engineer's file that is not committed, though an older run was without it",
-    runs: [run('passed', { after: [CODE_FILE] }), run('passed', LEFT_BEHIND)],
+    runs: [run('passed', { differsInCommit: [CODE_FILE] }), run('passed', LEFT_UNCOMMITTED)],
   },
 );
 
@@ -267,8 +270,8 @@ const CHORE = { cardType: 'chore', testFiles: [] } as const;
 accepts({
   what: 'a chore with no tests whose command passed before and after',
   runs: [
-    run('passed', { after: [CODE_FILE] }, 'pnpm typecheck'),
-    run('passed', { before: [CODE_FILE] }, 'pnpm typecheck'),
+    run('passed', { differsInCommit: [CODE_FILE] }, 'pnpm typecheck'),
+    run('passed', { changedBeforeRun: [CODE_FILE] }, 'pnpm typecheck'),
   ],
   proof: [proofOf(PASSED_KEY, 'pass', 'pnpm typecheck')],
   given: CHORE,
@@ -277,7 +280,10 @@ refuses(
   `${PASSED_KEY}: ${TEST} did not pass before lib/a.ts changed: undo your changes, run it, then put them back, or, when it needs a file you added, do that with an existing test or a command such as type checking`,
   {
     what: 'a chore whose test first passed after a change',
-    runs: [run('passed', { before: ['lib/a.ts'], after: [CODE_FILE] }), run('passed', { before: [CODE_FILE] })],
+    runs: [
+      run('passed', { changedBeforeRun: ['lib/a.ts'], differsInCommit: [CODE_FILE] }),
+      run('passed', { changedBeforeRun: [CODE_FILE] }),
+    ],
     given: CHORE,
   },
 );
@@ -295,13 +301,13 @@ for (const [what, proof, runs, given] of [
   [
     'a passing test with nothing saved',
     TEST_PASSED,
-    [withoutChanges('passed'), run('passed', { after: [CODE_FILE] })],
+    [withoutChanges('passed'), run('passed', { differsInCommit: [CODE_FILE] })],
     {},
   ],
   [
-    'a file left behind, beside a run with nothing saved',
+    'a file left uncommitted, beside a run with nothing saved',
     TEST_PASSED,
-    [withoutChanges('passed'), run('passed', LEFT_BEHIND)],
+    [withoutChanges('passed'), run('passed', LEFT_UNCOMMITTED)],
     {},
   ],
   ["a chore's first run with nothing saved", TEST_PASSED, [withoutChanges('passed'), PASSED_LAST], CHORE],
@@ -360,7 +366,7 @@ for (const role of ROLES) {
       assert.ok('kind' in handoff && handoff.kind === 'done');
       const testFiles = ['test/export-csv.test.ts'];
       const runs = handoff.proof.map(({ command, mustExit }) =>
-        run(EXIT_OF[mustExit], mustExit === 'fail' ? { before: testFiles } : {}, command),
+        run(EXIT_OF[mustExit], mustExit === 'fail' ? { changedBeforeRun: testFiles } : {}, command),
       );
       const { skills } = ROLE_SPECS[role];
       assert.equal(proofProblem(handoff, evidence(runs, { skills, testFiles, cardType: facts.cardType })), null);
@@ -369,12 +375,19 @@ for (const role of ROLES) {
 }
 
 const LOST = 'earlier session s0 may hold the proof, but it has no log';
-accepts({ what: 'proof found though runs were lost', runs: [FAILED_FIRST, PASSED_LAST], given: { lostRuns: LOST } });
-finds({ brokenTool: LOST }, { what: 'a run that may be among the lost ones', runs: [], given: { lostRuns: LOST } });
+accepts({
+  what: 'proof found though runs were lost',
+  runs: [FAILED_FIRST, PASSED_LAST],
+  given: { whyRunsWereLost: LOST },
+});
+finds(
+  { brokenTool: LOST },
+  { what: 'a run that may be among the lost ones', runs: [], given: { whyRunsWereLost: LOST } },
+);
 refuses('the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again', {
   what: 'a skill not loaded, whatever runs were lost',
   runs: [PASSED_LAST],
-  given: { skills: ['superpowers:test-driven-development'], lostRuns: LOST },
+  given: { skills: ['superpowers:test-driven-development'], whyRunsWereLost: LOST },
 });
 refuses(
   `${FAILED_KEY}: ${JOINED} runs several commands, so another one may have failed: list the one that fails, alone`,
@@ -382,10 +395,10 @@ refuses(
     what: 'joined commands that must fail, whatever runs were lost',
     runs: [],
     proof: [proofOf(FAILED_KEY, 'fail', JOINED)],
-    given: { lostRuns: LOST },
+    given: { whyRunsWereLost: LOST },
   },
 );
-for (const [what, lostRuns] of [
+for (const [what, whyRunsWereLost] of [
   ['with every run read', null],
   ['with runs lost', LOST],
 ] as const) {
@@ -395,10 +408,10 @@ for (const [what, lostRuns] of [
       what: `a command that names no test file and has no run, ${what}`,
       runs: [],
       proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
-      given: { lostRuns },
+      given: { whyRunsWereLost },
     },
   );
 }
 test('broken tool: a stuck command that may be among the lost runs', () => {
-  assert.deepEqual(proofProblem(stuck('pnpm install'), evidence([], { lostRuns: LOST })), { brokenTool: LOST });
+  assert.deepEqual(proofProblem(stuck('pnpm install'), evidence([], { whyRunsWereLost: LOST })), { brokenTool: LOST });
 });

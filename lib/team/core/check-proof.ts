@@ -7,15 +7,12 @@ import { GATES } from './roles/check.ts';
 import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
 import type { CardType, CommandProof, DoneHandoff, Refusal, StuckHandoff } from './types.ts';
 
-// `before`: changed between the round's start and the run.
-// `after`: not the same in the commit as at the run, leaving out the files in `leftBehind`.
-// `leftBehind`: there at the run, in neither the round's start nor the commit.
 export type Changes = {
-  before: readonly string[];
-  after: readonly string[];
-  leftBehind: readonly string[];
+  changedBeforeRun: readonly string[];
+  differsInCommit: readonly string[];
+  leftUncommitted: readonly string[];
 };
-// The folder and the changes come from what the hook saved before the run, `problem` says why there are no changes.
+// folder is where the command started: the log often says where it ended.
 export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
   ({ folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string });
 export type Evidence = {
@@ -24,8 +21,7 @@ export type Evidence = {
   testFiles: readonly string[];
   cardType: CardType;
   worktree: string;
-  // Why some of the round's runs could not be read, or null when all were.
-  lostRuns: string | null;
+  whyRunsWereLost: string | null;
 };
 export type ProofProblem = Refusal | { brokenTool: string };
 
@@ -56,8 +52,10 @@ export function proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evid
   return problemUnder(RULES_WITHOUT_RUNS) ?? unlessRunsWereLost(problemUnder(RULES_ABOUT_RUNS), evidence);
 }
 
-function unlessRunsWereLost(problem: ProofProblem | null, { lostRuns }: Evidence): ProofProblem | null {
-  return problem !== null && 'refused' in problem && lostRuns !== null ? { brokenTool: lostRuns } : problem;
+function unlessRunsWereLost(problem: ProofProblem | null, { whyRunsWereLost }: Evidence): ProofProblem | null {
+  return problem !== null && 'refused' in problem && whyRunsWereLost !== null
+    ? { brokenTool: whyRunsWereLost }
+    : problem;
 }
 
 export function isRunOf(
@@ -139,7 +137,8 @@ function oneTestFailedBeforeTheCodeChanged(handoff: DoneHandoff, evidence: Evide
     .flatMap((proof) => provingRuns(proof, evidence))
     .filter((run) => !isRecorded(run) || testHadChanged(run, evidence));
   if (failures.length === 0) return null;
-  const codeBefore = ({ changes }: RecordedRun) => changes.before.filter((file) => !evidence.testFiles.includes(file));
+  const codeBefore = ({ changes }: RecordedRun) =>
+    changes.changedBeforeRun.filter((file) => !evidence.testFiles.includes(file));
   return needOneRun(
     failures,
     (run) => codeBefore(run).length === 0,
@@ -151,7 +150,7 @@ function nothingChangedAfterTheLastRun(handoff: DoneHandoff, evidence: Evidence)
   const mustMatchTheCommit = [...proofUnder(TEST_PASSED.key, handoff.proof), ...proofUnder(GATES.key, handoff.proof)];
   return firstProblem(mustMatchTheCommit, (proof) =>
     needOneRun(provingRuns(proof, evidence), nothingChangedAfter, ({ changes }) =>
-      refusals.commitDiffersFromRun(proof, changes.after[0]),
+      refusals.commitDiffersFromRun(proof, changes.differsInCommit[0]),
     ),
   );
 }
@@ -160,8 +159,8 @@ function nothingWasLeftUncommitted(handoff: DoneHandoff, evidence: Evidence): Pr
   return firstProblem(proofUnder(TEST_PASSED.key, handoff.proof), (proof) =>
     needOneRun(
       provingRuns(proof, evidence).filter((run) => !isRecorded(run) || nothingChangedAfter(run)),
-      ({ changes }) => changes.leftBehind.length === 0,
-      ({ changes }) => refusals.leftUncommitted(proof, changes.leftBehind[0]),
+      ({ changes }) => changes.leftUncommitted.length === 0,
+      ({ changes }) => refusals.leftUncommitted(proof, changes.leftUncommitted[0]),
     ),
   );
 }
@@ -171,9 +170,9 @@ function everyChoreTestPassedBeforeTheFirstChange(handoff: DoneHandoff, evidence
   return firstProblem(proofUnder(TEST_PASSED.key, handoff.proof), (proof) =>
     needOneRun(
       provingRuns(proof, evidence),
-      ({ changes }) => changes.before.length === 0,
-      // An earlier run may have passed before the last run's file changed, but none came before the first.
-      (_last, first) => refusals.didNotPassBeforeChange(proof, first.changes.before[0]),
+      ({ changes }) => changes.changedBeforeRun.length === 0,
+      // Not the last run: a run may have passed before the file it names changed. Before the first run, none had.
+      (_last, first) => refusals.didNotPassBeforeChange(proof, first.changes.changedBeforeRun[0]),
     ),
   );
 }
@@ -233,9 +232,9 @@ function isRecorded(run: RunOfProof): run is RecordedRun {
 }
 
 function nothingChangedAfter({ changes }: RecordedRun): boolean {
-  return changes.after.length === 0;
+  return changes.differsInCommit.length === 0;
 }
 
 function testHadChanged({ proof, changes }: RecordedRun, { testFiles, worktree }: Evidence): boolean {
-  return testFilesIn(proof.command, testFiles, worktree).some((file) => changes.before.includes(file));
+  return testFilesIn(proof.command, testFiles, worktree).some((file) => changes.changedBeforeRun.includes(file));
 }

@@ -1,6 +1,6 @@
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { runGit, safeGitEnv } from '../safe-git.ts';
-import { failureText } from '../watch/text.ts';
+import { unredactedFailureText } from '../watch/text.ts';
 
 export type Snapshot = { folder: string } & ({ tree: string } | { problem: string });
 type SavedLine = Snapshot & { toolUseId: string };
@@ -19,7 +19,7 @@ export function saveSnapshot({ worktree, file, toolUseId, folder }: SnapshotToSa
   try {
     tree = treeOfChangingFiles(worktree, `${file}.${toolUseId}.index`);
   } catch (err) {
-    save({ toolUseId, folder, problem: failureText(err) });
+    save({ toolUseId, folder, problem: unredactedFailureText(err) });
     throw err;
   }
   save({ toolUseId, folder, tree });
@@ -51,7 +51,7 @@ function copyIndex(worktree: string, copy: string): void {
   const index = git(worktree, ['rev-parse', '--path-format=absolute', '--git-path', 'index']).trim();
   const writtenAt = Math.floor(statSync(index).mtimeMs / 1000);
   copyFileSync(index, copy);
-  // git rereads a file only when it is as new as the index: a copy that looked newer would hide a same-second edit.
+  // git trusts a file's size and time unless the file is as new as the index: a newer-looking copy would hide an edit made in the same second.
   utimesSync(copy, writtenAt, writtenAt);
 }
 

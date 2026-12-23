@@ -1,3 +1,4 @@
+import { LONG_ENOUGH } from './own-result.ts';
 import type { CommandProof } from './types.ts';
 
 const WHEN_NO_RUN_ENDED_AS_IT_MUST = {
@@ -31,7 +32,7 @@ export function ranInAnotherFolder(proof: CommandProof, found: string, given: st
 export function ranInBackground(proof: CommandProof): string {
   return aboutProof(
     proof,
-    'ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 600000)',
+    `ran in the background, so its result was not recorded: run it in the foreground, with a timeout ${LONG_ENOUGH}`,
   );
 }
 

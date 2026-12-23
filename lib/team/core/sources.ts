@@ -12,7 +12,7 @@ export const SOURCE: TextFormat = {
   pattern: new RegExp(`^(${LINK_START}\\S+|${FILE_AT_LINE}) ${DASH} (${FILE_AT_LINE}) ${DASH} "(.+)"$`),
 };
 
-// A tag or comment that begins on the last line read may end on a later one.
+// A tag or comment may be left open at the end of the text, as when a quote's first line is read on its own.
 const TAG_OR_COMMENT = /<!--.*?(?:-->|$)|<[/!]?[a-z][^<>]*(?:>|$)/gis;
 const HTML_PAGE = /<!doctype\b|<html\b/i;
 const CHARACTER_CODE = /&(?:#(\d+|x[\da-f]+)|([a-z]+));/gi;

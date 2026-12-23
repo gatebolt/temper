@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { redact } from '../events.ts';
 import { withJsonForms } from '../transcripts.ts';
-import { failureText, firstLine } from '../watch/text.ts';
+import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
@@ -57,7 +57,7 @@ function redacted(text: string, { secrets }: ResultOptions): string {
 
 // Redacted first: the first line of a secret with several lines is no longer that secret.
 function reasonOf(err: unknown, options: ResultOptions): string {
-  return firstLine(redacted(failureText(err), options));
+  return firstLine(redacted(unredactedFailureText(err), options));
 }
 
 // git can print warnings before the line that says why it failed.
@@ -130,7 +130,7 @@ function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Sess
     testFiles: round.testFiles,
     cardType: invocation.cardType,
     worktree,
-    lostRuns: earlier.lost,
+    whyRunsWereLost: earlier.lost,
   });
 }
 
@@ -177,11 +177,11 @@ function changesAround(tree: string, { worktree, round }: Session): Changes {
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));
-  const leftBehind = gone.filter((file) => added.includes(file));
+  const leftUncommitted = gone.filter((file) => added.includes(file));
   return {
-    before: namesOf(sinceStart),
-    after: namesOf(untilCommit).filter((file) => !leftBehind.includes(file)),
-    leftBehind,
+    changedBeforeRun: namesOf(sinceStart),
+    differsInCommit: namesOf(untilCommit).filter((file) => !leftUncommitted.includes(file)),
+    leftUncommitted,
   };
 }
 

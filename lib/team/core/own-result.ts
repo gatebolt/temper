@@ -1,9 +1,10 @@
 import { pathFrom } from './paths.ts';
 
+export const LONG_ENOUGH = 'long enough for it to finish (at most 600000)';
 export const OWN_RESULT_WORDING =
   'written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
 export const OWN_RESULT_RULE = [
-  `Run each proof command in a Bash call of its own, ${OWN_RESULT_WORDING}. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it. Run it in the foreground, with a \`timeout\` long enough for it to finish (at most 600000).`,
+  `Run each proof command in a Bash call of its own, ${OWN_RESULT_WORDING}. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it. Run it in the foreground, with a \`timeout\` ${LONG_ENOUGH}.`,
   '',
   'When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
   '',
@@ -13,7 +14,7 @@ export const OWN_RESULT_RULE = [
   '- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.',
 ].join('\n');
 
-// A shell ends a word only at these blanks, while \s and trim() take others, such as a non-breaking space.
+// To a shell only these are blanks: \s and trim() also take others, such as a non-breaking space.
 const OUTER_BLANKS = /^[ \t\n]+|[ \t\n]+$/g;
 const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 // `cd -` goes to the folder before this one, which the text does not name.
