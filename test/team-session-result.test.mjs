@@ -95,9 +95,10 @@ function assertAccepted(result, role = 'engineer') {
 
 const snapshotsOf = (t, { invocation }) => roleSessionFiles(t.options, invocation.sessionId).snapshots;
 const NO_TREE = 'e'.repeat(40);
-function loseTrees(file, { onlyFirst }) {
+const TWO_LINE_SECRET = 'BEGIN KEY\nhunter2';
+function loseTrees(file, { onlyFirst = false, tree = NO_TREE } = {}) {
   const pattern = onlyFirst ? /"tree":"\w+"/ : /"tree":"\w+"/g;
-  writeFileSync(file, readFileSync(file, 'utf8').replace(pattern, `"tree":"${NO_TREE}"`));
+  writeFileSync(file, readFileSync(file, 'utf8').replace(pattern, `"tree":${JSON.stringify(tree)}`));
 }
 
 before(openRoleRigs);
@@ -146,7 +147,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     ['a file left uncommitted',
       [edit(WRITE_TEST), bash(RUN_TEST), edit(WRITE_CODE), edit(write('notes.txt', 'x')), bash(RUN_TEST),
         bash(`git add lib test && ${COMMIT}`)],
-      `test-passed-after-code: notes.txt was there when ${RUN_TEST} passed, but it is not committed: commit it or delete it, then run ${RUN_TEST} again`],
+      `test-passed-after-code: notes.txt was there when ${RUN_TEST} passed, but it is not in the commit: commit it or delete it, then run ${RUN_TEST} again`],
   ]) {
     test(`${what} is refused`, async () => {
       assert.deepEqual(await engineerResult(work), { kind: 'refused', refused });
@@ -256,7 +257,7 @@ describe('what temper itself can not tell is a broken tool', { concurrency: 4 },
   test('a hook that did not run', async () => {
     const withoutHook = TEST_FIRST.map((action) => (action.bash ? { withoutHook: action.bash } : action));
     assert.deepEqual(await engineerResult(withoutHook), {
-      kind: 'broken-tool', reason: `nothing was saved about the files when ${RUN_TEST} ran`,
+      kind: 'broken-tool', reason: `nothing was saved about the files when ${RUN_TEST} ran: the snapshot hook failed or did not run`,
     });
   });
 
@@ -282,10 +283,18 @@ describe('what temper itself can not tell is a broken tool', { concurrency: 4 },
     const file = snapshotsOf(t, order);
     loseTrees(file, { onlyFirst: true });
     assertAccepted(readSessionResult(t.options, order, end, round));
-    loseTrees(file, { onlyFirst: false });
+    loseTrees(file);
     assert.deepEqual(readSessionResult(t.options, order, end, round), {
       kind: 'broken-tool', reason: `fatal: bad object ${NO_TREE}`,
     });
+  });
+
+  test('a reason that quotes a secret of two lines gives neither line', async () => {
+    const t = rig({ files: FILES });
+    t.secrets.push(TWO_LINE_SECRET);
+    const order = t.orderFor();
+    const result = await resultOf(t, order, engineerWork(order), { startCommit: TWO_LINE_SECRET });
+    assert.deepEqual(result, { kind: 'broken-tool', reason: "fatal: bad revision '***'" });
   });
 
   test('a damaged record of the files, with a secret in it redacted', async () => {
@@ -297,6 +306,18 @@ describe('what temper itself can not tell is a broken tool', { concurrency: 4 },
       kind: 'broken-tool', reason: `${snapshotsOf(t, order)} has a line that is not a snapshot: ***`,
     });
   });
+});
+
+describe('the record of the files is read only for proof', { concurrency: 4 }, () => {
+  const stuck = handoffText('engineer', [`command: ${RUN_TEST}`, 'stuck: to_csv is not there']);
+  for (const [what, text] of [['a question', question], ['a stuck handoff', stuck]]) {
+    test(`${what} is accepted when that record is damaged`, async () => {
+      const t = rig({ files: FILES });
+      const order = t.orderFor();
+      const damage = edit(`echo damaged >> '${snapshotsOf(t, order)}'`);
+      assertAccepted(await resultOf(t, order, [bash(RUN_TEST), ...handOver(order, text), damage]));
+    });
+  }
 });
 
 describe('a session that did not end well has died, whatever it handed over', { concurrency: 4 }, () => {
@@ -336,8 +357,9 @@ describe('a session that did not end well has died, whatever it handed over', { 
 });
 
 describe('a retry in the same round', { concurrency: 4 }, () => {
-  async function retry(firstActions, secondActionsFor, beforeResult = () => {}) {
+  async function retry(firstActions, secondActionsFor, { secrets = [], beforeResult = () => {} } = {}) {
     const t = rig({ files: FILES });
+    t.secrets.push(...secrets);
     const startCommit = startCommitOf(t);
     const first = t.orderFor();
     const firstId = first.invocation.sessionId;
@@ -349,6 +371,7 @@ describe('a retry in the same round', { concurrency: 4 }, () => {
     return { firstId, result: readSessionResult(t.options, second, end, round) };
   }
   const onlyHandOver = (order) => engineerWork(order, []);
+  const NO_LOG = { transcript: null };
 
   test('proof from the first session counts for the second', async () => {
     assertAccepted((await retry(TEST_FIRST, onlyHandOver)).result);
@@ -363,20 +386,46 @@ describe('a retry in the same round', { concurrency: 4 }, () => {
   });
 
   test("with the first one's log gone it is a broken tool", async () => {
-    const { firstId, result } = await retry([...TEST_FIRST, { transcript: null }], onlyHandOver);
+    const { firstId, result } = await retry([...TEST_FIRST, NO_LOG], onlyHandOver);
     assert.deepEqual(result, {
       kind: 'broken-tool', reason: `earlier session ${firstId} may hold the proof, but no log for session ${firstId}`,
     });
   });
 
   test("with the first one's log gone and proof of its own it is accepted", async () => {
-    assertAccepted((await retry([{ transcript: null }], engineerWork)).result);
+    assertAccepted((await retry([bash('ls'), NO_LOG], engineerWork)).result);
   });
 
   test("with the first one's saved states gone and proof of its own it is accepted", async () => {
     const runWithoutTest = [bash(RUN_TEST)];
-    const loseFirst = (file) => loseTrees(file, { onlyFirst: false });
-    assertAccepted((await retry(runWithoutTest, engineerWork, loseFirst)).result);
+    assertAccepted((await retry(runWithoutTest, engineerWork, { beforeResult: loseTrees })).result);
+  });
+
+  test("with the first one's log gone a skipped skill is still refused", async () => {
+    const withoutSkill = (order) => onlyHandOver(order).filter(({ skill }) => skill !== 'temper:stack-skills');
+    assert.deepEqual((await retry([...TEST_FIRST, NO_LOG], withoutSkill)).result, {
+      kind: 'refused',
+      refused: 'the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again',
+    });
+  });
+
+  for (const [what, log] of [['no log', NO_LOG], ['an empty log', { transcript: '' }]]) {
+    test(`a first session that died with ${what} before it ran anything holds no proof`, async () => {
+      const codeFirst = (order) => engineerWork(order, [edit(write(CODE, 'to_csv() { false; }')), ...TEST_FIRST]);
+      assert.deepEqual((await retry([log, { exit: 3 }], codeFirst)).result, {
+        kind: 'refused',
+        refused: `test-failed-before-code: ${CODE} had already changed when ${RUN_TEST} failed: undo the code, run the test so that it fails, then put the code back`,
+      });
+    });
+  }
+
+  test('a reason about the first one that quotes a secret of two lines gives neither line', async () => {
+    const { firstId, result } = await retry(TEST_FIRST, onlyHandOver, {
+      secrets: [TWO_LINE_SECRET], beforeResult: (file) => loseTrees(file, { tree: TWO_LINE_SECRET }),
+    });
+    assert.deepEqual(result, {
+      kind: 'broken-tool', reason: `earlier session ${firstId} may hold the proof, but fatal: bad revision '***'`,
+    });
   });
 });
 

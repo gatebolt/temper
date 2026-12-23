@@ -8,7 +8,7 @@ import { committedFile } from './card-branch.ts';
 import { handoffPathFor } from './core/card-files.ts';
 import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
-import type { SessionLog } from './core/logged-commands.ts';
+import { NothingLogged, type SessionLog } from './core/logged-commands.ts';
 import type { DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -16,6 +16,7 @@ import { readSessionLog } from './session-log.ts';
 import { changesBetween, readSnapshots, type FileChange } from './worktree-snapshots.ts';
 
 export type RoundFacts = {
+  // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
   earlierSessionIds: readonly string[]; // oldest first
   criteria: string[];
@@ -31,7 +32,6 @@ export type SessionResult =
 
 type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
-type SessionRecord = { log: SessionLog; snapshots: Map<string, string> };
 type ProvenHandoff = DoneHandoff | StuckHandoff;
 
 export function readSessionResult(
@@ -41,14 +41,23 @@ export function readSessionResult(
   round: RoundFacts,
 ): SessionResult {
   if (!endedWell(ended)) return { kind: 'died' };
-  const redacted = (text: string) => redact(text, withJsonForms(options.secrets()));
   try {
     const worktree = realpathSync(order.worktree);
     const result = resultOf({ options, invocation: order.invocation, worktree, round });
-    return result.kind === 'refused' ? { ...result, refused: redacted(result.refused) } : result;
+    return result.kind === 'refused' ? { ...result, refused: redacted(result.refused, options) } : result;
   } catch (err) {
-    return { kind: 'broken-tool', reason: redacted(firstLine(err)) };
+    return { kind: 'broken-tool', reason: reasonOf(err, options) };
   }
+}
+
+function redacted(text: string, { secrets }: ResultOptions): string {
+  return redact(text, withJsonForms(secrets()));
+}
+
+// Redacted first: the first line of a secret with several lines is no longer that secret.
+function reasonOf(err: unknown, options: ResultOptions): string {
+  const { stderr, message } = err as Error & { stderr?: string };
+  return firstLine(redacted(stderr || message, options));
 }
 
 function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
@@ -56,22 +65,22 @@ function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boo
 }
 
 function resultOf(session: Session): SessionResult {
-  const record = readRecord(session, session.invocation.sessionId);
+  const log = readLog(session, session.invocation.sessionId);
   const handoff = readCommittedHandoff(session);
   if (handoff === null) return { kind: 'no-handoff' };
   if ('refused' in handoff) return { kind: 'refused', ...handoff };
-  const problem = handoff.kind === 'question' ? null : problemWithProof(handoff, record, session);
+  const problem = handoff.kind === 'question' ? null : problemWithProof(handoff, log, session);
   if (problem === null) return { kind: 'accepted', handoff };
   if ('brokenTool' in problem) throw new Error(problem.brokenTool);
   return { kind: 'refused', ...problem };
 }
 
-function readRecord({ options }: Session, sessionId: string): SessionRecord {
-  const { home, env } = options;
-  return {
-    log: readSessionLog(env.HOME ?? home, sessionId, env),
-    snapshots: readSnapshots(roleSessionFiles(options, sessionId).snapshots),
-  };
+function readLog({ options: { home, env } }: Session, sessionId: string): SessionLog {
+  return readSessionLog(env.HOME ?? home, sessionId, env);
+}
+
+function snapshotsFile({ options }: Session, sessionId: string): string {
+  return roleSessionFiles(options, sessionId).snapshots;
 }
 
 function readCommittedHandoff(session: Session): Handoff | Refusal | null {
@@ -89,19 +98,18 @@ function filesToAnswerFor({ invocation, worktree, round }: Session): string[] {
   return namesOf(changesBetween(worktree, from, to));
 }
 
-function problemWithProof(handoff: ProvenHandoff, record: SessionRecord, session: Session): ProofProblem | null {
-  const ownRuns = runsIn(record, handoff, session);
+function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
+  const { invocation, worktree, round } = session;
+  const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
   const earlier = readEarlierRuns(handoff, session);
-  const problem = proofProblem(handoff, {
+  return proofProblem(handoff, {
     runs: [...earlier.runs, ...ownRuns],
-    skills: record.log.skills,
-    testFiles: session.round.testFiles,
-    cardType: session.invocation.cardType,
-    worktree: session.worktree,
+    skills: log.skills,
+    testFiles: round.testFiles,
+    cardType: invocation.cardType,
+    worktree,
+    lostRuns: earlier.lost[0] ?? null,
   });
-  return problem !== null && 'refused' in problem && earlier.lost.length > 0
-    ? { brokenTool: earlier.lost[0] }
-    : problem;
 }
 
 function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[]; lost: string[] } {
@@ -109,18 +117,21 @@ function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[
   const lost: string[] = [];
   for (const id of session.round.earlierSessionIds) {
     try {
-      runs.push(...runsIn(readRecord(session, id), handoff, session));
+      runs.push(...runsIn(readLog(session, id), id, handoff, session));
     } catch (err) {
-      lost.push(`earlier session ${id} may hold the proof, but ${firstLine(err)}`);
+      // The hook writes its file before each Bash call, so with no file and no log the session ran nothing.
+      if (err instanceof NothingLogged && !existsSync(snapshotsFile(session, id))) continue;
+      lost.push(`earlier session ${id} may hold the proof, but ${reasonOf(err, session.options)}`);
     }
   }
   return { runs, lost };
 }
 
-function runsIn({ log, snapshots }: SessionRecord, handoff: ProvenHandoff, session: Session): Run[] {
+function runsIn(log: SessionLog, sessionId: string, handoff: ProvenHandoff, session: Session): Run[] {
   const proof = handoff.kind === 'done' ? handoff.proof : [];
+  const trees = proof.length > 0 ? readSnapshots(snapshotsFile(session, sessionId)) : new Map<string, string>();
   return log.commands.map(({ toolUseId, ...call }) => {
-    const tree = snapshots.get(toolUseId);
+    const tree = trees.get(toolUseId);
     const needsChanges = tree !== undefined && isRunOf(proof, call, session.worktree);
     return { ...call, changes: needsChanges ? changesAround(tree, session) : null };
   });

@@ -46,10 +46,12 @@ function stuck(command: string): StuckHandoff {
 
 function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Evidence {
   const skills = ROLES.flatMap((role) => ROLE_SPECS[role].skills);
-  return { runs, skills, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', ...changes };
+  return { runs, skills, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', lostRuns: null, ...changes };
 }
 
-const NOTHING_SAVED: ProofProblem = { brokenTool: `nothing was saved about the files when ${TEST} ran` };
+const NOTHING_SAVED: ProofProblem = {
+  brokenTool: `nothing was saved about the files when ${TEST} ran: the snapshot hook failed or did not run`,
+};
 
 type Case = { what: string; runs: Run[]; proof?: CommandProof[]; given?: Partial<Evidence>; role?: Role };
 
@@ -241,7 +243,7 @@ accepts({
   role: 'check',
 });
 refuses(
-  `${PASSED_KEY}: coverage/index.html was there when ${TEST} passed, but it is not committed: commit it or delete it, then run ${TEST} again`,
+  `${PASSED_KEY}: coverage/index.html was there when ${TEST} passed, but it is not in the commit: commit it or delete it, then run ${TEST} again`,
   {
     what: "an Engineer's file that is not committed, though an older run was without it",
     runs: [run('passed', { after: [CODE_FILE] }), run('passed', LEFT_BEHIND)],
@@ -316,3 +318,33 @@ for (const role of ROLES) {
     });
   });
 }
+
+const LOST = 'earlier session s0 may hold the proof, but it has no log';
+accepts({ what: 'proof found though runs were lost', runs: [FAILED_FIRST, PASSED_LAST], given: { lostRuns: LOST } });
+finds({ brokenTool: LOST }, { what: 'a run that may be among the lost ones', runs: [], given: { lostRuns: LOST } });
+refuses('the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again', {
+  what: 'a skill not loaded, whatever runs were lost',
+  runs: [PASSED_LAST],
+  given: { skills: ['superpowers:test-driven-development'], lostRuns: LOST },
+});
+refuses(
+  `${FAILED_KEY}: ${JOINED} runs several commands, so another one may have failed: list the one that fails, alone`,
+  {
+    what: 'joined commands that must fail, whatever runs were lost',
+    runs: [],
+    proof: [proofOf(FAILED_KEY, 'fail', JOINED)],
+    given: { lostRuns: LOST },
+  },
+);
+refuses(
+  `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}): with the code undone, run one of them so that it fails, then put the code back`,
+  {
+    what: 'a command that names no test file, whatever runs were lost',
+    runs: [run('failed', { before: [TEST_FILE] }, 'npm test')],
+    proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
+    given: { lostRuns: LOST },
+  },
+);
+test('broken tool: a stuck command that may be among the lost runs', () => {
+  assert.deepEqual(proofProblem(stuck('pnpm install'), evidence([], { lostRuns: LOST })), { brokenTool: LOST });
+});

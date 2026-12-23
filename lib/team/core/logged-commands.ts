@@ -1,6 +1,7 @@
 export type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result';
 export type LoggedCommand = { toolUseId: string; command: string; folder: string; exit: LoggedExit };
 export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
+export class NothingLogged extends Error {}
 
 type Block = {
   type?: unknown;
@@ -112,7 +113,7 @@ function skillsIn({ uses, results }: Calls): string[] {
 export function readLoggedCommands(log: { session: string; helpers: readonly string[] }): SessionLog {
   const session = linesOf(log.session, "the session's log");
   const helpers = log.helpers.flatMap((helper) => linesOf(helper, "a helper's log"));
-  if (!session.length) throw new Error("the session's log has no readable line");
+  if (!session.length) throw new NothingLogged("the session's log has no readable line");
   // The session's lines go first: a helper's log can repeat them, and the first line for an id wins.
   return {
     commands: commandsIn(callsIn([...session, ...helpers])),

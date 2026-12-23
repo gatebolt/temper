@@ -64,7 +64,7 @@ export function commitDiffersFromRun({ key, command }: CommandProof, file: strin
 }
 
 export function leftUncommitted({ key, command }: CommandProof, file: string): string {
-  return `${key}: ${file} was there when ${command} passed, but it is not committed: commit it or delete it, then run ${command} again`;
+  return `${key}: ${file} was there when ${command} passed, but it is not in the commit: commit it or delete it, then run ${command} again`;
 }
 
 export function didNotPassBeforeChange(proof: CommandProof, file: string): string {

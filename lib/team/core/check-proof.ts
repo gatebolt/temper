@@ -22,6 +22,8 @@ export type Evidence = {
   testFiles: readonly string[];
   cardType: CardType;
   worktree: string;
+  // Why some of the round's runs could not be read, or null when all were.
+  lostRuns: string | null;
 };
 export type ProofProblem = Refusal | { brokenTool: string };
 
@@ -35,16 +37,29 @@ const RULES: readonly Rule[] = [
   everyCommandThatMustFailIsOneCommand,
   everyCommandShowedItsOwnResult,
   everyCommandEndedAsItMust,
+  everyFailedTestNamesATestFile,
   everyFailedTestWasWrittenFirst,
   oneTestFailedBeforeTheCodeChanged,
   nothingChangedAfterTheLastRun,
   nothingWasLeftUncommitted,
   everyChoreTestPassedBeforeTheFirstChange,
 ];
+const RULES_NO_LOST_RUN_CAN_MEET: ReadonlySet<Rule> = new Set([
+  everySkillWasLoaded,
+  everyCommandThatMustFailIsOneCommand,
+  everyFailedTestNamesATestFile,
+]);
 
 export function proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evidence): ProofProblem | null {
-  if (handoff.kind === 'stuck') return stuckCommandProblem(handoff, evidence);
-  return firstProblem(RULES, (rule) => rule(handoff, evidence));
+  if (handoff.kind === 'stuck') return unlessRunsWereLost(stuckCommandProblem(handoff, evidence), evidence);
+  return firstProblem(RULES, (rule) => {
+    const problem = rule(handoff, evidence);
+    return RULES_NO_LOST_RUN_CAN_MEET.has(rule) ? problem : unlessRunsWereLost(problem, evidence);
+  });
+}
+
+function unlessRunsWereLost(problem: ProofProblem | null, { lostRuns }: Evidence): ProofProblem | null {
+  return problem !== null && 'refused' in problem && lostRuns !== null ? { brokenTool: lostRuns } : problem;
 }
 
 export function isRunOf(
@@ -98,10 +113,17 @@ function everyCommandEndedAsItMust(handoff: DoneHandoff, evidence: Evidence): Pr
   });
 }
 
+function everyFailedTestNamesATestFile(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
+  const { testFiles, worktree } = evidence;
+  const other = proofUnder(TEST_FAILED.key, handoff.proof).find(
+    ({ command }) => testFilesIn(command, testFiles, worktree).length === 0,
+  );
+  return other === undefined ? null : { refused: refusals.namesNoTestFile(other, testFiles) };
+}
+
 function everyFailedTestWasWrittenFirst(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
   return firstProblem(proofUnder(TEST_FAILED.key, handoff.proof), (proof) => {
     const [test] = testFilesIn(proof.command, evidence.testFiles, evidence.worktree);
-    if (test === undefined) return { refused: refusals.namesNoTestFile(proof, evidence.testFiles) };
     return needOneRun(
       provingRuns(proof, evidence),
       (run) => testHadChanged(run, evidence),
@@ -174,7 +196,10 @@ function needOneRun(
   if (recorded.some(settlesIt)) return null;
   const unrecorded = runs.find((run) => !isRecorded(run));
   if (unrecorded === undefined) return { refused: refusalFor(recorded[recorded.length - 1], recorded[0]) };
-  return { brokenTool: `nothing was saved about the files when ${unrecorded.proof.command} ran` };
+  const { command } = unrecorded.proof;
+  return {
+    brokenTool: `nothing was saved about the files when ${command} ran: the snapshot hook failed or did not run`,
+  };
 }
 
 function ownRuns({ command }: CommandProof, { runs, worktree }: Evidence): Run[] {
