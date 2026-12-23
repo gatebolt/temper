@@ -171,10 +171,10 @@ describe('a role session', { concurrency: 4 }, () => {
     const { sessionId } = session.order.invocation;
     const { settings, snapshots } = roleSessionFiles(t.options, sessionId);
     writeFileSync(join(t.worktree, 'new.txt'), 'new\n');
-    runHook(settings, 'temper-worktree-snapshot', { tool_use_id: 'toolu_1', tool_name: 'Bash' });
+    runHook(settings, 'temper-worktree-snapshot', { tool_use_id: 'toolu_1', tool_name: 'Bash', cwd: t.worktree });
     await session.stop();
     assert.deepEqual(cardsFilesOf(t, sessionId), ['snapshots.jsonl']);
-    const tree = readSnapshots(snapshots).get('toolu_1');
+    const { tree } = readSnapshots(snapshots).get('toolu_1');
     assert.deepEqual(changesBetween(t.worktree, 'HEAD', tree), [{ file: 'new.txt', status: 'A' }]);
   });
 

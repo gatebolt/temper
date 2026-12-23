@@ -1,7 +1,8 @@
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { runGit, safeGitEnv } from '../safe-git.ts';
 
-type Snapshot = { toolUseId: string; tree: string };
+export type Snapshot = { folder: string; tree: string };
+type SavedLine = Snapshot & { toolUseId: string };
 export type FileChange = { file: string; status: 'A' | 'D' | 'M' | 'T' };
 
 const MAX_ATTEMPTS = 5;
@@ -12,11 +13,11 @@ const git = (worktree: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
     maxBuffer: Infinity,
   });
 
-type SnapshotToSave = { worktree: string; file: string; toolUseId: string };
+type SnapshotToSave = { worktree: string; file: string; toolUseId: string; folder: string };
 
-export function saveSnapshot({ worktree, file, toolUseId }: SnapshotToSave): void {
-  const snapshot: Snapshot = { toolUseId, tree: treeOfChangingFiles(worktree, `${file}.${toolUseId}.index`) };
-  appendFileSync(file, `${JSON.stringify(snapshot)}\n`);
+export function saveSnapshot({ worktree, file, toolUseId, folder }: SnapshotToSave): void {
+  const line: SavedLine = { toolUseId, folder, tree: treeOfChangingFiles(worktree, `${file}.${toolUseId}.index`) };
+  appendFileSync(file, `${JSON.stringify(line)}\n`);
 }
 
 // git add stops when a file it has listed is deleted before it gets there, as a command in the background can do.
@@ -49,22 +50,23 @@ function copyIndex(worktree: string, copy: string): void {
   utimesSync(copy, writtenAt, writtenAt);
 }
 
-export function readSnapshots(file: string): Map<string, string> {
+export function readSnapshots(file: string): Map<string, Snapshot> {
   if (!existsSync(file)) return new Map();
   const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
   return new Map(
     lines.map((line) => {
-      const snapshot = parseSnapshot(line);
-      if (!snapshot) throw new Error(`${file} has a line that is not a snapshot: ${line}`);
-      return [snapshot.toolUseId, snapshot.tree];
+      const saved = parseSavedLine(line);
+      if (!saved) throw new Error(`${file} has a line that is not a snapshot: ${line}`);
+      return [saved.toolUseId, saved];
     }),
   );
 }
 
-function parseSnapshot(line: string): Snapshot | null {
+function parseSavedLine(line: string): SavedLine | null {
   try {
-    const { toolUseId, tree } = JSON.parse(line) as Partial<Record<keyof Snapshot, unknown>>;
-    return typeof toolUseId === 'string' && typeof tree === 'string' ? { toolUseId, tree } : null;
+    const { toolUseId, folder, tree } = JSON.parse(line) as Partial<Record<keyof SavedLine, unknown>>;
+    if (typeof toolUseId !== 'string' || typeof folder !== 'string' || typeof tree !== 'string') return null;
+    return { toolUseId, folder, tree };
   } catch {
     return null;
   }

@@ -8,13 +8,13 @@ import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
 import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
-import { NothingLogged, type SessionLog } from './core/logged-commands.ts';
+import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
-import type { DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
+import type { CommandProof, DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
-import { changesBetween, readSnapshots, type FileChange } from './worktree-snapshots.ts';
+import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
 
 export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
@@ -147,12 +147,23 @@ function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[
 
 function runsIn(log: SessionLog, sessionId: string, handoff: ProvenHandoff, session: Session): Run[] {
   const proof = handoff.kind === 'done' ? handoff.proof : [];
-  const trees = proof.length > 0 ? readSnapshots(snapshotsFile(session, sessionId)) : new Map<string, string>();
-  return log.commands.map(({ toolUseId, ...call }) => {
-    const tree = trees.get(toolUseId);
-    const needsChanges = tree !== undefined && isRunOf(proof, call, session.worktree);
-    return { ...call, changes: needsChanges ? changesAround(tree, session) : null };
-  });
+  const snapshots = proof.length > 0 ? readSnapshots(snapshotsFile(session, sessionId)) : new Map<string, Snapshot>();
+  return log.commands.map((logged) => runOf(logged, snapshots.get(logged.toolUseId), proof, session));
+}
+
+function runOf(
+  { command, exit }: LoggedCommand,
+  snapshot: Snapshot | undefined,
+  proof: readonly CommandProof[],
+  session: Session,
+): Run {
+  if (snapshot === undefined) {
+    return { command, exit, folder: null, problem: 'the snapshot hook failed or did not run' };
+  }
+  const { folder, tree } = snapshot;
+  return isRunOf(proof, { command, folder }, session.worktree)
+    ? { command, exit, folder, changes: changesAround(tree, session) }
+    : { command, exit, folder, problem: 'the handoff does not list it' };
 }
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {

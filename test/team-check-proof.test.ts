@@ -20,8 +20,18 @@ const FAILED_KEY = 'test-failed-before-code';
 const PASSED_KEY = 'test-passed-after-code';
 const NO_CHANGES: Changes = { before: [], after: [], leftBehind: [] };
 
-function run(exit: LoggedExit, changes: Partial<Changes> | null = {}, command = TEST, folder = '/w'): Run {
-  return { command, folder, exit, changes: changes && { ...NO_CHANGES, ...changes } };
+function run(exit: LoggedExit, changes: Partial<Changes> = {}, command = TEST, folder = '/w'): Run {
+  return { command, exit, folder, changes: { ...NO_CHANGES, ...changes } };
+}
+
+const PROBLEM = 'the snapshot hook failed or did not run';
+
+function withoutChanges(exit: LoggedExit, command = TEST): Run {
+  return { command, exit, folder: '/w', problem: PROBLEM };
+}
+
+function withoutFolder(exit: LoggedExit, command = TEST): Run {
+  return { command, exit, folder: null, problem: PROBLEM };
 }
 
 const FAILED_FIRST = run('failed', { before: [TEST_FILE], after: [CODE_FILE] });
@@ -50,7 +60,7 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
 }
 
 const NOTHING_SAVED: ProofProblem = {
-  brokenTool: `nothing was saved about the files when ${TEST} ran: the snapshot hook failed or did not run`,
+  brokenTool: `nothing was saved about the files when ${TEST} ran: ${PROBLEM}`,
 };
 
 type Case = { what: string; runs: Run[]; proof?: CommandProof[]; given?: Partial<Evidence>; role?: Role };
@@ -146,20 +156,20 @@ refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
 for (const exit of ['passed', 'failed', 'no-result'] as const) {
   accepts({
     what: `evidence that ended as ${exit}`,
-    runs: [run(exit, null)],
+    runs: [withoutChanges(exit)],
     proof: [proofOf('evidence', 'any')],
     role: 'investigator',
   });
 }
 refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
   what: 'a reproduce command that only passed',
-  runs: [run('passed', null)],
+  runs: [withoutChanges('passed')],
   proof: [proofOf('reproduce', 'fail')],
   role: 'investigator',
 });
 refuses(`reproduce: ${TEST} was stopped or blocked before it gave a result: run exactly that in a call of its own`, {
   what: 'a reproduce command that was killed',
-  runs: [run('no-result', null)],
+  runs: [withoutChanges('no-result')],
   proof: [proofOf('reproduce', 'fail')],
   role: 'investigator',
 });
@@ -268,25 +278,58 @@ refuses(`${PASSED_KEY}: ${TEST} did not pass before lib/a.ts changed: undo your 
 
 accepts({
   what: 'a run without saved changes beside a good one',
-  runs: [run('failed', null), FAILED_FIRST, PASSED_LAST, run('passed', null)],
+  runs: [withoutChanges('failed'), FAILED_FIRST, PASSED_LAST, withoutChanges('passed')],
+});
+accepts({
+  what: 'a run in an unknown folder beside a good one',
+  runs: [withoutFolder('failed'), FAILED_FIRST, PASSED_LAST, withoutFolder('passed')],
 });
 for (const [what, proof, runs, given] of [
-  ['a failing test with nothing saved', TEST_FAILED, [run('failed', null)], {}],
-  ['a passing test with nothing saved', TEST_PASSED, [run('passed', null), run('passed', { after: [CODE_FILE] })], {}],
+  ['a failing test with nothing saved', TEST_FAILED, [withoutChanges('failed')], {}],
+  [
+    'a passing test with nothing saved',
+    TEST_PASSED,
+    [withoutChanges('passed'), run('passed', { after: [CODE_FILE] })],
+    {},
+  ],
   [
     'a file left behind, beside a run with nothing saved',
     TEST_PASSED,
-    [run('passed', null), run('passed', LEFT_BEHIND)],
+    [withoutChanges('passed'), run('passed', LEFT_BEHIND)],
     {},
   ],
-  ["a chore's first run with nothing saved", TEST_PASSED, [run('passed', null), PASSED_LAST], CHORE],
+  ["a chore's first run with nothing saved", TEST_PASSED, [withoutChanges('passed'), PASSED_LAST], CHORE],
+  ['a passing test in an unknown folder', TEST_PASSED, [withoutFolder('passed')], {}],
+  ['a test that failed in an unknown folder', TEST_PASSED, [withoutFolder('failed')], {}],
+  ['a test after a cd from an unknown folder', TEST_PASSED, [withoutFolder('passed', `cd a && ${TEST}`)], {}],
+  ['a pass in an unknown folder beside a failure', TEST_PASSED, [FAILED_FIRST, withoutFolder('passed')], {}],
+  [
+    'a pass in an unknown folder before a hidden one',
+    TEST_PASSED,
+    [withoutFolder('passed'), run('passed', {}, HIDDEN)],
+    {},
+  ],
+  ['evidence in an unknown folder', proofOf('evidence', 'any'), [withoutFolder('passed')], {}],
 ] as const) {
   finds(NOTHING_SAVED, { what, proof: [proof], runs: [...runs], given });
 }
 
+refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
+  what: 'a test that only failed, once in an unknown folder',
+  runs: [FAILED_FIRST, withoutFolder('failed')],
+});
+refuses(
+  `${PASSED_KEY}: you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  { what: 'a hidden result in an unknown folder', runs: [withoutFolder('passed', HIDDEN)] },
+);
+refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in a call of its own`, {
+  what: 'a command that never ran, beside another in an unknown folder',
+  runs: [withoutFolder('passed', 'npm run lint')],
+});
+
 for (const logged of ['npm test', 'cd a && npm test | tail']) {
   test(`accepted: stuck on npm test, with "${logged}" in the log`, () => {
-    assert.equal(proofProblem(stuck('npm test'), evidence([run('failed', null, logged)], { skills: [] })), null);
+    assert.equal(proofProblem(stuck('npm test'), evidence([withoutFolder('failed', logged)], { skills: [] })), null);
   });
 }
 test('refused: stuck on a command that is not in the log', () => {

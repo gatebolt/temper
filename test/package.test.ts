@@ -102,7 +102,7 @@ test('the compiled snapshot hook itself saves the state of the files', () => {
   const worktree = makeRepo(join(base, 'snapshot-repo'));
   const file = join(base, 'session.snapshots.jsonl');
   const hook = [join(dist, 'bin', 'temper-worktree-snapshot'), '--worktree', worktree, '--file', file];
-  const input = JSON.stringify({ tool_name: 'Bash', tool_use_id: 'toolu_1' });
+  const input = JSON.stringify({ tool_name: 'Bash', tool_use_id: 'toolu_1', cwd: worktree });
   const r = spawnSync(process.execPath, hook, { input, encoding: 'utf8', env: hermeticEnv(base) });
   assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
   assert.deepEqual([...readSnapshots(file).keys()], ['toolu_1']);

@@ -22,8 +22,10 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {label: name}           the real temper-board card-label for this card
 //   {board: [verb, args]}   any real temper-board verb
 //   {sh: command}           a /bin/sh command, its stdout appended to $FAKE_CLAUDE_SH_LOG
-//   {bash: command}         a Bash call, as claude makes one: the settings' snapshot hook, then the command, both lines logged.
-//                           The next call starts in the folder this one ended in, unless it failed or left the worktree
+//   {bash: command}         a Bash call, as claude makes one: the settings' snapshot hook, then the command, both lines logged
+//                           with the folder the call ended in. The next call starts there, or at the top of the worktree
+//                           when this one left it. A failed call moves nothing
+//   {bashes: [command]}     Bash calls sent in one message
 //   {withoutHook: command}  a Bash call whose snapshot hook did not run
 //   {background: command}   a Bash call left running in the background
 //   {skill: name}           a skill loaded
@@ -89,16 +91,18 @@ const hooksPath = () => {
 let worktree = process.cwd();
 
 let shellFolder = process.cwd();
+let loggedFolder = shellFolder;
 const logTurn = (type, message, extra = {}) => {
-  record({ parentUuid: null, isSidechain: false, message, type, uuid: randomUUID(), timestamp: new Date().toISOString(), ...extra, cwd: shellFolder, sessionId, version: '2.1.353' });
+  record({ parentUuid: null, isSidechain: false, message, type, uuid: randomUUID(), timestamp: new Date().toISOString(), ...extra, cwd: loggedFolder, sessionId, version: '2.1.353' });
   process.stdout.write(JSON.stringify({ type, message, parent_tool_use_id: null, session_id: sessionId }) + '\\n');
 };
-const callTool = (name, input, run) => {
+const callTool = (name, input, run, messageId = 'msg_' + randomUUID()) => {
   const id = 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24);
   const usage = { input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
   const content = [{ type: 'tool_use', id, name, input, caller: { type: 'direct' } }];
-  logTurn('assistant', { model: 'claude-fake', id: 'msg_' + randomUUID(), type: 'message', role: 'assistant', content, stop_reason: 'tool_use', usage });
+  loggedFolder = shellFolder;
   const { result, toolUseResult } = run(id);
+  logTurn('assistant', { model: 'claude-fake', id: messageId, type: 'message', role: 'assistant', content, stop_reason: 'tool_use', usage });
   logTurn('user', { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', ...result }] }, { toolUseResult });
 };
 const runSnapshotHook = (toolUseId, toolInput) => {
@@ -115,16 +119,18 @@ const runInShell = (command) => {
     const failure = 'Exit code ' + status + (said && '\\n' + said);
     return { result: { content: failure, is_error: true }, toolUseResult: 'Error: ' + failure };
   }
-  const endedIn = output[3].trimEnd();
-  if ((endedIn + '/').startsWith(process.cwd() + '/')) shellFolder = endedIn;
-  return { result: { content: said || '(Bash completed with no output)', is_error: false }, toolUseResult: bashDetails(said) };
+  loggedFolder = output[3].trimEnd();
+  const leftTheWorktree = !(loggedFolder + '/').startsWith(process.cwd() + '/');
+  shellFolder = leftTheWorktree ? process.cwd() : loggedFolder;
+  const reset = leftTheWorktree ? '\\nShell cwd was reset to ' + shellFolder : '';
+  return { result: { content: (said || '(Bash completed with no output)') + reset, is_error: false }, toolUseResult: bashDetails(said) };
 };
 const runInBackground = (command) => {
   spawn('/bin/sh', ['-c', command], { cwd: shellFolder, stdio: 'ignore' }).unref();
   const backgroundTaskId = randomUUID().slice(0, 9);
   return { result: { content: 'Command running in background with ID: ' + backgroundTaskId + '.', is_error: false }, toolUseResult: { ...bashDetails(''), backgroundTaskId } };
 };
-const callBash = (input, run) => callTool('Bash', input, (id) => { runSnapshotHook(id, input); return run(input.command); });
+const callBash = (input, run, messageId) => callTool('Bash', input, (id) => { runSnapshotHook(id, input); return run(input.command); }, messageId);
 
 for (const a of actions) {
   if ('emit' in a) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: a.emit }] } });
@@ -158,6 +164,10 @@ for (const a of actions) {
     if (process.env.FAKE_CLAUDE_SH_LOG) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, said);
   }
   else if ('bash' in a) callBash({ command: a.bash }, runInShell);
+  else if ('bashes' in a) {
+    const messageId = 'msg_' + randomUUID();
+    for (const command of a.bashes) callBash({ command }, runInShell, messageId);
+  }
   else if ('withoutHook' in a) callTool('Bash', { command: a.withoutHook }, () => runInShell(a.withoutHook));
   else if ('background' in a) callBash({ command: a.background, run_in_background: true }, runInBackground);
   else if ('skill' in a) callTool('Skill', { skill: a.skill }, () => ({ result: { content: 'Launching skill: ' + a.skill }, toolUseResult: { success: true, commandName: a.skill } }));

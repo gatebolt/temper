@@ -1,5 +1,5 @@
 import type { LoggedCommand } from './logged-commands.ts';
-import { commandInFolder, joinsCommands, mentions, showsOwnResult } from './own-result.ts';
+import { commandInFolder, isSameApartFromFolder, joinsCommands, mentions, showsOwnResult } from './own-result.ts';
 import * as refusals from './proof-refusals.ts';
 import { proofUnder, testFilesIn } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -15,7 +15,10 @@ export type Changes = {
   after: readonly string[];
   leftBehind: readonly string[];
 };
-export type Run = Pick<LoggedCommand, 'command' | 'folder' | 'exit'> & { changes: Changes | null };
+// The folder and the changes come from what the hook saved before the run, `problem` says why there are no changes.
+// With no folder, the run neither proves nor refutes anything.
+export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
+  ({ folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string });
 export type Evidence = {
   runs: readonly Run[];
   skills: readonly string[];
@@ -28,8 +31,9 @@ export type Evidence = {
 export type ProofProblem = Refusal | { brokenTool: string };
 
 type Rule = (handoff: DoneHandoff, evidence: Evidence) => ProofProblem | null;
-type ProvingRun = { proof: CommandProof; changes: Changes | null };
-type RecordedRun = { proof: CommandProof; changes: Changes };
+type RunOfProof = Run & { proof: CommandProof };
+type RecordedRun = Extract<RunOfProof, { changes: Changes }>;
+type UnrecordedRun = Extract<RunOfProof, { problem: string }>;
 
 // Order matters: a later rule takes for granted that the earlier ones, in both lists, found no problem.
 const RULES_WITHOUT_RUNS: readonly Rule[] = [
@@ -59,7 +63,7 @@ function unlessRunsWereLost(problem: ProofProblem | null, { lostRuns }: Evidence
 
 export function isRunOf(
   proof: readonly CommandProof[],
-  call: Pick<LoggedCommand, 'command' | 'folder'>,
+  call: { command: string; folder: string },
   worktree: string,
 ): boolean {
   return proof.some(({ command }) => showsOwnResult(command, call, worktree));
@@ -82,10 +86,12 @@ function everyCommandThatMustFailIsOneCommand(handoff: DoneHandoff): ProofProble
 
 function everyCommandShowedItsOwnResult(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
   return firstProblem(handoff.proof, (proof) => {
-    const runs = ownRuns(proof, evidence);
+    const runs = possibleRuns(proof, evidence);
+    if (runs.some((run) => run.folder !== null && (gaveResult(run) || endedAsItMust(proof, run)))) return null;
+    const unknown = runs.find((run) => run.folder === null);
+    if (unknown !== undefined) return nothingSaved(unknown);
     const last = runs.at(-1);
     if (last === undefined) return { refused: whyNotFound(proof, evidence) };
-    if (runs.some((run) => gaveResult(run) || endedAsItMust(proof, run))) return null;
     return { refused: last.exit === 'background' ? refusals.ranInBackground(proof) : refusals.gaveNoResult(proof) };
   });
 }
@@ -93,18 +99,20 @@ function everyCommandShowedItsOwnResult(handoff: DoneHandoff, evidence: Evidence
 function whyNotFound(proof: CommandProof, { runs, worktree }: Evidence): string {
   const closest = runs.findLast((run) => mentions(proof.command, run.command));
   if (closest === undefined) return refusals.neverRan(proof);
+  if (closest.folder === null || !isSameApartFromFolder(proof.command, closest.command)) {
+    return refusals.resultHidden(proof, closest.command);
+  }
   const given = commandInFolder(proof.command, worktree);
   const found = commandInFolder(closest.command, closest.folder);
-  return found.text === given.text
-    ? refusals.ranInAnotherFolder(proof, found.folder, given.folder)
-    : refusals.resultHidden(proof, closest.command);
+  return refusals.ranInAnotherFolder(proof, found.folder, given.folder);
 }
 
 function everyCommandEndedAsItMust(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
   return firstProblem(handoff.proof, (proof) => {
-    const runs = ownRuns(proof, evidence);
-    if (proof.mustExit === 'any' || runs.some((run) => endedAsItMust(proof, run))) return null;
-    return { refused: refusals.endedWrong(proof, proof.mustExit) };
+    const runs = provingRuns(proof, evidence);
+    if (proof.mustExit === 'any' || runs.some((run) => run.folder !== null)) return null;
+    const unknown = runs.find((run) => run.folder === null);
+    return unknown === undefined ? { refused: refusals.endedWrong(proof, proof.mustExit) } : nothingSaved(unknown);
   });
 }
 
@@ -183,28 +191,33 @@ function firstProblem<Item>(
 }
 
 function needOneRun(
-  runs: readonly ProvingRun[],
+  runs: readonly RunOfProof[],
   settlesIt: (run: RecordedRun) => boolean,
   refusalFor: (last: RecordedRun, first: RecordedRun) => string,
 ): ProofProblem | null {
   const recorded = runs.filter(isRecorded);
   if (recorded.some(settlesIt)) return null;
-  const unrecorded = runs.find((run) => !isRecorded(run));
-  if (unrecorded === undefined) return { refused: refusalFor(recorded[recorded.length - 1], recorded[0]) };
-  const { command } = unrecorded.proof;
-  return {
-    brokenTool: `nothing was saved about the files when ${command} ran: the snapshot hook failed or did not run`,
-  };
+  const unrecorded = runs.find((run) => 'problem' in run);
+  return unrecorded === undefined
+    ? { refused: refusalFor(recorded[recorded.length - 1], recorded[0]) }
+    : nothingSaved(unrecorded);
 }
 
-function ownRuns({ command }: CommandProof, { runs, worktree }: Evidence): Run[] {
-  return runs.filter((run) => showsOwnResult(command, run, worktree));
+function nothingSaved({ proof, problem }: UnrecordedRun): ProofProblem {
+  return { brokenTool: `nothing was saved about the files when ${proof.command} ran: ${problem}` };
 }
 
-function provingRuns(proof: CommandProof, evidence: Evidence): ProvingRun[] {
-  return ownRuns(proof, evidence)
-    .filter((run) => endedAsItMust(proof, run))
-    .map(({ changes }) => ({ proof, changes }));
+function possibleRuns(proof: CommandProof, { runs, worktree }: Evidence): RunOfProof[] {
+  const { command } = proof;
+  return runs
+    .filter((run) =>
+      run.folder === null ? isSameApartFromFolder(command, run.command) : showsOwnResult(command, run, worktree),
+    )
+    .map((run) => ({ ...run, proof }));
+}
+
+function provingRuns(proof: CommandProof, evidence: Evidence): RunOfProof[] {
+  return possibleRuns(proof, evidence).filter((run) => endedAsItMust(proof, run));
 }
 
 function gaveResult({ exit }: Run): boolean {
@@ -216,8 +229,8 @@ function endedAsItMust({ mustExit }: CommandProof, { exit }: Run): boolean {
   return exit === (mustExit === 'fail' ? 'failed' : 'passed');
 }
 
-function isRecorded(run: ProvingRun): run is RecordedRun {
-  return run.changes !== null;
+function isRecorded(run: RunOfProof): run is RecordedRun {
+  return 'changes' in run;
 }
 
 function nothingChangedAfter({ changes }: RecordedRun): boolean {

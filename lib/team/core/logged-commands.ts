@@ -1,5 +1,5 @@
 export type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result';
-export type LoggedCommand = { toolUseId: string; command: string; folder: string; exit: LoggedExit };
+export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit };
 export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
 export class NothingLogged extends Error {}
 
@@ -12,9 +12,9 @@ type Block = {
   is_error?: unknown;
   content?: unknown;
 };
-type Line = { type?: unknown; cwd?: unknown; message?: { id?: unknown; content?: unknown }; toolUseResult?: unknown };
-type Call = { name: unknown; input: Record<string, unknown>; folder: unknown; messageId: unknown };
-type Result = { folder: unknown; isError: boolean; content: unknown; details: Record<string, unknown> | null };
+type Line = { type?: unknown; message?: { content?: unknown }; toolUseResult?: unknown };
+type Call = { name: unknown; input: Record<string, unknown> };
+type Result = { isError: boolean; content: unknown; details: Record<string, unknown> | null };
 type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
 
 const EXIT_CODE = /^Exit code (\d+)/;
@@ -45,14 +45,12 @@ function linesOf(text: string, log: string): Line[] {
   });
 }
 
-function addBlock({ uses, results }: Calls, block: Block, { cwd, message, toolUseResult: details }: Line): void {
+function addBlock({ uses, results }: Calls, block: Block, { toolUseResult: details }: Line): void {
   const { type, id, tool_use_id: answered } = block;
   if (type === 'tool_use' && typeof id === 'string' && !uses.has(id)) {
-    const input = isObject(block.input) ? block.input : {};
-    uses.set(id, { name: block.name, input, folder: cwd, messageId: message?.id ?? id });
+    uses.set(id, { name: block.name, input: isObject(block.input) ? block.input : {} });
   } else if (type === 'tool_result' && typeof answered === 'string' && !results.has(answered)) {
     results.set(answered, {
-      folder: cwd,
       isError: block.is_error === true,
       content: block.content,
       details: isObject(details) ? details : null,
@@ -90,18 +88,11 @@ function exitOf(result: Result | undefined): LoggedExit {
 }
 
 function commandsIn({ uses, results }: Calls): LoggedCommand[] {
-  const lastBashIn = new Map<unknown, string>();
-  return [...uses].flatMap(([toolUseId, { name, input, folder: ownFolder, messageId }]) => {
-    if (name !== 'Bash' || typeof input.command !== 'string') return [];
-    // Calls sent in one message are all logged with the folder from before the first of them ran.
-    const previousResult = results.get(lastBashIn.get(messageId) ?? '');
-    const folder = previousResult ? previousResult.folder : ownFolder;
-    lastBashIn.set(messageId, toolUseId);
-    if (typeof folder !== 'string') {
-      throw new Error(`the log does not say which folder the Bash call ${toolUseId} started in`);
-    }
-    return [{ toolUseId, command: input.command, folder, exit: exitOf(results.get(toolUseId)) }];
-  });
+  return [...uses].flatMap(([toolUseId, { name, input }]) =>
+    name === 'Bash' && typeof input.command === 'string'
+      ? [{ toolUseId, command: input.command, exit: exitOf(results.get(toolUseId)) }]
+      : [],
+  );
 }
 
 function skillsIn({ uses, results }: Calls): string[] {

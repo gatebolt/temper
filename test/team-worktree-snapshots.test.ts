@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { before, test } from 'node:test';
@@ -33,8 +43,8 @@ function linkedWorktree() {
   const file = join(records, 'session.snapshots.jsonl');
   const write = (name: string, content: string) => writeFileSync(join(worktree, name), content);
   const snapshot = (toolUseId = 'toolu_1') => {
-    saveSnapshot({ worktree, file, toolUseId });
-    return readSnapshots(file).get(toolUseId)!;
+    saveSnapshot({ worktree, file, toolUseId, folder: worktree });
+    return readSnapshots(file).get(toolUseId)!.tree;
   };
   return { base, worktree, records, file, write, snapshot };
 }
@@ -63,7 +73,8 @@ async function runHook(card: { base: string; worktree: string; file: string }, i
   return { status, stdout, stderr };
 }
 
-const hookInput = (toolUseId: string) => JSON.stringify({ tool_name: 'Bash', tool_use_id: toolUseId });
+const hookInput = (toolUseId: string, cwd: string) =>
+  JSON.stringify({ tool_name: 'Bash', tool_use_id: toolUseId, cwd });
 
 test('new, edited, deleted and script-written files show; ignored files and .scratch do not', () => {
   const { worktree, write, snapshot } = linkedWorktree();
@@ -149,12 +160,12 @@ test('ten snapshots saved at the same time are all read back', async () => {
   card.write('new.txt', 'new\n');
   const ids = Array.from({ length: 10 }, (_, i) => `toolu_${i}`);
 
-  const runs = await Promise.all(ids.map((id) => runHook(card, hookInput(id))));
+  const runs = await Promise.all(ids.map((id) => runHook(card, hookInput(id, card.worktree))));
 
   for (const run of runs) assert.deepEqual(run, { status: 0, stdout: '', stderr: '' });
   const snapshots = readSnapshots(card.file);
   assert.deepEqual([...snapshots.keys()].sort(), ids);
-  for (const tree of snapshots.values()) {
+  for (const { tree } of snapshots.values()) {
     assert.deepEqual(changesBetween(card.worktree, 'HEAD', tree), [{ file: 'new.txt', status: 'A' }]);
   }
   assert.deepEqual(readdirSync(card.records), ['session.snapshots.jsonl']);
@@ -162,7 +173,7 @@ test('ten snapshots saved at the same time are all read back', async () => {
 
 test('a role that deleted its temporary folder still has its snapshots saved', async () => {
   const card = linkedWorktree();
-  const run = await runHook(card, hookInput('toolu_1'), { TMPDIR: join(card.base, 'deleted') });
+  const run = await runHook(card, hookInput('toolu_1', card.worktree), { TMPDIR: join(card.base, 'deleted') });
   assert.deepEqual(run, { status: 0, stdout: '', stderr: '' });
   assert.ok(readSnapshots(card.file).has('toolu_1'));
 });
@@ -182,21 +193,33 @@ test('a file that vanishes while the snapshot is taken does not stop it', () => 
   ]);
 });
 
-test('a hook with no tool-use id says so in one line, exits 1 and saves nothing', async () => {
+test('the hook saves the real path of the folder the command starts in', async () => {
   const card = linkedWorktree();
-  const noId = await runHook(card, '{}');
-  assert.deepEqual(noId, {
-    status: 1,
-    stdout: '',
-    stderr: 'temper-worktree-snapshot: the hook input has no tool_use_id\n',
-  });
-  assert.equal(existsSync(card.file), false);
+  const link = join(card.base, 'link');
+  symlinkSync(join(card.worktree, 'src'), link);
+  await runHook(card, hookInput('toolu_1', link));
+  assert.equal(readSnapshots(card.file).get('toolu_1')?.folder, realpathSync(join(card.worktree, 'src')));
 });
+
+for (const [missing, input] of [
+  ['tool_use_id', { cwd: '/' }],
+  ['cwd', { tool_use_id: 'toolu_1' }],
+] as const) {
+  test(`a hook with no ${missing} says so in one line, exits 1 and saves nothing`, async () => {
+    const card = linkedWorktree();
+    assert.deepEqual(await runHook(card, JSON.stringify(input)), {
+      status: 1,
+      stdout: '',
+      stderr: `temper-worktree-snapshot: the hook input has no ${missing}\n`,
+    });
+    assert.equal(existsSync(card.file), false);
+  });
+}
 
 test("a hook that git fails gives git's own reason in one line, exits 1 and saves nothing", async () => {
   const card = linkedWorktree();
   hermeticGit(['init', '-q', join(card.worktree, 'nested')]);
-  const { status, stdout, stderr } = await runHook(card, hookInput('toolu_1'));
+  const { status, stdout, stderr } = await runHook(card, hookInput('toolu_1', card.worktree));
   assert.deepEqual([status, stdout], [1, '']);
   assert.match(stderr, /^temper-worktree-snapshot: error: 'nested\/' does not have a commit checked out .*\n$/);
   assert.equal(existsSync(card.file), false);
@@ -214,7 +237,12 @@ test('no snapshots file reads as no snapshots', () => {
   assert.deepEqual(readSnapshots(file), new Map());
 });
 
-for (const line of ['{"toolUseId":"toolu_2","tr', '{"toolUseId":"toolu_2"}', 'null']) {
+for (const line of [
+  '{"toolUseId":"toolu_2","tr',
+  '{"toolUseId":"toolu_2","folder":"/w"}',
+  '{"toolUseId":"toolu_2","tree":"4b825dc"}',
+  'null',
+]) {
   test(`a broken line throws: ${line}`, () => {
     const { file, snapshot } = linkedWorktree();
     snapshot();

@@ -172,6 +172,24 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     ]), 'check');
   });
 
+  for (const [what, gate, calls] of [
+    ['a gate that moved to its folder itself', 'cd gates && sh lint.sh', [bash('cd gates && sh lint.sh')]],
+    ['a gate after a call of the same message that moved to its folder', 'cd gates && sh lint.sh',
+      [{ bashes: ['cd gates', 'sh lint.sh'] }]],
+    ['a gate after a call that left the worktree and was put back', 'sh gates/lint.sh',
+      [{ bashes: ['cd /', 'sh gates/lint.sh'] }]],
+  ]) {
+    test(`${what} ran in the folder it started in`, async () => {
+      const t = rig({ files: FILES });
+      const order = t.orderFor({ role: 'check', gates: [gate] });
+      const text = handoffText('check', ['verdict: clean', 'gates:', `- ${gate} — passed`, 'findings: none']);
+      const backToTheTop = bash(`cd '${t.worktree}'`);
+      assertAccepted(await resultOf(t, order, [
+        ...loadSkills('check'), ...calls, backToTheTop, ...handOver(order, text),
+      ]), 'check');
+    });
+  }
+
   test('a secret in a logged command is redacted in the refusal', async () => {
     const t = rig({ files: FILES });
     t.secrets.push('hunter2');

@@ -1,4 +1,3 @@
-import type { LoggedCommand } from './logged-commands.ts';
 import { pathFrom } from './paths.ts';
 
 export const OWN_RESULT_WORDING =
@@ -44,11 +43,13 @@ export function commandInFolder(command: string, startFolder: string): { folder:
   return { folder: folders.reduce(pathFrom, startFolder), text };
 }
 
-export function showsOwnResult(
-  written: string,
-  call: Pick<LoggedCommand, 'command' | 'folder'>,
-  worktree: string,
-): boolean {
+export function isSameApartFromFolder(written: string, logged: string): boolean {
+  return splitFolders(written).text === splitFolders(logged).text;
+}
+
+type CallInFolder = { command: string; folder: string };
+
+export function showsOwnResult(written: string, call: CallInFolder, worktree: string): boolean {
   const listed = commandInFolder(written, worktree);
   const logged = commandInFolder(call.command, call.folder);
   return listed.folder === logged.folder && listed.text === logged.text;
