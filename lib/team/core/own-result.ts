@@ -1,10 +1,10 @@
 import { pathFrom } from './paths.ts';
 
-export const LONG_ENOUGH = 'long enough for it to finish (at most 600000)';
+export const TIMEOUT_LONG_ENOUGH = 'long enough for it to finish (at most 600000)';
 export const OWN_RESULT_WORDING =
   'written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
 export const OWN_RESULT_RULE = [
-  `Run each proof command in a Bash call of its own, ${OWN_RESULT_WORDING}. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it. Run it in the foreground, with a \`timeout\` ${LONG_ENOUGH}. Run it yourself: a run by a helper agent does not count.`,
+  `Run each proof command in a Bash call of its own, ${OWN_RESULT_WORDING}. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it. Run it in the foreground, with a \`timeout\` ${TIMEOUT_LONG_ENOUGH}. Run it yourself: a run by a helper agent may not count.`,
   '',
   'When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
   '',

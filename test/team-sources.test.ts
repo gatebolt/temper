@@ -155,7 +155,7 @@ test('an edited copy of a file in the repo is refused', () => {
   const texts = { copy: `${CODE}// edited\n`, original: CODE };
   assert.equal(
     sourceProblem(repoSource('run(i)', 3), texts, FOLDER),
-    `sources: ${FOLDER}queue.ts is not the same as lib/queue.ts in the repo: copy the file again, whole`,
+    `sources: ${FOLDER}queue.ts is not the same as lib/queue.ts in the repo: undo any change to lib/queue.ts, copy it again, whole, and commit the copy`,
   );
 });
 

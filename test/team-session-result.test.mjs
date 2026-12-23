@@ -567,7 +567,7 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
     const source = `README.md:1 — ${fileCopy}:1 — "# fixture"`;
     assertAccepted(await researcherResult(source, work), 'researcher');
     assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), bash(COMMIT_ALL), ...work]), {
-      kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo: copy the file again, whole`,
+      kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo: undo any change to README.md, copy it again, whole, and commit the copy`,
     });
   });
 

@@ -58,7 +58,7 @@ export function sourceProblem(
   if (file !== null) {
     if (texts.original === null) return `sources: ${file} is not in the repo: name a file that is in the repo`;
     if (texts.copy !== texts.original)
-      return `sources: ${copy} is not the same as ${file} in the repo: copy the file again, whole`;
+      return `sources: ${copy} is not the same as ${file} in the repo: undo any change to ${file}, copy it again, whole, and commit the copy`;
     if (lineOfLocation(origin) !== line)
       return `sources: the line in ${copy} and in ${file} must be the same: give the same line in both`;
   }
