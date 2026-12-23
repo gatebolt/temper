@@ -108,4 +108,5 @@ function cardPullRequest({ host, main, projectId }: Ctx, card: Card, branch: str
 }
 
 const draftBody = ({ ticket }: Card) =>
-  `temper is still building ${ticket}. This stays a draft until temper marks it ready, once its checks have passed.`;
+  `temper's work on ${ticket}, which may not be finished: the card says how far it is. ` +
+  'temper marks this draft ready once its own checks have passed.';

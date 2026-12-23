@@ -87,8 +87,8 @@ test('the first commit is pushed and opens one draft, tracked as being built', (
   assert.equal(draft.head, BRANCH);
   assert.equal(draft.base, 'main');
   assert.equal(draft.title, 'feat(KAN-12): export the list as CSV');
-  assert.match(draft.body, /still building KAN-12/);
-  assert.match(draft.body, /temper marks it ready/);
+  assert.equal(draft.body, "temper's work on KAN-12, which may not be finished: the card says how far it is. "
+    + 'temper marks this draft ready once its own checks have passed.');
   assert.deepEqual(prs.all(), [
     {
       cardId: 'card-1',
