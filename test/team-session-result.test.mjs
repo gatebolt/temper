@@ -562,7 +562,7 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
     const source = `README.md:1 — ${fileCopy}:1 — "# fixture"`;
     assertAccepted(await researcherResult(source, work), 'researcher');
     assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), bash(COMMIT_ALL), ...work]), {
-      kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo`,
+      kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo: copy the file again, whole`,
     });
   });
 
@@ -576,7 +576,7 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
   ]) {
     test(`a copy ${what} is refused`, async () => {
       assert.deepEqual(await researcherResult(`${LINK} — ${copy}:1 — "Export every row"`, work), {
-        kind: 'refused', refused: `sources: ${copy} is not committed under ${folder}`,
+        kind: 'refused', refused: `sources: ${copy} is not committed under ${folder}: commit the copy there, with git add -f`,
       });
     });
   }
@@ -584,7 +584,7 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
   test('a file outside the repo is refused, not blamed on temper', async () => {
     const source = `../elsewhere.md:1 — ${page}:1 — "Export every row"`;
     assert.deepEqual(await researcherResult(source, [edit(savePage), commitCopies]), {
-      kind: 'refused', refused: 'sources: ../elsewhere.md is not in the repo',
+      kind: 'refused', refused: 'sources: ../elsewhere.md is not in the repo: name a file that is in the repo',
     });
   });
 });

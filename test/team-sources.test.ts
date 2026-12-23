@@ -14,7 +14,8 @@ const pageSource = (quote: string): Source => ({ origin: LINK, copy: COPY, line:
 const savedProblem = (copy: string, quote: string) =>
   sourceProblem(pageSource(quote), { copy, original: null }, FOLDER);
 const pageProblem = (page: string, quote: string) => savedProblem(`<!DOCTYPE html>${page}`, quote);
-const notAt = (quote: string) => `sources: the quote is not at ${COPY}:2: "${quote}"`;
+const notAt = (quote: string) =>
+  `sources: the quote "${quote}" is not at ${COPY}:2: quote the words exactly as they stand at that line`;
 
 function researcherHandoff(source: string) {
   const text = [
@@ -122,7 +123,7 @@ for (const [what, copy, found] of [
 test('a copy that is not committed is refused', () => {
   assert.equal(
     sourceProblem(pageSource('BullMQ'), { copy: null, original: null }, FOLDER),
-    `sources: ${COPY} is not committed under ${FOLDER}`,
+    `sources: ${COPY} is not committed under ${FOLDER}: commit the copy there, with git add -f`,
   );
 });
 
@@ -146,7 +147,7 @@ test('a file in the repo is a source, with < and > in its code', () => {
 test('a quote that leaves out what stands between < and > in code is refused', () => {
   assert.equal(
     sourceProblem(repoSource('new Map()', 1), { copy: CODE, original: CODE }, FOLDER),
-    `sources: the quote is not at ${FOLDER}queue.ts:1: "new Map()"`,
+    `sources: the quote "new Map()" is not at ${FOLDER}queue.ts:1: quote the words exactly as they stand at that line`,
   );
 });
 
@@ -154,14 +155,14 @@ test('an edited copy of a file in the repo is refused', () => {
   const texts = { copy: `${CODE}// edited\n`, original: CODE };
   assert.equal(
     sourceProblem(repoSource('run(i)', 3), texts, FOLDER),
-    `sources: ${FOLDER}queue.ts is not the same as lib/queue.ts in the repo`,
+    `sources: ${FOLDER}queue.ts is not the same as lib/queue.ts in the repo: copy the file again, whole`,
   );
 });
 
 test('a file the repo does not have is refused', () => {
   assert.equal(
     sourceProblem(repoSource('run(i)', 3), { copy: CODE, original: null }, FOLDER),
-    'sources: lib/queue.ts is not in the repo',
+    'sources: lib/queue.ts is not in the repo: name a file that is in the repo',
   );
 });
 
@@ -169,6 +170,6 @@ test('a file in the repo whose own line is another one than the line in its copy
   const code = 'run(i)\nrun(i)\nrun(i)\n';
   assert.equal(
     sourceProblem(repoSource('run(i)', 3, 'lib/queue.ts:1'), { copy: code, original: code }, FOLDER),
-    `sources: the line in ${FOLDER}queue.ts and in lib/queue.ts must be the same`,
+    `sources: the line in ${FOLDER}queue.ts and in lib/queue.ts must be the same: give the same line in both`,
   );
 });

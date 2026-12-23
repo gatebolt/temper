@@ -53,16 +53,21 @@ export function sourceProblem(
 ): string | null {
   const { origin, copy, line, quote } = source;
   const file = repoFileOf(source);
-  if (texts.copy === null) return `sources: ${copy} is not committed under ${folder}`;
+  if (texts.copy === null)
+    return `sources: ${copy} is not committed under ${folder}: commit the copy there, with git add -f`;
   if (file !== null) {
-    if (texts.original === null) return `sources: ${file} is not in the repo`;
-    if (texts.copy !== texts.original) return `sources: ${copy} is not the same as ${file} in the repo`;
-    if (lineOfLocation(origin) !== line) return `sources: the line in ${copy} and in ${file} must be the same`;
+    if (texts.original === null) return `sources: ${file} is not in the repo: name a file that is in the repo`;
+    if (texts.copy !== texts.original)
+      return `sources: ${copy} is not the same as ${file} in the repo: copy the file again, whole`;
+    if (lineOfLocation(origin) !== line)
+      return `sources: the line in ${copy} and in ${file} must be the same: give the same line in both`;
   }
   // Code is not read as a page: what stands between < and > in it is no tag.
   const readings = file === null && HTML_PAGE.test(texts.copy) ? [asWritten, asShownOnPage] : [asWritten];
   const isThere = startsAtLine(quote, texts.copy, line, readings);
-  return isThere ? null : `sources: the quote is not at ${copy}:${line}: "${quote}"`;
+  return isThere
+    ? null
+    : `sources: the quote "${quote}" is not at ${copy}:${line}: quote the words exactly as they stand at that line`;
 }
 
 function startsAtLine(quote: string, text: string, line: number, readings: readonly Reading[]): boolean {
