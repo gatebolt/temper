@@ -46,12 +46,29 @@ test('a captured log gives the folder each command started in', () => {
   assert.deepEqual([...new Set(captured().commands.map(({ folder }) => folder))], ['/work/repo']);
 });
 
-test("each command has its own call's folder", () => {
-  const session = text(bash('a', 'cd a'), { ...succeeded('a'), cwd: '/w/a' }, { ...bash('b'), cwd: '/w/a' });
-  assert.deepEqual(
-    read(session).commands.map(({ folder }) => folder),
-    ['/w', '/w/a'],
-  );
+const folders = (...lines: object[]) => read(text(...lines)).commands.map(({ folder }) => folder);
+const inMessage = (id: string, call: ReturnType<typeof use>) => ({ ...call, message: { ...call.message, id } });
+const endedIn = (folder: string, id: string) => ({ ...succeeded(id), cwd: folder });
+
+test('a call in a later message starts in the folder its own line gives', () => {
+  const [first, second] = [inMessage('m1', bash('a', 'cd a')), inMessage('m2', bash('b'))];
+  assert.deepEqual(folders(first, endedIn('/w/a', 'a'), second), ['/w', '/w']);
+});
+
+test('calls of one message each start in the folder the call before ended in', () => {
+  const calls = ['a', 'b', 'c'].map((id) => inMessage('m1', bash(id)));
+  const [first, second] = calls;
+  assert.deepEqual(folders(first, second, endedIn('/w/a', 'a')), ['/w', '/w/a']);
+  assert.deepEqual(folders(...calls, endedIn('/w/a/b', 'b'), endedIn('/w/a', 'a')), ['/w', '/w/a', '/w/a/b']);
+});
+
+test('a call of one message with another tool between starts where the last Bash call ended', () => {
+  const [first, other, last] = [bash('a'), skill('s', 'gates'), bash('b')].map((call) => inMessage('m1', call));
+  assert.deepEqual(folders(first, other, last, endedIn('/w/a', 'a'), succeeded('s')), ['/w', '/w/a']);
+});
+
+test('a call after one with no result starts in the folder its own line gives', () => {
+  assert.deepEqual(folders(inMessage('m1', bash('a')), inMessage('m1', bash('b'))), ['/w', '/w']);
 });
 
 test('a Bash call that does not say its folder throws, and another call does not', () => {

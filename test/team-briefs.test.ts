@@ -6,7 +6,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
-import { SHOWS_OWN_RESULT } from '../lib/team/core/own-result.ts';
+import { OWN_RESULT_WORDING } from '../lib/team/core/own-result.ts';
 import { HEADER_KEYS } from '../lib/team/core/parties.ts';
 import { PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
@@ -87,7 +87,7 @@ function shownExamples(role: Role, message: string): Example[] {
   return ROLE_SPECS[role].examples.filter(({ text }) => message.includes(text.trimEnd()));
 }
 
-const PROOF_RULES = [SHOWS_OWN_RESULT, PROOF_ITEM_SHAPE];
+const PROOF_RULES = [OWN_RESULT_WORDING, PROOF_ITEM_SHAPE];
 const ALWAYS_ALLOWED_KEYS = [...HEADER_KEYS, SUMMARY, 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;

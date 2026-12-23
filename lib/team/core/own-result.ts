@@ -1,27 +1,32 @@
 import type { LoggedCommand } from './logged-commands.ts';
 import { pathFrom } from './paths.ts';
 
-export const SHOWS_OWN_RESULT =
+export const OWN_RESULT_WORDING =
   'written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
 export const OWN_RESULT_RULE = [
-  `Run each proof command in a Bash call of its own, ${SHOWS_OWN_RESULT}. In the handoff, write it exactly as you ran it, without the backticks shown here. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it.`,
+  `Run each proof command in a Bash call of its own, ${OWN_RESULT_WORDING}. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it.`,
   '',
-  'When it needs a folder, write that too, from the top of the worktree: `cd <folder> && <command>`. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
+  'When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
+  '',
+  'In the handoff, write it exactly as you ran it, but leave out the backticks shown here, and the `cd` to the worktree and the `2>&1` if you added them.',
   '',
   '- Counts: `npm test`',
   '- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.',
 ].join('\n');
 
-const ERRORS_WITH_OUTPUT = /\s+2>&1$/;
+// A shell ends a word only at these blanks, while \s and trim() take others, such as a non-breaking space.
+const OUTER_BLANKS = /^[ \t\n]+|[ \t\n]+$/g;
+const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 // `cd -` goes to the folder before this one, which the text does not name.
-const LEADING_CD = /^cd +(?!["']?-)(?:(["'])(?<quoted>[^"'`$\\!]+)\1|(?<plain>[^\s"'`$\\!&|;<>()*?[\]{}~#]+)) *&&\s*/;
+const LEADING_CD =
+  /^cd +(?!["']?-)(?:(["'])(?<quoted>[^"'`$\\!]+)\1|(?<plain>[^\s"'`$\\!&|;<>()*?[\]{}~#]+)) *&&[ \t\n]*/;
 const HIDING_SIGN = /[`|;&\n\r]|[$<>]\(/;
 const NEGATED = /(?:^|&&|\()\s*!/;
 const WORD_BEFORE = /[^\s;&|()<>`"']$/;
 const WORD_AFTER = /^[^\s;&|()<>`"']/;
 
 function withoutRedirect(command: string): string {
-  return command.trim().replace(ERRORS_WITH_OUTPUT, '');
+  return command.replace(OUTER_BLANKS, '').replace(ERRORS_WITH_OUTPUT, '');
 }
 
 function splitFolders(command: string): { folders: string[]; text: string } {

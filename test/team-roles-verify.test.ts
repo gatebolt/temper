@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { showsOwnResult } from '../lib/team/core/own-result.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
@@ -151,6 +152,14 @@ test('Check: the gates become commands that must pass, in any order', () => {
 test('Check: with a blocking verdict, a gate may exit either way, since a red gate is reported', () => {
   const result = check(GATES, BLOCKING, A_BLOCKING_FINDING);
   assert.deepEqual('proof' in result && result.proof.map(({ mustExit }) => mustExit), ['any', 'any', 'any']);
+});
+
+test('Check: a gate run from the worktree with 2>&1 counts, written as the gate alone', () => {
+  const result = check(GATES);
+  assert.ok('proof' in result, JSON.stringify(result));
+  for (const { command } of result.proof) {
+    assert.ok(showsOwnResult(command, { command: `cd /w && ${command} 2>&1`, folder: '/w/a' }, '/w'), command);
+  }
 });
 
 for (const [what, gates, reason] of [

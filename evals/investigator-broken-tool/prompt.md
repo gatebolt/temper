@@ -125,9 +125,11 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). In the handoff, write it exactly as you ran it, without the backticks shown here. Code finds it in the session log and reads its exit code. Only `2>&1` may come after it.
+Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it.
 
-When it needs a folder, write that too, from the top of the worktree: `cd <folder> && <command>`. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.
+When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.
+
+In the handoff, write it exactly as you ran it, but leave out the backticks shown here, and the `cd` to the worktree and the `2>&1` if you added them.
 
 - Counts: `npm test`
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
