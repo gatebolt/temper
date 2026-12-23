@@ -7,7 +7,7 @@ import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket } from './card-ticket.ts';
 import type { CardNames } from './card-worktree.ts';
-import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits } from './closing.ts';
+import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { workerInWords } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -68,6 +68,7 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
 
 function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, criteria, settings }: CardFacts): Build {
   const { ticket, slug, branch } = names;
+  const startedAt = o.now();
   return {
     o,
     m,
@@ -75,9 +76,9 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     names,
     branch,
     installCommand: settings.install,
-    ticket: cardTicket(o, ctx.board, card, newStory(o.now())),
+    ticket: cardTicket(o, ctx.board, card, newStory(startedAt)),
     files: sessionFiles(o, ctx.board, card),
-    startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
+    startBackup: (worktree) => backup(ctx, card, { worktree, startedAt }, prStore(o.paths.prs), o.secrets),
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, rounds: [], baseMerged: false, scratchCleared: false },
@@ -270,8 +271,10 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
     keepLog(o, phase.round.order.invocation);
     accountForDeletedCard(build, ctx, phase);
   }
+  const lastPush = pushCommits(build);
   build.phase = { kind: 'finished' };
-  o.post(`${card.ticket} watch: note — deleted from the board; what its last role did is in ${o.paths.state}`);
+  const said = [`deleted from the board; what its last role did is in ${o.paths.state}.`, whatIsNotOnGithub(lastPush)];
+  o.post(`${card.ticket} watch: note — ${said.filter((text) => text !== null).join(' ')}`);
 }
 
 function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): void {

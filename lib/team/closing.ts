@@ -62,7 +62,7 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
   await leaveWithUser(o, ctx, card);
 }
 
-function whatIsNotOnGithub({ isPushed, waiting, refused }: BackupResult): string | null {
+export function whatIsNotOnGithub({ isPushed, waiting, refused }: BackupResult): string | null {
   const reason = refused ?? waiting;
   if (reason === null) return null;
   return isPushed

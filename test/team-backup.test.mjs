@@ -14,6 +14,9 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 const CARD = { id: 'card-1', ticket: 'KAN-12', title: 'Export the list as CSV', type: 'story' };
 const { branch: BRANCH } = cardNames(CARD);
 const URL = 'https://github.com/o/r/pull/1';
+const BUILD_STARTED = Date.UTC(2026, 11, 1, 12);
+const BEFORE_THE_BUILD = '2026-12-01T11:59:59Z';
+const DURING_THE_BUILD = '2026-12-01T12:00:01Z';
 const SECRET = 'ghp-"quoted"-secret';
 const SENT = { prUrl: URL, isPushed: true, waiting: null, refused: null, othersPushed: false };
 const NO_PR = { prUrl: null, isPushed: true, waiting: null, refused: null, othersPushed: false };
@@ -37,7 +40,7 @@ function cardOnGithub() {
     ctx,
     worktree,
     prs,
-    newBackup: () => backup(ctx, CARD, worktree, prs, () => [SECRET]),
+    newBackup: () => backup(ctx, CARD, { worktree, startedAt: BUILD_STARTED }, prs, () => [SECRET]),
     commit: (name) => commitFiles(worktree.path, { [name]: `${name}\n` }),
     onGithub: () => git(remote, 'for-each-ref', '--format=%(objectname)', `refs/heads/${BRANCH}`),
     github,
@@ -271,9 +274,9 @@ test('after a restart the tracked pull request is still the one', () => {
 });
 
 for (const state of ['CLOSED', 'MERGED']) {
-  test(`where the branch's pull request is ${state}, none is opened and commits are still pushed`, () => {
+  test(`where the pull request of this build is ${state}, none is opened and commits are still pushed`, () => {
     const { newBackup, commit, onGithub, setGithub, github, ghCalls, prs } = cardOnGithub();
-    setGithub({ prs: [pullRequest({ state })] });
+    setGithub({ prs: [pullRequest({ state, createdAt: DURING_THE_BUILD })] });
     const cardBackup = newBackup();
     commit('a.txt');
     assert.deepEqual(cardBackup.run(), NO_PR);
@@ -283,6 +286,21 @@ for (const state of ['CLOSED', 'MERGED']) {
     assert.equal(github().prs.length, 1);
     assert.deepEqual(ghCalls(), ['pr list']);
     assert.deepEqual(prs.all(), []);
+  });
+}
+
+for (const state of ['CLOSED', 'MERGED']) {
+  test(`a pull request of the branch that was ${state} before this build is not this build's: a draft is opened`, () => {
+    const { newBackup, commit, setGithub, github, prs } = cardOnGithub();
+    setGithub({ prs: [pullRequest({ state, createdAt: BEFORE_THE_BUILD })] });
+    const cardBackup = newBackup();
+    commit('a.txt');
+    const { prUrl } = cardBackup.run();
+    assert.equal(prUrl, 'https://github.com/o/r/pull/2');
+    assert.equal(prs.get('card-1').number, 2);
+    commit('b.txt');
+    cardBackup.run();
+    assert.equal(github().prs.length, 2);
   });
 }
 

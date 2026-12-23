@@ -63,6 +63,24 @@ describe('the last push', { concurrency: 4 }, () => {
     assert.doesNotMatch(t.comment('STATUS'), ONLY_IN_THE_CLONE);
   });
 
+  test('takes the last commits to GitHub when the card was deleted', async () => {
+    const t = await architectAtWork();
+    commitInWorktree(t, 'one');
+    t.fake.state.tasks = [];
+    assert.equal(await tickAlone(t), 'finished');
+    assert.equal(git(t.host.remote, 'rev-parse', BRANCH), git(t.worktree, 'rev-parse', 'HEAD'));
+    assert.doesNotMatch(t.posts.join('\n'), ONLY_IN_THE_CLONE);
+  });
+
+  test('that fails for a deleted card is in the log', async () => {
+    const t = await architectAtWork();
+    commitInWorktree(t, 'one');
+    t.fake.state.tasks = [];
+    t.takeGithubDown();
+    assert.equal(await tickAlone(t), 'finished');
+    assert.match(t.posts.join('\n'), /KAN-1 watch: note — deleted from the board.* The newest commits are only in temper's clone, not on GitHub: .*remote\.git/);
+  });
+
   for (const [what, spoil, reason] of [
     ['GitHub is out of reach', (t) => t.takeGithubDown(), /remote\.git/],
     ['GitHub refuses it', rewriteOnGithub, /rejected/],
