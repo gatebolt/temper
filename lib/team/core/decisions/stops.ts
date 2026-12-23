@@ -21,16 +21,19 @@ const LATER_TYPES = new Map([
 ]);
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
-const GIT_WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
-// On GitHub, HEAD is the main branch, whatever its name.
-const SCRATCH_AS_ON_MAIN = 'git fetch origin HEAD && git restore --source=FETCH_HEAD --staged --worktree :/.scratch';
+const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
+const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth git-credential'`;
+const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
+// On GitHub, HEAD is the main branch, whatever its name. From the merge base, so that what main has changed in
+// .scratch/ since then does not conflict.
+const SCRATCH_AS_ON_MAIN =
+  'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
 // A new card gets a branch and a folder of its own, so what this one has is left alone.
 const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
-  happened:
-    'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
+  happened: `This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until ${onTempersBoard('TEMPER-126')}.`,
   options: finishOrStartAgain("the card's branch"),
 };
 
@@ -68,7 +71,8 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
 
 export function othersPushed(happened: string, branch: string, worktree: string | null): NeedsYou {
   const landIt = `mark its pull request ready, or open one if there is none, merge it and move the card to ${COLUMN.done}`;
-  return { happened, options: [`${keepEverybodysCommits(branch, worktree)}, then ${landIt}`] };
+  const leave = `leave that machine, ${ROLES_CAN_WRITE_HOOKS}. On GitHub or in your own clone, ${landIt}`;
+  return { happened, options: [`${keepEverybodysCommits(branch, worktree)}, then ${leave}`] };
 }
 
 export function othersPushedWhileBuilding(happened: string, branch: string, worktree: string | null): NeedsYou {
@@ -122,14 +126,15 @@ function keepEverybodysCommits(branch: string, worktree: string | null): string 
       : `the card's worktree \`${worktree}\``;
   return (
     `keep both: on the watcher's machine, as the watcher's user, in ${folder}, ` +
-    `run \`${GIT_WITH_GH_LOGIN} pull --no-rebase origin ${branch}\` and ` +
-    `\`${GIT_WITH_GH_LOGIN} push origin ${branch}\``
+    `run \`${GIT_WITH_GH_LOGIN} pull --no-rebase origin ${branch}\`, ` +
+    `then \`${GIT_WITH_GH_LOGIN} push origin ${branch}\` ` +
+    `(if the pull conflicts, first commit the merge with \`${GIT_WITHOUT_HOOKS} commit\`)`
   );
 }
 
 function finishFrom(branch: string): string {
   return [
-    `finish it yourself from ${branch}`,
+    `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
     `If \`.scratch/\` there still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\` on the branch, then commit and push`,
     `Then mark the draft pull request ready and merge it`,
     `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
@@ -141,9 +146,13 @@ function finishOrStartAgain(branch: string): NeedsYou['options'] {
   return [finishFrom(branch), START_AGAIN];
 }
 
+function onTempersBoard(ticket: string): string {
+  return `${ticket} is done (a card on temper's own board)`;
+}
+
 function notYet(what: string, ticket: string): NeedsYou {
   return {
-    happened: `This card is ${what}, and temper cannot build that until ${ticket} is done.`,
+    happened: `This card is ${what}, and temper cannot build that until ${onTempersBoard(ticket)}.`,
     options: [
       BUILD_IT_YOURSELF,
       `leave it in ${COLUMN.blocked} until ${ticket} is done, then move it to ${COLUMN.ready}`,

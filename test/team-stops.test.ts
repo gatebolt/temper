@@ -22,9 +22,10 @@ const { stopAfter, stopped, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
-const NOTES_OUT = 'git fetch origin HEAD && git restore --source=FETCH_HEAD --staged --worktree :/.scratch';
+const NOTES_OUT =
+  'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
 const finishFrom = (branch: string) =>
-  `finish it yourself from ${branch}. If \`.scratch/\` there still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\` on the branch, then commit and push. ` +
+  `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, as a role can write git hooks there. If \`.scratch/\` there still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\` on the branch, then commit and push. ` +
   'Then mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no draft, open a pull request, and move the card to Done once it is merged';
 const OPTIONS = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
 
@@ -189,6 +190,21 @@ test('a session that died with no error says so', () => {
   );
 });
 
+function runFirstCommand(folder: string): void {
+  const [option] = stopped('It failed.', BRANCH).options;
+  const command = /`(git [^`]*)`/.exec(option)?.[1] ?? '';
+  execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
+}
+
+function moveOnMain(clone: string, from: string, to: string): void {
+  const elsewhere = join(clone, '..', 'mover');
+  git(clone, 'fetch', '-q', 'origin');
+  git(clone, 'worktree', 'add', '-q', '--detach', elsewhere, 'origin/main');
+  git(elsewhere, 'mv', from, to);
+  git(elsewhere, 'commit', '-q', '-m', 'move a plan');
+  git(elsewhere, 'push', '-q', 'origin', 'HEAD:main');
+}
+
 for (const [what, onMain] of [
   ['has files there', { '.scratch/theirs/plan.md': 'theirs\n' }],
   ['has nothing there', {}],
@@ -198,9 +214,7 @@ for (const [what, onMain] of [
     git(clone, 'checkout', '-q', '-b', BRANCH);
     commitFiles(clone, { '.scratch/temper-7/plan.md': 'ours\n', '.scratch/theirs/plan.md': 'ours\n', 'src/a.ts': '' });
     pushFiles({ 'later.txt': 'later\n' });
-    const [option] = stopped('It failed.', BRANCH).options;
-    const command = /`(git [^`]*)`/.exec(option)?.[1] ?? '';
-    execFileSync('sh', ['-c', command], { cwd: join(clone, 'src'), stdio: 'pipe' });
+    runFirstCommand(join(clone, 'src'));
     git(clone, 'commit', '-q', '-m', 'take the notes out');
     assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD', '.scratch'), Object.keys(onMain).join('\n'));
     assert.equal(git(clone, 'diff', 'FETCH_HEAD', 'HEAD', '--', '.scratch'), '');
@@ -208,10 +222,36 @@ for (const [what, onMain] of [
   });
 }
 
-test('commits of others are kept first, and then the card is finished in the same way', () => {
-  const { options } = stops.othersPushedWhileBuilding('No.', BRANCH, null);
-  assert.equal(options.length, 1);
-  assert.ok(options[0].endsWith(`, then ${finishFrom(`the branch ${BRANCH}`)}`), options[0]);
+test('a file that main has since moved out of .scratch/ does not conflict once the command has run', () => {
+  const { clone, pushFiles } = cardRepo({ files: { '.scratch/theirs/plan.md': 'theirs\n' } });
+  git(clone, 'checkout', '-q', '-b', BRANCH);
+  commitFiles(clone, { '.scratch/temper-7/plan.md': 'ours\n', '.scratch/theirs/plan.md': 'ours\n' });
+  pushFiles({ 'later.txt': 'later\n' });
+  moveOnMain(clone, '.scratch/theirs/plan.md', 'plan.md');
+  runFirstCommand(clone);
+  git(clone, 'commit', '-q', '-m', 'take the notes out');
+  git(clone, 'merge', '-q', '-m', 'merge main', 'FETCH_HEAD');
+  assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD'), 'later.txt\nplan.md');
+});
+
+const KEEP_BOTH_COMMANDS =
+  `run \`git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential' pull --no-rebase origin ${BRANCH}\`, ` +
+  `then \`git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential' push origin ${BRANCH}\` ` +
+  '(if the pull conflicts, first commit the merge with `git -c core.hooksPath=/dev/null commit`)';
+
+test('during a build, commits of others are kept with two commands, and the rest is done in your own clone', () => {
+  assert.deepEqual(stops.othersPushedWhileBuilding('No.', BRANCH, '/clone/wt').options, [
+    `keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`/clone/wt\`, ${KEEP_BOTH_COMMANDS}, ` +
+      `then ${finishFrom(`the branch ${BRANCH}`)}`,
+  ]);
+});
+
+test('at landing, commits of others are kept with two commands, and the rest is done away from that machine', () => {
+  assert.deepEqual(stops.othersPushed('No.', BRANCH, null).options, [
+    `keep both: on the watcher's machine, as the watcher's user, in a worktree of ${BRANCH} that you make in temper's clone, ${KEEP_BOTH_COMMANDS}, ` +
+      'then leave that machine, as a role can write git hooks there. On GitHub or in your own clone, ' +
+      'mark its pull request ready, or open one if there is none, merge it and move the card to Done',
+  ]);
 });
 
 test('any other stop has the same options', () => {
@@ -290,7 +330,7 @@ for (const [what, card, reason, ticket] of [
 ] satisfies [string, { type: string; isAlone: boolean }, string, string][]) {
   test(`${what} cannot be built yet, and the reason names ${ticket}`, () => {
     assert.deepEqual(whyNotBuildable({ ...card, column: 'Ready' }), {
-      happened: `${reason}, and temper cannot build that until ${ticket} is done.`,
+      happened: `${reason}, and temper cannot build that until ${ticket} is done (a card on temper's own board).`,
       options: buildLater(ticket),
     });
   });
@@ -321,7 +361,7 @@ test('a Story in any other column is not built, naming the column', () => {
 test('a Story already In Progress is not built twice', () => {
   assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
     happened:
-      'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
+      "This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done (a card on temper's own board).",
     options: [finishFrom("the card's branch"), START_AGAIN],
   });
 });

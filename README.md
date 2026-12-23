@@ -828,8 +828,9 @@ What you can do depends on where it stopped:
 
 - **Something was missing before the build.** Put it right and move the card to Ready.
 - **The build stopped.** Finish it yourself from the card's branch, or start again.
-  - To finish it, first take temper's notes out of `.scratch/`, which stay on the branch
-    until the team is done. On the branch, run the commands below, then commit and push.
+  - To finish it, work in your own clone and not on the watcher's machine, as a role can
+    write git hooks there. First take temper's notes out of `.scratch/`, which stay on the
+    branch until the team is done. On the branch, run the commands below, then commit and push.
     They put `.scratch/` back as it is on main, also when main has nothing there. Then
     mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to
     Done when you merge. In Ready or In Progress, temper only blocks it again. If there is
@@ -837,15 +838,16 @@ What you can do depends on where it stopped:
 
     ```sh
     git fetch origin HEAD
-    git restore --source=FETCH_HEAD --staged --worktree :/.scratch
+    git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch
     ```
 
   - To start again, make a new card with the same type and description, and move that one
     to Ready. The old card's branch keeps its commits.
 - **Somebody else pushed to the branch.** Keep both sets of commits: the comment gives
-  the two commands to run on the VM, as the watcher's user. Then finish the work from
-  the branch. If the team was already done, mark the pull request ready, or open one if
-  there is none, merge it and move the card to Done.
+  the commands to run on the VM, as the watcher's user. They run no git hooks, which a
+  role can write there, so do nothing else in that worktree. Then finish the work from
+  the branch in your own clone, as above. If the team was already done, mark the pull
+  request ready, or open one if there is none, merge it and move the card to Done.
 - **Its finished pull request stopped**, on red CI or a conflict. Fix it on the branch,
   push, and move the card to In Progress: temper follows the pull request again. Or
   close the pull request, and the card moves to Backlog.
