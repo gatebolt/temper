@@ -317,6 +317,14 @@ test('github host: findPr finds an existing PR for the head, any state', () => {
   assert.equal(host.findPr('nope'), null);
 });
 
+test('github host: findPr leaves out pull requests from forks, whose branch can have the same name', () => {
+  const fork = (number) => pr({ number, isCrossRepository: true });
+  const { host, setState } = ghFixture({ prs: [fork(9), fork(8), pr()] });
+  assert.equal(host.findPr('feat/x').number, 7);
+  setState({ prs: [fork(9)] });
+  assert.equal(host.findPr('feat/x'), null);
+});
+
 test('github host: prState maps OPEN, MERGED, CLOSED', () => {
   const { host, setState } = ghFixture();
   for (const [s, want] of [['OPEN', 'open'], ['MERGED', 'merged'], ['CLOSED', 'closed']]) {
@@ -382,6 +390,34 @@ test('github host: a push declined by a rule is told from one GitHub could not t
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'transient' });
 });
 
+test('github host: a branch name that reads like a refusal does not make a failed push one', () => {
+  const { host, remote, clone } = ghFixture();
+  const w = clone();
+  for (const branch of ['feat/KAN-12-declined-payments', 'feat/KAN-13-non-fast-forward']) {
+    git('-C', w, 'branch', branch);
+    mkdirSync(join(remote, 'refs', 'heads', 'feat'), { recursive: true });
+    writeFileSync(join(remote, 'refs', 'heads', `${branch}.lock`), '');
+    assert.throws(() => host.pushBranch(w, branch), { kind: 'transient', message: /remote rejected/ });
+  }
+});
+
+test('github host: a declined push says what GitHub said of it, by whole lines and not at any length', () => {
+  const { host, remote, clone } = ghFixture();
+  const w = clone();
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
+  fakeBin(join(remote, 'hooks'), 'pre-receive', `#!/bin/sh
+printf 'error: GH013: a rule\\n\\n    path: README.md:4\\n' >&2
+for i in $(seq 1000); do echo "line-$i-end" >&2; done
+exit 1
+`);
+  assert.throws(() => host.pushBranch(w, 'main'), ({ message }) => {
+    assert.match(message, /^! \[remote rejected\] .*declined\): error: GH013: a rule path: README\.md:4 line-1-end /);
+    assert.match(message, /line-\d+-end$/);
+    assert.ok(message.length < 2500, String(message.length));
+    return true;
+  });
+});
+
 test('github host: a push the token may not make, as it changes a workflow, is declined', () => {
   const { host, remote, clone } = ghFixture();
   const refusal = ' ! [remote rejected] main -> main (refusing to allow a Personal Access Token to create or update '
@@ -443,5 +479,5 @@ test('github host: openPr and prState refuse output they cannot read', () => {
   setState({ prs: [] });
   const noUrl = fakeBin(join(tmp, 'nourl'), 'gh', '#!/bin/sh\necho created\n');
   assert.throws(() => githubHost({ repo: 'o/r', gh: noUrl }).openPr({ head: 'h', base: 'b', title: 't', body: '' }),
-    /no pull request url/);
+    { name: 'HostError', kind: 'transient', message: /no pull request url/ });
 });

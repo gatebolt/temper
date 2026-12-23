@@ -81,24 +81,31 @@ test('a card Blocked for failing upkeep and moved out of Blocked is followed on 
   assert.match(t.events(), /KAN-1 watch: following https:\/\/github\.com\/o\/app\/pull\/1 again — moved out of Blocked to In Review/);
 });
 
-test('a draft still being built stays one through failing upkeep, and is not followed on CI after it', async () => {
-  const seen = [];
-  let failing = true;
+test('failing upkeep of a draft still being built is noted, and never Blocks its card', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }],
-    upkeep: async ({ rec }) => {
-      seen.push(rec.phase);
-      if (failing) throw new Error('gh: HTTP 502');
-      return 'skipped';
-    } });
+    upkeep: async () => { throw new Error('gh: HTTP 502'); } });
   blockedPr(t, 's', 'building');
   for (const minute of [0, 5, 10, 15, 20]) {
     await runCycle({ ...t.opts, now: () => Date.UTC(2026, 0, 1) + minute * 60_000 });
   }
-  assert.equal(await t.column('s'), 'Blocked');
-  failing = false;
+  assert.equal(await t.column('s'), 'In Review');
+  assert.equal(JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'))[0].phase, 'building');
+  assert.equal(t.events().match(/note — upkeep of \S+ failed: gh: HTTP 502/g).length, 5);
+});
+
+test('a draft still being built stays one when its card leaves Blocked', async () => {
+  const seen = [];
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }],
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'skipped'; } });
+  blockedPr(t, 's', 'building');
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 1, blocked: true,
+    tokens: { input: 0, output: 0 } }));
   await t.move('s', 'In Review');
   await runCycle(t.opts);
-  assert.deepEqual([...new Set(seen)], ['building']);
+  await runCycle(t.opts);
+  assert.match(t.events(), /KAN-1 watch: budget reset/);
+  assert.deepEqual(seen, ['building', 'building']);
 });
 
 test('a card whose PR upkeep left to the user resumes once the user moves it out of Blocked to In Progress',

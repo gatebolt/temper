@@ -175,13 +175,19 @@ test('a branch rewritten on GitHub is refused, and never pushed over', () => {
   assert.equal(onGithub(), rewritten);
 });
 
-test('a push that a rule on GitHub declines is refused', () => {
+test('a push that a rule on GitHub declines is refused with what GitHub said, redacted', () => {
   const { ctx, newBackup, commit, onGithub } = cardOnGithub();
   commit('a.txt');
-  fakeBin(join(ctx.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "error: GH013: a secret" >&2\nexit 1\n');
+  fakeBin(join(ctx.host.remote, 'hooks'), 'pre-receive', `#!/bin/sh
+cat >&2 <<'END'
+error: GH013: a secret in README.md:4
+${`found ${SECRET}\n`.repeat(200)}END
+exit 1
+`);
   const { waiting, refused } = newBackup().run();
   assert.equal(waiting, null);
-  assert.match(refused, /declined/);
+  assert.match(refused, /declined\): error: GH013: a secret in README\.md:4 found \*\*\* found/);
+  assert.doesNotMatch(refused, /ghp/);
   assert.equal(onGithub(), '');
 });
 
@@ -218,6 +224,38 @@ test('an open pull request that was made but not tracked is adopted', () => {
   assert.deepEqual(newBackup().run(), SENT);
   assert.equal(github().prs.length, 1);
   assert.equal(prs.get('card-1').phase, 'building');
+});
+
+test('a pull request that GitHub made without saying so is found by the next run', () => {
+  const { newBackup, commit, setGithub, github } = cardOnGithub();
+  setGithub({ answerLost: true });
+  const cardBackup = newBackup();
+  commit('a.txt');
+  assert.match(cardBackup.run().waiting, /no pull request url/);
+  assert.deepEqual(cardBackup.run(), SENT);
+  assert.equal(github().prs.length, 1);
+});
+
+test('a tracked pull request in another phase is being built again, with its old failure forgotten', () => {
+  const { newBackup, commit, prs } = cardOnGithub();
+  commit('a.txt');
+  newBackup().run();
+  prs.update('card-1', { phase: 'ci', failure: { message: 'HTTP 502', count: 5, since: 0, blocked: true } });
+  assert.deepEqual(newBackup().run(), SENT);
+  assert.equal(prs.get('card-1').phase, 'building');
+  assert.equal(prs.get('card-1').failure, undefined);
+});
+
+test('after a restart the pull request is known before GitHub is reached', () => {
+  const { newBackup, commit, takeGithubDown, prs } = cardOnGithub();
+  commit('a.txt');
+  newBackup().run();
+  takeGithubDown();
+  const { prUrl, waiting } = newBackup().run();
+  assert.equal(prUrl, URL);
+  assert.ok(waiting);
+  prs.update('card-1', { branch: 'feat/KAN-12-an-earlier-one' });
+  assert.equal(newBackup().run().prUrl, null);
 });
 
 test('after a restart the tracked pull request is still the one', () => {

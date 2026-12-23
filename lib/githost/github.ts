@@ -30,6 +30,7 @@ const MIRROR_REDIRECTS = ['objects/info/alternates', 'commondir', 'gitdir', 'inf
 // A config bigger than this is not one `git init` wrote.
 const MIRROR_CONFIG_MAX = 4096;
 const RUNS_SEARCHED = 20;
+const PRS_SEARCHED = 100;
 
 // A run's outcome as one of the buckets ciOutcome reads; a run superseded by a newer one on the same commit is left out.
 const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
@@ -60,6 +61,19 @@ const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { retu
 
 // The line of git's output that names the branch and why, among what the server had to say.
 const REFUSED_PUSH = /! \[(remote )?rejected\].*/;
+const REMOTE_LINE = 'remote:';
+const REMOTE_SAID_MAX = 2000;
+
+// Which rule, file or secret was at fault. Cut between lines only: half a secret would no longer be found and redacted.
+const remoteSaid = (output: string) => {
+  let said = '';
+  for (const line of output.split('\n').filter((l) => l.startsWith(REMOTE_LINE))) {
+    const words = line.slice(REMOTE_LINE.length).trim();
+    if (said.length + words.length > REMOTE_SAID_MAX) break;
+    if (words) said += ` ${words}`;
+  }
+  return said;
+};
 
 // A gh call or a git network command (fetch, ls-remote, push) that failed. Most are GitHub or the network having a
 // bad moment, so a land waits and tries again. Trying again won't fix a push GitHub refused: kind 'rejected' is one
@@ -74,7 +88,9 @@ export class HostError extends Error {
   declare status: unknown;
   constructor(err: unknown, kind: HostErrorKind = 'transient') {
     const said = String((err as Failure)?.stderr || (err as Failure)?.message || err).trim();
-    super((REFUSED_PUSH.exec(said)?.[0] ?? said.split('\n')[0]) || 'host command failed');
+    const why = (REFUSED_PUSH.exec(said)?.[0] ?? said.split('\n')[0]) || 'host command failed';
+    const details = kind === 'declined' ? remoteSaid(said) : '';
+    super(details ? `${why}:${details}` : why);
     this.name = 'HostError';
     this.kind = kind;
     this.stdout = (err as Failure)?.stdout;
@@ -86,8 +102,9 @@ export class HostError extends Error {
 export class DraftsUnavailable extends HostError {}
 
 const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
-const NOT_FAST_FORWARD = /non-fast-forward|\(fetch first\)/;
-const DECLINED = /\[remote rejected\].*(declined|refusing to allow)/;
+// Only what git gives as the reason, in brackets after the branch: a branch is named after its card's title.
+const NOT_FAST_FORWARD = /rejected\]\s+\S+ -> \S+ \((non-fast-forward|fetch first)\)/;
+const DECLINED = /\[remote rejected\]\s+\S+ -> \S+ \(.*(declined|refusing to allow)/;
 
 const stderrOf = (err: unknown) => String((err as Failure)?.stderr ?? '');
 const pushFailureKind = (err: unknown): HostErrorKind => {
@@ -270,14 +287,17 @@ export function githubHost({
       netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
     },
     findPr(head: string) {
-      const [pr] = json<{ number: number; url: string; state: string }[]>(['pr', 'list', '--repo', repo, '--head', head, '--state', 'all',
-        '--json', 'number,url,state', '--limit', '1']);
+      type Found = { number: number; url: string; state: string; isCrossRepository: boolean };
+      const found = json<Found[]>(['pr', 'list', '--repo', repo, '--head', head, '--state', 'all',
+        '--json', 'number,url,state,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
+      // A fork's branch can have the same name.
+      const pr = found.find((p) => !p.isCrossRepository);
       return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
     },
     openPr(pr: NewPr) {
       const url = createPr(pr).trim().split('\n').pop()!;
       const number = Number(url.match(/\/pull\/(\d+)/)?.[1]);
-      if (!number) throw new Error(`gh pr create printed no pull request url: ${url}`);
+      if (!number) throw new HostError(`gh pr create printed no pull request url: ${url}`);
       return { number, url };
     },
     // Through the REST API, which needs no more than a fine-grained token's Pull requests permission.

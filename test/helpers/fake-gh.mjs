@@ -19,8 +19,10 @@ const runsOf = (r) => (r === undefined ? [] : [].concat(r).map((x) => ({ conclus
 const pr = () => state.prs.find((p) => p.number === Number(argv[2]));
 if (a === 'repo' && b === 'view') out(state.defaultBranch + '\\n');
 else if (a === 'pr' && b === 'list') {
-  const found = state.prs.filter((p) => p.head === opt('--head')).slice(0, 1);
-  out(found.map(({ number, url, state: s }) => ({ number, url, state: s })));
+  const found = state.prs.filter((p) => p.head === opt('--head')).slice(0, Number(opt('--limit')));
+  const fields = opt('--json').split(',');
+  out(found.map((p) => ({ isCrossRepository: false, ...p }))
+    .map((p) => Object.fromEntries(fields.map((field) => [field, p[field]]))));
 } else if (a === 'pr' && b === 'create') {
   const draft = argv.includes('--draft');
   // state.draftsUnavailable: a repo whose plan has no drafts.
@@ -35,7 +37,8 @@ else if (a === 'pr' && b === 'list') {
   state.prs.push({ number, head: opt('--head'), base: opt('--base'), url, state: 'OPEN', checks: [],
     title: opt('--title'), body, draft });
   save();
-  out(url + '\\n');
+  // state.answerLost: the pull request is made, but its url is not printed.
+  if (!state.answerLost) out(url + '\\n');
 } else if (a === 'pr' && b === 'ready') {
   pr().draft = false;
   save();

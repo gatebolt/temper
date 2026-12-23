@@ -63,8 +63,9 @@ export function resetAnswered(o: Options, cards: Card[]) {
       if (!state.blocked) writeJson(file, { ...state, blocked: true });
     } else if (state.blocked) {
       writeJson(file, loadCardState(o, { ...card, column: COLUMN.ready }));
-      // Its PR, if it has one, is being worked on again; the next land puts it back on CI.
-      if (prs.get(card.id)) prs.update(card.id, { phase: 'fixing', noneSeen: 0 });
+      // Its PR, if it has one, is being worked on again; the next land puts it back on CI. A draft stays as it is.
+      const pr = prs.get(card.id);
+      if (pr && pr.phase !== 'building') prs.update(card.id, { phase: 'fixing', noneSeen: 0 });
       o.post(`${card.ticket} watch: budget reset — moved out of Blocked to ${card.column}`);
     }
   }

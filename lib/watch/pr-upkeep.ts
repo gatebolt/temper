@@ -15,9 +15,6 @@ import type { UpkeepResult } from '../upkeep.ts';
 const UPKEEP_TRIES = 5;
 const UPKEEP_FAILING_MS = 15 * 60_000;
 
-// A draft's CI is left alone until its card has landed, so nothing before that moves it on.
-const unlessBuilding = (rec: PrRecord, phase: PrRecord['phase']) => (rec.phase === 'building' ? rec.phase : phase);
-
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
 export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
@@ -73,6 +70,9 @@ async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec
   await upkeepFailed(o, ctx, prs, rec, firstLine(err));
 }
 
+const isLasting = ({ count, since }: { count: number; since: number }, now: number) =>
+  count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
+
 // Noted each time until the card is Blocked for it, then quiet: the card's comment says it once.
 async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
   const prev = rec.failure?.message === message ? rec.failure : null;
@@ -85,7 +85,8 @@ async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, m
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
   o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
-  if (failure.count < UPKEEP_TRIES || o.now() - failure.since < UPKEEP_FAILING_MS) return;
+  // While its card is built, the build goes on, and its next push tries GitHub again.
+  if (rec.phase === 'building' || !isLasting(failure, o.now())) return;
   try {
     const card = await ctx.board.getCard(rec.cardId);
     await ctx.board.moveCard(
@@ -95,7 +96,7 @@ async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, m
         `times in a row: ${message}. Fix the cause, then move this card out of Blocked and the watcher follows the PR ` +
         'again.',
     );
-    prs.update(rec.cardId, { phase: unlessBuilding(rec, 'blocked'), failure: { ...failure, blocked: true } });
+    prs.update(rec.cardId, { phase: 'blocked', failure: { ...failure, blocked: true } });
     markBlocked(o, card);
     await handBack(o, ctx, card);
     o.post(`${card.ticket} watch: blocked — upkeep of ${rec.url} failed ${failure.count} times`);
@@ -109,5 +110,5 @@ async function resumeAfterFailures(o: Options, ctx: Ctx, prs: PrStore, rec: PrRe
   const card = await ctx.board.getCard(rec.cardId);
   if (card.column === COLUMN.blocked) return rec;
   o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
-  return prs.update(rec.cardId, { phase: unlessBuilding(rec, 'ci'), noneSeen: 0, failure: undefined }) as PrRecord;
+  return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
 }
