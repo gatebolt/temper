@@ -1,12 +1,11 @@
 import type { Card } from '../board.ts';
-import { redact } from '../events.ts';
 import { appendSession } from '../session-log.ts';
 import { cardFile, loadCardState } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
-import { firstLine } from '../watch/text.ts';
 import type { CardState, Options } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { SessionEnded } from './role-session.ts';
+import { reasonOf } from './session-result.ts';
 
 type EndedSession = { sessionId: string; repo: string; temper: string | null; outcome: string; ended: SessionEnded };
 
@@ -25,9 +24,7 @@ export function accountFor(o: Options, card: Card, session: EndedSession): void 
     addToBudget(o, card, session.ended);
     logSession(o, card, session);
   } catch (err) {
-    o.post(
-      `${card.ticket} watch: note — a session's cost or log line not written: ${redact(firstLine(err), o.secrets())}`,
-    );
+    o.post(`${card.ticket} watch: note — a session's cost or log line not written: ${reasonOf(err, o)}`);
   }
 }
 

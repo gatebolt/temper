@@ -13,11 +13,11 @@ import {
   uploadParts,
   withJsonForms,
 } from '../transcripts.ts';
-import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFilesIn } from './card-branch.ts';
 import { screenshotsDir, sourceCopiesDir } from './core/card-files.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { reasonOf } from './session-result.ts';
 import { readInside } from './worktree-safety.ts';
 
 export type UploadPart = { name: string; bytes: Buffer; contentType: string };
@@ -54,7 +54,7 @@ export function keepLog(options: Options, { ticket, sessionId }: { ticket: strin
   try {
     claudesCopy = claudesCopyOf(options, sessionId);
   } catch (err) {
-    const reason = redact(firstLine(err), withJsonForms(options.secrets()));
+    const reason = reasonOf(err, options);
     options.post(`${ticket} watch: note — the log of session ${sessionId} cannot be looked for: ${reason}`);
     return null;
   }
@@ -86,7 +86,7 @@ function keptOrClaudesCopy(options: Options, ticket: string, sessionId: string, 
   try {
     return keepTranscript({ from: claudesCopy, stateDir: options.paths.state, ticket, sessionId });
   } catch (err) {
-    const reason = redact(firstLine(err), withJsonForms(options.secrets()));
+    const reason = reasonOf(err, options);
     options.post(`${ticket} watch: note — the log of session ${sessionId} is not kept on the VM: ${reason}`);
     return claudesCopy;
   }

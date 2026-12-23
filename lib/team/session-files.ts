@@ -3,11 +3,11 @@ import path from 'node:path';
 import type { Board, Card } from '../board.ts';
 import { redact } from '../events.ts';
 import { withJsonForms } from '../transcripts.ts';
-import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import type { Link } from './core/ticket/story.ts';
 import { historyFiles, startMessageFile, type LocalFile, type UploadPart } from './local-files.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { reasonOf } from './session-result.ts';
 import { isKaneoFailure, refusedForGood } from './ticket-writer.ts';
 
 export type MissingFile = { name: string; reason: string; keptAt: string | null; refused: boolean };
@@ -26,7 +26,7 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
   const histories = new Map<string, Batch>();
 
   function addMissing({ missing }: Batch, file: Omit<MissingFile, 'reason'>, err: unknown): void {
-    const reason = redact(firstLine(err), withJsonForms(options.secrets()));
+    const reason = reasonOf(err, options);
     missing.push({ ...file, reason });
     options.post(`${card.ticket} watch: note — ${file.name} is not attached: ${reason}`);
   }

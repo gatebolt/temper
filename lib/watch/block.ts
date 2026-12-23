@@ -1,12 +1,12 @@
 import type { Card } from '../board.ts';
 import { redact } from '../events.ts';
 import { inOneLine, needsYouText, type NeedsYou } from '../team/core/ticket/needs-you.ts';
+import { reasonOf } from '../team/session-result.ts';
 import { withJsonForms } from '../transcripts.ts';
 import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
 import { markBlocked } from './card-state.ts';
 import { handBack } from './assignment.ts';
-import { firstLine } from './text.ts';
 
 export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
   // Redacted before it is cut to size: half a secret would not be recognised.
@@ -30,7 +30,7 @@ async function noteFailure(o: Options, card: Card, handCardBack: () => Promise<v
   try {
     await handCardBack();
   } catch (err) {
-    const reason = redact(firstLine(err), withJsonForms(o.secrets()));
+    const reason = reasonOf(err, o);
     o.post(`${card.ticket} watch: note — could not hand the card back: ${reason}`);
   }
 }

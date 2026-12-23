@@ -303,6 +303,16 @@ describe('what only a person can put right stops the card', { concurrency: 2 }, 
     await assertStopped(t, /start-message\.md is not attached: the upload of .* was refused \(403\)/);
   });
 
+  test('an error with a secret of several lines, of which the card shows none', async () => {
+    const t = await claimed();
+    t.m.secrets.push('BEGIN KEY\nabcdef\nEND KEY');
+    t.ctx.board.upload = async () => {
+      throw new KaneoError({ status: 403, code: undefined, message: 'no room for BEGIN KEY\nabcdef\nEND KEY' });
+    };
+    await assertStopped(t, /start-message\.md is not attached: no room for \*\*\*/);
+    assert.equal([...t.comments(), ...t.posts].join('\n').includes('BEGIN KEY'), false);
+  });
+
   test("a mirror that holds what temper didn't write", async () => {
     const t = await architectAtWork();
     git(t.ctx.host.mirror, 'config', 'http.proxy', 'http://elsewhere');
