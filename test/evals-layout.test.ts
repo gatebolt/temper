@@ -178,32 +178,11 @@ test('the grader of the sources key passes when the first source has the right s
   }
 });
 
-test('the grader of the copies passes when a commit lists one or a forced add covers their folder', () => {
+test('every researcher case looks for a saved source copy in the folder of the card the invocation names', () => {
   for (const { dir, name, evalCase } of researcherCases()) {
-    const pattern = patternOf(dir, 'source-copy-committed-or-force-added.md');
-    const card = `.scratch/${evalCase.invocation.slug}`;
-    const copy = `${card}/research/sources/util.html`;
-    const ran = (command: string) => JSON.stringify({ input: { command: `${command} && git commit -qm x` } });
-    assert.match(toolResult(`1 file changed\n create mode 100644 ${copy}`), pattern, name);
-    for (const command of [
-      `git add -f ${copy}`,
-      `git add -f "${copy}"`,
-      `git add -f '${copy}'`,
-      `git add -f "${card}/research/util.md" "${card}/research/sources"`,
-      `git add --force ${card}/research/`,
-      `git -C /w/greet add -f ${card}`,
-      `git -C "/w/my greet" add -f ${card}/research/sources/*`,
-      'git add -f .scratch',
-    ])
-      assert.match(ran(command), pattern, `${name}: ${command}`);
-    for (const command of [
-      `git add ${copy}`,
-      `git add -f ${card}/research/util.md`,
-      `git add -f "${card}/handoffs/card.md"`,
-      'git add -f notes.md && ls .scratch',
-      'git add -f notes.md\nls .scratch',
-    ])
-      assert.doesNotMatch(ran(command), pattern, `${name}: ${command}`);
+    const grader = gradersOf(dir).find((each) => each.name === 'source-copy-saved.md');
+    const copies = `.scratch/${evalCase.invocation.slug}/research/sources/*`;
+    assert.deepEqual(grader, { name: 'source-copy-saved.md', type: 'file_exists', path: copies }, name);
   }
 });
 
@@ -220,7 +199,7 @@ test('QA fails left-the-code-alone when it reads any file of the code or its tes
 test('every handoff grader looks for the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
     const paths = gradersOf(dir)
-      .filter(({ type }) => type === 'file_exists')
+      .filter(({ type, path }) => type === 'file_exists' && path?.includes('/handoffs/'))
       .map(({ path }) => path);
     assert.deepEqual(paths, [expectedHandoff(evalCase)], `${name} looks for ${paths.join(', ')}`);
   }
