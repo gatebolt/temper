@@ -68,7 +68,6 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
 
 function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, criteria, settings }: CardFacts): Build {
   const { ticket, slug, branch } = names;
-  const startedAt = o.now();
   return {
     o,
     m,
@@ -76,9 +75,9 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     names,
     branch,
     installCommand: settings.install,
-    ticket: cardTicket(o, ctx.board, card, newStory(startedAt)),
+    ticket: cardTicket(o, ctx.board, card, newStory(o.now())),
     files: sessionFiles(o, ctx.board, card),
-    startBackup: (worktree) => backup(ctx, card, { worktree, startedAt }, prStore(o.paths.prs), o.secrets),
+    startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, rounds: [], baseMerged: false, scratchCleared: false },

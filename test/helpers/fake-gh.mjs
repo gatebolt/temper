@@ -35,7 +35,7 @@ else if (a === 'pr' && b === 'list') {
   const number = state.prs.reduce((n, p) => Math.max(n, p.number), 0) + 1;
   const url = 'https://github.com/' + opt('--repo') + '/pull/' + number;
   state.prs.push({ number, head: opt('--head'), base: opt('--base'), url, state: 'OPEN', checks: [],
-    title: opt('--title'), body, draft, createdAt: new Date().toISOString() });
+    title: opt('--title'), body, draft });
   save();
   // state.answerLost: the pull request is made, but its url is not printed.
   if (!state.answerLost) out(url + '\\n');

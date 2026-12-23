@@ -27,16 +27,25 @@ function fenced(text: string) {
   return `${fence}\n${text.trimEnd()}\n${fence}`;
 }
 
-// What git answers when there is no such ref. For one that it can't read it also prints a warning.
-const NO_SUCH_REF = 1;
+// `git rev-parse` ends the same for a ref that is absent and for one that git can't read. `git symbolic-ref` ends with
+// 1 for the first and 128 for the second.
+const ENDED_WITH_NO = 1;
+const statusOf = (err: unknown) => (err as { status?: unknown }).status;
+
+function isAbsent(clone: string, ref: string) {
+  try {
+    safeGit(clone, ['symbolic-ref', '-q', ref]);
+    return false;
+  } catch (err) { return statusOf(err) === ENDED_WITH_NO; }
+}
 
 function hasBranch(clone: string, branch: string) {
+  const ref = `refs/heads/${branch}`;
   try {
-    safeGit(clone, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]);
+    safeGit(clone, ['rev-parse', '--verify', '-q', ref]);
     return true;
   } catch (err) {
-    const { status, stderr } = err as { status?: unknown; stderr?: unknown };
-    if (status === NO_SUCH_REF && stderr === '') return false;
+    if (statusOf(err) === ENDED_WITH_NO && isAbsent(clone, ref)) return false;
     throw err;
   }
 }
@@ -182,7 +191,8 @@ export async function upkeepPr({
     return 'blocked';
   }
 
-  const checks = host.checks(rec.number);
+  const head = host.headSha(rec.number);
+  const checks = host.checks(head);
   // Right after a push the workflows may not have registered yet: no CI counts only when seen twice running.
   const noneSeen = checks === 'none' && rec.phase === 'ci' ? (rec.noneSeen ?? 0) + 1 : 0;
   if (rec.phase === 'ci' && (checks === 'green' || noneSeen >= 2)) {
@@ -197,7 +207,7 @@ export async function upkeepPr({
   if (noneSeen !== (rec.noneSeen ?? 0)) prs.update(rec.cardId, { noneSeen });
   if (checks === 'red') {
     // Its end is what says why, so it goes in a comment of its own: NEEDS YOU keeps the start of a long text.
-    const log = redact(host.failedLog(rec.branch, host.headSha(rec.number)), withJsonForms(secrets()));
+    const log = redact(host.failedLog(rec.branch, head), withJsonForms(secrets()));
     await board.comment(card.id, `CI failed:\n\n${fenced(log.slice(-CI_LOG_KEPT))}`);
     await leaveToUser(`CI failed on the pull request ${rec.url}. The end of its log is in the comment above.`);
     say('CI red — blocked');

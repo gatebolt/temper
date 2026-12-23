@@ -167,12 +167,12 @@ export type GitHost = {
   hasEveryCommit(dir: string, branch: string, number: number): boolean;
   ensureClone(dir: string, main: string): void;
   createBranch(from: string, branch: string): void;
-  findPr(head: string): { number: number; url: string; state: string; openedAt: number } | null;
+  findPr(head: string): { number: number; url: string; state: string } | null;
   openPr(pr: NewPr): { number: number; url: string };
   describePr(number: number, text: { title: string; body: string }): void;
   markReady(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
-  checks(number: number | string): 'red' | 'pending' | 'green' | 'none';
+  checks(headSha: string): 'red' | 'pending' | 'green' | 'none';
   headSha(number: number | string): string;
   failedLog(branch: string, headSha: string): string;
 };
@@ -309,13 +309,13 @@ export function githubHost({
       netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
     },
     findPr(head: string) {
-      type Found = { number: number; url: string; state: string; createdAt: string; isCrossRepository: boolean };
+      type Found = { number: number; url: string; state: string; isCrossRepository: boolean };
       const found = json<Found[]>(['pr', 'list', '--repo', repo, '--head', head, '--state', 'all',
-        '--json', 'number,url,state,createdAt,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
+        '--json', 'number,url,state,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
       // A fork's branch can have the same name.
       const own = found.filter((p) => !p.isCrossRepository);
       const pr = own.find((p) => p.state === 'OPEN') ?? own[0];
-      return pr ? { number: pr.number, url: pr.url, state: pr.state, openedAt: Date.parse(pr.createdAt) } : null;
+      return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
     },
     openPr(pr: NewPr) {
       const url = createPr(pr).trim().split('\n').pop()!;
@@ -337,10 +337,9 @@ export function githubHost({
       if (!mapped) throw new Error(`unknown pull request state ${state}`);
       return mapped as 'open' | 'merged' | 'closed';
     },
-    // CI on the PR's head commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read):
+    // CI on a PR's head commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read):
     // a fine-grained token can't be given the Checks permission `gh pr checks` needs.
-    checks(number: number | string) {
-      const sha = headSha(number);
+    checks(sha: string) {
       const { workflow_runs: runs = [] } = json<{ workflow_runs?: Run[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
       const { statuses = [] } = json<{ statuses?: { state: string }[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
       return ciOutcome([...newestRuns(runs).map(runBucket), ...statuses.map((s) => STATUS_BUCKET[s.state])]);

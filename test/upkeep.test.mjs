@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
@@ -236,6 +236,17 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
   assert.equal(t.comments().length, before);
 });
 
+test('a push right after the checks were read does not change which log is posted', async () => {
+  const t = await setup({ checks: ['fail'] });
+  const checks = (head) => {
+    const outcome = t.host.checks(head);
+    t.setPr({ headSha: 'c'.repeat(40) });
+    return outcome;
+  };
+  assert.equal(await t.upkeep({ host: { ...t.host, checks } }), 'blocked');
+  assert.ok(t.comments().some((c) => c.includes('FAIL: thing is wrong')), t.comments().join('\n'));
+});
+
 test('a long log of a failed CI keeps its end', async () => {
   const t = await setup({ checks: ['fail'] });
   const log = `${'x'.repeat(12_000)}\nthe reason`;
@@ -412,6 +423,25 @@ test('both are kept when git cannot say whether the branch is there', async () =
   assert.equal(await t.upkeep(), 'backlog');
   writeFileSync(ref, tip);
   assertBothKept(t, 'temper could not compare it with GitHub');
+});
+
+test('both are kept when git may not read the branch', async () => {
+  const t = await setup({ phase: 'review' });
+  const ref = join(t.clone, '.git', 'refs', 'heads', t.branch);
+  chmodSync(ref, 0o000);
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'backlog');
+  chmodSync(ref, 0o644);
+  assertBothKept(t, 'temper could not compare it with GitHub');
+});
+
+test('a branch that is gone from the clone already leaves nothing to keep', async () => {
+  const t = await setup({ phase: 'review' });
+  git(['-C', t.clone, 'worktree', 'remove', t.worktree]);
+  git(['-C', t.clone, 'branch', '-q', '-D', t.branch]);
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'backlog');
+  assert.ok(!t.lines.some((l) => l.includes('are kept')), t.lines.join('\n'));
 });
 
 const deleteCard = (t) => { fake.state.tasks = fake.state.tasks.filter(({ id }) => id !== t.card.id); };

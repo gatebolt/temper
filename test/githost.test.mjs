@@ -312,9 +312,8 @@ test('github host: describePr and markReady turn a draft into the finished pull 
 });
 
 test('github host: findPr finds an existing PR for the head, any state', () => {
-  const { host } = ghFixture({ prs: [pr({ state: 'MERGED', createdAt: '2026-12-01T00:00:00Z' })] });
-  assert.deepEqual(host.findPr('feat/x'),
-    { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', openedAt: Date.UTC(2026, 11, 1) });
+  const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
+  assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
   assert.equal(host.findPr('nope'), null);
 });
 
@@ -346,7 +345,7 @@ test('github host: checks reads the buckets', () => {
   for (const [checks, want] of [[['pass'], 'green'], [['pass', 'pending'], 'pending'], [['pass', 'fail'], 'red'],
     [['cancel'], 'red'], [['skipping'], 'none'], [['pass', 'skipping'], 'green'], [[], 'none']]) {
     setState({ prs: [pr({ checks })] });
-    assert.equal(host.checks(7), want, JSON.stringify(checks));
+    assert.equal(host.checks(host.headSha(7)), want, JSON.stringify(checks));
   }
 });
 
@@ -471,27 +470,27 @@ test('github host: checks reads actions runs and commit statuses on the head com
   for (const [statuses, want] of [[[status('success')], 'green'], [[status('pending')], 'pending'],
     [[status('failure')], 'red'], [[status('error')], 'red']]) {
     setState({ prs: [pr({ headSha: sha, statuses })] });
-    assert.equal(host.checks(7), want, JSON.stringify(statuses));
+    assert.equal(host.checks(host.headSha(7)), want, JSON.stringify(statuses));
   }
   setState({ prs: [pr({ headSha: sha, checks: ['pass'], statuses: [status('failure')] })] });
-  assert.equal(host.checks(7), 'red');
+  assert.equal(host.checks(host.headSha(7)), 'red');
   for (const argv of calls()) assert.equal(argv[0], 'api', JSON.stringify(argv));
   assert.ok(calls().some((argv) => argv[1] === `repos/o/r/actions/runs?head_sha=${sha}&per_page=100`));
   assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status`));
 });
 
-test('github host: checks reads only the newest run of each workflow, and refuses a pr with no head commit', () => {
+test('github host: checks reads only the newest run of each workflow, and headSha refuses a pr with no head commit', () => {
   const { host, setState } = ghFixture();
   const run = (id, conclusion, workflow = 1) => ({ id, workflow_id: workflow, event: 'pull_request', status: 'completed',
     conclusion });
   setState({ prs: [pr({ runs: [run(5, 'success'), run(4, 'failure')] })] });
-  assert.equal(host.checks(7), 'green');
+  assert.equal(host.checks(host.headSha(7)), 'green');
   setState({ prs: [pr({ runs: [run(5, 'success'), run(4, 'failure', 2)] })] });
-  assert.equal(host.checks(7), 'red');
+  assert.equal(host.checks(host.headSha(7)), 'red');
   setState({ prs: [pr({ runs: [run(5, 'timed_out')] })] });
-  assert.equal(host.checks(7), 'red');
+  assert.equal(host.checks(host.headSha(7)), 'red');
   setState({ prs: [pr({ headSha: 'nope' })] });
-  assert.throws(() => host.checks(7), { name: 'HostError', message: /no head commit/ });
+  assert.throws(() => host.headSha(7), { name: 'HostError', message: /no head commit/ });
 });
 
 test('github host: failedLog survives a log over 1 MiB', () => {

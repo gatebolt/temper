@@ -23,16 +23,10 @@ export type Backup = { run(): BackupResult };
 type PullRequest = { number: number; url: string };
 
 // Runs while a role is at work, so it reads the card's branch from the clone and never touches the worktree.
-export function backup(
-  ctx: Ctx,
-  card: Card,
-  { worktree, startedAt }: { worktree: CardWorktree; startedAt: number },
-  prs: PrStore,
-  secrets: () => string[],
-): Backup {
+export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStore, secrets: () => string[]): Backup {
   const { host } = ctx;
   const { branch } = worktree;
-  const pullRequest = cardPullRequest(ctx, card, { branch, startedAt }, prs);
+  const pullRequest = cardPullRequest(ctx, card, branch, prs);
   let pushed: string | null = null;
   let prUrl = pullRequest.tracked()?.url ?? null;
   let isPushed = false;
@@ -73,12 +67,10 @@ export function backup(
   };
 }
 
-function cardPullRequest(
-  { host, main, projectId }: Ctx,
-  card: Card,
-  { branch, startedAt }: { branch: string; startedAt: number },
-  prs: PrStore,
-) {
+function cardPullRequest({ host, main, projectId }: Ctx, card: Card, branch: string, prs: PrStore) {
+  // The number of the pull request that the branch had before this build opened one. undefined: not looked yet.
+  let older: number | null | undefined;
+
   function tracked(): PrRecord | null {
     const record = prs.get(card.id);
     return record?.branch === branch ? record : null;
@@ -96,8 +88,10 @@ function cardPullRequest(
   function findOrOpen(): PullRequest | null {
     const found = host.findPr(branch);
     if (found?.state === 'OPEN') return found;
+    const number = found?.number ?? null;
+    if (older === undefined) older = number;
     // The user ended this build's own. An older one is another build's, on a branch of the same name.
-    const wasOpenedByThisBuild = found !== null && found.openedAt >= startedAt;
+    const wasOpenedByThisBuild = number !== null && number !== older;
     return wasOpenedByThisBuild ? null : openDraft();
   }
 
