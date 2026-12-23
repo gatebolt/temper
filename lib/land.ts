@@ -17,6 +17,7 @@ import {
 } from './safe-git.ts';
 import { GATE_FAILED, GATE_TIMED_OUT, gatesValue } from './temper-md.ts';
 import { sectionOf } from './description.ts';
+import { firstErrorLine } from './error-line.ts';
 import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
@@ -112,12 +113,6 @@ function gatesOnCard(scratch: string) {
   try { size = Number(scratchGit(scratch, ['cat-file', '-s', 'HEAD:.claude/temper.md'])); } catch { return null; }
   if (size > TEMPER_MD_MAX) throw new Refusal('the card makes .claude/temper.md bigger than 64 KiB');
   return gatesValue(scratchGit(scratch, ['cat-file', 'blob', 'HEAD:.claude/temper.md']));
-}
-
-function firstErrorLine(output: unknown) {
-  const lines = String(output).split('\n').map((l) => l.trim()).filter(Boolean);
-  const line = lines.find((l) => /error|fail|not found|cannot|denied|missing|no such/i.test(l)) ?? lines[0];
-  return line ? line.slice(0, 200) : null;
 }
 
 // More than one branch per ticket is the user's to sort out.

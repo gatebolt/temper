@@ -3,14 +3,14 @@ import { distrustedConfig, runGit } from '../safe-git.ts';
 import { COLUMN, isTicket, topOf } from '../workflow.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
-const slugOf = (title: string) =>
+export const slugOf = (title: string, fallback: string) =>
   String(title)
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
-    .replace(/-+$/, '') || 'project';
+    .replace(/-+$/, '') || fallback;
 
 // The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
 // can write. It is found by its ticket, so renaming the Initiative keeps it.
@@ -40,7 +40,7 @@ export function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
 function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
   const have = projectBranchOf(o, ctx, initiative);
   if (have) return have;
-  const branch = `project/${initiative.ticket}-${slugOf(initiative.title)}`;
+  const branch = `project/${initiative.ticket}-${slugOf(initiative.title, 'project')}`;
   ctx.host.createBranch(ctx.main, branch);
   ctx.host.fetch();
   // A card session may have put a command in the clone's config since openClone checked it.

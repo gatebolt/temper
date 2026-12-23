@@ -118,13 +118,16 @@ export function cloneProblem(clone: string, main: string) {
   return null;
 }
 
-// A card's branches in the loop folder, named as skills/card names them: <kind>/<ticket>-<slug>, as in
-// feat/KAN-12-thing, never kan-12 or feat/kan-123-other.
+// Named as skills/card names a card's branch: <kind>/<ticket>-<slug>, as in feat/KAN-12-thing, never kan-12 or
+// feat/kan-123-other.
+export const isTicketBranch = (branch: string, ticket: string) =>
+  new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i').test(branch);
+
+// A card's branches in the loop folder.
 export function ticketBranches(loopFolder: string, ticket: string) {
-  const own = new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i');
   const glob = `*${ticket.replace(/[*?[\]\\]/g, '\\$&')}*`;
   return safeGit(loopFolder, ['branch', '--list', '--ignore-case', '--format=%(refname:short)', glob])
-    .split('\n').filter((b) => own.test(b));
+    .split('\n').filter((b) => isTicketBranch(b, ticket));
 }
 
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
