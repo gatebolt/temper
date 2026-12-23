@@ -780,9 +780,9 @@ test('commits that somebody pushed to the branch Block the land, with advice tha
   assert.doesNotMatch(needsYou, /delete|move the card to Ready/);
   const folder = /`(\/[^`]+)`/.exec(needsYou)?.[1];
   assert.equal(folder, realpathSync(t.worktree));
-  const commands = [...needsYou.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command);
-  assert.equal(commands.length, 2);
-  for (const command of commands) {
+  const [pull, push, ...afterAConflict] = [...needsYou.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command);
+  assert.deepEqual(afterAConflict, ['git -c core.hooksPath=/dev/null commit']);
+  for (const command of [pull, push]) {
     assert.match(command, / -c credential\.helper='!gh auth git-credential' /);
     execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
   }
