@@ -71,7 +71,7 @@ Read the card, or the question in the note. Read the repo, so your answer fits t
 
 Write your notes at the path your rules give, and commit them. The notes hold what you found, where you found it and what you could not confirm. Keep them short: the reader wants the answer, the options and the evidence, not a tour of the topic.
 
-Save a copy of every page or file you cite, whole and unchanged, and commit it with your notes. WebFetch returns a rewritten summary, so save the page itself with `curl -sSL <link> -o <copy>`. Copy a file in this repo with `cp`. Quote a web page's words as a reader sees them, without its tags. Tags and line breaks can split a sentence in the saved page, so search for its first few words with `grep -no`. Quote code and Markdown as they are written. When the saved page does not hold the words, choose another source.
+Save a copy of every page or file you cite, whole and unchanged, and commit it with your notes. WebFetch returns a rewritten summary, so save the page itself with `curl -sSL <link> -o <copy>`. Copy a file in this repo with `cp`. Quote a web page's words as a reader sees them, without its tags. Tags, line breaks and codes such as `&#x27;` can split a sentence, so search for one or two of its rarer words with `grep -no`. Keep a quote inside one paragraph. Quote code and Markdown as they are written. When the saved page does not hold the words, choose another source.
 
 Each option says what it costs as well as what it gives. A cost may be a new service to run, a new dependency or more code to own. Your recommendation names the option and gives its reason in one sentence.
 

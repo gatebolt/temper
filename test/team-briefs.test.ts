@@ -350,7 +350,11 @@ test('the researcher saves the page itself, not a summary of it, and quotes from
   const researcher = brief('researcher');
   assert.match(researcher, /`curl -sSL <link> -o <copy>`/);
   assert.match(researcher, /as a reader sees them, without its tags/);
-  assert.match(researcher, /search for its first few words with `grep -no`/);
+  assert.match(
+    researcher,
+    /codes such as `&#x27;` can split a sentence, so search for one or two of its rarer words with `grep -no`/,
+  );
+  assert.match(researcher, /Keep a quote inside one paragraph\./);
   assert.match(researcher, /Quote code and Markdown as they are written/);
   assert.match(researcher, /WebFetch returns a rewritten summary/);
   assert.match(researcher, /choose another source/);
