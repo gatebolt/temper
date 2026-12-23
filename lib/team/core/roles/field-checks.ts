@@ -1,4 +1,13 @@
-import type { BlockingFinding, Fields, Finding, KeyRule, TextFormat } from '../types.ts';
+import {
+  ROLE_NAMES,
+  type BlockingFinding,
+  type DoneHandoff,
+  type Fields,
+  type Finding,
+  type HandoffFacts,
+  type KeyRule,
+  type TextFormat,
+} from '../types.ts';
 
 export const COUNT: TextFormat = { shape: '<a whole number above 0>', pattern: /^[1-9]\d*$/ };
 
@@ -23,6 +32,11 @@ export const COMMIT: KeyRule = {
   valueFormat: SHA,
   itemFormat: SHA,
 };
+
+export function otherCommitProblem({ role }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
+  if (changedFiles.length === 0) return null;
+  return `the ${ROLE_NAMES[role]} commits nothing but its handoff: undo your commit that changed ${changedFiles[0]}`;
+}
 
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {
   return findings.filter((finding) => finding.severity === 'blocking');

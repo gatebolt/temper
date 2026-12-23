@@ -493,7 +493,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     };
     assertAccepted(await resultWith([]), 'investigator');
     assert.deepEqual(await resultWith([edit('echo more >> README.md'), bash(COMMIT_ALL)]), {
-      kind: 'refused', refused: 'investigator handoff: the investigator commits nothing',
+      kind: 'refused', refused: 'investigator handoff: the Investigator commits nothing but its handoff: undo your commit that changed README.md',
     });
   });
 

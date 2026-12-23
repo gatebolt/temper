@@ -222,8 +222,8 @@ const ROOT_CAUSE_LINES = [
 ];
 const INVESTIGATE_LINES = ['path: B', 'affects: every card', 'cause: the token expires', ...EVIDENCE];
 
-function investigator(lines: readonly string[], note: Note, changedFiles: string[] = []): Read {
-  return read('investigator', lines, { note, changedFiles });
+function investigator(lines: readonly string[], note: Note): Read {
+  return read('investigator', lines, { note });
 }
 
 test('Investigator: a root cause runs the reproduction and each command in the evidence', () => {
@@ -362,10 +362,16 @@ test("Investigator: a look that is not about the note's work is refused", () => 
   assertRefused(result, 'investigator', 'about: expected "about: engineer, task 2, round 1"');
 });
 
-test('Investigator: a commit is refused', () => {
-  assertRefused(
-    investigator(INVESTIGATE_LINES, INVESTIGATE, ['lib/csv.ts']),
-    'investigator',
-    'the investigator commits nothing',
-  );
-});
+for (const [role, name, lines, note] of [
+  ['investigator', 'Investigator', INVESTIGATE_LINES, INVESTIGATE],
+  ['check', 'Check', [...CLEAN, 'gates:', ...GATES.map((gate) => `- ${gate}`), 'findings: none'], null],
+  ['qa', 'QA', qaLines({}), null],
+] as const) {
+  test(`${name}: a commit of another file than its handoff is refused`, () => {
+    assertRefused(
+      read(role, lines, { note, changedFiles: ['lib/csv.ts'] }),
+      role,
+      `the ${name} commits nothing but its handoff: undo your commit that changed lib/csv.ts`,
+    );
+  });
+}

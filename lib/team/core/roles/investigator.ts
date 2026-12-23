@@ -1,6 +1,6 @@
 import type { HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { askWhen } from './field-checks.ts';
+import { askWhen, otherCommitProblem } from './field-checks.ts';
 
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
 const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
@@ -91,7 +91,7 @@ export const investigator: RoleSpec = {
   skills: ['superpowers:systematic-debugging'],
   findingPrefix: null,
   keys,
-  validate: (_handoff, { changedFiles }) => (changedFiles.length === 0 ? null : 'the investigator commits nothing'),
+  validate: otherCommitProblem,
   examples: [
     {
       text: rootCauseHandoff,

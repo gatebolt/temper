@@ -1,7 +1,7 @@
 import { proofUnder } from '../proof.ts';
 import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { askWhen, blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
+import { askWhen, blockingIn, otherCommitProblem, VERDICT, verdictProblem } from './field-checks.ts';
 
 // A Check that finds a red gate reports it, so a blocking verdict may carry a gate that fails.
 export const GATES: KeyRule = {
@@ -33,8 +33,14 @@ function gatesProblem({ proof }: DoneHandoff, { gates }: HandoffFacts): string |
 }
 
 function checkProblem(handoff: DoneHandoff, facts: HandoffFacts): string | null {
-  return gatesProblem(handoff, facts) ?? verdictProblem(handoff.fields, blockingIn(handoff.findings));
+  return (
+    otherCommitProblem(handoff, facts) ??
+    gatesProblem(handoff, facts) ??
+    verdictProblem(handoff.fields, blockingIn(handoff.findings))
+  );
 }
+
+const checkFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [] };
 
 const cleanHandoff = [
   'from: check',
@@ -70,7 +76,7 @@ const fixRoundHandoff = [
 ].join('\n');
 
 const fixRoundFacts: HandoffFacts = {
-  ...STORY_FACTS,
+  ...checkFacts,
   note: {
     from: 'check',
     to: 'check',
@@ -89,7 +95,7 @@ export const check: RoleSpec = {
   keys: () => KEYS,
   validate: checkProblem,
   examples: [
-    { text: cleanHandoff, facts: STORY_FACTS, task: 'card', round: 1 },
+    { text: cleanHandoff, facts: checkFacts, task: 'card', round: 1 },
     { text: fixRoundHandoff, facts: fixRoundFacts, task: 'card', round: 2 },
   ],
 };
