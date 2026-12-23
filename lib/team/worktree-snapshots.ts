@@ -9,10 +9,7 @@ export type FileChange = { file: string; status: 'A' | 'D' | 'M' | 'T' };
 const MAX_ATTEMPTS = 5;
 
 const git = (worktree: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
-  runGit(['-C', worktree, ...args], {
-    env: { ...safeGitEnv(), GIT_OPTIONAL_LOCKS: '0', ...env },
-    maxBuffer: Infinity,
-  });
+  runGit(['-C', worktree, ...args], { env: { ...safeGitEnv(), ...env }, maxBuffer: Infinity });
 
 type SnapshotToSave = { worktree: string; file: string; toolUseId: string; folder: string };
 
