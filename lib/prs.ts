@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path';
 
 // A record: { cardId, projectId, repo, number, url, branch, kind: 'ticket' | 'project', ciTries,
-// phase: 'ci' | 'review' | 'fixing' | 'blocked', noneSeen, failure }. `failure` is the upkeep failure repeating now:
-// { message, count, since, blocked }.
+// phase: 'building' | 'ci' | 'review' | 'fixing' | 'blocked', noneSeen, failure }. 'building' is a draft whose card is
+// still being built. `failure` is the upkeep failure repeating now: { message, count, since, blocked }.
 export type PrRecord = {
   cardId: string;
   projectId: string;
@@ -13,7 +13,7 @@ export type PrRecord = {
   branch: string;
   kind: 'ticket' | 'project';
   ciTries: number;
-  phase: 'ci' | 'review' | 'fixing' | 'blocked';
+  phase: 'building' | 'ci' | 'review' | 'fixing' | 'blocked';
   noneSeen?: number;
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
@@ -31,14 +31,14 @@ export function prStore(file: string) {
   return {
     all: read,
     get,
-    // A card pushed again goes back to waiting on CI, keeping the fix tries it has spent and forgetting any
-    // empty checks seen before the push.
+    // Without a phase, a card pushed again goes back to waiting on CI, keeping the fix tries it has spent and
+    // forgetting any empty checks seen before the push.
     track(rec: Partial<PrRecord> & { cardId: string }): PrRecord {
       const records = read();
       const old = records.find((r) => r.cardId === rec.cardId);
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { noneSeen, ...kept } = old ?? ({} as Partial<PrRecord>);
-      const next = { ciTries: 0, ...kept, ...rec, phase: 'ci' } as PrRecord;
+      const next = { ciTries: 0, ...kept, ...rec, phase: rec.phase ?? 'ci' } as PrRecord;
       write([...records.filter((r) => r !== old), next]);
       return next;
     },

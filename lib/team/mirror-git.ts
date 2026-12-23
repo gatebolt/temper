@@ -20,6 +20,10 @@ export function fetchedMain(ctx: Ctx): string {
   return inMirror(ctx, 'rev-parse', '--verify', `refs/remotes/origin/${ctx.main}^{commit}`).trim();
 }
 
+export function isAheadOfMain(ctx: Ctx, commit: string): boolean {
+  return inMirror(ctx, 'rev-list', '--max-count=1', commit, `^refs/remotes/origin/${ctx.main}`) !== '';
+}
+
 // A merge in the worktree would go by what a role wrote in its config, and run the programs a nested repo's config
 // names. The clone gets the commit, and its branch stays as it was.
 export function mergeNewestMain(ctx: Ctx, branch: string, message: string): Merge {

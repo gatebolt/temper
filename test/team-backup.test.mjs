@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { before, test } from 'node:test';
+import { githubHost } from '../lib/githost/github.ts';
+import { prStore } from '../lib/prs.ts';
+import { backup } from '../lib/team/backup.ts';
+import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
+import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
+import { sealProcessEnv } from './helpers/hermetic.mjs';
+
+const CARD = { id: 'card-1', ticket: 'KAN-12', title: 'Export the list as CSV', type: 'story' };
+const { branch: BRANCH } = cardNames(CARD);
+const URL = 'https://github.com/o/r/pull/1';
+const SECRET = 'ghp-"quoted"-secret';
+const SENT = { prUrl: URL, waiting: null, refused: null };
+const NOTHING_SENT = { prUrl: null, waiting: null, refused: null };
+
+before(sealProcessEnv);
+
+function cardOnGithub() {
+  const repo = cardRepo();
+  const { base } = repo;
+  const { remote, mirror } = repo.host;
+  const stateFile = join(base, 'gh-state.json');
+  const gh = fakeGh(join(base, 'bin'), stateFile);
+  const host = githubHost({ repo: 'o/r', remote, mirror, gh, env: fakeGhEnv(stateFile) });
+  const ctx = { ...repo.ctx, host, projectId: 'project-1' };
+  const worktree = makeWorktree(ctx, cardNames(CARD));
+  const prs = prStore(join(base, 'state', 'prs.json'));
+  const github = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+  const callsFile = `${stateFile}.calls`;
+  return {
+    ...repo,
+    ctx,
+    worktree,
+    prs,
+    newBackup: () => backup(ctx, CARD, worktree, prs, () => [SECRET]),
+    commit: (name) => commitFiles(worktree.path, { [name]: `${name}\n` }),
+    onGithub: () => git(remote, 'for-each-ref', '--format=%(objectname)', `refs/heads/${BRANCH}`),
+    github,
+    setGithub: (changes) => writeFileSync(stateFile, JSON.stringify({ ...github(), ...changes })),
+    ghCalls: () =>
+      existsSync(callsFile)
+        ? readFileSync(callsFile, 'utf8')
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line).slice(0, 2).join(' '))
+        : [],
+    takeGithubDown: () => renameSync(remote, `${remote}.down`),
+    bringGithubBack: () => renameSync(`${remote}.down`, remote),
+  };
+}
+
+const pullRequest = (changes) => ({
+  number: 1,
+  head: BRANCH,
+  base: 'main',
+  url: URL,
+  state: 'OPEN',
+  draft: true,
+  checks: [],
+  ...changes,
+});
+
+test('nothing is sent before the first commit, also once main has moved on', () => {
+  const { ctx, newBackup, onGithub, ghCalls, pushFiles } = cardOnGithub();
+  const cardBackup = newBackup();
+  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  pushFiles({ 'new.txt': 'new\n' });
+  ctx.host.fetch();
+  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  assert.equal(onGithub(), '');
+  assert.deepEqual(ghCalls(), []);
+});
+
+test('the first commit is pushed and opens one draft, tracked as being built', () => {
+  const { newBackup, commit, onGithub, github, prs } = cardOnGithub();
+  const first = commit('a.txt');
+  assert.deepEqual(newBackup().run(), SENT);
+  assert.equal(onGithub(), first);
+  const [draft, ...others] = github().prs;
+  assert.deepEqual(others, []);
+  assert.equal(draft.draft, true);
+  assert.equal(draft.head, BRANCH);
+  assert.equal(draft.base, 'main');
+  assert.equal(draft.title, 'feat(KAN-12): export the list as CSV');
+  assert.match(draft.body, /still building KAN-12/);
+  assert.match(draft.body, /temper marks it ready/);
+  assert.deepEqual(prs.all(), [
+    {
+      cardId: 'card-1',
+      projectId: 'project-1',
+      repo: 'o/r',
+      number: 1,
+      url: URL,
+      branch: BRANCH,
+      kind: 'ticket',
+      ciTries: 0,
+      phase: 'building',
+    },
+  ]);
+});
+
+test('later commits are only pushed', () => {
+  const { newBackup, commit, onGithub, ghCalls } = cardOnGithub();
+  const cardBackup = newBackup();
+  commit('a.txt');
+  cardBackup.run();
+  const callsForTheDraft = ghCalls();
+  commit('b.txt');
+  const newest = commit('c.txt');
+  assert.deepEqual(cardBackup.run(), SENT);
+  assert.equal(onGithub(), newest);
+  assert.deepEqual(ghCalls(), callsForTheDraft);
+});
+
+test('with nothing new, GitHub is not asked anything', () => {
+  const { newBackup, commit, ghCalls, takeGithubDown } = cardOnGithub();
+  const cardBackup = newBackup();
+  commit('a.txt');
+  cardBackup.run();
+  const callsForTheDraft = ghCalls();
+  takeGithubDown();
+  assert.deepEqual(cardBackup.run(), SENT);
+  assert.deepEqual(ghCalls(), callsForTheDraft);
+});
+
+test('the worktree is not needed, so a role can be at work in it', () => {
+  const { newBackup, commit, onGithub, worktree } = cardOnGithub();
+  const first = commit('a.txt');
+  rmSync(worktree.path, { recursive: true });
+  assert.deepEqual(newBackup().run(), SENT);
+  assert.equal(onGithub(), first);
+});
+
+test('while GitHub is down the commits wait, and the next run pushes them all', () => {
+  const { newBackup, commit, onGithub, takeGithubDown, bringGithubBack, ghCalls } = cardOnGithub();
+  const cardBackup = newBackup();
+  commit('a.txt');
+  takeGithubDown();
+  const { waiting, ...rest } = cardBackup.run();
+  assert.match(waiting, /remote\.git/);
+  assert.deepEqual(rest, { prUrl: null, refused: null });
+  assert.deepEqual(ghCalls(), []);
+  const newest = commit('b.txt');
+  bringGithubBack();
+  assert.deepEqual(cardBackup.run(), SENT);
+  assert.equal(onGithub(), newest);
+});
+
+test('a mirror the watcher must rebuild is waited for, as landing does', () => {
+  const { ctx, newBackup, commit } = cardOnGithub();
+  commit('a.txt');
+  git(ctx.host.mirror, 'config', 'http.proxy', 'http://elsewhere');
+  const { waiting, refused } = newBackup().run();
+  assert.match(waiting, /remove the mirror/);
+  assert.equal(refused, null);
+});
+
+test('a branch rewritten on GitHub is refused, and never pushed over', () => {
+  const { ctx, newBackup, commit, onGithub } = cardOnGithub();
+  const cardBackup = newBackup();
+  commit('a.txt');
+  cardBackup.run();
+  const rewritten = git(ctx.host.remote, 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'rewritten');
+  git(ctx.host.remote, 'update-ref', `refs/heads/${BRANCH}`, rewritten);
+  commit('b.txt');
+  const { prUrl, waiting, refused } = cardBackup.run();
+  assert.equal(prUrl, URL);
+  assert.equal(waiting, null);
+  assert.match(refused, /rejected/);
+  assert.equal(onGithub(), rewritten);
+});
+
+test('a push that a rule on GitHub declines is refused', () => {
+  const { ctx, newBackup, commit, onGithub } = cardOnGithub();
+  commit('a.txt');
+  fakeBin(join(ctx.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "error: GH013: a secret" >&2\nexit 1\n');
+  const { waiting, refused } = newBackup().run();
+  assert.equal(waiting, null);
+  assert.match(refused, /declined/);
+  assert.equal(onGithub(), '');
+});
+
+test('without drafts every commit is still pushed, and GitHub is asked for a draft once', () => {
+  const { newBackup, commit, onGithub, setGithub, github, ghCalls, prs } = cardOnGithub();
+  setGithub({ draftsUnavailable: true });
+  const cardBackup = newBackup();
+  commit('a.txt');
+  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  const newest = commit('b.txt');
+  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  assert.equal(onGithub(), newest);
+  assert.equal(ghCalls().filter((call) => call === 'pr create').length, 1);
+  assert.deepEqual(github().prs, []);
+  assert.deepEqual(prs.all(), []);
+});
+
+test('any other failure to open the draft is tried again, with nothing new to push', () => {
+  const { newBackup, commit, onGithub, setGithub, github } = cardOnGithub();
+  setGithub({ fail: { 'pr create': `HTTP 502 for ${SECRET}` } });
+  const cardBackup = newBackup();
+  const first = commit('a.txt');
+  assert.deepEqual(cardBackup.run(), { prUrl: null, waiting: 'HTTP 502 for ***', refused: null });
+  assert.equal(onGithub(), first);
+  setGithub({ fail: {} });
+  assert.deepEqual(cardBackup.run(), SENT);
+  assert.equal(github().prs.length, 1);
+});
+
+test('an open pull request that was made but not tracked is adopted', () => {
+  const { newBackup, commit, setGithub, github, prs } = cardOnGithub();
+  setGithub({ prs: [pullRequest()] });
+  commit('a.txt');
+  assert.deepEqual(newBackup().run(), SENT);
+  assert.equal(github().prs.length, 1);
+  assert.equal(prs.get('card-1').phase, 'building');
+});
+
+test('after a restart the tracked pull request is still the one', () => {
+  const { newBackup, commit, onGithub, ghCalls } = cardOnGithub();
+  commit('a.txt');
+  newBackup().run();
+  const callsForTheDraft = ghCalls();
+  const newest = commit('b.txt');
+  assert.deepEqual(newBackup().run(), SENT);
+  assert.equal(onGithub(), newest);
+  assert.deepEqual(ghCalls(), callsForTheDraft);
+});
+
+for (const state of ['CLOSED', 'MERGED']) {
+  test(`where the branch's pull request is ${state}, none is opened and commits are still pushed`, () => {
+    const { newBackup, commit, onGithub, setGithub, github, ghCalls, prs } = cardOnGithub();
+    setGithub({ prs: [pullRequest({ state })] });
+    const cardBackup = newBackup();
+    commit('a.txt');
+    assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+    const newest = commit('b.txt');
+    assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+    assert.equal(onGithub(), newest);
+    assert.equal(github().prs.length, 1);
+    assert.deepEqual(ghCalls(), ['pr list']);
+    assert.deepEqual(prs.all(), []);
+  });
+}
+
+test('a clone whose config names a program is not read', () => {
+  const { clone, newBackup, commit, onGithub } = cardOnGithub();
+  commit('a.txt');
+  git(clone, 'config', 'filter.x.clean', 'a-program');
+  assert.throws(() => newBackup().run(), /filter\.x\.clean/);
+  assert.equal(onGithub(), '');
+});

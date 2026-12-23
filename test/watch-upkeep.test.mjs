@@ -81,6 +81,26 @@ test('a card Blocked for failing upkeep and moved out of Blocked is followed on 
   assert.match(t.events(), /KAN-1 watch: following https:\/\/github\.com\/o\/app\/pull\/1 again — moved out of Blocked to In Review/);
 });
 
+test('a draft still being built stays one through failing upkeep, and is not followed on CI after it', async () => {
+  const seen = [];
+  let failing = true;
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }],
+    upkeep: async ({ rec }) => {
+      seen.push(rec.phase);
+      if (failing) throw new Error('gh: HTTP 502');
+      return 'skipped';
+    } });
+  blockedPr(t, 's', 'building');
+  for (const minute of [0, 5, 10, 15, 20]) {
+    await runCycle({ ...t.opts, now: () => Date.UTC(2026, 0, 1) + minute * 60_000 });
+  }
+  assert.equal(await t.column('s'), 'Blocked');
+  failing = false;
+  await t.move('s', 'In Review');
+  await runCycle(t.opts);
+  assert.deepEqual([...new Set(seen)], ['building']);
+});
+
 test('a card whose PR upkeep left to the user resumes once the user moves it out of Blocked to In Progress',
   async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready },

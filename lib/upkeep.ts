@@ -108,8 +108,8 @@ export async function upkeepPr({
     return merged ? 'done' : 'backlog';
   }
 
-  // A fix under way, a PR left to the user, or a land waiting: the re-land puts the PR back on CI.
-  if (rec.phase === 'fixing' || rec.phase === 'blocked' || card.labels.includes(LABEL.readyToLand)) return 'skipped';
+  // A draft being built, a fix under way, a PR left to the user, or a land waiting: the land puts the PR on CI.
+  if (['building', 'fixing', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
   const main = host.defaultBranch();
   const merge = mainIsIn(host.mirror, main, rec.branch) ? 'current' : mergeMain({ rec, ticket: card.ticket, sessions, host, clone, home, main });

@@ -19,7 +19,7 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 // ---- the GitHub host, against a bare repo as its remote and a fake gh ----
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit(args).trim();
-const { githubHost } = await import('../lib/githost/github.ts');
+const { DraftsUnavailable, HostError, githubHost } = await import('../lib/githost/github.ts');
 const { distrustedConfig } = await import('../lib/safe-git.ts');
 const { fakeGh, fakeGhEnv } = await import('./helpers/fake-gh.mjs');
 const { fakeBin } = await import('./helpers/fake-bin.mjs');
@@ -286,6 +286,31 @@ test('github host: openPr sends the body on stdin and returns the number and url
   assert.equal(saved.base, 'main');
 });
 
+test('github host: openPr asks for a draft only when told to', () => {
+  const { host, stateFile } = ghFixture();
+  host.openPr({ head: 'feat/x', base: 'main', title: 't', body: '', draft: true });
+  host.openPr({ head: 'feat/y', base: 'main', title: 't', body: '' });
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs.map((p) => p.draft), [true, false]);
+});
+
+test('github host: only GitHub saying a repo has no drafts is DraftsUnavailable', () => {
+  const { host, setState } = ghFixture({ draftsUnavailable: true });
+  const open = (draft) => host.openPr({ head: 'feat/x', base: 'main', title: 't', body: '', draft });
+  assert.throws(() => open(true), DraftsUnavailable);
+  assert.equal(open(false).number, 1);
+  setState({ fail: { 'pr create': 'pull request create failed: draft: HTTP 502' } });
+  assert.throws(() => open(true), (err) => err instanceof HostError && !(err instanceof DraftsUnavailable));
+});
+
+test('github host: describePr and markReady turn a draft into the finished pull request', () => {
+  const { host, stateFile } = ghFixture({ prs: [pr({ draft: true }), pr({ number: 8, draft: true })] });
+  host.describePr(7, { title: 'New "title"', body: '@file\nline two' });
+  host.markReady(7);
+  const [finished, other] = JSON.parse(readFileSync(stateFile, 'utf8')).prs;
+  assert.deepEqual(finished, pr({ draft: false, title: 'New "title"', body: '@file\nline two' }));
+  assert.deepEqual(other, pr({ number: 8, draft: true }));
+});
+
 test('github host: findPr finds an existing PR for the head, any state', () => {
   const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
   assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
@@ -344,6 +369,33 @@ test('github host: gh and network git failures are HostErrors; a non-fast-forwar
   git('-C', seed, 'push', '-q', 'origin', 'main');
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'rejected' });
+});
+
+test('github host: a push declined by a rule is told from one GitHub could not take', () => {
+  const { host, remote, clone } = ghFixture();
+  const w = clone();
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
+  fakeBin(join(remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "error: GH013: a rule" >&2\nexit 1\n');
+  assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'declined', message: /declined/ });
+  rmSync(join(remote, 'hooks', 'pre-receive'));
+  writeFileSync(join(remote, 'refs', 'heads', 'main.lock'), '');
+  assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'transient' });
+});
+
+test('github host: a push the token may not make, as it changes a workflow, is declined', () => {
+  const { host, remote, clone } = ghFixture();
+  const refusal = ' ! [remote rejected] main -> main (refusing to allow a Personal Access Token to create or update '
+    + 'workflow `.github/workflows/ci.yml` without `workflow` scope)';
+  clone();
+  const push = fakeBin(join(tmp, 'refusing'), 'git', `#!/bin/sh
+case "$*" in
+  *" push "*) printf '%s\\n' 'To https://github.com/o/r.git' '${refusal}' >&2; exit 1 ;;
+  *) PATH="${process.env.PATH}" exec git "$@" ;;
+esac
+`);
+  const refusing = githubHost({ repo: 'o/r', remote, mirror: host.mirror,
+    env: { ...process.env, PATH: `${dirname(push)}:${process.env.PATH}` } });
+  assert.throws(() => refusing.push('main', 'main'), { kind: 'declined', message: /without `workflow` scope/ });
 });
 
 test('github host: checks reads actions runs and commit statuses on the head commit, never gh pr checks', () => {

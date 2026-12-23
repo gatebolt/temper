@@ -305,6 +305,27 @@ test('upkeep leaves a card being fixed alone (phase fixing)', async () => {
   assert.deepEqual(t.pushes(), []);
 });
 
+test('a draft still being built is not checked, and main is not merged into it', async () => {
+  const t = await setup({ phase: 'building', checks: ['fail'] });
+  moveMain(t);
+  const before = t.comments().length;
+  assert.equal(await t.upkeep({ host: { ...t.host, checks: () => assert.fail('asked for checks') } }), 'skipped');
+  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal(t.comments().length, before);
+  assert.deepEqual(t.pushes(), []);
+  assert.equal(t.prs.get(t.card.id).phase, 'building');
+});
+
+for (const [state, did, column] of [['MERGED', 'done', 'Done'], ['CLOSED', 'backlog', 'Backlog']]) {
+  test(`a draft still being built is seen to be ${state}`, async () => {
+    const t = await setup({ phase: 'building' });
+    t.setPr({ state });
+    assert.equal(await t.upkeep(), did);
+    assert.equal((await t.getCard()).column, column);
+    assert.deepEqual(t.prs.all(), []);
+  });
+}
+
 test('a card labelled ready-to-land is left alone', async () => {
   const t = await setup({ labels: ['ready-to-land'], checks: ['pass'] });
   assert.equal(await t.upkeep(), 'skipped');

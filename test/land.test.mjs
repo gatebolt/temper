@@ -592,6 +592,15 @@ test('a ticket branch left on GitHub by an earlier PR blocks the land with what 
     + 'delete it on GitHub or rename, then move the card to Ready')), t.comments().join('\n'));
 });
 
+test('a push that a rule on GitHub declines blocks the land with what GitHub said', async () => {
+  const t = await setup();
+  fakeBin(join(t.remote, 'hooks'), 'pre-receive', '#!/bin/sh\nexit 1\n');
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.match(result.reason, /^land error: ! \[remote rejected\] .* \(pre-receive hook declined\)$/);
+});
+
 test('an Initiative fix that merged main in is not blamed for main\'s .claude changes', async () => {
   const t = await setup({ kind: 'project' });
   commitFile(t.seed, '.claude/settings.json', '{}\n', 'main changes claude config');

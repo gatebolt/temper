@@ -58,10 +58,13 @@ const ciOutcome = (buckets: Bucket[]) => {
 
 const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { return p; } };
 
+// The line of git's output that names the branch and why, among what the server had to say.
+const REFUSED_PUSH = /! \[(remote )?rejected\].*/;
+
 // A gh call or a git network command (fetch, ls-remote, push) that failed. Most are GitHub or the network having a
-// bad moment, so a land waits and tries again; kind 'rejected' is a push GitHub refused as not a fast-forward, which
-// trying again won't fix.
-export type HostErrorKind = 'transient' | 'rejected';
+// bad moment, so a land waits and tries again. Trying again won't fix a push GitHub refused: kind 'rejected' is one
+// that is not a fast-forward, 'declined' one that a rule or the token's rights forbid.
+export type HostErrorKind = 'transient' | 'rejected' | 'declined';
 type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown } | undefined;
 
 export class HostError extends Error {
@@ -70,7 +73,8 @@ export class HostError extends Error {
   declare stderr: unknown;
   declare status: unknown;
   constructor(err: unknown, kind: HostErrorKind = 'transient') {
-    super(String((err as Failure)?.stderr || (err as Failure)?.message || err).trim().split('\n')[0] || 'host command failed');
+    const said = String((err as Failure)?.stderr || (err as Failure)?.message || err).trim();
+    super((REFUSED_PUSH.exec(said)?.[0] ?? said.split('\n')[0]) || 'host command failed');
     this.name = 'HostError';
     this.kind = kind;
     this.stdout = (err as Failure)?.stdout;
@@ -79,7 +83,18 @@ export class HostError extends Error {
   }
 }
 
+export class DraftsUnavailable extends HostError {}
+
+const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
 const NOT_FAST_FORWARD = /non-fast-forward|\(fetch first\)/;
+const DECLINED = /\[remote rejected\].*(declined|refusing to allow)/;
+
+const stderrOf = (err: unknown) => String((err as Failure)?.stderr ?? '');
+const pushFailureKind = (err: unknown): HostErrorKind => {
+  const said = stderrOf(err);
+  if (NOT_FAST_FORWARD.test(said)) return 'rejected';
+  return DECLINED.test(said) ? 'declined' : 'transient';
+};
 
 // A mirror holding what the watcher didn't write: no GitHub call is made until it is removed, and the watcher
 // rebuilds it. Not a HostError, which is GitHub having a bad moment.
@@ -119,6 +134,7 @@ const hostCall = <T>(fn: () => T, kindOf: (err: unknown) => HostErrorKind = () =
   try { return fn(); } catch (err) { throw new HostError(err, kindOf(err)); }
 };
 
+export type NewPr = { head: string; base: string; title: string; body: string; draft?: boolean };
 export type GitHost = {
   repo: string;
   remote: string;
@@ -132,7 +148,9 @@ export type GitHost = {
   ensureClone(dir: string, main: string): void;
   createBranch(from: string, branch: string): void;
   findPr(head: string): { number: number; url: string; state: string } | null;
-  openPr(pr: { head: string; base: string; title: string; body: string }): { number: number; url: string };
+  openPr(pr: NewPr): { number: number; url: string };
+  describePr(number: number, text: { title: string; body: string }): void;
+  markReady(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(number: number | string): 'red' | 'pending' | 'green' | 'none';
   failedLog(branch: string, headSha?: string): string;
@@ -158,6 +176,14 @@ export function githubHost({
   };
   const run = (args: string[], input?: string) => hostCall(() =>
     execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
+  const createPr = ({ head, base, title, body, draft = false }: NewPr) => {
+    try {
+      return run(['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title,
+        '--body-file', '-', ...(draft ? ['--draft'] : [])], body);
+    } catch (err) {
+      throw draft && NO_DRAFTS.test(stderrOf(err)) ? new DraftsUnavailable(err) : err;
+    }
+  };
   const json = <T>(args: string[]): T => JSON.parse(run(args));
 
   const sameRepo = (a: string, b: string) => {
@@ -202,8 +228,7 @@ export function githubHost({
   };
   // A commit already in the mirror, pushed to GitHub's branch as a fast-forward: never forced.
   const push = (sha: string, branch: string) => {
-    netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`],
-      (err) => (NOT_FAST_FORWARD.test(String((err as Failure)?.stderr ?? '')) ? 'rejected' : 'transient'));
+    netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`], pushFailureKind);
   };
 
   return {
@@ -249,12 +274,19 @@ export function githubHost({
         '--json', 'number,url,state', '--limit', '1']);
       return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
     },
-    openPr({ head, base, title, body }: { head: string; base: string; title: string; body: string }) {
-      const url = run(['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title,
-        '--body-file', '-'], body).trim().split('\n').pop()!;
+    openPr(pr: NewPr) {
+      const url = createPr(pr).trim().split('\n').pop()!;
       const number = Number(url.match(/\/pull\/(\d+)/)?.[1]);
       if (!number) throw new Error(`gh pr create printed no pull request url: ${url}`);
       return { number, url };
+    },
+    // Through the REST API, which needs no more than a fine-grained token's Pull requests permission.
+    describePr(number: number, { title, body }: { title: string; body: string }) {
+      run(['api', `repos/${repo}/pulls/${number}`, '--method', 'PATCH', '--silent', '--input', '-'],
+        JSON.stringify({ title, body }));
+    },
+    markReady(number: number) {
+      run(['pr', 'ready', String(number), '--repo', repo]);
     },
     prState(number: number | string) {
       const { state } = json<{ state: 'OPEN' | 'MERGED' | 'CLOSED' }>(['pr', 'view', String(number), '--repo', repo, '--json', 'state']);

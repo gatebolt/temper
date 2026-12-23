@@ -569,15 +569,15 @@ async function sendBack({ board, card, step }: Land, refusal: Refusal): Promise<
 }
 
 // GitHub or the network having a bad moment, or a mirror the watcher must rebuild: the card stays labelled and the
-// next cycle tries again. A push GitHub
-// refuses as not a fast-forward won't go through on a retry, and any other error would recur every cycle and hold
-// up the whole board, so both go to the user.
+// next cycle tries again. A push GitHub refuses won't go through on a retry, and any other error would recur every
+// cycle and hold up the whole board, so both go to the user.
 function landFailure(err: unknown, kind: string | null, branch: string | null):
   { waiting: string; refusal?: undefined } | { refusal: Refusal; waiting?: undefined } {
   // The next cycle's fetch says it on the board too, and lands nothing until the mirror is rebuilt.
   if (err instanceof MirrorRefusal) return { waiting: err.message };
   if (!(err instanceof HostError)) return { refusal: new Refusal(`land error: ${firstLine(err)}`, COLUMN.blocked) };
-  if (err.kind !== 'rejected') return { waiting: firstLine(err) };
+  if (err.kind === 'transient') return { waiting: firstLine(err) };
+  if (err.kind === 'declined') return { refusal: new Refusal(`land error: ${err.message}`, COLUMN.blocked) };
   if (kind === 'ticket') {
     return { refusal: new Refusal(`${branch} already exists on GitHub from an earlier PR; delete it on GitHub or `
       + 'rename, then move the card to Ready', COLUMN.blocked) };

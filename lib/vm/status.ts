@@ -40,6 +40,7 @@ import type { UpdateOutcome } from './update-outcome.ts';
 const EVENTS = 10;
 
 const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
+  building: 'being built',
   ci: 'waiting for CI',
   review: 'waiting for your review',
   fixing: 'being fixed',

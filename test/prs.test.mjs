@@ -37,6 +37,12 @@ test('tracking a card again keeps its fix tries and waits on ci again', () => {
   assert.deepEqual(prs.all(), [{ ...rec(), ciTries: 1, phase: 'ci' }]);
 });
 
+test('a draft is tracked as building, and tracking it again without a phase waits on ci', () => {
+  const prs = prStore(file);
+  assert.equal(prs.track(rec({ phase: 'building' })).phase, 'building');
+  assert.equal(prs.track(rec()).phase, 'ci');
+});
+
 test('update changes one record, drop removes it', () => {
   const prs = prStore(file);
   prs.track(rec());
