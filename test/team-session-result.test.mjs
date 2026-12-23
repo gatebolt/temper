@@ -290,7 +290,7 @@ describe('what temper itself can not tell is a broken tool', { concurrency: 4 },
   test('a hook that did not run', async () => {
     const withoutHook = TEST_FIRST.map((action) => (action.bash ? { withoutHook: action.bash } : action));
     assert.deepEqual(await engineerResult(withoutHook), {
-      kind: 'broken-tool', reason: `nothing was saved about the files when ${RUN_TEST} ran: the snapshot hook did not run`,
+      kind: 'broken-tool', reason: `nothing was saved about the files when ${RUN_TEST} ran: the snapshot hook failed or did not run`,
     });
   });
 

@@ -161,7 +161,7 @@ function runOf(
   proof: readonly CommandProof[],
   session: Session,
 ): Run {
-  if (snapshot === undefined) return { command, exit, folder: null, problem: 'the snapshot hook did not run' };
+  if (snapshot === undefined) return { command, exit, folder: null, problem: 'the snapshot hook failed or did not run' };
   const { folder } = snapshot;
   if ('problem' in snapshot) {
     return { command, exit, folder, problem: gitErrorIn(redacted(snapshot.problem, session.options)) };

@@ -16,7 +16,6 @@ export type Changes = {
   leftBehind: readonly string[];
 };
 // The folder and the changes come from what the hook saved before the run, `problem` says why there are no changes.
-// With no folder, the run neither proves nor refutes anything.
 export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
   ({ folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string });
 export type Evidence = {
