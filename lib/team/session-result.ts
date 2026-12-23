@@ -5,10 +5,11 @@ import { withJsonForms } from '../transcripts.ts';
 import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
-import { handoffPathFor } from './core/card-files.ts';
+import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
 import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type SessionLog } from './core/logged-commands.ts';
+import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
 import type { DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -69,7 +70,7 @@ function resultOf(session: Session): SessionResult {
   const handoff = readCommittedHandoff(session);
   if (handoff === null) return { kind: 'no-handoff' };
   if ('refused' in handoff) return { kind: 'refused', ...handoff };
-  const problem = handoff.kind === 'question' ? null : problemWithProof(handoff, log, session);
+  const problem = handoff.kind === 'question' ? null : problemWith(handoff, log, session);
   if (problem === null) return { kind: 'accepted', handoff };
   if ('brokenTool' in problem) throw new Error(problem.brokenTool);
   return { kind: 'refused', ...problem };
@@ -96,6 +97,23 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
 function filesToAnswerFor({ invocation, worktree, round }: Session): string[] {
   const [from, to] = invocation.reviewRange?.split('..') ?? [round.startCommit, 'HEAD'];
   return namesOf(changesBetween(worktree, from, to));
+}
+
+function problemWith(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
+  const refused = handoff.kind === 'done' ? problemWithSources(handoff, session) : null;
+  return refused === null ? problemWithProof(handoff, log, session) : { refused };
+}
+
+function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {
+  const folder = sourceCopiesDir(invocation.slug);
+  for (const source of sourcesIn(handoff)) {
+    const file = repoFileOf(source);
+    const copy = source.copy.startsWith(folder) ? committedFile(worktree, 'HEAD', source.copy) : null;
+    const original = file === null ? null : committedFile(worktree, round.startCommit, file);
+    const problem = sourceProblem(source, { copy, original }, folder);
+    if (problem !== null) return problem;
+  }
+  return null;
 }
 
 function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {

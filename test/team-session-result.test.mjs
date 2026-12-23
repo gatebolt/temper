@@ -3,7 +3,7 @@ import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { committedFile } from '../lib/team/card-branch.ts';
-import { handoffPathFor } from '../lib/team/core/card-files.ts';
+import { handoffPathFor, sourceCopiesDir } from '../lib/team/core/card-files.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { readSessionResult } from '../lib/team/session-result.ts';
@@ -482,6 +482,62 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     assert.deepEqual(await resultFor('later.sh'), {
       kind: 'refused',
       refused: 'reviewer handoff: findings: R1 is in later.sh, which the reviewed range does not change',
+    });
+  });
+});
+
+describe("a Researcher's sources", { concurrency: 4 }, () => {
+  const LINK = 'https://example.com/guide';
+  const folder = sourceCopiesDir('export-csv');
+  const page = `${folder}guide.html`;
+  const fileCopy = `${folder}README.md`;
+  const savePage = write(page, '<p>Export <b>every</b> row</p>');
+  const commitCopies = bash(`git add -f .scratch && ${COMMIT}`);
+  const researcherHandoff = (source) => handoffText('researcher', [
+    'topic: What does an export hold?', `research: ${folder}../export.md`, 'sources:', `- ${source}`,
+    'options:', '- every row', '- the rows shown', 'recommendation: every row',
+  ]);
+
+  async function researcherResult(source, work) {
+    const t = rig({ files: FILES });
+    const order = t.orderFor({ role: 'researcher' });
+    const text = researcherHandoff(source);
+    return resultOf(t, order, [...loadSkills('researcher'), ...work, ...handOver(order, text)]);
+  }
+
+  test('a quote in a committed copy of the page is accepted', async () => {
+    const result = await researcherResult(`${LINK} — ${page}:1 — "Export every row"`, [edit(savePage), commitCopies]);
+    assertAccepted(result, 'researcher');
+  });
+
+  test('a file in the repo is accepted, as it was when the round started', async () => {
+    const work = [edit(`mkdir -p ${folder} && cp README.md ${fileCopy}`), commitCopies];
+    const source = `README.md:1 — ${fileCopy}:1 — "# fixture"`;
+    assertAccepted(await researcherResult(source, work), 'researcher');
+    assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), bash(COMMIT_ALL), ...work]), {
+      kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo`,
+    });
+  });
+
+  for (const [what, copy, work] of [
+    ['saved and not committed', page, [edit(savePage)]],
+    ['outside the folder', 'guide.html', [edit(write('guide.html', 'Export every row')), bash(COMMIT_ALL)]],
+    ['that climbs out of the folder', `${folder}../../guide.html`,
+      [edit(savePage), edit(write('.scratch/export-csv/guide.html', 'Export every row')), commitCopies]],
+    ['at an absolute path', '/etc/hosts', []],
+    ['that is a folder', `${folder}pages`, [edit(write(`${folder}pages/guide.html`, 'Export every row')), commitCopies]],
+  ]) {
+    test(`a copy ${what} is refused`, async () => {
+      assert.deepEqual(await researcherResult(`${LINK} — ${copy}:1 — "Export every row"`, work), {
+        kind: 'refused', refused: `sources: ${copy} is not committed under ${folder}`,
+      });
+    });
+  }
+
+  test('a file outside the repo is refused, not blamed on temper', async () => {
+    const source = `../elsewhere.md:1 — ${page}:1 — "Export every row"`;
+    assert.deepEqual(await researcherResult(source, [edit(savePage), commitCopies]), {
+      kind: 'refused', refused: 'sources: ../elsewhere.md is not in the repo',
     });
   });
 });

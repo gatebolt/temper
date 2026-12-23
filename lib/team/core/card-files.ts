@@ -55,6 +55,10 @@ function researchNotesDir(slug: string): string {
   return `${scratchDir(slug)}research/`;
 }
 
+export function sourceCopiesDir(slug: string): string {
+  return `${researchNotesDir(slug)}sources/`;
+}
+
 export function researchNotePath(slug: string, shortName: string): string {
   return `${researchNotesDir(slug)}${shortName}.md`;
 }

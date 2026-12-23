@@ -11,3 +11,7 @@ export function pathFrom(absoluteFolder: string, path: string): string {
   }
   return `/${parts.join('/')}`;
 }
+
+export function isPathInRepo(path: string): boolean {
+  return path !== '' && pathFrom('', path) === `/${path}`;
+}

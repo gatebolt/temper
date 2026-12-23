@@ -85,11 +85,18 @@ test('QA is told the level its note asks for', () => {
   assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
 });
 
-test('the Researcher is told the shape of a source, how many options, and where its notes go', () => {
+test('the Researcher is told the shape of a source, how many options, and where its notes and copies go', () => {
   const block = rulesBlock(invocation('researcher', { cardType: 'spike' }));
-  assert.match(block, /- sources, required: "sources:" then "- <https link> — "<quote>"" lines/);
+  assert.match(
+    block,
+    /- sources, required: "sources:" then "- <https link, or file:line> — <copy>:<line> — "<quote>"" lines/,
+  );
   assert.match(block, /Give at least 2 options\./);
   assert.match(block, /Write the research notes at `\.scratch\/export-csv\/research\/<short-name>\.md`/);
+  assert.match(
+    block,
+    /Save each copy at `\.scratch\/export-csv\/research\/sources\/<file-name>`\. Its line is where the quote starts\. For a file in this repo, the copy's line and the file's line are the same\./,
+  );
 });
 
 test('the Architect and the Tech lead are told the file they write', () => {

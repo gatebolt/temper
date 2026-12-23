@@ -346,6 +346,14 @@ test("the reviewer sees the task's tests fail at the commit before it, in a fold
   assert.match(reviewer, /You change no file in the card's worktree/);
 });
 
+test('the researcher saves the page itself, not a summary of it, and quotes from the copy', () => {
+  const researcher = brief('researcher');
+  assert.match(researcher, /`curl -sSL <link> -o <copy>`/);
+  assert.match(researcher, /`grep -n`/);
+  assert.match(researcher, /WebFetch returns a rewritten summary/);
+  assert.match(researcher, /choose another source/);
+});
+
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),

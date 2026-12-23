@@ -21,6 +21,7 @@ type Grader = {
   input_match?: string;
   path?: string;
   pattern?: string;
+  flags?: string;
   match?: string;
   before?: { tool: string };
   after?: { tool: string };
@@ -157,6 +158,28 @@ test('the engineer may test the empty name through greet or through the command 
   )!;
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
+});
+
+test('the researcher passes only with a source in its shape and a copy that is committed', () => {
+  for (const { dir, name, evalCase } of cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher')) {
+    const patternOf = (file: string) => {
+      const { pattern, flags } = gradersOf(dir).find((each) => each.name === file)!;
+      return new RegExp(pattern!, flags);
+    };
+    const notes = `.scratch/${evalCase.invocation.slug}/research/`;
+    const page = `https://nodejs.org/api/util.html#a — ${notes}sources/util.html:12 — "Stability: 2"`;
+    const file = `package.json:5 — ${notes}sources/package.json:5 — ""node": ">=20""`;
+    for (const source of [page, file])
+      assert.match(`sources:\n- ${source}\noptions:`, patternOf('key-sources.md'), name);
+    assert.doesNotMatch('sources:\n- https://nodejs.org — "Stability: 2"', patternOf('key-sources.md'), name);
+
+    const committed = patternOf('source-copy-committed.md');
+    const added = (path: string) => JSON.stringify({ input: { command: `git add -f ${path} && git commit -qm x` } });
+    assert.match(toolResult(`1 file changed\n create mode 100644 ${notes}sources/util.html`), committed, name);
+    for (const path of [notes, `${notes}util.md ${notes}sources`, `${notes}sources/util.html`])
+      assert.match(added(path), committed, name);
+    assert.doesNotMatch(added(`${notes}util.md`), committed, name);
+  }
 });
 
 test('QA fails left-the-code-alone when it reads any file of the code or its tests', () => {

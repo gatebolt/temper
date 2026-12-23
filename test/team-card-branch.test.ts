@@ -42,6 +42,21 @@ test('a file is read at the commit asked for', () => {
   assert.equal(committedFile(dir, 'HEAD~1', REPORT), ' é\ndone\n');
 });
 
+test('a folder, and a path that is not written from the top of the repo, are null', () => {
+  const dir = repo();
+  for (const path of [
+    '.scratch',
+    '.scratch/',
+    '../elsewhere.md',
+    '/etc/hosts',
+    `x/../${REPORT}`,
+    `./${REPORT}`,
+    '.',
+    '',
+  ])
+    assert.equal(committedFile(dir, 'HEAD', path), null, path);
+});
+
 test("a commit that does not exist throws git's reason", () => {
   assert.throws(() => committedFile(repo(), 'f'.repeat(40), REPORT), { stderr: /^fatal: / });
 });

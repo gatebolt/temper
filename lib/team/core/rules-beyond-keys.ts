@@ -1,3 +1,4 @@
+import { sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE } from './design.ts';
 import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
@@ -25,7 +26,11 @@ function reviewerRules({ reviewRange, engineerHandoff }: Extract<Invocation, { r
 }
 
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
-  researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
+  researcher: ({ slug }) =>
+    paragraphs(
+      `Save each copy at \`${sourceCopiesDir(slug)}<file-name>\`. Its line is where the quote starts. For a file in this repo, the copy's line and the file's line are the same.`,
+      `Give at least ${FEWEST_OPTIONS} options.`,
+    ),
   architect: (invocation) =>
     paragraphs(
       `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
