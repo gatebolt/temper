@@ -14,15 +14,24 @@ export const SOURCE: TextFormat = {
 
 // A tag or comment that begins on the last line read may end on a later one.
 const TAG_OR_COMMENT = /<!--.*?(?:-->|$)|<[/!]?[a-z][^<>]*(?:>|$)/gis;
-const ESCAPED: Record<string, string> = {
-  '&amp;': '&',
-  '&lt;': '<',
-  '&gt;': '>',
-  '&quot;': '"',
-  '&#39;': "'",
-  '&nbsp;': ' ',
-};
-const ESCAPES = new RegExp(Object.keys(ESCAPED).join('|'), 'g');
+const HTML_PAGE = /<!doctype\b|<html\b/i;
+const CHARACTER_CODE = /&(?:#(\d+|x[\da-f]+)|([a-z]+));/gi;
+const LAST_CHARACTER = 0x10ffff;
+const NAMED_CHARACTERS = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', ' '],
+  ['lsquo', '‘'],
+  ['rsquo', '’'],
+  ['ldquo', '“'],
+  ['rdquo', '”'],
+  ['ndash', '–'],
+  ['mdash', '—'],
+  ['hellip', '…'],
+]);
 
 export function sourcesIn({ fields }: DoneHandoff): Source[] {
   return itemsOf(fields.sources).flatMap((item) => {
@@ -39,19 +48,21 @@ export function repoFileOf({ origin }: Source): string | null {
 
 export function sourceProblem(
   source: Source,
-  { copy: copied, original }: { copy: string | null; original: string | null },
+  texts: { copy: string | null; original: string | null },
   folder: string,
 ): string | null {
   const { origin, copy, line, quote } = source;
   const file = repoFileOf(source);
-  if (copied === null) return `sources: ${copy} is not committed under ${folder}`;
-  if (file !== null && original === null) return `sources: ${file} is not in the repo`;
-  if (file !== null && copied !== original) return `sources: ${copy} is not the same as ${file} in the repo`;
-  const lines = file === null ? [line] : [line, lineOfLocation(origin)];
+  if (texts.copy === null) return `sources: ${copy} is not committed under ${folder}`;
+  if (file !== null) {
+    if (texts.original === null) return `sources: ${file} is not in the repo`;
+    if (texts.copy !== texts.original) return `sources: ${copy} is not the same as ${file} in the repo`;
+    if (lineOfLocation(origin) !== line) return `sources: the line in ${copy} and in ${file} must be the same`;
+  }
   // Code is not read as a page: what stands between < and > in it is no tag.
-  const readings = file === null ? [asWritten, asShownOnPage] : [asWritten];
-  const missingAt = lines.find((each) => !startsAtLine(quote, copied, each, readings));
-  return missingAt === undefined ? null : `sources: the quote is not at ${copy}:${missingAt}: "${quote}"`;
+  const readings = file === null && HTML_PAGE.test(texts.copy) ? [asWritten, asShownOnPage] : [asWritten];
+  const isThere = startsAtLine(quote, texts.copy, line, readings);
+  return isThere ? null : `sources: the quote is not at ${copy}:${line}: "${quote}"`;
 }
 
 function startsAtLine(quote: string, text: string, line: number, readings: readonly Reading[]): boolean {
@@ -69,5 +80,11 @@ function asWritten(text: string): string {
 }
 
 function asShownOnPage(html: string): string {
-  return asWritten(html.replace(TAG_OR_COMMENT, '').replace(ESCAPES, (escape) => ESCAPED[escape]));
+  return asWritten(html.replace(TAG_OR_COMMENT, '').replace(CHARACTER_CODE, characterFor));
+}
+
+function characterFor(written: string, number: string | undefined, name: string): string {
+  if (number === undefined) return NAMED_CHARACTERS.get(name) ?? written;
+  const code = Number(/^x/i.test(number) ? `0${number}` : number);
+  return code > LAST_CHARACTER ? written : String.fromCodePoint(code);
 }

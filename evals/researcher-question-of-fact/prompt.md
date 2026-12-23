@@ -71,7 +71,7 @@ Read the card, or the question in the note. Read the repo, so your answer fits t
 
 Write your notes at the path your rules give, and commit them. The notes hold what you found, where you found it and what you could not confirm. Keep them short: the reader wants the answer, the options and the evidence, not a tour of the topic.
 
-Save a copy of every page or file you cite, whole and unchanged, and commit it with your notes. WebFetch returns a rewritten summary, so save the page itself with `curl -sSL <link> -o <copy>`. Copy a file in this repo with `cp`. Find the quote's line in the copy with `grep -n`, and quote its words exactly. When the saved page does not hold the words, choose another source.
+Save a copy of every page or file you cite, whole and unchanged, and commit it with your notes. WebFetch returns a rewritten summary, so save the page itself with `curl -sSL <link> -o <copy>`. Copy a file in this repo with `cp`. Quote a web page's words as a reader sees them, without its tags. Tags and line breaks can split a sentence in the saved page, so search for its first few words with `grep -no`. Quote code and Markdown as they are written. When the saved page does not hold the words, choose another source.
 
 Each option says what it costs as well as what it gives. A cost may be a new service to run, a new dependency or more code to own. Your recommendation names the option and gives its reason in one sentence.
 
@@ -140,12 +140,12 @@ summary: Compared two job queues and recommend pg-boss, which adds no new servic
 topic: Which job queue fits a single-node service that already runs Postgres?
 research: .scratch/pick-job-queue/research/job-queue.md
 sources:
-- https://docs.bullmq.io/guide/introduction — .scratch/pick-job-queue/research/sources/bullmq-introduction.html:212 — "BullMQ is a Node.js library that implements a fast and robust queue system built on top of Redis"
+- https://docs.bullmq.io/guide/introduction — .scratch/pick-job-queue/research/sources/bullmq-introduction.html:25 — "BullMQ is an open source library for running background jobs and message queues on top of Redis™ or PostgreSQL."
 - https://raw.githubusercontent.com/timgit/pg-boss/master/README.md — .scratch/pick-job-queue/research/sources/pg-boss-readme.md:1 — "Queueing jobs in Postgres from Node.js like a boss"
 - src/db.ts:7 — .scratch/pick-job-queue/research/sources/db.ts:7 — "export const pool = new Pool({ max: 10 })"
 options:
-- BullMQ, which adds Redis to run and watch
-- pg-boss, which keeps its jobs in the Postgres we run already
-recommendation: pg-boss, since it adds no new service
+- BullMQ, which runs on Redis, one more service to watch, or on the Postgres we run already
+- pg-boss, which runs only on Postgres and databases based on it, so another store would mean another queue
+recommendation: pg-boss, since it is built for the Postgres we run already and adds no new service
 done
 ```

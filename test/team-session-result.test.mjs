@@ -491,7 +491,7 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
   const folder = sourceCopiesDir('export-csv');
   const page = `${folder}guide.html`;
   const fileCopy = `${folder}README.md`;
-  const savePage = write(page, '<p>Export <b>every</b> row</p>');
+  const savePage = write(page, '<!DOCTYPE html><p>Export <b>every</b> row</p>');
   const commitCopies = bash(`git add -f .scratch && ${COMMIT}`);
   const researcherHandoff = (source) => handoffText('researcher', [
     'topic: What does an export hold?', `research: ${folder}../export.md`, 'sources:', `- ${source}`,

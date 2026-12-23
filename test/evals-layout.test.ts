@@ -160,25 +160,50 @@ test('the engineer may test the empty name through greet or through the command 
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
 
-test('the researcher passes only with a source in its shape and a copy that is committed', () => {
-  for (const { dir, name, evalCase } of cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher')) {
-    const patternOf = (file: string) => {
-      const { pattern, flags } = gradersOf(dir).find((each) => each.name === file)!;
-      return new RegExp(pattern!, flags);
-    };
-    const notes = `.scratch/${evalCase.invocation.slug}/research/`;
-    const page = `https://nodejs.org/api/util.html#a — ${notes}sources/util.html:12 — "Stability: 2"`;
-    const file = `package.json:5 — ${notes}sources/package.json:5 — ""node": ">=20""`;
-    for (const source of [page, file])
-      assert.match(`sources:\n- ${source}\noptions:`, patternOf('key-sources.md'), name);
-    assert.doesNotMatch('sources:\n- https://nodejs.org — "Stability: 2"', patternOf('key-sources.md'), name);
+const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
 
-    const committed = patternOf('source-copy-committed.md');
-    const added = (path: string) => JSON.stringify({ input: { command: `git add -f ${path} && git commit -qm x` } });
-    assert.match(toolResult(`1 file changed\n create mode 100644 ${notes}sources/util.html`), committed, name);
-    for (const path of [notes, `${notes}util.md ${notes}sources`, `${notes}sources/util.html`])
-      assert.match(added(path), committed, name);
-    assert.doesNotMatch(added(`${notes}util.md`), committed, name);
+function patternOf(dir: string, file: string): RegExp {
+  const { pattern, flags } = gradersOf(dir).find(({ name }) => name === file)!;
+  return new RegExp(pattern!, flags);
+}
+
+test('the grader of the sources key passes when the first source has the right shape', () => {
+  for (const { dir, name, evalCase } of researcherCases()) {
+    const pattern = patternOf(dir, 'key-sources.md');
+    const copies = `.scratch/${evalCase.invocation.slug}/research/sources/`;
+    const page = `https://nodejs.org/api/util.html#a — ${copies}util.html:12 — "Stability: 2"`;
+    const file = `package.json:5 — ${copies}package.json:5 — ""node": ">=20""`;
+    for (const source of [page, file]) assert.match(`sources:\n- ${source}\noptions:`, pattern, name);
+    assert.doesNotMatch('sources:\n- https://nodejs.org — "Stability: 2"', pattern, name);
+  }
+});
+
+test('the grader of the copies passes when a commit lists one or a forced add covers their folder', () => {
+  for (const { dir, name, evalCase } of researcherCases()) {
+    const pattern = patternOf(dir, 'source-copy-committed-or-force-added.md');
+    const card = `.scratch/${evalCase.invocation.slug}`;
+    const copy = `${card}/research/sources/util.html`;
+    const ran = (command: string) => JSON.stringify({ input: { command: `${command} && git commit -qm x` } });
+    assert.match(toolResult(`1 file changed\n create mode 100644 ${copy}`), pattern, name);
+    for (const command of [
+      `git add -f ${copy}`,
+      `git add -f "${copy}"`,
+      `git add -f '${copy}'`,
+      `git add -f "${card}/research/util.md" "${card}/research/sources"`,
+      `git add --force ${card}/research/`,
+      `git -C /w/greet add -f ${card}`,
+      `git -C "/w/my greet" add -f ${card}/research/sources/*`,
+      'git add -f .scratch',
+    ])
+      assert.match(ran(command), pattern, `${name}: ${command}`);
+    for (const command of [
+      `git add ${copy}`,
+      `git add -f ${card}/research/util.md`,
+      `git add -f "${card}/handoffs/card.md"`,
+      'git add -f notes.md && ls .scratch',
+      'git add -f notes.md\nls .scratch',
+    ])
+      assert.doesNotMatch(ran(command), pattern, `${name}: ${command}`);
   }
 });
 

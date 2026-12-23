@@ -10,10 +10,11 @@ const COPY = `${FOLDER}intro.html`;
 const LINK = 'https://docs.bullmq.io/guide?tab=a:b#the-basics';
 const CODE = 'const jobs = new Map<string, Job>();\nfor (let i = 0; i < jobs.size; i++) {\n  run(i);\n}\n';
 
-const pageSource = (quote: string, line = 2): Source => ({ origin: LINK, copy: COPY, line, quote });
-const pageProblem = (page: string, quote: string, line?: number) =>
-  sourceProblem(pageSource(quote, line), { copy: page, original: null }, FOLDER);
-const notAt = (quote: string, line = 2) => `sources: the quote is not at ${COPY}:${line}: "${quote}"`;
+const pageSource = (quote: string): Source => ({ origin: LINK, copy: COPY, line: 2, quote });
+const savedProblem = (copy: string, quote: string) =>
+  sourceProblem(pageSource(quote), { copy, original: null }, FOLDER);
+const pageProblem = (page: string, quote: string) => savedProblem(`<!DOCTYPE html>${page}`, quote);
+const notAt = (quote: string) => `sources: the quote is not at ${COPY}:2: "${quote}"`;
 
 function researcherHandoff(source: string) {
   const text = [
@@ -73,6 +74,20 @@ for (const [what, page, quote] of [
   ['broken by a comment', '<p>\nVersion <!-- -->20<!-- --> is out', 'Version 20 is out'],
   ['with its characters escaped', '<p>\nR&amp;D&nbsp;&lt;b&gt; &quot;it&#39;s&quot;', `R&D <b> "it's"`],
   ['with a type written as a page must', '<p>\n<code>Map&lt;string&gt;</code> &amp; more', 'Map<string> & more'],
+  ['with characters escaped by number', '<p>\nDon&#39;t&#160;use &#8212; &#64;me', "Don't use — @me"],
+  ['with characters escaped by hex number', '<p>\nDon&#x27;t use &#X2014; &#x1F600;', "Don't use — 😀"],
+  [
+    'with typographic characters escaped by name',
+    '<p>\n&ldquo;It&rsquo;s&rdquo; &lsquo;a&apos; &mdash; b &ndash; c&hellip;',
+    "“It’s” ‘a' — b – c…",
+  ],
+  [
+    'beside a number that is no character',
+    '<p>\n&#1114112; &#x110000; &#99999999999; is it',
+    '&#1114112; &#x110000; &#99999999999; is it',
+  ],
+  ['beside a name that is not known', '<p>\n&constructor; &amp; it', '&constructor; & it'],
+  ['of an escaped number', '<p>\nWrite &amp;#39; for it', 'Write &#39; for it'],
   ['of an escaped escape', '<p>\nWrite &amp;lt; for it', 'Write &lt; for it'],
   ['copied with its tags', '<p>\nCall <code>add</code> &amp; go', 'Call <code>add</code> &amp; go'],
 ]) {
@@ -91,6 +106,17 @@ for (const [what, page, quote] of [
   ['past the end of the copy', '<p>', 'BullMQ'],
 ]) {
   test(`a quote ${what} is refused`, () => assert.equal(pageProblem(page, quote), notAt(quote)));
+}
+
+for (const [what, copy, found] of [
+  ['with no doctype and no html tag', 'import x\nconst jobs = new Map<string, Job>();', false],
+  ['with an html tag', '<html lang="en">\nconst jobs = new Map<string, Job>();', true],
+  ['with a doctype', '<!doctype html>\nconst jobs = new Map<string, Job>();', true],
+] as const) {
+  test(`a copy ${what} is ${found ? '' : 'not '}read as a page, and always as it is written`, () => {
+    assert.equal(savedProblem(copy, 'new Map()'), found ? null : notAt('new Map()'));
+    assert.equal(savedProblem(copy, 'new Map<string, Job>()'), null);
+  });
 }
 
 test('a copy that is not committed is refused', () => {
@@ -140,8 +166,9 @@ test('a file the repo does not have is refused', () => {
 });
 
 test('a file in the repo whose own line is another one than the line in its copy is refused', () => {
+  const code = 'run(i)\nrun(i)\nrun(i)\n';
   assert.equal(
-    sourceProblem(repoSource('run(i)', 3, 'lib/queue.ts:1'), { copy: CODE, original: CODE }, FOLDER),
-    `sources: the quote is not at ${FOLDER}queue.ts:1: "run(i)"`,
+    sourceProblem(repoSource('run(i)', 3, 'lib/queue.ts:1'), { copy: code, original: code }, FOLDER),
+    `sources: the line in ${FOLDER}queue.ts and in lib/queue.ts must be the same`,
   );
 });
