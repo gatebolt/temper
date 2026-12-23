@@ -1,27 +1,23 @@
-import { LIST_MARKER, withoutFencedBlocksOrComments } from './markdown.ts';
+import { LIST_MARKER, sectionsUnder } from './markdown.ts';
 import { DASH, repoPath } from './line-format.ts';
 import type { Refusal } from './types.ts';
 
 export type DesignFile = { path: string; change: 'new' | 'change'; job: string };
 
 const FILE_LINE = new RegExp(`^([^\\s\`*|]+) +${DASH} +(new|change) +${DASH} +(\\S.*)$`);
-const LIST_OR_TABLE_MARKER = /^(?:(?:[-*]|\d+\.)\s+|\|\s*)/;
-const FIRST_TOKEN = new RegExp(`^(?:(?!${DASH})[^\\s:,])*`);
-const LOOKS_LIKE_PATH = /\/|\.[A-Za-z]\w*[`*]*$/;
-const SEPARATOR = `(?:${DASH}|[:,|()]|(?<=\\s)-{1,2}(?=\\s))`;
-const CHANGE_BETWEEN_SEPARATORS = new RegExp(`${SEPARATOR}\\s*(?:new|change)\\s*${SEPARATOR}`, 'i');
-const STARTS_WITH_SEPARATOR = new RegExp(`^\\s*${SEPARATOR}`);
-const STARTS_WITH_CHANGE_WORD = /^\W*(?:new|change)\b/i;
+const TABLE_ROW = /^\s*\|/;
+export const DESIGN_FILES_HEADING = '## Files';
 export const DESIGN_FILE_LINE = '<path> — new|change — <job>';
 const SHAPE = `a file line is "${DESIGN_FILE_LINE}"`;
+const WRITE_ONE = `write one that lists each file as "- ${DESIGN_FILE_LINE}"`;
 
 export function readDesign(markdown: string, existingFiles: ReadonlySet<string>): DesignFile[] | Refusal {
   const files = new Map<string, DesignFile>();
-  const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
-  if ('refused' in lines) return lines;
-  for (const line of lines.map((raw) => raw.replace(LIST_MARKER, '').trim())) {
-    if (!isMeantAsFileLine(line)) continue;
-    const file = readFileLine(line);
+  const section = filesSection(markdown);
+  if ('refused' in section) return section;
+  for (const line of section) {
+    const file = readFileLine(line.replace(LIST_MARKER, '').trim());
+    if ('refused' in file && isPlainText(line)) continue;
     if ('refused' in file) return file;
     if (files.has(file.path)) return { refused: `${file.path} is listed twice` };
     const problem = existenceProblem(file, existingFiles);
@@ -37,15 +33,17 @@ export function fileOutsideDesign(files: readonly string[], designFiles: readonl
   return files.find((file) => !designed.has(file));
 }
 
-// Wider than FILE_LINE, so that a mistyped file line is refused and not read as prose.
-function isMeantAsFileLine(line: string): boolean {
-  const unmarked = line.replace(LIST_OR_TABLE_MARKER, '');
-  const [firstToken] = FIRST_TOKEN.exec(unmarked) ?? [''];
-  const afterPath = unmarked.slice(firstToken.length);
-  const startsLikeFileLine =
-    LOOKS_LIKE_PATH.test(firstToken) &&
-    (STARTS_WITH_SEPARATOR.test(afterPath) || STARTS_WITH_CHANGE_WORD.test(afterPath));
-  return startsLikeFileLine || CHANGE_BETWEEN_SEPARATORS.test(line);
+function filesSection(markdown: string): string[] | Refusal {
+  const sections = sectionsUnder(DESIGN_FILES_HEADING, markdown);
+  if ('refused' in sections) return sections;
+  if (sections.length === 0) return { refused: `the design has no "${DESIGN_FILES_HEADING}" section; ${WRITE_ONE}` };
+  if (sections.length > 1)
+    return { refused: `the design has more than one "${DESIGN_FILES_HEADING}" section; ${WRITE_ONE}` };
+  return sections[0];
+}
+
+function isPlainText(line: string): boolean {
+  return !LIST_MARKER.test(line) && !TABLE_ROW.test(line);
 }
 
 function readFileLine(line: string): DesignFile | Refusal {

@@ -1,5 +1,5 @@
 import { screenshotsDir, sourceCopiesDir } from './card-files.ts';
-import { DESIGN_FILE_LINE } from './design.ts';
+import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -33,7 +33,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   architect: (invocation) =>
     paragraphs(
-      `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
+      `In the design, list the files under one \`${DESIGN_FILES_HEADING}\` heading, one list item for each file and no other items: "- ${DESIGN_FILE_LINE}".`,
       answeringRule(invocation, 'design', 'design and files, both together,'),
     ),
   'tech-lead': (invocation) =>

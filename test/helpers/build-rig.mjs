@@ -58,7 +58,9 @@ const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Tas
 - Files: ${code}, ${test}
 - Tests: ${test}
 - Criteria: ${criteria}`).join('\n\n');
-const designOf = (...tasks) => tasks.map(({ code, test }) => `${code} — new — turns rows into CSV\n${test} — new — tests it`).join('\n');
+const designOf = (...tasks) => ['## Files', '', ...tasks.flatMap(({ code, test }) => [
+  `- ${code} — new — turns rows into CSV`, `- ${test} — new — tests it`,
+])].join('\n');
 
 const architectOf = (...tasks) => [writeFile(designPath(SLUG), designOf(...tasks)), commit(designPath(SLUG)), report()];
 const techLeadOf = (...tasks) => [writeFile(planPath(SLUG), planOf(...tasks)), commit(planPath(SLUG)), report()];

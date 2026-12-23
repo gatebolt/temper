@@ -332,8 +332,11 @@ test("a session that matches no example closely gets the role's first", () => {
   assert.match(block, /^level: 2$/m);
 });
 
-test('the Architect is given the design file line that code reads', () => {
-  assert.match(rulesBlock(invocation('architect')), /"<path> — new\|change — <job>"/);
+test('the Architect is told where the design lists its files, and in what form', () => {
+  assert.match(
+    rulesBlock(invocation('architect')),
+    /^In the design, list the files under one `## Files` heading, .*: "- <path> — new\|change — <job>"\.$/m,
+  );
 });
 
 test('the Tech lead is given the plan lines that code reads', () => {

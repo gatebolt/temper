@@ -18,7 +18,7 @@ const TEST = 'test/export-csv.test.ts';
 const GATES = ['pnpm typecheck', 'pnpm lint', 'pnpm test'];
 const NOT_COMMITTED = 'it is not committed: commit it with git add -f';
 
-const DESIGN = `${CODE} — new — turns rows into CSV\n${TEST} — new — tests it`;
+const DESIGN = `## Files\n\n- ${CODE} — new — turns rows into CSV\n- ${TEST} — new — tests it`;
 const planText = ({ files = `${CODE}, ${TEST}`, tests = TEST, criteria = 'C1, C2' } = {}) => [
   '### Task 1: Export the rows',
   '- Model: Sonnet — an ordinary change',
@@ -203,8 +203,8 @@ describe("the Architect's design", { concurrency: 4 }, () => {
   };
 
   for (const [what, design, problem] of [
-    ['with no file line', 'We should think about it.', /^the design lists no file; /],
-    ['that changes a file the repo does not have', `${CODE} — change — turns rows into CSV`,
+    ['with no file line', '## Files\n\nWe should think about it.', /^the design lists no file; /],
+    ['that changes a file the repo does not have', `## Files\n\n- ${CODE} — change — turns rows into CSV`,
       new RegExp(`^${CODE} is marked change, but the repo has no such file$`)],
   ]) {
     test(`${what} is refused, naming the design`, async () => {
@@ -241,7 +241,7 @@ describe("the Architect's design", { concurrency: 4 }, () => {
   test('is refused with a secret in it redacted', async () => {
     const t = cardAtWork();
     t.secrets.push('hunter2');
-    const actionsFor = designed('lib/hunter2.ts — change — turns rows into CSV');
+    const actionsFor = designed('## Files\n\n- lib/hunter2.ts — change — turns rows into CSV');
     assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, {
       kind: 'refused',
       refused: `${designPath(t.card.slug)}: lib/***.ts is marked change, but the repo has no such file`,

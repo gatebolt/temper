@@ -42,6 +42,22 @@ export function withoutFencedBlocksOrComments(lines: readonly string[]): string[
     : { refused: `the code block opened on line ${fence.line} is never closed` };
 }
 
+export function sectionsUnder(heading: string, markdown: string): string[][] | Refusal {
+  const lines = withoutFencedBlocksOrComments(markdown.split('\n').map((line) => line.trimEnd()));
+  if ('refused' in lines) return lines;
+  const level = heading.indexOf(' ');
+  const sameOrHigherHeading = new RegExp(`^#{1,${level}} `);
+  const sections: string[][] = [];
+  let inSection = false;
+  for (const line of lines) {
+    if (sameOrHigherHeading.test(line)) {
+      inSection = line.toLowerCase() === heading.toLowerCase();
+      if (inSection) sections.push([]);
+    } else if (inSection) sections.at(-1)?.push(line);
+  }
+  return sections;
+}
+
 function readLine(reading: Reading, line: string, isClosedLater: () => boolean, lineNumber: number): void {
   const text = reading.inComment ? afterComment(line) : line;
   reading.inComment = text === null;
