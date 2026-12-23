@@ -102,10 +102,10 @@ Change AI Snr Dev's password in this order:
 Otherwise the card being built stops and goes to Blocked: the old password
 stops working at once, and each role signs in with it.
 
-The watcher restarts to use the new password. It waits for a card being built,
-unless you give --now, which cuts the card off: it goes to Blocked, and is not
-built again until you act on its NEEDS YOU comment. A pull request being opened
-is opened after the next start.
+The watcher restarts to use the new password, after the card being built. --now
+restarts it at once: a card being built is cut off and goes to Blocked, and is
+not built again until you act on its NEEDS YOU comment. A pull request being
+opened is opened after the next start.
 
 To change the Kaneo URL or the email instead: rm ~/.config/temper/kaneo-bot,
 then temper install.`,
