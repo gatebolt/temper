@@ -270,6 +270,7 @@ test('no NEEDS YOU advises deleting anything', () => {
     othersPushedWhileBuilding: [null, '/clone/wt'].map((wt) => stops.othersPushedWhileBuilding('No.', BRANCH, wt)),
     halfBuiltNotFollowed: [stops.halfBuiltNotFollowed('It failed.', BRANCH)],
     pullRequestNotFollowed: [stops.pullRequestNotFollowed('It failed.')],
+    withoutKnownType: [stops.withoutKnownType(null)],
     whyNotBuildable: [
       { ...card, type: 'epic' },
       { ...card, type: 'bug' },

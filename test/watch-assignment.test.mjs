@@ -4,14 +4,26 @@ import { runCycle } from '../lib/watch/cycle.ts';
 import { BRANCH } from './helpers/build-rig.mjs';
 import { buildNextCard, count, fake, leaveToLanding, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
-test('a card in Ready without a type label is noted once and never run', async () => {
+test('a card in Ready without a type label is Blocked once, told to get one, and never run', async () => {
   const t = await setup();
-  const mine = fake.state.addTask({ projectId: t.kan.project.id, title: 'by hand', column: 'Ready' });
+  const mine = fake.state.addTask({ projectId: t.kan.project.id, title: 'by hand', column: 'Ready', userId: 'u_alice' });
+  const later = fake.state.addTask({ projectId: t.kan.project.id, title: 'an idea', column: 'Backlog' });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(await runCycle(t.opts), 'idle');
-  assert.equal(count(t.events(), `watch: note — card KAN-${mine.number} is in Ready without a type: label; `
-    + 'it won\'t be built\n'), 1);
+  const told = fake.state.comments.filter(({ content }) => content.includes('**NEEDS YOU**'));
+  assert.deepEqual(told.map(({ taskId }) => taskId), [mine.id]);
+  assert.match(told[0].content, /This card has no type label\.[^]*give the card the label type:story/);
+  assert.equal((await t.kan.board.getCard(mine.id)).column, 'Blocked');
+  assert.equal((await t.kan.board.getCard(later.id)).column, 'Backlog');
+  assert.equal(mine.assigneeId, 'u_alice');
   assert.equal(t.calls().length, 0);
+});
+
+test('an Epic in Ready stays there', async () => {
+  const t = await setup({ cards: [{ key: 'e', type: 'epic' }] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('e'), 'Ready');
+  assert.deepEqual(t.needsYou('e'), []);
 });
 
 test('idling says how many cards are Blocked, once', async () => {

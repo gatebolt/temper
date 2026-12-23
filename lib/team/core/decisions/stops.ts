@@ -100,7 +100,10 @@ function typeProblem({ type, isAlone }: BoardCard): NeedsYou | null {
   if (!isAlone) return notYet('part of an Epic or an Initiative', 'TEMPER-110');
   if (type === 'story') return null;
   const laterType = LATER_TYPES.get(type ?? '');
-  if (laterType !== undefined) return notYet(laterType, 'TEMPER-129');
+  return laterType === undefined ? withoutKnownType(type) : notYet(laterType, 'TEMPER-129');
+}
+
+export function withoutKnownType(type: string | null): NeedsYou {
   return {
     happened: type === null ? 'This card has no type label.' : `temper does not know the type label type:${type}.`,
     options: [

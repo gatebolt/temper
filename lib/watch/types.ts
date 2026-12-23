@@ -95,7 +95,6 @@ export type Ctx = {
 export type Memo = {
   waiting: Map<string, string>;
   idle: boolean;
-  untyped: Set<string>;
   noted: Set<string>;
   lastBoard: string | undefined;
   safetyNet: string | null;

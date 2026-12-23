@@ -138,7 +138,6 @@ export function memoOf(opts: WatchOptions): Memo {
     memos.set(opts, {
       waiting: new Map(),
       idle: false,
-      untyped: new Set(),
       noted: new Set(),
       lastBoard: undefined,
       safetyNet: null,

@@ -742,8 +742,8 @@ every round, also while a card is being built.
 - **A single Story**, with no parent and no cards under it, is built into a pull request.
 - **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, which adds
   the other card types.
-- **A card with no `type:` label** is never built and stays where it is. For one in
-  Ready, only `temper logs` says so.
+- **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
+  the card says to give it a label.
 - **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, building
   Epics and Initiatives, and the Initiative with it. No Epic or Initiative is built, so
   a project gets no wrap-up and no pull request either.
