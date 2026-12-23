@@ -108,20 +108,20 @@ function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Sess
     testFiles: round.testFiles,
     cardType: invocation.cardType,
     worktree,
-    lostRuns: earlier.lost[0] ?? null,
+    lostRuns: earlier.lost,
   });
 }
 
-function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[]; lost: string[] } {
+function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[]; lost: string | null } {
   const runs: Run[] = [];
-  const lost: string[] = [];
+  let lost: string | null = null;
   for (const id of session.round.earlierSessionIds) {
     try {
       runs.push(...runsIn(readLog(session, id), id, handoff, session));
     } catch (err) {
       // The hook writes its file before each Bash call, so with no file and no log the session ran nothing.
       if (err instanceof NothingLogged && !existsSync(snapshotsFile(session, id))) continue;
-      lost.push(`earlier session ${id} may hold the proof, but ${reasonOf(err, session.options)}`);
+      lost ??= `earlier session ${id} may hold the proof, but ${reasonOf(err, session.options)}`;
     }
   }
   return { runs, lost };

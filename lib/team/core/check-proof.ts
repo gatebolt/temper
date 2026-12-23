@@ -31,31 +31,26 @@ type Rule = (handoff: DoneHandoff, evidence: Evidence) => ProofProblem | null;
 type ProvingRun = { proof: CommandProof; changes: Changes | null };
 type RecordedRun = { proof: CommandProof; changes: Changes };
 
-// Order matters: a later rule takes for granted that every command has a run that ended as it must.
-const RULES: readonly Rule[] = [
+// Order matters: a later rule takes for granted that the earlier ones, in both lists, found no problem.
+const RULES_WITHOUT_RUNS: readonly Rule[] = [
   everySkillWasLoaded,
   everyCommandThatMustFailIsOneCommand,
+  everyFailedTestNamesATestFile,
+];
+const RULES_ABOUT_RUNS: readonly Rule[] = [
   everyCommandShowedItsOwnResult,
   everyCommandEndedAsItMust,
-  everyFailedTestNamesATestFile,
   everyFailedTestWasWrittenFirst,
   oneTestFailedBeforeTheCodeChanged,
   nothingChangedAfterTheLastRun,
   nothingWasLeftUncommitted,
   everyChoreTestPassedBeforeTheFirstChange,
 ];
-const RULES_NO_LOST_RUN_CAN_MEET: ReadonlySet<Rule> = new Set([
-  everySkillWasLoaded,
-  everyCommandThatMustFailIsOneCommand,
-  everyFailedTestNamesATestFile,
-]);
 
 export function proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evidence): ProofProblem | null {
   if (handoff.kind === 'stuck') return unlessRunsWereLost(stuckCommandProblem(handoff, evidence), evidence);
-  return firstProblem(RULES, (rule) => {
-    const problem = rule(handoff, evidence);
-    return RULES_NO_LOST_RUN_CAN_MEET.has(rule) ? problem : unlessRunsWereLost(problem, evidence);
-  });
+  const problemUnder = (rules: readonly Rule[]) => firstProblem(rules, (rule) => rule(handoff, evidence));
+  return problemUnder(RULES_WITHOUT_RUNS) ?? unlessRunsWereLost(problemUnder(RULES_ABOUT_RUNS), evidence);
 }
 
 function unlessRunsWereLost(problem: ProofProblem | null, { lostRuns }: Evidence): ProofProblem | null {

@@ -336,15 +336,20 @@ refuses(
     given: { lostRuns: LOST },
   },
 );
-refuses(
-  `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}): with the code undone, run one of them so that it fails, then put the code back`,
-  {
-    what: 'a command that names no test file, whatever runs were lost',
-    runs: [run('failed', { before: [TEST_FILE] }, 'npm test')],
-    proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
-    given: { lostRuns: LOST },
-  },
-);
+for (const [what, lostRuns] of [
+  ['with every run read', null],
+  ['with runs lost', LOST],
+] as const) {
+  refuses(
+    `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}): with the code undone, run one of them so that it fails, then put the code back`,
+    {
+      what: `a command that names no test file and has no run, ${what}`,
+      runs: [],
+      proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
+      given: { lostRuns },
+    },
+  );
+}
 test('broken tool: a stuck command that may be among the lost runs', () => {
   assert.deepEqual(proofProblem(stuck('pnpm install'), evidence([], { lostRuns: LOST })), { brokenTool: LOST });
 });
