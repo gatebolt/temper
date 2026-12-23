@@ -135,7 +135,7 @@ function keepEverybodysCommits(branch: string, worktree: string | null): string 
 function finishFrom(branch: string): string {
   return [
     `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
-    `If \`.scratch/\` there still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\` on the branch, then commit and push`,
+    `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,
     `Then mark the draft pull request ready and merge it`,
     `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
     `If there is no draft, open a pull request, and move the card to ${COLUMN.done} once it is merged`,
