@@ -62,9 +62,9 @@ test('STATUS says who works now, what is next, what each step came to and the co
     next: 'the Tech writer',
     prUrl: 'https://github.test/pull/7',
     steps: [
-      { at: at(10, 3), text: 'Architect finished: 3 files to change.', costUsd: 0.36 },
-      { at: at(10, 9), text: 'Engineer finished task 1.', costUsd: 0.49 },
-      { at: at(10, 10), text: 'Reviewer started task 1', costUsd: 0 },
+      { at: at(10, 3), text: 'Architect finished: 3 files to change.', cost: { usd: 0.36 } },
+      { at: at(10, 9), text: 'Engineer finished task 1.', cost: { usd: 0.49 } },
+      { at: at(10, 10), text: 'Reviewer started task 1', cost: null },
     ],
   });
   const lines = onlyText('STATUS', story).split('\n');
@@ -88,18 +88,29 @@ test('STATUS leaves the pull request out until there is one, and says when nothi
 
 test('an unknown cost is named, and the total becomes a least amount', () => {
   const steps = [
-    { at: at(10, 3), text: 'Architect finished.', costUsd: 0.36 },
-    { at: at(10, 9), text: 'Tech lead stopped.', costUsd: null },
+    { at: at(10, 3), text: 'Architect finished.', cost: { usd: 0.36 } },
+    { at: at(10, 9), text: 'Tech lead stopped.', cost: { usd: null } },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
   assert.match(text, /^- 10:09 Tech lead stopped\. cost unknown$/m);
   assert.match(text, /^\*\*Cost so far:\*\* at least \$0\.36$/m);
 });
 
+test('a session that cost nothing says $0.00, and the total stays exact', () => {
+  const steps = [
+    { at: at(10, 2), text: 'Architect started', cost: null },
+    { at: at(10, 3), text: 'Architect finished.', cost: { usd: 0 } },
+  ];
+  const text = onlyText('STATUS', storyWith({ steps }));
+  assert.match(text, /^- 10:02 Architect started$/m);
+  assert.match(text, /^- 10:03 Architect finished\. \$0\.00$/m);
+  assert.match(text, /^\*\*Cost so far:\*\* \$0\.00$/m);
+});
+
 test('a time on a later day than the start carries its date', () => {
   const steps = [
-    { at: at(23, 59), text: 'Architect finished.', costUsd: 0 },
-    { at: at(0, 5, 24), text: 'Tech lead finished.', costUsd: 0 },
+    { at: at(23, 59), text: 'Architect finished.', cost: { usd: 0 } },
+    { at: at(0, 5, 24), text: 'Tech lead finished.', cost: { usd: 0 } },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
   assert.match(text, /a time without a date is on the day the build started/);
@@ -230,7 +241,7 @@ test('STATUS goes on in further parts when its steps do not fit in one', () => {
   const steps = Array.from({ length: 40 }, (_, index) => ({
     at: at(11, index),
     text: `Step ${index} finished.`,
-    costUsd: 0.1,
+    cost: { usd: 0.1 },
   }));
   const texts = textsOf('STATUS', storyWith({ steps }), room);
   assertAllFit(texts, room);

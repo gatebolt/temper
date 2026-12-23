@@ -2,8 +2,8 @@ import type { KeyRecord } from '../../../keys.ts';
 import type { Usage, Versions } from '../../../relay.ts';
 import { sessionFigures } from '../../../time-cost.ts';
 import type { ContextSize } from '../context-size.ts';
-import { fencedText } from '../markdown.ts';
-import type { CardStory, Link } from './story.ts';
+import { partsThatFit, type Entry, type Passage } from './parts.ts';
+import type { CardStory, Link, StepCost } from './story.ts';
 
 export type TicketComment = { heading: string; text: string };
 export type EndedFacts = {
@@ -21,12 +21,9 @@ export type EndedFacts = {
 };
 
 type Section = { title: string; explanation: string; entries: Entry[] };
-type Entry = { separator: string; lead: string | null; continued: string; passages: Passage[] };
-type Passage = { text: string; isFenced: boolean };
 
 const BLANK_LINE = '\n\n';
 const HIGHEST_PART_NUMBER = 9_999;
-const LAST_ONE_UNIT_CHARACTER = 0xffff;
 const UNKNOWN = 'unknown';
 const TIMES = 'Times are UTC; a time without a date is on the day the build started.';
 
@@ -87,7 +84,7 @@ function statusSection(story: CardStory): Section {
   const { startedAt, steps } = story;
   const stepEntries = steps.map((step, index): Entry => {
     const time = timeOf(step.at, startedAt);
-    const text = [`- ${time} ${step.text}`, ...stepCost(step.costUsd)].join(' ');
+    const text = [`- ${time} ${step.text}`, ...stepCost(step.cost)].join(' ');
     return plainEntry(index === 0 ? BLANK_LINE : '\n', time, text);
   });
   return {
@@ -106,15 +103,14 @@ function nowText({ now, next, prUrl }: CardStory): string {
   return prUrl === null ? nowAndNext : `${nowAndNext}\n**Pull request:** ${prUrl}`;
 }
 
-// A step that cost nothing, such as a role starting, shows no cost.
-function stepCost(costUsd: number | null): string[] {
-  if (costUsd === 0) return [];
-  return [costUsd === null ? 'cost unknown' : dollars(costUsd)];
+function stepCost(cost: StepCost): string[] {
+  if (cost === null) return [];
+  return [cost.usd === null ? 'cost unknown' : dollars(cost.usd)];
 }
 
 function totalCost(steps: CardStory['steps']): string {
-  const total = dollars(steps.reduce((sum, { costUsd }) => sum + (costUsd ?? 0), 0));
-  return steps.some(({ costUsd }) => costUsd === null) ? `at least ${total}` : total;
+  const total = dollars(steps.reduce((sum, { cost }) => sum + (cost?.usd ?? 0), 0));
+  return steps.some(({ cost }) => cost?.usd === null) ? `at least ${total}` : total;
 }
 
 function dollars(amount: number): string {
@@ -181,68 +177,8 @@ function sectionComments({ title, explanation, entries }: Section, startedAt: nu
     return { heading, text: `${heading}\n${explanation}${BLANK_LINE}${body}` };
   };
   const roomForBody = room - commentOf('', HIGHEST_PART_NUMBER).text.length;
-  const bodies = entries.length === 0 ? ['None yet.'] : packedEntries(entries, roomForBody);
+  const bodies = entries.length === 0 ? ['None yet.'] : partsThatFit(entries, roomForBody);
   return bodies.map((body, index) => commentOf(body, index + 1));
-}
-
-function packedEntries(entries: readonly Entry[], room: number): string[] {
-  const bodies: string[] = [];
-  for (const entry of entries) {
-    const text = [...(entry.lead === null ? [] : [entry.lead]), ...entry.passages.map(passageText)].join('\n');
-    const lastBody = bodies.at(-1);
-    const joined = `${lastBody}${entry.separator}${text}`;
-    if (lastBody !== undefined && joined.length <= room) bodies[bodies.length - 1] = joined;
-    else if (text.length <= room) bodies.push(text);
-    else bodies.push(...cutEntry(entry, room));
-  }
-  return bodies;
-}
-
-function cutEntry({ lead, continued, passages }: Entry, room: number): string[] {
-  const finished: string[] = [];
-  let body = lead === null ? '' : `${lead}\n`;
-  let hasPiece = false;
-  for (const { text, isFenced } of passages) {
-    let rest = text;
-    while (rest !== '') {
-      const separator = hasPiece ? '\n' : '';
-      const roomLeft = room - body.length - separator.length;
-      const piece = longestPiece({ text: rest, isFenced }, roomLeft, !hasPiece);
-      if (piece !== '') {
-        body += `${separator}${passageText({ text: piece, isFenced })}`;
-        rest = rest.slice(piece.length);
-        hasPiece = true;
-      } else if (hasPiece) {
-        finished.push(body);
-        body = `${continued}\n`;
-        hasPiece = false;
-      } else {
-        throw new Error('the room for a comment is too small to hold any of its entries');
-      }
-    }
-  }
-  return [...finished, body];
-}
-
-function longestPiece({ text, isFenced }: Passage, room: number, mayCutLines: boolean): string {
-  let piece = startOfText(text, room, mayCutLines);
-  while (piece !== '' && passageText({ text: piece, isFenced }).length > room) {
-    piece = startOfText(text, piece.length - 1, mayCutLines);
-  }
-  return piece;
-}
-
-function startOfText(text: string, most: number, mayCutLines: boolean): string {
-  if (most <= 0) return '';
-  if (text.length <= most) return text;
-  const lineEnd = text.lastIndexOf('\n', most - 1) + 1;
-  if (lineEnd > 0 || !mayCutLines) return text.slice(0, lineEnd);
-  const cutsCharacterInHalf = (text.codePointAt(most - 1) ?? 0) > LAST_ONE_UNIT_CHARACTER;
-  return text.slice(0, cutsCharacterInHalf ? most - 1 : most);
-}
-
-function passageText({ text, isFenced }: Passage): string {
-  return isFenced ? fencedText(text) : text;
 }
 
 function timeOf(at: number, startedAt: number): string {
