@@ -77,7 +77,7 @@ export function requireRepoArgs(args: string[]) {
 // Every git the runner starts goes through here or runGitAsync, which ignore global and system config whatever
 // env is given: none of the user's config, nor a credential helper or proxy in it, reaches the watcher's git.
 // Returns stdout untrimmed.
-type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number };
+type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number; encoding?: BufferEncoding };
 export const runGit = (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
   execFileSync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { ...env, ...NO_USER_CONFIG } });

@@ -134,11 +134,15 @@ export const partSize = (limit: number) => Math.max(limit - HEADROOM, Math.ceil(
 
 // The gzipped, redacted transcript in parts that each fit under Kaneo's upload limit; joined, they gunzip whole.
 export function uploadParts({ file, secrets, limit = UPLOAD_LIMIT }: { file: string; secrets: string[]; limit?: number }) {
-  const id = path.basename(file, '.jsonl');
-  const bytes = gzipSync(redact(readFileSync(file, 'utf8'), withJsonForms(secrets), '[redacted]'));
+  const text = redact(readFileSync(file, 'utf8'), withJsonForms(secrets), '[redacted]');
+  return gzipParts(path.basename(file), text, limit);
+}
+
+export function gzipParts(name: string, content: string | Buffer, limit: number): { name: string; bytes: Buffer }[] {
+  const bytes = gzipSync(content);
   const size = partSize(limit);
   const chunks: Buffer[] = [];
   for (let at = 0; at < bytes.length; at += size) chunks.push(bytes.subarray(at, at + size));
-  if (chunks.length === 1) return [{ name: `${id}.jsonl.gz`, bytes: chunks[0] }];
-  return chunks.map((chunk, i) => ({ name: `${id}.jsonl.part${i + 1}of${chunks.length}.gz`, bytes: chunk }));
+  if (chunks.length === 1) return [{ name: `${name}.gz`, bytes: chunks[0] }];
+  return chunks.map((chunk, i) => ({ name: `${name}.part${i + 1}of${chunks.length}.gz`, bytes: chunk }));
 }

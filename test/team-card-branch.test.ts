@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import { committedFile } from '../lib/team/card-branch.ts';
+import { committedFile, committedFilesIn } from '../lib/team/card-branch.ts';
 // @ts-expect-error plain JavaScript
 import { makeRepo } from './helpers/git-fixture.mjs';
 // @ts-expect-error plain JavaScript
@@ -59,4 +59,17 @@ test('a folder, and a path that is not written from the top of the repo, are nul
 
 test("a commit that does not exist throws git's reason", () => {
   assert.throws(() => committedFile(repo(), 'f'.repeat(40), REPORT), { stderr: /^fatal: / });
+});
+
+test('every committed file under a folder is read byte for byte, whatever its name', () => {
+  const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x80, 0xc3, 0x28, 0x0d, 0x0a]);
+  const dir = makeRepo(join(tempDir('temper-card-branch-'), 'clone'), {
+    files: { 'pages/é [1]\n"x".pdf': bytes, 'pages/deep/b.md': 'b\n', 'pages-too/c.md': 'c\n' },
+  });
+  writeFileSync(join(dir, 'pages', 'new.md'), 'not committed\n');
+  assert.deepEqual(committedFilesIn(dir, 'HEAD', 'pages/'), [
+    { path: 'pages/deep/b.md', bytes: Buffer.from('b\n') },
+    { path: 'pages/é [1]\n"x".pdf', bytes },
+  ]);
+  assert.deepEqual(committedFilesIn(dir, 'HEAD', 'none/'), []);
 });
