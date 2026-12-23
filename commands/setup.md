@@ -176,9 +176,10 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      `renamedColumns`, `addedColumns`, `reordered` and `addedLabels`, saying so
      when none changed. Then follow the column notes below. If it refuses because
      the project is linked to another repo,
-     show its message and ask again. The project's own cards stay where they are:
-     the watcher builds only cards that carry a `type:` label and sit in a temper
-     column.
+     show its message and ask again. Linking moves no card, and the watcher builds
+     only cards that carry a `type:` label. Tell the user that it moves a card in
+     Ready with no `type:` label to Blocked, so any of their own cards there
+     should leave that column first.
      When it was given a bot email, it also creates the `ai-snr-dev` role in the
      workspace if that is missing, and invites the bot's email with that role.
      Tell the user whether it did (`bot.roleCreated`, `bot.invited`). When

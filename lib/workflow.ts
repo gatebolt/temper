@@ -65,8 +65,8 @@ function tiersOf(cards: Card[]) {
   const unblocked = (c: Card) => c.blockedBy.every((id) => done.has(id));
   // Epic blockers are inherited by children.
   const epicFree = (c: Card) => { const parent = byId.get(c.parentId as string); return parent?.type !== 'epic' || unblocked(parent); };
-  // Only temper's cards are built: a card with no type label, as in a project linked with cards of its
-  // own, is the user's. A card in a column temper doesn't know (QA, say) matches no tier below.
+  // A card with no type label is never built, as a linked project may have cards of its own. A card in a column
+  // temper doesn't know (QA, say) matches no tier below.
   const ours = (c: Card) => c.type !== null && (COLUMNS as string[]).includes(c.column);
   const order = (a: Card, b: Card) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.number - b.number;
   const eligible = cards.filter((c) => ours(c) && buildable(c) && !c.labels.includes(LABEL.readyToLand)
