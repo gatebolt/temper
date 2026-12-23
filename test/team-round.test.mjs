@@ -15,7 +15,6 @@ import { closeRoleRigs, ended, openRoleRigs, RESULT, rig } from './helpers/role-
 
 const CODE = 'lib/export/csv.ts';
 const TEST = 'test/export-csv.test.ts';
-const RUN_TEST = `node --test ${TEST}`;
 const GATES = ['pnpm typecheck', 'pnpm lint', 'pnpm test'];
 const NOT_COMMITTED = 'it is not committed: commit it with git add -f';
 
@@ -41,26 +40,29 @@ const handOver = ({ invocation }, text) => {
   const file = handoffPathFor(invocation);
   return [writeFile(file, text), commitOnly(file)];
 };
-// The examples are about a range and a QA level of their own.
-const exampleFor = ({ invocation: { role, reviewRange, note } }, index = 0) => ROLE_SPECS[role].examples[index].text
+// The examples are about a task, a range and a QA level of their own.
+const exampleFor = ({ invocation: { role, task, reviewRange, note } }, index = 0) => ROLE_SPECS[role].examples[index].text
+  .replace(/^about: task 1,/m, `about: task ${task},`)
   .replace(/^diff: .*$/m, `diff: ${reviewRange}`)
   .replace(/^level: .*$/m, `level: ${note?.level}`);
+
+const testFirst = (code, testFile) => [
+  writeFile(testFile, [
+    "import assert from 'node:assert/strict';",
+    "import { test } from 'node:test';",
+    `import { toCsv } from '../${code}';`,
+    "test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));",
+  ].join('\n')),
+  bash(`node --test ${testFile}`),
+  writeFile(code, "export const toCsv = (row: string[]) => row.join(',');"),
+  bash(`node --test ${testFile}`),
+  commitOnly(code, testFile),
+];
 
 const WORK = {
   architect: ({ slug }) => [writeFile(designPath(slug), DESIGN), commitOnly(designPath(slug))],
   'tech-lead': ({ slug }) => [writeFile(planPath(slug), planText()), commitOnly(planPath(slug))],
-  engineer: () => [
-    writeFile(TEST, [
-      "import assert from 'node:assert/strict';",
-      "import { test } from 'node:test';",
-      `import { toCsv } from '../${CODE}';`,
-      "test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));",
-    ].join('\n')),
-    bash(RUN_TEST),
-    writeFile(CODE, "export const toCsv = (row: string[]) => row.join(',');"),
-    bash(RUN_TEST),
-    commitOnly(CODE, TEST),
-  ],
+  engineer: () => testFirst(CODE, TEST),
   reviewer: () => [],
   'tech-writer': () => [
     writeFile('README.md', '# exports CSV'), writeFile('docs/export.md', 'How to export'),
@@ -113,6 +115,14 @@ const QA = nextStep({ ...PLANNED, rounds: DOCUMENTED, baseMerged: true });
 before(openRoleRigs);
 after(closeRoleRigs);
 
+function assertReviews(t, { order: { invocation } }, engineerRound) {
+  const { startCommit, endCommit, handoff } = engineerRound;
+  assert.equal(handoff.role, 'engineer');
+  assert.equal(invocation.reviewRange, `${startCommit}..${endCommit}`);
+  const example = ROLE_SPECS.engineer.examples[0].text;
+  assert.equal(t.worktree.read(invocation.engineerHandoff)?.trim(), example.trim());
+}
+
 test('a whole card: every order starts, every example report is accepted, and the next role follows', async () => {
   const t = cardAtWork();
   const order = [];
@@ -131,6 +141,7 @@ test('a whole card: every order starts, every example report is accepted, and th
       const { round, session, result, designFiles, plan } = await play(t, step, { card, plan: progress.plan });
       assert.equal(result.kind, 'accepted', `${step.role}: ${JSON.stringify(result)}`);
       assert.equal(result.handoff.role, step.role);
+      if (step.role === 'reviewer') assertReviews(t, round, progress.rounds.at(-1));
       const { argv } = await t.callOf(session);
       assert.equal(argv.at(-1), step.model.toLowerCase());
       if (designFiles) card = { ...card, designFiles };
@@ -274,6 +285,46 @@ test("the Engineer's failed test must be one that the plan names", async () => {
   const { result } = await play(t, ENGINEER, { plan });
   assert.equal(result.kind, 'refused');
   assert.match(result.refused, /test\/rows\.test\.ts/);
+});
+
+describe('the Engineer of the second task', { concurrency: 4 }, () => {
+  const SECOND_CODE = 'lib/export/rows.ts';
+  const SECOND_TEST = 'test/rows.test.ts';
+  const plan = [TASK, { ...TASK, n: 2, files: [SECOND_CODE, SECOND_TEST], tests: [SECOND_TEST] }];
+  const step = nextStep({ ...PLANNED, plan, rounds: [...BUILT, roundBy('reviewer', 1)] });
+  const engineerWith = (code, testFile) => (order) => [
+    ...loadSkills('engineer'), ...testFirst(code, testFile),
+    ...handOver(order, exampleFor(order).replaceAll(TEST, testFile)),
+  ];
+
+  test("is accepted with that task's test", async () => {
+    const t = cardAtWork();
+    const { round, result } = await play(t, step, { plan, actionsFor: engineerWith(SECOND_CODE, SECOND_TEST) });
+    assert.equal(round.order.invocation.task, 2);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test("is refused with the first task's test", async () => {
+    const t = cardAtWork();
+    const { result } = await play(t, step, { plan, actionsFor: engineerWith(CODE, TEST) });
+    assert.equal(result.kind, 'refused', JSON.stringify(result));
+    assert.ok(result.refused.includes(SECOND_TEST), result.refused);
+  });
+});
+
+for (const [what, plan] of [['no plan', null], ['a plan without the task', [{ ...TASK, n: 2 }]]]) {
+  test(`an Engineer's round with ${what} is temper's mistake, not the Engineer's`, async () => {
+    const t = cardAtWork();
+    assert.deepEqual((await play(t, ENGINEER, { plan })).result, {
+      kind: 'broken-tool', reason: 'the Engineer built task 1, which is not in the plan',
+    });
+  });
+}
+
+test('a session that crashed has died, even when it left the git config unsafe', async () => {
+  const t = cardAtWork();
+  const actionsFor = () => [{ sh: 'git config filter.x.clean /bin/x' }, { stderr: 'it broke' }, { exit: 3 }];
+  assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, { kind: 'died' });
 });
 
 describe('a report with no design or plan to read', { concurrency: 4 }, () => {

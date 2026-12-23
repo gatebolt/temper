@@ -1,6 +1,7 @@
+import { GATE_TIMEOUT_MS } from '../../temper-md.ts';
 import { pathFrom } from './paths.ts';
 
-export const TIMEOUT_LONG_ENOUGH = 'long enough for it to finish (at most 600000)';
+export const TIMEOUT_LONG_ENOUGH = `long enough for it to finish (at most ${GATE_TIMEOUT_MS})`;
 export const OWN_RESULT_WORDING =
   'written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
 export const OWN_RESULT_RULE = [

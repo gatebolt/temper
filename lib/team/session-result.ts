@@ -71,7 +71,7 @@ function gitErrorIn(text: string): string {
   return /^(?:error|fatal): .+$/m.exec(text)?.[0] ?? firstLine(text);
 }
 
-function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
+export function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
   return !stoppedByWatcher && exit.code === 0 && reportedError === false;
 }
 

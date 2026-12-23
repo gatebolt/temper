@@ -4,10 +4,26 @@ import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-f
 import { ONLY_ROUND, type RoleStep } from './core/decisions/next-step.ts';
 import { readDesign } from './core/design.ts';
 import { readPlan, type PlanTask } from './core/plan.ts';
-import type { CardType, DoneHandoff, Invocation, NoteFile, Refusal, ReviewInput, SessionResult } from './core/types.ts';
+import type {
+  CardType,
+  DoneHandoff,
+  Invocation,
+  NoteFile,
+  Refusal,
+  ReviewInput,
+  SessionResult,
+  TaskRef,
+} from './core/types.ts';
 import type { RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { brokenTool, readSessionResult, redacted, type ResultOptions, type RoundFacts } from './session-result.ts';
+import {
+  brokenTool,
+  endedWell,
+  readSessionResult,
+  redacted,
+  type ResultOptions,
+  type RoundFacts,
+} from './session-result.ts';
 
 export type CardOnTeam = {
   ticket: string;
@@ -42,6 +58,7 @@ export function resultOfRound(
   plan: readonly PlanTask[] | null,
   worktree: CardWorktree,
 ): RoundResult {
+  if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
     const result = readSessionResult(options, round.order, ended, factsOf(card, round, plan));
@@ -90,8 +107,14 @@ function factsOf(card: CardOnTeam, { step, startCommit }: Round, plan: readonly 
     earlierSessionIds: [],
     criteria: card.criteria,
     designFiles: card.designFiles,
-    testFiles: plan?.find(({ n }) => n === step.task)?.tests ?? [],
+    testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
   };
+}
+
+function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {
+  const planned = plan?.find(({ n }) => n === task);
+  if (planned === undefined) throw new Error(`the Engineer built task ${task}, which is not in the plan`);
+  return planned.tests;
 }
 
 function readPlanning(
