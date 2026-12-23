@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { TYPES } from '../lib/conventional.ts';
+import { criteriaOf } from '../lib/team/core/criteria.ts';
+import { installValue } from '../lib/temper-md.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -949,4 +951,47 @@ test("the reviewer's checklist names the seven points, stays 600 to 800 words an
   const credits = body.slice(body.indexOf('## Credits'));
   for (const source of ['obra/superpowers', 'mattpocock/skills', 'James Koppel', 'The 11 aspects of good code']) assert.ok(credits.includes(source), source);
   assert.match(credits, /MIT/);
+});
+
+const exampleWith = (text, heading) => {
+  const found = [...text.matchAll(/^( *)```markdown\n([\s\S]*?)^\1```/gm)].find(([, , body]) => body.includes(heading));
+  assert.ok(found, `no markdown example with "${heading}"`);
+  const [, indent, body] = found;
+  return body.split('\n').map((line) => line.slice(indent.length)).join('\n');
+};
+
+test("setup's temper.md example carries an install command", () => {
+  const install = installValue(exampleWith(command('setup'), '# temper'));
+  assert.ok(install && install !== 'none', `install: ${install}`);
+});
+
+test("this repo's temper.md has an install value", () => {
+  assert.ok(installValue(readFileSync(join(ROOT, '.claude', 'temper.md'), 'utf8')));
+});
+
+test('the criteria examples are ones temper reads', () => {
+  for (const name of ['project', 'project-card']) {
+    assert.deepEqual(criteriaOf(exampleWith(doc(name), '## Acceptance criteria')), ['C1', 'C2'], name);
+  }
+});
+
+test('project and project-card say which cards temper cannot build yet', () => {
+  for (const name of ['project', 'project-card']) {
+    const text = doc(name).replace(/\n\s*/g, ' ');
+    assert.match(text, /TEMPER-129/, name);
+    assert.match(text, /TEMPER-110/, name);
+  }
+});
+
+test('setup says what a missing QA skill does to every card', () => {
+  const setup = command('setup').replace(/\n\s*/g, ' ');
+  assert.match(setup, /`\.claude\/skills\/qa\/SKILL\.md`[^.]*every card goes to Blocked/);
+});
+
+test('nothing temper ships names the deleted card skill', () => {
+  const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin'], { cwd: ROOT, encoding: 'utf8' })
+    .stdout.split('\n').filter((f) => f && existsSync(join(ROOT, f)));
+  assert.ok(shipped.length > 0);
+  const hits = shipped.filter((f) => /temper:card|skills\/card/.test(readFileSync(join(ROOT, f), 'utf8')));
+  assert.deepEqual(hits, []);
 });

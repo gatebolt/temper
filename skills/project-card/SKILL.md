@@ -9,9 +9,10 @@ The ask: what `/temper:project` passed.
 
 This skill grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
-(an always-on service on the dev VM) builds it once it is in Ready and opens a
-pull request to the default branch on GitHub. This skill never builds anything,
-and it runs anywhere, macOS included.
+(an always-on service on the dev VM) builds a Story once it is in Ready and opens
+a pull request to the default branch on GitHub. It moves a Bug, Chore,
+Improvement or Spike to Blocked until TEMPER-129. This skill never builds
+anything, and it runs anywhere, macOS included.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -71,7 +72,8 @@ Keep a grill record as you go: each decision, with its reason.
 
 **Too big for one card.** When the kind always needs a tree (its `temper:kinds`
 table row is a tree alone, or its design step runs), or the answers show the ask
-fails `temper:kinds`' one-card test, say so and ask once:
+fails `temper:kinds`' one-card test, say so, say that temper cannot build a card
+in a tree until TEMPER-110, and ask once:
 *Grill it as an Initiative tree instead?*
 
 - **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:
@@ -108,6 +110,16 @@ Create the card in Backlog, with no parent:
   checklist, Decisions, and an empty review record.
 - **Spike:** question, investigation, decision, affected cards.
 
+Acceptance criteria are checkboxes under `## Acceptance criteria`, numbered in
+order from C1:
+
+   ```markdown
+   ## Acceptance criteria
+
+   - [ ] C1: `linkctl add <url>` prints the short code
+   - [ ] C2: adding the same url again prints the same code
+   ```
+
 Constraints go under `## Constraints`: the grill decisions that bind the card,
 each with its reason, copied word for word from the grill record. `## Out of
 scope` says what the card must not add. The grill settles whether the work runs a
@@ -115,14 +127,14 @@ service or needs one to run against; when it does neither, `No Docker: <reason>`
 is one of its Constraints. Test-first and the
 90% changed-line coverage are never ruled out.
 
-Show the card's ticket and title, then ask once: *Move it to Ready now?* On yes,
+Show the card's ticket and title. For any type but story, say that in Ready
+temper moves it to Blocked until TEMPER-129, with a note saying what they can do
+instead. Then ask once: *Move it to Ready now?* On yes,
 `card-move --json '{"ref":"<ticket>","column":"Ready"}'`.
 
-Tell the user: in Ready, the watcher builds it on its next poll, opens a pull
-request, waits on its CI and moves the card to In Review with the PR link.
-Merging is theirs. A Spike opens no pull request: the watcher writes its
-decision on the card, updates the cards it affects and moves it to Done.
-`temper status` on the VM shows what it is doing; in Backlog, the card
-waits until they move it to Ready.
+Tell the user: in Ready, the watcher builds a Story on its next poll, opens a
+pull request, waits on its CI and moves the card to In Review with the PR link.
+Merging is theirs. `temper status` on the VM shows what it is doing; in Backlog,
+the card waits until they move it to Ready.
 
 Done when the card is on the board, in Ready or Backlog as the user chose.

@@ -79,17 +79,20 @@ temper keeps a repo's settings in their own file, so the repo's `CLAUDE.md` or
 
 Work out each field from the repo itself:
 
-- **Gates** — the commands the repo's CI runs to accept a change, in the order it
-  runs them. Read the CI workflow files and the package scripts, `Makefile` or
-  build config they call. The gates run in a fresh clone, where nothing is
-  installed yet, so the first command is always the stack's install step: the one
-  CI runs, or else the one the lockfile names (`package-lock.json` → `npm ci`,
+- **Install** — the one line that sets up a fresh checkout: the install step CI
+  runs, or else the one the lockfile names (`package-lock.json` → `npm ci`,
   `pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `yarn.lock` →
   `yarn install --frozen-lockfile`, or `yarn install --immutable` for Yarn 2 and
   later, `bun.lock` or `bun.lockb` → `bun install --frozen-lockfile`, `uv.lock` →
   `uv sync --locked`, `poetry.lock` → `poetry install`, `Gemfile.lock` →
   `bundle install`). A stack with nothing to install, such as Go or Rust, whose
-  build fetches its own dependencies, has no install step.
+  build fetches its own dependencies, says `none`. Separate several commands with
+  `; `. The watcher runs it as its own user, without temper's keys.
+- **Gates** — the commands the repo's CI runs to accept a change, in the order it
+  runs them. Read the CI workflow files and the package scripts, `Makefile` or
+  build config they call. The gates run in a fresh clone, where nothing is
+  installed yet, so the first command is always the stack's install step, the
+  one on the Install line, unless that says `none`.
 - **Risky paths** — globs for code where a mistake is a security or integrity
   problem: authentication, money, migrations, cryptography, anything append-only.
   For each, name the project skill under `.claude/skills/` or the doc that explains
@@ -105,6 +108,7 @@ from, so the user can accept it in a word:
 ```markdown
 # temper
 
+- Install: <command>
 - Gates: <command>; <command>
 - Risky paths: <glob> (<skill or doc>); <glob> (none)
 - Verify: <command or skill>
@@ -114,7 +118,8 @@ from, so the user can accept it in a word:
 Every field carries a value: a field with nothing to put in it says `none`.
 
 If the file already exists, show the differences field by field and keep only
-the changes the user confirms. An existing Gates line without the install step
+the changes the user confirms. A file with no `- Install:` line is one of those
+differences: propose adding it. An existing Gates line without the install step
 first is one of those differences: propose it with the install step added. An
 existing `- Build:` line is one of those differences: propose removing it, since
 temper no longer reads it. Pass 4 adds the board's lines and writes the file.
@@ -221,6 +226,11 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    only from a clean tree, and every worktree reads the committed copy. The
    watcher builds from what is on GitHub, so the file must reach the default
    branch there.
+
+   When the default branch on GitHub has no `.claude/skills/qa/SKILL.md`, say
+   that every card goes to Blocked until it is there. The file says how to start
+   and reach the product: temper's QA role follows it for that. The user writes
+   it; setup doesn't.
 6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
    installed there once: `npm install -g @gatebolt/temper`, then `temper install`,
    which checks the VM and asks for what it needs. It finds every linked board
@@ -230,7 +240,7 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
 
 Done when the project is linked, `.claude/temper.md` is written with every field,
 the `Board:` line and the `GitHub:` line, and the user knows
-about `npm install -g @gatebolt/temper` and `temper install`.
+about a missing QA skill, `npm install -g @gatebolt/temper` and `temper install`.
 
 ## 5. Standard tools
 
