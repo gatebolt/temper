@@ -7,9 +7,8 @@ import { realish } from '../safe-git.ts';
 import { deny } from './deny.ts';
 import type { Redirect } from './shell.ts';
 
-export type BoardAccess = 'read' | 'write';
 export type Context = {
-  clone: string; projectId: string; boardAccess: BoardAccess; stateDir: string; safetyNetDir: string;
+  clone: string; projectId: string; stateDir: string; safetyNetDir: string;
   mirrorsDir: string; trashDir?: string;
   kaneoUrl?: unknown;
   protectedDirs?: string[];
@@ -17,7 +16,7 @@ export type Context = {
 export type Env = {
   home: string; clone: string; worktrees: string; stateDir: string; safetyNetDir: string; mirrorsDir: string;
   trashDir: string | null; protectedDirs: string[];
-  tmp: string[]; projectId: string; boardAccess: BoardAccess; kaneoUrl: string; cwd: string;
+  tmp: string[]; projectId: string; kaneoUrl: string; cwd: string;
 };
 
 const WRITE_ALL_OPERANDS = new Set(['touch', 'mkdir', 'rmdir', 'tee', 'truncate', 'chmod', 'chown', 'ln',
@@ -43,7 +42,6 @@ export function environment(ctx: Context, cwd: unknown): Env {
     protectedDirs: (Array.isArray(ctx.protectedDirs) ? ctx.protectedDirs : []).map((d) => realish(d)),
     tmp: [...new Set([realish(os.tmpdir()), realish('/tmp')])],
     projectId: ctx.projectId,
-    boardAccess: ctx.boardAccess,
     kaneoUrl: typeof ctx.kaneoUrl === 'string' ? ctx.kaneoUrl.replace(/\/+$/, '') : '',
   };
   env.cwd = realish(typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : clone);

@@ -2,7 +2,7 @@ import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
-import { userIdentity } from '../land.ts';
+import { isCardWorktree, userIdentity } from '../land.ts';
 import { IGNORE_NESTED_CHANGES, isTicketBranch, runGit, safeGit, ticketBranches } from '../safe-git.ts';
 import { slugOf } from '../watch/project-branch.ts';
 import type { Ctx } from '../watch/types.ts';
@@ -23,6 +23,8 @@ export type CardWorktree = {
   readonly path: string;
   readonly branch: string;
   refuseUnsafe(): void;
+  // Its path, unless a role put something else in its place.
+  trustedPath(): string | null;
   head(): string;
   isOnBranch(): boolean;
   changedFiles(): string[];
@@ -77,6 +79,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     path: worktree.path,
     branch,
     refuseUnsafe,
+    trustedPath: () => trustedPathOf(ctx, worktree),
     head() {
       refuseUnsafe();
       return git('rev-parse', 'HEAD').trim();
@@ -109,8 +112,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafeCommit();
       const base = git('merge-base', 'HEAD', fetchedMain(ctx)).trim();
       if (git('diff-tree', '--ignore-submodules=none', base, 'HEAD', '--', SCRATCH) === '') return;
-      git('reset', '-q');
-      git('restore', `--source=${base}`, '--staged', '--', SCRATCH);
+      stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
     },
     read(file) {
@@ -122,6 +124,20 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', 'HEAD')));
     },
   };
+}
+
+function stageScratchAsAt(git: WorktreeGit, base: string): void {
+  git('reset', '-q');
+  git('restore', `--source=${base}`, '--staged', '--', SCRATCH);
+}
+
+function trustedPathOf(ctx: Ctx, worktree: MadeWorktree): string | null {
+  try {
+    refuseUnsafeWorktree(ctx, worktree);
+  } catch {
+    return null;
+  }
+  return isCardWorktree(ctx.clone, worktree.path) ? worktree.path : null;
 }
 
 function commitMessagesFor(ticket: string) {

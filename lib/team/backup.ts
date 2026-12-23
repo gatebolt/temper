@@ -10,7 +10,14 @@ import { isAheadOfMain } from './mirror-git.ts';
 import { refuseUnsafeClone } from './worktree-safety.ts';
 
 // `isPushed`: every commit is on GitHub, even when the pull request is not there yet.
-export type BackupResult = { prUrl: string | null; isPushed: boolean; waiting: string | null; refused: string | null };
+// `othersPushed`: refused, as GitHub's branch has commits that temper lacks.
+export type BackupResult = {
+  prUrl: string | null;
+  isPushed: boolean;
+  waiting: string | null;
+  refused: string | null;
+  othersPushed: boolean;
+};
 export type Backup = { run(): BackupResult };
 
 type PullRequest = { number: number; url: string };
@@ -38,7 +45,8 @@ export function backup(ctx: Ctx, card: Card, { branch }: CardWorktree, prs: PrSt
     if (!(err instanceof HostError || err instanceof MirrorRefusal)) throw err;
     const reason = redact(err.message, withJsonForms(secrets()));
     const isWaiting = err instanceof HostError && err.kind === 'transient';
-    return { prUrl, isPushed, waiting: isWaiting ? reason : null, refused: isWaiting ? null : reason };
+    const othersPushed = err instanceof HostError && err.kind === 'rejected';
+    return { prUrl, isPushed, waiting: isWaiting ? reason : null, refused: isWaiting ? null : reason, othersPushed };
   }
 
   return {
@@ -53,7 +61,7 @@ export function backup(ctx: Ctx, card: Card, { branch }: CardWorktree, prs: PrSt
       } catch (err) {
         return failed(err);
       }
-      return { prUrl, isPushed, waiting: null, refused: null };
+      return { prUrl, isPushed, waiting: null, refused: null, othersPushed: false };
     },
   };
 }

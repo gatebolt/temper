@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardValue, gateCommands, gatesValue, githubValue, installValue, riskyPathsValue } from '../lib/temper-md.ts';
+import { boardValue, gateCommands, gatesValue, githubValue, installValue } from '../lib/temper-md.ts';
 
 test('the Gates: value splits on "; " only', () => {
   assert.equal(gatesValue('# t\n\n- Gates: npm ci; npm test\n'), 'npm ci; npm test');
@@ -17,7 +17,7 @@ test('the Install: value is the text as written, or null with no such line', () 
 });
 
 test('an empty value is empty: it never takes the next line', () => {
-  const fields = { Install: installValue, Gates: gatesValue, Board: boardValue, GitHub: githubValue, 'Risky paths': riskyPathsValue };
+  const fields = { Install: installValue, Gates: gatesValue, Board: boardValue, GitHub: githubValue };
   for (const [name, valueOf] of Object.entries(fields)) {
     for (const end of ['\n- Next: rm -rf x\n', '  \r\n\r\n- Next: x\r\n', '']) assert.equal(valueOf(`- ${name}:${end}`), '', name);
   }

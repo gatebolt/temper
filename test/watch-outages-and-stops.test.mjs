@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeBin } from './helpers/fake-bin.mjs';
-import { alive } from './helpers/alive.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
-import { BOT_EMAIL, NAMES, ROOT, count, done, esc, fake, pluginOf, result, setup, sleep } from './helpers/watch-setup.mjs';
+import { BOT_EMAIL, ROOT, count, fake, pluginOf, setup, sleep } from './helpers/watch-setup.mjs';
 
 const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
 const REFUSED = () => new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 });
@@ -39,7 +38,7 @@ test('a Kaneo outage backs off from 65 s to a 10 min cap and says so once', asyn
 });
 
 test('a start-up sign-in that fails short of a refusal is tried again by the first cycle', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
   // The first listing of the bot's keys fails once signed in: not a refused sign-in, so the watcher carries on.
   let failed = false;
   const fetch = async (url, init) => {
@@ -54,7 +53,7 @@ test('a start-up sign-in that fails short of a refusal is tried again by the fir
   } });
   assert.equal(failed, true);
   assert.doesNotMatch(t.events(), /watch: (refused|waiting)/);
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
+  assert.equal(await t.column('s'), 'Blocked', 'the first cycle claimed the card');
 });
 
 test('a 403 that ends a cycle is said as Kaneo refusing a request, and the watcher waits', async () => {
@@ -146,28 +145,6 @@ test('a pause cleared after it was acknowledged is not left in the status when t
   }
 });
 
-test('a session whose clean-up fails still frees the watcher once its processes are gone', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
-  const pidFile = join(t.state, 'cards', 'KAN-1.pid');
-  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
-  // A folder in the pid file's place can't be removed as a file.
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
-    '*': [{ sh: `rm -f '${pidFile}' && mkdir '${pidFile}'` }, result()] }));
-  const controller = new AbortController();
-  let pause;
-  let naps = 0;
-  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 1000, sleep: async (ms) => {
-    await sleep(Math.min(ms, 50));
-    if (ms !== 1000) return;
-    pause ??= writePause(t.home, 'update');
-    naps += 1;
-    if (naps === 10 || t.status().watcherPaused) controller.abort();
-  } });
-  assert.match(t.events(), /watch: waiting — cycle failed/);
-  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
-  assert.equal(t.status().current, null);
-});
-
 test('a pause written during a back-off is acknowledged within a poll, with the lists of the last good cycle', async () => {
   const t = await setup({ cards: [{ key: 'b', type: 'story', column: 'Blocked' },
     { key: 'p', type: 'story', column: 'Backlog', labels: ['Paused'] }] });
@@ -205,48 +182,6 @@ test('a new version on disk restarts the watcher while Kaneo is unreachable, dur
     assert.equal(tries, 1);
     await fake.close();
   }
-});
-
-test('a cycle that fails during a card session stops the session before a pause is acknowledged', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { killGraceMs: 5_000 } });
-  const cleaned = join(t.base, 'cleaned');
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
-    '*': [{ onTerm: { file: cleaned, ms: 400 } }, { emit: 'build: task 1/1 — go' }, { sleep: 30_000 }] }));
-  const controller = new AbortController();
-  let pause;
-  let early = false;
-  const sampler = setInterval(() => {
-    if (pause && t.status().watcherPaused && !existsSync(cleaned)) early = true;
-  }, 10);
-  try {
-    await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 45_000, sleep: async (ms) => {
-      if (ms === 45_000) { controller.abort(); return; }
-      await sleep(ms);
-      if (pause || t.status().current?.phase !== 'build') return;
-      pause = writePause(t.home, 'update');
-      throw new Error('boom');
-    } });
-  } finally {
-    clearInterval(sampler);
-    for (const { pid } of t.calls()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
-  }
-  assert.equal(early, false, 'acknowledged while the session was being stopped');
-  assert.equal(existsSync(cleaned), true, 'the session was stopped, with its grace');
-  assert.match(t.events(), /watch: waiting — cycle failed \(boom\)/);
-  assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
-  assert.equal(t.status().current, null);
-});
-
-test('a progress line read after the session was reaped does not bring its card back to the status', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }] });
-  const go = join(t.base, 'go');
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify({
-    '*': [{ lateLine: 'check: gates — late', after: go }, ...done] }));
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(t.status().current, null);
-  writeFileSync(go, '');
-  await waitFor(() => t.events().includes('KAN-1 check: gates — late'), 'the late line');
-  assert.equal(t.status().current, null);
 });
 
 // The watcher as it starts with a password Kaneo refuses, then waits: `nap(n)` runs at the nth sleep of that wait.
@@ -310,28 +245,6 @@ test('status.json says who the watcher acts as once it is signed in, before any 
   assert.deepEqual(listsOf(first), LISTS);
 });
 
-// Kaneo takes every request and answers none, from when `isSilent` says so.
-const silentFetch = (isSilent) => (url, init) => (isSilent(String(url), init) ? new Promise((_, reject) => {
-  if (init.signal?.aborted) reject(init.signal.reason);
-  init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
-}) : globalThis.fetch(url, init));
-
-test('a stop ends within its limit though Kaneo answers nothing any more', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1000 },
-    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
-  const controller = new AbortController();
-  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal,
-    fetch: silentFetch(() => controller.signal.aborted) });
-  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
-  const began = Date.now();
-  controller.abort();
-  await running;
-  const took = Date.now() - began;
-  assert.ok(took < 6000, `${took} ms`);
-  assert.match(t.events(), /could not post the session comment/);
-  assert.equal(alive(t.calls()[0].pid), false);
-});
-
 test('a stop ends within its limit though Kaneo has told the watcher to wait for longer', async () => {
   const t = await setup({ limits: { stopMs: 500 } });
   const controller = new AbortController();
@@ -345,29 +258,6 @@ test('a stop ends within its limit though Kaneo has told the watcher to wait for
   const took = Date.now() - began;
   assert.ok(took < 10_000, `${took} ms`);
   assert.equal(told, 1, 'it was still waiting when the stop came');
-});
-
-test('a stop deletes the session\'s key and posts its comment before anything else it tells Kaneo', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stopMs: 1500 },
-    script: { '*': [{ emit: 'build: one — hello' }, { sleep: 30_000 }] } });
-  const controller = new AbortController();
-  const asked = [];
-  const answers = silentFetch((url) => controller.signal.aborted && url.includes('/time-entry'));
-  const fetch = (url, init) => {
-    if (controller.signal.aborted) asked.push(`${init.method} ${String(url).split('/api/')[1].split('/').slice(0, 3).join('/')}`);
-    return answers(url, init);
-  };
-  const running = runWatcher({ ...t.opts, sleep: undefined, pollMs: () => 60_000, signal: controller.signal, fetch });
-  await waitFor(() => t.events().includes('build: one — hello'), 'the session\'s first line');
-  controller.abort();
-  await running;
-  const id = t.cardState('KAN-1').sessions[0];
-  const [comment] = t.comments('s').filter((c) => /^🔧 temper: Session /.test(c));
-  assert.match(comment, new RegExp(`\\nKeys: ${esc(NAMES.session('KAN-1', id))} \\(id \\S+, starts \\S+\\) \\S+ → \\S+\\n`));
-  assert.match(t.events(), /time entry for KAN-1 failed/);
-  const at = (what) => asked.findIndex((a) => a.startsWith(what));
-  assert.ok(at('POST auth/api-key/delete') < at('POST comment/'), asked.join('\n'));
-  assert.ok(at('POST comment/') > 0 && at('POST comment/') < at('POST time-entry'), asked.join('\n'));
 });
 
 test('a watcher told to stop while it makes a new key ends as one that was told to stop', async () => {

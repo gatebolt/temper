@@ -95,7 +95,9 @@ watcher uses a new GitHub token at once.
 
 Change AI Snr Dev's password in Kaneo first: kaneo saves the new one here.
 The watcher has to restart for it, after the card being built. --now restarts
-it at once: the card is cut off and built again later.
+it at once: a card being built is cut off and goes to Blocked, and is not built
+again until you act on its NEEDS YOU comment. A pull request being opened is
+opened after the next start.
 
 To change the Kaneo URL or the email instead: rm ~/.config/temper/kaneo-bot,
 then temper install.`,

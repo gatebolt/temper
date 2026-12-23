@@ -32,7 +32,7 @@ test('no argument shows both off, and the values when set', async () => {
   for (const [settings, said] of [
     ['{}', 'Stall: off. Cost per card: off.'],
     [null, 'Stall: off. Cost per card: off.'],
-    ['{"stallMinutes": 30, "cardCostLimitUsd": 40}', 'Stall: 30 min. Cost per card: $40.00.'],
+    ['{"stallMinutes": 30, "cardCostLimitUsd": 40}', 'Stall: 30 min (no effect yet). Cost per card: $40.00.'],
   ] as const) {
     const t = vm({ settings });
     assert.equal(await t.limits(), 0);
@@ -44,8 +44,8 @@ test('stall 30 writes stallMinutes, keeps other settings and logs it', async () 
   const t = vm({ settings: '{"cardCostLimitUsd": 40}' });
   assert.equal(await t.limits('stall', '30'), 0, t.output());
   assert.deepEqual(JSON.parse(t.read()), { cardCostLimitUsd: 40, stallMinutes: 30 });
-  assert.equal(t.output(), `Stall set to 30 min. ${LATER}`);
-  assert.match(t.events(), /limits: stall 30 min — set by temper limits stall 30\n$/);
+  assert.equal(t.output(), 'Stall set to 30 min (no effect yet).');
+  assert.match(t.events(), /limits: stall 30 min \(no effect yet\) — set by temper limits stall 30\n$/);
 });
 
 test('cost 40 and cost 12.5 write cardCostLimitUsd', async () => {
@@ -69,7 +69,7 @@ test('stall off and cost off remove the key', async () => {
   const t = vm({ settings: '{"stallMinutes": 30, "cardCostLimitUsd": 40}' });
   assert.equal(await t.limits('stall', 'off'), 0, t.output());
   assert.deepEqual(JSON.parse(t.read()), { cardCostLimitUsd: 40 });
-  assert.match(t.output(), new RegExp(`^Stall limit off\\. ${LATER}$`));
+  assert.equal(t.output(), 'Stall limit off.');
   assert.match(t.events(), /limits: stall off — set by temper limits stall off\n$/);
   assert.equal(await t.limits('cost', 'off'), 0);
   assert.deepEqual(JSON.parse(t.read()), {});
@@ -81,7 +81,7 @@ test('setting the value it has says already and writes nothing', async () => {
   const text = '{"stallMinutes": 30, "cardCostLimitUsd": 40}';
   const t = vm({ settings: text });
   assert.equal(await t.limits('stall', '30'), 0);
-  assert.equal(t.output(), 'The stall limit is already 30 min.');
+  assert.equal(t.output(), 'The stall limit is already 30 min (no effect yet).');
   assert.equal(await t.limits('cost', '40.00'), 0);
   assert.match(t.output(), /The cost limit is already \$40\.00\.$/);
   assert.equal(t.read(), text);
@@ -93,6 +93,13 @@ test('setting the value it has says already and writes nothing', async () => {
   assert.equal(off.read(), '{}');
   assert.equal(existsSync(statePaths(off.home).events), false);
   assert.equal(existsSync(statePaths(t.home).events), false);
+});
+
+test('the help says that a stall time has no effect yet', async () => {
+  const t = vm();
+  assert.equal(await t.limits('--help'), 0);
+  assert.match(t.output(), /stall <minutes> +Has no effect yet: temper does not stop a quiet session\./);
+  assert.doesNotMatch(t.output(), /Stops a session after/);
 });
 
 test('0 is refused with a pointer to off, for stall and cost, and nothing is written', async () => {

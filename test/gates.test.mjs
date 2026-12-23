@@ -1,7 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,13 +34,6 @@ function gates(cwd, extra = [], env = { PATH: process.env.PATH }) {
       (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
   });
 }
-
-function git(dir, args) {
-  assertInside(base, dir, { mustExist: false });
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', dir, ...args],
-    { cwd: base, env: hermeticEnv(base), stdio: ['ignore', 'pipe', 'pipe'] });
-}
-
 
 test('a gate runs as a plain command in its cwd', async () => {
   const cwd = await scratch('touch made-here');
@@ -170,71 +163,4 @@ test('a signal stops temper-gates with 128 plus its number', async () => {
     child.kill(sig);
     assert.equal(await exited, code, sig);
   }
-});
-
-// A repo whose gates need node_modules, which is gitignored: it exists in the folder but not in a fresh clone.
-async function repoNeedingInstall(gatesLine) {
-  const repo = await mkdtemp(join(base, 'repo-'));
-  await mkdir(join(repo, '.claude'));
-  await writeFile(join(repo, '.claude', 'temper.md'), `# app\n\n- Gates: ${gatesLine}\n- Verify: none\n`);
-  await writeFile(join(repo, '.gitignore'), 'node_modules/\n');
-  git(repo, ['init', '-q', '-b', 'main']);
-  git(repo, ['add', '-A']);
-  git(repo, ['commit', '-q', '-m', 'app']);
-  await mkdir(join(repo, 'node_modules'));
-  return repo;
-}
-
-const tmpFor = () => mkdtemp(join(base, 'tmp-'));
-const freshEnv = (tmp) => ({ PATH: process.env.PATH, TMPDIR: tmp });
-
-test('--fresh: gates that pass only on what is not committed fail before landing', async () => {
-  const repo = await repoNeedingInstall('test -d node_modules');
-  assert.equal((await gates(repo)).code, 0, 'they pass in the folder itself');
-  const tmp = await tmpFor();
-  const r = await gates(repo, ['--fresh'], freshEnv(tmp));
-  assert.equal(r.code, 1, r.stdout + r.stderr);
-  assert.match(r.stdout, /^card: gates — test -d node_modules: fail/m);
-  assert.deepEqual(readdirSync(tmp), [], 'the fresh clone is removed');
-});
-
-test('--fresh: an empty Gates line is refused and the fresh clone is removed', async () => {
-  const repo = await repoNeedingInstall('');
-  const tmp = await tmpFor();
-  const r = await gates(repo, ['--fresh'], freshEnv(tmp));
-  assert.equal(r.code, 2, r.stdout + r.stderr);
-  assert.match(r.stderr, /names no command/);
-  assert.deepEqual(readdirSync(tmp), []);
-});
-
-test('--fresh runs the committed Gates line, so a line that installs first passes', async () => {
-  const repo = await repoNeedingInstall('test -d node_modules');
-  await writeFile(join(repo, '.claude', 'temper.md'), '# app\n\n- Gates: mkdir node_modules; test -d node_modules\n- Verify: none\n');
-  git(repo, ['commit', '-q', '-am', 'install first']);
-  const tmp = await tmpFor();
-  const r = await gates(repo, ['--fresh'], freshEnv(tmp));
-  assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^card: gates — mkdir node_modules: pass/m);
-  assert.deepEqual(readdirSync(tmp), []);
-});
-
-test('--fresh clones a linked worktree at its own HEAD', async () => {
-  const repo = await repoNeedingInstall('true');
-  const wt = join(base, `wt-card-${Date.now()}`);
-  git(repo, ['worktree', 'add', '-q', '-b', 'card', wt]);
-  await writeFile(join(wt, '.claude', 'temper.md'), '# app\n\n- Gates: test -f on-card\n- Verify: none\n');
-  await writeFile(join(wt, 'on-card'), 'x');
-  git(wt, ['add', '-A']);
-  git(wt, ['commit', '-q', '-m', 'card']);
-  const r = await gates(wt, ['--fresh'], freshEnv(await tmpFor()));
-  assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^card: gates — test -f on-card: pass/m);
-});
-
-test('--fresh refuses a folder with uncommitted changes', async () => {
-  const repo = await repoNeedingInstall('true');
-  await writeFile(join(repo, '.gitignore'), 'node_modules/\nchanged\n');
-  const r = await gates(repo, ['--fresh'], freshEnv(await tmpFor()));
-  assert.equal(r.code, 2);
-  assert.match(r.stderr, /uncommitted changes: commit them first/);
 });

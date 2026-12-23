@@ -1,16 +1,21 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { makeBare, makeRepo, refsOf } from './helpers/git-fixture.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost } from '../lib/githost/github.ts';
+import { KaneoError } from '../lib/kaneo.ts';
 import { prStore } from '../lib/prs.ts';
 import { landCard, openProjectPr } from '../lib/land.ts';
+import { upkeepPr } from '../lib/upkeep.ts';
+import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 
 const TOKEN = 'tok-LAND-SECRET-123';
 sealProcessEnv();
@@ -90,13 +95,23 @@ process.exit(r.status ?? 1);
 
   const ticket = `KAN-${card.number}`;
   const getCard = () => board.getCard(card.id);
+  const told = [];
+  const onTheCard = {
+    tell: async (_card, { now }) => { told.push(now); },
+    block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+  };
   const land = (over = {}) => getCard().then((c) => landCard({
     card: c, board, clone, host, target, projectId: project.id, home, prs, events: (l) => lines.push(l),
-    secrets: () => [], ...over }));
+    secrets: () => [], ...onTheCard, ...over }));
+  const upkeep = () => {
+    host.fetch();
+    return upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
+      secrets: () => [], ...onTheCard });
+  };
   const ghCalls = () => (existsSync(`${stateFile}.calls`)
     ? readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   return {
-    board, project, base, home, clone, remote, seed, worktree, branch, lines, land, getCard, ticket, epic, initiative,
+    board, project, base, home, told, clone, remote, seed, worktree, branch, lines, land, upkeep, getCard, ticket, epic, initiative,
     card, host, prs, stateFile, mirror,
     ghState: () => JSON.parse(readFileSync(stateFile, 'utf8')),
     prCreates: () => ghCalls().filter(([a, b]) => a === 'pr' && b === 'create'),
@@ -106,6 +121,9 @@ process.exit(r.status ?? 1);
       try { return git(['--git-dir', remote, 'rev-parse', '--verify', '-q', ref]); } catch { return null; }
     },
     comments: (id = card.id) => fake.state.comments.filter((c) => c.taskId === id).map((c) => c.content),
+    tipInClone: () => {
+      try { return git(['-C', clone, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`]); } catch { return null; }
+    },
     scratchLeft: () => {
       const d = join(home, '.local', 'state', 'temper-watch', 'land');
       return existsSync(d) && readdirSync(d).length > 0;
@@ -137,7 +155,7 @@ test('a ticket is pushed and a PR opened', async () => {
   assert.ok(!card.labels.includes('ready-to-land'));
   assert.ok(t.comments().some((c) => c.includes('https://github.com/o/app/pull/1')), t.comments().join('\n'));
   assert.deepEqual(t.prs.all(), [{ cardId: t.card.id, projectId: t.project.id, repo: 'o/app', number: 1,
-    url: 'https://github.com/o/app/pull/1', branch: t.branch, kind: 'ticket', ciTries: 0, phase: 'ci' }]);
+    url: 'https://github.com/o/app/pull/1', branch: t.branch, kind: 'ticket', hasUnpushedCommits: false, phase: 'ci' }]);
   assert.ok(existsSync(t.worktree), 'the ticket keeps its worktree until its PR is merged');
   assert.equal(t.scratchLeft(), false, 'the scratch clone is removed');
 });
@@ -161,36 +179,177 @@ test('the project PR\'s comment says which temper opened it', async () => {
     .includes('🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper 0.17.0'));
 });
 
-test('an existing open PR for the head is reused', async () => {
-  const t = await setup();
+// The draft that the team's backup opened and tracked.
+function trackDraft(t) {
   const state = t.ghState();
   state.prs.push({ number: 5, head: t.branch, base: 'main', url: 'https://github.com/o/app/pull/5', state: 'OPEN',
-    checks: [], title: 'feat(KAN-1): add thing', body: 'old' });
+    checks: [], title: 'feat(KAN-1): add thing', body: 'old', draft: true });
   writeFileSync(t.stateFile, JSON.stringify(state));
   t.prs.track({ cardId: t.card.id, projectId: t.project.id, repo: 'o/app', number: 5,
-    url: 'https://github.com/o/app/pull/5', branch: t.branch, kind: 'ticket' });
-  t.prs.update(t.card.id, { ciTries: 1, phase: 'fixing' });
+    url: 'https://github.com/o/app/pull/5', branch: t.branch, kind: 'ticket', phase: 'building',
+    hasUnpushedCommits: true });
+}
 
-  const result = await t.land();
+const setDraft = (t, changes) => {
+  const { prs, ...state } = t.ghState();
+  writeFileSync(t.stateFile, JSON.stringify({ ...state, prs: prs.map((pr) => ({ ...pr, ...changes })) }));
+};
+
+test('the open draft gets its title and text and is marked ready', async () => {
+  const t = await setup();
+  trackDraft(t);
+  const result = await t.land({ sessions: ['s1'] });
   assert.equal(result.ok, true, result.reason);
   assert.deepEqual(t.prCreates(), []);
   assert.equal(result.pr.number, 5);
   assert.match((await t.getCard()).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/5$/m);
-  assert.deepEqual(t.prs.all().map((r) => [r.number, r.ciTries, r.phase]), [[5, 1, 'ci']]);
+  assert.deepEqual(t.prs.all().map((r) => [r.number, r.phase, r.hasUnpushedCommits]), [[5, 'ci', false]]);
+  const [pr] = t.ghState().prs;
+  assert.deepEqual([pr.draft, pr.title], [false, 'feat(KAN-1): add thing']);
+  assert.match(pr.body, /^- Adds the thing\.\n[^]*\n\nTemper-Card: KAN-1\nTemper-Sessions: s1\n$/);
+  assert.deepEqual(t.told, ['the team is done, and temper runs the gates',
+    'the pull request is ready, and temper waits for its checks']);
 });
 
-test('a red gate sends a ticket back with Land failed', async () => {
+for (const [state, said] of [
+  ['CLOSED', 'temper has stopped, as its pull request was closed'], ['MERGED', 'the pull request is merged'],
+]) {
+  test(`a draft that is ${state} while the gates run is left to upkeep: nothing is opened or pushed`, async () => {
+    const t = await setup();
+    trackDraft(t);
+    const tell = async (_card, { now }) => {
+      t.told.push(now);
+      if (now.endsWith('runs the gates')) setDraft(t, { state });
+    };
+    const result = await t.land({ tell });
+    assert.equal(result.skip, true);
+    assert.deepEqual(t.ghState().prs.map((pr) => [pr.number, pr.state, pr.draft]), [[5, state, true]]);
+    assert.deepEqual(t.pushes(), []);
+    const card = await t.getCard();
+    assert.equal(card.column, 'In Progress');
+    assert.ok(card.labels.includes('ready-to-land'));
+    assert.equal(t.prs.get(t.card.id).phase, 'building');
+    assert.equal(t.told.at(-1), said);
+  });
+}
+
+const pushFromClone = (t) => git(['-C', t.clone, 'push', '-q', 'origin', t.branch]);
+
+function pushSomebodysCommit(t) {
+  git(['-C', t.seed, 'fetch', '-q', 'origin']);
+  git(['-C', t.seed, 'checkout', '-q', t.branch]);
+  commitFile(t.seed, 'theirs.txt', 'theirs\n', 'their commit');
+  git(['-C', t.seed, 'push', '-q', 'origin', t.branch]);
+}
+
+const landWhileTheDraftCloses = (t) => t.land({
+  tell: async (_card, { now }) => { if (now.endsWith('runs the gates')) setDraft(t, { state: 'CLOSED' }); },
+});
+
+test('a draft closed while the gates run keeps its branch when GitHub lacks its newest commits', async () => {
+  const t = await setup();
+  pushFromClone(t);
+  commitFile(t.worktree, 'last.txt', 'last\n', 'the last commit');
+  trackDraft(t);
+  t.prs.update(t.card.id, { hasUnpushedCommits: false });
+  const tip = t.tipInClone();
+  await landWhileTheDraftCloses(t);
+  assert.equal(await t.upkeep(), 'backlog');
+  assert.equal(t.tipInClone(), tip);
+});
+
+test('a draft closed while the gates run loses its branch when GitHub has every commit', async () => {
+  const t = await setup();
+  pushFromClone(t);
+  trackDraft(t);
+  await landWhileTheDraftCloses(t);
+  assert.equal(await t.upkeep(), 'backlog');
+  assert.equal(t.tipInClone(), null);
+});
+
+test('a pull request merged after somebody else pushed keeps the commits that temper could not push', async () => {
+  const t = await setup();
+  pushFromClone(t);
+  pushSomebodysCommit(t);
+  commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
+  trackDraft(t);
+  t.prs.update(t.card.id, { hasUnpushedCommits: false });
+  const tip = t.tipInClone();
+  assert.equal((await t.land()).ok, false);
+  setDraft(t, { state: 'MERGED' });
+  assert.equal(await t.upkeep(), 'done');
+  assert.equal(t.tipInClone(), tip);
+});
+
+test('a draft closed just before the push stays closed, with every commit on GitHub, and upkeep moves its card', async () => {
+  const t = await setup();
+  trackDraft(t);
+  const tip = t.tipInClone();
+  const host = { ...t.host, push: (...args) => { setDraft(t, { state: 'CLOSED' }); t.host.push(...args); } };
+  assert.equal((await t.land({ host })).skip, true);
+  assert.equal(await t.upkeep(), 'backlog');
+  assert.deepEqual(t.ghState().prs.map((pr) => [pr.number, pr.state, pr.draft]), [[5, 'CLOSED', true]]);
+  assert.equal(t.onRemote(`refs/heads/${t.branch}`), tip);
+  assert.equal(t.tipInClone(), null);
+  const card = await t.getCard();
+  assert.equal(card.column, 'Backlog');
+  assert.ok(!card.labels.includes('ready-to-land'));
+});
+
+test('a rebuilt card whose older pull request is closed gets a new one', async () => {
+  const t = await setup();
+  trackDraft(t);
+  setDraft(t, { state: 'CLOSED' });
+  t.prs.drop(t.card.id);
+  const result = await t.land();
+  assert.equal(result.pr?.number, 6);
+});
+
+test('one request that Kaneo does not answer is waited for, and the card still lands', async () => {
+  const t = await setup();
+  let isLost = true;
+  const tell = async (_card, { now }) => {
+    if (isLost) {
+      isLost = false;
+      throw new KaneoError({ status: 0, code: 'NETWORK', message: 'Kaneo request failed: socket hang up' });
+    }
+    t.told.push(now);
+  };
+  const first = await t.land({ tell });
+  assert.equal(first.skip, true);
+  assert.match(t.told.at(-1), /^temper waits for Kaneo, and tries again at every poll: .*socket hang up/);
+  const card = await t.getCard();
+  assert.equal(card.column, 'In Progress');
+  assert.ok(card.labels.includes('ready-to-land'));
+  assert.equal((await t.land({ tell })).ok, true);
+});
+
+test('a red gate Blocks the ticket, and its draft stays as it was', async () => {
   const t = await setup({ gates: CARD_ONLY });
+  const draft = { number: 5, head: t.branch, base: 'main', url: 'https://github.com/o/app/pull/5', state: 'OPEN', checks: [],
+    title: 'a draft', body: 'old', draft: true };
+  writeFileSync(t.stateFile, JSON.stringify({ ...t.ghState(), prs: [draft] }));
   const result = await t.land();
   assert.equal(result.ok, false);
   const card = await t.getCard();
-  assert.equal(card.column, 'In Progress');
+  assert.equal(card.column, 'Blocked');
   assert.ok(!card.labels.includes('ready-to-land'));
-  assert.ok(t.comments().some((c) => c.includes(`Land failed: gate failed: ${CARD_ONLY}`)), t.comments().join('\n'));
+  assert.ok(t.comments().some((c) => c.includes(`temper could not land the card:\n\`\`\`text\ngate failed: ${CARD_ONLY}`)), t.comments().join('\n'));
+  assert.ok(t.comments().some((c) => c.includes(`finish it yourself from the branch ${t.branch}`)));
+  assert.deepEqual(t.ghState().prs, [draft]);
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'nothing is pushed');
   assert.deepEqual(t.prCreates(), []);
   assert.deepEqual(t.prs.all(), []);
   assert.equal(t.scratchLeft(), false);
+});
+
+test("a failed gate's error is redacted before it is cut to size", async () => {
+  const secret = 'ghp-secret-token';
+  const t = await setup({ gates: 'cat said.txt >&2 && false' });
+  commitFile(t.worktree, 'said.txt', `error: ${'x'.repeat(186)} ${secret}\n`, 'what the gate says');
+  const result = await t.land({ secrets: () => [secret] });
+  assert.match(result.reason, /gate failed: .*x \*\*\*$/);
+  assert.doesNotMatch([result.reason, ...t.comments()].join('\n'), /ghp/);
 });
 
 test("an empty Gates: line on main blocks the card, and no gate runs", async () => {
@@ -202,13 +361,13 @@ test("an empty Gates: line on main blocks the card, and no gate runs", async () 
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'nothing is pushed');
 });
 
-test("a card that empties its own Gates: line is sent back, and nothing is pushed", async () => {
+test("a card that empties its own Gates: line is Blocked, and nothing is pushed", async () => {
   const t = await setup();
   commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates:\n', 'drop the gates');
   const result = await t.land();
   assert.equal(result.ok, false);
   assert.match(result.reason, /the card's Gates: line names no command: write "- Gates: none" for no gates/);
-  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'nothing is pushed');
 });
 
@@ -239,6 +398,7 @@ test('a stop signal mid-gates leaves the card labelled for the next land, and no
   controller.abort();
   const result = await landing;
   assert.equal(result.aborted, true);
+  assert.equal(t.told.at(-1), 'temper was stopped while it ran the gates, and runs them again once it is started');
   const card = await t.getCard();
   assert.equal(card.column, 'In Progress');
   assert.ok(card.labels.includes('ready-to-land'));
@@ -274,6 +434,7 @@ test('a labelled ticket in Done or Blocked is skipped and unlabelled', async () 
     const t = await setup({ column });
     const result = await t.land();
     assert.equal(result.skip, true, column);
+    assert.deepEqual(t.told, [`temper has stopped, as the card was moved to ${column}`]);
     assert.ok(!(await t.getCard()).labels.includes('ready-to-land'));
     assert.equal(t.onRemote(`refs/heads/${t.branch}`), null);
     await fake.close();
@@ -354,7 +515,7 @@ test('a project card already merged is finished, not merged twice', async () => 
   assert.throws(() => git(['-C', t.clone, 'rev-parse', '--verify', '-q', `refs/heads/${t.branch}`]));
 });
 
-test('a rebase conflict with the project branch sends the card back', async () => {
+test('a rebase conflict with the project branch Blocks the card', async () => {
   const t = await setup({ kind: 'project' });
   git(['-C', t.seed, 'fetch', '-q', 'origin']);
   git(['-C', t.seed, 'checkout', '-q', '-b', 'p', `origin/${PROJECT}`]);
@@ -363,8 +524,8 @@ test('a rebase conflict with the project branch sends the card back', async () =
   const before = t.onRemote(`refs/heads/${PROJECT}`);
   const result = await t.land();
   assert.equal(result.ok, false);
-  assert.equal((await t.getCard()).column, 'In Progress');
-  assert.ok(t.comments().some((c) => c.includes(`Land failed: rebase conflict with ${PROJECT}`)),
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.ok(t.comments().some((c) => c.includes(`rebase conflict with ${PROJECT}`)),
     t.comments().join('\n'));
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
   assert.ok(existsSync(t.worktree), 'the card keeps its worktree for the fix');
@@ -377,7 +538,7 @@ test('a project card that changes a file Claude Code loads is Blocked, the proje
   const result = await t.land();
   assert.equal(result.ok, false);
   assert.equal((await t.getCard()).column, 'Blocked');
-  assert.ok(t.comments().some((c) => c.includes('Needs you: the card changes .claude/settings.json')),
+  assert.ok(t.comments().some((c) => c.includes('the card changes .claude/settings.json')),
     t.comments().join('\n'));
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
 });
@@ -391,14 +552,14 @@ test('an Initiative fix is gated and pushed onto its project branch', async () =
   commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
   t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 9,
     url: 'https://github.com/o/app/pull/9', branch: PROJECT, kind: 'project' });
-  t.prs.update(t.initiative.id, { phase: 'fixing', ciTries: 1 });
+  t.prs.update(t.initiative.id, { phase: 'review' });
 
   const initiative = await t.board.getCard(t.initiative.id);
   const result = await t.land({ card: initiative });
   assert.equal(result.ok, true, result.reason);
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), git(['-C', fix, 'rev-parse', 'HEAD']));
   assert.ok(!(await t.board.getCard(t.initiative.id)).labels.includes('ready-to-land'));
-  assert.deepEqual([t.prs.get(t.initiative.id).phase, t.prs.get(t.initiative.id).ciTries], ['ci', 1]);
+  assert.equal(t.prs.get(t.initiative.id).phase, 'ci');
   assert.deepEqual(t.prCreates(), []);
 });
 
@@ -413,7 +574,7 @@ test('openProjectPr opens one PR from the project branch to main', async () => {
   assert.equal(pr.body, 'Shipped it all.\n\nTemper-Card: KAN-1\nTemper-Sessions: i1\n');
   assert.match((await t.board.getCard(t.initiative.id)).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1$/m);
   assert.deepEqual(t.prs.get(t.initiative.id), { cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app',
-    number: 1, url: 'https://github.com/o/app/pull/1', branch: PROJECT, kind: 'project', ciTries: 0, phase: 'ci' });
+    number: 1, url: 'https://github.com/o/app/pull/1', branch: PROJECT, kind: 'project', phase: 'ci' });
 
   const again = await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board,
     host: t.host, branch: PROJECT, prs: t.prs, projectId: t.project.id });
@@ -526,7 +687,7 @@ test('a default branch gh cannot tell is a land error, and a labelled Done card 
   }
 });
 
-test('openProjectPr replaces a closed PR\'s record with the new one, keeping its fix tries', async () => {
+test('openProjectPr replaces a closed PR\'s record with the new one, which waits on ci', async () => {
   const t = await setup({ kind: 'project' });
   const state = t.ghState();
   state.prs.push({ number: 4, head: PROJECT, base: 'main', url: 'https://github.com/o/app/pull/4', state: 'CLOSED',
@@ -534,12 +695,12 @@ test('openProjectPr replaces a closed PR\'s record with the new one, keeping its
   writeFileSync(t.stateFile, JSON.stringify(state));
   t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 4,
     url: 'https://github.com/o/app/pull/4', branch: PROJECT, kind: 'project' });
-  t.prs.update(t.initiative.id, { ciTries: 1, phase: 'review' });
+  t.prs.update(t.initiative.id, { phase: 'review' });
   const opened = await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board,
     host: t.host, branch: PROJECT, prs: t.prs, projectId: t.project.id });
   assert.equal(opened.number, 5);
   const rec = t.prs.get(t.initiative.id);
-  assert.deepEqual([rec.number, rec.url, rec.ciTries, rec.phase], [5, 'https://github.com/o/app/pull/5', 1, 'ci']);
+  assert.deepEqual([rec.number, rec.url, rec.phase], [5, 'https://github.com/o/app/pull/5', 'ci']);
 });
 
 test('a gh failure while landing leaves the card labelled for the next land, which opens the PR', async () => {
@@ -550,6 +711,7 @@ test('a gh failure while landing leaves the card labelled for the next land, whi
   assert.equal(first.ok, false);
   assert.equal(first.skip, true);
   assert.match(first.reason, /502/);
+  assert.match(t.told.at(-1), /^temper waits for GitHub, and tries again at every poll: .*502/);
   let card = await t.getCard();
   assert.equal(card.column, 'In Progress');
   assert.ok(card.labels.includes('ready-to-land'), 'left labelled');
@@ -572,6 +734,7 @@ test('a mirror a card session changed leaves the card labelled, and nothing is p
   const result = await t.land();
   assert.equal(result.ok, false);
   assert.equal(result.skip, true);
+  assert.match(t.told.at(-1), /^temper waits for its mirror to be repaired, and tries again at every poll: mirror /);
   assert.match(result.reason, /^mirror .* has config the watcher didn't write \(http\.proxy\); remove the mirror/);
   const card = await t.getCard();
   assert.equal(card.column, 'In Progress');
@@ -598,18 +761,61 @@ test('a project card pushes the squash merge it made, never what the scratch bra
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before, 'the project branch is untouched');
 });
 
-test('a ticket branch left on GitHub by an earlier PR blocks the land with what to do', async () => {
+test('commits that somebody pushed to the branch Block the land, with advice that keeps them', async () => {
   const t = await setup();
-  git(['-C', t.seed, 'checkout', '-q', '-b', t.branch]);
-  commitFile(t.seed, 'old.txt', 'old\n', 'an earlier build');
-  git(['-C', t.seed, 'push', '-q', 'origin', t.branch]);
+  pushFromClone(t);
+  pushSomebodysCommit(t);
+  commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
+  const hookRan = join(t.base, 'hook-ran');
+  for (const hook of ['pre-push', 'pre-merge-commit', 'post-merge']) {
+    fakeBin(join(t.clone, '.git', 'hooks'), hook, `#!/bin/sh\ntouch ${hookRan}\n`);
+  }
   const result = await t.land();
   assert.equal(result.ok, false);
   const card = await t.getCard();
   assert.equal(card.column, 'Blocked');
   assert.ok(!card.labels.includes('ready-to-land'));
-  assert.ok(t.comments().some((c) => c.includes(`Needs you: ${t.branch} already exists on GitHub from an earlier PR; `
-    + 'delete it on GitHub or rename, then move the card to Ready')), t.comments().join('\n'));
+  const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
+  assert.match(needsYou, /the branch on GitHub has commits that temper does not have/);
+  assert.match(needsYou, /on the watcher's machine, as the watcher's user/);
+  assert.doesNotMatch(needsYou, /delete|move the card to Ready/);
+  const folder = /`(\/[^`]+)`/.exec(needsYou)?.[1];
+  assert.equal(folder, realpathSync(t.worktree));
+  const commands = [...needsYou.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command);
+  assert.equal(commands.length, 2);
+  for (const command of commands) {
+    assert.match(command, / -c credential\.helper='!gh auth git-credential' /);
+    execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
+  }
+  assert.equal(existsSync(hookRan), false);
+  const onGithub = git(['--git-dir', t.remote, 'ls-tree', '--name-only', t.branch]).split('\n');
+  for (const file of ['theirs.txt', 'ours.txt', 'thing.txt']) assert.ok(onGithub.includes(file), file);
+});
+
+test('commits that somebody pushed to a branch without a worktree Block the land, and no folder is made up', async () => {
+  const t = await setup();
+  pushFromClone(t);
+  pushSomebodysCommit(t);
+  commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
+  git(['-C', t.clone, 'worktree', 'remove', t.worktree]);
+  await t.land();
+  const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
+  assert.ok(needsYou.includes(`in a worktree of ${t.branch} that you make in temper's clone`), needsYou);
+  assert.doesNotMatch(needsYou, /`\/|delete/);
+});
+
+test('a worktree path that a card planted never reaches the advice', async () => {
+  const t = await setup();
+  pushFromClone(t);
+  pushSomebodysCommit(t);
+  commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
+  const planted = join(t.base, 'planted');
+  mkdirSync(planted);
+  writeFileSync(join(t.clone, '.git', 'worktrees', basename(t.worktree), 'gitdir'), `${join(planted, '.git')}\n`);
+  await t.land();
+  const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
+  assert.doesNotMatch(needsYou, /planted/);
+  assert.ok(needsYou.includes(`in a worktree of ${t.branch} that you make in temper's clone`), needsYou);
 });
 
 test('a push that a rule on GitHub declines blocks the land with what GitHub said', async () => {
@@ -632,9 +838,9 @@ exit 1
 `);
   const result = await t.land({ secrets: () => [secret] });
   const said = /error: GH013: found \*\*\* in a\.txt:4, "\*\*\*" in b\.json:2/;
-  const onCard = t.comments().filter((c) => c.includes('Needs you:'));
+  const onCard = t.comments().filter((c) => c.includes('**NEEDS YOU**'));
   assert.equal(onCard.length, 1);
-  for (const text of [onCard[0], result.reason, t.lines.at(-1)]) assert.match(text, said);
+  for (const text of [onCard[0], result.reason, t.lines.findLast((line) => line.includes('land: blocked'))]) assert.match(text, said);
   assert.doesNotMatch([...t.comments(), ...t.lines].join('\n'), /ghp/);
 });
 

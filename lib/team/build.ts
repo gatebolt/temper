@@ -8,8 +8,8 @@ import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { CardOnTeam, Round } from './round.ts';
 
-// Why the build ends: it stops and the card waits for the user, or the user moved the card themselves.
-export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; column: string };
+// Why the build ends: it stops and the card waits for the user, or the user moved the card or closed its pull request.
+export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: string };
 export type Phase =
   | { kind: 'claiming' }
   | { kind: 'claimed' }

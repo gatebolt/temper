@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { writePause } from '../lib/vm/pause.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
-import { SETTINGS_LIST, count, done, fake, landingCard, pluginOf, setup, sleep, updateDuringSession } from './helpers/watch-setup.mjs';
+import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { SETTINGS_LIST, count, fake, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxed and writes watch.pid', async () => {
   const t = await setup();
   await assert.rejects(runWatcher({ ...t.opts, platform: 'darwin', sleep: async () => {} }),
@@ -65,19 +66,6 @@ test('each start is logged with its version', async () => {
   }
 });
 
-test('a new version on disk stops the watcher before the next card', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
-  const plugin = pluginOf(t, '0.17.0');
-  updateDuringSession(t, plugin, '0.18.0');
-  await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
-    { name: 'VersionChanged', from: '0.17.0', to: '0.18.0' });
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main']);
-  assert.equal(await t.column('a'), 'Done', 'the card being built finished');
-  assert.equal(await t.column('b'), 'Ready');
-  assert.equal(count(t.events(), 'watch: installed version changed from 0.17.0 to 0.18.0, restarting\n'), 1, t.events());
-  assert.equal(existsSync(join(t.state, 'watch.pid')), false, 'the next watcher can start');
-});
-
 test('a paused watcher lands what is finished, then restarts on a new version too', async () => {
   const landed = [];
   const t = await setup({ cards: [landingCard], land: async ({ card, board }) => {
@@ -95,32 +83,47 @@ test('a paused watcher lands what is finished, then restarts on a new version to
   assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
 });
 
+// A card that lands as the version on disk changes, and one in Ready that is Blocked when it is claimed.
+async function changesWhileLanding(from, to) {
+  const t = await setup({ cards: [landingCard, { key: 'next', type: 'story' }], land: async ({ card, board }) => {
+    plugin.set(to);
+    await board.unlabel(card.id, 'ready-to-land');
+    return { ok: true };
+  } });
+  const plugin = pluginOf(t, from);
+  return { t, opts: { ...t.opts, pluginDir: plugin.pluginDir } };
+}
+
 test('an unreadable version on disk never stops the watcher', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
-  const plugin = pluginOf(t, '0.17.0');
-  updateDuringSession(t, plugin, null);
-  await watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir });
-  assert.equal(t.prompts().length, 2);
+  const { t, opts } = await changesWhileLanding('0.17.0', null);
+  await watchUntilIdle(opts);
+  assert.equal(await t.column('next'), 'Blocked', 'the watcher went on to the next card');
   assert.doesNotMatch(t.events(), /installed version changed/);
   assert.equal(t.status().version, '0.17.0', 'the version it runs, not the one on disk');
 });
 
 test('a watcher whose own version could not be read restarts once one can be', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
-  const plugin = pluginOf(t, null);
-  updateDuringSession(t, plugin, '0.18.0');
-  await assert.rejects(watchUntilIdle({ ...t.opts, pluginDir: plugin.pluginDir }),
-    { name: 'VersionChanged', from: 'unknown', to: '0.18.0' });
+  const { t, opts } = await changesWhileLanding(null, '0.18.0');
+  await assert.rejects(watchUntilIdle(opts), { name: 'VersionChanged', from: 'unknown', to: '0.18.0' });
+  assert.equal(await t.column('next'), 'Ready');
 });
 
-test('runWatcher sleeps the poll interval only after a cycle with nothing to do', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }], script: { '*': done } });
+test('runWatcher sleeps the poll interval while a role works and when there is nothing to do, never between', async () => {
+  const t = await setup({ cards: [{ key: 'a', type: 'story', position: 1 }, story({ key: 'b', position: 2 })] });
+  const polled = join(t.base, 'polled');
+  const work = { 'architect card': [{ sh: `until [ -e '${polled}' ]; do sleep 0.05; done` }, DONE] };
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-2', { work })));
   const controller = new AbortController();
-  const slept = [];
-  await runWatcher({ ...t.opts, signal: controller.signal, pollMs: () => 7777, sleep: (ms) => {
-    slept.push({ ms, sessions: t.calls().length });
-    if (ms === 7777) controller.abort();
-    return sleep(ms === 7777 ? 0 : ms);
+  const slept = new Set();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+  await runWatcher({ ...t.opts, signal, pollMs: () => 7777, sleep: async (ms) => {
+    if (ms !== 7777) return sleep(ms);
+    const isIdle = t.events().includes('watch: idle');
+    slept.add(`${t.status().current?.ticket ?? 'no card'}, ${isIdle ? 'idle' : 'busy'}`);
+    if (isIdle) controller.abort();
+    writeFileSync(polled, '');
+    return sleep(20);
   } });
-  assert.deepEqual(slept.filter((s) => s.ms === 7777), [{ ms: 7777, sessions: 2 }]);
+  assert.deepEqual([...slept], ['KAN-2, busy', 'no card, idle']);
+  assert.deepEqual([await t.column('a'), await t.column('b')], ['Blocked', 'Blocked']);
 });

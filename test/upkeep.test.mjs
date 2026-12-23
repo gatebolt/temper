@@ -10,6 +10,7 @@ import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost } from '../lib/githost/github.ts';
 import { prStore } from '../lib/prs.ts';
+import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
 
 const TOKEN = 'tok-UPKEEP-SECRET-123';
@@ -84,15 +85,20 @@ process.exit(r.status ?? 1);
   };
   // The git upkeep itself ran, apart from the watcher's fetch each cycle.
   const inUpkeep = [];
+  const told = [];
+  const onTheCard = {
+    tell: async (_card, { now }) => { told.push(now); },
+    block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+  };
   return {
-    board, card, base, home, clone, remote, seed, branch, worktree, lines, prs, setPr, host,
+    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, host,
     // The watcher fetches GitHub into the host's mirror once a cycle, before upkeep.
     upkeep: async (over = {}) => {
       host.fetch();
       const start = hostGit().length;
       try {
         return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
-          ...over });
+          secrets: () => [], ...onTheCard, ...over });
       } finally { inUpkeep.push(...hostGit().slice(start)); }
     },
     getCard: () => board.getCard(card.id),
@@ -130,10 +136,11 @@ test('merged goes to Done and cleans up', async () => {
   assert.equal(existsSync(t.worktree), false, 'the worktree is removed');
   assert.equal(t.hasBranch(), false, 'the branch is deleted');
   assert.deepEqual(t.prs.all(), []);
+  assert.deepEqual(t.told, ['the pull request is merged']);
 });
 
 test('merged while pending goes to Done', async () => {
-  const t = await setup({ checks: ['pending'], phase: 'fixing' });
+  const t = await setup({ checks: ['pending'] });
   t.setPr({ state: 'MERGED' });
   assert.equal(await t.upkeep(), 'done');
   assert.equal((await t.getCard()).column, 'Done');
@@ -146,6 +153,7 @@ test('closed unmerged goes to Backlog', async () => {
   assert.equal(await t.upkeep(), 'backlog');
   assert.equal((await t.getCard()).column, 'Backlog');
   assert.ok(t.comments().some((c) => c.includes(`PR closed without merging: ${URL}`)), t.comments().join('\n'));
+  assert.deepEqual(t.told, ['temper has stopped, as its pull request was closed']);
   assert.equal(existsSync(t.worktree), false);
   assert.equal(t.hasBranch(), false);
   assert.deepEqual(t.prs.all(), []);
@@ -157,6 +165,7 @@ test('green moves to In Review with the link', async () => {
   assert.equal((await t.getCard()).column, 'In Review');
   assert.ok(t.comments().some((c) => c.includes(`PR: ${URL} — CI green`)), t.comments().join('\n'));
   assert.equal(t.prs.get(t.card.id).phase, 'review');
+  assert.deepEqual(t.told, ['the pull request is ready to merge']);
   assert.equal(await t.upkeep(), 'waiting', 'a PR in review is left for the human');
   assert.deepEqual(t.fetches(), [], 'with main unmoved, no scratch clone is fetched');
   assert.deepEqual(t.pushes(), []);
@@ -206,28 +215,25 @@ test('pending waits', async () => {
   assert.equal(t.prs.get(t.card.id).phase, 'ci');
 });
 
-test('red posts the failed log and asks for a fix; the third red blocks', async () => {
+test('red posts the failed log without its secrets, and Blocks the card once', async () => {
   const t = await setup({ column: 'In Review', checks: ['pass', 'fail'] });
-  for (const tries of [1, 2]) {
-    assert.equal(await t.upkeep(), 'fix');
-    const card = await t.getCard();
-    assert.equal(card.column, 'In Progress');
-    const rec = t.prs.get(t.card.id);
-    assert.deepEqual([rec.ciTries, rec.phase], [tries, 'fixing']);
-    assert.equal(await t.upkeep(), 'skipped', 'a card being fixed is left alone');
-    // The watcher's re-land puts the PR back on CI.
-    t.prs.update(t.card.id, { phase: 'ci' });
-  }
-  assert.equal(t.comments().filter((c) => c.includes('CI failed:\n\n```\ntest\tstep\tFAIL: thing is wrong\n```')).length,
-    2, t.comments().join('\n'));
-  assert.equal(await t.upkeep(), 'blocked');
+  assert.equal(await t.upkeep({ secrets: () => ['thing is'] }), 'blocked');
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.prs.get(t.card.id).phase, 'blocked');
-  assert.ok(t.comments().some((c) => c.includes(`Needs you: CI still red after 2 fix tries: ${URL}`)),
-    t.comments().join('\n'));
+  const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\ntest\tstep\tFAIL: *** wrong\n```'));
+  const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
+  assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
+  assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to In Progress`));
   const before = t.comments().length;
   assert.equal(await t.upkeep(), 'skipped', 'a Blocked PR is not blocked again every cycle');
   assert.equal(t.comments().length, before);
+});
+
+test('a long log of a failed CI keeps its end', async () => {
+  const t = await setup({ checks: ['fail'] });
+  const log = `${'x'.repeat(12_000)}\nthe reason`;
+  assert.equal(await t.upkeep({ host: { ...t.host, failedLog: () => log } }), 'blocked');
+  assert.ok(t.comments().some((c) => c.includes('CI failed:') && c.includes('x\nthe reason\n```')), t.comments().join('\n').slice(-300));
 });
 
 test('main moved merges main in and pushes without force', async () => {
@@ -235,6 +241,7 @@ test('main moved merges main in and pushes without force', async () => {
   const oldTip = t.onRemote(`refs/heads/${t.branch}`);
   const main = moveMain(t);
   assert.equal(await t.upkeep({ sessions: ['s1', 's2'] }), 'updated');
+  assert.deepEqual(t.told, ['the pull request is ready, and temper waits for its checks']);
   const tip = t.onRemote(`refs/heads/${t.branch}`);
   assert.notEqual(tip, oldTip);
   assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%B', tip]).trim(),
@@ -267,43 +274,21 @@ test('a blocked PR is still followed to Done', async () => {
   assert.equal((await t.getCard()).column, 'Done');
 });
 
-test('a conflict comments the files and moves to In Progress', async () => {
-  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
-  const oldTip = t.onRemote(`refs/heads/${t.branch}`);
-  moveMain(t, 'thing.txt', 'other\n');
-  assert.equal(await t.upkeep(), 'conflict');
-  assert.equal((await t.getCard()).column, 'In Progress');
-  assert.ok(t.comments().some((c) => c.includes(`Conflict: merging main into ${t.branch} conflicts in thing.txt`)),
-    t.comments().join('\n'));
-  assert.equal(t.onRemote(`refs/heads/${t.branch}`), oldTip, 'nothing is pushed');
-  assert.equal(t.prs.get(t.card.id).phase, 'fixing');
-  assert.deepEqual(t.pushes(), []);
-  assert.equal(t.scratchLeft(), false);
-});
-
-test('a conflict on a card already In Progress leaves it there, with no move logged', async () => {
-  const t = await setup({ column: 'In Progress', phase: 'ci', checks: ['pass'] });
-  moveMain(t, 'thing.txt', 'other\n');
-  const moves = () => t.comments().filter((c) => c.includes('Moved to'));
-  const before = moves().length;
-  assert.equal(await t.upkeep(), 'conflict');
-  assert.equal((await t.getCard()).column, 'In Progress');
-  assert.equal(moves().length, before);
-  assert.ok(t.comments().some((c) => c.includes(`Conflict: merging main into ${t.branch} conflicts in thing.txt`)));
-  assert.doesNotMatch(t.lines.join('\n'), /board: column/);
-  assert.ok(t.lines.includes(`KAN-${t.card.number} upkeep: conflict with main`), t.lines.join('\n'));
-  assert.equal(t.prs.get(t.card.id).phase, 'fixing');
-});
-
-test('upkeep leaves a card being fixed alone (phase fixing)', async () => {
-  const t = await setup({ phase: 'fixing', checks: ['fail'] });
-  moveMain(t);
-  const before = t.comments().length;
-  assert.equal(await t.upkeep(), 'skipped');
-  assert.equal((await t.getCard()).column, 'In Progress');
-  assert.equal(t.comments().length, before);
-  assert.deepEqual(t.pushes(), []);
-});
+for (const column of ['In Review', 'In Progress']) {
+  test(`a conflict on a card in ${column} Blocks it and names the files`, async () => {
+    const t = await setup({ column, phase: 'review', checks: ['pass'] });
+    const oldTip = t.onRemote(`refs/heads/${t.branch}`);
+    moveMain(t, 'thing.txt', 'other\n');
+    assert.equal(await t.upkeep(), 'blocked');
+    assert.equal((await t.getCard()).column, 'Blocked');
+    assert.ok(t.comments().some((c) => c.includes(`Merging main into ${t.branch} conflicts in these files:\n\`\`\`text\nthing.txt\n`)),
+      t.comments().join('\n'));
+    assert.equal(t.onRemote(`refs/heads/${t.branch}`), oldTip, 'nothing is pushed');
+    assert.equal(t.prs.get(t.card.id).phase, 'blocked');
+    assert.deepEqual(t.pushes(), []);
+    assert.equal(t.scratchLeft(), false);
+  });
+}
 
 test('a draft still being built is not checked, and main is not merged into it', async () => {
   const t = await setup({ phase: 'building', checks: ['fail'] });
@@ -317,14 +302,44 @@ test('a draft still being built is not checked, and main is not merged into it',
 });
 
 for (const [state, did, column] of [['MERGED', 'done', 'Done'], ['CLOSED', 'backlog', 'Backlog']]) {
-  test(`a draft still being built is seen to be ${state}`, async () => {
+  test(`a draft that is ${state}: its build is stopped before the card moves and the worktree goes`, async () => {
     const t = await setup({ phase: 'building' });
     t.setPr({ state });
+    const stopBuild = async (why) => {
+      assert.equal(why, `its pull request was ${state.toLowerCase()}`);
+      assert.equal((await t.getCard()).column, 'In Progress');
+      assert.ok(existsSync(t.worktree));
+      throw new Error('Kaneo is down');
+    };
+    await assert.rejects(t.upkeep({ stopBuild }), /Kaneo is down/);
+    assert.equal((await t.getCard()).column, 'In Progress');
+    assert.ok(existsSync(t.worktree));
     assert.equal(await t.upkeep(), did);
     assert.equal((await t.getCard()).column, column);
+    assert.equal(existsSync(t.worktree), false);
     assert.deepEqual(t.prs.all(), []);
   });
 }
+
+test('a card that waits to land when its pull request is closed is not landing\'s any more', async () => {
+  const t = await setup({ phase: 'building', labels: ['ready-to-land'] });
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'backlog');
+  const card = await t.getCard();
+  assert.equal(card.column, 'Backlog');
+  assert.ok(!card.labels.includes('ready-to-land'));
+  assert.deepEqual(t.told, ['temper has stopped, as its pull request was closed']);
+});
+
+test('the branch of a closed draft is kept when its last push failed, and the worktree goes', async () => {
+  const t = await setup({ phase: 'building' });
+  t.setPr({ state: 'CLOSED' });
+  const stopBuild = async () => { t.prs.update(t.card.id, { hasUnpushedCommits: true }); };
+  assert.equal(await t.upkeep({ stopBuild }), 'backlog');
+  assert.ok(t.hasBranch());
+  assert.equal(existsSync(t.worktree), false);
+  assert.ok(t.lines.some((line) => line.includes(`${t.branch} is kept: its newest commits are not on GitHub`)), t.lines.join('\n'));
+});
 
 test('a card labelled ready-to-land is left alone', async () => {
   const t = await setup({ labels: ['ready-to-land'], checks: ['pass'] });

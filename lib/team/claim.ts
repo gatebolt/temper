@@ -1,18 +1,17 @@
 import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
-import { blockForUser } from '../watch/block.ts';
+import { block } from '../watch/block.ts';
 import { cardFile, loadCardState } from '../watch/card-state.ts';
-import { readJson, writeJson } from '../watch/json-file.ts';
+import { writeJson } from '../watch/json-file.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, LABEL, ROLE_LABEL } from '../workflow.ts';
 import { cardBuild, type CardBuild, type CardFacts } from './card-build.ts';
-import { cardTicket, storyFile } from './card-ticket.ts';
+import { continueStory, tryToUnlabel } from './card-ticket.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
 import { notStarted, stopped, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
-import type { CardStory } from './core/ticket/story.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
@@ -24,7 +23,7 @@ export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);
   const facts = factsOrProblem(o, ctx, card);
   if ('happened' in facts) {
-    await blockForUser(o, ctx, card, facts);
+    await block(o, ctx, card, facts);
     return null;
   }
   writeJson(cardFile(o, card.ticket), loadCardState(o, card));
@@ -58,8 +57,6 @@ function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts
 // A watcher that was killed left the ticket saying that someone is at work.
 async function endLastBuild(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
   removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
-  for (const label of card.labels) if (label.startsWith(ROLE_LABEL)) await ctx.board.unlabel(card.id, label);
-  const story = readJson<CardStory | null>(o, storyFile(o, card.ticket), null);
-  if (story === null) return;
-  await cardTicket(o, ctx.board, card, story).tryToWrite(temperStopped('and the card waits for you'));
+  for (const label of card.labels) if (label.startsWith(ROLE_LABEL)) await tryToUnlabel(o, ctx.board, card, label);
+  await continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
 }

@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
+import { landCard } from '../lib/land.ts';
+import { prStore } from '../lib/prs.ts';
+import { upkeepPr } from '../lib/upkeep.ts';
+import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { alive } from './helpers/alive.mjs';
-import { assertStopped, claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
+import {
+  assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+} from './helpers/build-checks.mjs';
 import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -54,6 +60,7 @@ describe('the last push', { concurrency: 4 }, () => {
     assert.equal(git(t.host.remote, 'rev-parse', BRANCH), git(t.worktree, 'rev-parse', 'HEAD'));
     assert.match(t.comment('STATUS'), /\*\*Pull request:\*\* https:\/\/github\.com\/o\/r\/pull\/1/);
     assert.doesNotMatch(t.comment('STATUS'), ONLY_IN_THE_CLONE);
+    assert.equal(prStore(t.o.paths.prs).get(t.task.id).hasUnpushedCommits, false);
   });
 
   for (const [what, spoil, reason] of [
@@ -72,6 +79,7 @@ describe('the last push', { concurrency: 4 }, () => {
       assert.match(needsYou, /The watcher was told to stop\./);
       assert.match(needsYou, ONLY_IN_THE_CLONE);
       assert.match(needsYou, reason);
+      assert.equal(prStore(t.o.paths.prs).get(t.task.id).hasUnpushedCommits, true);
     });
 
     test(`that fails as ${what} is a step on STATUS when the user moved the card`, async () => {
@@ -96,6 +104,75 @@ describe('the last push', { concurrency: 4 }, () => {
     await t.build.stop(t.ctx, WHY);
     assert.match(t.needsYou()[0], /The commits are on GitHub, but their draft pull request is not there yet: HTTP 502/);
     assert.doesNotMatch(t.needsYou()[0], ONLY_IN_THE_CLONE);
+  });
+});
+
+describe('the last push of a build that stops after somebody else pushed', { concurrency: 2 }, () => {
+  async function stopped(spoil = () => {}) {
+    const t = await architectAtWork();
+    commitInWorktree(t, 'one');
+    await t.poll();
+    commitInWorktree(t, 'two');
+    rewriteOnGithub(t);
+    const folder = realpathSync(t.worktree);
+    spoil(t);
+    await t.build.stop(t.ctx, WHY);
+    return { needsYou: t.needsYou()[0], folder };
+  }
+
+  test("says why it stopped, with advice that keeps everybody's commits", async () => {
+    const { needsYou, folder } = await stopped();
+    assert.match(needsYou, /The watcher was told to stop\./);
+    assert.ok(needsYou.includes(`keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`${folder}\``), needsYou);
+    assert.doesNotMatch(needsYou, /delete|start it again/);
+  });
+
+  test('names no worktree that a role put something else in the place of', async () => {
+    const { needsYou, folder } = await stopped((t) => {
+      renameSync(t.worktree, `${t.worktree}-moved`);
+      symlinkSync(`${t.worktree}-moved`, t.worktree);
+    });
+    assert.ok(!needsYou.includes(folder), needsYou);
+    assert.match(needsYou, /in a worktree of \S+ that you make in temper's clone/);
+  });
+});
+
+describe('commits that no push took to GitHub are kept when the pull request ends', { concurrency: 3 }, () => {
+  const recordOf = (t) => prStore(t.o.paths.prs).get(t.task.id);
+  const atWork = (t) => ({ board: t.ctx.board, host: t.ctx.host, clone: t.ctx.clone, prs: prStore(t.o.paths.prs),
+    home: t.o.home, secrets: t.o.secrets, ...cardSpeaker(t.o, t.ctx) });
+  const tipInClone = (t) => git(t.ctx.clone, 'rev-parse', `refs/heads/${BRANCH}`);
+  const endPullRequest = (t, state) =>
+    t.github.setState({ prs: t.github.state().prs.map((pr) => ({ ...pr, state })) });
+
+  for (const state of ['MERGED', 'CLOSED']) {
+    test(`${state} after the watcher was killed during the build`, async () => {
+      const t = await architectAtWork();
+      commitInWorktree(t, 'one');
+      await t.poll();
+      commitInWorktree(t, 'two');
+      const tip = tipInClone(t);
+      endPullRequest(t, state);
+      await upkeepPr({ rec: recordOf(t), ...atWork(t) });
+      assert.equal(tipInClone(t), tip);
+    });
+  }
+
+  test('CLOSED after the build was handed over while GitHub was out of reach', async () => {
+    const t = await claimed();
+    await t.untilRunning('check card');
+    const back = t.takeGithubDown();
+    await t.finish();
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    const card = await t.ctx.board.getCard(t.task.id);
+    const landed = await landCard({ card, target: 'main', projectId: t.ctx.projectId, version: null, ...atWork(t) });
+    assert.equal(landed.skip, true);
+    back();
+    const tip = tipInClone(t);
+    assert.notEqual(git(t.host.remote, 'rev-parse', BRANCH), tip);
+    endPullRequest(t, 'CLOSED');
+    await upkeepPr({ rec: recordOf(t), ...atWork(t) });
+    assert.equal(tipInClone(t), tip);
   });
 });
 
@@ -264,6 +341,20 @@ describe('a role that cannot be started', { concurrency: 2 }, () => {
     assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
   });
 
+  test('has the name and id of the key it was given in REPORTS', async () => {
+    const t = await claimed();
+    const { sessionKey } = t.o.keys;
+    const given = [];
+    t.o.keys.sessionKey = async (session) => {
+      const { record } = await sessionKey(session);
+      given.push(record);
+      throw new Error('no room on the disk');
+    };
+    await assertStopped(t, /The Architect could not be started/);
+    const [{ name, id }] = given;
+    assert.ok(t.comment('REPORTS').includes(`keys: ${name} (id ${id})`), t.comment('REPORTS'));
+  });
+
   test('keeps its reason when the ticket refuses the text for good', async () => {
     const { t } = await withoutRoom();
     refuseEdits(t, TOO_LARGE, saysItFailed);
@@ -345,6 +436,65 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card, and keeps its log at /);
   });
 
+  // As the watcher stops a build when it ends itself: it has no listing to look the card up in.
+  const stopWithoutListing = (t) => t.build.stop({ ...t.ctx, cards: [] }, WHY);
+
+  function assertKeptOnTheVm(t, dockerCallsBefore) {
+    const lines = readFileSync(t.o.paths.sessions, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(lines.map(({ session }) => session), sessionIds(t));
+    assert.match(lines[0].outcome, /^the Architect: stopped by temper$/);
+    assert.ok(existsSync(keptLog(t)));
+    assert.ok(containersWereLookedFor(t.dockerCalls().slice(dockerCallsBefore)));
+    assert.equal(t.build.isRunning(), false);
+  }
+
+  test('and one failed request for its column: the history is saved, and the card is Blocked', async () => {
+    const t = await architectAtWork();
+    const dockerCallsBefore = t.dockerCalls().length;
+    const { columnOf } = t.ctx.board;
+    t.ctx.board.columnOf = async () => {
+      t.ctx.board.columnOf = columnOf;
+      throw NO_ANSWER;
+    };
+    await stopWithoutListing(t);
+    assertKeptOnTheVm(t, dockerCallsBefore);
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], /The watcher was told to stop\./);
+    assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
+    assert.equal(t.uploads().filter(isArchitectsLog).length, 1);
+    assert.deepEqual(await t.labels(), ['type:story']);
+  });
+
+  test('and no column to be read: a card that the user moved meanwhile stays there', async () => {
+    const t = await architectAtWork();
+    const { columnOf } = t.ctx.board;
+    t.ctx.board.columnOf = async () => {
+      t.ctx.board.columnOf = columnOf;
+      throw NO_ANSWER;
+    };
+    await t.usersBoard.moveCard(t.task.id, 'Backlog');
+    await stopWithoutListing(t);
+    assert.equal(await t.column(), 'Backlog');
+    assert.deepEqual(t.needsYou(), []);
+    assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
+  });
+
+  test('and no listing while Kaneo is down throughout: all is kept, and the next claim writes the report', async () => {
+    const t = await architectAtWork();
+    const dockerCallsBefore = t.dockerCalls().length;
+    const { request } = t.o.client;
+    t.o.client.request = async () => {
+      throw NO_ANSWER;
+    };
+    await assert.rejects(stopWithoutListing(t), /socket hang up/);
+    assertKeptOnTheVm(t, dockerCallsBefore);
+    t.o.client.request = request;
+    assert.equal(await t.claim(), null);
+    assert.equal(await t.column(), 'Blocked');
+    assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
+    assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
+  });
+
   test('and Kaneo down throughout: the log is where the note says, and the next claim writes the report', async () => {
     const t = await architectAtWork();
     const { request } = t.o.client;
@@ -373,6 +523,22 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
   });
 });
 
+test('a card let go of while it waits to be Blocked is not Blocked any more', async () => {
+  const t = await claimed({ work: { 'architect card': [DONE] } });
+  await t.untilRunning('architect card');
+  const { moveCard } = t.ctx.board;
+  t.ctx.board.moveCard = async () => {
+    throw NO_ANSWER;
+  };
+  await assert.rejects(t.finish(), /socket hang up/);
+  t.ctx.board.moveCard = moveCard;
+  await t.build.letGo(t.ctx, 'its pull request was closed');
+  assert.equal(t.build.isOver(), true);
+  assert.equal(await t.column(), 'In Progress');
+  assert.deepEqual(t.needsYou(), []);
+  assert.equal(now(t), 'temper has stopped, as its pull request was closed');
+});
+
 test('a role label that Kaneo refuses for good to take off does not keep the card from being Blocked', async () => {
   const t = await claimed({ work: { 'architect card': [DONE] } });
   await t.untilRunning('architect card');
@@ -384,6 +550,33 @@ test('a role label that Kaneo refuses for good to take off does not keep the car
   assert.match(t.needsYou()[0], /ended without writing a report/);
   assert.match(t.comment('REPORTS'), /from the Architect/);
   assert.ok(t.posts.some((line) => /KAN-1 watch: note — .*label role:architect.*no such label/.test(line)));
+});
+
+test('a role label that Kaneo refused to take off is tried again when the next role ends', async () => {
+  const t = await claimed({ work: { 'tech-lead card': [HANG] } });
+  const { unlabel } = t.ctx.board;
+  t.ctx.board.unlabel = async () => {
+    throw new KaneoError({ status: 400, code: 'BAD_REQUEST', message: 'no such label' });
+  };
+  await t.untilRunning('tech-lead card');
+  assert.deepEqual(await t.labels(), ['type:story', 'role:architect', 'role:tech-lead']);
+  t.ctx.board.unlabel = unlabel;
+  await t.build.stop(t.ctx, WHY);
+  assert.deepEqual(await t.labels(), ['type:story']);
+});
+
+test('a card deleted while its history is uploaded ends the build with a note, and nobody is asked anything', async () => {
+  const t = await claimed({ work: { 'architect card': [DONE] } });
+  await t.untilRunning('architect card');
+  const { upload } = t.ctx.board;
+  t.ctx.board.upload = async (...args) => {
+    t.fake.state.tasks = [];
+    return upload(...args);
+  };
+  await t.finish();
+  assert.ok(t.posts.some((line) => /KAN-1 watch: note — deleted from the board/.test(line)), t.posts.join('\n'));
+  assert.deepEqual(t.needsYou(), []);
+  assert.equal(t.build.isOver(), true);
 });
 
 test('a role whose log folder cannot be read is saved without its log, and the card is Blocked', async () => {

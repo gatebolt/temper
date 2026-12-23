@@ -1,5 +1,6 @@
 import { agentLine, readEvents, readTree, type AgentNode, type SessionEvent } from './agent-tree.ts';
 import { redact } from './events.ts';
+import { MAX_RECORD_PARTS } from './record-parts.ts';
 import { partSize, withJsonForms } from './transcripts.ts';
 
 export type RecordLine = { at: number | null; agent: string; text: string }; // agent: node id; text: mark and raw text
@@ -16,7 +17,6 @@ const CUT = 200;
 const SUMMARY_CALL = 80;
 const SLOWEST = 5;
 const SILENCE_MS = 3 * 60 * 1000;
-const MAX_PARTS = 5;
 const PROGRESS = /^[a-z][a-z-]*: .+ — .+$/;
 const COMMIT = /^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] (.+)$/m;
 // Longest first, so an error result is told from a plain one.
@@ -113,24 +113,7 @@ function lineText(event: SessionEvent): string | null {
   }
 }
 
-export function summaryLines(
-  summary: Summary,
-  opts: { timeZone?: string; maxTimeline?: number; maxSilences?: number },
-): string[] {
-  const zone = opts.timeZone ?? 'UTC';
-  let silences = summary.silences;
-  let more = 0;
-  if (opts.maxSilences !== undefined && silences.length > opts.maxSilences) {
-    const kept = new Set([...silences].sort((a, b) => b.ms - a.ms).slice(0, opts.maxSilences));
-    silences = silences.filter((s) => kept.has(s));
-    more = summary.silences.length - silences.length;
-  }
-  let timeline = summary.timeline;
-  let earlier = 0;
-  if (opts.maxTimeline !== undefined && timeline.length > opts.maxTimeline) {
-    timeline = timeline.slice(timeline.length - opts.maxTimeline);
-    earlier = summary.timeline.length - timeline.length;
-  }
+export function summaryLines(summary: Summary, { timeZone = 'UTC' }: { timeZone?: string }): string[] {
   const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`) : ['- none']);
   return [
     '## Summary',
@@ -141,12 +124,9 @@ export function summaryLines(
       ),
     ),
     'Silences over 3 min:',
-    ...list([
-      ...silences.map((s) => `${clock(s.from, zone)} · ${duration(s.ms)} · ${s.agent}`),
-      ...(more ? [`… ${more} shorter`] : []),
-    ]),
+    ...list(summary.silences.map((s) => `${clock(s.from, timeZone)} · ${duration(s.ms)} · ${s.agent}`)),
     'Timeline:',
-    ...list([...(earlier ? [`… ${earlier} earlier`] : []), ...timeline.map((t) => `${clock(t.at, zone)} ${t.text}`)]),
+    ...list(summary.timeline.map((t) => `${clock(t.at, timeZone)} ${t.text}`)),
   ];
 }
 
@@ -209,7 +189,7 @@ function eventLines(line: RecordLine, zone: string, name: string): string[] {
 
 // The record as Kaneo uploads: redacted, split into parts of at most `partSize(limit)` bytes. A split falls between
 // events; only an event bigger than a part is split between its lines, and only a line bigger than a part is cut
-// inside it, at a character boundary. Past MAX_PARTS only the first and last parts are kept, and the first says
+// inside it, at a character boundary. Past MAX_RECORD_PARTS only the first and last parts are kept, and the first says
 // which lines were cut.
 export function recordParts(
   record: SessionRecord,
@@ -248,7 +228,7 @@ export function recordParts(
   parts.push(part);
 
   let kept = parts;
-  if (parts.length > MAX_PARTS) {
+  if (parts.length > MAX_RECORD_PARTS) {
     const [first, last] = [parts[0], parts[parts.length - 1]];
     // The lines the dropped bytes touch, counted in the whole text, 1-based.
     const from = newlines(first) + 1;

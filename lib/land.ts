@@ -4,7 +4,7 @@
 // and fsmonitor off, and a land refuses to start while the config names a command to run. The card's commits are
 // taken into the host's mirror and pushed from there, never from the clone. Pushes are never forced.
 import { spawn } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +23,14 @@ import { firstErrorLine } from './error-line.ts';
 import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
+import { notStarted, othersPushed, stopped, withDetails } from './team/core/decisions/stops.ts';
+import {
+  pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
+} from './team/core/ticket/story-changes.ts';
+import type { CardStory } from './team/core/ticket/story.ts';
+import { failureForTheWatcher, waitingInWords } from './team/failures.ts';
+import type { CardSpeaker } from './watch/card-speaker.ts';
 import { COLUMN, LABEL, LANDABLE, epicRollUp } from './workflow.ts';
-import type { ColumnName } from './workflow.ts';
 import { prTitle, withTrailers } from './conventional.ts';
 import { HostError, MirrorRefusal } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
@@ -40,7 +46,7 @@ type Step = (name: string, what: string) => void;
 type Sg = (dir: string, args: string[]) => string;
 
 // `main` is null until the card is to be landed.
-export type Land = {
+export type Land = CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
   sessions: string[]; prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
   gateTimeoutMs?: number;
@@ -56,18 +62,28 @@ export type LandResult =
 
 const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Failure).message).trim().split('\n')[0];
 
+// `whatToDo` is for a card that has a branch.
 class Refusal extends Error {
-  declare column: ColumnName;
-  constructor(reason: string, column: ColumnName = COLUMN.inProgress) {
+  declare whatToDo: typeof stopped;
+  constructor(reason: string, whatToDo = stopped) {
     super(reason);
     this.name = 'Refusal';
-    this.column = column;
+    this.whatToDo = whatToDo;
+  }
+}
+
+class PullRequestEnded extends Error {
+  declare state: 'merged' | 'closed';
+  constructor(state: 'merged' | 'closed') {
+    super(`its pull request was ${state}, and the next poll moves the card`);
+    this.name = 'PullRequestEnded';
+    this.state = state;
   }
 }
 
 function configRefusal(cwd: string, host: GitHost) {
   const why = distrustedConfig(cwd, host.remote);
-  return why ? new Refusal(`clone ${why}`, COLUMN.blocked) : null;
+  return why ? new Refusal(`clone ${why}`) : null;
 }
 
 // A squash commit names its card and the branch tip it merged in trailers, so a renamed card is still found, and
@@ -104,11 +120,11 @@ function gatesOnMain(scratch: string, main: string | null) {
   try {
     text = scratchGit(scratch, ['cat-file', 'blob', `refs/remotes/origin/${main}:.claude/temper.md`]);
   } catch {
-    throw new Refusal(`no .claude/temper.md on ${main}`, COLUMN.blocked);
+    throw new Refusal(`no .claude/temper.md on ${main}`);
   }
   const gates = gatesValue(text);
-  if (gates === null) throw new Refusal(`no Gates: line on ${main}`, COLUMN.blocked);
-  if (gateCommands(gates) === null) throw new Refusal(`the Gates: line on ${main} ${NAMES_NO_COMMAND}`, COLUMN.blocked);
+  if (gates === null) throw new Refusal(`no Gates: line on ${main}`);
+  if (gateCommands(gates) === null) throw new Refusal(`the Gates: line on ${main} ${NAMES_NO_COMMAND}`);
   return gates;
 }
 
@@ -124,7 +140,7 @@ function gatesOnCard(scratch: string) {
 // More than one branch per ticket is the user's to sort out.
 function findBranch(clone: string, ticket: string) {
   const found = ticketBranches(clone, ticket);
-  if (found.length > 1) throw new Refusal(`several branches for ${ticket}: ${found.join(', ')}`, COLUMN.blocked);
+  if (found.length > 1) throw new Refusal(`several branches for ${ticket}: ${found.join(', ')}`);
   return found[0] ?? null;
 }
 
@@ -153,7 +169,7 @@ function refuseClaudeLoaded(scratch: string, baseSha: string) {
   const { out, cut } = gitHead(scratch, diff, isolatedGitEnv());
   if (cut) {
     const why = 'the card changes too many files under .claude to check: review it and merge it yourself';
-    throw new Refusal(why, COLUMN.blocked);
+    throw new Refusal(why);
   }
   const raw = out.split('\0');
   for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -162,7 +178,7 @@ function refuseClaudeLoaded(scratch: string, baseSha: string) {
     const link = newMode === '120000';
     if ((CLAUDE_LOADED.test(file) && !(TEMPER_MD.test(file) && !link)) || (link && UNDER_CLAUDE.test(file))) {
       const why = `the card changes ${file}, which Claude Code loads and runs: review it and merge it yourself`;
-      throw new Refusal(why, COLUMN.blocked);
+      throw new Refusal(why);
     }
   }
 }
@@ -240,7 +256,7 @@ function spawnGates(cmd: string, args: string[], { env, signal, say, killGraceMs
 
 // The exit code says how the gates went; the result file only names the gate, since a gate can write it too.
 async function runGates(land: Land, scratch: string, gates: string, whose: string) {
-  const { card, gatesCommand, say, env: given, signal, gateTimeoutMs, killGraceMs } = land;
+  const { card, gatesCommand, say, env: given, signal, gateTimeoutMs, killGraceMs, secrets } = land;
   const [cmd, ...args] = gatesCommand;
   const env = withoutSecrets(given);
   const composeProject = composeProjectFor(card.ticket, 'land');
@@ -260,11 +276,11 @@ async function runGates(land: Land, scratch: string, gates: string, whose: strin
   if (r.status === 0) return;
   const named = typeof command === 'string';
   if (named && r.status === GATE_TIMED_OUT) throw new Refusal(`gate timed out${whose}: ${command}`);
-  const why = firstErrorLine(r.stderr);
+  // Redacted before it is cut: half a secret would not be recognised.
+  const why = firstErrorLine(redact(r.stderr, withJsonForms(secrets())));
   if (named && r.status === GATE_FAILED) throw new Refusal(`gate failed${whose}: ${command}${why ? `: ${why}` : ''}`);
-  // Not the card's to fix, so no fix round.
   const failure = firstLine({ stderr: r.stderr, message: r.error?.message ?? `exit ${r.status}` });
-  throw new Refusal(`gates could not run: ${failure}`, COLUMN.blocked);
+  throw new Refusal(`gates could not run: ${failure}`);
 }
 // A scratch clone with a git dir of its own, so nothing a card left in the clone's .git reaches the git a land runs
 // there. Its origin/* is what GitHub has, fetched by the host into its mirror and from there into the scratch clone.
@@ -291,7 +307,7 @@ function remoteSha(land: Land, scratch: string, branch: string) {
   try {
     return scratchGit(scratch, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`]);
   } catch {
-    throw new Refusal(`no ${branch} branch on ${land.host.repo}`, COLUMN.blocked);
+    throw new Refusal(`no ${branch} branch on ${land.host.repo}`);
   }
 }
 
@@ -319,14 +335,14 @@ async function gate(land: Land, scratch: string, branch: string) {
     await run(own, " (the card's Gates: line)");
   }
   // The gates may write the scratch clone, never its .git: a changed one could make the git below run anything.
-  if (gitDirOf(scratch) !== gitDir) throw new Refusal("the gates changed the scratch clone's .git", COLUMN.blocked);
+  if (gitDirOf(scratch) !== gitDir) throw new Refusal("the gates changed the scratch clone's .git");
   const after = distrustedConfig(scratch, land.host.remote);
-  if (after) throw new Refusal(`the gates changed the scratch clone's .git: it ${after}`, COLUMN.blocked);
+  if (after) throw new Refusal(`the gates changed the scratch clone's .git: it ${after}`);
   let moved = checkedOut() !== `refs/heads/${branch}`;
   if (!moved) {
     try { moved = sg(scratch, ['rev-parse', `refs/heads/${branch}`]) !== tip; } catch { moved = true; }
   }
-  if (moved) throw new Refusal(`the gates moved ${branch} or HEAD in the scratch clone`, COLUMN.blocked);
+  if (moved) throw new Refusal(`the gates moved ${branch} or HEAD in the scratch clone`);
 }
 
 function rebaseOnto(target: string, scratch: string, sg: Sg) {
@@ -339,7 +355,7 @@ function rebaseOnto(target: string, scratch: string, sg: Sg) {
     if (out || cut) throw new Refusal(`rebase conflict with ${target}`);
     const lines = String((err as Failure).stderr || (err as Failure).message).split('\n').map((l) => l.trim()).filter(Boolean);
     const why = lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0];
-    throw new Refusal(`rebase onto ${target} failed: ${why}`, COLUMN.blocked);
+    throw new Refusal(`rebase onto ${target} failed: ${why}`);
   }
   return sg(scratch, ['rev-parse', 'HEAD']);
 }
@@ -361,22 +377,38 @@ function squash({ card, target, sessions }: Pick<Land, 'card' | 'target' | 'sess
   const onBase = isAncestor(sg, scratch, baseSha, rebased);
   if (sg(scratch, ['rev-parse', 'HEAD^']) !== baseSha || sg(scratch, ['rev-parse', branch]) !== rebased || !onBase
     || sg(scratch, ['rev-parse', `${mergeSha}^{tree}`]) !== sg(scratch, ['rev-parse', `${rebased}^{tree}`])) {
-    throw new Refusal('land error: tree mismatch', COLUMN.blocked);
+    throw new Refusal('land error: tree mismatch');
   }
   return mergeSha;
 }
 
-// The ticket's branch, gated as it is, pushed, with its PR to main: the open one, or a new one.
+// The ticket's branch, gated as it is, pushed, with its PR to main: the open draft, now ready, or a new one.
 async function pushTicket(land: Land, branch: string): Promise<Pr> {
-  const { card, host, main } = land;
+  const { card, host, main, prs } = land;
   const scratch = makeScratch(land);
   const tip = checkoutBranch(land, scratch, branch);
+  const isOnGithub = isAncestor(land.sg, scratch, tip, `refs/remotes/origin/${branch}`);
+  prs.update(card.id, { hasUnpushedCommits: !isOnGithub });
+  await land.tell(card, runsTheGates());
   await gate(land, scratch, branch);
+  const tracked = prs.get(card.id);
+  // The user may have closed or merged it while the gates ran.
+  const state = tracked && host.prState(tracked.number);
+  if (state === 'merged' || state === 'closed') throw new PullRequestEnded(state);
   host.push(tip, branch);
+  prs.update(card.id, { hasUnpushedCommits: false });
+  const text = { title: prTitle(card),
+    body: withTrailers(reviewSummary(card.description), { card: card.ticket, sessions: land.sessions }) };
+  const open = tracked?.branch === branch ? tracked : openPrOf(host, branch);
+  if (open === null) return host.openPr({ head: branch, base: main as string, ...text });
+  host.describePr(open.number, text);
+  host.markReady(open.number);
+  return { number: open.number, url: open.url };
+}
+
+function openPrOf(host: GitHost, branch: string): Pr | null {
   const found = host.findPr(branch);
-  if (found?.state === 'OPEN') return { number: found.number, url: found.url };
-  return host.openPr({ head: branch, base: main as string, title: prTitle(card),
-    body: withTrailers(reviewSummary(card.description), { card: card.ticket, sessions: land.sessions }) });
+  return found?.state === 'OPEN' ? found : null;
 }
 
 // The card's squash merge on its project branch: one already there, or a new one pushed as a fast-forward.
@@ -397,7 +429,7 @@ async function mergeProjectCard(land: Land, branch: string) {
   const taken = host.take(scratch, target);
   if (taken !== mergeSha) {
     throw new Refusal(`land error: ${target} in the scratch clone moved to ${taken}, `
-      + `not the merge it made (${mergeSha})`, COLUMN.blocked);
+      + `not the merge it made (${mergeSha})`);
   }
   host.push(mergeSha, target);
   return mergeSha;
@@ -442,7 +474,7 @@ async function pushInitiativeFix(land: Land) {
   const tip = checkoutBranch(land, scratch, target);
   const baseSha = remoteSha(land, scratch, target);
   if (!isAncestor(sg, scratch, baseSha, 'HEAD')) {
-    throw new Refusal(`${target} on ${host.repo} has commits the fix lacks`, COLUMN.blocked);
+    throw new Refusal(`${target} on ${host.repo} has commits the fix lacks`);
   }
   refuseClaudeLoaded(scratch, fixBase(scratch, baseSha, land.main));
   await gate(land, scratch, target);
@@ -463,22 +495,35 @@ async function rollUp(board: Board, card: Card) {
   }
 }
 
-// The path comes from .git/worktrees, which a card can write: remove only a real folder directly in
-// .claude/worktrees. Force twice (leftovers, Claude Code's lock).
+function worktreeOf(clone: string, branch: string): string | null {
+  const entries = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
+  const entry = entries.find((e) => e.includes(`branch refs/heads/${branch}`));
+  return entry?.find((l) => l.startsWith('worktree '))?.slice('worktree '.length) ?? null;
+}
+
+const worktreesFolder = (clone: string) => path.join(clone, '.claude', 'worktrees');
+
+// A path from .git/worktrees, which a card can write, is trusted only when it is a real folder directly in
+// .claude/worktrees, or was one that is gone.
+export function isCardWorktree(clone: string, folder: string): boolean {
+  try {
+    const isElsewhere = realpathSync(path.dirname(folder)) !== realpathSync(worktreesFolder(clone));
+    return !isElsewhere && (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? true);
+  } catch { return false; }
+}
+
+function trustedWorktreeOf(clone: string, branch: string): string | null {
+  const folder = worktreeOf(clone, branch);
+  return folder !== null && existsSync(folder) && isCardWorktree(clone, folder) ? folder : null;
+}
+
+// Force twice (leftovers, Claude Code's lock). For a folder that is gone, git drops its entry.
 export function removeWorktree({ clone, host, step }: { clone: string; host: GitHost; step: Step }, branch: string) {
   const risky = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
   if (risky) return step('clone', `card worktree not removed: ${risky}`);
-  const entries = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
-  const entry = entries.find((e) => e.includes(`branch refs/heads/${branch}`));
-  const wt = entry?.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
-  if (!wt) return;
-  const home = path.join(clone, '.claude', 'worktrees');
-  let realHome;
-  try { realHome = realpathSync(home); } catch { return; }
-  const parent = (() => { try { return realpathSync(path.dirname(wt)); } catch { return null; } })();
-  let st = null;
-  try { st = lstatSync(wt); } catch { /* gone: git drops its entry */ }
-  if (parent !== realHome || (st && !st.isDirectory())) {
+  const wt = worktreeOf(clone, branch);
+  if (!wt || !existsSync(worktreesFolder(clone))) return;
+  if (!isCardWorktree(clone, wt)) {
     return step('clone', `card worktree not removed: ${wt} is not a folder in .claude/worktrees`);
   }
   try {
@@ -534,7 +579,11 @@ async function recordPr(board: Board, card: Card, url: string, version: string |
 async function finishTicket(land: Land, branch: string, pr: Pr): Promise<LandResult> {
   const { card, board, host, prs, projectId, version, step } = land;
   await recordPr(board, card, pr.url, version);
-  prs.track({ cardId: card.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch, kind: 'ticket' });
+  prs.track({
+    cardId: card.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch, kind: 'ticket',
+    hasUnpushedCommits: false,
+  });
+  await land.tell(card, waitsForChecks(pr.url));
   await board.unlabel(card.id, LABEL.readyToLand);
   step('pushed', `${branch}, PR ${pr.url}`);
   return { ok: true, pr };
@@ -567,39 +616,52 @@ async function finishInitiativeFix({ card, board, prs, target, step }: Land): Pr
 }
 
 // What a refusal quotes, from GitHub or a gate, can hold a secret.
-async function sendBack({ board, card, secrets, step }: Land, refusal: Refusal): Promise<LandResult> {
+async function leaveToUser(land: Land, refusal: Refusal, branch: string | null): Promise<LandResult> {
+  const { board, card, secrets, step } = land;
   const reason = redact(refusal.message, withJsonForms(secrets()));
-  if (refusal.column === COLUMN.blocked) await board.moveCard(card.id, COLUMN.blocked, `Needs you: ${reason}`);
-  else await board.moveCard(card.id, COLUMN.inProgress, `Land failed: ${reason}`);
+  const happened = withDetails('temper could not land the card', [reason]);
+  await land.block(card, branch === null ? notStarted(happened) : refusal.whatToDo(happened, branch));
   await board.unlabel(card.id, LABEL.readyToLand);
-  step(refusal.column === COLUMN.blocked ? 'blocked' : 'failed', reason);
+  step('blocked', reason);
   return { ok: false, reason };
 }
 
-// GitHub or the network having a bad moment, or a mirror the watcher must rebuild: the card stays labelled and the
-// next cycle tries again. A push GitHub refuses won't go through on a retry, and any other error would recur every
-// cycle and hold up the whole board, so both go to the user.
-function landFailure(err: unknown, kind: string | null, branch: string | null):
-  { waiting: string; refusal?: undefined } | { refusal: Refusal; waiting?: undefined } {
+type Waiting = { reason: string; inWords: (reason: string) => Partial<CardStory> };
+
+// GitHub, Kaneo or the network having a bad moment, or a mirror the watcher must rebuild: the card stays labelled and
+// the next cycle tries again. A card whose pull request has ended stays labelled too, for upkeep to move it. A push
+// GitHub refuses won't go through on a retry, and any other error would recur every cycle and hold up the whole
+// board, so both go to the user.
+function landFailure(err: unknown, kind: string | null, worktree: string | null):
+  { waiting: Waiting; refusal?: undefined } | { refusal: Refusal; waiting?: undefined } {
   // The next cycle's fetch says it on the board too, and lands nothing until the mirror is rebuilt.
-  if (err instanceof MirrorRefusal) return { waiting: err.message };
-  if (!(err instanceof HostError)) return { refusal: new Refusal(`land error: ${firstLine(err)}`, COLUMN.blocked) };
-  if (err.kind === 'transient') return { waiting: firstLine(err) };
-  if (err.kind === 'declined') return { refusal: new Refusal(`land error: ${err.message}`, COLUMN.blocked) };
-  if (kind === 'ticket') {
-    return { refusal: new Refusal(`${branch} already exists on GitHub from an earlier PR; delete it on GitHub or `
-      + 'rename, then move the card to Ready', COLUMN.blocked) };
+  if (err instanceof MirrorRefusal) {
+    const inWords = (reason: string) => ({ now: waitsFor('its mirror to be repaired', reason) });
+    return { waiting: { reason: err.message, inWords } };
   }
-  return { refusal: new Refusal(`land error: ${firstLine(err)}`, COLUMN.blocked) };
+  if (err instanceof PullRequestEnded) {
+    return { waiting: { reason: err.message, inWords: () => pullRequestEnded(err.state) } };
+  }
+  const failure = failureForTheWatcher(err);
+  if (failure !== null) {
+    return { waiting: { reason: firstLine(err), inWords: (reason) => ({ now: waitingInWords(failure, reason) }) } };
+  }
+  if (!(err instanceof HostError)) return { refusal: new Refusal(`land error: ${firstLine(err)}`) };
+  if (err.kind === 'declined') return { refusal: new Refusal(`land error: ${err.message}`) };
+  if (kind === 'ticket') {
+    const keepThem = (happened: string, branch: string) => othersPushed(happened, branch, worktree);
+    return { refusal: new Refusal('the branch on GitHub has commits that temper does not have', keepThem) };
+  }
+  return { refusal: new Refusal(`land error: ${firstLine(err)}`) };
 }
 
 // `target` is the host's default branch for a ticket, or the project branch for a project card or an Initiative's
 // fix.
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
-  events = () => {}, secrets,
+  events = () => {}, secrets, tell, block,
   gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
-}: {
+}: CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
   sessions?: string[]; version: string | null; home?: string; events?: (line: string) => void;
   secrets: () => string[]; gatesCommand?: string[];
@@ -612,8 +674,8 @@ export async function landCard({
   // What every step of this land shares. `step(name, what)` posts `<ticket> land: name — what`; `say(line)` posts
   // `<ticket> line`.
   const land: Land = {
-    card, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env, signal, gatesCommand,
-    gateTimeoutMs, killGraceMs,
+    card, tell, block, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env, signal,
+    gatesCommand, gateTimeoutMs, killGraceMs,
     landDir: statePaths(home).land,
     scratches: [],
     // The identity is read only once the clone's config has been checked.
@@ -648,15 +710,17 @@ export async function landCard({
       }
       if (mergeSha) return finishProject(land, branch, mergeSha);
     }
+    await tell(card, temperStopped(`as the card was moved to ${card.column}`));
     await board.unlabel(card.id, LABEL.readyToLand);
     step('skipped', `card is ${card.column}`);
     return { ok: false, reason: `card is ${card.column}`, skip: true };
   }
 
   let branch: string | null = null;
+  let worktree: string | null = null;
   let outcome: Pr | string | null = null;
   let refusal: Refusal | null | undefined = null;
-  let waiting: string | null | undefined = null;
+  let waiting: Waiting | null | undefined = null;
   let aborted = false;
   let kind: 'initiative' | 'ticket' | 'project' | null = null;
   try {
@@ -664,12 +728,13 @@ export async function landCard({
     const risky = configRefusal(clone, host);
     if (risky) throw risky;
     const wtProblem = worktreesDirProblem(clone);
-    if (wtProblem) throw new Refusal(`clone ${wtProblem}`, COLUMN.blocked);
+    if (wtProblem) throw new Refusal(`clone ${wtProblem}`);
     if (kind === 'initiative') {
       await pushInitiativeFix(land);
     } else {
       branch = findBranch(clone, card.ticket);
       if (!branch) throw new Refusal(`no branch for ${card.ticket}`);
+      worktree = trustedWorktreeOf(clone, branch);
       outcome = kind === 'ticket' ? await pushTicket(land, branch) : await mergeProjectCard(land, branch);
     }
   } catch (err) {
@@ -680,20 +745,23 @@ export async function landCard({
       if (kind === 'project' && branch) {
         try { outcome = alreadyMerged(land, branch); } catch { outcome = null; }
       }
-      if (!outcome) ({ refusal, waiting } = landFailure(err, kind, branch));
+      if (!outcome) ({ refusal, waiting } = landFailure(err, kind, worktree));
     }
   } finally {
     cleanUp();
   }
   if (waiting) {
-    step('waiting', waiting);
-    return { ok: false, skip: true, reason: waiting };
+    step('waiting', waiting.reason);
+    const reason = redact(waiting.reason, withJsonForms(secrets()));
+    await tell(card, waiting.inWords(reason));
+    return { ok: false, skip: true, reason };
   }
   if (aborted) {
     step('stopped', 'the watcher is stopping; the card stays labelled for the next land');
+    await tell(card, { now: 'temper was stopped while it ran the gates, and runs them again once it is started' });
     return { ok: false, reason: 'stopped', aborted: true };
   }
-  if (refusal) return sendBack(land, refusal);
+  if (refusal) return leaveToUser(land, refusal, branch);
   if (kind === 'ticket') return finishTicket(land, branch as string, outcome as Pr);
   if (kind === 'project') return finishProject(land, branch, outcome as string);
   return finishInitiativeFix(land);

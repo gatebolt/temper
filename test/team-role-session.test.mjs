@@ -255,6 +255,15 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(end.usage, null);
   });
 
+  test('a transcript that can not be read leaves the usage unknown, with a note', async () => {
+    const t = rig();
+    const aFolderInItsPlace = { sh: 'mkdir "$(ls -d "$HOME"/.claude/projects/*)/$TEMPER_SESSION_ID.jsonl"' };
+    const end = await ended(await t.start([{ transcript: null }, aFolderInItsPlace, { exit: 3 }]));
+    assert.deepEqual(end.exit, { code: 3, signal: null });
+    assert.equal(end.usage, null);
+    assert.ok(t.posts.some((line) => line.startsWith('KAN-12 engineer: note — could not read its tokens: ')), t.posts.join('\n'));
+  });
+
   const EARLY_REPORT = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.5 } };
 
   test('a crash after an early report gives the tokens in its transcript, and no cost', async () => {

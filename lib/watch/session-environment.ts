@@ -2,7 +2,6 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { cardHookEnv, writeCardHooks } from '../card-hooks.ts';
 import { composeProjectFor } from '../docker-cleanup.ts';
-import type { BoardAccess } from '../guard/index.ts';
 import { botFilePath, keyFilePath } from '../keyfile.ts';
 import { hooksDir, mirrorsDir, trashDir, wrapperDir } from '../paths.ts';
 import { globalGitConfig, withoutSecrets } from '../safe-git.ts';
@@ -23,8 +22,7 @@ type SessionToSpawn = {
   settingsFile: string;
   safetyNetDir: string;
   sessionKeyFile: string;
-  boardAccess: BoardAccess;
-  snapshots: SnapshotPaths | null;
+  snapshots: SnapshotPaths;
 };
 
 const writeSettings = (o: Options, session: SessionToSpawn) =>
@@ -32,7 +30,6 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     out: session.settingsFile,
     clone: session.clone,
     projectId: session.projectId,
-    boardAccess: session.boardAccess,
     kaneoUrl: o.kaneo.url,
     composeProject: composeProjectFor(session.ticket, 'card'),
     stateDir: o.paths.state,
@@ -50,7 +47,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
 function writeWrappers(o: Options) {
   const dir = wrapperDir(o.home);
   mkdirSync(dir, { recursive: true });
-  for (const name of ['temper-board', 'temper-gates', 'temper-review-plan']) {
+  for (const name of ['temper-board', 'temper-gates']) {
     const script = `#!/bin/sh\nexec ${nodeCommand(path.join(o.pluginDir, 'bin', name))} "$@"\n`;
     writeWhole(path.join(dir, name), script, { mode: 0o755 });
   }

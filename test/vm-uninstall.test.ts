@@ -334,10 +334,17 @@ describe('a card being built', { concurrency: 4 }, () => {
         .output()
         .startsWith(
           `${ASKS}\nStopped the watcher and removed its service.\n` +
-            'LINK-20 was cut off, and stays where it is on its board in Kaneo.\n',
+            'LINK-20 was cut off, and goes to Blocked in Kaneo with a NEEDS YOU comment.\n',
         ),
       t.output(),
     );
+  });
+
+  test('while its pull request is being opened, stays where it is on its board', async () => {
+    const t = vm({ answers: ['y', ''] });
+    t.report({ ...BUILDING, current: { ...BUILDING.current, phase: 'land' } });
+    assert.equal(await t.uninstall(), 0, t.output());
+    assert.match(t.output(), /\nLINK-20 was cut off, and stays where it is on its board in Kaneo\.\n/);
   });
 
   test('is not cut off without a terminal', async () => {

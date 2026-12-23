@@ -18,6 +18,8 @@ type RoleEnd = Attachments & {
   next: string | null;
 };
 
+const THE_USER_MERGES = 'you merge the pull request';
+
 export function turnInWords(turn: Turn): string {
   switch (turn.kind) {
     case 'run':
@@ -66,6 +68,27 @@ export function savingHistory(step: RoleStep): Pick<CardStory, 'now'> {
 
 export function temperStopped(why: string): Pick<CardStory, 'now' | 'next'> {
   return { now: `temper has stopped, ${why}`, next: null };
+}
+
+export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
+  return { now: 'the team is done, and temper runs the gates', next: THE_USER_MERGES };
+}
+
+export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl'> {
+  return { now: 'the pull request is ready, and temper waits for its checks', next: THE_USER_MERGES, prUrl };
+}
+
+export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
+  return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
+}
+
+export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next'> {
+  if (state === 'closed') return temperStopped('as its pull request was closed');
+  return { now: 'the pull request is merged', next: null };
+}
+
+export function waitsFor(what: string, reason: string): string {
+  return `temper waits for ${what}, and tries again at every poll: ${reason}`;
 }
 
 export function roleStarts(

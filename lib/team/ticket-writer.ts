@@ -72,7 +72,7 @@ export function refusedForGood(err: unknown): boolean {
 }
 
 // Redacted before it is cut into parts: half a secret would not be recognised.
-function redactedStory(story: CardStory, secrets: string[]): CardStory {
+export function redactedStory(story: CardStory, secrets: string[]): CardStory {
   const forms = withJsonForms(secrets);
   return JSON.parse(
     JSON.stringify(story, (_key, value: unknown) => (typeof value === 'string' ? redact(value, forms) : value)),

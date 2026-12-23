@@ -267,13 +267,12 @@ describe('what is offered', { concurrency: 4 }, () => {
       ...{
         clone,
         projectId: 'p1',
-        boardAccess: 'write',
         kaneoUrl: 'https://kaneo.test',
         stateDir: statePaths(t.home).state,
       },
       ...{ mirrorsDir: join(t.home, 'mirrors'), keyFile: join(t.home, 'key') },
       safetyNet: { dir: join(t.home, 'safety-net'), pkgDir: join(t.home, 'safety-net', 'pkg') },
-      snapshots: null,
+      snapshots: { worktree: clone, file: join(cards, 'session.snapshots.jsonl') },
     });
     assert.equal(t.cardsLeft().length, 3);
     assert.equal(await t.prune(), 0, t.output());

@@ -20,6 +20,7 @@ export function addSession(o: Options, card: Card, sessionId: string): void {
 }
 
 export function accountFor(o: Options, card: Card, session: EndedSession): void {
+  o.post(`${card.ticket} watch: role ended — ${session.outcome}, ${costInWords(session.ended.usage)}`);
   try {
     addToBudget(o, card, session.ended);
     logSession(o, card, session);
@@ -30,11 +31,14 @@ export function accountFor(o: Options, card: Card, session: EndedSession): void 
   }
 }
 
-function addToBudget(o: Options, card: Card, { usage, startedAt, endedAt }: SessionEnded): void {
+function costInWords(usage: SessionEnded['usage']): string {
+  return typeof usage?.cost_usd === 'number' ? `$${usage.cost_usd.toFixed(2)}` : 'cost unknown';
+}
+
+function addToBudget(o: Options, card: Card, { usage }: SessionEnded): void {
   const state = budgetOf(o, card);
   writeJson(cardFile(o, card.ticket), {
     ...state,
-    elapsedMs: state.elapsedMs + endedAt - startedAt,
     tokens: {
       input: state.tokens.input + (usage?.input_tokens ?? 0),
       output: state.tokens.output + (usage?.output_tokens ?? 0),

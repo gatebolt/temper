@@ -1,32 +1,28 @@
 import type { Board, Card } from '../board.ts';
 import type { GitHost } from '../githost/github.ts';
 import type { Client } from '../kaneo.ts';
-import type { KeyManager, KeyRecord } from '../keys.ts';
+import type { KeyManager } from '../keys.ts';
 import type { readBotLogin } from '../keyfile.ts';
 import type { landCard } from '../land.ts';
 import type { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
-import type { Usage, Versions } from '../relay.ts';
 import type { RightsResult } from '../rights.ts';
-import type { Session } from '../session.ts';
+import type { CardBuild } from '../team/card-build.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { upkeepPr } from '../upkeep.ts';
 import type { WatchList } from '../watch-list.ts';
+import type { WatchSettings } from './settings.ts';
 
 export type Limits = {
   stallMs: number | null;
-  fixRounds: number;
   killGraceMs: number;
-  endGraceMs: number;
   backoffMs: number;
   backoffMaxMs: number;
-  tickMs: number;
   cardCostLimitUsd: number | null;
   refusalWaitMs: number;
   uploadLimitBytes: number;
   stopMs: number;
   treeLimitBytes: number;
-  quietMs: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
@@ -105,7 +101,8 @@ export type Memo = {
   safetyNet: string | null;
   safetyNetProblem: string | null;
   current: CurrentCard | null;
-  session: Session | null;
+  build: CardBuild | null;
+  settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null;
@@ -121,9 +118,7 @@ export type Memo = {
 };
 
 export type CardState = {
-  fixRounds: number;
   startedAt: string;
-  elapsedMs: number;
   tokens: { input: number; output: number };
   costUsd?: number;
   blocked?: boolean;
@@ -135,26 +130,6 @@ export type BoardState = {
   doneCards?: string[];
   scanCursor?: number;
 };
-
-export type CardRun = {
-  started: number | null;
-  lastProgress: number | null;
-  lastLine: string | null;
-  usage: Usage | null;
-  lastLineAt: number | null;
-  quietPostedAt: number | null;
-  versions: Versions | null;
-  result: { exitOk: boolean } | null;
-  endedAt: number | null;
-  endStopped: boolean;
-  over: string | null;
-  sessionId: string;
-  keys: KeyRecord[] | null;
-  startHead: string | null;
-  verdictLine: string | null;
-};
-export type Moves = { over: string | null; checkResult(): Promise<string | null>; read(): Promise<boolean> };
-export type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
 
 export type StatusFile = {
   updatedAt: string;

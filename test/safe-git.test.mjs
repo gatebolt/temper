@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
 import { plantNestedRepo, plantedProgram, recurseIntoNestedRepos } from './helpers/card-repo.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { cloneProblem, distrustedConfig, globalGitConfig, requireRepoArgs, runGit, runGitAsync, safeGit, safeGitEnv, ticketBranches,
+import { cloneProblem, distrustedConfig, globalGitConfig, requireRepoArgs, runGit, safeGit, safeGitEnv, ticketBranches,
   withoutSecrets, worktreesDirProblem } from '../lib/safe-git.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
@@ -41,7 +41,6 @@ test('every git the watcher runs ignores global and system config, whatever env 
   const get = (key) => { try { return runGit(['-C', repo, 'config', '--get', key], { env }).trim(); } catch { return ''; } };
   assert.equal(get('user.name'), '');
   assert.equal(get('http.proxy'), '');
-  await assert.rejects(runGitAsync(['-C', repo, 'config', '--get', 'user.name'], { env }));
   process.env.GIT_CONFIG_GLOBAL = global;
   try {
     assert.throws(() => safeGit(repo, ['config', '--get', 'user.name']));
@@ -186,7 +185,7 @@ test('the runner refuses an undefined or blank repo path instead of running git 
   assert.deepEqual(requireRepoArgs(['-C', repo, 'status']), ['-C', repo, 'status']);
 });
 
-test('a card\'s branches are named <kind>/<ticket>-<slug>, as the card skill names them', () => {
+test('a card\'s branches are named <kind>/<ticket>-<slug>', () => {
   for (const b of ['feat/kan-12-thing', 'fix/KAN-12-other', 'KAN-12', 'kan-12-x', 'feat/kan-12', 'feat/kan-123-x',
     'a/b/kan-12-x']) {
     git('-C', repo, 'branch', b);

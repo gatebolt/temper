@@ -8,30 +8,31 @@ import { keyNames } from '../lib/keys.ts';
 import { BOT_ROLE } from '../lib/rights.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
-import { BOT_EMAIL, BOT_PASSWORD, HOST, NAMES, TAG, TOKEN, bearerOf, esc, fake, keepKeys, result, sessionIdOf, setup, sleep, start, watcherKeys } from './helpers/watch-setup.mjs';
+import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { BOT_EMAIL, BOT_PASSWORD, HOST, NAMES, TAG, TOKEN, bearerOf, buildNextCard, esc, fake, keepKeys, sessionIdOf, setup, sleep, story, watcherKeys } from './helpers/watch-setup.mjs';
 
 const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
 const KEY_LINE = /^watch: key — created (temper-\S+ watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
 
 test('the watcher acts as AI Snr Dev: every request after start is made with a bot key', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': [{ label: 'ready-to-land' }, result()] } });
+  const work = { 'architect card': [{ board: ['card-get', { ref: 'KAN-1' }] }, DONE] };
+  const t = await setup({ cards: [story()], other: [story({ key: 'o' })], script: teamScript('KAN-1', { work }) });
   const made = keepKeys();
   const from = fake.requests.length;
-  assert.equal(await runCycle(t.opts), 'ran');
+  await buildNextCard(t.opts);
   const mine = fake.requests.slice(from);
   assert.ok(mine.length > 10, `${mine.length} requests`);
   assert.equal(mine.filter(ownerToken).length, 0, 'a request used the user\'s key');
   for (const r of mine.filter((x) => x.path !== '/api/auth/sign-in/email')) {
     assert.equal(r.userId, 'u_bot', `${r.method} ${r.path}`);
   }
-  // The board calls use the watcher's key or the card session's own, never a sign-in session's token.
+  // The board calls use the watcher's key or the role's own, never a sign-in session's token.
   const [key] = watcherKeys();
   const session = made.find((k) => k.name === NAMES.session('KAN-1', sessionIdOf(t.calls()[0])));
   const rest = mine.filter((r) => !r.path.startsWith('/api/auth/'));
   assert.ok(rest.length > 0);
   for (const r of rest) assert.ok([key.key, session.key].includes(bearerOf(r)), `${r.method} ${r.path}`);
-  assert.ok(rest.some((r) => bearerOf(r) === session.key), 'the session made its own board calls');
+  assert.ok(rest.some((r) => bearerOf(r) === session.key), 'the role made its own board calls');
   assert.ok(t.comments('s').some((c) => c.startsWith(`${MOVE_MARKER} Moved to In Progress`)));
   assert.equal(fake.state.comments.find((c) => c.taskId === t.tasks.s.id).userId, 'u_bot');
 });

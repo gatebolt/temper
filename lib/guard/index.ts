@@ -18,13 +18,12 @@ import type { Command } from './shell.ts';
 import { checkWatcher, isBoardCommand } from './watcher.ts';
 
 export { parseShell } from './shell.ts';
-export type { BoardAccess, Context } from './paths.ts';
+export type { Context } from './paths.ts';
 
 export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: string };
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
-const BOARD_ACCESS = new Set(['read', 'write']);
 const DECLARERS = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
 
 export function decide(rawInput: unknown, rawCtx: unknown): Decision {
@@ -37,7 +36,7 @@ export function decide(rawInput: unknown, rawCtx: unknown): Decision {
       deny('malformed hook input');
     }
     if (!ctx || ['clone', 'projectId', 'stateDir', 'safetyNetDir', 'mirrorsDir']
-      .some((k) => typeof ctx[k as keyof Context] !== 'string') || !BOARD_ACCESS.has(ctx.boardAccess)) {
+      .some((k) => typeof ctx[k as keyof Context] !== 'string')) {
       deny('malformed guard context');
     }
     const env = environment(ctx, input.cwd);

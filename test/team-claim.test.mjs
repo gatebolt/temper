@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
+import { KaneoError } from '../lib/kaneo.ts';
+import { claimed, containersWereLookedFor } from './helpers/build-checks.mjs';
 import {
-  buildRig, closeBuildRigs, DESCRIPTION, HANG, openBuildRigs, SECRET,
+  BRANCH, buildRig, closeBuildRigs, DESCRIPTION, DONE, HANG, openBuildRigs, SECRET,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 
@@ -92,7 +94,9 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
     await t.untilRunning('architect card');
     assert.match(t.comment('STATUS'), /\*\*Now:\*\* the Architect is at work/);
     const killed = t.build;
+    const dockerCallsBefore = t.dockerCalls().length;
     assert.equal(await t.claim(), null);
+    const dockerCalls = t.dockerCalls().slice(dockerCallsBefore);
     assert.equal(await t.column(), 'Blocked');
     assert.match(t.needsYou()[0], /already In Progress when temper came to it/);
     assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./);
@@ -101,6 +105,65 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
     assert.deepEqual(await t.labels(), ['type:story']);
     assert.deepEqual(t.branches(), ['main']);
     await killed.stop(t.ctx, { happened: 'over', options: ['nothing'] });
+    assert.ok(containersWereLookedFor(dockerCalls), dockerCalls.join('\n'));
+  });
+
+  const statuses = (t) => t.comments().filter((text) => text.includes('**STATUS**'));
+  const hasStopped = /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./;
+
+  async function killedWhileItWaitsForGithub(t) {
+    const back = t.takeGithubDown();
+    await assert.rejects(t.poll(), { name: 'HostError' });
+    assert.match(statuses(t).at(-1), /\*\*Now:\*\* temper waits for GitHub/);
+    back();
+    assert.equal(await t.claim(), null);
+    assert.equal(await t.column(), 'Blocked');
+  }
+
+  test('after a kill while its first tick waited for GitHub has a STATUS that says temper has stopped', async () => {
+    const t = await claimed();
+    await killedWhileItWaitsForGithub(t);
+    assert.equal(statuses(t).length, 1);
+    assert.match(statuses(t)[0], hasStopped);
+  });
+
+  test('after such a kill has the STATUS of the new build put right, not that of an older one', async () => {
+    const t = await claimed({ work: { 'architect card': [DONE] } });
+    await t.finish();
+    const [older] = statuses(t);
+    await t.usersBoard.moveCard(t.task.id, 'Ready');
+    git(t.clone, 'worktree', 'remove', '--force', t.worktree);
+    git(t.clone, 'branch', '-D', BRANCH);
+    t.clock.ahead = 3_600_000;
+    assert.notEqual(await t.claim(), null);
+    await killedWhileItWaitsForGithub(t);
+    assert.equal(statuses(t).length, 2);
+    assert.equal(statuses(t)[0], older);
+    assert.match(statuses(t)[1], hasStopped);
+  });
+
+  test('goes to Blocked although Kaneo refuses for good to take its role label off', async () => {
+    const t = await buildRig({ card: { column: 'In Progress', labels: ['type:story', 'role:architect'] } });
+    t.ctx.board.unlabel = async () => {
+      throw new KaneoError({ status: 400, code: 'BAD_REQUEST', message: 'no such label' });
+    };
+    assert.equal(await t.claim(), null);
+    assert.equal(await t.column(), 'Blocked');
+    assert.equal(t.needsYou().length, 1);
+    assert.ok(t.posts.some((line) => /KAN-1 watch: note — .*label role:architect.*no such label/.test(line)), t.posts.join('\n'));
+  });
+
+  test('is tried again when its role label cannot be taken off as Kaneo is down', async () => {
+    const t = await buildRig({ card: { column: 'In Progress', labels: ['type:story', 'role:architect'] } });
+    const { unlabel } = t.ctx.board;
+    t.ctx.board.unlabel = async () => {
+      throw new KaneoError({ status: 503, code: undefined, message: 'Kaneo is down' });
+    };
+    await assert.rejects(t.claim(), /Kaneo is down/);
+    assert.equal(await t.column(), 'In Progress');
+    t.ctx.board.unlabel = unlabel;
+    assert.equal(await t.claim(), null);
+    assert.deepEqual(await t.labels(), ['type:story']);
   });
 
   test('that is ready to land is left to landing', async () => {

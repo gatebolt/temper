@@ -24,7 +24,8 @@ const BOT_FILE = botText();
 const SINCE = '2026-12-17T12:00:00.000Z';
 const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' };
 const WAITING = 'Waiting for LINK-20 to finish. Ctrl-C to cancel.';
-const NOT_WAITING = 'To not wait, run it again with --now: the card is cut off and built again later.';
+const NOT_WAITING =
+  'To not wait, run it again with --now. The card is cut off: LINK-20 goes to Blocked in Kaneo, and is not built again until you act on its NEEDS YOU comment.';
 const LINKED = ['gatebolt/links', 'gatebolt/site', 'gatebolt/new-app'];
 
 // Keeps its token in a file, and fails when a shell's own token reaches it.
@@ -87,6 +88,26 @@ describe('waiting until the watcher is idle', { concurrency: 4 }, () => {
     assert.equal(t.output(), `${WAITING}\n${NOT_WAITING}\nnow`);
     assert.equal(sleeps(), 3);
     assert.equal(readPause(t.home), null);
+  });
+
+  test('a card that is built and then lands is told of at each, as --now does something else to it', async () => {
+    const t = await running();
+    t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
+    onSleep(t, [
+      () => t.report({ version: '0.17.0', current: { ...CARD, phase: 'land' }, watcherPaused: null }),
+      () => acknowledge(t),
+    ]);
+    await wait(t);
+    assert.equal(
+      t.output(),
+      [
+        WAITING,
+        NOT_WAITING,
+        "Waiting: LINK-20's pull request is being opened. Ctrl-C to cancel.",
+        "To not wait, run it again with --now. The card is cut off: LINK-20's pull request is opened once the watcher runs again.",
+        'now',
+      ].join('\n'),
+    );
   });
 
   test('a landing is waited for too, and named as one', async () => {

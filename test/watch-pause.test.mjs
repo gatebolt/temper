@@ -1,16 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DONE, teamScript } from './helpers/build-rig.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { statePaths } from '../lib/paths.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { blockedPr, count, done, landingCard, ready, setup } from './helpers/watch-setup.mjs';
+import { blockedPr, count, landingCard, setup, story } from './helpers/watch-setup.mjs';
 
 test('no session starts until Safety Net is installed and configured', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready }, safetyNet: false });
+  const t = await setup({ cards: [story()], safetyNet: false });
   const npm = fakeBin(join(t.base, 'npmbin'), 'npm', '#!/bin/sh\necho "registry unreachable" >&2\nexit 1\n');
   const opts = { ...t.opts, npm };
   assert.equal(await runCycle(opts), 'idle');
@@ -24,8 +25,7 @@ test('no session starts until Safety Net is installed and configured', async () 
 test('a paused watcher starts no session, and still lands and follows PRs', async () => {
   const followed = [];
   const t = await setup({
-    cards: [{ key: 's', type: 'story' }, { key: 'pr', type: 'story', column: 'In Review' }, { ...landingCard, key: 'l' }],
-    script: { '*': ready },
+    cards: [story(), { key: 'pr', type: 'story', column: 'In Review' }, { ...landingCard, key: 'l' }],
     land: async ({ card, board }) => {
       await board.unlabel(card.id, 'ready-to-land');
       await board.moveCard(card.id, 'In Review', 'PR open');
@@ -49,53 +49,53 @@ test('a paused watcher starts no session, and still lands and follows PRs', asyn
   assert.equal(await t.column('s'), 'Ready');
 });
 
-test('a paused watcher starts no fix session for a red PR', async () => {
-  const t = await setup({
-    cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
-    upkeep: async ({ rec, board, prs }) => {
-      if (rec.phase !== 'ci') return 'skipped';
-      await board.moveCard(rec.cardId, 'In Progress', 'CI red: fix try 1 of 2');
-      prs.update(rec.cardId, { phase: 'fixing' });
-      return 'fix';
-    },
-  });
-  blockedPr(t, 's', 'ci');
-  writePause(t.home, 'user');
-  assert.equal(await runCycle(t.opts), 'idle');
-  assert.equal(t.calls().length, 0);
-  clearPause(t.home);
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
-});
+// Polls until the card's role works.
+async function untilRoleWorks(t) {
+  await waitFor(async () => {
+    await runCycle(t.opts);
+    return t.calls().length > 0;
+  }, 'the first role');
+}
 
-test('a pause is acknowledged in the status file once idle', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }, { key: 'b', type: 'story' }],
-    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] } });
-  const running = runCycle(t.opts);
-  await waitFor(() => existsSync(join(t.state, 'status.json')) && t.status().current?.phase === 'check',
-    'the check phase in status.json');
+test('a pause is acknowledged in the status file once the card is finished', async () => {
+  const t = await setup({ cards: [story(), story({ key: 'b' })] });
+  const goOn = join(t.base, 'go-on');
+  const work = { 'architect card': [{ sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, DONE] };
+  writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
+  await untilRoleWorks(t);
+  const { ticket, phase, startedAt } = t.status().current;
+  assert.deepEqual({ ticket, phase }, { ticket: 'KAN-1', phase: 'the Architect' });
+  assert.ok(Math.abs(Date.parse(startedAt) - Date.now()) < 60_000);
+  assert.deepEqual(t.status().queue, ['KAN-2']);
   const pause = writePause(t.home, 'update');
+  assert.equal(await runCycle(t.opts), 'working');
   assert.equal(t.status().watcherPaused, null);
-  assert.equal(await running, 'ran');
-  assert.equal(t.status().watcherPaused, null, 'the cycle that ran the card never saw the pause');
-  assert.equal(await runCycle(t.opts), 'idle');
+  writeFileSync(goOn, '');
+  await waitFor(async () => (await runCycle(t.opts)) === 'idle', 'the build to end');
   assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
   assert.equal(t.status().current, null);
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.equal(await t.column('b'), 'Ready');
   clearPause(t.home);
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(t.status().watcherPaused, null);
+  assert.equal(await t.column('b'), 'In Progress');
 });
 
-test('a resumed watcher withdraws its acknowledgement before it starts a session', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }],
-    script: { '*': [{ emit: 'check: gates — running' }, { sleep: 1500 }, ...done] } });
+test('a resumed watcher withdraws its acknowledgement before it starts a card', async () => {
+  const t = await setup({ cards: [story()] });
+  const seen = [];
+  t.opts.fetch = (url, init) => {
+    if (init?.method === 'PUT' && String(url).includes('/task/status/')) seen.push(t.status().watcherPaused);
+    return globalThis.fetch(url, init);
+  };
   writePause(t.home, 'user');
   await runCycle(t.opts);
+  assert.ok(t.status().watcherPaused);
   clearPause(t.home);
-  const running = runCycle(t.opts);
-  await waitFor(() => t.status().current, 'a card in status.json');
-  assert.equal(t.status().watcherPaused, null);
-  await running;
+  await runCycle(t.opts);
+  assert.deepEqual(seen, [null]);
+  assert.equal(t.status().current.ticket, 'KAN-1');
 });
 
 test('a new pause straight after another is acknowledged with its own start', async () => {
@@ -129,7 +129,7 @@ test('a pause and its end are each said once', async () => {
 });
 
 test('an unreadable pause file pauses the watcher', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': ready } });
+  const t = await setup({ cards: [story()] });
   mkdirSync(t.state, { recursive: true });
   writeFileSync(statePaths(t.home).pause, '{"since": "20');
   assert.equal(await runCycle(t.opts), 'idle');

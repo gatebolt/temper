@@ -51,6 +51,12 @@ function isBusy(vm: Vm) {
 export const atWork = ({ ticket, phase }: CurrentCard) =>
   phase === 'land' ? `${ticket}'s pull request is being opened` : `${ticket} is being built`;
 
+// What comes of a card that is cut off, as a sentence without its full stop.
+export const afterCutOff = ({ ticket, phase }: CurrentCard) =>
+  phase === 'land'
+    ? `${ticket}'s pull request is opened once the watcher runs again`
+    : `${ticket} goes to Blocked in Kaneo, and is not built again until you act on its NEEDS YOU comment`;
+
 export function pausedNote(vm: Vm): string | null {
   const paused = readPause(vm.home);
   return paused && `Still paused since ${localTime(vm, paused.since)}: ${UNTIL_RESUME}.`;
@@ -110,11 +116,12 @@ It doesn't switch on a watcher that is stopped: temper start does.`,
 
 export const stop: Command = {
   name: 'stop',
-  summary: 'Switch the watcher off now. A card being built is cut off and picked up again after start.',
+  summary: 'Switch the watcher off now. A card being built is cut off and goes to Blocked.',
   help: `Usage: temper stop
 
-Switch the watcher off now. A card being built is cut off and picked up again
-after start.
+Switch the watcher off now. A card being built is cut off and goes to
+Blocked, and is not built again until you act on its NEEDS YOU comment. A pull
+request being opened is opened after temper start.
 
 It asks first when a card is being built or its pull request is being opened.
 The watcher stays off until temper start, also after a reboot, and open PRs
@@ -148,7 +155,7 @@ aren't followed meanwhile. To let the card finish, use temper pause.`,
     await disable(vm);
     const was = state === 'running' ? 'Stopped' : 'Already stopped';
     vm.out(`${was}: the watcher stays off until temper start, even after a reboot.`);
-    if (card) vm.out(`${card.ticket} is picked up again then.`);
+    if (card) vm.out(`${afterCutOff(card)}.`);
     return 0;
   },
 };

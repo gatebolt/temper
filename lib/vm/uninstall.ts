@@ -410,7 +410,13 @@ async function removeService(vm: Vm, { hasUnit, isRunning, card }: Found) {
     vm.out('Stopped the watcher, whose service file was gone already.');
   }
   if (other) vm.out(`It ran another copy of temper, which stays: ${other}`);
-  if (card) vm.out(`${card.ticket} was cut off, and stays where it is on its board in Kaneo.`);
+  if (card) {
+    const where =
+      card.phase === 'land'
+        ? 'stays where it is on its board in Kaneo'
+        : 'goes to Blocked in Kaneo with a NEEDS YOU comment';
+    vm.out(`${card.ticket} was cut off, and ${where}.`);
+  }
   if (vm.signal.aborted) throw new Cancelled();
 }
 

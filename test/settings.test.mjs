@@ -26,6 +26,8 @@ function run(file, args, env = {}) {
   });
 }
 
+const SNAPSHOTS = { worktree: '/work/card', file: '/state/session.snapshots.jsonl' };
+
 before(async () => {
   base = tempDir('temper-settings-');
   HOME = join(base, 'home');
@@ -42,8 +44,8 @@ before(async () => {
   safetyNet = { dir: join(stateDir, 'safety-net'), pkgDir: join(stateDir, 'safety-net', 'pkg') };
   keyFile = join(HOME, '.config', 'temper', 'kaneo');
   out = join(stateDir, 'cards', 'settings.json');
-  const made = writeSessionSettings({ out, clone: loop, projectId: 'proj-1', boardAccess: 'write',
-    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, snapshots: null });
+  const made = writeSessionSettings({ out, clone: loop, projectId: 'proj-1',
+    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, snapshots: SNAPSHOTS });
   assert.equal(made.settingsPath, out);
   settings = JSON.parse(await readFile(out, 'utf8'));
   const command = settings.hooks.PreToolUse[1].hooks[0].command;
@@ -70,15 +72,15 @@ test('the key file and safety net folder are denied', () => {
 test('card settings deny reading the bot login file', async () => {
   const botFile = join(HOME, '.config', 'temper', 'kaneo-bot');
   const file = join(base, 'bot-settings.json');
-  writeSessionSettings({ out: file, clone: loop, projectId: 'p', boardAccess: 'write',
-    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile, snapshots: null });
+  writeSessionSettings({ out: file, clone: loop, projectId: 'p',
+    kaneoUrl: 'http://localhost:1337', composeProject: 'temper-kan-2-card', stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, botFile, snapshots: SNAPSHOTS });
   const { deny } = JSON.parse(await readFile(file, 'utf8')).permissions;
   for (const secret of [botFile, `${botFile}.tmp`]) assert.ok(deny.includes(`Read(/${secret})`), secret);
 });
 
 test('settings hold the safety net hook before the temper guard', () => {
   const [net, guard] = settings.hooks.PreToolUse;
-  assert.equal(settings.hooks.PreToolUse.length, 2);
+  assert.equal(settings.hooks.PreToolUse.length, 3);
   assert.equal(net.matcher, '*');
   assert.equal(net.hooks[0].onFailure, 'block');
   assert.match(net.hooks[0].command, /cc-safety-net\.js" hook --coding-cli$/);
@@ -90,7 +92,7 @@ test('settings hold the safety net hook before the temper guard', () => {
 
 test('session settings refuse a Kaneo URL that does not parse', () => {
   assert.throws(() => writeSessionSettings({ out: join(base, 'run', 'bad.json'), clone: loop, projectId: 'proj-1',
-    kaneoUrl: 'not a url', boardAccess: 'write', stateDir, safetyNet, keyFile, snapshots: null }), /the Kaneo URL is not a URL/);
+    kaneoUrl: 'not a url', stateDir, safetyNet, keyFile, snapshots: SNAPSHOTS }), /the Kaneo URL is not a URL/);
 });
 
 test('hook registration', () => {
@@ -114,13 +116,13 @@ test('the hook command quotes paths with spaces and shell characters', async () 
   const odd = join(base, 'odd $dir "q" `x`');
   await mkdir(odd, { recursive: true });
   const s = buildSettings({ nodePath: join(odd, 'node'), guardScript: join(odd, 'temper-guard'),
-    contextFile: join(odd, 'ctx.json'), safetyNet, keyFile, snapshots: null });
+    contextFile: join(odd, 'ctx.json'), safetyNet, keyFile, snapshots: SNAPSHOTS });
   const command = s.hooks.PreToolUse[1].hooks[0].command;
   const words = execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(words, [join(odd, 'node'), join(odd, 'temper-guard'), '--context', join(odd, 'ctx.json')]);
 });
 
-test('with snapshots, a third hook saves the files before each Bash command, its paths quoted for the shell', () => {
+test('a third hook saves the files before each Bash command, its paths quoted for the shell', () => {
   const snapshots = { worktree: join(base, 'odd $dir "q" `x`'), file: join(base, 'a b.snapshots.jsonl') };
   const s = buildSettings({ guardScript: 'temper-guard', contextFile: 'ctx.json', safetyNet, keyFile, snapshots });
   assert.equal(s.hooks.PreToolUse.length, 3);
@@ -134,7 +136,7 @@ test('with snapshots, a third hook saves the files before each Bash command, its
 test('context file holds the watcher facts', async () => {
   const ctx = JSON.parse(await readFile(context, 'utf8'));
   assert.deepEqual(ctx, { clone: loop, projectId: 'proj-1', kaneoUrl: 'http://localhost:1337',
-    boardAccess: 'write', stateDir, safetyNetDir: safetyNet.dir, mirrorsDir: join(base, 'mirrors') });
+    stateDir, safetyNetDir: safetyNet.dir, mirrorsDir: join(base, 'mirrors') });
 });
 
 test('settings never contain the token', async () => {

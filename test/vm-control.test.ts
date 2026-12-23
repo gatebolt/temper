@@ -96,14 +96,18 @@ test('stop asks before it cuts a card off, and No leaves the service running', a
   assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
 });
 
-test('stop with a Yes switches the watcher off for good, and the card waits for start', async () => {
+test('stop with a Yes switches the watcher off for good, and says that the card goes to Blocked', async () => {
   const t = await running({ answers: ['y'] });
   t.report(BUILDING);
   assert.equal(await main(['stop'], t.vm), 0);
   assert.deepEqual([t.state.enabled, t.state.active], [false, 'inactive']);
-  assert.match(
+  assert.equal(
     t.output(),
-    /Stopped: the watcher stays off until temper start, even after a reboot\.\nLINK-20 is picked/,
+    [
+      QUESTION,
+      'Stopped: the watcher stays off until temper start, even after a reboot.',
+      'LINK-20 goes to Blocked in Kaneo, and is not built again until you act on its NEEDS YOU comment.',
+    ].join('\n'),
   );
 });
 
@@ -311,7 +315,8 @@ test('stopping while a pull request is being opened says that, not that the card
     asks.output(),
     /^LINK-20's pull request is being opened and will be cut off\. Use temper pause to let it finish\. Stop now\?\n/,
   );
-  assert.doesNotMatch(asks.output(), /being built/);
+  assert.doesNotMatch(asks.output(), /being built|Blocked/);
+  assert.match(asks.output(), /\nLINK-20's pull request is opened once the watcher runs again\.$/);
   const refuses = await running({ tty: false });
   refuses.report(report);
   assert.equal(await main(['stop'], refuses.vm), 1);

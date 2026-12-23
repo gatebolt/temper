@@ -1,4 +1,3 @@
-import type { Versions } from '../relay.ts';
 import { readVersion, versionText } from '../version.ts';
 import { VersionChanged } from './refusals.ts';
 import type { Memo, Options } from './types.ts';
@@ -9,20 +8,6 @@ function newVersion(o: Options, m: Memo) {
   const onDisk = readVersion(o.pluginDir);
   return onDisk === m.version ? null : onDisk;
 }
-
-export function updatedWarning(o: Options, m: Memo) {
-  const to = newVersion(o, m);
-  return (
-    to &&
-    `⚠ temper was updated from ${versionText(m.version)} to ${to} while this session was running, so it may ` +
-      'have used files from both.'
-  );
-}
-
-export const versionsLine = (m: Memo, v: Versions | null) =>
-  `temper ${versionText(m.version)}, ` +
-  `Claude Code ${versionText(v?.claude)}, Superpowers ${versionText(v?.superpowers)}, ` +
-  `Matt's skills ${versionText(v?.skills)}`;
 
 export function stopIfUpdated(o: Options, m: Memo) {
   const to = newVersion(o, m);

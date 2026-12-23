@@ -20,15 +20,12 @@ const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
 const STOP_MS = 60_000;
 const DEFAULT_LIMITS = {
-  fixRounds: 3,
   killGraceMs: KILL_GRACE_MS,
-  endGraceMs: 60_000,
   backoffMs: 65_000,
   backoffMaxMs: 600_000,
   refusalWaitMs: 300_000,
   stopMs: STOP_MS,
   treeLimitBytes: TREE_LIMIT_BYTES,
-  quietMs: 5 * 60_000,
 };
 const memos = new WeakMap<WatchOptions, Memo>();
 
@@ -76,16 +73,14 @@ function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeo
   };
 }
 
-/** How often supervise looks: every 30 s, or sooner when a stall time is set. */
-export function supervisionTick(stallMs: number | null): number {
-  return stallMs === null ? 30_000 : Math.min(30_000, stallMs / 4);
-}
-
-// A settings file that can't be read is not a hiccup to wait out: nothing is built from it.
-function settingsOrRefusal(home: string) {
+// A settings file that can't be read is not a hiccup to wait out: nothing is built from it. A card being built is
+// finished first, with the settings as they were.
+function settingsOrRefusal(home: string, m: Memo) {
   try {
-    return readWatchSettings({ home });
+    m.settings = readWatchSettings({ home });
+    return m.settings;
   } catch (err) {
+    if (m.build !== null && m.settings !== null) return m.settings;
     throw new WatchRefused((err as Error).message);
   }
 }
@@ -96,7 +91,6 @@ function limitsFrom(given: Partial<Limits> | undefined, settings: WatchSettings)
   const settingsStallMs = settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
   limits.stallMs = given?.stallMs !== undefined ? given.stallMs : settingsStallMs;
   limits.cardCostLimitUsd = given?.cardCostLimitUsd !== undefined ? given.cardCostLimitUsd : settings.cardCostLimitUsd;
-  limits.tickMs ??= supervisionTick(limits.stallMs);
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   return limits;
 }
@@ -118,7 +112,7 @@ function bindToMemo(o: Options, m: Memo) {
 export function resolveOptions(opts: WatchOptions, m: Memo): Options {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
-  const settings = settingsOrRefusal(home);
+  const settings = settingsOrRefusal(home, m);
   const o = {
     pluginDir: ROOT,
     env,
@@ -150,7 +144,8 @@ export function memoOf(opts: WatchOptions): Memo {
       safetyNet: null,
       safetyNetProblem: null,
       current: null,
-      session: null,
+      build: null,
+      settings: null,
       ctxs: null,
       timeEntries: new Map(),
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version,

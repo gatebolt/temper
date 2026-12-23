@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
@@ -7,11 +7,14 @@ import { SWAP_AFTER_MS } from '../lib/keys.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { ClaudeMissing } from '../lib/watch/refusals.ts';
 import { alive } from './helpers/alive.mjs';
-import { assertStopped, claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
+import {
+  assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+} from './helpers/build-checks.mjs';
 import {
   BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
 const KANEO_DOWN = new KaneoError({ status: 503, code: undefined, message: 'comments are refused' });
@@ -84,13 +87,30 @@ test("each session keeps its time entry, its line in sessions.jsonl and its plac
   assert.deepEqual(lines.map(({ session, ticket, costUsd, temper }) => ({ session, ticket, costUsd, temper })),
     ids.map((session) => ({ session, ticket: 'KAN-1', costUsd: COST, temper: '0.0.5' })));
   assert.match(lines[0].outcome, /^the Architect: /);
-  const entries = t.fake.state.timeEntries.map(({ description }) => description);
-  assert.deepEqual(entries, ids.map(() => 'temper: card session — tokens in 5 / out 7, $0.25'));
+  const entries = t.fake.state.timeEntries.map(({ description, userId }) => ({ description, userId }));
+  assert.deepEqual(entries, ids.map(() => ({ description: 'temper: card session — tokens in 5 / out 7, $0.25', userId: 'u_bot' })));
   const state = JSON.parse(readFileSync(join(t.o.paths.cards, 'KAN-1.json'), 'utf8'));
   assert.deepEqual(state.sessions, ids);
   assert.equal(state.costUsd, 2 * COST);
   assert.deepEqual(state.tokens, { input: 10, output: 14 });
   assert.equal(state.blocked, true);
+});
+
+test('events.log says when each role starts, how it ended and what it cost', async () => {
+  const t = await claimed({ work: { 'tech-lead card': [DONE] } });
+  await t.finish();
+  const said = t.posts.filter((line) => line.startsWith('KAN-1 watch: role '));
+  assert.equal(said.length, 4, said.join('\n'));
+  assert.match(said[0], /^KAN-1 watch: role started — the Architect, on \S+$/);
+  assert.match(said[1], /^KAN-1 watch: role ended — the Architect: .+, \$0\.25$/);
+  assert.match(said[2], /^KAN-1 watch: role started — the Tech lead, on \S+$/);
+  assert.equal(said[3], 'KAN-1 watch: role ended — the Tech lead: ended without a report, $0.25');
+});
+
+test('a role that crashes without a transcript ended at an unknown cost', async () => {
+  const t = await claimed({ work: { 'architect card': [{ exit: 3 }] } });
+  await t.finish();
+  assert.ok(t.posts.includes('KAN-1 watch: role ended — the Architect: stopped before it was done, cost unknown'), t.posts.join('\n'));
 });
 
 test('a tick never waits on a running role, whose note, label and STATUS are on the card by then', async () => {
@@ -370,6 +390,7 @@ describe('the user takes the card away while a role works', { concurrency: 3 }, 
   test('by deleting it: the role is stopped, its log is kept on the VM and nothing else is asked of Kaneo', async () => {
     const t = await claimed({ work: { 'architect card': [HANG] } });
     await t.untilRunning('architect card');
+    const dockerCallsBefore = t.dockerCalls().length;
     const [{ pid }] = t.ran();
     t.fake.state.tasks = [];
     const writes = t.fake.requests.filter(({ method, path }) => method !== 'GET' && !path.includes('/auth/')).length;
@@ -380,6 +401,7 @@ describe('the user takes the card away while a role works', { concurrency: 3 }, 
     assert.ok(existsSync(join(t.o.paths.state, 'transcripts', 'KAN-1', `${sessionIds(t)[0]}.jsonl`)));
     assert.ok(t.posts.some((line) => /KAN-1 watch: note — deleted from the board/.test(line)));
     assert.match(readFileSync(t.o.paths.sessions, 'utf8'), /deleted/);
+    assert.ok(containersWereLookedFor(t.dockerCalls().slice(dockerCallsBefore)));
   });
 });
 
@@ -441,7 +463,7 @@ describe('stop', { concurrency: 3 }, () => {
 });
 
 describe('the backup', { concurrency: 3 }, () => {
-  test('a push that GitHub refuses stops the role and the card, with the reason', async () => {
+  test("commits that somebody pushed stop the role and the card, with advice that keeps everybody's", async () => {
     const t = await claimed({ work: { 'architect card': [...GOOD_WORK['architect card'].slice(0, 2), HANG] } });
     await t.untilRunning('architect card');
     const [{ pid }] = t.ran();
@@ -450,8 +472,25 @@ describe('the backup', { concurrency: 3 }, () => {
     t.pushFiles({ 'other.txt': 'x' }, 'other');
     git(t.host.remote, 'update-ref', `refs/heads/${BRANCH}`, 'refs/heads/other');
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'two');
-    await assertStopped(t, /The card's commits could not be pushed to GitHub:\n```text\n.*rejected/);
+    await t.finish();
     assert.equal(alive(pid), false);
+    assert.equal(await t.column(), 'Blocked');
+    const [needsYou, ...others] = t.needsYou();
+    assert.deepEqual(others, []);
+    assert.match(needsYou, /The card's commits could not be pushed to GitHub:\n```text\n.*rejected/);
+    assert.ok(needsYou.includes(`\`${realpathSync(t.worktree)}\``), needsYou);
+    assert.match(needsYou, /`git -c core\.hooksPath=\/dev\/null -c credential\.helper='!gh auth git-credential' pull /);
+    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH}`));
+    assert.doesNotMatch(needsYou, /delete|merge it|pull request ready/);
+  });
+
+  test('a push that a rule on GitHub declines stops the card with the ordinary choice', async () => {
+    const t = await claimed({ work: { 'architect card': [HANG] } });
+    await t.untilRunning('architect card');
+    fakeBin(join(t.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\nexit 1\n');
+    git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'one');
+    await assertStopped(t, /could not be pushed to GitHub:\n```text\n.*pre-receive hook declined/);
+    assert.match(t.needsYou()[0], /start again: close its pull request, delete the branch/);
   });
 
   test('a branch that a role deleted stops the card', async () => {
@@ -462,7 +501,7 @@ describe('the backup', { concurrency: 3 }, () => {
   });
 
   test('GitHub out of reach never stops the role', async () => {
-    const t = await claimed({ work: { 'architect card': [...GOOD_WORK['architect card'].slice(0, 2), HANG] } });
+    const t = await claimed({ work: { 'architect card': [HANG] } });
     await t.untilRunning('architect card');
     const back = t.takeGithubDown();
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'one');

@@ -106,21 +106,6 @@ test('a running agent is ✗ once the build is finished', () => {
   assert.match(drawTree(t, { now: NOW, finished: true })[0]!, /^✗ A/);
 });
 
-test('cap keeps 99 lines and says how many agents are left', () => {
-  const t = tree(Array.from({ length: 150 }, (_, i) => node({ name: `a${i}` })));
-  const lines = drawTree(t, { now: NOW, maxLines: 100 });
-  assert.equal(lines.length, 100);
-  assert.equal(lines[98], '✓ a98 · 12 min · opus-5-5 · 48 calls');
-  assert.equal(lines[99], '… 51 more agents');
-});
-
-test('the cap excludes the header', () => {
-  const t = tree(Array.from({ length: 5 }, (_, i) => node({ name: `a${i}` })));
-  const lines = drawTree(t, { now: NOW, header: 'H', maxLines: 3 });
-  assert.deepEqual(lines.slice(0, 1).concat(lines.slice(-1)), ['H', '… 3 more agents']);
-  assert.equal(lines.length, 4);
-});
-
 test('the real nested fixture draws without ?', () => {
   clearTreeCache();
   const { sessionFile } = installFixture('nested', { configDir: tempDir('temper-tree-') });

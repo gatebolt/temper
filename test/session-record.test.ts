@@ -179,7 +179,7 @@ test('summary: a gap while an Agent call is open is not a silence', () => {
 test('summary: progress lines and commits make the timeline', () => {
   const sessionFile = withLines(
     say('12:40:00', 'Starting.\nbuild: task 1/3 — write the reader'),
-    bash('12:41:00', 'toolu_gates', 'temper-gates --cwd . --fresh'),
+    bash('12:41:00', 'toolu_gates', 'temper-gates --cwd .'),
     result('12:41:01', 'toolu_gates', 'check: gates — pnpm test: pass (12s)'),
     bash('12:42:00', 'toolu_commit', 'git commit -m "add thing"'),
     result('12:42:02', 'toolu_commit', '[feat/x a1b2c3d] add thing\n 1 file changed'),

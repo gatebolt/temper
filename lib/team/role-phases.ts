@@ -21,6 +21,7 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
   const team = { options: o, safetyNetDir: m.safetyNet as string, clone: ctx.clone, projectId: ctx.projectId };
   try {
     const session = await startRole(team, round.order);
+    o.post(`${card.ticket} watch: role started — ${workerInWords(round.step)}, on ${round.step.model}`);
     return { phase: { kind: 'running', round, session }, changes: { atWork: session } };
   } catch (err) {
     if (!(err instanceof RoleNotStarted) || failureForTheWatcher(err) !== null) throw err;

@@ -1,5 +1,6 @@
 import { HostError } from '../githost/github.ts';
 import { ClaudeMissing } from '../watch/refusals.ts';
+import { waitsFor } from './core/ticket/story-changes.ts';
 import { RoleNotStarted } from './role-session.ts';
 import { isKaneoFailure, refusedForGood } from './ticket-writer.ts';
 
@@ -17,6 +18,5 @@ function isOutOfReach(err: unknown): boolean {
 
 export function waitingInWords(failure: unknown, reason: string): string {
   if (failure instanceof ClaudeMissing) return `temper cannot go on: ${reason}`;
-  const service = isKaneoFailure(failure) ? 'Kaneo' : 'GitHub';
-  return `temper waits for ${service}, and tries again at every poll: ${reason}`;
+  return waitsFor(isKaneoFailure(failure) ? 'Kaneo' : 'GitHub', reason);
 }

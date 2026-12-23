@@ -6,14 +6,10 @@ export class UsageError extends Error {
 }
 
 // An empty `required` flag counts as missing.
-export function parseFlags(
-  argv: string[],
-  { booleans = [], required = [] }: { booleans?: string[]; required?: string[] } = {},
-) {
-  const flags: Record<string, string | boolean> = {};
+export function parseFlags(argv: string[], { required = [] }: { required?: string[] } = {}) {
+  const flags: Record<string, string> = {};
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i].startsWith('--') ? argv[i].slice(2) : null;
-    if (name !== null && booleans.includes(name)) { flags[name] = true; continue; }
     if (name === null || argv[i + 1] === undefined) throw new UsageError(`unexpected argument ${argv[i]}`);
     flags[name] = argv[i + 1];
     i += 1;

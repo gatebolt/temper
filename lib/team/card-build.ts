@@ -7,7 +7,7 @@ import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket } from './card-ticket.ts';
 import type { CardNames } from './card-worktree.ts';
-import { isWhereTemperPutIt, pushCommits } from './closing.ts';
+import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { workerInWords } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -24,11 +24,17 @@ import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardBuild = {
   readonly card: Card;
+  readonly claimedOn: Ctx;
   backUp(): Promise<void>;
   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
   stop(ctx: Ctx, why: NeedsYou): Promise<void>;
+  // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
+  letGo(ctx: Ctx, why: string): Promise<void>;
   // Whether a role or an install, or anything one of them started, is still there.
   isRunning(): boolean;
+  isFinished(): boolean;
+  // Whether the card is finished and nothing that it started is left.
+  isOver(): boolean;
   current(): CurrentCard;
 };
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
@@ -40,9 +46,14 @@ const ON_THE_WAY_OUT: readonly Phase['kind'][] = ['not-started', 'ended', 'savin
 
 export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts: CardFacts): CardBuild {
   const build = newBuild(o, m, ctx, card, facts);
+  const isRunning = () => build.atWork?.running() ?? false;
+  const isFinished = () => build.phase.kind === 'finished';
   return {
     card,
-    isRunning: () => build.atWork?.running() ?? false,
+    claimedOn: ctx,
+    isRunning,
+    isFinished,
+    isOver: () => isFinished() && !isRunning(),
     current: () => ({
       ticket: card.ticket,
       phase: phaseInWords(build.phase),
@@ -50,7 +61,8 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
     }),
     backUp: async () => backUpWhileBuilding(build),
     tick: (newest) => tick(build, newest),
-    stop: (newest, why) => stopNow(build, newest, why),
+    stop: (newest, needs) => stopNow(build, newest, { kind: 'block', needs }),
+    letGo: (newest, why) => stopNow(build, newest, { kind: 'leave', why }),
   };
 }
 
@@ -83,14 +95,15 @@ function backUpWhileBuilding(build: Build): void {
   const { o, card, branch, phase } = build;
   // The closing makes the last push itself.
   if (RELEASES_THE_CARD.includes(phase.kind)) return;
-  const { prUrl, waiting, refused } = pushCommits(build);
+  const { prUrl, waiting, refused, othersPushed } = pushCommits(build);
   build.prUrl = prUrl;
   if (waiting !== null) {
     o.noteOnce(`${card.ticket} watch: note — the newest commits are not on GitHub yet: ${waiting}`);
   }
   if (refused === null) return;
   const happened = withDetails("The card's commits could not be pushed to GitHub", [refused]);
-  build.ending ??= { kind: 'block', needs: stopped(happened, branch) };
+  const needs = othersPushed ? keepEverybodysCommits(build, happened) : stopped(happened, branch);
+  build.ending ??= { kind: 'block', needs };
 }
 
 async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
@@ -100,12 +113,12 @@ async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'f
   return goOn(build, ctx);
 }
 
-async function stopNow(build: Build, ctx: Ctx, why: NeedsYou): Promise<void> {
+async function stopNow(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   if (build.phase.kind === 'finished') return;
   // Before Kaneo is asked anything, as it may not answer.
   await stopWhoeverIsAtWork(build.phase);
-  if (await isOutOfItsHands(build, ctx)) return;
-  await startEnding(build, ctx, build.ending ?? { kind: 'block', needs: why });
+  if (await isOutOfItsHands(build, ctx, columnOrLastKnown)) return;
+  await startEnding(build, ctx, ending.kind === 'leave' ? ending : (build.ending ?? ending));
   while (!RELEASES_THE_CARD.includes(build.phase.kind)) {
     try {
       enter(build, await advance(build, ctx, { isLastChance: true }));
@@ -117,7 +130,7 @@ async function stopNow(build: Build, ctx: Ctx, why: NeedsYou): Promise<void> {
 }
 
 // Whether the card was deleted or handed over, which finishes the build. A card the user moved gets its ending.
-async function isOutOfItsHands(build: Build, ctx: Ctx): Promise<boolean> {
+async function isOutOfItsHands(build: Build, ctx: Ctx, readColumn = columnOnBoard): Promise<boolean> {
   const { card, phase, ticket } = build;
   const listed = ctx.cards.find(({ id }) => id === card.id);
   if (phase.kind === 'handing-over' && listed !== undefined && isHandedOver(listed)) {
@@ -126,13 +139,26 @@ async function isOutOfItsHands(build: Build, ctx: Ctx): Promise<boolean> {
     return true;
   }
   // A listing comes in pages, and a card can fall between two of them.
-  const column = listed?.column ?? (await ctx.board.columnOf(card.id));
+  const column = listed?.column ?? (await readColumn(build, ctx));
   if (column === null) {
     await finishDeletedCard(build, ctx);
     return true;
   }
-  if (!isWhereTemperPutIt(build, column)) build.ending = { kind: 'leave', column };
+  if (!isWhereTemperPutIt(build, column)) build.ending = movedTo(column);
   return false;
+}
+
+const columnOnBoard = ({ card }: Build, ctx: Ctx): Promise<string | null> => ctx.board.columnOf(card.id);
+
+// For a stop, which saves the role's history whether Kaneo answers or not. The closing reads the column again.
+async function columnOrLastKnown(build: Build, ctx: Ctx): Promise<string | null> {
+  const { o, card, column } = build;
+  try {
+    return await columnOnBoard(build, ctx);
+  } catch (err) {
+    o.post(`${card.ticket} watch: note — could not read which column the card is in: ${reasonOf(err, o)}`);
+    return column;
+  }
 }
 
 async function goOn(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {

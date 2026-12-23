@@ -24,17 +24,17 @@ test('an empty store has no records', () => {
 test('track records a pr waiting on ci, and persists it', () => {
   prStore(file).track(rec());
   const prs = prStore(file);
-  assert.deepEqual(prs.get('c1'), { ...rec(), ciTries: 0, phase: 'ci' });
+  assert.deepEqual(prs.get('c1'), { ...rec(), phase: 'ci' });
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1);
   assert.deepEqual(readdirSync(join(tmp, 'state')), ['prs.json'], 'no temp file is left');
 });
 
-test('tracking a card again keeps its fix tries and waits on ci again', () => {
+test('tracking a card again waits on ci again, keeping what is known but the empty checks', () => {
   const prs = prStore(file);
   prs.track(rec());
-  prs.update('c1', { ciTries: 1, phase: 'review' });
+  prs.update('c1', { hasUnpushedCommits: true, noneSeen: 1, phase: 'review' });
   prs.track(rec({ number: 7 }));
-  assert.deepEqual(prs.all(), [{ ...rec(), ciTries: 1, phase: 'ci' }]);
+  assert.deepEqual(prs.all(), [{ ...rec(), hasUnpushedCommits: true, phase: 'ci' }]);
 });
 
 test('a draft is tracked as building, and tracking it again without a phase waits on ci', () => {

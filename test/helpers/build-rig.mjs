@@ -25,7 +25,7 @@ export const SECRET = 'hunter-"2"-secret';
 export const TITLE = 'Export csv';
 export const BRANCH = 'feat/KAN-1-export-csv';
 export const DESCRIPTION = 'Export the rows.\n\n## Acceptance criteria\n\n- [ ] C1: a header row\n- [ ] C2: commas are quoted\n';
-const GATE = 'node --version';
+export const GATE = 'node --version';
 export const REPO_FILES = {
   'README.md': '# a repo\n',
   '.claude/temper.md': `- Install: none\n- Gates: ${GATE}\n`,
@@ -58,6 +58,10 @@ const plan = `### Task 1: Export the rows
 - Tests: ${TEST}
 - Criteria: C1, C2`;
 
+const checkWith = (gate) => [
+  bash(gate), report(0, ['gates:\n- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', `gates:\n- ${gate} — it runs`]),
+];
+
 // Every role does its job, and its report is its example with the problem taken out.
 export const GOOD_WORK = {
   'architect card': [
@@ -78,9 +82,17 @@ export const GOOD_WORK = {
   'qa card': [
     report(0, ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none']),
   ],
-  'check card': [bash(GATE), report(0, ['gates:\n- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', `gates:\n- ${GATE} — it runs`])],
+  'check card': checkWith(GATE),
 };
 const sessionOf = (worker, actions) => [...skillsOf(worker.split(' ')[0]), ...actions, DONE];
+
+// What the fake claude does as each role of a card's team. `work` replaces a role's actions, as in { 'engineer 1': [...] }.
+export function teamScript(ticket, { work = {}, gate = GATE } = {}) {
+  const good = { ...GOOD_WORK, 'check card': checkWith(gate) };
+  return Object.fromEntries(
+    Object.entries(good).map(([worker, actions]) => [`${ticket} ${worker}`, work[worker] ?? sessionOf(worker, actions)]),
+  );
+}
 
 let claude;
 const open = new Set();
@@ -186,9 +198,7 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
   });
   await o.keys.start();
   o.client = o.keys.client();
-  watcher.script(Object.fromEntries(
-    Object.entries(GOOD_WORK).map(([worker, good]) => [`KAN-1 ${worker}`, work[worker] ?? sessionOf(worker, good)]),
-  ));
+  watcher.script(teamScript('KAN-1', { work }));
   const board = createBoard({ client: o.client, projectId: project.id, workspaceId: 'ws1', events: o.post,
     fetch: (...args) => t.fetch(...args) });
   const ctx = { ...repo.ctx, host: github.host, board, projectId: project.id, workspaceId: 'ws1', name: 'KAN', cards: [] };

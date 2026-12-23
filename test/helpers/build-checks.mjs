@@ -10,6 +10,8 @@ export async function claimed(options) {
 }
 
 export const sessionIds = (t) => t.ran().map(({ argv }) => argv[argv.indexOf('--session-id') + 1]);
+export const containersWereLookedFor = (dockerCalls) =>
+  dockerCalls.some((call) => call.startsWith('ps ') && call.includes('com.docker.compose.project=temper-kan-1-card'));
 export const count = (text, part) => text.split(part).length - 1;
 
 export async function assertStopped(t, reason) {

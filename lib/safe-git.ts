@@ -1,10 +1,9 @@
 // Card sessions can write .git, so refuse a repo whose config names a program to run.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { githubRepoOf } from './board.ts';
 
 // No automatic maintenance: its worktree prune (newer git, after a fetch or commit) follows a symlink a card
@@ -80,18 +79,13 @@ export function requireRepoArgs(args: string[]) {
   return args;
 }
 
-// Every git the runner starts goes through here or runGitAsync, which ignore global and system config whatever
+// Every git the runner starts goes through here, which ignores global and system config whatever
 // env is given: none of the user's config, nor a credential helper or proxy in it, reaches the watcher's git.
 // Returns stdout untrimmed.
 type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number; encoding?: BufferEncoding };
 export const runGit = (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
   execFileSync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { ...env, ...NO_USER_CONFIG } });
-
-const execFileAsync = promisify(execFile);
-export const runGitAsync = async (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
-  (await execFileAsync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
-    { encoding: 'utf8', ...opts, env: { ...env, ...NO_USER_CONFIG } })).stdout;
 
 // The one read of the user's global config, outside any repo: an identity key (user.name, user.email), or ''.
 export function globalGitConfig(key: string, env: NodeJS.ProcessEnv = process.env) {
@@ -125,8 +119,7 @@ export function cloneProblem(clone: string, main: string) {
   return null;
 }
 
-// Named as skills/card names a card's branch: <kind>/<ticket>-<slug>, as in feat/KAN-12-thing, never kan-12 or
-// feat/kan-123-other.
+// A card's branch: <kind>/<ticket>-<slug>, as in feat/KAN-12-thing, never kan-12 or feat/kan-123-other.
 export const isTicketBranch = (branch: string, ticket: string) =>
   new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i').test(branch);
 

@@ -23,6 +23,8 @@ export type EndedFacts = {
 type Section = { title: string; explanation: string; entries: Entry[] };
 
 const BLANK_LINE = '\n\n';
+const REPORTS_TITLE = '📄 **REPORTS**';
+const BUILD_STARTED = ' — build started ';
 const LATER_PART = ', part ';
 const HIGHEST_PART_NUMBER = 9_999;
 const UNKNOWN = 'unknown';
@@ -36,6 +38,19 @@ export function ticketComments(story: CardStory, room: number): TicketComment[] 
 
 export function isLaterPartOf(heading: string, line: string): boolean {
   return line.startsWith(`${heading}${LATER_PART}`) && /^\d+$/.test(line.slice(heading.length + LATER_PART.length));
+}
+
+// `buildStarted` sorts as text in the order of time.
+export function reportsHeading(line: string): { buildStarted: string; part: number } | null {
+  const start = `${REPORTS_TITLE}${BUILD_STARTED}`;
+  if (!line.startsWith(start)) return null;
+  const [buildStarted, part] = line.slice(start.length).split(LATER_PART);
+  return { buildStarted, part: Number(part ?? 1) };
+}
+
+export function attachedLink(line: string): Link | null {
+  const [, name, url] = /^Attached: \[(.+)\]\((.+)\)$/.exec(line) ?? [];
+  return name === undefined ? null : { name, url };
 }
 
 export function sessionEnding(ended: EndedFacts): string[] {
@@ -138,7 +153,7 @@ function notesSection({ startedAt, notes }: CardStory): Section {
 
 function reportsSection({ startedAt, reports }: CardStory): Section {
   return {
-    title: '📄 **REPORTS**',
+    title: REPORTS_TITLE,
     explanation: `What each role wrote back, in full, and how its session ended. ${TIMES}`,
     entries: reports.map(({ at, from, text, ending, links }) =>
       messageEntry(`${timeOf(at, startedAt)}, from ${from}`, text, 'report', [
@@ -178,7 +193,7 @@ function linkPassages(links: readonly Link[]): Passage[] {
 
 function sectionComments({ title, explanation, entries }: Section, startedAt: number, room: number): TicketComment[] {
   const headingOf = (part: number) =>
-    `${title} — build started ${dateAndTime(startedAt)} UTC${part === 1 ? '' : `${LATER_PART}${part}`}`;
+    `${title}${BUILD_STARTED}${dateAndTime(startedAt)} UTC${part === 1 ? '' : `${LATER_PART}${part}`}`;
   const commentOf = (body: string, part: number): TicketComment => {
     const heading = headingOf(part);
     return { heading, text: `${heading}\n${explanation}${BLANK_LINE}${body}` };

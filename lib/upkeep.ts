@@ -8,8 +8,16 @@ import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.t
 import { statePaths } from './paths.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { runGit, safeGit } from './safe-git.ts';
+import { pullRequestStopped, withDetails } from './team/core/decisions/stops.ts';
+import { pullRequestEnded, readyToMerge, waitsForChecks } from './team/core/ticket/story-changes.ts';
+import { redact } from './events.ts';
+import { withJsonForms } from './transcripts.ts';
+import type { CardSpeaker } from './watch/card-speaker.ts';
 import { COLUMN, LABEL } from './workflow.ts';
 import { withTrailers } from './conventional.ts';
+
+// What a comment has room for, with the words around it.
+const CI_LOG_KEPT = 9_000;
 
 // A fence longer than any run of backticks in the log, so the log can't close it.
 function fenced(text: string) {
@@ -22,10 +30,13 @@ function hasBranch(clone: string, branch: string) {
   try { safeGit(clone, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
 }
 
+type CleanUp = { clone: string; host: GitHost; say: (what: string) => void; hasUnpushedCommits: boolean };
+
 // The PR's local worktree and branch go once it is merged or closed.
-function cleanUp({ clone, host, say }: { clone: string; host: GitHost; say: (what: string) => void }, branch: string) {
+function cleanUp({ clone, host, say, hasUnpushedCommits }: CleanUp, branch: string) {
   const step = (name: string, what: string) => say(`${name} — ${what}`);
   removeWorktree({ clone, host, step }, branch);
+  if (hasUnpushedCommits) return step('clone', `${branch} is kept: its newest commits are not on GitHub`);
   if (hasBranch(clone, branch)) deleteBranch({ clone, host, step }, branch);
 }
 
@@ -76,56 +87,66 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
 }
 
 export type UpkeepResult =
-  'done' | 'backlog' | 'review' | 'fix' | 'blocked' | 'conflict' | 'waiting' | 'updated' | 'skipped';
+  'done' | 'backlog' | 'review' | 'blocked' | 'waiting' | 'updated' | 'skipped';
 
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
 // moved, and fetches into a scratch clone only when it has.
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
-// Returns what it did: 'done' | 'backlog' | 'review' | 'fix' | 'blocked' | 'conflict' | 'waiting' | 'updated' |
-// 'skipped'.
+// `stopBuild(why)` stops the team that is still building the card, if there is one.
 export async function upkeepPr({
-  rec, board, host, clone, prs, home = os.homedir(), events = () => {}, maxCiTries = 2, sessions = [], handBack = async () => {},
-}: {
+  rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
+  handBack = async () => {}, stopBuild = async () => {},
+}: CardSpeaker & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
-  events?: (line: string) => void; maxCiTries?: number; sessions?: string[]; handBack?: (card: Card) => Promise<void>;
+  events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
+  handBack?: (card: Card) => Promise<void>;
+  stopBuild?: (why: string) => Promise<void>;
 }): Promise<UpkeepResult> {
   const card = await board.getCard(rec.cardId);
   const say = (what: string) => events(`${card.ticket} upkeep: ${what}`);
-  const fixing = (changes: Partial<PrRecord> = {}) => prs.update(rec.cardId, { ...changes, phase: 'fixing', noneSeen: 0 });
+  const leaveToUser = async (happened: string) => {
+    await block(card, pullRequestStopped(happened, rec.branch));
+    prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
+  };
 
-  // Merged or closed wins over anything else, a fix under way included.
+  // Merged or closed wins over anything else, a build under way included.
   const state = host.prState(rec.number);
   if (state === 'merged' || state === 'closed') {
     const merged = state === 'merged';
     const to = merged ? COLUMN.done : COLUMN.backlog;
+    await stopBuild(`its pull request was ${state}`);
+    await tell(card, pullRequestEnded(state));
+    // Before the move, or landing would give the move as the reason why temper stopped.
+    if (card.labels.includes(LABEL.readyToLand)) await board.unlabel(card.id, LABEL.readyToLand);
     if (card.column !== to) {
       await board.moveCard(card.id, to, merged ? `Merged: ${rec.url}` : `PR closed without merging: ${rec.url}`);
     }
-    cleanUp({ clone, host, say }, rec.branch);
+    // Asked again, as stopping the build made its last push.
+    const { phase, hasUnpushedCommits = phase === 'building' } = prs.get(rec.cardId) ?? rec;
+    cleanUp({ clone, host, say, hasUnpushedCommits }, rec.branch);
     prs.drop(rec.cardId);
     say(`${state} — ${rec.url}`);
     return merged ? 'done' : 'backlog';
   }
 
-  // A draft being built, a fix under way, a PR left to the user, or a land waiting: the land puts the PR on CI.
-  if (['building', 'fixing', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
+  // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
+  if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
   const main = host.defaultBranch();
-  const merge = mainIsIn(host.mirror, main, rec.branch) ? 'current' : mergeMain({ rec, ticket: card.ticket, sessions, host, clone, home, main });
+  const merge = mainIsIn(host.mirror, main, rec.branch)
+    ? 'current'
+    : mergeMain({ rec, ticket: card.ticket, sessions, host, clone, home, main });
   if (merge === 'updated') {
     prs.update(rec.cardId, { phase: 'ci', noneSeen: 0 });
+    await tell(card, waitsForChecks(rec.url));
     say(`merged ${main} into ${rec.branch}`);
     return 'updated';
   }
   if (Array.isArray(merge)) {
-    await board.comment(card.id, `Conflict: merging ${main} into ${rec.branch} conflicts in ${merge.join(', ')}`);
-    if (card.column !== COLUMN.inProgress) {
-      await board.moveCard(card.id, COLUMN.inProgress, `Merging ${main} into ${rec.branch} conflicts`);
-    }
-    fixing();
-    say(`conflict with ${main}`);
-    return 'conflict';
+    await leaveToUser(withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge));
+    say(`conflict with ${main} — blocked`);
+    return 'blocked';
   }
 
   const checks = host.checks(rec.number);
@@ -136,24 +157,17 @@ export async function upkeepPr({
       await board.moveCard(card.id, COLUMN.inReview, `PR: ${rec.url} — ${checks === 'green' ? 'CI green' : 'no CI'}`);
       await handBack(card);
     }
+    await tell(card, readyToMerge());
     prs.update(rec.cardId, { phase: 'review', noneSeen: 0 });
     return 'review';
   }
   if (noneSeen !== (rec.noneSeen ?? 0)) prs.update(rec.cardId, { noneSeen });
   if (checks === 'red') {
-    const tries = rec.ciTries ?? 0;
-    if (tries < maxCiTries) {
-      await board.comment(card.id, `CI failed:\n\n${fenced(host.failedLog(rec.branch))}`);
-      await board.moveCard(card.id, COLUMN.inProgress, `CI red: fix try ${tries + 1} of ${maxCiTries}`);
-      fixing({ ciTries: tries + 1 });
-      say(`CI red — fix try ${tries + 1} of ${maxCiTries}`);
-      return 'fix';
-    }
-    // Left for the user: it is not checked again until it is landed again, merged or closed.
-    await board.moveCard(card.id, COLUMN.blocked, `Needs you: CI still red after ${tries} fix tries: ${rec.url}`);
-    await handBack(card);
-    prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
-    say('CI still red — blocked');
+    // Its end is what says why, so it goes in a comment of its own: NEEDS YOU keeps the start of a long text.
+    const log = redact(host.failedLog(rec.branch), withJsonForms(secrets()));
+    await board.comment(card.id, `CI failed:\n\n${fenced(log.slice(-CI_LOG_KEPT))}`);
+    await leaveToUser(`CI failed on the pull request ${rec.url}. The end of its log is in the comment above.`);
+    say('CI red — blocked');
     return 'blocked';
   }
   return 'waiting';

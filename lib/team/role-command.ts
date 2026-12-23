@@ -47,7 +47,6 @@ export function roleCommand(
     settingsFile: files.settings,
     safetyNetDir,
     sessionKeyFile: keyFile,
-    boardAccess: 'read',
     snapshots: { worktree, file: files.snapshots },
   });
   return {

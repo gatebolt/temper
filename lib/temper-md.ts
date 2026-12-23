@@ -22,9 +22,3 @@ export const GATE_TIMEOUT_MS = 20 * 60_000;
 
 export const boardValue = (text: string) => field(text, 'Board');
 export const githubValue = (text: string) => field(text, 'GitHub');
-
-export const riskyPathsValue = (text: string) => field(text, 'Risky paths');
-
-// The globs of a Risky paths: value: split on "; ", each " (note)" dropped; `none` and empty entries are no globs.
-export const riskyGlobs = (value: string) =>
-  value.split('; ').map((g) => g.replace(/\s*\(.*\)\s*$/, '').trim()).filter((g) => g && g !== 'none');

@@ -19,7 +19,7 @@ export function noteUntyped(o: Options, m: Memo, cards: Card[]) {
 
 // A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
 export async function openBoards(o: CycleOptions, m: Memo) {
-  const boards = await listedBoards(o);
+  const boards = await listedBoards(o, m);
   const ctxs: Ctx[] = [];
   for (const project of boards) {
     const ctx = await openBoard(o, m, project);
@@ -29,8 +29,10 @@ export async function openBoards(o: CycleOptions, m: Memo) {
   return ctxs;
 }
 
-async function listedBoards(o: CycleOptions) {
+async function listedBoards(o: CycleOptions, m: Memo) {
   const { boards, problems } = resolveWatchList(o.watch, await listSeen(o.client));
+  // A card being built is finished first.
+  if (m.build !== null) return boards;
   for (const problem of problems) o.post(`watch: bad entry — ${problem}`);
   if (problems.length) {
     const n = problems.length;

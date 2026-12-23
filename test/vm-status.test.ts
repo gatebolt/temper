@@ -144,7 +144,7 @@ describe('the Limits line', { concurrency: 4 }, () => {
     const t = await healthy();
     writeWatchKey(t.home, 'stallMinutes', 30);
     writeWatchKey(t.home, 'cardCostLimitUsd', 40);
-    assert.equal(await limitsLine(t), 'Limits: stall 30 min, cost $40.00 — temper limits changes them');
+    assert.equal(await limitsLine(t), 'Limits: stall 30 min (no effect yet), cost $40.00 — temper limits changes them');
   });
 
   test("status says unknown when watch.json can't be read", async () => {
@@ -1180,7 +1180,7 @@ test('stopped on purpose: only a warning, and what the watcher last reported is 
   assert.equal(
     nowOf(text),
     `Now, as the watcher last reported at 11:59
-  Building:  nothing; LINK-20 is picked up again after temper start
+  Building:  nothing; LINK-20 was cut off, and waits for you in Blocked after temper start
   Next:      LINK-21, LINK-22
   Open PRs:  LINK-16, waiting for your review
   Blocked:   LINK-18`,
@@ -1190,6 +1190,15 @@ test('stopped on purpose: only a warning, and what the watcher last reported is 
   t.vm.out('--');
   await main(['status'], t.vm);
   assert.ok(t.output().includes(`--\ntemper ${VERSION}   stopped, and paused since 12:00\n`));
+});
+
+test('stopped while a pull request was being opened: it is opened once the watcher runs again', async () => {
+  const t = await healthy();
+  t.state.active = 'inactive';
+  t.state.enabled = false;
+  t.report({ ...REPORT, current: { ...REPORT.current, phase: 'land' } });
+  const { text } = await status(t);
+  assert.match(text, /Building: {2}nothing; LINK-20's pull request is opened once the watcher runs again\n/);
 });
 
 test('restarting after a version change is only a warning', async () => {
@@ -1364,13 +1373,7 @@ test('what is open, in plain words', async () => {
   t.report({
     ...REPORT,
     current: { ticket: 'LINK-20', phase: 'land', startedAt: '2026-12-17T10:30:00.000Z' },
-    prs: [
-      pr('LINK-1', 'ci'),
-      pr('LINK-2', 'fixing'),
-      pr('LINK-3', 'blocked'),
-      pr('LINK-20', 'building'),
-      pr(null, 'review'),
-    ],
+    prs: [pr('LINK-1', 'ci'), pr('LINK-3', 'blocked'), pr('LINK-20', 'building'), pr(null, 'review')],
     blocked: [],
     paused: ['LINK-9'],
   });
@@ -1380,7 +1383,6 @@ test('what is open, in plain words', async () => {
   Building:  LINK-20 (opening its pull request), 1 h 30 min
   Next:      LINK-21, LINK-22
   Open PRs:  LINK-1, waiting for CI
-             LINK-2, being fixed
              LINK-3, needs you: its card is Blocked
              LINK-20, being built
              https://github.com/a/b/pull/3, waiting for your review

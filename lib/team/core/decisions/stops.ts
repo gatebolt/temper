@@ -20,6 +20,9 @@ const LATER_TYPES = new Map([
   ['spike', 'a Spike'],
 ]);
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
+// The clone's hooks are off, as a role can write them.
+const GIT_WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
+const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
   happened:
     'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
@@ -39,6 +42,36 @@ export function stopped(happened: string, branch: string): NeedsYou {
 
 export function notStarted(happened: string): NeedsYou {
   return { happened, options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF] };
+}
+
+export function pullRequestStopped(happened: string, branch: string): NeedsYou {
+  return {
+    happened,
+    options: [
+      `fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`,
+      `close the pull request, and temper moves the card to ${COLUMN.backlog}`,
+    ],
+  };
+}
+
+export function othersPushed(happened: string, branch: string, worktree: string | null): NeedsYou {
+  const landIt = `mark its pull request ready, or open one if there is none, merge it and move the card to ${COLUMN.done}`;
+  return { happened, options: [`${keepEverybodysCommits(branch, worktree)}, then ${landIt}`] };
+}
+
+export function othersPushedWhileBuilding(happened: string, branch: string, worktree: string | null): NeedsYou {
+  return {
+    happened,
+    options: [`${keepEverybodysCommits(branch, worktree)}, then ${finishFrom(`the branch ${branch}`)}`],
+  };
+}
+
+export function halfBuiltNotFollowed(happened: string, branch: string): NeedsYou {
+  return { ...stopped(happened, branch), also: ["temper's clone may hold newer commits than GitHub."] };
+}
+
+export function pullRequestNotFollowed(happened: string): NeedsYou {
+  return { happened, options: [`put that right, then ${FOLLOWED_AGAIN}`] };
 }
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
@@ -70,9 +103,25 @@ function columnProblem(column: string): NeedsYou | null {
   };
 }
 
+function keepEverybodysCommits(branch: string, worktree: string | null): string {
+  const folder =
+    worktree === null
+      ? `a worktree of ${branch} that you make in temper's clone`
+      : `the card's worktree \`${worktree}\``;
+  return (
+    `keep both: on the watcher's machine, as the watcher's user, in ${folder}, ` +
+    `run \`${GIT_WITH_GH_LOGIN} pull --no-rebase origin ${branch}\` and ` +
+    `\`${GIT_WITH_GH_LOGIN} push origin ${branch}\``
+  );
+}
+
+function finishFrom(branch: string): string {
+  return `finish it yourself from ${branch}`;
+}
+
 function finishOrStartAgain(branch: string): NeedsYou['options'] {
   return [
-    `finish it yourself from ${branch}`,
+    finishFrom(branch),
     `start again: close its pull request, delete ${branch} on GitHub and in temper's clone, then move the card to ${COLUMN.ready}`,
   ];
 }

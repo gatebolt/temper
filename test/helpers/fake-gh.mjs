@@ -40,6 +40,11 @@ else if (a === 'pr' && b === 'list') {
   // state.answerLost: the pull request is made, but its url is not printed.
   if (!state.answerLost) out(url + '\\n');
 } else if (a === 'pr' && b === 'ready') {
+  if (pr().state !== 'OPEN') {
+    process.stderr.write('X Pull request ' + opt('--repo') + '#' + argv[2] + ' is closed. '
+      + 'Only draft pull requests can be marked as "ready for review"\\n');
+    process.exit(1);
+  }
   pr().draft = false;
   save();
 } else if (a === 'pr' && b === 'view') out({ state: pr().state });

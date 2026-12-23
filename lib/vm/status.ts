@@ -25,6 +25,7 @@ import type { ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { localTime } from './control.ts';
 import { eventText, lastEvents } from './events.ts';
+import { said } from './limits-command.ts';
 import { holderName, lockHolder } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy, readPause } from './pause.ts';
@@ -43,7 +44,6 @@ const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
   building: 'being built',
   ci: 'waiting for CI',
   review: 'waiting for your review',
-  fixing: 'being fixed',
   blocked: 'needs you: its card is Blocked',
 };
 
@@ -86,8 +86,8 @@ export function limitsLine(settings: LimitSettings | null): string {
   const { stallMinutes, cardCostLimitUsd } = settings;
   if (stallMinutes === null && cardCostLimitUsd === null)
     return 'Limits: stall off, cost off — temper limits sets them';
-  const stall = stallMinutes === null ? 'off' : `${stallMinutes} min`;
-  const cost = cardCostLimitUsd === null ? 'off' : `$${cardCostLimitUsd.toFixed(2)}`;
+  const stall = said('stall', stallMinutes);
+  const cost = said('cost', cardCostLimitUsd);
   return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;
 }
 
@@ -140,8 +140,13 @@ function minutesSince(vm: Vm, startedAt: string | undefined) {
 // The report is read from disk unchecked, so any field may be missing.
 function building(vm: Vm, current: Partial<CurrentCard> | null | undefined, state: ServiceState | null) {
   if (!current?.ticket) return 'nothing';
-  if (state === 'stopped') return `nothing; ${current.ticket} is picked up again after temper start`;
-  const phase = current.phase === 'land' ? 'opening its pull request' : current.phase;
+  const isLanding = current.phase === 'land';
+  if (state === 'stopped') {
+    return isLanding
+      ? `nothing; ${current.ticket}'s pull request is opened once the watcher runs again`
+      : `nothing; ${current.ticket} was cut off, and waits for you in Blocked after temper start`;
+  }
+  const phase = isLanding ? 'opening its pull request' : current.phase;
   return `${current.ticket}${phase ? ` (${phase})` : ''}${minutesSince(vm, current.startedAt)}`;
 }
 

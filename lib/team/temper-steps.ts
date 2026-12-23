@@ -7,6 +7,7 @@ import type { CardWorktree } from './card-worktree.ts';
 import type { AcceptedRound } from './core/decisions/next-step.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { reviewRecord } from './core/ticket/review-record.ts';
+import { runsTheGates } from './core/ticket/story-changes.ts';
 import { redacted } from './session-result.ts';
 
 type FinishedCard = {
@@ -16,8 +17,6 @@ type FinishedCard = {
   prUrl: string | null;
   rounds: readonly AcceptedRound[];
 };
-
-const HANDED_OVER = { now: 'the team is done, and temper runs the gates', next: 'you merge the pull request' };
 
 // `lastAtWork` is whoever could have changed the worktree since the last look, as in "the install".
 export function worktreeProblem(worktree: CardWorktree, lastAtWork: string): string | null {
@@ -35,7 +34,7 @@ export function mergeProblem(worktree: CardWorktree, base: string): string | nul
 // The label comes last: from then on the card is landing's.
 export async function handToLanding(o: Options, ctx: Ctx, { card, worktree, ticket, prUrl, rounds }: FinishedCard) {
   worktree.clearScratch();
-  await ticket.write({ ...HANDED_OVER, prUrl });
+  await ticket.write({ ...runsTheGates(), prUrl });
   const record = redacted(reviewRecord(rounds), o);
   await ctx.board.rewriteDescription(card, (description) => withSection(description, 'Review record', record));
   await ctx.board.label(card.id, LABEL.readyToLand);
@@ -45,4 +44,4 @@ export async function handToLanding(o: Options, ctx: Ctx, { card, worktree, tick
 // Kaneo made the label and its answer was lost: the card is landing's already, wherever landing put it.
 export const isHandedOver = ({ labels }: Card): boolean => labels.includes(LABEL.readyToLand);
 
-export const sayHandedOver = (ticket: CardTicket): Promise<boolean> => ticket.tryToWrite(HANDED_OVER);
+export const sayHandedOver = (ticket: CardTicket): Promise<boolean> => ticket.tryToWrite(runsTheGates());

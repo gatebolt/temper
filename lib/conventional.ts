@@ -2,7 +2,7 @@ export const TYPES = ['feat', 'fix', 'refactor', 'chore', 'docs', 'test', 'perf'
 
 // A squash merge makes the PR title main's history: an Improvement changes behaviour, so it is feat, and only a Chore,
 // which changes none, is refactor.
-export const CARD_TYPES: Record<string, string> = {
+const CARD_TYPES: Record<string, string> = {
   story: 'feat', improvement: 'feat', epic: 'feat', initiative: 'feat', bug: 'fix', chore: 'refactor', spike: 'chore',
 };
 

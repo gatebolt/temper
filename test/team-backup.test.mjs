@@ -15,8 +15,8 @@ const CARD = { id: 'card-1', ticket: 'KAN-12', title: 'Export the list as CSV', 
 const { branch: BRANCH } = cardNames(CARD);
 const URL = 'https://github.com/o/r/pull/1';
 const SECRET = 'ghp-"quoted"-secret';
-const SENT = { prUrl: URL, isPushed: true, waiting: null, refused: null };
-const NO_PR = { prUrl: null, isPushed: true, waiting: null, refused: null };
+const SENT = { prUrl: URL, isPushed: true, waiting: null, refused: null, othersPushed: false };
+const NO_PR = { prUrl: null, isPushed: true, waiting: null, refused: null, othersPushed: false };
 
 before(sealProcessEnv);
 
@@ -98,7 +98,6 @@ test('the first commit is pushed and opens one draft, tracked as being built', (
       url: URL,
       branch: BRANCH,
       kind: 'ticket',
-      ciTries: 0,
       phase: 'building',
     },
   ]);
@@ -143,7 +142,7 @@ test('while GitHub is down the commits wait, and the next run pushes them all', 
   takeGithubDown();
   const { waiting, ...rest } = cardBackup.run();
   assert.match(waiting, /remote\.git/);
-  assert.deepEqual(rest, { prUrl: null, isPushed: false, refused: null });
+  assert.deepEqual(rest, { prUrl: null, isPushed: false, refused: null, othersPushed: false });
   assert.deepEqual(ghCalls(), []);
   const newest = commit('b.txt');
   bringGithubBack();
@@ -168,10 +167,11 @@ test('a branch rewritten on GitHub is refused, and never pushed over', () => {
   const rewritten = git(ctx.host.remote, 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'rewritten');
   git(ctx.host.remote, 'update-ref', `refs/heads/${BRANCH}`, rewritten);
   commit('b.txt');
-  const { prUrl, waiting, refused } = cardBackup.run();
+  const { prUrl, waiting, refused, othersPushed } = cardBackup.run();
   assert.equal(prUrl, URL);
   assert.equal(waiting, null);
   assert.match(refused, /rejected/);
+  assert.equal(othersPushed, true);
   assert.equal(onGithub(), rewritten);
 });
 
@@ -184,7 +184,8 @@ error: GH013: a secret in README.md:4
 ${`found ${SECRET}\n`.repeat(200)}END
 exit 1
 `);
-  const { waiting, refused } = newBackup().run();
+  const { waiting, refused, othersPushed } = newBackup().run();
+  assert.equal(othersPushed, false);
   assert.equal(waiting, null);
   assert.match(refused, /declined\): error: GH013: a secret in README\.md:4 found \*\*\* found/);
   assert.doesNotMatch(refused, /ghp/);
@@ -210,7 +211,7 @@ test('any other failure to open the draft is tried again, with nothing new to pu
   setGithub({ fail: { 'pr create': `HTTP 502 for ${SECRET}` } });
   const cardBackup = newBackup();
   const first = commit('a.txt');
-  assert.deepEqual(cardBackup.run(), { prUrl: null, isPushed: true, waiting: 'HTTP 502 for ***', refused: null });
+  assert.deepEqual(cardBackup.run(), { prUrl: null, isPushed: true, waiting: 'HTTP 502 for ***', refused: null, othersPushed: false });
   assert.equal(onGithub(), first);
   setGithub({ fail: {} });
   assert.deepEqual(cardBackup.run(), SENT);

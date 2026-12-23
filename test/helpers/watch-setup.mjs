@@ -1,12 +1,16 @@
+import assert from 'node:assert/strict';
 import { afterEach } from 'node:test';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './hermetic.mjs';
 import { IDENTITY } from './board-fixture.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
+import { gate } from './role-rig.mjs';
 import { makeBare, makeRepo } from './git-fixture.mjs';
+import { DESCRIPTION, DONE, REPO_FILES, TITLE } from './build-rig.mjs';
 import { fakeClaude } from './fake-claude.mjs';
 import { fakeGh, fakeGhEnv } from './fake-gh.mjs';
 import { unstamp } from './events.mjs';
@@ -18,7 +22,10 @@ import { githubHost } from '../../lib/githost/github.ts';
 import { mirrorDir } from '../../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../../lib/safety-net.ts';
 import { runWatcher } from '../../lib/watch.ts';
+import { runCycle } from '../../lib/watch/cycle.ts';
+import { memoOf } from '../../lib/watch/options.ts';
 import { tempDir } from './temp-dir.ts';
+import { waitFor } from './wait-for.mjs';
 
 export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 export const TOKEN = 'tok-WATCH-SECRET-987';
@@ -47,7 +54,7 @@ afterEach(async () => { await fake?.close(); fake = undefined; });
 // workspace, where the bot is no member until the test says (`t.giveBot`).
 export async function setup({
   cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
-  appIn = 'ws1',
+  appIn = 'ws1', files = {},
 } = {}) {
   // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
   // limit is lifted with it.
@@ -89,7 +96,8 @@ export async function setup({
     await board.ensureColumns();
     const remote = makeBare(join(base, 'github', `${repo.replace('/', '-')}.git`));
     const seed = makeRepo(join(base, 'seeds', slug), { remote,
-      files: { 'README.md': `# ${repo}\n`, '.claude/temper.md': `# temper\n\n- Gates: ${gates}\n` } });
+      files: { ...REPO_FILES, 'README.md': `# ${repo}\n`, '.claude/temper.md': `# temper\n\n- Install: none\n- Gates: ${gates}\n`,
+        ...files } });
     git(['-C', seed, 'push', '-q', 'origin', 'main']);
     const stateFile = join(base, 'github', `gh-${i}.json`);
     const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile);
@@ -128,22 +136,22 @@ export async function setup({
   const clockFile = join(base, 'clock');
   const env = hermeticEnv(base, {
     PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), DOCKER_HOST: 'unix:///nonexistent/docker.sock',
-    FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: callLog, FAKE_CLOCK: clockFile, ...IDENTITY,
+    FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: callLog, ...IDENTITY,
   });
-  // Real time, plus whatever the fake claude has moved the fake clock on.
+  // Real time, plus whatever a test has moved the fake clock on.
   const started = Date.now();
   const fakeMs = () => (existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8') || 0) : 0);
   const opts = {
     home, env, claude, pluginDir: ROOT, perMinute: Infinity,
     hostFor: (repo) => hosts[repo],
-    limits: { stallMs: 10_000, fixRounds: 3, killGraceMs: 300, tickMs: 15, refusalWaitMs: 5, ...limits },
+    limits: { stallMs: 10_000, killGraceMs: 300, refusalWaitMs: 5, ...limits },
     pollMs: () => 5, sleep, now: () => started + (Date.now() - started) + fakeMs(), platform: 'linux',
     ...(land ? { land } : {}), ...(upkeep ? { upkeep } : {}),
   };
   const [kan, app] = boards;
   const cardOf = (key) => fake.state.tasks.find((x) => x.id === tasks[key].id);
   const boardOf = (key) => boards.find((b) => b.project.id === tasks[key].projectId).board;
-  return {
+  const t = {
     opts, base, home, state, keyFile, botFile, tasks, repos, hosts, env, kan, app, clockFile, client, giveBot,
     clone: (repo = 'o/app') => join(home, '.local', 'share', 'temper-watch', 'repos', ...repo.split('/')),
     events: () => (existsSync(join(state, 'events.log')) ? unstamp(readFileSync(join(state, 'events.log'), 'utf8')) : ''),
@@ -168,6 +176,12 @@ export async function setup({
         .moveCard(tasks[key].id, column);
     },
     assignee: (key) => cardOf(key).assigneeId ?? null,
+    // For what has to be seen between two steps of the watcher, with no request in between.
+    columnNow: (key) => fake.state.columns.find((c) => c.projectId === tasks[key].projectId && c.slug === cardOf(key).status).name,
+    labelsNow: (key) => fake.state.taskLabels.filter((l) => l.taskId === tasks[key].id).map(({ name }) => name),
+    comment: (key, title) => t.comments(key).filter((text) => text.includes(`**${title}**`)).join('\n'),
+    needsYou: (key) => t.comments(key).filter((text) => text.includes('**NEEDS YOU**')),
+    setGh: (changes, repo = 'o/app') => writeFileSync(repos[repo].stateFile, JSON.stringify({ ...t.ghState(repo), ...changes })),
     cardState: (ticket) => JSON.parse(readFileSync(join(state, 'cards', `${ticket}.json`), 'utf8')),
     status: () => JSON.parse(readFileSync(join(state, 'status.json'), 'utf8')),
     ghState: (repo = 'o/app') => JSON.parse(readFileSync(repos[repo].stateFile, 'utf8')),
@@ -175,32 +189,18 @@ export async function setup({
       try { return git(['--git-dir', repos[repo].remote, 'rev-parse', '--verify', '-q', ref]); } catch { return null; }
     },
   };
+  return t;
 }
 
-export const result = (usage = { input_tokens: 1, output_tokens: 1 }) => ({ result: usage });
-export const ready = [{ label: 'ready-to-land' }, result()];
-export const done = [{ move: 'Done' }, result()];
 export const count = (text, needle) => text.split(needle).length - 1;
-// A land that fails as a red gate does, the way landCard leaves the card; a card it can't land is skipped.
-export async function failingLand({ card, board }) {
-  await board.unlabel(card.id, 'ready-to-land');
-  if (card.column !== 'In Progress') return { ok: false, reason: `card is ${card.column}`, skip: true };
-  await board.moveCard(card.id, 'In Progress', 'Land failed: gate red');
-  return { ok: false, reason: 'gate red' };
-}
 export const blockedNote = (t, key, text) => t.comments(key).some((c) => c.startsWith(`${MOVE_MARKER} Moved to Blocked`)
   && c.includes(text));
 
 export const blockedPr = (t, key, phase = 'blocked') => {
   mkdirSync(t.state, { recursive: true });
   writeFileSync(join(t.state, 'prs.json'), JSON.stringify([{ cardId: t.tasks[key].id, projectId: t.tasks[key].projectId,
-    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', ciTries: 2,
-    phase }]));
+    repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', phase }]));
 };
-
-// The fake claude moves the fake clock on; the watcher's `now` reads it.
-export const every5Min = (n) => Array.from({ length: n },
-  (_, i) => [{ emit: `build: task ${i + 1}/${n} — step` }, { sleep: 40 }, { advanceClock: 5 * MIN }]).flat();
 
 export const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, uploadLimitBytes, watch, autoUpdate)';
 
@@ -243,14 +243,6 @@ export function pluginOf(t, version) {
   set(version);
   return { pluginDir, file, set };
 }
-// Every session starts by writing the version on disk, or taking it away with null, as an npm update would.
-export function updateDuringSession(t, { file }, version) {
-  const scriptFile = join(t.base, 'script.json');
-  const sh = version === null ? `rm -f '${file}'` : `printf '{"version": "${version}"}' > '${file}'`;
-  const script = Object.entries(JSON.parse(readFileSync(scriptFile, 'utf8')));
-  writeFileSync(scriptFile, JSON.stringify(Object.fromEntries(script.map(([k, actions]) => [k, [{ sh }, ...actions]]))));
-  t.opts.env.FAKE_CLAUDE_SH_LOG = join(t.base, 'sh.log');
-}
 export const start = (t) => {
   const stopped = new AbortController();
   stopped.abort();
@@ -259,4 +251,55 @@ export const start = (t) => {
 
 export const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
   .filter((e) => e.taskId === t.tasks[key].id && e.description.startsWith(prefix));
+// A Story that the team can build.
+export const story = (over = {}) => ({ key: 's', type: 'story', title: TITLE, description: DESCRIPTION, ...over });
 export const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
+
+// Polls until the watcher lets its card go. A first role with no script ends without a report, and its card goes to
+// Blocked.
+export async function finishCard(opts) {
+  const isLetGo = () => memoOf(opts).build === null;
+  await waitFor(async () => isLetGo() || (await runCycle(opts), isLetGo()), 'the card to be let go');
+}
+export async function buildNextCard(opts) {
+  assert.equal(await runCycle(opts), 'ran');
+  await finishCard(opts);
+}
+export const uploadedText = ({ contentType, bytes }) =>
+  (contentType === 'application/gzip' ? gunzipSync(bytes) : bytes).toString('utf8');
+export const sessionTickets = (t) => t.calls().map(({ env }) => env.TEMPER_CARD);
+
+// The branch that a card's build left in the watcher's clone.
+export function leaveBranch(t, branch, repo = 'o/app') {
+  const clone = t.clone(repo);
+  const worktree = join(t.base, 'left-branch');
+  git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, 'origin/main']);
+  writeFileSync(join(worktree, 'built.txt'), `${branch}\n`);
+  git(['-C', worktree, 'add', 'built.txt']);
+  git([...ID, '-C', worktree, 'commit', '-q', '-m', 'feat: build it']);
+  git(['-C', clone, 'worktree', 'remove', worktree]);
+}
+
+// As the team leaves a card that it has finished.
+export async function leaveToLanding(t, key, branch) {
+  leaveBranch(t, branch);
+  await t.move(key, 'In Progress');
+  await t.kan.board.assign(t.tasks[key].id, 'u_bot');
+  await t.kan.board.label(t.tasks[key].id, 'ready-to-land');
+}
+
+export const everyRole = (t, actions) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify({ '*': actions }));
+
+// A card's first role stays at work during `check`. Then it does `lastly`, and its card is let go.
+export async function whileARoleWorks(t, { lastly = [], opts = t.opts }, check) {
+  const { closed, open } = gate(t);
+  const reached = join(t.base, 'role-at-work');
+  everyRole(t, [{ sh: `touch '${reached}'` }, closed, ...lastly, DONE]);
+  try {
+    await waitFor(async () => (await runCycle(opts), existsSync(reached)), 'the role to be at work', { tries: 200 });
+    await check(t.calls().at(-1));
+  } finally {
+    open();
+    await finishCard(opts);
+  }
+}

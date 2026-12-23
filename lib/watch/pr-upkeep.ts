@@ -1,19 +1,24 @@
 import { prStore } from '../prs.ts';
+import type { Card } from '../board.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
-import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
-import { markBlocked, sessionsOf } from './card-state.ts';
+import type { Ctx, CycleOptions, Memo } from './types.ts';
+import { sessionsOf } from './card-state.ts';
 import { forbidden, isForbidden } from './forbidden.ts';
 import { handBack } from './assignment.ts';
-import { watcherFixRound } from './block.ts';
+import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../team/core/decisions/stops.ts';
+import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
+import { cardSpeaker } from './card-speaker.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
-import type { UpkeepResult } from '../upkeep.ts';
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
 // can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
 const UPKEEP_TRIES = 5;
 const UPKEEP_FAILING_MS = 15 * 60_000;
+const FOLLOWED_IN: readonly string[] = [COLUMN.inProgress, COLUMN.inReview];
+
+type Failure = NonNullable<PrRecord['failure']>;
 
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
@@ -23,7 +28,7 @@ export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
     const ctx = ctxs.find((c) => c.projectId === rec.projectId);
     if (!ctx || ctx.refused || o.signal?.aborted) continue;
     try {
-      if (rec.failure?.blocked) rec = await resumeAfterFailures(o, ctx, prs, rec);
+      if (rec.phase === 'blocked') rec = await followAgain(o, ctx, prs, rec);
       await upkeepOne(o, m, ctx, prs, rec);
     } catch (err) {
       await upkeepThrew(o, m, ctx, prs, rec, err);
@@ -41,23 +46,22 @@ async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: 
     prs,
     home: o.home,
     events: o.post,
+    secrets: o.secrets,
     handBack: (card) => handBack(o, ctx, card),
+    async stopBuild(why) {
+      const { build } = m;
+      if (build?.card.id !== rec.cardId) return;
+      await build.letGo(ctx, why);
+      // Its worktree goes next.
+      if (build.isRunning()) throw new Error(`what ${build.card.ticket} started is still running`);
+    },
+    ...cardSpeaker(o, ctx),
   });
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
   if (['waiting', 'skipped'].includes(did)) return;
   ctx.dirty = true;
-  await actOnUpkeepResult(o, ctx, rec.cardId, did);
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
-}
-
-// Left to the user, the card is marked Blocked; red CI or a conflict is a fix round.
-async function actOnUpkeepResult(o: CycleOptions, ctx: Ctx, cardId: string, did: UpkeepResult) {
-  if (!['blocked', 'fix', 'conflict'].includes(did)) return;
-  const card = await ctx.board.getCard(cardId);
-  if (did === 'blocked') markBlocked(o, card);
-  if (did === 'fix') await watcherFixRound(o, ctx, card, 'CI red');
-  if (did === 'conflict') await watcherFixRound(o, ctx, card, `conflict with ${ctx.main}`);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {
@@ -67,48 +71,54 @@ async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec
     return;
   }
   ctx.dirty = true;
-  await upkeepFailed(o, ctx, prs, rec, firstLine(err));
+  await upkeepFailed(o, m, ctx, prs, rec, firstLine(err));
 }
 
-const isLasting = ({ count, since }: { count: number; since: number }, now: number) =>
-  count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
+const isBeingBuilt = ({ build }: Memo, rec: PrRecord) => build?.card.id === rec.cardId && !build.isFinished();
 
-// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once.
-async function upkeepFailed(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
-  const prev = rec.failure?.message === message ? rec.failure : null;
-  const failure = {
-    message,
-    count: (prev?.count ?? 0) + 1,
-    since: prev?.since ?? o.now(),
-    blocked: !!rec.failure?.blocked,
-  };
+const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
+
+// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once. A half-built draft's
+// failures are noted on.
+async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
+  const before = rec.failure?.message === message ? rec.failure : { count: 0, since: o.now() };
+  const failure = { message, count: before.count + 1, since: before.since, blocked: !!rec.failure?.blocked };
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
   o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
   // While its card is built, the build goes on, and its next push tries GitHub again.
-  if (rec.phase === 'building' || !isLasting(failure, o.now())) return;
+  if (isBeingBuilt(m, rec) || !isLasting(failure, o.now())) return;
   try {
     const card = await ctx.board.getCard(rec.cardId);
-    await ctx.board.moveCard(
-      card.id,
-      COLUMN.blocked,
-      `Needs you: upkeep of ${rec.url} failed ${failure.count} ` +
-        `times in a row: ${message}. Fix the cause, then move this card out of Blocked and the watcher follows the PR ` +
-        'again.',
-    );
-    prs.update(rec.cardId, { phase: 'blocked', failure: { ...failure, blocked: true } });
-    markBlocked(o, card);
-    await handBack(o, ctx, card);
-    o.post(`${card.ticket} watch: blocked — upkeep of ${rec.url} failed ${failure.count} times`);
+    // Landing says on the card what it waits for, and waits an outage out.
+    if (card.labels.includes(LABEL.readyToLand)) return;
+    if (rec.phase === 'building') await blockHalfBuilt(o, ctx, card, rec, failure);
+    else await blockUnfollowed(o, ctx, card, prs, rec, failure);
   } catch (err) {
     o.post(`watch: note — could not block the card of ${rec.url}: ${firstLine(err)}`);
   }
 }
 
-// A card Blocked for failing upkeep and moved out of Blocked goes back to waiting on CI.
-async function resumeAfterFailures(o: Options, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
+const notFollowed = ({ url }: PrRecord, { count, message }: Failure) =>
+  withDetails(`temper could not follow the pull request ${url}: it failed ${count} times in a row`, [message]);
+
+// Its record stays 'building': followed again, the draft would go to In Review as if it were finished.
+async function blockHalfBuilt(o: CycleOptions, ctx: Ctx, card: Card, rec: PrRecord, failure: Failure) {
+  // In any other column its build has said why it stopped, or the user moved it.
+  if (card.column !== COLUMN.inProgress) return;
+  await cardSpeaker(o, ctx).block(card, halfBuiltNotFollowed(notFollowed(rec, failure), rec.branch));
+}
+
+async function blockUnfollowed(o: CycleOptions, ctx: Ctx, card: Card, prs: PrStore, rec: PrRecord, failure: Failure) {
+  await cardSpeaker(o, ctx).block(card, pullRequestNotFollowed(notFollowed(rec, failure)));
+  prs.update(rec.cardId, { phase: 'blocked', failure: { ...failure, blocked: true } });
+}
+
+// The pull request of a card that the user moved out of Blocked, to go on with it, waits on CI again.
+async function followAgain(o: CycleOptions, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
   const card = await ctx.board.getCard(rec.cardId);
-  if (card.column === COLUMN.blocked) return rec;
+  if (!FOLLOWED_IN.includes(card.column)) return rec;
+  await cardSpeaker(o, ctx).tell(card, waitsForChecks(rec.url));
   o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
   return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
 }

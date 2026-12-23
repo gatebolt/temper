@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitFor } from './helpers/wait-for.mjs';
 import { keyManager } from '../lib/keys.ts';
@@ -8,7 +8,11 @@ import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
-import { BOT_EMAIL, BOT_PASSWORD, MIN, NAMES, ROOT, TAG, bearerOf, done, esc, fake, keepKeys, ready, sessionIdOf, setup, watcherKeys } from './helpers/watch-setup.mjs';
+import { DONE, HANG } from './helpers/build-rig.mjs';
+import {
+  BOT_EMAIL, BOT_PASSWORD, MIN, NAMES, ROOT, TAG, bearerOf, buildNextCard, esc, fake, keepKeys, sessionIdOf, setup, story,
+  watcherKeys, whileARoleWorks,
+} from './helpers/watch-setup.mjs';
 
 test('the watcher key is deleted when runWatcher stops', async () => {
   const t = await setup();
@@ -25,11 +29,20 @@ test('the watcher key is deleted when runWatcher stops', async () => {
     UNSANDBOXED_WARNING, 'watch: acting as AI Snr Dev (ai-snr-dev@gatebolt.com)']);
 });
 
+const KEY_AGE_AT_SWAP = 22 * 60 * MIN;
+const READ_THE_CARD = { board: ['card-get', { ref: 'KAN-1' }] };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const sessionKeysLeft = () => fake.state.keysOf('u_bot')
+  .filter((k) => new RegExp(`^${TAG} [A-Z]+-\\d+ `).test(k.name));
+const requestsWith = ({ key }) => fake.requests.filter((r) => bearerOf(r) === key);
+const boardReadsWith = (t, key) => requestsWith(key)
+  .filter((r) => r.path.startsWith(`/api/task/tasks/${t.tasks.s.projectId}`));
+
 test('the watcher swaps its own key after 22 hours of fake time', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], limits: { stallMs: 100 * 3_600_000 },
-    script: { '*': [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 }, ...done] } });
+  const t = await setup({ cards: [story({ column: 'Backlog', description: 'No criteria.' })] });
   assert.equal(await runCycle(t.opts), 'idle');
   const [first] = watcherKeys();
+  writeFileSync(t.clockFile, String(KEY_AGE_AT_SWAP));
   await t.move('s', 'Ready');
   assert.equal(await runCycle(t.opts), 'ran');
   const keys = watcherKeys();
@@ -39,141 +52,85 @@ test('the watcher swaps its own key after 22 hours of fake time', async () => {
   assert.match(t.events(), new RegExp(`^watch: key — swapped ${keys[0].name} \\(id ${keys[0].id}, starts ${keys[0].start}\\), `
     + 'expires \\S+$', 'm'));
   assert.match(t.events(), new RegExp(`^watch: key — deleted ${first.name} \\(id ${first.id}, starts \\S+\\)`, 'm'));
-  assert.equal(await t.column('s'), 'Done');
+  assert.equal(await t.column('s'), 'Blocked', 'the board still works with the new key');
 });
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const sessionKeysLeft = () => fake.state.keysOf('u_bot')
-  .filter((k) => new RegExp(`^${TAG} [A-Z]+-\\d+ `).test(k.name));
 
-test('a card session\'s temper-board reads its session key file', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
+test('each role gets its own key, named temper <ticket> <session id>, and its board reads are made with it', async () => {
+  const t = await setup({ cards: [story()], script: { '*': [READ_THE_CARD, DONE] } });
   rmSync(t.keyFile);
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('s'), 'Testing');
-});
-
-test('each session gets its own key, named temper <ticket> <session id>, and its board moves are made with it',
-  async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ move: 'Testing' }, ...ready] } });
   const made = keepKeys();
-  assert.equal(await runCycle(t.opts), 'ran');
+  await buildNextCard(t.opts);
   const id = sessionIdOf(t.calls()[0]);
   const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
   assert.ok(key, made.map((k) => k.name).join(', '));
   const [watcher] = watcherKeys();
   assert.notEqual(key.id, watcher.id);
-  const move = fake.requests.find((r) => r.method === 'PUT' && r.path === `/api/task/status/${t.tasks.s.id}`
-    && r.body.status === 'testing');
-  assert.ok(move, 'the session moved its card');
-  assert.equal(move.userId, 'u_bot');
-  assert.equal(bearerOf(move), key.key, 'the move was made with the session key');
-  assert.match(t.events(), new RegExp(`^watch: key — created ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
-  assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(NAMES.session('KAN-1', id))} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
+  const reads = requestsWith(key);
+  assert.ok(boardReadsWith(t, key).length > 0, 'the role read the board with its own key');
+  assert.deepEqual([...new Set(reads.map((r) => `${r.method} ${r.userId}`))], ['GET u_bot']);
+  assert.match(t.events(), new RegExp(`^watch: key — created ${esc(key.name)} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
+  assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(key.name)} \\(id ${key.id}, starts ${key.start}\\)`, 'm'));
   assert.ok(!t.events().includes(key.key));
 });
 
-test('the session\'s argv carries --session-id <uuid> and its env names the key file, never a key', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': done } });
-  const shLog = join(t.base, 'sh.log');
-  const script = { '*': [{ sh: 'ls -l "$TEMPER_KANEO_KEY_FILE"; cat "$TEMPER_KANEO_KEY_FILE"' }, ...done] };
-  writeFileSync(join(t.base, 'script.json'), JSON.stringify(script));
+test("a role's argv carries --session-id <uuid> and its env names the key file, never a key", async () => {
+  const t = await setup({ cards: [story()] });
   const made = keepKeys();
-  assert.equal(await runCycle({ ...t.opts, env: { ...t.env, FAKE_CLAUDE_SH_LOG: shLog } }), 'ran');
-  const [call] = t.calls();
-  const id = sessionIdOf(call);
-  assert.match(id, UUID);
-  assert.deepEqual(call.argv.slice(0, 4), ['-p', '/temper:card KAN-1 base=main', '--session-id', id]);
-  assert.equal(call.env.TEMPER_SESSION_ID, id);
-  assert.equal(call.env.TEMPER_KANEO_KEY_FILE, join(t.state, 'keys', id));
-  assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
-  for (const k of made) assert.ok(!JSON.stringify(call).includes(k.key), `${k.name} reached the session's env`);
-  const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
-  const shown = readFileSync(shLog, 'utf8');
-  // macOS marks a file that has attributes with an @.
-  assert.match(shown, /^-rw-------[ @]/m);
-  assert.ok(shown.includes(`url=${fake.url}\nkey=${key.key}\n`), shown);
-  assert.deepEqual(t.cardState('KAN-1').sessions, [id]);
-});
-
-test('the session key and its file are gone after the session, after a crash, and after a stall stop', async () => {
-  const t = await setup({
-    cards: [{ key: 'a', type: 'story' }, { key: 'b', type: 'story' }, { key: 'c', type: 'story' }],
-    script: { 'KAN-1': done, 'KAN-2': [{ exit: 2 }], 'KAN-3': [{ advanceClock: 11_000 }, { sleep: 30_000 }] },
-  });
-  const made = keepKeys();
-  const keysDir = join(t.state, 'keys');
-  for (const [i, ticket] of ['KAN-1', 'KAN-2', 'KAN-3'].entries()) {
-    assert.equal(await runCycle(t.opts), 'ran');
-    const call = t.calls()[i];
-    assert.equal(call.argv[1].split(' ')[1], ticket);
+  await whileARoleWorks(t, {}, (call) => {
     const id = sessionIdOf(call);
-    assert.ok(made.some((k) => k.name === NAMES.session(ticket, id)), ticket);
-    assert.deepEqual(sessionKeysLeft(), [], ticket);
-    assert.deepEqual(readdirSync(keysDir), [], ticket);
-  }
-  assert.equal(await t.column('b'), 'Blocked');
-  assert.equal(await t.column('c'), 'Blocked');
+    assert.match(id, UUID);
+    assert.equal(call.env.TEMPER_SESSION_ID, id);
+    const keyFile = join(t.state, 'keys', id);
+    assert.equal(call.env.TEMPER_KANEO_KEY_FILE, keyFile);
+    assert.equal(call.env.TEMPER_KANEO_TOKEN, undefined);
+    assert.ok(made.length > 1);
+    for (const k of made) assert.ok(!JSON.stringify(call).includes(k.key), `${k.name} reached the role's env`);
+    const key = made.find((k) => k.name === NAMES.session('KAN-1', id));
+    assert.equal(statSync(keyFile).mode & 0o777, 0o600);
+    assert.equal(readFileSync(keyFile, 'utf8'), `url=${fake.url}\nkey=${key.key}\n`);
+    assert.deepEqual(t.cardState('KAN-1').sessions, [id]);
+  });
 });
 
-test('a stopped watcher deletes its session\'s key and file', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { '*': [{ sleep: 30_000 }] } });
+test("a stopped watcher deletes its role's key and file", async () => {
+  const t = await setup({ cards: [story()], script: { '*': [HANG] } });
   const controller = new AbortController();
-  const running = runCycle({ ...t.opts, sleep: undefined, signal: controller.signal });
-  await waitFor(() => t.calls().length, 'the card session');
-  assert.equal(sessionKeysLeft().length, 1);
-  controller.abort();
-  await running;
+  const ended = runWatcher({ ...t.opts, pollMs: () => 50, signal: controller.signal });
+  try {
+    await waitFor(() => t.calls().length, 'the role', { tries: 400 });
+    assert.equal(sessionKeysLeft().length, 1);
+    assert.deepEqual(readdirSync(join(t.state, 'keys')), [sessionIdOf(t.calls()[0])]);
+  } finally {
+    controller.abort();
+    await ended;
+  }
   assert.deepEqual(sessionKeysLeft(), []);
   assert.deepEqual(readdirSync(join(t.state, 'keys')), []);
 });
 
-test('two sessions of one card use two different keys', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], script: { 'KAN-1#1': [{ exit: 2 }], 'KAN-1#2': done } });
-  const made = keepKeys();
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('s'), 'Blocked');
-  await t.move('s', 'Ready');
-  assert.equal(await runCycle(t.opts), 'ran');
-  const ids = t.calls().map(sessionIdOf);
-  assert.equal(new Set(ids).size, 2);
-  const keys = ids.map((id) => made.find((k) => k.name === NAMES.session('KAN-1', id)));
-  assert.ok(keys.every(Boolean));
-  assert.notEqual(keys[0].id, keys[1].id);
-  assert.deepEqual(t.cardState('KAN-1').sessions, ids);
-});
-
-const SWAP_SCRIPT = [{ emit: 'build: task 1/1 — x' }, { advanceClock: 22 * 60 * MIN }, { sleep: 300 },
-  { move: 'Testing' }, ...ready];
-
-test('a session past 22 hours of fake time gets a new key in the same file without being stopped', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: 100 * 3_600_000 },
-    script: { '*': SWAP_SCRIPT } });
-  const made = keepKeys();
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(t.calls().length, 1);
-  assert.equal(await t.column('s'), 'Testing');
-  const id = sessionIdOf(t.calls()[0]);
-  const [first, second, ...more] = made.filter((k) => k.name === NAMES.session('KAN-1', id));
-  assert.ok(second, 'the session key was swapped');
-  assert.deepEqual(more, []);
-  const move = fake.requests.find((r) => r.method === 'PUT' && r.path === `/api/task/status/${t.tasks.s.id}`
-    && r.body.status === 'testing');
-  assert.equal(bearerOf(move), second.key, 'the move after the swap used the new key, read from the same file');
-  const swapped = t.comments('s').find((c) => c.includes('Key swapped'));
-  assert.equal(swapped, `🔧 temper: Key swapped — ${NAMES.session('KAN-1', id)} (${first.id}, starts ${first.start}) → `
-    + `${second.id}, starts ${second.start}`);
-  assert.ok(!fake.state.keys.some((k) => k.id === first.id), 'the old key is gone');
-  assert.deepEqual(sessionKeysLeft(), []);
-});
-
-test('a key swap uses the watcher\'s clock', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story' }], limits: { stallMs: 100 * 3_600_000 },
-    script: { '*': SWAP_SCRIPT } });
+test("a role past 22 hours on the watcher's clock gets a new key in the same file without being stopped", async () => {
+  const t = await setup({ cards: [story()] });
   const made = keepKeys((k) => { k.expiresAt = '2100-01-01T00:00:00.000Z'; });
-  assert.equal(await runCycle(t.opts), 'ran');
-  const id = sessionIdOf(t.calls()[0]);
-  assert.equal(made.filter((k) => k.name === NAMES.session('KAN-1', id)).length, 2);
-  assert.ok(t.comments('s').some((c) => c.includes('Key swapped')));
+  await whileARoleWorks(t, { lastly: [READ_THE_CARD] }, async (call) => {
+    writeFileSync(t.clockFile, String(KEY_AGE_AT_SWAP));
+    assert.equal(await runCycle(t.opts), 'working');
+    const name = NAMES.session('KAN-1', sessionIdOf(call));
+    const [first, second, ...more] = made.filter((k) => k.name === name);
+    assert.ok(second, "the role's key was swapped");
+    assert.deepEqual(more, []);
+    assert.ok(readFileSync(call.env.TEMPER_KANEO_KEY_FILE, 'utf8').includes(`key=${second.key}\n`));
+    assert.ok(!fake.state.keys.some((k) => k.id === first.id), 'the old key is gone');
+    assert.match(t.events(), new RegExp(`^watch: key — swapped ${esc(name)} \\(id ${second.id}, starts ${second.start}\\)`, 'm'));
+    assert.match(t.events(), new RegExp(`^watch: key — deleted ${esc(name)} \\(id ${first.id}, starts ${first.start}\\)`, 'm'));
+    const swapped = t.comments('s').find((c) => c.includes('Key swapped'));
+    assert.equal(swapped, `🔧 temper: Key swapped — ${name} (${first.id}, starts ${first.start}) → `
+      + `${second.id}, starts ${second.start}`);
+  });
+  const [, second] = made.filter((k) => k.name.startsWith(`${TAG} KAN-1 `));
+  assert.ok(boardReadsWith(t, second).length > 0,
+    'the read after the swap used the new key, from the same file');
+  assert.equal(t.calls().length, 1);
+  assert.deepEqual(sessionKeysLeft(), []);
 });
 
 test('endSession deletes a key whose file could not be written, and the half-written file', async () => {
@@ -217,17 +174,4 @@ test('endSession deletes the key and returns its record, though nothing can be p
   assert.ok(refused.some((line) => line.startsWith('watch: key — deleted ')), refused.join('\n'));
   assert.deepEqual(sessionKeysLeft(), []);
   assert.equal(existsSync(`${file}.tmp`), false);
-});
-
-test('a card session whose key file can not be written fails its cycle and leaves no key', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Backlog' }], script: { '*': done } });
-  assert.equal(await runCycle(t.opts), 'idle');
-  const made = keepKeys();
-  rmSync(join(t.state, 'keys'), { recursive: true, force: true });
-  writeFileSync(join(t.state, 'keys'), 'a file in the place of the folder');
-  await t.move('s', 'Ready');
-  await assert.rejects(runCycle(t.opts), { syscall: 'mkdir' });
-  assert.equal(made.filter((k) => k.name.startsWith(`${TAG} KAN-1 `)).length, 1);
-  assert.deepEqual(sessionKeysLeft(), []);
-  assert.deepEqual(t.calls(), []);
 });

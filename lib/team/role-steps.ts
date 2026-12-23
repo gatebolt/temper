@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { sessionEntry } from '../time-cost.ts';
+import { readGithubTokens } from '../watch/github-tokens.ts';
 import { logTime } from '../watch/time-entries.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
@@ -62,6 +63,8 @@ export async function announceRole(work: RoleWork, { step, order }: Round, next:
 export function readEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
   const { step, order, startCommit } = round;
+  // The role may have found a token that is newer than the last cycle.
+  readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
   removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
   const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.plan, team.worktree);
