@@ -31,6 +31,18 @@ only indirectly is left to the gate run. Don't run the full suite inside a task.
 After the last task, and before the final whole-branch review, the controller runs
 every gate command in `.claude/temper.md` once; not an implementer.
 
+## Sessions
+
+The user's decision (2026-12-23): **one pull request, built across three sessions**, so no session's memory fills.
+
+| Session | Tasks | Ends with |
+|---|---|---|
+| 1 | 1, 2, 3 | commits, a handover comment on TEMPER-123, then stop |
+| 2 | 4, 5, 6, 7 | the same |
+| 3 | 8, 9, 10, then "After the last task" | the live test, then the one pull request |
+
+Sessions 1 and 2 do not push, open a pull request, run the gates or run the whole-branch review. The split of sessions 2 and 3 is Claude's proposal. A new session starts at the first task whose commit is not in `git log`, after reading the newest handover comment on TEMPER-123.
+
 ## Global Constraints
 
 - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
@@ -155,7 +167,7 @@ export type CardBuild = {
 
 ---
 
-## Part 1 (4.4a): what the team decides, and what the ticket says
+## Part 1: what the team decides, and what the ticket says
 
 ### Task 1: The decisions
 
@@ -234,7 +246,7 @@ assert.deepEqual(walk(twoTasks), [
 
 ---
 
-## Part 2 (4.4b): the tools the run uses
+## Part 2: the tools the run uses
 
 ### Task 3: Putting the comments on the card
 
@@ -325,7 +337,7 @@ assert.deepEqual(walk(twoTasks), [
 
 ---
 
-## Part 3 (4.4c): the team builds cards, and the old way goes
+## Part 3: the team builds cards, and the old way goes
 
 ### Task 7: One role's round
 
@@ -364,7 +376,7 @@ assert.deepEqual(walk(twoTasks), [
   - Kaneo down when a role ends: no next role, files kept; when it is back, everything is there once.
   - Kaneo refuses a file for good: Blocked, naming the file and where it is kept.
   - Each misbehaving role stops the card with its reason: writes nothing, a bad report, commits on another branch, leaves files behind, dies. So does an install that fails or changes a tracked file.
-  - Cost limit reached between roles; a silent role past the stall limit.
+  - Cost limit reached between roles.
   - A card moved or deleted during a role: the role is stopped, its history is saved, and the card is left in the column the user chose.
   - `stop` ends the role, saves what it can and Blocks the card. After a kill, a card found In Progress goes to Blocked, and its STATUS no longer says a role is working.
   - The compose project is removed after each role, and the session key is swapped when due.

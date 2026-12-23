@@ -56,7 +56,7 @@ Running the team
 27. As the user, I want a session's key replaced before it runs out.
 28. As a role, I want time enough for a long gate, so that Claude Code does not cut it off.
 29. As the user, I want the cost limit checked before each role, over the whole card's cost.
-30. As the user, I want the stall limit, when I set one, to stop a silent role and block the card.
+30. Moved to 4.7 (TEMPER-126) by the user on 2026-12-23: the stall limit.
 
 Backup and the pull request
 31. As the user, I want every commit on GitHub soon after it is made, so that the VM can be lost.
@@ -132,18 +132,18 @@ A draft probably cannot be tried there: the repo is private on a personal accoun
 
 - Fix rounds and refused reports tried again (4.5, TEMPER-124).
 - Questions, answers and the user's moves (4.6, TEMPER-125).
-- Crashes, restarts, usage limits, and looks at quiet roles (4.7, TEMPER-126). Here they stop the card.
+- The stall limit, crashes, restarts, usage limits, and looks at quiet roles (4.7, TEMPER-126). Here they stop the card.
 - Full memory, and splitting cards or tasks (4.8, TEMPER-127).
 - Bugs, Chores and Spikes (4.8b, TEMPER-129); Epics and Initiatives (TEMPER-110).
 - `/temper:work`, and the sandbox (TEMPER-1).
 
 ## Further Notes
 
-- **Size:** over 400 lines. The plan gives the real count and the cleanest split, and the user chooses one pull request or several. Slice 4.3 came out at 1,190 lines against 720 planned, so the estimate must allow for that.
+- **Size:** over 400 lines. About 1,750 lines planned. The user chose one pull request, built across three sessions. Slice 4.3 came out at 1,190 lines against 720 planned, so the estimate must allow for that.
 - **Do not release** until 4.8 is merged.
 - **Code standard, any breach blocks:** readable without comments, names that say what they do, existing conventions, nothing invented, no eslint-disable, no shims, no shortcuts.
 - **Archived code** (`archive/TEMPER-107-team-decisions`) is a starting point and is not trusted: every line is checked against the card, and only what this slice needs is kept.
 - **If the building session's memory is shortened,** the finished tasks are checked against the card again before going on, and the pull request says so.
 - **At the end:** write what 4.5 needs on TEMPER-124. One point is known: after a blocking Check, the earlier reports are on disk and in history, but no longer in the latest commit.
 
-**Chosen by Claude in this spec, not yet confirmed by the user:** stories 12, 30, 37 and 55; that a card in progress at a restart goes to Blocked; and that the role label from TEMPER-98 is built here.
+**Chosen by Claude in this spec, not yet confirmed by the user:** stories 12, 37 and 55; that a card in progress at a restart goes to Blocked; and that the role label from TEMPER-98 is built here.
