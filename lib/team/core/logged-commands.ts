@@ -1,0 +1,113 @@
+export type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result';
+export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit };
+export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
+export class NothingLogged extends Error {}
+
+type Block = {
+  type?: unknown;
+  id?: unknown;
+  name?: unknown;
+  input?: unknown;
+  tool_use_id?: unknown;
+  is_error?: unknown;
+  content?: unknown;
+};
+type Line = { type?: unknown; message?: { content?: unknown }; toolUseResult?: unknown };
+type Call = { name: unknown; input: Record<string, unknown> };
+type Result = { isError: boolean; content: unknown; details: Record<string, unknown> | null };
+type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
+
+const EXIT_CODE = /^Exit code (\d+)/;
+// 128 + SIGKILL and 128 + SIGTERM: a command killed part way, as a timeout kills it, neither passed nor failed.
+const KILLED_CODES = new Set(['137', '143']);
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parsed(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+// A dropped line could be a command or its result, so only a last line that is still being written is left out.
+function linesOf(text: string, log: string): Line[] {
+  const lines = text.split('\n');
+  return lines.flatMap((line, index) => {
+    if (line === '') return [];
+    const value = parsed(line);
+    if (isObject(value)) return [value];
+    if (index === lines.length - 1) return [];
+    throw new Error(`${log} has a line that is not a JSON object`);
+  });
+}
+
+function addBlock({ uses, results }: Calls, block: Block, { toolUseResult: details }: Line): void {
+  const { type, id, tool_use_id: answered } = block;
+  if (type === 'tool_use' && typeof id === 'string' && !uses.has(id)) {
+    uses.set(id, { name: block.name, input: isObject(block.input) ? block.input : {} });
+  } else if (type === 'tool_result' && typeof answered === 'string' && !results.has(answered)) {
+    results.set(answered, {
+      isError: block.is_error === true,
+      content: block.content,
+      details: isObject(details) ? details : null,
+    });
+  }
+}
+
+// Only these two hold what happened: other lines, such as copies of requests, repeat it.
+function callsIn(lines: Line[]): Calls {
+  const calls: Calls = { uses: new Map(), results: new Map() };
+  for (const line of lines) {
+    const { type, message } = line;
+    if ((type !== 'assistant' && type !== 'user') || !Array.isArray(message?.content)) continue;
+    for (const block of message.content.filter(isObject)) addBlock(calls, block, line);
+  }
+  return calls;
+}
+
+function failedByItself(content: unknown): boolean {
+  const code = typeof content === 'string' ? EXIT_CODE.exec(content)?.[1] : undefined;
+  return code !== undefined && !KILLED_CODES.has(code);
+}
+
+function exitOf(result: Result | undefined): LoggedExit {
+  if (!result) return 'no-result';
+  const { isError, content, details } = result;
+  if (isError) return failedByItself(content) ? 'failed' : 'no-result';
+  // A helper's log can leave the details out, even for a command moved to the background: that proves no pass.
+  if (!details || details.interrupted === true) return 'no-result';
+  if (typeof details.backgroundTaskId === 'string') return 'background';
+  // Claude Code reports some non-zero exits, such as grep finding nothing, as a result with a meaning.
+  // Before 2.1.352 it writes that meaning in words only.
+  const meaning = details.exitMeaning ?? details.returnCodeInterpretation;
+  return typeof meaning === 'string' ? 'failed' : 'passed';
+}
+
+function commandsIn({ uses, results }: Calls): LoggedCommand[] {
+  return [...uses].flatMap(([toolUseId, { name, input }]) =>
+    name === 'Bash' && typeof input.command === 'string'
+      ? [{ toolUseId, command: input.command, exit: exitOf(results.get(toolUseId)) }]
+      : [],
+  );
+}
+
+function skillsIn({ uses, results }: Calls): string[] {
+  return [...uses].flatMap(([id, { name, input }]) =>
+    name === 'Skill' && typeof input.skill === 'string' && results.get(id)?.isError === false ? [input.skill] : [],
+  );
+}
+
+export function readLoggedCommands(log: { session: string; helpers: readonly string[] }): SessionLog {
+  const session = linesOf(log.session, "the session's log");
+  const helpers = log.helpers.flatMap((helper) => linesOf(helper, "a helper's log"));
+  if (!session.length) throw new NothingLogged("the session's log has no readable line");
+  // The session's lines go first: a helper's log can repeat them, and the first line for an id wins.
+  return {
+    commands: commandsIn(callsIn([...session, ...helpers])),
+    skills: skillsIn(callsIn(session)),
+  };
+}

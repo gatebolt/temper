@@ -22,6 +22,13 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {label: name}           the real temper-board card-label for this card
 //   {board: [verb, args]}   any real temper-board verb
 //   {sh: command}           a /bin/sh command, its stdout appended to $FAKE_CLAUDE_SH_LOG
+//   {bash: command}         a Bash call, as claude makes one: the settings' snapshot hook, then the command, both lines logged
+//                           with the folder the call ended in. The next call starts there, or at the top of the worktree
+//                           when this one left it. A failed call moves nothing
+//   {bashes: [command]}     Bash calls sent in one message
+//   {withoutHook: command}  a Bash call whose snapshot hook did not run
+//   {background: command}   a Bash call left running in the background
+//   {skill: name}           a skill loaded
 //   {sleep: ms}
 //   {advanceClock: ms}      adds ms to the fake clock in $FAKE_CLOCK, a file holding a number of ms
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file
@@ -34,11 +41,12 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {prompt: tokens}        an assistant message whose prompt held that many tokens
 //   {compact: tokens}       the context is compacted, from that many tokens; null leaves the size out
 // Like claude, it keeps a transcript at $HOME/.claude/projects/<cwd, each non-alphanumeric a dash>/<--session-id>.jsonl:
-// every event it prints, and each sh action's output as a tool result.
+// every event it prints, and each sh action's output as a tool result. Its tool calls are logged in the shape of
+// test/fixtures/team/session-log.jsonl.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -82,6 +90,48 @@ const hooksPath = () => {
 };
 let worktree = process.cwd();
 
+let shellFolder = process.cwd();
+let loggedFolder = shellFolder;
+const logTurn = (type, message, extra = {}) => {
+  record({ parentUuid: null, isSidechain: false, message, type, uuid: randomUUID(), timestamp: new Date().toISOString(), ...extra, cwd: loggedFolder, sessionId, version: '2.1.353' });
+  process.stdout.write(JSON.stringify({ type, message, parent_tool_use_id: null, session_id: sessionId }) + '\\n');
+};
+const callTool = (name, input, run, messageId = 'msg_' + randomUUID()) => {
+  const id = 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24);
+  const usage = { input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
+  const content = [{ type: 'tool_use', id, name, input, caller: { type: 'direct' } }];
+  loggedFolder = shellFolder;
+  const { result, toolUseResult } = run(id);
+  logTurn('assistant', { model: 'claude-fake', id: messageId, type: 'message', role: 'assistant', content, stop_reason: 'tool_use', usage });
+  logTurn('user', { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', ...result }] }, { toolUseResult });
+};
+const runSnapshotHook = (toolUseId, toolInput) => {
+  const { hooks } = JSON.parse(readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
+  const hook = hooks.PreToolUse.flatMap((group) => group.hooks).find(({ command }) => command.includes('temper-worktree-snapshot'));
+  const input = { session_id: sessionId, transcript_path: transcript, cwd: shellFolder, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: toolInput, tool_use_id: toolUseId };
+  spawnSync('/bin/sh', ['-c', hook.command], { cwd: shellFolder, input: JSON.stringify(input) });
+};
+const bashDetails = (stdout) => ({ stdout, stderr: '', interrupted: false, isImage: false, noOutputExpected: false });
+const runInShell = (command) => {
+  const { status, output } = spawnSync('/bin/sh', ['-c', 'eval "$1" 2>&1 && pwd -P >&3', 'sh', command], { cwd: shellFolder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+  const said = output[1].trimEnd();
+  if (status !== 0) {
+    const failure = 'Exit code ' + status + (said && '\\n' + said);
+    return { result: { content: failure, is_error: true }, toolUseResult: 'Error: ' + failure };
+  }
+  loggedFolder = output[3].trimEnd();
+  const leftTheWorktree = !(loggedFolder + '/').startsWith(process.cwd() + '/');
+  shellFolder = leftTheWorktree ? process.cwd() : loggedFolder;
+  const reset = leftTheWorktree ? '\\nShell cwd was reset to ' + shellFolder : '';
+  return { result: { content: (said || '(Bash completed with no output)') + reset, is_error: false }, toolUseResult: bashDetails(said) };
+};
+const runInBackground = (command) => {
+  spawn('/bin/sh', ['-c', command], { cwd: shellFolder, stdio: 'ignore' }).unref();
+  const backgroundTaskId = randomUUID().slice(0, 9);
+  return { result: { content: 'Command running in background with ID: ' + backgroundTaskId + '.', is_error: false }, toolUseResult: { ...bashDetails(''), backgroundTaskId } };
+};
+const callBash = (input, run, messageId) => callTool('Bash', input, (id) => { runSnapshotHook(id, input); return run(input.command); }, messageId);
+
 for (const a of actions) {
   if ('emit' in a) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: a.emit }] } });
   else if ('prompt' in a) {
@@ -113,6 +163,14 @@ for (const a of actions) {
     record({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: said }] } });
     if (process.env.FAKE_CLAUDE_SH_LOG) appendFileSync(process.env.FAKE_CLAUDE_SH_LOG, said);
   }
+  else if ('bash' in a) callBash({ command: a.bash }, runInShell);
+  else if ('bashes' in a) {
+    const messageId = 'msg_' + randomUUID();
+    for (const command of a.bashes) callBash({ command }, runInShell, messageId);
+  }
+  else if ('withoutHook' in a) callTool('Bash', { command: a.withoutHook }, () => runInShell(a.withoutHook));
+  else if ('background' in a) callBash({ command: a.background, run_in_background: true }, runInBackground);
+  else if ('skill' in a) callTool('Skill', { skill: a.skill }, () => ({ result: { content: 'Launching skill: ' + a.skill }, toolUseResult: { success: true, commandName: a.skill } }));
   else if ('transcript' in a) {
     if (a.transcript === null) rmSync(transcript, { force: true });
     else if (hasSession) writeFileSync(transcript, a.transcript);

@@ -66,6 +66,7 @@ export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; erro
 export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type Refusal = { refused: string };
+export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
   cardType: CardType;
   criteria: string[];
@@ -73,7 +74,7 @@ export type HandoffFacts = {
   designFiles: string[] | null;
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
-  reviewRange: `${string}..${string}` | null;
+  reviewRange: ReviewRange | null;
   gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
@@ -100,9 +101,12 @@ export type RoleSpec = {
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
 export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
-export type Invocation = Pick<HandoffFacts, 'cardType' | 'reviewRange' | 'gates'> &
-  NoteFile & {
-    role: Role;
+type ReviewInput =
+  | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
+  | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'gates'> &
+  NoteFile &
+  ReviewInput & {
     ticket: string;
     slug: string;
     task: TaskRef;

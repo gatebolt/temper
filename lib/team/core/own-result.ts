@@ -1,0 +1,71 @@
+import { pathFrom } from './paths.ts';
+
+export const TIMEOUT_LONG_ENOUGH = 'long enough for it to finish (at most 600000)';
+export const OWN_RESULT_WORDING =
+  'written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
+export const OWN_RESULT_RULE = [
+  `Run each proof command in a Bash call of its own, ${OWN_RESULT_WORDING}. Code finds it in the session log and reads its exit code. Only \`2>&1\` may come after it. Run it in the foreground, with a \`timeout\` ${TIMEOUT_LONG_ENOUGH}. Run it yourself: a run by a helper agent may not count.`,
+  '',
+  'When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
+  '',
+  'In the handoff, write it exactly as you ran it, but leave out the backticks shown here, and the `cd` to the worktree and the `2>&1` if you added them.',
+  '',
+  '- Counts: `npm test`',
+  '- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.',
+].join('\n');
+
+// To a shell only these are blanks: \s and trim() also take others, such as a non-breaking space.
+const OUTER_BLANKS = /^[ \t\n]+|[ \t\n]+$/g;
+const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
+// `cd -` goes to the folder before this one, which the text does not name.
+const LEADING_CD =
+  /^cd +(?!["']?-)(?:(["'])(?<quoted>[^"'`$\\!]+)\1|(?<plain>[^\s"'`$\\!&|;<>()*?[\]{}~#]+)) *&&[ \t\n]*/;
+const HIDING_SIGN = /[`|;&\n\r]|[$<>]\(/;
+const NEGATED = /(?:^|&&|\()\s*!/;
+const WORD_BEFORE = /[^\s;&|()<>`"']$/;
+const WORD_AFTER = /^[^\s;&|()<>`"']/;
+
+function withoutRedirect(command: string): string {
+  return command.replace(OUTER_BLANKS, '').replace(ERRORS_WITH_OUTPUT, '');
+}
+
+function splitFolders(command: string): { folders: string[]; text: string } {
+  const folders: string[] = [];
+  let text = withoutRedirect(command);
+  for (let cd = LEADING_CD.exec(text); cd !== null; cd = LEADING_CD.exec(text)) {
+    folders.push(cd.groups?.quoted ?? cd.groups?.plain ?? '');
+    text = text.slice(cd[0].length);
+  }
+  return { folders, text };
+}
+
+export function commandInFolder(command: string, startFolder: string): { folder: string; text: string } {
+  const { folders, text } = splitFolders(command);
+  return { folder: folders.reduce(pathFrom, startFolder), text };
+}
+
+export function isSameApartFromFolder(written: string, logged: string): boolean {
+  return splitFolders(written).text === splitFolders(logged).text;
+}
+
+type CallInFolder = { command: string; folder: string };
+
+export function showsOwnResult(written: string, call: CallInFolder, worktree: string): boolean {
+  const listed = commandInFolder(written, worktree);
+  const logged = commandInFolder(call.command, call.folder);
+  return listed.folder === logged.folder && listed.text === logged.text;
+}
+
+export function mentions(written: string, logged: string): boolean {
+  const around = logged.split(splitFolders(written).text);
+  return around.slice(1).some((after, index) => !WORD_BEFORE.test(around[index]) && !WORD_AFTER.test(after));
+}
+
+export function hidesItsResult(written: string): boolean {
+  const plain = withoutRedirect(written);
+  return NEGATED.test(plain) || HIDING_SIGN.test(plain.replaceAll('&&', ''));
+}
+
+export function joinsCommands(written: string): boolean {
+  return splitFolders(written).text.includes('&&');
+}

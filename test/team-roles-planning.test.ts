@@ -12,7 +12,8 @@ function handoff(...lines: string[]): string {
   return [...lines, 'done'].join('\n');
 }
 
-const SOURCE = '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library"';
+const COPY = '.scratch/pick-queue/research/sources/bullmq.html:212';
+const SOURCE = `- https://docs.bullmq.io/guide/introduction — ${COPY} — "BullMQ is a Node.js library"`;
 
 type ResearchChanges = { sources?: string[]; options?: string[] };
 
@@ -56,24 +57,25 @@ test('Researcher: a question beside the finished research is refused', () => {
   assert.deepEqual(read, { refused: 'researcher handoff: question: a handoff that asks a question has no other keys' });
 });
 
-const MISFIT_SOURCE = 'sources: expected "sources:" then "- <https link> — "<quote>"" lines: ';
+const MISFIT_SOURCE =
+  'sources: expected "sources:" then "- <https link, or file:line> — <copy>:<line> — "<quote>"" lines: ';
 
 for (const [what, changes, reason] of [
   ['one option', { options: ['- BullMQ'] }, 'options: give at least 2 options, one "- <option>" each'],
   [
     'a source without a link',
-    { sources: ['- the BullMQ docs — "BullMQ is a Node.js library"'] },
-    `${MISFIT_SOURCE}the BullMQ docs — "BullMQ is a Node.js library"`,
+    { sources: [`- the BullMQ docs — ${COPY} — "BullMQ is a Node.js library"`] },
+    `${MISFIT_SOURCE}the BullMQ docs — ${COPY} — "BullMQ is a Node.js library"`,
   ],
   [
     'a source with words before its link',
-    { sources: ['- the docs https://docs.bullmq.io — "BullMQ is a Node.js library"'] },
-    `${MISFIT_SOURCE}the docs https://docs.bullmq.io — "BullMQ is a Node.js library"`,
+    { sources: [`- the docs https://docs.bullmq.io — ${COPY} — "BullMQ is a Node.js library"`] },
+    `${MISFIT_SOURCE}the docs https://docs.bullmq.io — ${COPY} — "BullMQ is a Node.js library"`,
   ],
   [
     'a source without a quote',
-    { sources: ['- https://docs.bullmq.io/guide/introduction'] },
-    `${MISFIT_SOURCE}https://docs.bullmq.io/guide/introduction`,
+    { sources: [`- https://docs.bullmq.io/guide/introduction — ${COPY}`] },
+    `${MISFIT_SOURCE}https://docs.bullmq.io/guide/introduction — ${COPY}`,
   ],
 ] satisfies [string, ResearchChanges, string][]) {
   test(`Researcher: ${what} is refused`, () => {

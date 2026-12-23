@@ -1,21 +1,22 @@
-import { cardFilesSection, scratchDir } from './card-files.ts';
+import { cardFilesSection, handoffPathFor } from './card-files.ts';
 import { choicesText, shapeOf, whenText } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
-import { handoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
+import { OWN_RESULT_RULE } from './own-result.ts';
 import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
-import { BARE_COMMAND, LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
+import { LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Party, type RoleSpec } from './types.ts';
 
 type Example = RoleSpec['examples'][number];
 
+const ONE_FAILING_COMMAND_RULE = 'A command that must fail is one command, with no `&&` except after its leading `cd`.';
 const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   fail: 'must fail',
   pass: 'must pass',
@@ -54,7 +55,7 @@ function noteSection({ note, notePath }: Invocation): string {
 
 function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {
   return [
-    `Write your handoff at \`${handoffPath(invocation)}\`. It starts with these lines:`,
+    `Write your handoff at \`${handoffPathFor(invocation)}\`. It starts with these lines:`,
     '',
     startingLines(invocation, replyTo(invocation.role, invocation)),
     '',
@@ -64,19 +65,14 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
     '',
     `After \`${SUMMARY}:\`, the handoff holds only these keys and their \`- \` items, nothing else. Say anything else in \`${SUMMARY}:\` itself.`,
     'The last line is `done`, alone.',
-    ...(rules.some(({ proof }) => proof !== undefined)
-      ? ['', `Run and write each proof command ${BARE_COMMAND}. Its exit code in the session log is the proof.`]
-      : []),
+    ...(rules.some(({ proof }) => proof !== undefined) ? ['', OWN_RESULT_RULE] : []),
+    ...(rules.some(({ proof }) => proof === 'fail') ? ['', ONE_FAILING_COMMAND_RULE] : []),
   ].join('\n');
 }
 
 function startingLines({ role, task, round, note }: Invocation, to: Party): string {
   const about = expectedAbout({ task, round }, note);
   return fencedText([...headerLines({ from: role, to, about }), SUMMARY_LINE].join('\n'));
-}
-
-function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
-  return `${scratchDir(slug)}handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
 
 function keyLine(rule: KeyRule): string {

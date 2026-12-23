@@ -1,10 +1,8 @@
 import { fileOutsideDesign } from '../design.ts';
-import { testFilesIn } from '../proof.ts';
-import type { CommandProof, DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
+import { proofUnder } from '../proof.ts';
+import type { DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
-
-export const CHANGED_TEST_FILE_WORDING = 'test file this task changes';
 
 export const TEST_FAILED: KeyRule = {
   key: 'test-failed-before-code',
@@ -13,7 +11,7 @@ export const TEST_FAILED: KeyRule = {
   required: true,
   proof: 'fail',
 };
-const TEST_PASSED: KeyRule = {
+export const TEST_PASSED: KeyRule = {
   key: 'test-passed-after-code',
   meaning: 'this test was run after the code was written, and it passed',
   shape: 'list',
@@ -26,13 +24,12 @@ function keys({ cardType }: RoleContext): readonly KeyRule[] {
   return cardType === 'chore' ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
 }
 
-function failedTestProblem(proof: readonly CommandProof[], changedFiles: readonly string[]): string | null {
-  const untested = proof.find(
-    ({ key, command }) => key === TEST_FAILED.key && testFilesIn(command, changedFiles).length === 0,
-  );
-  return untested === undefined
+function failedTestProblem({ proof }: DoneHandoff): string | null {
+  const passed = proofUnder(TEST_PASSED.key, proof).map(({ command }) => command);
+  const unpaired = proofUnder(TEST_FAILED.key, proof).find(({ command }) => !passed.includes(command));
+  return unpaired === undefined
     ? null
-    : `${TEST_FAILED.key}: the command names no ${CHANGED_TEST_FILE_WORDING}: ${untested.command}`;
+    : `${TEST_FAILED.key}: ${unpaired.command} is not under ${TEST_PASSED.key}: run it after your last edit and list it there too`;
 }
 
 function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {
@@ -40,8 +37,8 @@ function designProblem({ changedFiles, designFiles }: HandoffFacts): string | nu
   return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
 }
 
-function validate({ proof }: DoneHandoff, facts: HandoffFacts): string | null {
-  return failedTestProblem(proof, facts.changedFiles) ?? designProblem(facts);
+function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
+  return failedTestProblem(handoff) ?? designProblem(facts);
 }
 
 const storyHandoff = [

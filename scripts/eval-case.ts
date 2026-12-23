@@ -43,6 +43,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
     test: orNull((value) => typeof value === 'string' && REVIEW_RANGE.test(value)),
     is: 'null or a range <from>..<to>',
   },
+  engineerHandoff: { test: orNull(isText), is: 'null or a path' },
   gates: TEXT_LIST,
 };
 
@@ -72,7 +73,8 @@ function caseProblem(value: unknown): string | null {
   return (
     fieldsProblem('invocation', invocation, INVOCATION_CHECKS) ??
     fieldsProblem('facts', facts, FACTS_CHECKS) ??
-    notePathProblem(invocation)
+    notePathProblem(invocation) ??
+    reviewInputProblem(invocation)
   );
 }
 
@@ -92,4 +94,11 @@ function fieldsProblem(where: string, value: JsonObject, checks: Record<string, 
 
 function notePathProblem({ note, notePath }: JsonObject): string | null {
   return (note === null) === (notePath === null) ? null : 'invocation.notePath is set exactly when there is a note';
+}
+
+function reviewInputProblem({ role, reviewRange, engineerHandoff }: JsonObject): string | null {
+  const isReviewer = role === 'reviewer';
+  return (reviewRange !== null) === isReviewer && (engineerHandoff !== null) === isReviewer
+    ? null
+    : 'invocation.reviewRange and invocation.engineerHandoff are set exactly for a Reviewer';
 }

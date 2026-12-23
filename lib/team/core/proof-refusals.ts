@@ -1,0 +1,86 @@
+import { TIMEOUT_LONG_ENOUGH } from './own-result.ts';
+import type { CommandProof } from './types.ts';
+
+const WHEN_NO_RUN_ENDED_AS_IT_MUST = {
+  fail: 'never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any',
+  pass: 'never passed, but it must pass: if the fix is yours, make it and run it again; if not, hand over the failure as a blocking finding, or as stuck when your handoff has no findings',
+} as const;
+
+function aboutProof({ key, command }: CommandProof, problem: string): string {
+  return `${key}: ${command} ${problem}`;
+}
+
+export function skillNotLoaded(skill: string): string {
+  return `the skill ${skill} was not loaded: load it, check your work against it, then hand over again`;
+}
+
+export function anotherCommandMayHaveFailed(proof: CommandProof): string {
+  return aboutProof(proof, 'runs several commands, so another one may have failed: list the one that fails, alone');
+}
+
+export function resultHidden({ key, command }: CommandProof, logged: string): string {
+  return `${key}: you ran "${logged}", which does not show the result of ${command}: run exactly ${command} in a call of its own`;
+}
+
+export function ranInAnotherFolder(proof: CommandProof, found: string, given: string): string {
+  return aboutProof(
+    proof,
+    `ran in ${found}, not in ${given}: run it in ${given}, or, unless it is a gate, list it with the folder it ran in`,
+  );
+}
+
+export function ranInBackground(proof: CommandProof): string {
+  return aboutProof(
+    proof,
+    `ran in the background, so its result was not recorded: run it in the foreground, with a timeout ${TIMEOUT_LONG_ENOUGH}`,
+  );
+}
+
+export function gaveNoResult(proof: CommandProof): string {
+  return aboutProof(
+    proof,
+    'has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own',
+  );
+}
+
+export function neverRan(proof: CommandProof): string {
+  return aboutProof(proof, "is not in the session's log: run exactly that in a call of its own");
+}
+
+export function endedWrong(proof: CommandProof, mustExit: 'fail' | 'pass'): string {
+  return aboutProof(proof, WHEN_NO_RUN_ENDED_AS_IT_MUST[mustExit]);
+}
+
+export function namesNoTestFile(proof: CommandProof, testFiles: readonly string[]): string {
+  return aboutProof(
+    proof,
+    `names none of the task's test files (${testFiles.join(', ')}): with the code undone, run one of them so that it fails, then put the code back`,
+  );
+}
+
+export function testNotWrittenFirst({ key, command }: CommandProof, file: string): string {
+  return `${key}: ${file} had not changed when ${command} failed: write the test, run it with the code undone so that it fails, then put the code back`;
+}
+
+export function codeChangedFirst({ key, command }: CommandProof, file: string): string {
+  return `${key}: ${file} had already changed when ${command} failed: undo the code, run the test so that it fails, then put the code back`;
+}
+
+export function commitDiffersFromRun({ key, command }: CommandProof, file: string): string {
+  return `${key}: ${file} is not the same in the commit as when ${command} ran: commit your work or undo that change, then run ${command} again`;
+}
+
+export function leftUncommitted({ key, command }: CommandProof, file: string): string {
+  return `${key}: ${file} was there when ${command} passed, but it is not in the commit: commit it or delete it, then run ${command} again`;
+}
+
+export function didNotPassBeforeChange(proof: CommandProof, file: string): string {
+  return aboutProof(
+    proof,
+    `did not pass before ${file} changed: undo your changes, run it, then put them back, or, when it needs a file you added, do that with an existing test or a command such as type checking`,
+  );
+}
+
+export function stuckCommandNeverRan(command: string): string {
+  return `command: ${command} is not in the session's log: give the command that failed, exactly as you ran it`;
+}

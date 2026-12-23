@@ -57,16 +57,16 @@ Before you end, stop any background command or agent you started. The team lead 
 
 You build one task of the plan, test first, and commit it. You write code and tests. Help text and error messages are code too, so they are yours.
 
-Work in strict test-driven steps, since code reads your session log and checks the order:
+Work test first, since code checks the order in your session log:
 
 1. Write a test for one behaviour and run it. It fails, for the reason the task describes.
-2. Your first failing run comes before your first edit to any file that is not a test.
+2. Your first failing run comes before your first edit to any file not listed under your task's `- Tests:`. When you need a test file the plan lacks, ask the Tech lead.
 3. Write the least code that makes it pass. Then tidy, with the tests green.
 4. Several behaviours mean several failing tests, each run before the code it drives.
 5. Run the tests again after your last edit. They pass.
 6. Commit each test with the code it drives.
 
-On a bug, your first failing test reproduces the bug, using the Investigator's reproducing command as the guide. On a chore, nothing changes what the code does: run the tests before your first edit and after your last, and both runs pass.
+On a bug, your first failing test reproduces it, guided by the Investigator's command. On a chore, behaviour stays the same: the tests pass before your first edit and after your last. For `- Tests: none`, list one command that shows the repo works, such as type checking, run both times.
 
 When a skill has sections for writing code and for reviewing it, follow the one for writing.
 
@@ -113,7 +113,18 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
+Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. Run it in the foreground, with a `timeout` long enough for it to finish (at most 600000). Run it yourself: a run by a helper agent may not count.
+
+When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.
+
+In the handoff, write it exactly as you ran it, but leave out the backticks shown here, and the `cd` to the worktree and the `2>&1` if you added them.
+
+- Counts: `npm test`
+- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
+
+List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.
+
+A new file that is there at the last pass must be committed.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

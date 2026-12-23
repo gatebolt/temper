@@ -1,0 +1,190 @@
+import { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { redact } from '../events.ts';
+import { withJsonForms } from '../transcripts.ts';
+import { firstLine, unredactedFailureText } from '../watch/text.ts';
+import type { Options } from '../watch/types.ts';
+import { committedFile } from './card-branch.ts';
+import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
+import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from './core/check-proof.ts';
+import { readHandoff } from './core/handoff.ts';
+import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
+import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
+import type { CommandProof, DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
+import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import type { SessionEnded } from './role-session.ts';
+import { readSessionLog } from './session-log.ts';
+import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
+
+export type RoundFacts = {
+  // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
+  startCommit: string;
+  earlierSessionIds: readonly string[]; // oldest first
+  criteria: string[];
+  designFiles: string[] | null;
+  testFiles: readonly string[];
+};
+export type SessionResult =
+  | { kind: 'accepted'; handoff: Handoff }
+  | { kind: 'refused'; refused: string }
+  | { kind: 'no-handoff' }
+  | { kind: 'broken-tool'; reason: string }
+  | { kind: 'died' };
+
+type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
+type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
+type ProvenHandoff = DoneHandoff | StuckHandoff;
+
+export function readSessionResult(
+  options: ResultOptions,
+  order: RoleOrder,
+  ended: SessionEnded,
+  round: RoundFacts,
+): SessionResult {
+  if (!endedWell(ended)) return { kind: 'died' };
+  try {
+    const worktree = realpathSync(order.worktree);
+    const result = resultOf({ options, invocation: order.invocation, worktree, round });
+    return result.kind === 'refused' ? { ...result, refused: redacted(result.refused, options) } : result;
+  } catch (err) {
+    return { kind: 'broken-tool', reason: reasonOf(err, options) };
+  }
+}
+
+function redacted(text: string, { secrets }: ResultOptions): string {
+  return redact(text, withJsonForms(secrets()));
+}
+
+// Redacted first: the first line of a secret with several lines is no longer that secret.
+function reasonOf(err: unknown, options: ResultOptions): string {
+  return firstLine(redacted(unredactedFailureText(err), options));
+}
+
+// git can print warnings before the line that says why it failed.
+function gitErrorIn(text: string): string {
+  return /^(?:error|fatal): .+$/m.exec(text)?.[0] ?? firstLine(text);
+}
+
+function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
+  return !stoppedByWatcher && exit.code === 0 && reportedError === false;
+}
+
+function resultOf(session: Session): SessionResult {
+  const log = readLog(session, session.invocation.sessionId);
+  const handoff = readCommittedHandoff(session);
+  if (handoff === null) return { kind: 'no-handoff' };
+  if ('refused' in handoff) return { kind: 'refused', ...handoff };
+  const problem = handoff.kind === 'question' ? null : problemWith(handoff, log, session);
+  if (problem === null) return { kind: 'accepted', handoff };
+  if ('brokenTool' in problem) throw new Error(problem.brokenTool);
+  return { kind: 'refused', ...problem };
+}
+
+function readLog({ options: { home, env } }: Session, sessionId: string): SessionLog {
+  return readSessionLog(env.HOME ?? home, sessionId, env);
+}
+
+function snapshotsFile({ options }: Session, sessionId: string): string {
+  return roleSessionFiles(options, sessionId).snapshots;
+}
+
+function readCommittedHandoff(session: Session): Handoff | Refusal | null {
+  const { invocation, worktree, round } = session;
+  const file = handoffPathFor(invocation);
+  const text = committedFile(worktree, 'HEAD', file);
+  if (text !== null)
+    return readHandoff(file, text, { ...invocation, ...round, changedFiles: filesToAnswerFor(session) });
+  if (!existsSync(path.join(worktree, file))) return null;
+  return { refused: `the handoff at ${file} is not committed: commit it with git add -f` };
+}
+
+function filesToAnswerFor({ invocation, worktree, round }: Session): string[] {
+  const [from, to] = invocation.reviewRange?.split('..') ?? [round.startCommit, 'HEAD'];
+  return namesOf(changesBetween(worktree, from, to));
+}
+
+function problemWith(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
+  const refused = handoff.kind === 'done' ? problemWithSources(handoff, session) : null;
+  return refused === null ? problemWithProof(handoff, log, session) : { refused };
+}
+
+function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {
+  const folder = sourceCopiesDir(invocation.slug);
+  for (const source of sourcesIn(handoff)) {
+    const file = repoFileOf(source);
+    const copy = source.copy.startsWith(folder) ? committedFile(worktree, 'HEAD', source.copy) : null;
+    const original = file === null ? null : committedFile(worktree, round.startCommit, file);
+    const problem = sourceProblem(source, { copy, original }, folder);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
+
+function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
+  const { invocation, worktree, round } = session;
+  const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
+  const earlier = readEarlierRuns(handoff, session);
+  return proofProblem(handoff, {
+    runs: [...earlier.runs, ...ownRuns],
+    skills: log.skills,
+    testFiles: round.testFiles,
+    cardType: invocation.cardType,
+    worktree,
+    whyRunsWereLost: earlier.lost,
+  });
+}
+
+function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[]; lost: string | null } {
+  const runs: Run[] = [];
+  let lost: string | null = null;
+  for (const id of session.round.earlierSessionIds) {
+    try {
+      runs.push(...runsIn(readLog(session, id), id, handoff, session));
+    } catch (err) {
+      // The hook writes its file before each Bash call, so with no file and no log the session ran nothing.
+      if (err instanceof NothingLogged && !existsSync(snapshotsFile(session, id))) continue;
+      lost ??= `earlier session ${id} may hold the proof, but ${reasonOf(err, session.options)}`;
+    }
+  }
+  return { runs, lost };
+}
+
+function runsIn(log: SessionLog, sessionId: string, handoff: ProvenHandoff, session: Session): Run[] {
+  const proof = handoff.kind === 'done' ? handoff.proof : [];
+  const snapshots = proof.length > 0 ? readSnapshots(snapshotsFile(session, sessionId)) : new Map<string, Snapshot>();
+  return log.commands.map((logged) => runOf(logged, snapshots.get(logged.toolUseId), proof, session));
+}
+
+function runOf(
+  { command, exit }: LoggedCommand,
+  snapshot: Snapshot | undefined,
+  proof: readonly CommandProof[],
+  session: Session,
+): Run {
+  if (snapshot === undefined)
+    return { command, exit, folder: null, problem: 'the snapshot hook failed or did not run' };
+  const { folder } = snapshot;
+  if ('problem' in snapshot) {
+    return { command, exit, folder, problem: gitErrorIn(redacted(snapshot.problem, session.options)) };
+  }
+  return isRunOf(proof, { command, folder }, session.worktree)
+    ? { command, exit, folder, changes: changesAround(snapshot.tree, session) }
+    : { command, exit, folder, problem: 'the handoff does not list it' };
+}
+
+function changesAround(tree: string, { worktree, round }: Session): Changes {
+  const sinceStart = changesBetween(worktree, round.startCommit, tree);
+  const untilCommit = changesBetween(worktree, tree, 'HEAD');
+  const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
+  const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));
+  const leftUncommitted = gone.filter((file) => added.includes(file));
+  return {
+    changedBeforeRun: namesOf(sinceStart),
+    differsInCommit: namesOf(untilCommit).filter((file) => !leftUncommitted.includes(file)),
+    leftUncommitted,
+  };
+}
+
+function namesOf(changes: readonly FileChange[]): string[] {
+  return changes.map(({ file }) => file);
+}

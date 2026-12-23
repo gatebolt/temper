@@ -13,6 +13,7 @@ import { fakeClaude } from './fake-claude.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
 import { makeRepo } from './git-fixture.mjs';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './hermetic.mjs';
+import { ENGINEER_HANDOFF_PATH } from './review-input.ts';
 import { tempDir } from './temp-dir.ts';
 import { waitFor } from './wait-for.mjs';
 
@@ -50,10 +51,10 @@ function fakeSafetyNet(base) {
   return join(base, 'safety-net');
 }
 
-export function rig() {
+export function rig({ files } = {}) {
   const base = tempDir('temper-role-');
   const home = join(base, 'home');
-  const clone = makeRepo(join(base, 'clone'));
+  const clone = makeRepo(join(base, 'clone'), { files });
   const worktree = join(clone, '.claude', 'worktrees', 'export-csv');
   hermeticGit(['-C', clone, 'worktree', 'add', '-q', '-b', 'feat/KAN-12-export-csv', worktree]);
   const log = join(base, 'claude.jsonl');
@@ -75,11 +76,16 @@ export function rig() {
   options.keys = keyManager({ login: { url: kaneo.url, ...LOGIN }, post, secrets, keysDir, board: () => undefined });
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
 
-  const orderFor = ({ role = 'engineer', note = null } = {}) => {
-    const named = { slug: 'export-csv', task: 1, role, round: 1, sessionId: randomUUID() };
+  const orderFor = ({
+    role = 'engineer', note = null, engineerHandoff = ENGINEER_HANDOFF_PATH, cardType = 'story', gates = ['pnpm test'],
+    reviewRange = '9b2e0d1..4f1c2ab', slug = 'export-csv', task = 1, round = 1,
+  } = {}) => {
+    const named = { slug, task, role, round, sessionId: randomUUID() };
     const invocation = {
-      ...named, ticket: 'KAN-12', base: 'main', cardType: 'story', gates: ['pnpm test'],
-      reviewRange: role === 'reviewer' ? '9b2e0d1..4f1c2ab' : null, note, notePath: note && notePathFor(named),
+      ...named, ticket: 'KAN-12', base: 'main', cardType, gates,
+      reviewRange: role === 'reviewer' ? reviewRange : null,
+      engineerHandoff: role === 'reviewer' ? engineerHandoff : null,
+      note, notePath: note && notePathFor(named),
     };
     return { invocation, model: 'Sonnet', worktree };
   };

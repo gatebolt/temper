@@ -1,9 +1,10 @@
+import { sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE } from './design.ts';
 import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { ANSWER, isQuestion } from './roles/answer.ts';
-import { CHANGED_TEST_FILE_WORDING, TEST_FAILED } from './roles/engineer.ts';
+import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
@@ -20,8 +21,16 @@ function paragraphs(...rules: string[]): string {
   return rules.filter((rule) => rule !== '').join('\n\n');
 }
 
-const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string>> = {
-  researcher: () => `Give at least ${FEWEST_OPTIONS} options.`,
+function reviewerRules({ reviewRange, engineerHandoff }: Extract<Invocation, { role: 'reviewer' }>): string {
+  return `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`;
+}
+
+const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
+  researcher: ({ slug }) =>
+    paragraphs(
+      `Save each copy at \`${sourceCopiesDir(slug)}<file-name>\`. Its line is where the quote starts. For a file in this repo, the copy's line and the file's line are the same.`,
+      `Give at least ${FEWEST_OPTIONS} options.`,
+    ),
   architect: (invocation) =>
     paragraphs(
       `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
@@ -33,21 +42,23 @@ const RULES_BEYOND_KEYS: Partial<Record<Role, (invocation: Invocation) => string
       answeringRule(invocation, 'plan', 'points and the keys its value calls for'),
     ),
   engineer: (invocation) =>
-    ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
-      ? `Each ${TEST_FAILED.key} command names a ${CHANGED_TEST_FILE_WORDING}.`
-      : '',
+    paragraphs(
+      ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
+        ? `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan, and that file has changed before the command runs. List each command, written the same, under ${TEST_PASSED.key} too.`
+        : 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.',
+      'A new file that is there at the last pass must be committed.',
+    ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
   qa: ({ note }) => {
     const level = noteLevel(note);
     const shots = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
-  reviewer: ({ reviewRange }) =>
-    reviewRange === null ? '' : `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly.`,
   check: ({ gates }) =>
     `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {
+  if (invocation.role === 'reviewer') return reviewerRules(invocation);
   return RULES_BEYOND_KEYS[invocation.role]?.(invocation) ?? '';
 }

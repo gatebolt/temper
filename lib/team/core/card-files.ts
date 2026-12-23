@@ -39,6 +39,10 @@ export function notePathFor({ slug, ...name }: HandoffName & { slug: string }): 
   return `${scratchDir(slug)}notes/${handoffName(name)}`;
 }
 
+export function handoffPathFor({ slug, ...name }: HandoffName & { slug: string }): string {
+  return `${scratchDir(slug)}handoffs/${handoffName(name)}`;
+}
+
 export function designPath(slug: string): string {
   return `${scratchDir(slug)}design.md`;
 }
@@ -49,6 +53,10 @@ export function planPath(slug: string): string {
 
 function researchNotesDir(slug: string): string {
   return `${scratchDir(slug)}research/`;
+}
+
+export function sourceCopiesDir(slug: string): string {
+  return `${researchNotesDir(slug)}sources/`;
 }
 
 export function researchNotePath(slug: string, shortName: string): string {

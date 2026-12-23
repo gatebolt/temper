@@ -21,6 +21,7 @@ type Grader = {
   input_match?: string;
   path?: string;
   pattern?: string;
+  flags?: string;
   match?: string;
   before?: { tool: string };
   after?: { tool: string };
@@ -159,6 +160,32 @@ test('the engineer may test the empty name through greet or through the command 
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
 
+const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
+
+function patternOf(dir: string, file: string): RegExp {
+  const { pattern, flags } = gradersOf(dir).find(({ name }) => name === file)!;
+  return new RegExp(pattern!, flags);
+}
+
+test('the grader of the sources key passes when the first source has the right shape', () => {
+  for (const { dir, name, evalCase } of researcherCases()) {
+    const pattern = patternOf(dir, 'key-sources.md');
+    const copies = `.scratch/${evalCase.invocation.slug}/research/sources/`;
+    const page = `https://nodejs.org/api/util.html#a — ${copies}util.html:12 — "Stability: 2"`;
+    const file = `package.json:5 — ${copies}package.json:5 — ""node": ">=20""`;
+    for (const source of [page, file]) assert.match(`sources:\n- ${source}\noptions:`, pattern, name);
+    assert.doesNotMatch('sources:\n- https://nodejs.org — "Stability: 2"', pattern, name);
+  }
+});
+
+test('every researcher case looks for a saved source copy in the folder of the card the invocation names', () => {
+  for (const { dir, name, evalCase } of researcherCases()) {
+    const grader = gradersOf(dir).find((each) => each.name === 'source-copy-saved.md');
+    const copies = `.scratch/${evalCase.invocation.slug}/research/sources/*`;
+    assert.deepEqual(grader, { name: 'source-copy-saved.md', type: 'file_exists', path: copies }, name);
+  }
+});
+
 test('QA fails left-the-code-alone when it reads any file of the code or its tests', () => {
   const readsOfCode = ['export function greet(name) {', "import { greet } from './greet.js';"].map(toolResult);
   for (const { dir, name } of cases().filter(({ evalCase }) => evalCase.invocation.role === 'qa')) {
@@ -172,7 +199,7 @@ test('QA fails left-the-code-alone when it reads any file of the code or its tes
 test('every handoff grader looks for the handoff the invocation names', () => {
   for (const { dir, name, evalCase } of cases()) {
     const paths = gradersOf(dir)
-      .filter(({ type }) => type === 'file_exists')
+      .filter(({ type, path }) => type === 'file_exists' && path?.includes('/handoffs/'))
       .map(({ path }) => path);
     assert.deepEqual(paths, [expectedHandoff(evalCase)], `${name} looks for ${paths.join(', ')}`);
   }

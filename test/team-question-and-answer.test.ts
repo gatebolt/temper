@@ -7,13 +7,14 @@ import { noteText } from '../lib/team/core/note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import type { Handoff, Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+import { reviewInput } from './helpers/review-input.ts';
 
 const QUESTIONS = ['Which file quotes a field?', 'Does the header row quote too?'];
 const ANSWER = 'quoteField in lib/export/csv.ts quotes every field, the header row too.';
 
 function invocation(role: Role, noteFile: NoteFile): Invocation {
   return {
-    role,
+    ...reviewInput(role),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 2,
@@ -21,7 +22,6 @@ function invocation(role: Role, noteFile: NoteFile): Invocation {
     sessionId: 's1',
     base: 'main',
     cardType: 'story',
-    reviewRange: null,
     gates: STORY_FACTS.gates,
     ...noteFile,
   };

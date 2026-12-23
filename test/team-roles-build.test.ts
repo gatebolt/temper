@@ -98,10 +98,14 @@ test('Engineer: the old test keys are refused by name', () => {
   );
 });
 
-test('Engineer: a failing-test command naming no changed test file is refused', () => {
-  const read = engineer([COMMIT, ...TEST_FAILED, '- pnpm test — 1 fail', ...TEST_PASSED]);
-  assertEngineerRefused(read, 'test-failed-before-code: the command names no test file this task changes: pnpm test');
-});
+for (const passed of ['git status', 'cd /w && node --test test/csv.test.ts']) {
+  test(`Engineer: a failing test with only "${passed}" as the pass is refused`, () => {
+    assertEngineerRefused(
+      engineer([COMMIT, ...TEST_FAILED, 'test-passed-after-code:', `- ${passed} — fine`]),
+      'test-failed-before-code: node --test test/csv.test.ts is not under test-passed-after-code: run it after your last edit and list it there too',
+    );
+  });
+}
 
 test('Engineer: a failing-test command with a pipe is refused', () => {
   const read = engineer([
@@ -112,7 +116,7 @@ test('Engineer: a failing-test command with a pipe is refused', () => {
   ]);
   assertEngineerRefused(
     read,
-    'test-failed-before-code: a proof command is written bare, with no backticks and no pipe: node --test test/csv.test.ts | tail',
+    'test-failed-before-code: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed): node --test test/csv.test.ts | tail',
   );
 });
 

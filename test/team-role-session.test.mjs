@@ -10,6 +10,7 @@ import { noteText } from '../lib/team/core/note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
+import { changesBetween, readSnapshots } from '../lib/team/worktree-snapshots.ts';
 import { alive } from './helpers/alive.mjs';
 import {
   assertKeyAndNoteGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
@@ -24,12 +25,19 @@ after(closeRoleRigs);
 
 const brief = (name) => readFileSync(join(ROOT, 'lib', 'team', 'briefs', `${name}.md`), 'utf8');
 
-function guardDecision(settingsFile, cwd, command) {
+function runHook(settingsFile, bin, input) {
   const { hooks } = JSON.parse(readFileSync(settingsFile, 'utf8'));
-  const guard = hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes('temper-guard'));
-  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd, hook_event_name: 'PreToolUse' });
-  const { status, stdout, stderr } = spawnSync('/bin/sh', ['-c', guard.command], { input, encoding: 'utf8' });
+  const hook = hooks.PreToolUse.flatMap((group) => group.hooks).find(({ command }) => command.includes(bin));
+  assert.ok(hook, `no hook runs ${bin}`);
+  const { status, stdout, stderr } = spawnSync('/bin/sh', ['-c', hook.command],
+    { input: JSON.stringify(input), encoding: 'utf8' });
   assert.equal(status, 0, stderr);
+  return stdout;
+}
+
+function guardDecision(settingsFile, cwd, command) {
+  const input = { tool_name: 'Bash', tool_input: { command }, cwd, hook_event_name: 'PreToolUse' };
+  const stdout = runHook(settingsFile, 'temper-guard', input);
   return stdout.trim() ? JSON.parse(stdout).hookSpecificOutput : null;
 }
 
@@ -89,15 +97,18 @@ describe('a role session', { concurrency: 4 }, () => {
       'researcher', 'architect', 'tech-lead', 'engineer', 'reviewer', 'tech-writer', 'qa', 'check', 'investigator',
     ];
     assert.deepEqual([...roles].sort(), [...ROLES].sort());
+    const handoffs = {};
     for (const role of roles) {
-      const session = await t.start([RESULT], t.orderFor({ role }));
+      const session = await t.start([RESULT], t.orderFor({ role, engineerHandoff: handoffs.engineer }));
       const { sessionId } = session.order.invocation;
       const { cwd } = await t.callOf(session);
       const named = [...session.startMessage.matchAll(/`(\.scratch\/[^`]+)`/g)].map(([, path]) => path);
-      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff )at `([^`]+)`/gi)]
+      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff |copy )at `([^`]+)`/gi)]
         .map(([, path]) => path);
       const handoff = `.scratch/export-csv/handoffs/${handoffName({ task: 1, role, round: 1, sessionId })}`;
       assert.ok(toWrite.includes(handoff), `the ${role}'s handoff, in ${toWrite}`);
+      handoffs[role] = handoff;
+      if (role === 'reviewer') assert.ok(named.includes(handoffs.engineer), `the Engineer's handoff, in ${named}`);
       for (const path of named.filter((name) => !toWrite.includes(name))) {
         assert.ok(existsSync(join(cwd, path)), `no role wrote ${path}, which the ${role} is told to read`);
       }
@@ -152,6 +163,19 @@ describe('a role session', { concurrency: 4 }, () => {
       + 'not move, label or comment on them. Put what you want to say in your handoff.');
     assert.equal(guardDecision(settings, t.worktree, 'temper-board card-get --json \'{"ref":"KAN-12"}\''), null);
     await session.stop();
+  });
+
+  test('the hook its settings name saves the files before a command, and the record outlives the session', async () => {
+    const t = rig();
+    const session = await t.start([HANG]);
+    const { sessionId } = session.order.invocation;
+    const { settings, snapshots } = roleSessionFiles(t.options, sessionId);
+    writeFileSync(join(t.worktree, 'new.txt'), 'new\n');
+    runHook(settings, 'temper-worktree-snapshot', { tool_use_id: 'toolu_1', tool_name: 'Bash', cwd: t.worktree });
+    await session.stop();
+    assert.deepEqual(cardsFilesOf(t, sessionId), ['snapshots.jsonl']);
+    const { tree } = readSnapshots(snapshots).get('toolu_1');
+    assert.deepEqual(changesBetween(t.worktree, 'HEAD', tree), [{ file: 'new.txt', status: 'A' }]);
   });
 
   test('a role gets no GitHub token, only the user\'s git identity, the commit hooks and Safety Net', async () => {

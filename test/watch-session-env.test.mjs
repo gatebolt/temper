@@ -40,6 +40,7 @@ test('the card session gets its settings, wrappers and env, and never the Kaneo 
   const parsed = JSON.parse(settings);
   assert.ok(parsed.permissions.deny.includes(`Read(/${t.botFile})`), 'the card session may not read the bot file');
   assert.ok(parsed.hooks.PreToolUse[0].hooks[0].command.includes(`CC_SAFETY_NET_HOME="${join(t.state, 'safety-net')}"`));
+  assert.equal(parsed.hooks.PreToolUse.length, 2, 'only Safety Net and the guard');
   const context = JSON.parse(readFileSync(join(cards, 'KAN-1.settings.context.json'), 'utf8'));
   assert.deepEqual(context, { clone: realpathSync(t.clone()), projectId: t.tasks.s.projectId, kaneoUrl: fake.url,
     boardAccess: 'write', stateDir: t.state, safetyNetDir: join(t.state, 'safety-net'),

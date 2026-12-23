@@ -66,8 +66,9 @@ jobs:
         run: |
           grep -qsF "tags: [$ROLE]" evals/$CASE/prompt.md || { echo "No $ROLE eval matches $CASE."; exit 0; }
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
-            --allow-tools Bash Write Edit WebFetch WebSearch --tag "$ROLE" --case "$CASE" --concurrency 8 \
-            --no-publish --output-dir "$RESULTS" --keep-temp
+            --allow-tools Bash Write Edit WebFetch WebSearch \
+            "WebFetch(domain:nodejs.org)" "WebFetch(domain:raw.githubusercontent.com)" \
+            --tag "$ROLE" --case "$CASE" --concurrency 8 --no-publish --output-dir "$RESULTS" --keep-temp
       - name: Keep the sessions' logs
         if: always()
         run: |
