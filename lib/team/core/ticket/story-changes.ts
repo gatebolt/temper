@@ -1,7 +1,9 @@
+import type { KeyRecord } from '../../../keys.ts';
 import { turnAfter, type Progress, type RoleStep, type Turn } from '../decisions/next-step.ts';
 import { noteText } from '../note.ts';
 import { atLineStart, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
+import { keysLine } from './comments.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
@@ -82,13 +84,13 @@ export function roleStarts(
 
 export function roleNotStarted(
   { steps, reports }: CardStory,
-  { at, step, reason, keys }: { at: number; step: RoleStep; reason: string; keys: string },
+  { at, step, what, keys }: { at: number; step: RoleStep; what: string; keys: readonly KeyRecord[] },
 ): Partial<CardStory> {
   const worker = workerInWords(step);
-  const ending = [`it could not be started: ${reason}`, keys];
+  const ending = [`it ${what}`, keysLine(keys)];
   return {
     ...waitingFor(null),
-    steps: [...steps, plainStep(at, `${atLineStart(worker)} could not be started: ${reason}`)],
+    steps: [...steps, plainStep(at, `${atLineStart(worker)} ${what}`)],
     reports: [...reports, { at, from: worker, text: null, ending, links: [] }],
   };
 }

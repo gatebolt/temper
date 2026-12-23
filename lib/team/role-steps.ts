@@ -14,6 +14,7 @@ import { sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { missingInWords, missingSteps, resultInWords, roleEnded, roleStarts } from './core/ticket/story-changes.ts';
 import type { SessionResult } from './core/types.ts';
+import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { resultOfRound, type CardOnTeam, type Round } from './round.ts';
@@ -33,6 +34,7 @@ export type EndedRole = {
   round: Round;
   ended: SessionEnded;
   result: SessionResult;
+  log: string | null;
   report: string | null;
   accepted: AcceptedRound | null;
   problem: NeedsYou | null;
@@ -60,6 +62,7 @@ export async function announceRole(work: RoleWork, { step, order }: Round, next:
 export function readEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
   const { step, order, startCommit } = round;
+  const log = keepLog(o, order.invocation);
   removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
   const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.plan, team.worktree);
   accountFor(o, card, {
@@ -69,7 +72,7 @@ export function readEndedRole(work: RoleWork, team: OnTeam, round: Round, ended:
     outcome: `${workerInWords(step)}: ${ended.stoppedByWatcher ? 'stopped by temper' : resultInWords(result)}`,
     ended,
   });
-  const role = { round, ended, result, ...planning, problem: stopAfter(step, result, ended.errorText, branch) };
+  const role = { round, ended, result, log, ...planning, problem: stopAfter(step, result, ended.errorText, branch) };
   try {
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
@@ -91,7 +94,7 @@ export async function saveRole(
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
   const { step, order } = round;
-  const { isWhole, links, missing } = await attachHistory(work, round, isLastChance);
+  const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,
@@ -112,7 +115,7 @@ export async function saveRole(
 
 async function attachHistory(
   { o, files }: RoleWork,
-  { step, order }: Round,
+  { round: { step, order }, log }: EndedRole,
   isLastChance: boolean,
 ): Promise<Attached & { isWhole: boolean }> {
   try {
@@ -120,7 +123,7 @@ async function attachHistory(
   } catch (err) {
     if (!isLastChance) throw err;
     const name = `the history of ${workerInWords(step)}`;
-    const missing = [{ name, reason: reasonOf(err, o), keptAt: o.paths.state, refused: false }];
+    const missing = [{ name, reason: reasonOf(err, o), keptAt: log, refused: false }];
     return { links: [], missing, isWhole: false };
   }
 }

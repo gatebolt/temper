@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { alive } from './helpers/alive.mjs';
-import { assertStopped, claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
+import { assertStopped, claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
 import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -297,4 +299,80 @@ test('a cost limit that is reached stops the card before the first role', async 
   const t = await claimed({ limits: { cardCostLimitUsd: 0 } });
   await assertStopped(t, /The card has reached its cost limit: cost \$0\.00 of \$0\.00/);
   assert.deepEqual(rolesThatRan(t), []);
+});
+
+describe('a stop with something unsaved', { concurrency: 3 }, () => {
+  const isArchitectsLog = (name) => name.endsWith('.log.md');
+  const keptLog = (t) => join(t.o.paths.state, 'transcripts', 'KAN-1', `${sessionIds(t)[0]}.jsonl`);
+
+  test('saves the whole history although the label could not be taken off', async () => {
+    const t = await architectAtWork();
+    const { unlabel } = t.ctx.board;
+    t.ctx.board.unlabel = async (...args) => {
+      t.ctx.board.unlabel = unlabel;
+      await unlabel(...args);
+      throw NO_ANSWER;
+    };
+    await t.build.stop(t.ctx, WHY);
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
+    assert.match(t.comment('STATUS'), /The Architect: was stopped by temper cost unknown/);
+    assert.equal(t.uploads().filter(isArchitectsLog).length, 1);
+    assert.doesNotMatch(t.needsYou()[0], /Also:/);
+    assert.deepEqual(await t.labels(), ['type:story']);
+  });
+
+  test('with a report that one failed write kept off the ticket, writes it as it closes', async () => {
+    const t = await architectAtWork();
+    let isRefused = true;
+    refuseEdits(t, NO_ANSWER, (text) => {
+      const isFirstReport = isRefused && text.includes('was stopped by temper');
+      if (isFirstReport) isRefused = false;
+      return isFirstReport;
+    });
+    await t.build.stop(t.ctx, WHY);
+    assert.equal(isRefused, false);
+    assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
+    assert.equal(count(t.comment('STATUS'), 'The Architect: was stopped by temper'), 1);
+  });
+
+  test('and Kaneo down throughout: the log is where the note says, and the next claim writes the report', async () => {
+    const t = await architectAtWork();
+    const { request } = t.o.client;
+    t.o.client.request = async () => {
+      throw NO_ANSWER;
+    };
+    await assert.rejects(t.build.stop(t.ctx, WHY), /socket hang up/);
+    assert.equal(t.build.isRunning(), false);
+    assert.ok(t.posts.some((line) => line.includes('history of the Architect') && line.includes(keptLog(t))), t.posts.join('\n'));
+    assert.ok(existsSync(keptLog(t)));
+    t.o.client.request = request;
+    assert.equal(await t.claim(), null);
+    assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
+  });
+
+  test('of a role that waits to start: STATUS says that it was not started', async () => {
+    const t = await claimed(ARCHITECT_HANGS);
+    t.o.keys.sessionKey = async () => {
+      throw NO_ANSWER;
+    };
+    await assert.rejects(t.finish(), /socket hang up/);
+    await t.build.stop(t.ctx, WHY);
+    assert.match(t.needsYou()[0], /The watcher was told to stop\./);
+    assert.match(t.comment('STATUS'), /The Architect starts, on Opus.*\n.*The Architect was not started, as the build ended first/);
+    assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
+  });
+});
+
+test('a role label that Kaneo refuses for good to take off does not keep the card from being Blocked', async () => {
+  const t = await claimed({ work: { 'architect card': [DONE] } });
+  await t.untilRunning('architect card');
+  t.ctx.board.unlabel = async () => {
+    throw new KaneoError({ status: 400, code: 'BAD_REQUEST', message: 'no such label' });
+  };
+  await t.finish();
+  assert.equal(await t.column(), 'Blocked');
+  assert.match(t.needsYou()[0], /ended without writing a report/);
+  assert.match(t.comment('REPORTS'), /from the Architect/);
+  assert.ok(t.posts.some((line) => /KAN-1 watch: note — .*label role:architect.*no such label/.test(line)));
 });

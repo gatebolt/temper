@@ -13,6 +13,8 @@ import { ticketWriter } from './ticket-writer.ts';
 export type CardTicket = {
   story(): CardStory;
   write(changes: Partial<CardStory>): Promise<void>;
+  // For a write that is not made again: the next one also makes its changes.
+  keepUnwritten(): void;
   // For what only keeps the ticket up to date: Kaneo refusing it for good is a note.
   tryToWrite(changes: Partial<CardStory>): Promise<void>;
   // On the ticket alone: the story's file may hold what a failed write still has to put there.
@@ -27,6 +29,7 @@ export const storyFile = ({ paths }: Pick<Options, 'paths'>, ticket: string): st
 export function cardTicket(options: CycleOptions, board: Board, card: Card, begun: CardStory): CardTicket {
   const writer = ticketWriter(board, card.id, options.secrets);
   let story = begun;
+  let lastTried = begun;
   let isOnTicket = false;
   // Set before the label is made, as Kaneo may make it without an answer.
   let labelToRemove: string | null = null;
@@ -37,6 +40,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     const changed = { ...story, ...changes };
     if (isOnTicket && isDeepStrictEqual(changed, story)) return;
     isOnTicket = false;
+    lastTried = changed;
     // Before the ticket: after a crash, writing an older story would take away what the ticket has.
     writeJson(storyFile(options, card.ticket), changed);
     await writer.write(changed);
@@ -47,6 +51,9 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
   return {
     story: () => story,
     write,
+    keepUnwritten() {
+      story = lastTried;
+    },
     async tryToWrite(changes) {
       try {
         await write(changes);
@@ -68,8 +75,14 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     async hideRole() {
       if (labelToRemove === null) return;
       shownRole = null;
-      await board.unlabel(card.id, labelToRemove);
-      labelToRemove = null;
+      try {
+        await board.unlabel(card.id, labelToRemove);
+        labelToRemove = null;
+      } catch (err) {
+        if (failureForTheWatcher(err) !== null) throw err;
+        const reason = reasonOf(err, options);
+        options.noteOnce(`${card.ticket} watch: note — the label ${labelToRemove} is still on the card: ${reason}`);
+      }
     },
   };
 }

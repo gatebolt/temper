@@ -43,9 +43,9 @@ export function historyFiles(options: Options, order: RoleOrder): LocalFile[] {
   return [...logFiles(options, order), ...stderrFiles(options, sessionId), ...sources];
 }
 
-export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): void {
+export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): string | null {
   const claudesCopy = claudesCopyOf(options, sessionId);
-  if (claudesCopy !== null) keptOrClaudesCopy(options, ticket, sessionId, claudesCopy);
+  return claudesCopy === null ? null : keptOrClaudesCopy(options, ticket, sessionId, claudesCopy);
 }
 
 function claudesCopyOf(options: Options, sessionId: string): string | null {

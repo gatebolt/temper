@@ -522,5 +522,6 @@ test('a Kaneo that takes no more comments for good still gets the card Blocked',
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /too large/);
+  assert.match(readFileSync(t.storyFile, 'utf8'), /Designed the CSV export/);
   assert.ok(existsSync(roleSessionFiles(t.o, sessionIds(t)[0]).snapshots));
 });

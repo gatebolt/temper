@@ -3,7 +3,6 @@ import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './b
 import { nextStep, type Progress } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart, workerInWords } from './core/parties.ts';
-import { keysLine } from './core/ticket/comments.ts';
 import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
@@ -27,13 +26,13 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
     if (!(err instanceof RoleNotStarted) || failureForTheWatcher(err) !== null) throw err;
     const reason = reasonOf(err, o);
     const happened = withDetails(`${atLineStart(workerInWords(round.step))} could not be started`, [reason]);
-    const phase = { kind: 'not-started', round, reason, keys: keysLine(err.keys), at: o.now() } as const;
+    const what = `could not be started: ${reason}`;
+    const phase = { kind: 'not-started', round, what, keys: err.keys, at: o.now() } as const;
     return { phase, changes: { ending: { kind: 'block', needs: stopped(happened, branch) } } };
   }
 }
 
 export async function tellNotStarted({ ticket }: Build, phase: PhaseOf<'not-started'>): Promise<Advance> {
-  await ticket.hideRole();
   await ticket.write(roleNotStarted(ticket.story(), { ...phase, step: phase.round.step }));
   return { phase: { kind: 'closing' } };
 }

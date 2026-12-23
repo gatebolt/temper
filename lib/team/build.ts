@@ -1,3 +1,4 @@
+import type { KeyRecord } from '../keys.ts';
 import type { Backup } from './backup.ts';
 import type { CardNames, CardWorktree } from './card-worktree.ts';
 import type { Progress } from './core/decisions/next-step.ts';
@@ -17,7 +18,7 @@ export type Phase =
   | { kind: 'between'; lastAtWork: string }
   | { kind: 'ordered'; round: Round }
   | { kind: 'announced'; round: Round }
-  | { kind: 'not-started'; round: Round; reason: string; keys: string; at: number }
+  | { kind: 'not-started'; round: Round; what: string; keys: readonly KeyRecord[]; at: number }
   | { kind: 'running'; round: Round; session: RoleSession }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }

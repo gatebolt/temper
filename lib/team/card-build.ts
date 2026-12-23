@@ -109,7 +109,7 @@ async function stopNow(build: Build, ctx: Ctx, why: NeedsYou): Promise<void> {
     try {
       enter(build, await advance(build, ctx, { isLastChance: true }));
     } catch (err) {
-      closeWithout(build, err);
+      goOnWithout(build, err);
     }
   }
   enter(build, await advance(build, ctx));
@@ -162,9 +162,10 @@ async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
     throw forTheWatcher;
   }
   if (phase.kind === 'closing') throw err;
-  if (build.ending !== null) return closeWithout(build, err);
-  const happened = withDetails(whatFailed(phase, o.paths.state), [reasonOf(err, o)]);
+  if (build.ending !== null) return goOnWithout(build, err);
+  const happened = withDetails(whatFailed(phase), [reasonOf(err, o)]);
   build.ending = { kind: 'block', needs: worktree === null ? notStarted(happened) : stopped(happened, branch) };
+  if (phase.kind === 'saving') build.ticket.keepUnwritten();
   if (phase.kind === 'claiming' || ON_THE_WAY_OUT.includes(phase.kind)) build.phase = { kind: 'closing' };
   else await startEnding(build, ctx, build.ending);
 }
@@ -181,21 +182,32 @@ async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unk
 }
 
 // The build has its ending already, so what failed is one more thing to tell.
-function closeWithout(build: Build, err: unknown): void {
-  const { phase, ending, o, card } = build;
-  const failed = `${whatFailed(phase, o.paths.state)}: ${reasonOf(err, o)}`;
+function goOnWithout(build: Build, err: unknown): void {
+  const { phase, ending, o, card, ticket } = build;
+  const failed = `${whatFailed(phase)}: ${reasonOf(err, o)}`;
   o.post(`${card.ticket} watch: note — ${failed}`);
-  if (ending?.kind === 'block') build.ending = { ...ending, needs: withAlso(ending.needs, failed) };
+  ticket.keepUnwritten();
+  // The closing puts the label and STATUS right. The history is still to be saved.
+  if (phase.kind === 'ended') {
+    build.phase = { kind: 'saving', role: phase.role };
+    return;
+  }
+  if (phase.kind === 'saving' && ending?.kind === 'block')
+    build.ending = { ...ending, needs: withAlso(ending.needs, failed) };
   build.phase = { kind: 'closing' };
 }
 
-function whatFailed(phase: Phase, stateFolder: string): string {
+function whatFailed(phase: Phase): string {
   if (phase.kind === 'not-started') {
     return `temper could not write on the card that ${workerInWords(phase.round.step)} was not started`;
   }
-  if (phase.kind !== 'ended' && phase.kind !== 'saving') return 'temper could not go on with the card';
-  const who = workerInWords(phase.role.round.step);
-  return `temper could not put the history of ${who} on the card, and keeps it in ${stateFolder}`;
+  if (phase.kind === 'ended') {
+    return `temper could not write on the card that ${workerInWords(phase.role.round.step)} has ended`;
+  }
+  if (phase.kind !== 'saving') return 'temper could not go on with the card';
+  const { round, log } = phase.role;
+  const kept = log === null ? 'it left no log' : `keeps its log at ${log}`;
+  return `temper could not put all of the history of ${workerInWords(round.step)} on the card, and ${kept}`;
 }
 
 async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
@@ -204,8 +216,14 @@ async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void
   if (ON_THE_WAY_OUT.includes(phase.kind)) return;
   await stopWhoeverIsAtWork(phase);
   if (phase.kind === 'running') enter(build, endRole(build, ctx, phase));
+  // STATUS already has its start.
+  else if (phase.kind === 'announced') build.phase = notStartedAfterAll(build, phase);
   // Nothing was done to a card that was not claimed yet.
   else build.phase = { kind: phase.kind === 'claiming' ? 'finished' : 'closing' };
+}
+
+function notStartedAfterAll({ o }: Build, { round }: PhaseOf<'announced'>): Phase {
+  return { kind: 'not-started', round, what: 'was not started, as the build ended first', keys: [], at: o.now() };
 }
 
 async function stopWhoeverIsAtWork(phase: Phase): Promise<void> {
@@ -217,9 +235,10 @@ async function stopWhoeverIsAtWork(phase: Phase): Promise<void> {
 async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
   const { phase, o, card } = build;
   await stopWhoeverIsAtWork(phase);
-  const round = roundOf(phase);
-  if (round !== null) keepLog(o, round.order.invocation);
-  if (phase.kind === 'running') accountForDeletedCard(build, ctx, phase);
+  if (phase.kind === 'running') {
+    keepLog(o, phase.round.order.invocation);
+    accountForDeletedCard(build, ctx, phase);
+  }
   build.phase = { kind: 'finished' };
   o.post(`${card.ticket} watch: note — deleted from the board; what its last role did is in ${o.paths.state}`);
 }
