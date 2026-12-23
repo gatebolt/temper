@@ -87,6 +87,7 @@ runCycle
 | `lib/team/core/decisions/stops.ts` | why a card stops, and what the user can do | 120 |
 | `lib/team/core/ticket/story.ts` | the data behind the comments | 45 |
 | `lib/team/core/ticket/comments.ts` | STATUS, NOTES and REPORTS as text, in parts that fit | 150 |
+| `lib/team/core/ticket/parts.ts` | cuts a long comment into parts that fit | 70 |
 | `lib/team/core/ticket/needs-you.ts` | the NEEDS YOU text | 20 |
 | `lib/team/core/ticket/review-record.ts` | the pull request's text | 30 |
 | `lib/team/ticket-writer.ts` | puts the comments on the card, doing nothing twice | 90 |
@@ -98,7 +99,7 @@ runCycle
 | `lib/team/claim.ts` | takes a card, or says why not | 110 |
 | `lib/team/round.ts` | one role's round: order it, start it, read its result | 140 |
 | `lib/team/card-build.ts` | joins all of these, one tick at a time | 200 |
-| **Total new** | | **1,520** |
+| **Total new** | | **1,590** |
 
 ### Changed files (about 230 lines)
 
@@ -143,7 +144,7 @@ export type NeedsYou = { happened: string; options: readonly [string, ...string[
 export type Link = { name: string; url: string };
 export type CardStory = {
   startedAt: number; prUrl: string | null; now: string; next: string | null;
-  steps: { at: number; text: string; costUsd: number | null }[];
+  steps: { at: number; text: string; cost: number | 'unknown' | 'none' }[];
   notes: { at: number; to: string; text: string | null; links: Link[] }[];
   reports: { at: number; from: string; text: string | null; ending: string[]; links: Link[] }[];
 };
@@ -370,6 +371,13 @@ assert.deepEqual(walk(twoTasks), [
 - Consumes: everything Tasks 1 to 7 produce
 - Produces: `claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null>` (null: the card went to Blocked), and `CardBuild`
 
+**Carried from the reviews of tasks 1 to 3:**
+- Save `<ticket>.story.json` before calling `write`. An older story would empty later parts of NOTES and REPORTS. Test a crash between the two.
+- A card deleted from the board throws `no card matches …`, and `refusedForGood` is false for it. Notice a deleted card from the board's own list, never by retrying.
+- `block` redacts its text: `errorText` and a stuck role's error reach `stopAfter` as they came.
+- A step's cost is `'none'` when a role starts and `'unknown'` when a session's cost was never reported.
+- `to` and `from` in the story carry their article ("the Architect", "QA"); `now` has no full stop.
+
 - [ ] **Step 1: Write the failing tests**
   - Claim: each reason not to build goes to Blocked with nothing made and no role started: not a lone Story, no criteria numbers, a branch already there, no install line, no QA file, cost limit reached.
   - A tick never waits on a running role. Before a role starts, NOTES and STATUS are on the card; after it ends, its report, how it ended and its files are, and only then is anything deleted or the next role started.
@@ -425,6 +433,7 @@ assert.deepEqual(walk(twoTasks), [
 
 ### After the last task (controller only)
 
-- [ ] Run every gate once, then the whole-branch review.
+- [ ] Run every gate once, then the whole-branch review, with the deferred minors in `.superpowers/sdd/plan/progress.md`.
+- [ ] In the live test, look at how Kaneo shows single line breaks in STATUS and NEEDS YOU, and check that the bot can edit its own comments.
 - [ ] Live test on snrdev-temper-01, as the spec says. Change nothing on incus1, never use `--yes`, and answer no prompt for the user.
 - [ ] Put the result and cost on TEMPER-123, and what 4.5 needs on TEMPER-124.
