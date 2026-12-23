@@ -35,6 +35,7 @@ export type RoleSession = {
   readonly startMessage: string;
   poll(): SessionPoll;
   stop(): Promise<void>;
+  running(): boolean;
 };
 
 type Preparation = { team: TeamContext; order: RoleOrder; prompt: string; temporaryFolder: string };
@@ -139,6 +140,7 @@ function follow(preparation: Preparation, running: RunningRole): RoleSession {
       }
       await finished;
     },
+    running: () => end === null || session.running(),
   };
 }
 

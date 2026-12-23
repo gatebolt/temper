@@ -1,4 +1,4 @@
-import type { Client, KaneoError } from './kaneo.ts';
+import { KaneoError, type Client } from './kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
 import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
 
@@ -442,7 +442,9 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const file = { filename: name, contentType, size: bytes.length, surface: 'comment' };
     const { key, uploadUrl, headers } = await client.request('PUT', `/task/image-upload/${card.id}`, file);
     const res = await fetch(uploadUrl, { method: 'PUT', headers: headers ?? {}, body: bytes as Uint8Array<ArrayBuffer>,
-      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }).catch((err: Error) => {
+      throw new KaneoError({ status: 0, code: 'NETWORK', message: `Kaneo's storage did not answer the upload of ${name}: ${err.message}` });
+    });
     if (!res.ok) throw new UploadRefused(name, res.status);
     const { url } = await client.request('POST', `/task/image-upload/${card.id}/finalize`, { key, ...file });
     await log(card.number, `uploaded ${name}`);

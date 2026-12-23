@@ -62,7 +62,7 @@ export function redacted(text: string, { secrets }: ResultOptions): string {
 }
 
 // Redacted first: the first line of a secret with several lines is no longer that secret.
-function reasonOf(err: unknown, options: ResultOptions): string {
+export function reasonOf(err: unknown, options: ResultOptions): string {
   return firstLine(redacted(unredactedFailureText(err), options));
 }
 

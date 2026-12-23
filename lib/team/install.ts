@@ -10,7 +10,7 @@ import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 
 export type InstallPoll = 'running' | { failed: string | null };
-export type Install = { poll(): InstallPoll; stop(): Promise<void> };
+export type Install = { poll(): InstallPoll; stop(): Promise<void>; running(): boolean };
 export type InstallOrder = { ticket: string; command: string; worktree: string; timeoutMs?: number };
 
 export function startInstall(options: Options, order: InstallOrder): Install {
@@ -45,6 +45,7 @@ export function startInstall(options: Options, order: InstallOrder): Install {
       if (session.exit === null) await session.stop();
       await finished;
     },
+    running: () => state === 'running' || session.running(),
   };
 }
 

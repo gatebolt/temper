@@ -1,0 +1,245 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { githubHost } from '../../lib/githost/github.ts';
+import { createBoard } from '../../lib/board.ts';
+import { createClient } from '../../lib/kaneo.ts';
+import { keyManager } from '../../lib/keys.ts';
+import { statePaths } from '../../lib/paths.ts';
+import { BOT_RIGHTS, BOT_ROLE } from '../../lib/rights.ts';
+import { claimCard } from '../../lib/team/claim.ts';
+import { designPath, planPath } from '../../lib/team/core/card-files.ts';
+import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
+import { memoOf } from '../../lib/watch/options.ts';
+import { IDENTITY } from './board-fixture.mjs';
+import { cardRepo, git, write } from './card-repo.mjs';
+import { fakeBin } from './fake-bin.mjs';
+import { fakeClaude } from './fake-claude.mjs';
+import { fakeGh, fakeGhEnv } from './fake-gh.mjs';
+import { startFakeKaneo } from './fake-kaneo.mjs';
+import { hermeticEnv, sealProcessEnv } from './hermetic.mjs';
+import { ROOT } from './role-rig.mjs';
+import { tempDir } from './temp-dir.ts';
+import { waitFor } from './wait-for.mjs';
+
+export const SECRET = 'hunter-"2"-secret';
+export const TITLE = 'Export csv';
+export const BRANCH = 'feat/KAN-1-export-csv';
+export const DESCRIPTION = 'Export the rows.\n\n## Acceptance criteria\n\n- [ ] C1: a header row\n- [ ] C2: commas are quoted\n';
+const GATE = 'node --version';
+export const REPO_FILES = {
+  'README.md': '# a repo\n',
+  '.claude/temper.md': `- Install: none\n- Gates: ${GATE}\n`,
+  '.claude/skills/qa/SKILL.md': '# how to try it\n',
+};
+export const SKILLS = [...new Set(Object.values(ROLE_SPECS).flatMap(({ skills }) => skills))].map((skill) => ({ skill }));
+export const HANG = { sleep: 600_000 };
+export const COST = 0.25;
+export const DONE = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: COST } };
+
+const SLUG = 'kan-1-export-csv';
+const CODE = 'lib/export/csv.ts';
+const TEST = 'test/export-csv.test.ts';
+const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
+const OWNER_TOKEN = 'tok-owner';
+
+const bash = (command) => ({ bash: command });
+const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
+export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git -c core.hooksPath=/dev/null commit -qm work`);
+export const report = (example = 0, ...edits) => ({ report: example, edits });
+const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
+
+const test = `import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { toCsv } from '../${CODE}';
+test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));`;
+const plan = `### Task 1: Export the rows
+- Model: Sonnet — an ordinary change
+- Files: ${CODE}, ${TEST}
+- Tests: ${TEST}
+- Criteria: C1, C2`;
+
+// Every role does its job, and its report is its example with the problem taken out.
+export const GOOD_WORK = {
+  'architect card': [
+    writeFile(designPath(SLUG), `${CODE} — new — turns rows into CSV\n${TEST} — new — tests it`),
+    commit(designPath(SLUG)), report(),
+  ],
+  'tech-lead card': [writeFile(planPath(SLUG), plan), commit(planPath(SLUG)), report()],
+  'engineer 1': [
+    writeFile(TEST, test), bash(`node --test ${TEST}`),
+    writeFile(CODE, "export const toCsv = (row: string[]) => row.join(',');"), bash(`node --test ${TEST}`),
+    commit(CODE, TEST), report(),
+  ],
+  'reviewer 1': [
+    report(0, ['verdict: blocking', 'verdict: clean'],
+      ['- blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted\n', '']),
+  ],
+  'tech-writer card': [report(1)],
+  'qa card': [
+    report(0, ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none']),
+  ],
+  'check card': [bash(GATE), report(0, ['gates:\n- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', `gates:\n- ${GATE} — it runs`])],
+};
+const sessionOf = (worker, actions) => [...skillsOf(worker.split(' ')[0]), ...actions, DONE];
+
+let claude;
+const open = new Set();
+
+export function openBuildRigs() {
+  sealProcessEnv();
+  Object.assign(process.env, IDENTITY);
+  // On macOS a new program's first run takes a quarter of a second longer, so every rig shares this one.
+  claude = fakeClaude(tempDir('temper-fake-claude-'));
+}
+
+export async function closeBuildRig(t) {
+  open.delete(t);
+  const { build } = t;
+  t.fake.state.commentRefusal = null;
+  await build?.stop(t.ctx, { happened: 'The test is over.', options: ['nothing'] }).catch(() => {});
+  await t.fake.close();
+}
+
+export const closeBuildRigs = () => Promise.all([...open].map(closeBuildRig));
+
+function githubFor(repo) {
+  const stateFile = join(repo.base, 'gh-state.json');
+  const { remote, mirror } = repo.host;
+  const gh = fakeGh(join(repo.base, 'gh-bin'), stateFile);
+  const host = githubHost({ repo: 'o/r', remote, mirror, gh, env: fakeGhEnv(stateFile) });
+  const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+  const setState = (changes) => writeFileSync(stateFile, JSON.stringify({ ...state(), ...changes }));
+  return { host, state, setState };
+}
+
+async function kaneoFor(cards) {
+  const fake = await startFakeKaneo({ token: OWNER_TOKEN, keyRequestsPerMinute: Infinity });
+  for (const [resource, actions] of Object.entries(BOT_RIGHTS)) {
+    for (const action of actions) fake.state.setRole('ws1', BOT_ROLE, `${resource}:${action}`);
+  }
+  fake.state.addMember('ws1', 'u_bot', BOT_ROLE);
+  const project = fake.state.addProject({ slug: 'kan' });
+  const client = createClient({ url: fake.url, token: OWNER_TOKEN, perMinute: Infinity });
+  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
+  await board.ensureColumns();
+  const tasks = cards.map(({ parent, ...card }) => fake.state.addTask({ projectId: project.id, userId: 'u_owner', ...card }));
+  cards.forEach(({ parent }, i) => {
+    if (parent !== undefined) fake.state.addRelation(tasks[parent].id, tasks[i].id, 'subtask');
+  });
+  return { fake, project, usersBoard: board, tasks };
+}
+
+const definedOnly = (files) => Object.fromEntries(Object.entries(files).filter(([, text]) => text !== undefined));
+
+function safetyNetIn(base) {
+  const bin = join(base, 'safety-net', 'node_modules', 'cc-safety-net', 'dist', 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'cc-safety-net.js'), '');
+  return join(base, 'safety-net');
+}
+
+function watcherFor({ base }, fake, limits) {
+  const home = join(base, 'home');
+  const bin = join(base, 'bin');
+  const docker = fakeBin(bin, 'docker', `#!/bin/sh\necho "$@" >> "${join(bin, 'docker.calls')}"\n`);
+  const scriptFile = join(base, 'script.json');
+  const claudeLog = join(base, 'claude.jsonl');
+  const env = hermeticEnv(base, {
+    PATH: `${bin}:${process.env.PATH}`, HOME: home, FAKE_CLAUDE_SCRIPT: scriptFile, FAKE_CLAUDE_LOG: claudeLog, ...IDENTITY,
+  });
+  const posts = [];
+  const clock = { ahead: 0 };
+  const paths = statePaths(home);
+  const m = memoOf({ version: '0.0.5' });
+  m.safetyNet = safetyNetIn(base);
+  m.secrets.push(SECRET);
+  const o = {
+    home, env, paths, claude, pluginDir: ROOT, now: () => Date.now() + clock.ahead, kaneo: { url: fake.url },
+    limits: {
+      killGraceMs: 300, cardCostLimitUsd: null, uploadLimitBytes: 10 * 1024 * 1024, treeLimitBytes: 10 * 1024 * 1024, ...limits,
+    },
+    secrets: () => m.secrets, post: (line) => posts.push(line), noteOnce: (line) => posts.push(line),
+  };
+  const ran = () => (existsSync(claudeLog) ? readFileSync(claudeLog, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : []);
+  return {
+    o, m, posts, clock, ran,
+    script: (sessions) => writeFileSync(scriptFile, JSON.stringify(sessions)),
+    dockerCalls: () => (existsSync(`${docker}.calls`) ? readFileSync(`${docker}.calls`, 'utf8').split('\n').filter(Boolean) : []),
+  };
+}
+
+// One Story in Ready and everything the watcher has for it. `work` replaces the actions of a role, as in { 'engineer 1': [...] }.
+// `poll` is one poll of the watcher: it reads the board, pushes, and ticks.
+export async function buildRig({ card = {}, under, others = [], files = {}, work = {}, limits = {} } = {}) {
+  const repo = cardRepo({ files: definedOnly({ ...REPO_FILES, ...files }) });
+  const down = `${repo.host.remote}.down`;
+  const github = githubFor(repo);
+  const story = { title: TITLE, description: DESCRIPTION, column: 'Ready', labels: ['type:story'], parent: under, ...card };
+  const kaneo = await kaneoFor([story, ...others]);
+  const { fake, project, tasks } = kaneo;
+  const watcher = watcherFor(repo, fake, limits);
+  const { o, m } = watcher;
+  const keysDir = join(o.paths.state, 'keys');
+  o.keys = keyManager({
+    login: { url: fake.url, ...LOGIN }, now: o.now, post: o.post, secrets: m.secrets, keysDir, board: () => t.ctx.board,
+    perMinute: Infinity,
+  });
+  await o.keys.start();
+  o.client = o.keys.client();
+  watcher.script(Object.fromEntries(
+    Object.entries(GOOD_WORK).map(([worker, good]) => [`KAN-1 ${worker}`, work[worker] ?? sessionOf(worker, good)]),
+  ));
+  const board = createBoard({ client: o.client, projectId: project.id, workspaceId: 'ws1', events: o.post,
+    fetch: (...args) => t.fetch(...args) });
+  const ctx = { ...repo.ctx, host: github.host, board, projectId: project.id, workspaceId: 'ws1', name: 'KAN', cards: [] };
+  const [task] = tasks;
+  const t = {
+    ...repo, ...watcher, fake, github, ctx, task, build: null, fetch: globalThis.fetch, usersBoard: kaneo.usersBoard,
+    async claim() {
+      ctx.cards = await board.listCards();
+      t.build = await claimCard(o, m, ctx, ctx.cards.find(({ id }) => id === task.id));
+      return t.build;
+    },
+    async poll() {
+      ctx.cards = await board.listCards();
+      await t.build.backUp();
+      return t.build.tick(ctx);
+    },
+    async pollUntil(check, what) {
+      await waitFor(async () => {
+        const said = await t.poll();
+        if (check(said)) return true;
+        if (said === 'finished') throw new Error(`the build finished while waiting for ${what}: ${t.needsYou().join('')}`);
+        return false;
+      }, what);
+    },
+    finish: () => t.pollUntil((said) => said === 'finished', 'the build to finish'),
+    untilRunning: (worker) => waitForRole(t, worker),
+    column: async () => (await kaneo.usersBoard.getCard(task.id)).column,
+    labels: async () => (await kaneo.usersBoard.getCard(task.id)).labels,
+    description: async () => (await kaneo.usersBoard.getCard(task.id)).description,
+    comments: () => fake.state.comments.filter(({ taskId }) => taskId === task.id).map(({ content }) => content),
+    comment: (title) => t.comments().filter((text) => text.includes(`**${title}**`)).join('\n'),
+    needsYou: () => t.comments().filter((text) => text.includes('**NEEDS YOU**')),
+    uploads: () => fake.state.uploads.map(({ filename }) => filename),
+    branches: () => git(repo.host.remote, 'for-each-ref', '--format=%(refname:short)').split('\n'),
+    storyFile: join(o.paths.cards, 'KAN-1.story.json'),
+    worktree: join(repo.clone, '.claude', 'worktrees', SLUG),
+    takeGithubDown() {
+      renameSync(repo.host.remote, down);
+      return () => renameSync(down, repo.host.remote);
+    },
+    writeInWorktree: (changed) => write(t.worktree, changed),
+  };
+  open.add(t);
+  return t;
+}
+
+async function waitForRole(t, worker) {
+  const [role] = worker.split(' ');
+  const hasStarted = () => t.ran().some(({ argv }) => argv[1].includes(`/${worker.split(' ')[1]}.${role}.r1.`));
+  await t.pollUntil(hasStarted, `the ${role} to start`);
+}
+
+export const rolesThatRan = (t) =>
+  t.ran().map(({ argv }) => /\/handoffs\/([^./]+)\.([^./]+)\.r/.exec(argv[1])).map(([, task, role]) => `${role} ${task}`);

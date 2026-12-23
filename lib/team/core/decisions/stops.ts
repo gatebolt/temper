@@ -37,6 +37,10 @@ export function stopped(happened: string, branch: string): NeedsYou {
   return { happened, options: finishOrStartAgain(`the branch ${branch}`) };
 }
 
+export function notStarted(happened: string): NeedsYou {
+  return { happened, options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF] };
+}
+
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
   return typeProblem(card) ?? columnProblem(card.column);
 }
@@ -137,6 +141,6 @@ function blockingFindings(who: string, { findings }: DoneHandoff): string | null
     : withDetails(`${who} found something that must be fixed`, blocking.map(findingLine));
 }
 
-function withDetails(what: string, details: readonly string[]): string {
+export function withDetails(what: string, details: readonly string[]): string {
   return `${what}:\n${fencedText(details.join('\n'))}`;
 }

@@ -50,8 +50,12 @@ export function sessionEnding(ended: EndedFacts): string[] {
     `cost: ${cost}`,
     ...contextLines(ended.context),
     `versions: ${versionsText(versions, temperVersion)}`,
-    `keys: ${keys.map(({ name, id }) => `${name} (id ${id})`).join(', ') || 'none'}`,
+    keysLine(keys),
   ];
+}
+
+export function keysLine(keys: readonly KeyRecord[]): string {
+  return `keys: ${keys.map(({ name, id }) => `${name} (id ${id})`).join(', ') || 'none'}`;
 }
 
 function exitText({ exit: { code, signal }, stoppedByWatcher }: EndedFacts): string {

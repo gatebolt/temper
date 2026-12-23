@@ -4,11 +4,13 @@ import { fakeBin } from './fake-bin.mjs';
 
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'temper-board');
 const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
+const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-report.mjs');
 
 // A stand-in for `claude -p "/temper:card <ticket> [resume] base=<branch>"`. It appends {pid, argv, cwd, env} as one JSON
 // line to $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the ticket:
 // the key "<ticket>#<n>" (its n-th run) first, then "<ticket>", then "*". Any other prompt is a role's
-// start message, and its session id takes the ticket's place in these keys. Actions:
+// start message: its session id takes the ticket's place in these keys, and "<ticket> <role> <task>" comes before "*".
+// Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
 //   {result: usage}         a result event carrying that usage
@@ -29,6 +31,8 @@ const HERMETIC = join(dirname(fileURLToPath(import.meta.url)), 'hermetic.mjs');
 //   {withoutHook: command}  a Bash call whose snapshot hook did not run
 //   {background: command}   a Bash call left running in the background
 //   {skill: name}           a skill loaded
+//   {report: n, edits}      the role's n-th example report, about this session's own task, commits and QA level, committed as
+//                           its handoff. `edits` are [text, replacement] pairs made in the example first
 //   {sleep: ms}
 //   {advanceClock: ms}      adds ms to the fake clock in $FAKE_CLOCK, a file holding a number of ms
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file
@@ -65,7 +69,8 @@ const previous = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter
 const run = previous.filter((c) => scriptKeyOf(c.argv) === scriptKey).length + 1;
 appendFileSync(log, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
-const actions = script[scriptKey + '#' + run] ?? script[scriptKey] ?? script['*'] ?? [];
+const { task, role } = /\\/handoffs\\/(?<task>[^./]+)\\.(?<role>[^./]+)\\.r/.exec(argv[1])?.groups ?? {};
+const actions = script[scriptKey + '#' + run] ?? script[scriptKey] ?? script[[ticket, role, task].join(' ')] ?? script['*'] ?? [];
 
 const hasSession = argv.includes('--session-id');
 const sessionId = sessionIdOf(argv);
@@ -170,6 +175,13 @@ for (const a of actions) {
   }
   else if ('withoutHook' in a) callTool('Bash', { command: a.withoutHook }, () => runInShell(a.withoutHook));
   else if ('background' in a) callBash({ command: a.background, run_in_background: true }, runInBackground);
+  else if ('report' in a) {
+    const { exampleReport } = await import(pathToFileURL(${JSON.stringify(EXAMPLE_REPORT)}).href);
+    const { file, text } = exampleReport({ startMessage: argv[1], folder: process.cwd(), ...a });
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, text);
+    callBash({ command: "git add -f '" + file + "' && git -c core.hooksPath=/dev/null commit -qm 'hand over'" }, runInShell);
+  }
   else if ('skill' in a) callTool('Skill', { skill: a.skill }, () => ({ result: { content: 'Launching skill: ' + a.skill }, toolUseResult: { success: true, commandName: a.skill } }));
   else if ('transcript' in a) {
     if (a.transcript === null) rmSync(transcript, { force: true });

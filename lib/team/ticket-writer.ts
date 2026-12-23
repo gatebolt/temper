@@ -1,5 +1,6 @@
 import { COMMENT_MAX, MARKER, UploadRefused, type Board, type Comment } from '../board.ts';
 import { redact } from '../events.ts';
+import { BotLoginError } from '../kaneo-auth.ts';
 import { KaneoError } from '../kaneo.ts';
 import { withJsonForms } from '../transcripts.ts';
 import { isLaterPartOf, ticketComments, type TicketComment } from './core/ticket/comments.ts';
@@ -62,8 +63,12 @@ export function ticketWriter(board: Board, cardId: string, secrets: () => string
   };
 }
 
+export function isKaneoFailure(err: unknown): err is KaneoError | UploadRefused | BotLoginError {
+  return err instanceof KaneoError || err instanceof UploadRefused || err instanceof BotLoginError;
+}
+
 export function refusedForGood(err: unknown): boolean {
-  return (err instanceof KaneoError || err instanceof UploadRefused) && REFUSED_FOR_GOOD.includes(err.status);
+  return isKaneoFailure(err) && REFUSED_FOR_GOOD.includes(err.status);
 }
 
 // Redacted before it is cut into parts: half a secret would not be recognised.

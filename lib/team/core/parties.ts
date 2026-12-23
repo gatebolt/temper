@@ -47,8 +47,15 @@ export function taskText(task: TaskRef): string {
 }
 
 export function roleAtWork({ role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>): string {
-  const name = partyInWords(role);
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${aboutText({ role: null, task, round })})`;
+  return `${atLineStart(partyInWords(role))} (${aboutText({ role: null, task, round })})`;
+}
+
+export function workerInWords({ role, task }: Pick<HandoffName, 'role' | 'task'>): string {
+  return task === 'card' ? partyInWords(role) : `${partyInWords(role)} (${taskText(task)})`;
+}
+
+export function atLineStart(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 export function partyInWords(party: Party): string {

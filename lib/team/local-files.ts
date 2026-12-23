@@ -43,8 +43,17 @@ export function historyFiles(options: Options, order: RoleOrder): LocalFile[] {
   return [...logFiles(options, order), ...stderrFiles(options, sessionId), ...sources];
 }
 
+export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): void {
+  const claudesCopy = claudesCopyOf(options, sessionId);
+  if (claudesCopy !== null) keptOrClaudesCopy(options, ticket, sessionId, claudesCopy);
+}
+
+function claudesCopyOf(options: Options, sessionId: string): string | null {
+  return findTranscript(options.env.HOME ?? options.home, sessionId, options.env);
+}
+
 function logFiles(options: Options, { invocation: { sessionId, ticket } }: RoleOrder): LocalFile[] {
-  const claudesCopy = findTranscript(options.env.HOME ?? options.home, sessionId, options.env);
+  const claudesCopy = claudesCopyOf(options, sessionId);
   if (claudesCopy === null) {
     return [unreadable(`${sessionId}.jsonl`, null, new Error('the session left no log'))];
   }
