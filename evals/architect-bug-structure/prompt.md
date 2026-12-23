@@ -108,7 +108,7 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-In the design, give each file one line: "<path> — new|change — <job>".
+In the design, list the files under one `## Files` heading, one list item for each file and no other items: "- <path> — new|change — <job>".
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

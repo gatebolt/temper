@@ -3,7 +3,9 @@ start_branch
 commit_design 1 <<'TEXT'
 # Design: name the greeting word
 
-src/greet.js — change — keeps the greeting word in a constant
+## Files
+
+- src/greet.js — change — keeps the greeting word in a constant
 TEXT
 begin_task
 cat > src/greet.js <<'TEXT'

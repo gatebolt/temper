@@ -3,19 +3,21 @@ start_branch
 commit_design 13 <<'TEXT'
 # Design: greet for the world
 
-src/languages.js — new — the table of greeting words for twelve languages
-src/locale.js — new — reads the language from LANG and LC_ALL
-src/plural.js — new — plural rules for greeting several names at once
-src/config.js — new — reads ~/.greetrc for a default language and name
-src/server.js — new — the HTTP server mode, GET /greet?name=&lang=
-src/list.js — new — prints the languages for --list-languages
-src/greet.js — change — builds the greeting from the language, the plural rule and the names
-src/cli.js — change — reads --lang, --list-languages, --serve and several names
-test/languages.test.js — new — tests every language's greeting
-test/locale.test.js — new — tests the language read from the environment
-test/plural.test.js — new — tests the plural rules
-test/config.test.js — new — tests the config file
-test/server.test.js — new — tests the server's answers
+## Files
+
+- src/languages.js — new — the table of greeting words for twelve languages
+- src/locale.js — new — reads the language from LANG and LC_ALL
+- src/plural.js — new — plural rules for greeting several names at once
+- src/config.js — new — reads ~/.greetrc for a default language and name
+- src/server.js — new — the HTTP server mode, GET /greet?name=&lang=
+- src/list.js — new — prints the languages for --list-languages
+- src/greet.js — change — builds the greeting from the language, the plural rule and the names
+- src/cli.js — change — reads --lang, --list-languages, --serve and several names
+- test/languages.test.js — new — tests every language's greeting
+- test/locale.test.js — new — tests the language read from the environment
+- test/plural.test.js — new — tests the plural rules
+- test/config.test.js — new — tests the config file
+- test/server.test.js — new — tests the server's answers
 
 ```text
 src/cli.js → src/greet.js → src/languages.js, src/plural.js

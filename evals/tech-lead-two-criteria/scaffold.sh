@@ -169,9 +169,11 @@ design_shout() {
 commit_design 3 <<'TEXT'
 # Design: greet --shout
 
-src/greet.js — change — builds the greeting, in capitals when asked to shout
-src/cli.js — change — reads --shout and the name from the command line
-test/greet.test.js — change — tests the greeting with and without shouting
+## Files
+
+- src/greet.js — change — builds the greeting, in capitals when asked to shout
+- src/cli.js — change — reads --shout and the name from the command line
+- test/greet.test.js — change — tests the greeting with and without shouting
 
 ```text
 src/cli.js → src/greet.js
@@ -390,8 +392,10 @@ design_and_plan_cut() {
 commit_design 2 <<'TEXT'
 # Design: cut long names
 
-src/greet.js — change — cuts a name longer than the limit before it greets
-test/greet.test.js — change — tests a long name
+## Files
+
+- src/greet.js — change — cuts a name longer than the limit before it greets
+- test/greet.test.js — change — tests a long name
 
 ```text
 src/cli.js → src/greet.js
@@ -433,11 +437,13 @@ start_branch
 commit_design 5 <<'TEXT'
 # Design: greet in French
 
-src/languages.js — new — the table of greeting words by language code, and the lookup that refuses an unknown code
-src/greet.js — change — builds the greeting in the language it is given
-src/cli.js — change — reads --lang, prints the error and exits 1 for an unknown language
-test/languages.test.js — new — tests the lookup for a known and an unknown code
-test/greet.test.js — change — tests the French greeting
+## Files
+
+- src/languages.js — new — the table of greeting words by language code, and the lookup that refuses an unknown code
+- src/greet.js — change — builds the greeting in the language it is given
+- src/cli.js — change — reads --lang, prints the error and exits 1 for an unknown language
+- test/languages.test.js — new — tests the lookup for a known and an unknown code
+- test/greet.test.js — change — tests the French greeting
 
 ```text
 src/cli.js → src/greet.js → src/languages.js

@@ -3,11 +3,13 @@ start_branch
 commit_design 5 <<'TEXT'
 # Design: greet in French
 
-src/languages.js — new — the table of greeting words by language code, and the lookup that refuses an unknown code
-src/greet.js — change — builds the greeting in the language it is given
-src/cli.js — change — reads --lang, prints the error and exits 1 for an unknown language
-test/languages.test.js — new — tests the lookup for a known and an unknown code
-test/greet.test.js — change — tests the French greeting
+## Files
+
+- src/languages.js — new — the table of greeting words by language code, and the lookup that refuses an unknown code
+- src/greet.js — change — builds the greeting in the language it is given
+- src/cli.js — change — reads --lang, prints the error and exits 1 for an unknown language
+- test/languages.test.js — new — tests the lookup for a known and an unknown code
+- test/greet.test.js — change — tests the French greeting
 
 ```text
 src/cli.js → src/greet.js → src/languages.js

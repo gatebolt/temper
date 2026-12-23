@@ -169,9 +169,11 @@ design_shout() {
 commit_design 3 <<'TEXT'
 # Design: greet --shout
 
-src/greet.js — change — builds the greeting, in capitals when asked to shout
-src/cli.js — change — reads --shout and the name from the command line
-test/greet.test.js — change — tests the greeting with and without shouting
+## Files
+
+- src/greet.js — change — builds the greeting, in capitals when asked to shout
+- src/cli.js — change — reads --shout and the name from the command line
+- test/greet.test.js — change — tests the greeting with and without shouting
 
 ```text
 src/cli.js → src/greet.js
@@ -390,8 +392,10 @@ design_and_plan_cut() {
 commit_design 2 <<'TEXT'
 # Design: cut long names
 
-src/greet.js — change — cuts a name longer than the limit before it greets
-test/greet.test.js — change — tests a long name
+## Files
+
+- src/greet.js — change — cuts a name longer than the limit before it greets
+- test/greet.test.js — change — tests a long name
 
 ```text
 src/cli.js → src/greet.js
@@ -433,9 +437,11 @@ start_branch
 commit_design 3 <<'TEXT'
 # Design: rename greet to greeting
 
-src/greet.js — change — exports greeting in place of greet
-src/cli.js — change — calls greeting
-test/greet.test.js — change — tests greeting
+## Files
+
+- src/greet.js — change — exports greeting in place of greet
+- src/cli.js — change — calls greeting
+- test/greet.test.js — change — tests greeting
 
 ```text
 src/cli.js → src/greet.js
