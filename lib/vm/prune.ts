@@ -1,6 +1,6 @@
 // Deletes what finished cards and unlinked repos left here. What is kept may exist nowhere else, so whatever can't be told
 // for certain is kept, and each thing is looked at again right before it goes.
-import { existsSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBoard, githubOf, githubRepoOf } from '../board.ts';
@@ -12,6 +12,7 @@ import { isRepo, shareDir, statePaths, trashDir } from '../paths.ts';
 import { prStore } from '../prs.ts';
 import { safeGit } from '../safe-git.ts';
 import { boardValue } from '../temper-md.ts';
+import type { CardState } from '../watch/types.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { kaneoCheck, oneLine, printChecks, repoOf, sameName } from './checks.ts';
 import type { LinkedProject } from './checks.ts';
@@ -251,25 +252,55 @@ type AtWork = Awaited<ReturnType<typeof atWorkNow>>;
 const isInRepo = (now: AtWork, repo: string) =>
   now !== null && (!now.repos || now.repos.some((r) => isSameRepo(r, repo)));
 
-// What the watcher writes for a card in its state folder, named by its ticket.
-const CARD_FILE =
-  /^(.+-\d+)\.(json(\.corrupt|\.\d+\.tmp)?|settings\.json|settings\.context\.json|settings\.env\.sh|stderr\.log|pid)$/;
+// What the watcher writes for a card in its state folder is named by its ticket, or by the id of one of its sessions.
+const TICKET_FILE = /^(.+-\d+)\.((story\.)?json(\.corrupt|\.\d+\.tmp)?|install\.(pid|stderr\.log))$/;
+const RUNNING = '.pid';
 
-function cardFiles(vm: Vm): { ticket: string; file: string }[] {
+type CardFile = { ticket: string | null; file: string };
+
+function sessionsIn(file: string): string[] {
+  try {
+    const { sessions } = JSON.parse(readFileSync(file, 'utf8')) as Partial<CardState>;
+    return Array.isArray(sessions) ? sessions : [];
+  } catch {
+    return [];
+  }
+}
+
+function ticketsBySession(cards: string, names: string[]): Map<string, string> {
+  const owned = names.flatMap((name) => {
+    const ticket = TICKET_FILE.exec(name)?.[1];
+    return ticket && name === `${ticket}.json` ? [{ ticket, sessions: sessionsIn(path.join(cards, name)) }] : [];
+  });
+  return new Map(owned.flatMap(({ ticket, sessions }) => sessions.map((id) => [id, ticket] as const)));
+}
+
+// The files of sessions come first: a deletion that is cut off leaves the file that says whose the rest are. `ticket` is
+// null for a session that no card's file names.
+function cardFiles(vm: Vm): CardFile[] {
   const { state, cards } = statePaths(vm.home);
   if (!existsSync(cards)) return [];
   const problem = pathProblem(state, cards);
   if (problem) throw new Error(problem);
-  return readdirSync(cards).flatMap((name) => {
-    const ticket = CARD_FILE.exec(name)?.[1];
-    return ticket ? [{ ticket, file: path.join(cards, name) }] : [];
-  });
+  const names = readdirSync(cards);
+  const owners = ticketsBySession(cards, names);
+  const ofCards: CardFile[] = [];
+  const ofSessions: CardFile[] = [];
+  for (const name of names) {
+    const file = path.join(cards, name);
+    const ticket = TICKET_FILE.exec(name)?.[1];
+    if (ticket) ofCards.push({ ticket, file });
+    else ofSessions.push({ ticket: owners.get(name.split('.')[0]) ?? null, file });
+  }
+  return [...ofSessions, ...ofCards];
 }
 
-const filesOf = (vm: Vm, ticket: string) => cardFiles(vm).filter((f) => f.ticket === ticket);
+const filesOf = (files: CardFile[], ticket: string) => files.filter((f) => f.ticket === ticket);
 
-// A pid file outlives its session only when the watcher was killed: the next one ends what is left and deletes it.
-const mayStillRun = (files: { file: string }[]) => files.some(({ file }) => file.endsWith('.pid'));
+// A pid file outlives its role or install only when the watcher was killed: the next one ends what is left and deletes it.
+// One of a session that no card's file names may be any card's.
+const mayStillRun = (files: CardFile[], ticket: string) =>
+  files.some((f) => f.file.endsWith(RUNNING) && (f.ticket === ticket || f.ticket === null));
 
 async function deleteCardFiles(vm: Vm, files: { file: string }[], tally: Tally) {
   const { state, cards } = statePaths(vm.home);
@@ -379,8 +410,8 @@ async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): 
   if (!verdict || 'unread' in verdict) return { reason: '', found: verdict };
   const { reason } = verdict;
   const keep = (...kept: Keep[]) => ({ reason, found: { keep: kept } });
-  const files = filesOf(vm, ticket);
-  if (mayStillRun(files)) return keep({ what: 'its card session may still run' });
+  const files = cardFiles(vm);
+  if (mayStillRun(files, ticket)) return keep({ what: 'one of its roles or its install may still run' });
   const url = followedPr(vm, ticket, linked);
   if (url) return keep({ what: 'temper still follows its pull request', see: url });
   const problem = distrust(vm.home, copy);
@@ -399,7 +430,7 @@ async function lookAtCard(vm: Vm, boards: Board[], copy: Copy, ticket: string): 
   );
   if (apart) return keep(apart);
   // The files are named by the ticket alone, which another board's card can have too.
-  const own = isFinished(finished(ticket, boards, boards)) ? files : [];
+  const own = isFinished(finished(ticket, boards, boards)) ? filesOf(files, ticket) : [];
   let trash: Trash | null = null;
   const offer: Offer = {
     reason,
@@ -526,7 +557,8 @@ function ticketsOfProject(project: string, boards: Board[], withFiles: string[])
 
 async function lookAtDocker(vm: Vm, boards: Board[], tickets: string[], projects: string[]): Promise<Look> {
   const now = await atWorkNow(vm, boards);
-  const isBusy = (ticket: string) => ticket === now?.ticket || mayStillRun(filesOf(vm, ticket));
+  const files = cardFiles(vm);
+  const isBusy = (ticket: string) => ticket === now?.ticket || mayStillRun(files, ticket);
   const verdict = tickets.some(isBusy) ? null : allFinished(tickets, boards);
   if (!verdict || 'unread' in verdict) return { reason: '', found: verdict };
   let still = projects;
@@ -543,17 +575,17 @@ async function lookAtDocker(vm: Vm, boards: Board[], tickets: string[], projects
 
 async function lookAtFiles(vm: Vm, boards: Board[], tickets: string[]): Promise<Look> {
   const now = await atWorkNow(vm, boards);
-  const all = cardFiles(vm).filter(({ ticket }) => tickets.includes(ticket));
+  const all = cardFiles(vm);
   const reasons = new Map<string, string>();
   let unread: Finding = null;
-  for (const ticket of new Set(all.map((f) => f.ticket))) {
-    if (ticket === now?.ticket || mayStillRun(all.filter((f) => f.ticket === ticket))) continue;
+  for (const ticket of tickets) {
+    if (ticket === now?.ticket || mayStillRun(all, ticket) || !filesOf(all, ticket).length) continue;
     const verdict = finished(ticket, boards, boards);
     if (verdict && 'unread' in verdict) unread = verdict;
     else if (verdict) reasons.set(ticket, verdict.reason);
   }
   if (!reasons.size) return { reason: '', found: unread };
-  const files = all.filter(({ ticket }) => reasons.has(ticket));
+  const files = [...reasons.keys()].flatMap((ticket) => filesOf(all, ticket));
   const reason = reasons.size === 1 ? [...reasons.values()][0] : 'finished';
   const offer: Offer = {
     reason,
@@ -659,13 +691,14 @@ async function survey(vm: Vm, boards: Board[], stuck: Map<string, string>): Prom
   }
 
   const isClosed = (ticket: string) => (now && !now.repos) || closed.some((b) => numberOn(b, ticket) !== null);
-  const alone = new Set(cardFiles(vm).map((f) => f.ticket));
+  const files = cardFiles(vm);
+  const alone = new Set(files.flatMap((f) => f.ticket ?? []));
   const tickets = [...alone].filter(
     (ticket) =>
       !seen.includes(ticket) &&
       !isClosed(ticket) &&
       ticket !== now?.ticket &&
-      !mayStillRun(filesOf(vm, ticket)) &&
+      !mayStillRun(files, ticket) &&
       isFinished(finished(ticket, boards, boards)),
   );
   const projects = new Map<string, { its: string[]; names: string[] }>();

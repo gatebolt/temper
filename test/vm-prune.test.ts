@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cloneDir, mirrorDir, shareDir, statePaths } from '../lib/paths.ts';
 import { writeSessionSettings } from '../lib/settings.ts';
+import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { composeProjects, workOnlyHere } from '../lib/vm/leftovers.ts';
 import { measure, mountIn } from '../lib/vm/files.ts';
 import { lockHolder } from '../lib/vm/lock.ts';
@@ -45,6 +46,9 @@ type Board = { key: string; repo: string | null; line?: string; cards?: Card[]; 
 const LINKS = 'gatebolt/links';
 const card = (n: number, column: string, labels: string[] = []): Card => ({ n, column, labels });
 const links = (...cards: Card[]): Board => ({ key: 'link', repo: LINKS, cards });
+
+// A session id can end in digits alone, as a ticket does.
+const sessionOf = (ticket: string) => `0f8fad5b-d9cb-469f-a165-${ticket.replace(/\D/g, '').padStart(12, '0')}`;
 
 type Options = Parameters<typeof fakeVm>[0] & { github?: Route; kaneo?: Route };
 
@@ -106,9 +110,10 @@ function vm(boards: Board[], { github, kaneo, programs, ...options }: Options = 
   const cardFiles = (ticket: string) => {
     const { cards } = statePaths(t.home);
     mkdirSync(cards, { recursive: true });
-    // The names the watcher writes; see writeSessionSettings.
-    for (const end of ['json', 'settings.json', 'settings.context.json', 'settings.env.sh', 'stderr.log']) {
-      writeFileSync(join(cards, `${ticket}.${end}`), '{}');
+    writeFileSync(join(cards, `${ticket}.json`), JSON.stringify({ sessions: [sessionOf(ticket)] }));
+    for (const name of [`${ticket}.story.json`, `${ticket}.install.stderr.log`]) writeFileSync(join(cards, name), '{}');
+    for (const end of ['stderr.log', 'start-message.md']) {
+      writeFileSync(join(cards, `${sessionOf(ticket)}.${end}`), '{}');
     }
   };
   const docker = (...projects: string[]) =>
@@ -190,13 +195,12 @@ describe('what is offered', { concurrency: 4 }, () => {
     for (const path of [dir, kept, mirrorDir(t.home, LINKS)]) assert.ok(existsSync(path), path);
     assert.deepEqual(t.branches(LINKS), ['feat/link-15-export', 'main']);
     assert.deepEqual(t.dockerLeft(), ['kaneo']);
-    assert.ok(t.cardsLeft().every((file) => file.startsWith('LINK-15.')));
     assert.deepEqual(t.cardsLeft().sort(), [
+      `${sessionOf('LINK-15')}.start-message.md`,
+      `${sessionOf('LINK-15')}.stderr.log`,
+      'LINK-15.install.stderr.log',
       'LINK-15.json',
-      'LINK-15.settings.context.json',
-      'LINK-15.settings.env.sh',
-      'LINK-15.settings.json',
-      'LINK-15.stderr.log',
+      'LINK-15.story.json',
     ]);
     assert.equal(git(dir, 'worktree', 'list', '--porcelain').match(/^worktree /gm)!.length, 2);
   });
@@ -253,17 +257,22 @@ describe('what is offered', { concurrency: 4 }, () => {
     for (const n of [1, 2, 3]) t.cardFiles(`LINK-${n}`);
     writeFileSync(join(statePaths(t.home).cards, 'notes.txt'), 'mine');
     assert.equal(await t.prune(), 0, t.output());
-    assert.match(t.output(), /\n {2}2 cards {3}finished {3}logs and settings {3}20 B\n/);
-    assert.deepEqual(new Set(t.cardsLeft().map((f) => f.split('.')[0])), new Set(['LINK-3', 'notes']));
+    assert.match(t.output(), /\n {2}2 cards {3}finished {3}logs and settings {3}122 B\n/);
+    assert.deepEqual(
+      new Set(t.cardsLeft().map((f) => f.split('.')[0])),
+      new Set(['LINK-3', sessionOf('LINK-3'), 'notes']),
+    );
   });
 
   test('every file the watcher writes for a finished card is deleted', async () => {
     const t = vm([links(card(1, 'Done'))], { answers: ['y'] });
     const { cards } = statePaths(t.home);
+    t.cardFiles('LINK-1');
+    const files = roleSessionFiles({ paths: statePaths(t.home) }, sessionOf('LINK-1'));
     const clone = join(t.home, 'settings-clone');
     mkdirSync(clone, { recursive: true });
     const made = writeSessionSettings({
-      out: join(cards, 'LINK-1.settings.json'),
+      out: files.settings,
       ...{
         clone,
         projectId: 'p1',
@@ -272,9 +281,12 @@ describe('what is offered', { concurrency: 4 }, () => {
       },
       ...{ mirrorsDir: join(t.home, 'mirrors'), keyFile: join(t.home, 'key') },
       safetyNet: { dir: join(t.home, 'safety-net'), pkgDir: join(t.home, 'safety-net', 'pkg') },
-      snapshots: { worktree: clone, file: join(cards, 'session.snapshots.jsonl') },
+      snapshots: { worktree: clone, file: files.snapshots },
     });
-    assert.equal(t.cardsLeft().length, 3);
+    for (const file of [files.stderr, files.snapshots, files.startMessage]) writeFileSync(file, 'x');
+    for (const end of ['json.corrupt', 'json.77.tmp', 'story.json.corrupt', 'story.json.77.tmp']) {
+      writeFileSync(join(cards, `LINK-1.${end}`), '{');
+    }
     assert.equal(await t.prune(), 0, t.output());
     for (const file of Object.values(made)) assert.equal(existsSync(file), false, file);
     assert.deepEqual(t.cardsLeft(), []);
@@ -458,10 +470,19 @@ describe('work that exists only here', { concurrency: 4 }, () => {
   });
 
   test('a card whose session may still run, or whose pull request temper follows, stays', async () => {
-    const session = one();
-    session.cardFiles('LINK-12');
-    writeFileSync(join(statePaths(session.home).cards, 'LINK-12.pid'), '1 ab\n');
-    await kept(session, /Done, but its card session may still run\n/);
+    // A session that no card's file names may be any card's.
+    for (const running of [sessionOf('LINK-12'), 'LINK-12.install', sessionOf('LINK-99')]) {
+      const session = one();
+      session.cardFiles('LINK-12');
+      writeFileSync(join(statePaths(session.home).cards, `${running}.pid`), '1 ab\n');
+      await kept(session, /Done, but one of its roles or its install may still run\n/);
+    }
+
+    const other = one({ answers: ['y'] });
+    for (const ticket of ['LINK-12', 'LINK-20']) other.cardFiles(ticket);
+    writeFileSync(join(statePaths(other.home).cards, `${sessionOf('LINK-20')}.pid`), '1 ab\n');
+    assert.equal(await other.prune(), 0, other.output());
+    assert.equal(existsSync(other.tree), false, "another card's session does not keep it");
 
     const followed = one();
     mkdirSync(statePaths(followed.home).state, { recursive: true });
