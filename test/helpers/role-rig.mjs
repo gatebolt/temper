@@ -51,10 +51,10 @@ function fakeSafetyNet(base) {
   return join(base, 'safety-net');
 }
 
-export function rig() {
+export function rig({ files } = {}) {
   const base = tempDir('temper-role-');
   const home = join(base, 'home');
-  const clone = makeRepo(join(base, 'clone'));
+  const clone = makeRepo(join(base, 'clone'), { files });
   const worktree = join(clone, '.claude', 'worktrees', 'export-csv');
   hermeticGit(['-C', clone, 'worktree', 'add', '-q', '-b', 'feat/KAN-12-export-csv', worktree]);
   const log = join(base, 'claude.jsonl');
@@ -77,12 +77,13 @@ export function rig() {
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
 
   const orderFor = ({
-    role = 'engineer', note = null, engineerHandoff = ENGINEER_HANDOFF_PATH,
+    role = 'engineer', note = null, engineerHandoff = ENGINEER_HANDOFF_PATH, cardType = 'story', gates = ['pnpm test'],
+    reviewRange = '9b2e0d1..4f1c2ab',
   } = {}) => {
     const named = { slug: 'export-csv', task: 1, role, round: 1, sessionId: randomUUID() };
     const invocation = {
-      ...named, ticket: 'KAN-12', base: 'main', cardType: 'story', gates: ['pnpm test'],
-      reviewRange: role === 'reviewer' ? '9b2e0d1..4f1c2ab' : null,
+      ...named, ticket: 'KAN-12', base: 'main', cardType, gates,
+      reviewRange: role === 'reviewer' ? reviewRange : null,
       engineerHandoff: role === 'reviewer' ? engineerHandoff : null,
       note, notePath: note && notePathFor(named),
     };

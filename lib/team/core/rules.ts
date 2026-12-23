@@ -1,10 +1,9 @@
-import { cardFilesSection, scratchDir } from './card-files.ts';
+import { cardFilesSection, handoffPathFor } from './card-files.ts';
 import { choicesText, shapeOf, whenText } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
-import { handoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
 import { findingIdsOf, noteFirstLine } from './note.ts';
@@ -56,7 +55,7 @@ function noteSection({ note, notePath }: Invocation): string {
 
 function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {
   return [
-    `Write your handoff at \`${handoffPath(invocation)}\`. It starts with these lines:`,
+    `Write your handoff at \`${handoffPathFor(invocation)}\`. It starts with these lines:`,
     '',
     startingLines(invocation, replyTo(invocation.role, invocation)),
     '',
@@ -74,10 +73,6 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
 function startingLines({ role, task, round, note }: Invocation, to: Party): string {
   const about = expectedAbout({ task, round }, note);
   return fencedText([...headerLines({ from: role, to, about }), SUMMARY_LINE].join('\n'));
-}
-
-function handoffPath({ slug, task, role, round, sessionId }: Invocation): string {
-  return `${scratchDir(slug)}handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
 
 function keyLine(rule: KeyRule): string {
