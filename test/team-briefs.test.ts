@@ -354,10 +354,15 @@ test('the researcher saves the page itself, not a summary of it, and quotes from
     researcher,
     /codes such as `&#x27;` can split a sentence, so search for one or two of its rarer words with `grep -no`/,
   );
+  assert.match(researcher, /A hit can be on a later line than the quote's start: give the starting line\./);
   assert.match(researcher, /Keep a quote inside one paragraph\./);
   assert.match(researcher, /Quote code and Markdown as they are written/);
   assert.match(researcher, /WebFetch returns a rewritten summary/);
   assert.match(researcher, /choose another source/);
+});
+
+test('the tech lead is told that only a chore may have no tests', () => {
+  assert.match(brief('tech-lead'), /Only a chore may write `- Tests: none`; every other task names a test file\./);
 });
 
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
