@@ -64,6 +64,17 @@ test('a whole Story: every role in turn, everything on the ticket, and the card 
   assert.equal(t.build.isRunning(), false);
 });
 
+test('a whole Story in a repo without gates is ready to land too', async () => {
+  const t = await claimed({
+    files: { '.claude/temper.md': '- Install: none\n- Gates: none\n' },
+    work: { 'check card': [...SKILLS, report(0, ['gates:\n- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass\n', '']), DONE] },
+  });
+  await t.finish();
+  assert.deepEqual(t.needsYou(), []);
+  assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+  assert.deepEqual(rolesThatRan(t), TEAM);
+});
+
 test("each session keeps its time entry, its line in sessions.jsonl and its place in the card's sessions", async () => {
   const t = await claimed({ work: { 'tech-lead card': [DONE] } });
   await t.finish();

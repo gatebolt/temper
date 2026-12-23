@@ -83,7 +83,7 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
+export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyRule = {

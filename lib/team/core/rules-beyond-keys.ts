@@ -55,7 +55,9 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
   check: ({ gates }) =>
-    `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
+    gates.length === 0
+      ? 'This repo has no gates. Run none, and give no gates key.'
+      : `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {

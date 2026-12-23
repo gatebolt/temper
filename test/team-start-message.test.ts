@@ -500,6 +500,13 @@ test('the check lists every gate under gates once, a failing one too, explained 
   );
 });
 
+test('the check of a repo without gates is told so, and is shown no gates list', () => {
+  const block = rulesBlock(invocation('check', { gates: [] }));
+  assert.match(block, /This repo has no gates\. Run none, and give no gates key\./);
+  assert.doesNotMatch(block, /The gates are/);
+  assert.doesNotMatch(block, /^(- )?gates\b/m);
+});
+
 function questionNote(role: Role): Note {
   return {
     from: 'engineer',

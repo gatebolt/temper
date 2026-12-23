@@ -176,6 +176,17 @@ for (const [what, gates, reason] of [
   });
 }
 
+test('Check: in a repo without gates the report has no gates list, and is accepted', () => {
+  const result = read('check', [...CLEAN, 'findings: none'], { gates: [] });
+  assert.ok('kind' in result && result.kind === 'done', JSON.stringify(result));
+  assert.deepEqual(result.proof, []);
+});
+
+test('Check: in a repo without gates a gate it lists anyway is refused', () => {
+  const result = read('check', [...CLEAN, 'gates:', `- ${GATES[0]}`, 'findings: none'], { gates: [] });
+  assertRefused(result, 'check', 'unknown key gates; the keys are verdict, ask, findings');
+});
+
 test('Check: clean with a blocking finding is refused', () => {
   const result = check(GATES, CLEAN, A_BLOCKING_FINDING);
   assertRefused(result, 'check', 'verdict: clean has no blocking findings, but C1 is blocking');
