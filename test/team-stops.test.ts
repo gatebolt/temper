@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { stopAfter, stopped, whyNotBuildable } from '../lib/team/core/decisions/stops.ts';
+import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import { aboutText } from '../lib/team/core/parties.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import type { Party, Role, SessionResult, TaskRef } from '../lib/team/core/types.ts';
+import { startLines } from './helpers/handoff-text.ts';
+
+const BRANCH = 'feat/TEMPER-7-export';
+const OPTIONS = [
+  `finish it yourself from the branch ${BRANCH}`,
+  `start again: close its pull request, delete the branch ${BRANCH} on GitHub and in temper's clone, then move the card to Ready`,
+];
+
+function stepOf(role: Role): RoleStep {
+  const task: TaskRef = role === 'engineer' || role === 'reviewer' ? 1 : 'card';
+  return { kind: 'run', role, task, model: 'Sonnet', reason: 'it fits', note: null, reviewed: null };
+}
+
+function stopFor(role: Role, result: SessionResult, errorText = '') {
+  return stopAfter(stepOf(role), result, errorText, BRANCH);
+}
+
+function example(role: Role, at: number, edit = (text: string) => text): SessionResult {
+  const { text, facts, task, round } = ROLE_SPECS[role].examples[at];
+  return accepted(readHandoff(handoffName({ task, role, round, sessionId: 's1' }), edit(text), facts));
+}
+
+function accepted(handoff: ReturnType<typeof readHandoff>): SessionResult {
+  assert.ok(!('refused' in handoff), JSON.stringify(handoff));
+  return { kind: 'accepted', handoff };
+}
+
+function report(role: Role, start: { to?: Party }, lines: string[]): SessionResult {
+  const { facts, task, round } = ROLE_SPECS[role].examples[0];
+  const about = aboutText({ role: null, task, round });
+  const text = [...startLines(role, { ...start, about }), ...lines, 'done'].join('\n');
+  return accepted(readHandoff(handoffName({ task, role, round, sessionId: 's1' }), text, facts));
+}
+
+function fenced(...lines: string[]): string {
+  return ['```text', ...lines, '```'].join('\n');
+}
+
+const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
+
+for (const [role, result] of [
+  ['architect', example('architect', 0)],
+  ['tech-lead', example('tech-lead', 0)],
+  ['engineer', example('engineer', 0)],
+  ['reviewer', example('reviewer', 1)],
+  ['tech-writer', example('tech-writer', 1)],
+  ['qa', example('qa', 0, passedQa)],
+  ['check', example('check', 0)],
+] satisfies [Role, SessionResult][]) {
+  test(`the card goes on after a clean ${role}`, () => {
+    assert.equal(stopFor(role, result), null);
+  });
+}
+
+const blockingCheck = (text: string) =>
+  text
+    .replace('verdict: clean', 'verdict: blocking\nask: architect')
+    .replace('- minor: C1', '- blocking: C1 lib/export/rows.ts:8');
+const thirteenPoints = (text: string) => text.replace('points: 8', 'points: 13');
+
+for (const [what, role, result, happened] of [
+  [
+    'a blocking Reviewer, without its minor finding',
+    'reviewer',
+    example('reviewer', 0),
+    `The Reviewer (task 1, round 1) found something that must be fixed:\n${fenced('blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted')}`,
+  ],
+  [
+    'a blocking Tech writer',
+    'tech-writer',
+    example('tech-writer', 0),
+    `The Tech writer (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: W1 lib/cli.ts:40 the --help text does not mention the export flag')}`,
+  ],
+  [
+    'a blocking Check',
+    'check',
+    example('check', 0, blockingCheck),
+    `The Check (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: C1 lib/export/rows.ts:8 the export button has no hover text')}`,
+  ],
+  [
+    'a failed QA',
+    'qa',
+    example('qa', 0),
+    `QA (the whole card, round 1) tried the product, and it failed:\n${fenced(
+      'C1 pass — the export downloads with a header row',
+      'C2 fail — a field with a comma splits into two columns',
+      'docs: pass — README.md describes the export button',
+    )}`,
+  ],
+  [
+    'a card of 8 points',
+    'tech-lead',
+    example('tech-lead', 1),
+    `The Tech lead (the whole card, round 1) sized the card at 8 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
+  ],
+  [
+    'a card of 13 points',
+    'tech-lead',
+    example('tech-lead', 1, thirteenPoints),
+    `The Tech lead (the whole card, round 1) sized the card at 13 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
+  ],
+  [
+    'a refused report',
+    'reviewer',
+    { kind: 'refused', refused: 'reviewer handoff: no done line at the end' },
+    `The Reviewer (task 1, round 1) wrote a report that temper cannot accept:\n${fenced('reviewer handoff: no done line at the end')}`,
+  ],
+  ['no report', 'engineer', { kind: 'no-handoff' }, 'The Engineer (task 1, round 1) ended without writing a report.'],
+  [
+    'a broken tool',
+    'check',
+    { kind: 'broken-tool', reason: 'fatal: bad object HEAD' },
+    `The Check (the whole card, round 1) ended, but temper could not check its report:\n${fenced('fatal: bad object HEAD')}`,
+  ],
+  [
+    'a question',
+    'engineer',
+    report('engineer', { to: 'user' }, ['question:', '- Which separator?', '- Is a header needed?']),
+    `The Engineer (task 1, round 1) asked a question, and temper cannot get it answered yet:\n${fenced('Which separator?', 'Is a header needed?')}`,
+  ],
+  [
+    'a stuck role',
+    'qa',
+    report('qa', {}, ['command: pnpm dev', 'stuck: port 3000 is taken', 'exit 1']),
+    `QA (the whole card, round 1) got stuck on this command:\n${fenced('pnpm dev', 'port 3000 is taken', 'exit 1')}`,
+  ],
+] satisfies [string, Role, SessionResult, string][]) {
+  test(`the card stops after ${what}`, () => {
+    assert.deepEqual(stopFor(role, result), { happened, options: OPTIONS });
+  });
+}
+
+test('the card stops after a session that died, with its error', () => {
+  assert.deepEqual(stopFor('architect', { kind: 'died' }, 'API Error: 529 overloaded'), {
+    happened: `The Architect (the whole card, round 1) stopped before it was done:\n${fenced('API Error: 529 overloaded')}`,
+    options: OPTIONS,
+  });
+});
+
+test('a session that died with no error says so', () => {
+  assert.equal(
+    stopFor('architect', { kind: 'died' })?.happened,
+    'The Architect (the whole card, round 1) stopped before it was done, and gave no error.',
+  );
+});
+
+test('any other stop has the same options', () => {
+  assert.deepEqual(stopped('The install failed.', BRANCH), { happened: 'The install failed.', options: OPTIONS });
+});
+
+test('a Story in Ready that stands alone can be built', () => {
+  assert.equal(whyNotBuildable({ type: 'story', isAlone: true, column: 'Ready' }), null);
+});
+
+const buildLater = (ticket: string) => [
+  'build it yourself with /temper:work',
+  `leave it in Blocked until ${ticket} is done, then move it to Ready`,
+];
+const NOT_A_STORY = 'This card is not a Story. temper cannot build other types until TEMPER-129 is done.';
+
+for (const [what, card, happened, ticket] of [
+  ['a Bug', { type: 'bug', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
+  ['a Chore', { type: 'chore', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
+  ['an Improvement', { type: 'improvement', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
+  ['a Spike', { type: 'spike', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
+  [
+    'an Epic',
+    { type: 'epic', isAlone: true },
+    'This card is an Epic. temper cannot build those until TEMPER-110 is done.',
+    'TEMPER-110',
+  ],
+  [
+    'an Initiative',
+    { type: 'initiative', isAlone: true },
+    'This card is an Initiative. temper cannot build those until TEMPER-110 is done.',
+    'TEMPER-110',
+  ],
+  [
+    'a Story inside an Epic',
+    { type: 'story', isAlone: false },
+    'This card is part of an Epic or an Initiative. temper cannot build those until TEMPER-110 is done.',
+    'TEMPER-110',
+  ],
+] satisfies [string, { type: string; isAlone: boolean }, string, string][]) {
+  test(`${what} cannot be built yet, and the reason names ${ticket}`, () => {
+    assert.deepEqual(whyNotBuildable({ ...card, column: 'Ready' }), { happened, options: buildLater(ticket) });
+  });
+}
+
+test('a Story already In Progress is not built twice', () => {
+  assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
+    happened:
+      'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
+    options: [
+      "finish it yourself from the card's branch",
+      "start again: close its pull request, delete the card's branch on GitHub and in temper's clone, then move the card to Ready",
+    ],
+  });
+});
+
+test('needsYouText: what happened, then the options by letter, the first one recommended', () => {
+  assert.equal(
+    needsYouText({ happened: 'The install failed.', options: ['fix it', 'start again'] }),
+    [
+      '✋ **NEEDS YOU**',
+      '**What happened:** The install failed.',
+      '**What you can do:**',
+      '- A (recommended): fix it',
+      '- B: start again',
+    ].join('\n'),
+  );
+});

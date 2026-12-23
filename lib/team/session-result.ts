@@ -10,7 +10,15 @@ import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
-import type { CommandProof, DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
+import type {
+  CommandProof,
+  DoneHandoff,
+  Handoff,
+  Invocation,
+  Refusal,
+  SessionResult,
+  StuckHandoff,
+} from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
@@ -24,12 +32,6 @@ export type RoundFacts = {
   designFiles: string[] | null;
   testFiles: readonly string[];
 };
-export type SessionResult =
-  | { kind: 'accepted'; handoff: Handoff }
-  | { kind: 'refused'; refused: string }
-  | { kind: 'no-handoff' }
-  | { kind: 'broken-tool'; reason: string }
-  | { kind: 'died' };
 
 type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
