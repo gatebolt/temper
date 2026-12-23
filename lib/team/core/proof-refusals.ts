@@ -29,7 +29,10 @@ export function ranInAnotherFolder(proof: CommandProof, found: string, given: st
 }
 
 export function ranInBackground(proof: CommandProof): string {
-  return aboutProof(proof, 'ran in the background, so its result was not recorded: run it in the foreground');
+  return aboutProof(
+    proof,
+    'ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 600000)',
+  );
 }
 
 export function gaveNoResult(proof: CommandProof): string {

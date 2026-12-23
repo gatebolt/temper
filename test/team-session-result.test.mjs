@@ -143,7 +143,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       `test-failed-before-code: you ran "${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`],
     ['a test that ran only in the background',
       [edit(WRITE_TEST), { background: RUN_TEST }],
-      `test-failed-before-code: ${RUN_TEST} ran in the background, so its result was not recorded: run it in the foreground`],
+      `test-failed-before-code: ${RUN_TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 600000)`],
     ['a file left uncommitted',
       [edit(WRITE_TEST), bash(RUN_TEST), edit(WRITE_CODE), edit(write('notes.txt', 'x')), bash(RUN_TEST),
         bash(`git add lib test && ${COMMIT}`)],

@@ -122,10 +122,10 @@ refuses(
     proof: [proofOf(PASSED_KEY, 'pass', `cd b && ${TEST}`)],
   },
 );
-refuses(`${PASSED_KEY}: ${TEST} ran in the background, so its result was not recorded: run it in the foreground`, {
-  what: 'a background run',
-  runs: [run('background')],
-});
+refuses(
+  `${PASSED_KEY}: ${TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 600000)`,
+  { what: 'a background run', runs: [run('background')] },
+);
 refuses(
   `${PASSED_KEY}: ${TEST} was stopped or blocked before it gave a result: run exactly that in a call of its own`,
   { what: 'a run with no result, after a background one', runs: [run('background'), run('no-result')] },
