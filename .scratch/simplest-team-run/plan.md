@@ -39,9 +39,10 @@ The user's decision (2026-12-23): **one pull request, built across three session
 |---|---|---|
 | 1 | 1, 2, 3 | commits, a handover comment on TEMPER-123, then stop |
 | 2 | 4, 5, 6, 7 | the same |
-| 3 | 8, 9, 10, then "After the last task" | the live test, then the one pull request |
+| 3 | 7b, 8, 9, 10 | commits, a handover comment on TEMPER-123, then stop |
+| 4 | "After the last task" | the gates, the whole-branch review, the live test, then the one pull request |
 
-Sessions 1 and 2 do not push, open a pull request, run the gates or run the whole-branch review. The split of sessions 2 and 3 is Claude's proposal. A new session starts at the first task whose commit is not in `git log`, after reading the newest handover comment on TEMPER-123.
+Sessions 1, 2 and 3 do not push, open a pull request, run the gates or run the whole-branch review. The split of sessions 2 and 3 is Claude's proposal. A new session starts at the first task whose commit is not in `git log`, after reading the newest handover comment on TEMPER-123.
 
 ## Global Constraints
 
@@ -360,6 +361,21 @@ assert.deepEqual(walk(twoTasks), [
 - [ ] **Step 4: Run them again.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(TEMPER-123): run one role's round and read what it made`
 
+### Task 7b: Two changes the user asked for (2026-12-23)
+
+**Files:**
+- Modify: `lib/temper-md.ts`, `lib/team/repo-settings.ts`, `lib/land.ts`, `lib/bin/temper-gates.ts`, `lib/team/core/roles/architect.ts`, `lib/team/core/roles/tech-lead.ts`, `lib/team/core/roles/field-checks.ts`
+- Test: `test/temper-md.test.mjs`, `test/team-repo-settings.test.mjs`, `test/land.test.mjs`, `test/gates.test.mjs`, and the tests of the two roles' reports
+
+**What must be true:**
+- An empty `- Gates:` line is refused with a clear message, everywhere temper reads it: before a card is built, at landing (the default branch's line and the card's own), and in `temper-gates` (from the file and from `--gates`). It never means no gates. `- Gates: none` is the way to say no gates, and the message says so. A line that is missing altogether keeps its own message.
+- A report from an Architect or a Tech lead who also committed a file outside `.scratch/` is refused, naming the file, as other roles' stray commits already are (`otherCommitProblem`). The message is true for these two, who do commit a design or a plan.
+
+- [ ] **Step 1: Write the failing tests** for each of the two, and see them fail.
+- [ ] **Step 2: Implement,** with one place that decides what an empty value means.
+- [ ] **Step 3: Run the tests again.** Expected: PASS.
+- [ ] **Step 4: Commit** as `fix(TEMPER-123): refuse an empty gates line` and `fix(TEMPER-123): refuse code committed by the architect or tech lead`
+
 ### Task 8: The card build
 
 **Files:**
@@ -447,7 +463,6 @@ assert.deepEqual(walk(twoTasks), [
 ### After the last task (controller only)
 
 - [ ] Run every gate once, then the whole-branch review, with the deferred minors in `.superpowers/sdd/plan/progress.md`.
-- [ ] Rule on: an Architect or Tech lead who commits code is accepted, and no Reviewer sees that code, only the Check.
 - [ ] In the live test, check on the VM's git 2.43 that `mergeBase` works (built on 2.50), and what GitHub really says when it declines a push.
 - [ ] In the live test, look at how Kaneo shows single line breaks in STATUS and NEEDS YOU, and check that the bot can edit its own comments.
 - [ ] Live test on snrdev-temper-01, as the spec says. Change nothing on incus1, never use `--yes`, and answer no prompt for the user.
