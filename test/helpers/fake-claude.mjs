@@ -141,7 +141,7 @@ for (const a of actions) {
     const { file, text } = exampleReport({ startMessage: argv[1], folder: process.cwd(), ...a });
     mkdirSync(join(file, '..'), { recursive: true });
     writeFileSync(file, text);
-    callBash({ command: "git add -f '" + file + "' && git -c core.hooksPath=/dev/null commit -qm 'hand over'" }, runInShell);
+    callBash({ command: "git add -f '" + file + "' && git commit -qm 'docs: hand over'" }, runInShell);
   }
   else if ('skill' in a) callTool('Skill', { skill: a.skill }, () => ({ result: { content: 'Launching skill: ' + a.skill }, toolUseResult: { success: true, commandName: a.skill } }));
   else if ('transcript' in a) {

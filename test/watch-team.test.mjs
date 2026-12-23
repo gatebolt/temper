@@ -88,6 +88,9 @@ test('a Story goes from Ready to In Review, with its pull request ready to merge
   for (const role of ['architect', 'tech-lead', 'engineer', 'reviewer', 'tech-writer', 'qa', 'check']) {
     assert.match(history, new RegExp(`^\\.scratch/.*\\.${role}\\.r1\\..*\\.md$`, 'm'));
   }
+  const handOvers = git(['--git-dir', t.repos['o/app'].remote, 'log', '--full-history', '--diff-filter=A',
+    '--format=%s | %(trailers:key=Temper-Card,separator=%x2C)', BRANCH, '--', '.scratch/*/handoffs/*']).split('\n');
+  assert.deepEqual(handOvers, TEAM.map(() => 'docs(KAN-1): hand over | Temper-Card: KAN-1'), "temper's own commit hook had every report");
   assert.equal(t.status().current, null);
 });
 
@@ -153,7 +156,7 @@ test('Kaneo down for a while changes nothing in the end, and commits still reach
   const waitForFile = (name) => `until [ -e ${name} ]; do sleep 0.05; done; rm ${name}`;
   const script = teamScript('KAN-1');
   script['KAN-1 engineer 1'].splice(-2, 0,
-    { bash: `touch waits; ${waitForFile('commit-now')}; rm waits; git -c core.hooksPath=/dev/null commit -q --allow-empty -m 'made while Kaneo is down'` },
+    { bash: `touch waits; ${waitForFile('commit-now')}; rm waits; git commit -q --allow-empty -m 'feat: work through the outage'` },
     { bash: waitForFile('go-on') });
   const t = await setup({ cards: [story()], gates: GATE, script });
   watch(t, { fetch: (...args) => (isDown ? DOWN() : globalThis.fetch(...args)) });
@@ -163,7 +166,7 @@ test('Kaneo down for a while changes nothing in the end, and commits still reach
   isDown = true;
   await waitFor(() => t.events().includes('watch: waiting — Kaneo unreachable'), 'the outage to be noticed');
   writeFileSync(inWorktree('commit-now'), '');
-  await waitFor(() => newestOnGithub() === 'made while Kaneo is down', 'the commit to reach GitHub');
+  await waitFor(() => newestOnGithub() === 'feat(KAN-1): work through the outage', 'the commit to reach GitHub');
   writeFileSync(inWorktree('go-on'), '');
   await sleep(500);
   assert.ok(!rolesThatRan(t).includes('reviewer 1'), 'no next role before the ticket has the last one');
@@ -174,7 +177,7 @@ test('Kaneo down for a while changes nothing in the end, and commits still reach
 
 test('a commit made while the watcher waits out a long outage reaches GitHub at the next poll', async () => {
   let isDown = false;
-  const commitWhenTold = 'until [ -e commit-now ]; do sleep 0.05; done; rm commit-now; git -c core.hooksPath=/dev/null commit -q --allow-empty -m one';
+  const commitWhenTold = 'until [ -e commit-now ]; do sleep 0.05; done; rm commit-now; git commit -q --allow-empty -m "feat: one"';
   const t = await setup({ cards: [story()], gates: GATE,
     script: teamScript('KAN-1', { work: { 'architect card': [{ bash: commitWhenTold }, HANG] } }) });
   watch(t, { fetch: (...args) => (isDown ? DOWN() : globalThis.fetch(...args)), limits: { backoffMs: 600_000, backoffMaxMs: 600_000 } });
@@ -302,7 +305,7 @@ for (const [state, column, why] of [
   test(`a draft that is ${state} while a role works: the role is stopped before the card moves and the worktree goes`, async () => {
     const t = await setup({ cards: [story()], gates: GATE });
     const cleaned = join(t.base, 'cleaned');
-    const work = { 'architect card': [{ bash: 'git -c core.hooksPath=/dev/null commit -q --allow-empty -m one' }, { onTerm: { file: cleaned, ms: 200 } }, HANG] };
+    const work = { 'architect card': [{ bash: 'git commit -q --allow-empty -m "feat: one"' }, { onTerm: { file: cleaned, ms: 200 } }, HANG] };
     writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
     watch(t);
     await waitFor(() => pullRequests(t).length === 1, 'the draft');

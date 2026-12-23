@@ -39,24 +39,43 @@ export const DONE = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 
 const SLUG = 'kan-1-export-csv';
 const CODE = 'lib/export/csv.ts';
 const TEST = 'test/export-csv.test.ts';
+const ONLY_TASK = { code: CODE, test: TEST, criteria: 'C1, C2' };
+export const TWO_TASKS = [
+  { code: CODE, test: TEST, criteria: 'C1' },
+  { code: 'lib/export/rows.ts', test: 'test/export-rows.test.ts', criteria: 'C2' },
+];
 const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 const OWNER_TOKEN = 'tok-owner';
 
 const bash = (command) => ({ bash: command });
 const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
-export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git -c core.hooksPath=/dev/null commit -qm work`);
+export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git commit -qm 'feat: work'`);
 export const report = (example = 0, ...edits) => ({ report: example, edits });
 const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
 
-const test = `import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { toCsv } from '../${CODE}';
-test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));`;
-const plan = `### Task 1: Export the rows
+const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Task ${i + 1}: Write ${code}
 - Model: Sonnet — an ordinary change
-- Files: ${CODE}, ${TEST}
-- Tests: ${TEST}
-- Criteria: C1, C2`;
+- Files: ${code}, ${test}
+- Tests: ${test}
+- Criteria: ${criteria}`).join('\n\n');
+const designOf = (...tasks) => tasks.map(({ code, test }) => `${code} — new — turns rows into CSV\n${test} — new — tests it`).join('\n');
+
+const architectOf = (...tasks) => [writeFile(designPath(SLUG), designOf(...tasks)), commit(designPath(SLUG)), report()];
+const techLeadOf = (...tasks) => [writeFile(planPath(SLUG), planOf(...tasks)), commit(planPath(SLUG)), report()];
+const engineerOf = ({ code, test }) => [
+  writeFile(test, `import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { toCsv } from '../${code}';
+test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));`),
+  bash(`node --test ${test}`),
+  writeFile(code, "export const toCsv = (row: string[]) => row.join(',');"), bash(`node --test ${test}`),
+  // The example names its test twice.
+  commit(code, test), report(0, [TEST, test], [TEST, test]),
+];
+const cleanReview = [
+  report(0, ['verdict: blocking', 'verdict: clean'],
+    ['- blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted\n', '']),
+];
 
 const checkWith = (gate) => [
   bash(gate), report(0, ['gates:\n- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', `gates:\n- ${gate} — it runs`]),
@@ -64,20 +83,10 @@ const checkWith = (gate) => [
 
 // Every role does its job, and its report is its example with the problem taken out.
 export const GOOD_WORK = {
-  'architect card': [
-    writeFile(designPath(SLUG), `${CODE} — new — turns rows into CSV\n${TEST} — new — tests it`),
-    commit(designPath(SLUG)), report(),
-  ],
-  'tech-lead card': [writeFile(planPath(SLUG), plan), commit(planPath(SLUG)), report()],
-  'engineer 1': [
-    writeFile(TEST, test), bash(`node --test ${TEST}`),
-    writeFile(CODE, "export const toCsv = (row: string[]) => row.join(',');"), bash(`node --test ${TEST}`),
-    commit(CODE, TEST), report(),
-  ],
-  'reviewer 1': [
-    report(0, ['verdict: blocking', 'verdict: clean'],
-      ['- blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted\n', '']),
-  ],
+  'architect card': architectOf(ONLY_TASK),
+  'tech-lead card': techLeadOf(ONLY_TASK),
+  'engineer 1': engineerOf(ONLY_TASK),
+  'reviewer 1': cleanReview,
   'tech-writer card': [report(1)],
   'qa card': [
     report(0, ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none']),
@@ -85,13 +94,20 @@ export const GOOD_WORK = {
   'check card': checkWith(GATE),
 };
 const sessionOf = (worker, actions) => [...skillsOf(worker.split(' ')[0]), ...actions, DONE];
+const sessionsOf = (work) => Object.fromEntries(Object.entries(work).map(([worker, actions]) => [worker, sessionOf(worker, actions)]));
 
-// What the fake claude does as each role of a card's team. `work` replaces a role's actions, as in { 'engineer 1': [...] }.
+// The sessions that change when the plan has TWO_TASKS.
+export const workOnTwoTasks = () => sessionsOf({
+  'architect card': architectOf(...TWO_TASKS),
+  'tech-lead card': techLeadOf(...TWO_TASKS),
+  'engineer 2': engineerOf(TWO_TASKS[1]),
+  'reviewer 2': cleanReview,
+});
+
+// What the fake claude does as each role of a card's team. `work` replaces a role's actions, or adds a role, as in { 'engineer 1': [...] }.
 export function teamScript(ticket, { work = {}, gate = GATE } = {}) {
-  const good = { ...GOOD_WORK, 'check card': checkWith(gate) };
-  return Object.fromEntries(
-    Object.entries(good).map(([worker, actions]) => [`${ticket} ${worker}`, work[worker] ?? sessionOf(worker, actions)]),
-  );
+  const sessions = { ...sessionsOf({ ...GOOD_WORK, 'check card': checkWith(gate) }), ...work };
+  return Object.fromEntries(Object.entries(sessions).map(([worker, actions]) => [`${ticket} ${worker}`, actions]));
 }
 
 let claude;

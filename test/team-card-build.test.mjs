@@ -12,6 +12,7 @@ import {
 } from './helpers/build-checks.mjs';
 import {
   BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  TWO_TASKS, workOnTwoTasks,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
@@ -84,6 +85,20 @@ test('a whole Story in a repo without gates is ready to land too', async () => {
   assert.deepEqual(t.needsYou(), []);
   assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
   assert.deepEqual(rolesThatRan(t), TEAM);
+});
+
+test('a plan of two tasks: each has its own Engineer, and a Reviewer who gets only its commits', async () => {
+  const t = await claimed({ work: { ...workOnTwoTasks(), 'tech-writer card': [HANG] } });
+  await t.untilRunning('tech-writer card');
+  assert.deepEqual(rolesThatRan(t), [
+    'architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'engineer 2', 'reviewer 2', 'tech-writer card',
+  ]);
+  const codeReviewedIn = (task) => {
+    const [prompt] = t.ran().map(({ argv }) => argv[1]).filter((text) => text.includes(`/${task}.reviewer.r1.`));
+    const [range] = /[0-9a-f]{40}\.\.[0-9a-f]{40}/.exec(prompt);
+    return git(t.worktree, 'diff', '--name-only', range, '--', ':!.scratch').split('\n');
+  };
+  assert.deepEqual([codeReviewedIn(1), codeReviewedIn(2)], TWO_TASKS.map(({ code, test: testFile }) => [code, testFile]));
 });
 
 test("each session keeps its time entry, its line in sessions.jsonl and its place in the card's sessions", async () => {
@@ -387,6 +402,15 @@ test('a cost limit reached between roles stops the card before the next one', as
   const t = await claimed({ limits: { cardCostLimitUsd: 2 * COST } });
   await assertStopped(t, /The card has reached its cost limit: cost \$0\.50 of \$0\.50/);
   assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card']);
+});
+
+test('main that moved on while the Engineer worked is merged before QA, who has its files', async () => {
+  const t = await claimed({ work: { 'qa card': [HANG] } });
+  await t.untilRunning('engineer 1');
+  t.pushFiles({ 'from-main.txt': 'somebody else\n' });
+  await t.untilRunning('qa card');
+  assert.equal(readFileSync(join(t.ran().at(-1).cwd, 'from-main.txt'), 'utf8'), 'somebody else\n');
+  assert.match(t.comment('STATUS'), /temper merged main into the branch/);
 });
 
 test('a conflict with main stops the card and names the file', async () => {
