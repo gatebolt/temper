@@ -118,7 +118,8 @@ Otherwise show what would be added, all at once:
 - the scripts from step 5;
 - the new Gates line, whose first command is still the stack's install step, as
   `/temper:setup`'s Gates field says, since the new tools are dev dependencies a
-  fresh clone doesn't have yet;
+  fresh clone doesn't have yet. When the tools give the repo its first install
+  step, the `- Install:` line changes to that step too;
 - where they go: a new branch `chore/standard-tools`, pushed and opened as a pull
   request.
 
@@ -163,10 +164,11 @@ runs.
    with their recommended config and the scripts, and install the dependencies.
    Run each new Gates command and confirm it passes. A command that fails is
    dropped from the pull request, with its tool, config and script; report it.
-   Then put the new Gates line in `.claude/temper.md`:
-   - **Committed** → update its Gates line in the worktree.
+   Then put the new Gates line in `.claude/temper.md`, and the new `- Install:`
+   line when the tools gave the repo its first install step:
+   - **Committed** → update those lines in the worktree.
    - **New** → copy `.claude/temper.md` itself into the worktree with the new
-     Gates line. One pull request brings settings and tools together, so no Gates
+     lines. One pull request brings settings and tools together, so no Gates
      line names a script before it exists.
 5. **The pull request.** Commit following the Commits field, push the branch, run
    `gh pr create`, and report the pull request's URL. The commit subjects and the

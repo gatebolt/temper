@@ -90,7 +90,7 @@ test('project stops on an unlinked repo, and neither it nor project-card links o
 test('project-card has no Startup section, and takes the project id /temper:project read', () => {
   const t = skill('project-card');
   assert.doesNotMatch(t, /Startup|With no ask given|temper-preflight/);
-  assert.deepEqual(t.match(/^## .+$/gm), ['## 1. The grill', '## 2. The card']);
+  assert.deepEqual(t.replace(FENCE, '').match(/^## .+$/gm), ['## 1. The grill', '## 2. The card']);
   assert.match(flat(t), /with `--project <id>`, the project id `\/temper:project` read/);
 });
 
@@ -973,13 +973,14 @@ test('the criteria examples are ones temper reads', () => {
   for (const name of ['project', 'project-card']) {
     assert.deepEqual(criteriaOf(exampleWith(doc(name), '## Acceptance criteria')), ['C1', 'C2'], name);
   }
+  assert.match(skill('project-card'), /^## Acceptance criteria$/m);
 });
 
 test('project and project-card say which cards temper cannot build yet', () => {
-  for (const name of ['project', 'project-card']) {
+  for (const [name, tree] of [['project', /Epic, Initiative or card in one until TEMPER-110/], ['project-card', /card in a tree until TEMPER-110/]]) {
     const text = doc(name).replace(/\n\s*/g, ' ');
-    assert.match(text, /TEMPER-129/, name);
-    assert.match(text, /TEMPER-110/, name);
+    assert.match(text, /Bug, Chore, Improvement or Spike to Blocked until TEMPER-129/, name);
+    assert.match(text, tree, name);
   }
 });
 

@@ -113,12 +113,12 @@ Create the card in Backlog, with no parent:
 Acceptance criteria are checkboxes under `## Acceptance criteria`, numbered in
 order from C1:
 
-   ```markdown
-   ## Acceptance criteria
+```markdown
+## Acceptance criteria
 
-   - [ ] C1: `linkctl add <url>` prints the short code
-   - [ ] C2: adding the same url again prints the same code
-   ```
+- [ ] C1: `linkctl add <url>` prints the short code
+- [ ] C2: adding the same url again prints the same code
+```
 
 Constraints go under `## Constraints`: the grill decisions that bind the card,
 each with its reason, copied word for word from the grill record. `## Out of

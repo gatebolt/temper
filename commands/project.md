@@ -1,5 +1,5 @@
 ---
-description: "Grill an ask into one card or an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher to build into GitHub pull requests."
+description: "Grill an ask into one card or an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher."
 argument-hint: "[ask]"
 ---
 
@@ -16,8 +16,9 @@ and it runs anywhere, macOS included.
 
 Today temper builds one kind of card: a Story that belongs to no Epic or
 Initiative. It moves a Bug, Chore, Improvement or Spike to Blocked until
-TEMPER-129, and an Epic, an Initiative or a card in one until TEMPER-110. Grill
-and file them as below all the same, and tell the user this before they say go.
+TEMPER-129, and temper builds no Epic, Initiative or card in one until TEMPER-110.
+Grill and file them as below all the same, and tell the user this before they say
+go.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -138,8 +139,7 @@ said so.
    Initiative, so `Record the design` and every other blocker of that epic holds
    them back. They come in expand–contract order: add the new shape
    beside the old, move the callers across in batches, delete the old, each
-   green. Link each Chore as a blocker of the next. It ends in the one project
-   pull request every project gets.
+   green. Link each Chore as a blocker of the next.
 
    Done when every caller is in a batch and every uncovered move has its Story,
    or the kind isn't a wide refactor.
@@ -180,7 +180,8 @@ said so.
    its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
    `type:spike`, `type:chore` or `type:improvement`.
    Acceptance criteria are checkboxes under `## Acceptance criteria`, numbered
-   in order from C1, on every card that has them:
+   in order from C1, on every card that has them. On the card the heading starts
+   the line:
 
    ```markdown
    ## Acceptance criteria

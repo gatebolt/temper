@@ -44,7 +44,7 @@ The grill can end the run:
 
 - **Too wide** — a change fanning out across the codebase, where no single run can
   land it with the tests green. Stop, and recommend `/temper:project`, which plans
-  it as Chores on one project branch and ends in one pull request.
+  it as Chores.
 - **Not a refactor** — the cleanup turns up a bug or a missing feature. Stop, and
   recommend `/temper:work` first, as a bug or a feature, so the refactor lands
   against behaviour that's settled: tell them to run `/temper:work <ask>`
