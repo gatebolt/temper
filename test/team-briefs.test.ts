@@ -365,6 +365,10 @@ test('the tech lead is told that only a chore may have no tests', () => {
   assert.match(brief('tech-lead'), /Only a chore may write `- Tests: none`; every other task names a test file\./);
 });
 
+test("the tech lead is told that a test file is one of the task's files", () => {
+  assert.match(brief('tech-lead'), /Code goes under `- Files:`, tests under `- Tests:`; both are the task's files\./);
+});
+
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),

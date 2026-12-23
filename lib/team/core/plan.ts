@@ -29,8 +29,8 @@ const MODEL_LINE = `- Model: ${MODELS.join('|')} — <reason>`;
 export const PLAN_TASK_LINES: readonly string[] = [
   TASK_HEADING_LINE,
   MODEL_LINE,
-  '- Files: <path>, <path>',
-  '- Tests: <path>, <path>',
+  '- Files: <code file>, <code file>',
+  '- Tests: <test file>, <test file>',
   '- Criteria: C1, C2',
 ];
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
@@ -90,10 +90,10 @@ function readTask({ n, name, lines }: Section): PlanTask | Refusal {
   const problem =
     repeatProblem(n, 'Files', files.entries) ??
     repeatProblem(n, 'Tests', tests.entries) ??
-    repeatProblem(n, 'Criteria', criteria.entries) ??
-    unlistedTestProblem(n, tests.entries, files.entries);
+    repeatProblem(n, 'Criteria', criteria.entries);
   if (problem !== null) return { refused: problem };
-  return { n, name, ...model, files: files.entries, tests: tests.entries, criteria: criteria.entries };
+  const taskFiles = [...new Set([...files.entries, ...tests.entries])];
+  return { n, name, ...model, files: taskFiles, tests: tests.entries, criteria: criteria.entries };
 }
 
 function readPaths(n: number, lines: readonly string[], key: PathsKey): { entries: string[] } | Refusal {
@@ -109,11 +109,6 @@ function readTests(n: number, lines: readonly string[]): { entries: string[] } |
   if ('refused' in tests) return tests;
   const saysNone = tests.entries.length === 1 && tests.entries[0] === NO_TESTS;
   return saysNone ? { entries: [] } : tests;
-}
-
-function unlistedTestProblem(n: number, tests: readonly string[], files: readonly string[]): string | null {
-  const unlisted = tests.find((path) => !files.includes(path));
-  return unlisted === undefined ? null : `task ${n}: ${unlisted} is under "- Tests:" but not under "- Files:"`;
 }
 
 function repeatProblem(n: number, key: FixedKey, entries: readonly string[]): string | null {
