@@ -171,7 +171,7 @@ Approach: copy the worktree's own index to `<file>.<toolUseId>.index`, run `git 
 - Consumes: `readSnapshots` from Task 1
 - Produces:
   - `type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result'`
-  - `type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit }`
+  - `type LoggedCommand = { toolUseId: string; command: string; folder: string; exit: LoggedExit }`
   - `type SessionLog = { commands: LoggedCommand[]; skills: string[] }`
   - `readLoggedCommands(log: { session: string; helpers: readonly string[] }): SessionLog`; throws `the session's log has no readable line` when that is so
   - `readSessionLog(home: string, sessionId: string, env: NodeJS.ProcessEnv): SessionLog`; throws `no log for session <id>` when there is none
@@ -241,12 +241,12 @@ type ReviewInput =
 
 **Interfaces:**
 - Produces:
-  - `showsOwnResult(written: string, logged: string, worktree: string): boolean`
+  - `showsOwnResult(written: string, call: Pick<LoggedCommand, 'command' | 'folder'>, worktree: string): boolean`
   - `mentions(written: string, logged: string): boolean`: the logged call holds the written command somewhere, used to quote it
   - `hidesItsResult(written: string): boolean`
   - `joinsCommands(written: string): boolean`: an `&&` after any leading `cd <folder> &&`
 
-Rules: before comparing, trim, drop one ` 2>&1` at the end, and take the worktree's own path out of a leading `cd` (`cd <worktree> && x` is `x`; `cd <worktree>/a && x` is `cd a && x`). Then the two must be equal. `hidesItsResult` is true for a command that, without that ending, holds `|`, `;`, `&` other than `&&`, a backtick or a line break, or starts with `!`. Quotes are not parsed.
+Rules: before comparing, trim, drop one ` 2>&1` at the end, and take the worktree's own path out of a leading `cd` (`cd <worktree> && x` is `x`; `cd <worktree>/a && x` is `cd a && x`). Then the two must be equal, and run in the same folder: a logged command carries the folder it started in (`cwd` in the log). `hidesItsResult` is true for a command that, without that ending, holds `|`, `;`, `&` other than `&&`, a backtick or a line break, or starts with `!`. Quotes are not parsed.
 
 - [ ] **Step 1: Write the failing tests** as tables.
   - Shows its own result, written `node --test a.test.ts`: the same; with ` 2>&1`; with `cd /w && ` before it; with spaces round it. Written `cd a && node --test`: `cd /w/a && node --test`.
@@ -283,11 +283,11 @@ type Changes = {
   after: readonly string[];         // changed between the run and the commit
   leftBehind: readonly string[];    // there at the run, in neither the start nor the commit
 };
-type Run = { command: string; exit: LoggedExit; changes: Changes | null };   // null: nothing was saved for it
+type Run = Pick<LoggedCommand, 'command' | 'folder' | 'exit'> & { changes: Changes | null };   // null: nothing was saved for it
 type Evidence = { runs: readonly Run[]; skills: readonly string[]; testFiles: readonly string[]; cardType: CardType; worktree: string };
 type ProofProblem = Refusal | { brokenTool: string };
 proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evidence): ProofProblem | null
-isRunOf(proof: readonly CommandProof[], command: string, worktree: string): boolean
+isRunOf(proof: readonly CommandProof[], call: Pick<LoggedCommand, 'command' | 'folder'>, worktree: string): boolean
 ```
 
 `testFilesIn(command, testFiles)` finds a test file when a word of the command is its path or the end of its path after a `/`.
@@ -298,7 +298,7 @@ The rules, in order, and the exact refusals (`<key>` and `<command>` from the re
 |---|---|
 | each skill in the role's table was loaded in this session | `the skill <skill> was not loaded: load it, check your work against it, then hand over again` |
 | a command that must fail is one command | `<key>: <command> runs several commands, so another one may have failed: list the one that fails, alone` |
-| each command ran and showed its own result | hidden: `<key>: you ran "<logged>", which hides the result of <command>: run exactly <command> in a call of its own`; background: `<key>: <command> ran in the background, so its result was not recorded: run it in the foreground`; no result: `<key>: <command> was stopped or blocked before it gave a result: run exactly that in a call of its own`; never: `<key>: <command> is not in the session's log: run exactly that in a call of its own` |
+| each command ran and showed its own result | hidden: `<key>: you ran "<logged>", which does not show the result of <command>: run exactly <command> in a call of its own`; background: `<key>: <command> ran in the background, so its result was not recorded: run it in the foreground`; no result: `<key>: <command> was stopped or blocked before it gave a result: run exactly that in a call of its own`; never: `<key>: <command> is not in the session's log: run exactly that in a call of its own` |
 | it ended as it must: `fail` needs `failed`, `pass` needs `passed`, `any` takes either and also `no-result` | `<key>: <command> passed every time, but it must fail` / `<key>: <command> failed every time, but it must pass` |
 | `test-failed-before-code`: the command names one of the task's tests, and that file had changed when it failed | `<key>: <command> names none of the task's test files: <files>` / `<key>: <file> had not changed when <command> failed: write the test first, then run it` |
 | at least one of those failures came before any file outside the task's tests had changed | `<key>: <file> had already changed when <command> failed: undo the code, run the test so that it fails, then put the code back` |
