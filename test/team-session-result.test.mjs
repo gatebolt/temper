@@ -4,12 +4,17 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { committedFile } from '../lib/team/card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from '../lib/team/core/card-files.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { repoFileOf, sourcesIn } from '../lib/team/core/sources.ts';
+import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { readSessionResult } from '../lib/team/session-result.ts';
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
 import { hermeticGit } from './helpers/hermetic.mjs';
 import { closeRoleRigs, ended, HANG, NOTE, openRoleRigs, RESULT, rig } from './helpers/role-rig.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
 
 const TEST = 'test/export.sh';
@@ -587,4 +592,71 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
       kind: 'refused', refused: 'sources: ../elsewhere.md is not in the repo: name a file that is in the repo',
     });
   });
+});
+
+describe("every role's example handoff is accepted, with a log that matches it", { concurrency: 4 }, () => {
+  const EXAMPLE_TEST = 'test/export-csv.test.ts';
+  const EXAMPLE_CODE = 'lib/export/csv.ts';
+  const codeWith = (columns) => `export const columns = ${columns};`;
+  const testFor = (columns) =>
+    `import { columns } from "../${EXAMPLE_CODE}"; if (columns !== ${columns}) process.exit(1);`;
+  const NEW_TEXT = { [EXAMPLE_TEST]: testFor(2), [EXAMPLE_CODE]: codeWith(2) };
+  const PASSING_PNPM = tempDir('temper-fake-pnpm-');
+  fakeBin(PASSING_PNPM, 'pnpm', '#!/bin/sh\n');
+
+  const textOfSource = ({ line, quote }) => '\n'.repeat(line - 1) + quote;
+
+  // A test the role does not change already fails, as a bug's does for the Investigator.
+  function repoFilesFor({ changedFiles }, sources) {
+    const cited = sources.filter((source) => repoFileOf(source) !== null);
+    return {
+      ...FILES,
+      [EXAMPLE_CODE]: codeWith(1),
+      [EXAMPLE_TEST]: testFor(changedFiles.includes(EXAMPLE_TEST) ? 1 : 2),
+      ...Object.fromEntries(cited.map((source) => [repoFileOf(source), `${textOfSource(source)}\n`])),
+    };
+  }
+
+  function workFor({ proof }, { cardType, changedFiles, reviewRange }, sources) {
+    const runs = (isWanted) => proof.filter(isWanted).map(({ command }) => bash(command));
+    const others = runs(({ mustExit }) => mustExit !== 'fail');
+    const ownFiles = reviewRange === null ? changedFiles : [];
+    const change = (files) => files.map((file) => edit(write(file, NEW_TEXT[file] ?? 'new')));
+    const committed = [...ownFiles, ...sources.map(({ copy }) => copy)];
+    return [
+      ...(cardType === 'chore' ? others : []),
+      ...change(ownFiles.filter((file) => file === EXAMPLE_TEST)),
+      ...runs(({ mustExit }) => mustExit === 'fail'),
+      ...change(ownFiles.filter((file) => file !== EXAMPLE_TEST)),
+      ...sources.map((source) => edit(write(source.copy, textOfSource(source)))),
+      ...others,
+      ...(committed.length > 0 ? [bash(`git add -f ${committed.join(' ')} && ${COMMIT}`)] : []),
+    ];
+  }
+
+  function commitReviewedWork(t, { changedFiles }) {
+    const from = startCommitOf(t);
+    changedFiles.forEach((file) => commitFile(t, file));
+    return `${from}..${startCommitOf(t)}`;
+  }
+
+  for (const role of ROLES) {
+    ROLE_SPECS[role].examples.forEach(({ text, facts, task, round }, index) => {
+      test(`example ${index} of the ${role}`, async () => {
+        const example = readHandoff(`${task}.${role}.r${round}.s1.md`, text, facts);
+        const sources = sourcesIn(example);
+        const t = rig({ files: repoFilesFor(facts, sources) });
+        t.options.env.PATH = `${PASSING_PNPM}:${t.options.env.PATH}`;
+        const reviewRange = facts.reviewRange === null ? null : commitReviewedWork(t, facts);
+        const [, slug] = /\.scratch\/([^/]+)\//.exec(text) ?? [];
+        const { cardType, gates, note, criteria, designFiles } = facts;
+        const order = t.orderFor({ slug, role, task, round, cardType, gates, note, reviewRange });
+        const result = await resultOf(t, order, [
+          ...loadSkills(role), ...workFor(example, facts, sources),
+          ...handOver(order, reviewRange === null ? text : text.replace(facts.reviewRange, reviewRange)),
+        ], { criteria, designFiles, testFiles: [EXAMPLE_TEST] });
+        assertAccepted(result, role);
+      });
+    });
+  }
 });

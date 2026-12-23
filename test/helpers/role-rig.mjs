@@ -78,9 +78,9 @@ export function rig({ files } = {}) {
 
   const orderFor = ({
     role = 'engineer', note = null, engineerHandoff = ENGINEER_HANDOFF_PATH, cardType = 'story', gates = ['pnpm test'],
-    reviewRange = '9b2e0d1..4f1c2ab',
+    reviewRange = '9b2e0d1..4f1c2ab', slug = 'export-csv', task = 1, round = 1,
   } = {}) => {
-    const named = { slug: 'export-csv', task: 1, role, round: 1, sessionId: randomUUID() };
+    const named = { slug, task, role, round, sessionId: randomUUID() };
     const invocation = {
       ...named, ticket: 'KAN-12', base: 'main', cardType, gates,
       reviewRange: role === 'reviewer' ? reviewRange : null,

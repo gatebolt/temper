@@ -8,7 +8,6 @@ import {
   type ProofProblem,
   type Run,
 } from '../lib/team/core/check-proof.ts';
-import { readHandoff } from '../lib/team/core/handoff.ts';
 import type { LoggedExit } from '../lib/team/core/logged-commands.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type CommandProof, type DoneHandoff, type Role, type StuckHandoff } from '../lib/team/core/types.ts';
@@ -356,23 +355,6 @@ test('isRunOf: a call is a run of the proof when it shows the result of one of i
   assert.equal(isRunOf(proof, { command: 'pnpm lint | tail', folder: '/w' }, '/w'), false);
   assert.equal(isRunOf(proof, { command: 'pnpm lint', folder: '/w/a' }, '/w'), false);
 });
-
-const EXIT_OF = { fail: 'failed', pass: 'passed', any: 'no-result' } as const;
-
-for (const role of ROLES) {
-  ROLE_SPECS[role].examples.forEach(({ text, facts, task, round }, index) => {
-    test(`accepted: example ${index} of the ${role}, with runs that match it`, () => {
-      const handoff = readHandoff(`${task}.${role}.r${round}.s1.md`, text, facts);
-      assert.ok('kind' in handoff && handoff.kind === 'done');
-      const testFiles = ['test/export-csv.test.ts'];
-      const runs = handoff.proof.map(({ command, mustExit }) =>
-        run(EXIT_OF[mustExit], mustExit === 'fail' ? { changedBeforeRun: testFiles } : {}, command),
-      );
-      const { skills } = ROLE_SPECS[role];
-      assert.equal(proofProblem(handoff, evidence(runs, { skills, testFiles, cardType: facts.cardType })), null);
-    });
-  });
-}
 
 const LOST = 'earlier session s0 may hold the proof, but it has no log';
 accepts({
