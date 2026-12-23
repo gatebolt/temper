@@ -15,8 +15,8 @@ const CARD = { id: 'card-1', ticket: 'KAN-12', title: 'Export the list as CSV', 
 const { branch: BRANCH } = cardNames(CARD);
 const URL = 'https://github.com/o/r/pull/1';
 const SECRET = 'ghp-"quoted"-secret';
-const SENT = { prUrl: URL, waiting: null, refused: null };
-const NOTHING_SENT = { prUrl: null, waiting: null, refused: null };
+const SENT = { prUrl: URL, isPushed: true, waiting: null, refused: null };
+const NO_PR = { prUrl: null, isPushed: true, waiting: null, refused: null };
 
 before(sealProcessEnv);
 
@@ -68,10 +68,10 @@ const pullRequest = (changes) => ({
 test('nothing is sent before the first commit, also once main has moved on', () => {
   const { ctx, newBackup, onGithub, ghCalls, pushFiles } = cardOnGithub();
   const cardBackup = newBackup();
-  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  assert.deepEqual(cardBackup.run(), NO_PR);
   pushFiles({ 'new.txt': 'new\n' });
   ctx.host.fetch();
-  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  assert.deepEqual(cardBackup.run(), NO_PR);
   assert.equal(onGithub(), '');
   assert.deepEqual(ghCalls(), []);
 });
@@ -143,7 +143,7 @@ test('while GitHub is down the commits wait, and the next run pushes them all', 
   takeGithubDown();
   const { waiting, ...rest } = cardBackup.run();
   assert.match(waiting, /remote\.git/);
-  assert.deepEqual(rest, { prUrl: null, refused: null });
+  assert.deepEqual(rest, { prUrl: null, isPushed: false, refused: null });
   assert.deepEqual(ghCalls(), []);
   const newest = commit('b.txt');
   bringGithubBack();
@@ -151,13 +151,13 @@ test('while GitHub is down the commits wait, and the next run pushes them all', 
   assert.equal(onGithub(), newest);
 });
 
-test('a mirror the watcher must rebuild is waited for, as landing does', () => {
+test('a mirror that only a person can repair is a refusal', () => {
   const { ctx, newBackup, commit } = cardOnGithub();
   commit('a.txt');
   git(ctx.host.mirror, 'config', 'http.proxy', 'http://elsewhere');
   const { waiting, refused } = newBackup().run();
-  assert.match(waiting, /remove the mirror/);
-  assert.equal(refused, null);
+  assert.equal(waiting, null);
+  assert.match(refused, /remove the mirror/);
 });
 
 test('a branch rewritten on GitHub is refused, and never pushed over', () => {
@@ -196,9 +196,9 @@ test('without drafts every commit is still pushed, and GitHub is asked for a dra
   setGithub({ draftsUnavailable: true });
   const cardBackup = newBackup();
   commit('a.txt');
-  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  assert.deepEqual(cardBackup.run(), NO_PR);
   const newest = commit('b.txt');
-  assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+  assert.deepEqual(cardBackup.run(), NO_PR);
   assert.equal(onGithub(), newest);
   assert.equal(ghCalls().filter((call) => call === 'pr create').length, 1);
   assert.deepEqual(github().prs, []);
@@ -210,7 +210,7 @@ test('any other failure to open the draft is tried again, with nothing new to pu
   setGithub({ fail: { 'pr create': `HTTP 502 for ${SECRET}` } });
   const cardBackup = newBackup();
   const first = commit('a.txt');
-  assert.deepEqual(cardBackup.run(), { prUrl: null, waiting: 'HTTP 502 for ***', refused: null });
+  assert.deepEqual(cardBackup.run(), { prUrl: null, isPushed: true, waiting: 'HTTP 502 for ***', refused: null });
   assert.equal(onGithub(), first);
   setGithub({ fail: {} });
   assert.deepEqual(cardBackup.run(), SENT);
@@ -275,9 +275,9 @@ for (const state of ['CLOSED', 'MERGED']) {
     setGithub({ prs: [pullRequest({ state })] });
     const cardBackup = newBackup();
     commit('a.txt');
-    assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+    assert.deepEqual(cardBackup.run(), NO_PR);
     const newest = commit('b.txt');
-    assert.deepEqual(cardBackup.run(), NOTHING_SENT);
+    assert.deepEqual(cardBackup.run(), NO_PR);
     assert.equal(onGithub(), newest);
     assert.equal(github().prs.length, 1);
     assert.deepEqual(ghCalls(), ['pr list']);

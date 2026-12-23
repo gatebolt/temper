@@ -8,7 +8,7 @@ import type { Options } from '../watch/types.ts';
 import type { Link } from './core/ticket/story.ts';
 import { historyFiles, startMessageFile, type LocalFile, type UploadPart } from './local-files.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
-import { refusedForGood } from './ticket-writer.ts';
+import { isKaneoFailure, refusedForGood } from './ticket-writer.ts';
 
 export type MissingFile = { name: string; reason: string; keptAt: string | null; refused: boolean };
 export type Attached = { links: Link[]; missing: MissingFile[] };
@@ -56,7 +56,7 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
         const { url } = await board.upload(card.id, next);
         batch.links.push({ name: next.name, url });
       } catch (err) {
-        if (!refusedForGood(err)) throw err;
+        if (!refusedForGood(err) && !isForbidden(err)) throw err;
         addMissing(batch, { name: next.name, keptAt: next.keptAt, refused: true }, err);
       }
       batch.waiting.shift();
@@ -76,6 +76,11 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
       deleteUnlessMissing(roleSessionFiles(options, sessionId), histories.get(sessionId)?.missing ?? []);
     },
   };
+}
+
+// Only a person can give temper the right to upload.
+function isForbidden(err: unknown): boolean {
+  return isKaneoFailure(err) && err.status === 403;
 }
 
 function keepStartMessage(options: Options, sessionId: string, startMessage: string): void {

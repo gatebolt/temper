@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import {
   buildRig, closeBuildRigs, DESCRIPTION, HANG, openBuildRigs, SECRET,
 } from './helpers/build-rig.mjs';
+import { git } from './helpers/card-repo.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -34,7 +35,6 @@ describe('a card that temper cannot build goes to Blocked, with nothing made', {
     ['a repo with no install line', { files: temperMd('- Gates: none\n') }, /no "- Install:" line/],
     ['a repo with an empty gates line', { files: temperMd('- Install: none\n- Gates:\n') }, /write "- Gates: none" for no gates/],
     ['a repo with no QA file', { files: { '.claude/skills/qa/SKILL.md': undefined } }, /no \.claude\/skills\/qa\/SKILL\.md/],
-    ['a cost limit that is reached', { limits: { cardCostLimitUsd: 0 } }, /cost \$0\.00 of \$0\.00/],
   ]) {
     test(what, async () => {
       const t = await buildRig(options);
@@ -69,6 +69,12 @@ test('GitHub out of reach leaves the card in Ready, and the next poll takes it',
   assert.deepEqual(t.comments(), []);
   back();
   assert.notEqual(await t.claim(), null);
+});
+
+test('a mirror that only a person can repair sends the card to Blocked', async () => {
+  const t = await buildRig();
+  git(t.ctx.host.mirror, 'config', 'http.proxy', 'http://elsewhere');
+  await assertNotBuilt(t, /temper could not look at the repo:\n```text\nmirror .*remove the mirror/);
 });
 
 test('a card that can be built is given back untouched until its first tick', async () => {

@@ -92,7 +92,6 @@ export async function saveRole(
   const { round, ended, result, report } = role;
   const { step, order } = round;
   const { isWhole, links, missing } = await attachHistory(work, round, isLastChance);
-  await ticket.hideRole();
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,

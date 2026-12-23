@@ -1206,3 +1206,15 @@ test('list-members answered in an unexpected shape names the call', async () => 
   const client = { request: async () => [] };
   await assert.rejects(workspaceOwner(client, 'ws1'), { message: 'Kaneo answered GET organization/list-members with an unexpected shape' });
 });
+
+test('columnOf reads the one card: its column, or null once it is not on this board', async () => {
+  await boot();
+  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });
+  const task = fake.state.addTask({ projectId: project.id, column: 'In Review' });
+  assert.equal(await board.columnOf(task.id), 'In Review');
+  assert.equal(fake.requests.some(({ path }) => path.includes('/task/tasks/')), false);
+  const other = fake.state.addProject({ slug: 'other' });
+  assert.equal(await board.columnOf(fake.state.addTask({ projectId: other.id, column: 'Done' }).id), null);
+  fake.state.tasks = [];
+  assert.equal(await board.columnOf(task.id), null);
+});

@@ -218,6 +218,14 @@ test('a file Kaneo refuses for good is missing, and the ones after it are attach
   assert.deepEqual(await files.attachHistory(order), attached);
 });
 
+test('an upload that Kaneo forbids is refused for good, as only a person can allow it', async () => {
+  const { files, order } = await setUp({ stderr: 'it broke' });
+  refuse('.stderr.log', 403);
+  const { missing } = await files.attachHistory(order);
+  assert.deepEqual(missing.map(({ refused }) => refused), [true]);
+  assert.match(missing[0].reason, /was refused \(403\)/);
+});
+
 test('a stderr Kaneo refuses for good stays on the VM', async () => {
   const { files, order, sessionId, local } = await setUp({ stderr: 'oops\n' });
   refuse('.stderr.log', 415);

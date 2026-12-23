@@ -263,3 +263,10 @@ test('needsYouText: what happened, then the options by letter, the first one rec
     ].join('\n'),
   );
 });
+
+test('needsYouText: what else the user must know stands apart, and is there however long the reason is', () => {
+  const happened = `It failed:\n\`\`\`text\n${'a long line\n'.repeat(2_000)}\`\`\``;
+  const text = needsYouText({ happened, also: ['One thing.', 'Another thing.'], options: ['fix it'] });
+  assert.match(text, /\n… cut to fit\n```\n\*\*Also:\*\* One thing\. Another thing\.\n\*\*What you can do:\*\*\n- A/);
+  assert.ok(needsYouText({ happened, also: [happened], options: ['fix it'] }).length < 9_500);
+});

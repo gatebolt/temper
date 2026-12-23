@@ -9,7 +9,8 @@ import type { CardWorktree } from './card-worktree.ts';
 import { isAheadOfMain } from './mirror-git.ts';
 import { refuseUnsafeClone } from './worktree-safety.ts';
 
-export type BackupResult = { prUrl: string | null; waiting: string | null; refused: string | null };
+// `isPushed`: every commit is on GitHub, even when the pull request is not there yet.
+export type BackupResult = { prUrl: string | null; isPushed: boolean; waiting: string | null; refused: string | null };
 export type Backup = { run(): BackupResult };
 
 type PullRequest = { number: number; url: string };
@@ -20,20 +21,24 @@ export function backup(ctx: Ctx, card: Card, { branch }: CardWorktree, prs: PrSt
   const pullRequest = cardPullRequest(ctx, card, branch, prs);
   let pushed: string | null = null;
   let prUrl = pullRequest.tracked()?.url ?? null;
+  let isPushed = false;
   let isPrSettled = false;
 
   function pushNewCommits(): void {
+    isPushed = false;
     const newest = host.take(ctx.clone, branch);
-    if (newest === pushed || !isAheadOfMain(ctx, newest)) return;
-    host.push(newest, branch);
-    pushed = newest;
+    if (newest !== pushed && isAheadOfMain(ctx, newest)) {
+      host.push(newest, branch);
+      pushed = newest;
+    }
+    isPushed = true;
   }
 
   function failed(err: unknown): BackupResult {
     if (!(err instanceof HostError || err instanceof MirrorRefusal)) throw err;
     const reason = redact(err.message, withJsonForms(secrets()));
-    const isRefused = err instanceof HostError && err.kind !== 'transient';
-    return isRefused ? { prUrl, waiting: null, refused: reason } : { prUrl, waiting: reason, refused: null };
+    const isWaiting = err instanceof HostError && err.kind === 'transient';
+    return { prUrl, isPushed, waiting: isWaiting ? reason : null, refused: isWaiting ? null : reason };
   }
 
   return {
@@ -48,7 +53,7 @@ export function backup(ctx: Ctx, card: Card, { branch }: CardWorktree, prs: PrSt
       } catch (err) {
         return failed(err);
       }
-      return { prUrl, waiting: null, refused: null };
+      return { prUrl, isPushed, waiting: null, refused: null };
     },
   };
 }

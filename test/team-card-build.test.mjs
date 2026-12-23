@@ -7,41 +7,21 @@ import { SWAP_AFTER_MS } from '../lib/keys.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { ClaudeMissing } from '../lib/watch/refusals.ts';
 import { alive } from './helpers/alive.mjs';
+import { assertStopped, claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
-  BRANCH, buildRig, closeBuildRigs, commit, COST, DESCRIPTION, DONE, GOOD_WORK, HANG, openBuildRigs, report,
-  rolesThatRan, SECRET, SKILLS,
+  BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
+const KANEO_DOWN = new KaneoError({ status: 503, code: undefined, message: 'comments are refused' });
 const TEAM = [
   'architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card',
 ];
-const WHY = { happened: 'The watcher was told to stop.', options: ['start it again'] };
-
 before(openBuildRigs);
 after(closeBuildRigs);
 
-async function claimed(options) {
-  const t = await buildRig(options);
-  assert.notEqual(await t.claim(), null);
-  return t;
-}
-
-const sessionIds = (t) => t.ran().map(({ argv }) => argv[argv.indexOf('--session-id') + 1]);
-const count = (text, part) => text.split(part).length - 1;
 const localFilesOf = (t, sessionId) => readdirSync(t.o.paths.cards).filter((name) => name.startsWith(sessionId));
-
-async function assertStopped(t, reason) {
-  await t.finish();
-  assert.equal(await t.column(), 'Blocked');
-  assert.equal(t.needsYou().length, 1);
-  assert.match(t.needsYou()[0], reason);
-  assert.match(t.needsYou()[0], new RegExp(`A \\(recommended\\): finish it yourself from the branch ${BRANCH}`));
-  assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./);
-  assert.deepEqual(await t.labels(), ['type:story']);
-  assert.equal(t.build.isRunning(), false);
-}
 
 test('a whole Story: every role in turn, everything on the ticket, and the card ready to land', async () => {
   const t = await claimed();
@@ -127,8 +107,8 @@ describe('Kaneo cannot be reached', { concurrency: 3 }, () => {
   test('when a role ends: no next role and nothing deleted, and later everything is there once', async () => {
     const t = await claimed({ work: { 'tech-lead card': [HANG] } });
     await t.untilRunning('architect card');
-    t.fake.state.commentRefusal = 503;
     const [architect] = sessionIds(t);
+    const kaneoIsBack = refuseEdits(t, KANEO_DOWN, () => t.uploads().includes(`${architect}.log.md`));
     await waitFor(async () => {
       await t.poll().catch((err) => assert.equal(err.name, 'KaneoError'));
       return t.uploads().includes(`${architect}.log.md`);
@@ -136,7 +116,7 @@ describe('Kaneo cannot be reached', { concurrency: 3 }, () => {
     await assert.rejects(t.poll(), { name: 'KaneoError' });
     assert.deepEqual(rolesThatRan(t), ['architect card']);
     assert.ok(existsSync(roleSessionFiles(t.o, architect).snapshots));
-    t.fake.state.commentRefusal = null;
+    kaneoIsBack();
     await t.untilRunning('tech-lead card');
     assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
     assert.equal(count(t.comment('STATUS'), 'The Architect: Designed'), 1);
@@ -202,13 +182,13 @@ test('GitHub out of reach before the worktree is made: made at a later poll', as
 test('a crash between saving the story and writing the ticket loses nothing', async () => {
   const t = await claimed();
   await t.untilRunning('architect card');
-  t.fake.state.commentRefusal = 503;
+  const kaneoIsBack = refuseEdits(t, KANEO_DOWN, () => t.uploads().some((name) => name.endsWith('.log.md')));
   await waitFor(async () => {
     await t.poll().catch((err) => assert.equal(err.name, 'KaneoError'));
     return readFileSync(t.storyFile, 'utf8').includes('Designed the CSV export');
   }, 'the report to be in the story');
   assert.equal(t.comment('REPORTS').includes('from the Architect'), false);
-  t.fake.state.commentRefusal = null;
+  kaneoIsBack();
   assert.equal(await t.claim(), null);
   assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
   assert.match(t.comment('REPORTS'), /Designed the CSV export/);
@@ -459,7 +439,7 @@ describe('the backup', { concurrency: 3 }, () => {
     t.pushFiles({ 'other.txt': 'x' }, 'other');
     git(t.host.remote, 'update-ref', `refs/heads/${BRANCH}`, 'refs/heads/other');
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'two');
-    await assertStopped(t, /GitHub refused the card's commits:\n```text\n.*rejected/);
+    await assertStopped(t, /The card's commits could not be pushed to GitHub:\n```text\n.*rejected/);
     assert.equal(alive(pid), false);
   });
 
@@ -467,7 +447,7 @@ describe('the backup', { concurrency: 3 }, () => {
     const t = await claimed({ work: { 'architect card': [
       { sh: `git checkout -q --detach && git branch -q -D ${BRANCH}` }, HANG,
     ] } });
-    await assertStopped(t, /temper could not back up the card's commits:/);
+    await assertStopped(t, /The card's commits could not be pushed to GitHub:/);
   });
 
   test('GitHub out of reach never stops the role', async () => {

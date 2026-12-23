@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextStep, type AcceptedRound, type Progress, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import {
+  nextStep,
+  turnAfter,
+  type AcceptedRound,
+  type Progress,
+  type RoleStep,
+  type Turn,
+} from '../lib/team/core/decisions/next-step.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { Model } from '../lib/team/core/types.ts';
 
@@ -123,6 +130,19 @@ test("the Reviewer's reason compares its model with the Engineer's", () => {
     'one step stronger than the Engineer, who was on Haiku',
     'the Engineer was on Opus, and no model is stronger',
   ]);
+});
+
+test('what follows a step is known before the step is done, except the first task of a plan', () => {
+  const during: Progress = {
+    ...NOTHING_DONE,
+    plan: twoTasks,
+    rounds: follow(twoTasks).roleSteps.slice(0, 3).map(accepted),
+  };
+  const run = (role: RoleStep['role'], task: RoleStep['task']) => ({ kind: 'run', role, task }) as Turn;
+  assert.deepEqual(turnAfter(NOTHING_DONE, run('architect', 'card')), run('tech-lead', 'card'));
+  assert.equal(turnAfter({ ...NOTHING_DONE, rounds: during.rounds.slice(0, 1) }, run('tech-lead', 'card')), null);
+  assert.deepEqual(turnAfter(during, run('reviewer', 1)), run('engineer', 2));
+  assert.deepEqual(turnAfter(during, { kind: 'merge-base' }), run('reviewer', 1));
 });
 
 test('a finished Tech lead with no plan is a mistake in temper', () => {

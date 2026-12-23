@@ -290,12 +290,25 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
       const { id, number } = await getCard(text);
       return { id, number };
     }
-    const task = await client.request('GET', `/task/${encodeURIComponent(text)}`).catch((err) => {
+    const task = await taskOnBoard(text);
+    if (task === null) throw new Error(`no card matches ${text}`);
+    return { id: task.id, number: task.number };
+  }
+
+  async function taskOnBoard(id: string): Promise<{ id: string; number: number; status: string } | null> {
+    const task = await client.request('GET', `/task/${encodeURIComponent(id)}`).catch((err) => {
       if (err.status === 404) return null;
       throw err;
     });
-    if (task?.projectId !== projectId) throw new Error(`no card matches ${text}`);
-    return { id: task.id, number: task.number };
+    return task?.projectId === projectId ? task : null;
+  }
+
+  // Null is a card that was deleted, or that is on another board now.
+  async function columnOf(id: string): Promise<string | null> {
+    const task = await taskOnBoard(id);
+    if (task === null) return null;
+    const column = (await columns()).find((c) => c.slug === task.status);
+    return columnName(column?.name ?? task.status);
   }
 
   // Kaneo wants ISO 8601 with a zone; start and end are Dates or epoch ms.
@@ -489,7 +502,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }

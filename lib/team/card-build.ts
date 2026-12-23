@@ -2,30 +2,25 @@ import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import type { Ctx, CurrentCard, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN } from '../workflow.ts';
 import { backup } from './backup.ts';
-import {
-  advance,
-  blocked,
-  endRole,
-  save,
-  type Build,
-  type Ending,
-  type Phase,
-  type RunningPhase,
-} from './build-phases.ts';
+import { advance } from './build-phases.ts';
+import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket } from './card-ticket.ts';
 import type { CardNames } from './card-worktree.ts';
+import { isWhereTemperPutIt, pushCommits, withAlso } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { workerInWords } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
-import { failureForTheWatcher } from './failures.ts';
+import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { keepLog } from './local-files.ts';
 import type { RepoSettings } from './repo-settings.ts';
+import { endRole } from './role-phases.ts';
+import type { Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
+import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardBuild = {
   readonly card: Card;
@@ -38,60 +33,114 @@ export type CardBuild = {
 };
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
 
-type Held = Build & { process: { running(): boolean } | null; mustStop: NeedsYou | null };
-
 const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running'];
+const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
+// A build with an ending goes through these, so that the ticket has everything before the card is let go.
+const ON_THE_WAY_OUT: readonly Phase['kind'][] = ['not-started', 'ended', 'saving', ...RELEASES_THE_CARD];
 
 export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts: CardFacts): CardBuild {
   const build = newBuild(o, m, ctx, card, facts);
   return {
     card,
-    isRunning: () => build.process?.running() ?? false,
+    isRunning: () => build.atWork?.running() ?? false,
     current: () => ({
       ticket: card.ticket,
       phase: phaseInWords(build.phase),
       startedAt: new Date(build.ticket.story().startedAt).toISOString(),
     }),
-    async backUp() {
-      if (build.phase.kind !== 'finished') pushCommits(build);
-    },
-    async tick(newest) {
-      if (build.phase.kind === 'finished') return 'finished';
-      const listed = newest.cards.find(({ id }) => id === card.id);
-      if (listed === undefined) {
-        await abandon(build, newest);
-        return 'finished';
-      }
-      const ending = whyToEnd(build, listed.column);
-      if (ending !== null) await giveUp(build, newest, ending);
-      return goOn(build, newest);
-    },
-    stop: (newest, why) => stop(build, newest, why),
+    backUp: async () => backUpWhileBuilding(build),
+    tick: (newest) => tick(build, newest),
+    stop: (newest, why) => stopNow(build, newest, why),
   };
 }
 
-function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, criteria, settings }: CardFacts): Held {
+function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, criteria, settings }: CardFacts): Build {
   const { ticket, slug, branch } = names;
   return {
-    ...{ o, m, card, names, branch },
+    o,
+    m,
+    card,
+    names,
+    branch,
     installCommand: settings.install,
     ticket: cardTicket(o, ctx.board, card, newStory(o.now())),
     files: sessionFiles(o, ctx.board, card),
+    startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
+    phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, rounds: [], baseMerged: false, scratchCleared: false },
-    phase: { kind: 'claiming' },
-    startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
-    ...{ worktree: null, backup: null, prUrl: null, process: null, mustStop: null },
+    ending: null,
+    column: card.column,
+    worktree: null,
+    backup: null,
+    prUrl: null,
+    atWork: null,
   };
 }
 
-async function goOn(build: Held, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
+function backUpWhileBuilding(build: Build): void {
+  const { o, card, branch, phase } = build;
+  // The closing makes the last push itself.
+  if (RELEASES_THE_CARD.includes(phase.kind)) return;
+  const { prUrl, waiting, refused } = pushCommits(build);
+  build.prUrl = prUrl;
+  if (waiting !== null) {
+    o.noteOnce(`${card.ticket} watch: note — the newest commits are not on GitHub yet: ${waiting}`);
+  }
+  if (refused === null) return;
+  const happened = withDetails("The card's commits could not be pushed to GitHub", [refused]);
+  build.ending ??= { kind: 'block', needs: stopped(happened, branch) };
+}
+
+async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
+  if (build.phase.kind === 'finished') return 'finished';
+  if (await isOutOfItsHands(build, ctx)) return 'finished';
+  if (build.ending !== null) await startEnding(build, ctx, build.ending);
+  return goOn(build, ctx);
+}
+
+async function stopNow(build: Build, ctx: Ctx, why: NeedsYou): Promise<void> {
+  if (build.phase.kind === 'finished') return;
+  // Before Kaneo is asked anything, as it may not answer.
+  await stopWhoeverIsAtWork(build.phase);
+  if (await isOutOfItsHands(build, ctx)) return;
+  await startEnding(build, ctx, build.ending ?? { kind: 'block', needs: why });
+  while (!RELEASES_THE_CARD.includes(build.phase.kind)) {
+    try {
+      enter(build, await advance(build, ctx, { isLastChance: true }));
+    } catch (err) {
+      closeWithout(build, err);
+    }
+  }
+  enter(build, await advance(build, ctx));
+}
+
+// Whether the card was deleted or handed over, which finishes the build. A card the user moved gets its ending.
+async function isOutOfItsHands(build: Build, ctx: Ctx): Promise<boolean> {
+  const { card, phase, ticket } = build;
+  const listed = ctx.cards.find(({ id }) => id === card.id);
+  if (phase.kind === 'handing-over' && listed !== undefined && isHandedOver(listed)) {
+    await sayHandedOver(ticket);
+    enter(build, { phase: { kind: 'finished' } });
+    return true;
+  }
+  // A listing comes in pages, and a card can fall between two of them.
+  const column = listed?.column ?? (await ctx.board.columnOf(card.id));
+  if (column === null) {
+    await finishDeletedCard(build, ctx);
+    return true;
+  }
+  if (!isWhereTemperPutIt(build, column)) build.ending = { kind: 'leave', column };
+  return false;
+}
+
+async function goOn(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
   for (;;) {
     const before = build.phase;
     try {
       enter(build, await advance(build, ctx));
     } catch (err) {
-      await takeFailure(build, ctx, err);
+      await waitOrEnd(build, ctx, err);
     }
     const { kind } = build.phase;
     if (kind === 'finished') return 'finished';
@@ -100,136 +149,109 @@ async function goOn(build: Held, ctx: Ctx): Promise<'working' | 'moved-on' | 'fi
   }
 }
 
-function enter(build: Held, phase: Phase): void {
+function enter(build: Build, { phase, changes }: Advance): void {
+  Object.assign(build, changes);
   build.phase = phase;
-  if (phase.kind === 'installing') build.process = phase.install;
-  if (phase.kind === 'running') build.process = phase.session;
-  // The last commits are not left on the VM alone.
-  if (phase.kind === 'closing' && phase.ending.kind === 'block') pushCommits(build);
 }
 
-async function takeFailure(build: Held, ctx: Ctx, err: unknown): Promise<void> {
-  const { phase, o, branch } = build;
+async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
+  const { phase, o, branch, worktree } = build;
   const forTheWatcher = failureForTheWatcher(err);
-  if (forTheWatcher !== null) throw forTheWatcher;
+  if (forTheWatcher !== null) {
+    await sayWhatItWaitsFor(build, forTheWatcher);
+    throw forTheWatcher;
+  }
   if (phase.kind === 'closing') throw err;
+  if (build.ending !== null) return closeWithout(build, err);
   const happened = withDetails(whatFailed(phase, o.paths.state), [reasonOf(err, o)]);
-  const needs = build.worktree === null ? notStarted(happened) : stopped(happened, branch);
-  if (phase.kind === 'saving' && phase.ending !== null) enter(build, { kind: 'closing', ending: phase.ending });
-  else if (phase.kind === 'claiming' || phase.kind === 'saving') enter(build, blocked(needs));
-  else await giveUp(build, ctx, { kind: 'block', needs });
+  build.ending = { kind: 'block', needs: worktree === null ? notStarted(happened) : stopped(happened, branch) };
+  if (phase.kind === 'claiming' || ON_THE_WAY_OUT.includes(phase.kind)) build.phase = { kind: 'closing' };
+  else await startEnding(build, ctx, build.ending);
+}
+
+async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unknown): Promise<void> {
+  // Before the claim the ticket is not temper's to write on, and while a role runs nothing waits.
+  if (phase.kind === 'claiming' || phase.kind === 'running') return;
+  try {
+    await ticket.hideRole();
+    await ticket.sayMeanwhile(waitingInWords(failure, reasonOf(failure, o)));
+  } catch (err) {
+    o.noteOnce(`${card.ticket} watch: note — the ticket does not say what temper waits for: ${reasonOf(err, o)}`);
+  }
+}
+
+// The build has its ending already, so what failed is one more thing to tell.
+function closeWithout(build: Build, err: unknown): void {
+  const { phase, ending, o, card } = build;
+  const failed = `${whatFailed(phase, o.paths.state)}: ${reasonOf(err, o)}`;
+  o.post(`${card.ticket} watch: note — ${failed}`);
+  if (ending?.kind === 'block') build.ending = { ...ending, needs: withAlso(ending.needs, failed) };
+  build.phase = { kind: 'closing' };
 }
 
 function whatFailed(phase: Phase, stateFolder: string): string {
-  if (phase.kind !== 'saving') return 'temper could not go on with the card';
+  if (phase.kind === 'not-started') {
+    return `temper could not write on the card that ${workerInWords(phase.round.step)} was not started`;
+  }
+  if (phase.kind !== 'ended' && phase.kind !== 'saving') return 'temper could not go on with the card';
   const who = workerInWords(phase.role.round.step);
   return `temper could not put the history of ${who} on the card, and keeps it in ${stateFolder}`;
 }
 
-function whyToEnd({ phase, mustStop }: Held, column: string): Ending | null {
-  if (!mayBeIn(phase, column)) return { kind: 'leave', column };
-  return mustStop === null || phase.kind === 'closing' ? null : { kind: 'block', needs: mustStop };
-}
-
-// A move that Kaneo made and could not confirm is temper's own, not the user's.
-function mayBeIn(phase: Phase, column: string): boolean {
-  if (column === COLUMN.inProgress) return true;
-  if (phase.kind === 'claiming') return column === COLUMN.ready;
-  return phase.kind === 'closing' && (phase.ending.kind === 'leave' || column === COLUMN.blocked);
-}
-
-async function giveUp(build: Held, ctx: Ctx, ending: Ending): Promise<void> {
+async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   const { phase } = build;
-  if (phase.kind === 'running') {
-    await phase.session.stop();
-    enter(build, endRole(build, ctx, phase, ending));
-  } else if (phase.kind === 'saving') {
-    enter(build, { ...phase, ending });
-  } else if (phase.kind === 'claiming') {
-    enter(build, { kind: 'finished' });
-  } else {
-    if (phase.kind === 'installing') await phase.install.stop();
-    enter(build, { kind: 'closing', ending });
-  }
+  build.ending = ending;
+  if (ON_THE_WAY_OUT.includes(phase.kind)) return;
+  await stopWhoeverIsAtWork(phase);
+  if (phase.kind === 'running') enter(build, endRole(build, ctx, phase));
+  // Nothing was done to a card that was not claimed yet.
+  else build.phase = { kind: phase.kind === 'claiming' ? 'finished' : 'closing' };
 }
 
-async function stop(build: Held, ctx: Ctx, why: NeedsYou): Promise<void> {
-  if (build.phase.kind === 'finished') return;
-  const listed = ctx.cards.find(({ id }) => id === build.card.id);
-  if (listed === undefined) return abandon(build, ctx);
-  const ending = whyToEnd(build, listed.column) ?? { kind: 'block', needs: why };
-  if (build.phase.kind !== 'closing' || ending.kind === 'leave') await giveUp(build, ctx, ending);
-  await saveWhatGoes(build, ctx, ending);
-  if (build.phase.kind === 'closing') enter(build, await advance(build, ctx));
-}
-
-async function saveWhatGoes(build: Held, ctx: Ctx, ending: Ending): Promise<void> {
-  const { phase, o, card } = build;
-  if (phase.kind !== 'saving') return;
-  try {
-    enter(build, await save(build, ctx, phase, { isLastChance: true }));
-  } catch (err) {
-    o.post(`${card.ticket} watch: note — ${whatFailed(phase, o.paths.state)}: ${reasonOf(err, o)}`);
-    enter(build, { kind: 'closing', ending });
-  }
+async function stopWhoeverIsAtWork(phase: Phase): Promise<void> {
+  if (phase.kind === 'installing') await phase.install.stop();
+  if (phase.kind === 'running') await phase.session.stop();
 }
 
 // Nothing more can go on a card that was deleted.
-async function abandon(build: Held, ctx: Ctx): Promise<void> {
+async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
   const { phase, o, card } = build;
-  if (phase.kind === 'installing') await phase.install.stop();
-  if (phase.kind === 'running') await stopUnsaved(build, ctx, phase);
-  if (phase.kind === 'saving') keepLog(o, phase.role.round.order.invocation);
-  enter(build, { kind: 'finished' });
+  await stopWhoeverIsAtWork(phase);
+  const round = roundOf(phase);
+  if (round !== null) keepLog(o, round.order.invocation);
+  if (phase.kind === 'running') accountForDeletedCard(build, ctx, phase);
+  build.phase = { kind: 'finished' };
   o.post(`${card.ticket} watch: note — deleted from the board; what its last role did is in ${o.paths.state}`);
 }
 
-async function stopUnsaved({ o, m, card }: Held, ctx: Ctx, { round, session }: RunningPhase): Promise<void> {
-  await session.stop();
-  const { invocation } = round.order;
-  keepLog(o, invocation);
+function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): void {
   removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
   const ended = session.poll();
   if (ended.state === 'running') return;
+  const { sessionId } = round.order.invocation;
   const outcome = `${workerInWords(round.step)}: its card was deleted`;
-  accountFor(o, card, { sessionId: invocation.sessionId, repo: ctx.host.repo, temper: m.version, outcome, ended });
+  accountFor(o, card, { sessionId, repo: ctx.host.repo, temper: m.version, outcome, ended });
 }
 
-function pushCommits(build: Held): void {
-  const { o, card, branch } = build;
-  if (build.backup === null) return;
-  const refuse = (what: string, reason: string) => {
-    build.mustStop ??= stopped(withDetails(what, [reason]), branch);
-  };
-  try {
-    const { prUrl, waiting, refused } = build.backup.run();
-    build.prUrl = prUrl;
-    if (refused !== null) refuse("GitHub refused the card's commits", refused);
-    if (waiting !== null) {
-      o.noteOnce(`${card.ticket} watch: note — the newest commits are not on GitHub yet: ${waiting}`);
-    }
-  } catch (err) {
-    refuse("temper could not back up the card's commits", reasonOf(err, o));
-  }
+function roundOf(phase: Phase): Round | null {
+  if ('round' in phase) return phase.round;
+  return 'role' in phase ? phase.role.round : null;
 }
 
 function phaseInWords(phase: Phase): string {
+  const round = roundOf(phase);
+  if (round !== null) return workerInWords(round.step);
   switch (phase.kind) {
-    case 'claiming':
-    case 'claimed':
-      return 'getting ready';
     case 'installing':
       return 'the install';
-    case 'ordered':
-    case 'announced':
-    case 'running':
-      return workerInWords(phase.round.step);
-    case 'saving':
-      return workerInWords(phase.role.round.step);
     case 'between':
       return 'between two steps';
+    case 'handing-over':
+      return 'handing over to landing';
     case 'closing':
     case 'finished':
       return 'stopping';
+    default:
+      return 'getting ready';
   }
 }

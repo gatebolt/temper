@@ -18,9 +18,14 @@ export type RoleStep = {
   note: Note | null;
   reviewed: AcceptedRound | null;
 };
-export type Step = RoleStep | { kind: 'merge-base' } | { kind: 'clear-scratch' } | { kind: 'land' };
+// Whose turn it is, without what the step needs from the steps before it.
+export type Turn = Pick<RoleStep, 'kind' | 'role' | 'task'> | TempersTurn;
+export type Step = RoleStep | TempersTurn;
 
-type Stage = (progress: Progress) => Step | null;
+type TempersTurn = { kind: 'merge-base' } | { kind: 'clear-scratch' } | { kind: 'land' };
+type CardTurn = { kind: 'run'; role: CardRole; task: 'card' };
+type TaskTurn = { kind: 'run'; role: 'engineer' | 'reviewer'; task: number };
+type TurnInOrder = CardTurn | TaskTurn | TempersTurn;
 
 export const ONLY_ROUND = 1;
 
@@ -40,38 +45,78 @@ const QA_NOTE: Note = {
   level: 1,
 };
 
-const STAGES: readonly Stage[] = [
-  (progress) => cardStep(progress, 'architect'),
-  (progress) => cardStep(progress, 'tech-lead'),
-  buildTasks,
-  (progress) => cardStep(progress, 'tech-writer'),
-  ({ baseMerged }) => (baseMerged ? null : { kind: 'merge-base' }),
-  (progress) => cardStep(progress, 'qa', QA_NOTE),
-  ({ scratchCleared }) => (scratchCleared ? null : { kind: 'clear-scratch' }),
-  (progress) => cardStep(progress, 'check'),
-];
-
 export function nextStep(progress: Progress): Step {
-  for (const stage of STAGES) {
-    const step = stage(progress);
-    if (step !== null) return step;
-  }
-  return { kind: 'land' };
+  const [turn] = turnsLeft(progress);
+  if (turn === undefined) throw new Error('the Tech lead has finished, but there is no plan');
+  if (turn.kind !== 'run') return turn;
+  return turn.task === 'card' ? cardStep(turn) : taskStep(progress, turn);
 }
 
-function cardStep(progress: Progress, role: CardRole, note: Note | null = null): RoleStep | null {
-  if (acceptedRound(progress, role, 'card') !== undefined) return null;
-  return { kind: 'run', role, task: 'card', model: roleModel(role), reason: MODEL_REASONS[role], note, reviewed: null };
+// Null after a Tech lead who has not written the plan yet, as the plan names the next turn.
+export function turnAfter(progress: Progress, turn: Turn): Turn | null {
+  return turnsLeft(progress).find((left) => !isSameTurn(left, turn)) ?? null;
 }
 
-function buildTasks(progress: Progress): RoleStep | null {
-  if (progress.plan === null) throw new Error('the Tech lead has finished, but there is no plan');
-  for (const task of progress.plan) {
-    const built = acceptedRound(progress, 'engineer', task.n);
-    if (built === undefined) return engineerStep(task);
-    if (acceptedRound(progress, 'reviewer', task.n) === undefined) return reviewerStep(task, built);
+function turnsLeft(progress: Progress): TurnInOrder[] {
+  return turnsInOrder(progress.plan).filter((turn) => !isDone(progress, turn));
+}
+
+function turnsInOrder(plan: Progress['plan']): TurnInOrder[] {
+  const planning = [cardTurn('architect'), cardTurn('tech-lead')];
+  if (plan === null) return planning;
+  return [
+    ...planning,
+    ...plan.flatMap(turnsOfTask),
+    cardTurn('tech-writer'),
+    { kind: 'merge-base' },
+    cardTurn('qa'),
+    { kind: 'clear-scratch' },
+    cardTurn('check'),
+    { kind: 'land' },
+  ];
+}
+
+function cardTurn(role: CardRole): CardTurn {
+  return { kind: 'run', role, task: 'card' };
+}
+
+function turnsOfTask({ n }: PlanTask): TaskTurn[] {
+  return [
+    { kind: 'run', role: 'engineer', task: n },
+    { kind: 'run', role: 'reviewer', task: n },
+  ];
+}
+
+function isDone(progress: Progress, turn: TurnInOrder): boolean {
+  switch (turn.kind) {
+    case 'run':
+      return acceptedRound(progress, turn.role, turn.task) !== undefined;
+    case 'merge-base':
+      return progress.baseMerged;
+    case 'clear-scratch':
+      return progress.scratchCleared;
+    case 'land':
+      return false;
   }
-  return null;
+}
+
+function isSameTurn(one: Turn, other: Turn): boolean {
+  if (one.kind !== 'run' || other.kind !== 'run') return one.kind === other.kind;
+  return one.role === other.role && one.task === other.task;
+}
+
+function cardStep({ role, task }: CardTurn): RoleStep {
+  const note = role === 'qa' ? QA_NOTE : null;
+  return { kind: 'run', role, task, model: roleModel(role), reason: MODEL_REASONS[role], note, reviewed: null };
+}
+
+function taskStep(progress: Progress, { role, task }: TaskTurn): RoleStep {
+  const planned = progress.plan?.find(({ n }) => n === task);
+  if (planned === undefined) throw new Error(`the plan has no task ${task}`);
+  if (role === 'engineer') return engineerStep(planned);
+  const built = acceptedRound(progress, 'engineer', task);
+  if (built === undefined) throw new Error(`task ${task} has not been built, so there is nothing to review`);
+  return reviewerStep(planned, built);
 }
 
 function engineerStep({ n, model, reason }: PlanTask): RoleStep {

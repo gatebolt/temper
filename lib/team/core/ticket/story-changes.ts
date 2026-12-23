@@ -1,7 +1,7 @@
-import { nextStep, ONLY_ROUND, type Progress, type RoleStep, type Step } from '../decisions/next-step.ts';
+import { turnAfter, type Progress, type RoleStep, type Turn } from '../decisions/next-step.ts';
 import { noteText } from '../note.ts';
 import { atLineStart, workerInWords } from '../parties.ts';
-import type { DoneHandoff, SessionResult } from '../types.ts';
+import type { SessionResult } from '../types.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
@@ -16,10 +16,10 @@ type RoleEnd = Attachments & {
   next: string | null;
 };
 
-export function stepInWords(step: Step): string {
-  switch (step.kind) {
+export function turnInWords(turn: Turn): string {
+  switch (turn.kind) {
     case 'run':
-      return workerInWords(step);
+      return workerInWords(turn);
     case 'merge-base':
       return 'temper merges the base branch into the branch';
     case 'clear-scratch':
@@ -29,15 +29,9 @@ export function stepInWords(step: Step): string {
   }
 }
 
-export function stepAfterInWords(progress: Progress, { role, task }: RoleStep): string {
-  if (role === 'tech-lead') return 'the first task of the plan';
-  const nothingFound = { fields: {}, proof: [], findings: [], previous: [] };
-  const handoff: DoneHandoff = {
-    ...{ kind: 'done', role, task, round: ONLY_ROUND, sessionId: '', summary: '' },
-    ...nothingFound,
-  };
-  const rounds = [...progress.rounds, { handoff, startCommit: '', endCommit: '' }];
-  return stepInWords(nextStep({ ...progress, rounds }));
+export function turnAfterInWords(progress: Progress, turn: Turn): string {
+  const after = turnAfter(progress, turn);
+  return after === null ? 'the first task of the plan' : turnInWords(after);
 }
 
 export function resultInWords(result: SessionResult): string {
@@ -60,6 +54,18 @@ function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'acce
   return kind === 'question' ? `asked a question: ${summary}` : `got stuck: ${summary}`;
 }
 
+export function atWork(step: RoleStep): Pick<CardStory, 'now'> {
+  return { now: `${workerInWords(step)} is at work` };
+}
+
+export function savingHistory(step: RoleStep): Pick<CardStory, 'now'> {
+  return { now: `${workerInWords(step)} has ended, and temper is saving its history` };
+}
+
+export function temperStopped(why: string): Pick<CardStory, 'now' | 'next'> {
+  return { now: `temper has stopped, ${why}`, next: null };
+}
+
 export function roleStarts(
   { steps, notes }: CardStory,
   { at, step, links, missing, next }: Attachments & { at: number; step: RoleStep; next: string },
@@ -67,10 +73,23 @@ export function roleStarts(
   const worker = workerInWords(step);
   const start = `${atLineStart(worker)} starts, on ${step.model}: ${step.reason}`;
   return {
-    now: `${worker} is at work`,
+    ...atWork(step),
     next,
     steps: [...steps, plainStep(at, start), ...missingSteps(at, missing)],
     notes: [...notes, { at, to: worker, text: step.note && noteText(step.note), links }],
+  };
+}
+
+export function roleNotStarted(
+  { steps, reports }: CardStory,
+  { at, step, reason, keys }: { at: number; step: RoleStep; reason: string; keys: string },
+): Partial<CardStory> {
+  const worker = workerInWords(step);
+  const ending = [`it could not be started: ${reason}`, keys];
+  return {
+    ...waitingFor(null),
+    steps: [...steps, plainStep(at, `${atLineStart(worker)} could not be started: ${reason}`)],
+    reports: [...reports, { at, from: worker, text: null, ending, links: [] }],
   };
 }
 
@@ -88,6 +107,10 @@ export function roleEnded(
 
 export function temperDid({ steps }: CardStory, at: number, text: string, next: string): Partial<CardStory> {
   return { ...waitingFor(next), steps: [...steps, plainStep(at, text)] };
+}
+
+export function alsoTold({ steps }: CardStory, at: number, text: string): Pick<CardStory, 'steps'> {
+  return { steps: [...steps, plainStep(at, text)] };
 }
 
 export function missingSteps(at: number, missing: readonly Missing[]): CardStory['steps'] {
