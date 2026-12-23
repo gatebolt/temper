@@ -41,6 +41,7 @@ test('a repo that is not set up for the team is refused, saying what is missing'
     [{ [QA_FILE]: '# QA\n' }, /temper\.md/],
     [{ ...READY, [TEMPER_MD]: '- Gates: pnpm test\n' }, /- Install:/],
     [{ ...READY, [TEMPER_MD]: '- Gates: pnpm test\n- Install:\n' }, /- Install:/],
+    [{ ...READY, [TEMPER_MD]: '- Install:\n- Gates: pnpm test\n' }, /- Install:/],
     [{ ...READY, [TEMPER_MD]: '- Install: none\n' }, /- Gates:/],
     [{ [TEMPER_MD]: READY[TEMPER_MD] }, /\.claude\/skills\/qa\/SKILL\.md/],
   ];

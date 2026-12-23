@@ -1,4 +1,4 @@
-const field = (text: string, name: string) => text.match(new RegExp(`^\\s*(?:-\\s*)?${name}:\\s*(.*)$`, 'm'))?.[1].trim() ?? null;
+const field = (text: string, name: string) => text.match(new RegExp(`^[ \\t]*(?:-[ \\t]*)?${name}:[ \\t]*(.*)$`, 'm'))?.[1].trim() ?? null;
 
 export const gatesValue = (text: string) => field(text, 'Gates');
 export const installValue = (text: string) => field(text, 'Install');
