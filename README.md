@@ -717,6 +717,8 @@ every round, also while a card is being built.
 
 - **A single Story**, with no parent and no cards under it, is built into a pull request.
 - **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129.
+- **A card with no `type:` label** is never built and stays where it is. For one in
+  Ready, only `temper logs` says so.
 - **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, and the
   Initiative with it. No Epic or Initiative is built, so a project gets no wrap-up and
   no pull request either.
@@ -779,8 +781,12 @@ do. Every commit stays on its branch. These stop a card:
   or leaves changed files that aren't committed.
 - **The work:** the Tech lead sizes the card above 5 points, QA fails, or a role finds
   something that must be fixed.
-- **Landing:** main conflicts with the branch, a gate fails, CI is red, or GitHub
-  refuses the push, as when somebody else pushed to the branch.
+- **Merging main:** it conflicts with the branch when temper merges it before QA.
+- **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
+  happen at any point in the build, and at landing.
+- **Landing:** a gate fails.
+- **The finished pull request:** CI is red, a newer main conflicts with the branch, or
+  temper keeps failing to follow it.
 - **The run:** the card reaches its [cost limit](#budgets), or the watcher stops.
 
 What you can do depends on where it stopped:
@@ -790,13 +796,23 @@ What you can do depends on where it stopped:
   a new card with the same type and description, and move that one to Ready. The old
   card's branch keeps its commits. Moving the old card to Ready only blocks it again,
   since it has a branch.
+- **Somebody else pushed to the branch.** Keep both sets of commits: the comment gives
+  the two commands to run on the VM, as the watcher's user. Then finish the work from
+  the branch. If the team was already done, mark the pull request ready, merge it and
+  move the card to Done.
 - **Its finished pull request stopped**, on red CI or a conflict. Fix it on the branch,
   push, and move the card to In Progress: temper follows the pull request again. Or
   close the pull request, and the card moves to Backlog.
 
-When GitHub or Kaneo can't be reached, the card doesn't stop: temper says on it what it
-waits for, and tries again. Moving a card to another column while it is being built, or
-closing or merging its pull request, ends the build.
+When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop:
+temper tries again on every round. STATUS says when it waits for GitHub, except while a
+role is at work: a push that fails then shows only in `temper logs`. So does an outage
+of Kaneo, since the card can't be written to. A finished pull request that temper can't
+follow for long does go to Blocked: see "Upkeep that keeps failing" in
+[The GitHub flow](#the-github-flow).
+
+Moving a card to another column while it is being built, or closing or merging its pull
+request, ends the build.
 
 ### The GitHub flow
 
@@ -838,12 +854,14 @@ closing or merging its pull request, ends the build.
 - **A Blocked card pauses its project.** The Initiative moves to Blocked, with a
   note naming the card. Once no card in the project is Blocked, it carries on.
 - **Merging is yours.** A merged PR moves the card to Done; one closed without
-  merging moves it to Backlog.
+  merging moves it to Backlog. temper won't build that card again while its branch
+  exists, on GitHub or in the watcher's clone: make a new card to have it built again.
 - **Clearing up.** Once the PR is merged or closed, the watcher removes the card's
   worktree and branch from its clone, but only when GitHub has every commit on that
   branch. Otherwise, or when it can't tell, it keeps both and says so in `temper logs`.
-  Files that were never committed are lost with a worktree that is removed. The remote
-  branch is left to GitHub's auto-delete setting.
+  Files that were never committed are lost with a worktree that is removed. temper
+  never deletes the branch on GitHub. GitHub's own setting, "Automatically delete head
+  branches", does so only after a merge.
 
 The VM's GitHub token needs push and pull request rights only (see
 [Before you run the watcher](#before-you-run-the-watcher)), so the watcher can
@@ -1371,8 +1389,8 @@ temper.
 
 ## Not yet proven
 
-Everything above has been designed and checked against the skills' source, but
-not run. These can only be settled by a real run:
+These parts have been designed and checked against the code and the skills' source,
+but only a real run can settle them:
 
 1. Superpowers hands back to temper at the end of its build loop, with the rule
    in the command and the plan rather than in `CLAUDE.md`.
@@ -1384,6 +1402,8 @@ not run. These can only be settled by a real run:
 5. `EnterWorktree` works when called from inside a plugin command.
 6. A run posts its progress lines unprompted. `/temper:review` on any branch is
    the cheapest check.
+7. The team takes a card all the way from Ready to a pull request. That has not had
+   its live test on the VM yet.
 
 ## Not supported
 
