@@ -701,7 +701,8 @@ every round, also while a card is being built.
   sooner. Across boards, it goes round-robin. A card waits until its blockers are Done.
   A card found In Progress that temper isn't building and that has no finished pull
   request to follow goes to Blocked first: temper cannot carry on with a half-built card
-  until [TEMPER-126](#what-temper-builds-today), crashes and restarts.
+  until [TEMPER-126](#what-temper-builds-today), which adds carrying on after a crash or a
+  restart.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -739,8 +740,8 @@ every round, also while a card is being built.
 #### What temper builds today
 
 - **A single Story**, with no parent and no cards under it, is built into a pull request.
-- **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, the other
-  card types.
+- **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, which adds
+  the other card types.
 - **A card with no `type:` label** is never built and stays where it is. For one in
   Ready, only `temper logs` says so.
 - **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, building
@@ -1463,7 +1464,7 @@ but only a real run can settle them:
   and what gets deleted before the PR.
 - **Chores, outside the board.** A docs or config change doesn't need a
   `/temper:work` pipeline. `/temper:project` can write a Chore card, which the
-  watcher can't build until TEMPER-129, the other card types.
+  watcher can't build until TEMPER-129, which adds the other card types.
 - **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
 - **Merging by temper.** The watcher never merges a pull request into the default
   branch, and it doesn't rework a PR after your review.

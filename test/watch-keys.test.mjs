@@ -97,7 +97,7 @@ test("a stopped watcher deletes its role's key and file", async () => {
   const controller = new AbortController();
   const ended = runWatcher({ ...t.opts, pollMs: () => 50, signal: controller.signal });
   try {
-    await waitFor(() => t.calls().length, 'the role', { tries: 400 });
+    await waitFor(() => t.calls().length, 'the role');
     assert.equal(sessionKeysLeft().length, 1);
     assert.deepEqual(readdirSync(join(t.state, 'keys')), [sessionIdOf(t.calls()[0])]);
   } finally {
