@@ -1,7 +1,7 @@
 import type { CommandProof } from './types.ts';
 
-const NEVER_ENDED_SO = {
-  fail: 'never failed, but it must fail: list a command that fails and shows the problem',
+const WHEN_NO_RUN_ENDED_AS_IT_MUST = {
+  fail: 'never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any',
   pass: 'never passed, but it must pass: if the fix is yours, make it and run it again; if not, hand over the failure as a blocking finding, or as stuck when your handoff has no findings',
 } as const;
 
@@ -24,7 +24,7 @@ export function resultHidden({ key, command }: CommandProof, logged: string): st
 export function ranInAnotherFolder(proof: CommandProof, found: string, given: string): string {
   return aboutProof(
     proof,
-    `ran in ${found}, not in ${given}: run it in ${given}, or list it with the folder it ran in`,
+    `ran in ${found}, not in ${given}: run it in ${given}, or, unless it is a gate, list it with the folder it ran in`,
   );
 }
 
@@ -41,7 +41,7 @@ export function neverRan(proof: CommandProof): string {
 }
 
 export function endedWrong(proof: CommandProof, mustExit: 'fail' | 'pass'): string {
-  return aboutProof(proof, NEVER_ENDED_SO[mustExit]);
+  return aboutProof(proof, WHEN_NO_RUN_ENDED_AS_IT_MUST[mustExit]);
 }
 
 export function namesNoTestFile(proof: CommandProof, testFiles: readonly string[]): string {

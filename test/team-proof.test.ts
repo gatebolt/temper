@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readProofItem, testFilesIn } from '../lib/team/core/proof.ts';
+import { proofUnder, readProofItem, testFilesIn } from '../lib/team/core/proof.ts';
 
 for (const dash of ['—', '–']) {
   test(`readProofItem: ${dash} separates the command from the result`, () => {
@@ -58,6 +58,13 @@ test('readProofItem: backticks in the result are allowed', () => {
 
 test('readProofItem: a pipe in the result is allowed', () => {
   assert.deepEqual(readProofItem('pnpm lint — a | b'), { command: 'pnpm lint', result: 'a | b' });
+});
+
+test('proofUnder: the proof listed under one key, in its order', () => {
+  const lint = { key: 'gates', command: 'pnpm lint', mustExit: 'pass' } as const;
+  const look = { key: 'evidence', command: 'git log', mustExit: 'any' } as const;
+  const tests = { key: 'gates', command: 'pnpm test', mustExit: 'pass' } as const;
+  assert.deepEqual(proofUnder('gates', [lint, look, tests]), [lint, tests]);
 });
 
 test('testFilesIn: the test files the command names, once each', () => {

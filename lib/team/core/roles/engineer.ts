@@ -1,4 +1,5 @@
 import { fileOutsideDesign } from '../design.ts';
+import { proofUnder } from '../proof.ts';
 import type { DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
@@ -24,8 +25,8 @@ function keys({ cardType }: RoleContext): readonly KeyRule[] {
 }
 
 function failedTestProblem({ proof }: DoneHandoff): string | null {
-  const passed = proof.filter(({ key }) => key === TEST_PASSED.key).map(({ command }) => command);
-  const unpaired = proof.find(({ key, command }) => key === TEST_FAILED.key && !passed.includes(command));
+  const passed = proofUnder(TEST_PASSED.key, proof).map(({ command }) => command);
+  const unpaired = proofUnder(TEST_FAILED.key, proof).find(({ command }) => !passed.includes(command));
   return unpaired === undefined
     ? null
     : `${TEST_FAILED.key}: ${unpaired.command} is not under ${TEST_PASSED.key}: run it after your last edit and list it there too`;

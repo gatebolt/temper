@@ -1,3 +1,4 @@
+import { proofUnder } from '../proof.ts';
 import type { DoneHandoff, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { askWhen, blockingIn, VERDICT, verdictProblem } from './field-checks.ts';
@@ -24,7 +25,7 @@ function firstUnmatched(commands: readonly string[], counterparts: readonly stri
 }
 
 function gatesProblem({ proof }: DoneHandoff, { gates }: HandoffFacts): string | null {
-  const run = proof.filter(({ key }) => key === GATES.key).map(({ command }) => command);
+  const run = proofUnder(GATES.key, proof).map(({ command }) => command);
   const missing = firstUnmatched(gates, run);
   if (missing !== undefined) return `gates: ${missing} is missing: give every gate once`;
   const extra = firstUnmatched(run, gates);

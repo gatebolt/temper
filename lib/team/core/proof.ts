@@ -1,7 +1,7 @@
 import { DASH, LOCATION, repoPath } from './line-format.ts';
 import { commandInFolder, hidesItsResult, OWN_RESULT_WORDING } from './own-result.ts';
 import { pathFrom } from './paths.ts';
-import type { Refusal } from './types.ts';
+import type { CommandProof, Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
 export const LOCATION_ITEM_SHAPE = '<file>:<line> — <what>';
@@ -28,6 +28,10 @@ export function isLocationItem(item: string): boolean {
 
 export function startsLikeLocation(item: string): boolean {
   return STARTS_WITH_LOCATION.test(item.trim());
+}
+
+export function proofUnder(key: string, proof: readonly CommandProof[]): CommandProof[] {
+  return proof.filter((item) => item.key === key);
 }
 
 export function testFilesIn(command: string, testFiles: readonly string[], worktree: string): string[] {

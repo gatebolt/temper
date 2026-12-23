@@ -95,12 +95,15 @@ refuses(
   `${PASSED_KEY}: you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
   { what: 'a hidden result', runs: [run('passed', {}, HIDDEN)] },
 );
-refuses(`${PASSED_KEY}: ${TEST} ran in /w/a, not in /w: run it in /w, or list it with the folder it ran in`, {
-  what: 'a run in another folder, after a hidden one',
-  runs: [run('passed', {}, HIDDEN), run('passed', {}, TEST, '/w/a')],
-});
 refuses(
-  `${PASSED_KEY}: cd b && ${TEST} ran in /w/a, not in /w/b: run it in /w/b, or list it with the folder it ran in`,
+  `${PASSED_KEY}: ${TEST} ran in /w/a, not in /w: run it in /w, or, unless it is a gate, list it with the folder it ran in`,
+  {
+    what: 'a run in another folder, after a hidden one',
+    runs: [run('passed', {}, HIDDEN), run('passed', {}, TEST, '/w/a')],
+  },
+);
+refuses(
+  `${PASSED_KEY}: cd b && ${TEST} ran in /w/a, not in /w/b: run it in /w/b, or, unless it is a gate, list it with the folder it ran in`,
   {
     what: 'a run in another folder than the one the report gives',
     runs: [run('passed', {}, `cd a && ${TEST}`)],
@@ -120,7 +123,9 @@ refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in
   runs: [run('passed', {}, 'npm run lint')],
 });
 
-refuses(`${FAILED_KEY}: ${TEST} never failed, but it must fail: list a command that fails and shows the problem`, {
+const NEVER_FAILED =
+  'never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any';
+refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}`, {
   what: 'a test that only passed',
   runs: [PASSED_LAST],
   proof: [TEST_FAILED],
@@ -144,6 +149,12 @@ for (const exit of ['passed', 'failed', 'no-result'] as const) {
     role: 'investigator',
   });
 }
+refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
+  what: 'a reproduce command that only passed',
+  runs: [run('passed', null)],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
 refuses(`reproduce: ${TEST} was stopped or blocked before it gave a result: run exactly that in a call of its own`, {
   what: 'a reproduce command that was killed',
   runs: [run('no-result', null)],

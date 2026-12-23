@@ -1,7 +1,7 @@
 import type { LoggedCommand } from './logged-commands.ts';
 import { commandInFolder, joinsCommands, mentions, showsOwnResult } from './own-result.ts';
 import * as refusals from './proof-refusals.ts';
-import { testFilesIn } from './proof.ts';
+import { proofUnder, testFilesIn } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { GATES } from './roles/check.ts';
 import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
@@ -99,7 +99,7 @@ function everyCommandEndedAsItMust(handoff: DoneHandoff, evidence: Evidence): Pr
 }
 
 function everyFailedTestWasWrittenFirst(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
-  return firstProblem(proofUnder(TEST_FAILED.key, handoff), (proof) => {
+  return firstProblem(proofUnder(TEST_FAILED.key, handoff.proof), (proof) => {
     const [test] = testFilesIn(proof.command, evidence.testFiles, evidence.worktree);
     if (test === undefined) return { refused: refusals.namesNoTestFile(proof, evidence.testFiles) };
     return needOneRun(
@@ -111,7 +111,7 @@ function everyFailedTestWasWrittenFirst(handoff: DoneHandoff, evidence: Evidence
 }
 
 function oneTestFailedBeforeTheCodeChanged(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
-  const failures = proofUnder(TEST_FAILED.key, handoff)
+  const failures = proofUnder(TEST_FAILED.key, handoff.proof)
     .flatMap((proof) => provingRuns(proof, evidence))
     .filter((run) => !isRecorded(run) || testHadChanged(run, evidence));
   if (failures.length === 0) return null;
@@ -124,7 +124,7 @@ function oneTestFailedBeforeTheCodeChanged(handoff: DoneHandoff, evidence: Evide
 }
 
 function nothingChangedAfterTheLastRun(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
-  const mustMatchTheCommit = [...proofUnder(TEST_PASSED.key, handoff), ...proofUnder(GATES.key, handoff)];
+  const mustMatchTheCommit = [...proofUnder(TEST_PASSED.key, handoff.proof), ...proofUnder(GATES.key, handoff.proof)];
   return firstProblem(mustMatchTheCommit, (proof) =>
     needOneRun(provingRuns(proof, evidence), nothingChangedAfter, ({ changes }) =>
       refusals.commitDiffersFromRun(proof, changes.after[0]),
@@ -133,7 +133,7 @@ function nothingChangedAfterTheLastRun(handoff: DoneHandoff, evidence: Evidence)
 }
 
 function nothingWasLeftUncommitted(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
-  return firstProblem(proofUnder(TEST_PASSED.key, handoff), (proof) =>
+  return firstProblem(proofUnder(TEST_PASSED.key, handoff.proof), (proof) =>
     needOneRun(
       provingRuns(proof, evidence).filter((run) => !isRecorded(run) || nothingChangedAfter(run)),
       ({ changes }) => changes.leftBehind.length === 0,
@@ -144,7 +144,7 @@ function nothingWasLeftUncommitted(handoff: DoneHandoff, evidence: Evidence): Pr
 
 function everyChoreTestPassedBeforeTheFirstChange(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
   if (evidence.cardType !== 'chore') return null;
-  return firstProblem(proofUnder(TEST_PASSED.key, handoff), (proof) =>
+  return firstProblem(proofUnder(TEST_PASSED.key, handoff.proof), (proof) =>
     needOneRun(
       provingRuns(proof, evidence),
       ({ changes }) => changes.before.length === 0,
@@ -175,10 +175,6 @@ function needOneRun(
   const unrecorded = runs.find((run) => !isRecorded(run));
   if (unrecorded === undefined) return { refused: refusalFor(recorded[recorded.length - 1], recorded[0]) };
   return { brokenTool: `nothing was saved about the files when ${unrecorded.proof.command} ran` };
-}
-
-function proofUnder(key: string, { proof }: DoneHandoff): CommandProof[] {
-  return proof.filter((item) => item.key === key);
 }
 
 function ownRuns({ command }: CommandProof, { runs, worktree }: Evidence): Run[] {
