@@ -1,5 +1,5 @@
 export type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result';
-export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit };
+export type LoggedCommand = { toolUseId: string; command: string; folder: string; exit: LoggedExit };
 export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
 
 type Block = {
@@ -11,8 +11,8 @@ type Block = {
   is_error?: unknown;
   content?: unknown;
 };
-type Line = { type?: unknown; message?: { content?: unknown }; toolUseResult?: unknown };
-type Call = { name: unknown; input: Record<string, unknown> };
+type Line = { type?: unknown; cwd?: unknown; message?: { content?: unknown }; toolUseResult?: unknown };
+type Call = { name: unknown; input: Record<string, unknown>; folder: unknown };
 type Result = { isError: boolean; content: unknown; details: Record<string, unknown> | null };
 type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
 
@@ -44,10 +44,10 @@ function linesOf(text: string, log: string): Line[] {
   });
 }
 
-function addBlock({ uses, results }: Calls, block: Block, details: unknown): void {
+function addBlock({ uses, results }: Calls, block: Block, { cwd, toolUseResult: details }: Line): void {
   const { type, id, tool_use_id: answered } = block;
   if (type === 'tool_use' && typeof id === 'string' && !uses.has(id)) {
-    uses.set(id, { name: block.name, input: isObject(block.input) ? block.input : {} });
+    uses.set(id, { name: block.name, input: isObject(block.input) ? block.input : {}, folder: cwd });
   } else if (type === 'tool_result' && typeof answered === 'string' && !results.has(answered)) {
     results.set(answered, {
       isError: block.is_error === true,
@@ -60,9 +60,10 @@ function addBlock({ uses, results }: Calls, block: Block, details: unknown): voi
 // Only these two hold what happened: other lines, such as copies of requests, repeat it.
 function callsIn(lines: Line[]): Calls {
   const calls: Calls = { uses: new Map(), results: new Map() };
-  for (const { type, message, toolUseResult } of lines) {
+  for (const line of lines) {
+    const { type, message } = line;
     if ((type !== 'assistant' && type !== 'user') || !Array.isArray(message?.content)) continue;
-    for (const block of message.content.filter(isObject)) addBlock(calls, block, toolUseResult);
+    for (const block of message.content.filter(isObject)) addBlock(calls, block, line);
   }
   return calls;
 }
@@ -86,11 +87,13 @@ function exitOf(result: Result | undefined): LoggedExit {
 }
 
 function commandsIn({ uses, results }: Calls): LoggedCommand[] {
-  return [...uses].flatMap(([toolUseId, { name, input }]) =>
-    name === 'Bash' && typeof input.command === 'string'
-      ? [{ toolUseId, command: input.command, exit: exitOf(results.get(toolUseId)) }]
-      : [],
-  );
+  return [...uses].flatMap(([toolUseId, { name, input, folder }]) => {
+    if (name !== 'Bash' || typeof input.command !== 'string') return [];
+    if (typeof folder !== 'string') {
+      throw new Error(`the log does not say which folder the Bash call ${toolUseId} started in`);
+    }
+    return [{ toolUseId, command: input.command, folder, exit: exitOf(results.get(toolUseId)) }];
+  });
 }
 
 function skillsIn({ uses, results }: Calls): string[] {

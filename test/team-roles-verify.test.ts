@@ -236,7 +236,7 @@ test('Investigator: evidence that is neither a location nor a command is refused
 
 test('Investigator: an evidence command that hides its result is refused, naming both shapes', () => {
   const reason =
-    'evidence: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, ! or line break: git log | head (or <file>:<line> — <what>)';
+    'evidence: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed): git log | head (or <file>:<line> — <what>)';
   assertRefused(evidence('git log | head — one commit'), 'investigator', reason);
 });
 

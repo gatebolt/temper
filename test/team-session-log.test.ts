@@ -8,7 +8,7 @@ import { tempDir } from './helpers/temp-dir.ts';
 const SESSION = '11111111-1111-4111-8111-111111111111';
 
 const line = (id: string, command: string) =>
-  `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })}\n`;
+  `${JSON.stringify({ type: 'assistant', cwd: '/w', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })}\n`;
 
 function rig() {
   const home = tempDir('session-log-');
@@ -24,8 +24,8 @@ test("the session's commands and its helpers' are read from their files", () => 
   writeFileSync(helper, line('b', 'pnpm lint'));
   assert.deepEqual(readSessionLog(home, SESSION, {}), {
     commands: [
-      { toolUseId: 'a', command: 'pnpm test', exit: 'no-result' },
-      { toolUseId: 'b', command: 'pnpm lint', exit: 'no-result' },
+      { toolUseId: 'a', command: 'pnpm test', folder: '/w', exit: 'no-result' },
+      { toolUseId: 'b', command: 'pnpm lint', folder: '/w', exit: 'no-result' },
     ],
     skills: [],
   });

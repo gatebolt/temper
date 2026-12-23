@@ -35,12 +35,13 @@ const HIDING = [
   'npm test || true',
   'npm test &',
   '! npm test',
+  'echo $(npm test)',
 ];
 
 for (const command of HIDING) {
   test(`readProofItem: ${command} is refused, since it hides its result`, () => {
     assert.deepEqual(readProofItem(`${command} — 3 pass`), {
-      refused: `a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, ! or line break: ${command}`,
+      refused: `a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed): ${command}`,
     });
   });
 }

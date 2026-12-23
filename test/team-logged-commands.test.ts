@@ -10,6 +10,7 @@ const captured = () => readLoggedCommands({ session: readFileSync(fixture('sessi
 
 const use = (id: string, name: string, input: object) => ({
   type: 'assistant',
+  cwd: '/w',
   message: { content: [{ type: 'tool_use', id, name, input }] },
 });
 const bash = (id: string, command = 'pnpm test') => use(id, 'Bash', { command });
@@ -39,6 +40,26 @@ test('a captured log gives each command with how it ended', () => {
       ['cat a.txt', 'passed'],
     ],
   );
+});
+
+test('a captured log gives the folder each command started in', () => {
+  assert.deepEqual([...new Set(captured().commands.map(({ folder }) => folder))], ['/work/repo']);
+});
+
+test("each command has its own call's folder", () => {
+  const session = text(bash('a', 'cd a'), { ...succeeded('a'), cwd: '/w/a' }, { ...bash('b'), cwd: '/w/a' });
+  assert.deepEqual(
+    read(session).commands.map(({ folder }) => folder),
+    ['/w', '/w/a'],
+  );
+});
+
+test('a Bash call that does not say its folder throws, and another call does not', () => {
+  const withoutFolder = (line: object) => ({ ...line, cwd: undefined });
+  const message = 'the log does not say which folder the Bash call b started in';
+  assert.throws(() => read(text(withoutFolder(bash('b')))), { message });
+  assert.throws(() => read(text(bash('a')), [text(withoutFolder(bash('b')))]), { message });
+  assert.deepEqual(read(text(withoutFolder(skill('s', 'gates')), succeeded('s'))).skills, ['gates']);
 });
 
 test('a captured log lists the skill it loaded', () => {
@@ -90,7 +111,7 @@ test('only Bash calls are commands', () => {
 
 test('a last line cut in half is left out', () => {
   const cut = `${text(bash('a'))}${JSON.stringify(succeeded('a')).slice(0, 40)}`;
-  assert.deepEqual(read(cut).commands, [{ toolUseId: 'a', command: 'pnpm test', exit: 'no-result' }]);
+  assert.deepEqual(read(cut).commands, [{ toolUseId: 'a', command: 'pnpm test', folder: '/w', exit: 'no-result' }]);
 });
 
 test('a result in a copy of a request is ignored', () => {
@@ -111,7 +132,7 @@ test("a helper's commands count and its skills do not", () => {
 test("a call a helper's log repeats from the session counts once, as the session has it", () => {
   const replay = text(bash('a'), errored('a', 'Exit code 1'));
   assert.deepEqual(read(text(bash('a'), succeeded('a')), [replay]).commands, [
-    { toolUseId: 'a', command: 'pnpm test', exit: 'passed' },
+    { toolUseId: 'a', command: 'pnpm test', folder: '/w', exit: 'passed' },
   ]);
 });
 
