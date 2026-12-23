@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RoleStep } from '../lib/team/core/decisions/next-step.ts';
-import { stopAfter, stopped, whyNotBuildable } from '../lib/team/core/decisions/stops.ts';
+import * as stops from '../lib/team/core/decisions/stops.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
 import type { Party, Role, SessionResult, TaskRef } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
+const { stopAfter, stopped, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
-const OPTIONS = [
-  `finish it yourself from the branch ${BRANCH}`,
-  `start again: close its pull request, delete the branch ${BRANCH} on GitHub and in temper's clone, then move the card to Ready`,
-];
+const START_AGAIN =
+  "start again: make a new card with the same type and description, and move that one to Ready. This card's branch keeps its commits";
+const OPTIONS = [`finish it yourself from the branch ${BRANCH}`, START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
   const task: TaskRef = role === 'engineer' || role === 'reviewer' ? 1 : 'card';
@@ -181,6 +181,38 @@ test('any other stop has the same options', () => {
   assert.deepEqual(stopped('The install failed.', BRANCH), { happened: 'The install failed.', options: OPTIONS });
 });
 
+test('no NEEDS YOU advises deleting anything', () => {
+  const card = { type: 'story', isAlone: true, column: 'Ready' };
+  const every: Record<Exclude<keyof typeof stops, 'withDetails'>, (NeedsYou | null)[]> = {
+    stopAfter: [stopFor('architect', { kind: 'died' })],
+    stopped: [stopped('It failed.', BRANCH)],
+    notStarted: [stops.notStarted('It failed.')],
+    pullRequestStopped: [stops.pullRequestStopped('It failed.', BRANCH)],
+    othersPushed: [null, '/clone/wt'].map((wt) => stops.othersPushed('It failed.', BRANCH, wt)),
+    othersPushedWhileBuilding: [null, '/clone/wt'].map((wt) => stops.othersPushedWhileBuilding('No.', BRANCH, wt)),
+    halfBuiltNotFollowed: [stops.halfBuiltNotFollowed('It failed.', BRANCH)],
+    pullRequestNotFollowed: [stops.pullRequestNotFollowed('It failed.')],
+    whyNotBuildable: [
+      { ...card, type: 'epic' },
+      { ...card, type: 'bug' },
+      { ...card, type: null },
+      { ...card, isAlone: false },
+      { ...card, column: 'Backlog' },
+      { ...card, column: 'In Progress' },
+    ].map(whyNotBuildable),
+  };
+  assert.deepEqual(
+    Object.keys(every).sort(),
+    Object.keys(stops)
+      .filter((name) => name !== 'withDetails')
+      .sort(),
+  );
+  for (const needs of Object.values(every).flat()) {
+    assert.ok(needs);
+    assert.doesNotMatch(needsYouText(needs), /delet|remov|prune|branch -d/i);
+  }
+});
+
 test('a Story in Ready that stands alone can be built', () => {
   assert.equal(whyNotBuildable({ type: 'story', isAlone: true, column: 'Ready' }), null);
 });
@@ -244,10 +276,7 @@ test('a Story already In Progress is not built twice', () => {
   assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
     happened:
       'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
-    options: [
-      "finish it yourself from the card's branch",
-      "start again: close its pull request, delete the card's branch on GitHub and in temper's clone, then move the card to Ready",
-    ],
+    options: ["finish it yourself from the card's branch", START_AGAIN],
   });
 });
 

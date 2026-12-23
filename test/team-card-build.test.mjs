@@ -490,7 +490,7 @@ describe('the backup', { concurrency: 3 }, () => {
     fakeBin(join(t.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\nexit 1\n');
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'one');
     await assertStopped(t, /could not be pushed to GitHub:\n```text\n.*pre-receive hook declined/);
-    assert.match(t.needsYou()[0], /start again: close its pull request, delete the branch/);
+    assert.match(t.needsYou()[0], /start again: make a new card with the same type and description/);
   });
 
   test('a branch that a role deleted stops the card', async () => {

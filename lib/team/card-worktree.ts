@@ -53,7 +53,9 @@ export function existingBranch(ctx: Ctx, ticket: string): string | null {
 export function makeWorktree(ctx: Ctx, names: CardNames): CardWorktree {
   refuseUnsafeClone(ctx);
   const folder = path.join(ctx.clone, '.claude', 'worktrees', names.slug);
-  if (lstatSync(folder, { throwIfNoEntry: false })) throw new Error(`${folder} is already there; remove it`);
+  if (lstatSync(folder, { throwIfNoEntry: false })) {
+    throw new Error(`${folder} is already there and may hold work, so leave it: a new card gets a folder of its own`);
+  }
   safeGit(ctx.clone, ['branch', names.branch, fetchNewestMain(ctx)]);
   try {
     safeGit(ctx.clone, ['worktree', 'add', '-q', folder, names.branch]);

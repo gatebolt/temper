@@ -104,7 +104,7 @@ test('no worktree is made where something else could be written', () => {
   mkdirSync(outside);
   mkdirSync(join(linkedWorktree.clone, '.claude', 'worktrees'), { recursive: true });
   symlinkSync(outside, join(linkedWorktree.clone, '.claude', 'worktrees', SLUG));
-  assert.throws(() => makeWorktree(linkedWorktree.ctx, cardNames(CARD)), /already there/);
+  assert.throws(() => makeWorktree(linkedWorktree.ctx, cardNames(CARD)), /already there.*may hold work.*leave it/);
   assert.deepEqual(readdirSync(outside), []);
 });
 

@@ -22,6 +22,8 @@ const LATER_TYPES = new Map([
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
 const GIT_WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
+// A new card gets a branch of its own. temper cannot tell whether this one holds commits that are nowhere else.
+const START_AGAIN = `start again: make a new card with the same type and description, and move that one to ${COLUMN.ready}. This card's branch keeps its commits`;
 const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
   happened:
@@ -120,10 +122,7 @@ function finishFrom(branch: string): string {
 }
 
 function finishOrStartAgain(branch: string): NeedsYou['options'] {
-  return [
-    finishFrom(branch),
-    `start again: close its pull request, delete ${branch} on GitHub and in temper's clone, then move the card to ${COLUMN.ready}`,
-  ];
+  return [finishFrom(branch), START_AGAIN];
 }
 
 function notYet(what: string, ticket: string): NeedsYou {

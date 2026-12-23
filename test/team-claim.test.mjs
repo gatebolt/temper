@@ -51,7 +51,7 @@ test('a card that already has a branch on GitHub is Blocked, and the branch is l
   assert.equal(await t.claim(), null);
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /already has the branch feat\/KAN-1-older-name/);
-  assert.match(t.needsYou()[0], /start again: close its pull request, delete the branch feat\/KAN-1-older-name/);
+  assert.match(t.needsYou()[0], /start again: make a new card with the same type and description, and move that one to Ready/);
   assert.equal(t.ctx.host.take(t.host.remote, 'feat/KAN-1-older-name'), sha);
   assert.deepEqual(t.ran(), []);
 });
