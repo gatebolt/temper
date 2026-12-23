@@ -127,7 +127,7 @@ refuses(
   { what: 'a background run', runs: [run('background')] },
 );
 refuses(
-  `${PASSED_KEY}: ${TEST} was stopped or blocked before it gave a result: run exactly that in a call of its own`,
+  `${PASSED_KEY}: ${TEST} has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own`,
   { what: 'a run with no result, after a background one', runs: [run('background'), run('no-result')] },
 );
 refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in a call of its own`, {
@@ -167,12 +167,15 @@ refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
   proof: [proofOf('reproduce', 'fail')],
   role: 'investigator',
 });
-refuses(`reproduce: ${TEST} was stopped or blocked before it gave a result: run exactly that in a call of its own`, {
-  what: 'a reproduce command that was killed',
-  runs: [withoutChanges('no-result')],
-  proof: [proofOf('reproduce', 'fail')],
-  role: 'investigator',
-});
+refuses(
+  `reproduce: ${TEST} has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own`,
+  {
+    what: 'a reproduce command that was killed',
+    runs: [withoutChanges('no-result')],
+    proof: [proofOf('reproduce', 'fail')],
+    role: 'investigator',
+  },
+);
 
 refuses(
   `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}, test/b.test.ts): with the code undone, run one of them so that it fails, then put the code back`,

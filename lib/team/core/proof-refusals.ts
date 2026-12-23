@@ -36,7 +36,10 @@ export function ranInBackground(proof: CommandProof): string {
 }
 
 export function gaveNoResult(proof: CommandProof): string {
-  return aboutProof(proof, 'was stopped or blocked before it gave a result: run exactly that in a call of its own');
+  return aboutProof(
+    proof,
+    'has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own',
+  );
 }
 
 export function neverRan(proof: CommandProof): string {
