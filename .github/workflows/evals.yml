@@ -24,6 +24,10 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [architect, check, engineer, investigator, qa, researcher, reviewer, tech-lead, tech-writer]
     env:
       RESULTS: ${{ github.workspace }}/results
     steps:
@@ -58,9 +62,11 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CASE: ${{ inputs.case || '*' }}
+          ROLE: ${{ matrix.role }}
         run: |
+          grep -qsF "tags: [$ROLE]" evals/$CASE/prompt.md || { echo "No $ROLE eval matches $CASE."; exit 0; }
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
-            --allow-tools Bash Write Edit WebFetch WebSearch --case "$CASE" --concurrency 4 \
+            --allow-tools Bash Write Edit WebFetch WebSearch --tag "$ROLE" --case "$CASE" --concurrency 8 \
             --no-publish --output-dir "$RESULTS" --keep-temp
       - name: Keep the sessions' logs
         if: always()
@@ -86,5 +92,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && steps.key-check.outcome == 'success'
         with:
-          name: eval-results
+          name: eval-results-${{ matrix.role }}
           path: ${{ env.RESULTS }}
