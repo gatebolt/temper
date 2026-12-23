@@ -74,6 +74,7 @@ export type SessionResult =
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
+  slug: string;
   cardType: CardType;
   criteria: string[];
   note: Note | null;

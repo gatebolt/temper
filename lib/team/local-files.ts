@@ -16,8 +16,9 @@ import {
 import { firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFilesIn } from './card-branch.ts';
-import { sourceCopiesDir } from './core/card-files.ts';
+import { screenshotsDir, sourceCopiesDir } from './core/card-files.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { readInside } from './worktree-safety.ts';
 
 export type UploadPart = { name: string; bytes: Buffer; contentType: string };
 export type LocalFile = { name: string; keptAt: string | null; read: () => UploadPart[] };
@@ -37,10 +38,15 @@ export function startMessageFile(options: Options, sessionId: string, startMessa
   };
 }
 
-export function historyFiles(options: Options, order: RoleOrder): LocalFile[] {
+export function historyFiles(options: Options, order: RoleOrder, screenshots: readonly string[]): LocalFile[] {
   const { sessionId, role } = order.invocation;
   const sources = role === 'researcher' ? sourceFiles(options, order) : [];
-  return [...logFiles(options, order), ...stderrFiles(options, sessionId), ...sources];
+  return [
+    ...logFiles(options, order),
+    ...stderrFiles(options, sessionId),
+    ...sources,
+    ...screenshotFiles(options, order, screenshots),
+  ];
 }
 
 export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): string | null {
@@ -154,6 +160,22 @@ function sourceFiles(options: Options, { invocation, worktree }: RoleOrder): Loc
       name,
       keptAt: path.join(worktree, file.path),
       read: () => redactedParts(options, name, file.bytes, ANY_BYTES),
+    };
+  });
+}
+
+function screenshotFiles(
+  options: Options,
+  { invocation, worktree }: RoleOrder,
+  screenshots: readonly string[],
+): LocalFile[] {
+  const folder = screenshotsDir(invocation.slug);
+  return [...new Set(screenshots)].map((file) => {
+    const name = redact(file.slice(folder.length), withJsonForms(options.secrets()));
+    return {
+      name,
+      keptAt: path.join(worktree, file),
+      read: () => redactedParts(options, name, readInside(worktree, file), ANY_BYTES),
     };
   });
 }

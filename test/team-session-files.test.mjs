@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { statePaths } from '../lib/paths.ts';
-import { sourceCopiesDir } from '../lib/team/core/card-files.ts';
+import { screenshotsDir, sourceCopiesDir } from '../lib/team/core/card-files.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { sessionFiles } from '../lib/team/session-files.ts';
 import { bootBoard } from './helpers/board-fixture.mjs';
@@ -18,6 +18,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 const SECRET = 'pa"ss-SECRET-word';
 const SLUG = 'export-csv';
 const SOURCES = sourceCopiesDir(SLUG);
+const SHOTS = screenshotsDir(SLUG);
 const PDF = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x80, 0xc3, 0x28, 0x0d, 0x0a]);
 const LINES = [
   { type: 'user', timestamp: '2026-12-23T12:00:00.000Z', message: { role: 'user', content: 'go' } },
@@ -158,6 +159,53 @@ test("another role's session does not attach the Researcher's sources again", as
   const { files, order, sessionId } = await setUp({ role: 'architect', sources: { 'page.html': 'x' } });
   await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`]);
+});
+
+async function setUpQa(shots) {
+  const t = await setUp({ role: 'qa' });
+  mkdirSync(join(t.worktree, SHOTS), { recursive: true });
+  for (const [name, content] of Object.entries(shots)) writeFileSync(join(t.worktree, SHOTS, name), content);
+  return t;
+}
+
+test("QA's screenshots are attached though nobody committed them, and a text is without the secret", async () => {
+  const { files, order, sessionId } = await setUpQa({ 'c1-page.png': PDF, 'c2-out.txt': `é ${SECRET}\n`, 'c3-unnamed.png': PDF });
+  const named = [`${SHOTS}c1-page.png`, `${SHOTS}c2-out.txt`, `${SHOTS}c1-page.png`];
+  const { links, missing } = await files.attachHistory(order, named);
+  assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`, 'c1-page.png', 'c2-out.txt']);
+  assert.deepEqual(links, uploaded());
+  assert.deepEqual(missing, []);
+  assert.deepEqual(bytesOf('c1-page.png'), PDF);
+  assert.equal(textOf('c2-out.txt'), 'é ***\n');
+});
+
+test('a screenshot that cannot be read is missing, and the ones after it are attached', async () => {
+  const { files, order, posts, worktree } = await setUpQa({ 'c2-there.png': PDF });
+  execFileSync('mkfifo', [join(worktree, SHOTS, 'c1-pipe.png')]);
+  const named = ['c1-gone.png', 'c1-pipe.png', 'c2-there.png'].map((name) => `${SHOTS}${name}`);
+  const { missing } = await files.attachHistory(order, named);
+  assert.deepEqual(missing.map(({ name, keptAt }) => ({ name, keptAt })), ['c1-gone.png', 'c1-pipe.png'].map((name) => (
+    { name, keptAt: join(worktree, SHOTS, name) })));
+  assert.match(missing[0].reason, /no such file/);
+  assert.match(missing[1].reason, /is not a regular file/);
+  assert.deepEqual(posts, missing.map(noteOf));
+  assert.equal(names().at(-1), 'c2-there.png');
+});
+
+test('a screenshot reached through a symlink is never read, wherever in its path the link is', async () => {
+  const { files, order, worktree } = await setUpQa({});
+  const elsewhere = join(dirname(worktree), 'elsewhere');
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, 'c2-key.txt'), 'a key');
+  symlinkSync(join(elsewhere, 'c2-key.txt'), join(worktree, SHOTS, 'c1-link.txt'));
+  symlinkSync(elsewhere, join(worktree, SHOTS, 'folder'));
+  const named = [`${SHOTS}c1-link.txt`, `${SHOTS}folder/c2-key.txt`];
+  const { missing } = await files.attachHistory(order, named);
+  assert.deepEqual(missing.map(({ name, reason }) => ({ name, reason })), [
+    { name: 'c1-link.txt', reason: `${SHOTS}c1-link.txt leads elsewhere through a symlink` },
+    { name: 'folder/c2-key.txt', reason: `${SHOTS}folder/c2-key.txt leads elsewhere through a symlink` },
+  ]);
+  assert.equal(names().some((name) => name.endsWith('.txt')), false);
 });
 
 test('a session with no log gives no links, one missing file and one note', async () => {

@@ -75,6 +75,7 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
     block,
     /A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`/,
   );
+  assert.match(block, /Save each screenshot at `\.scratch\/export-csv\/qa\/<file-name>`/);
 });
 
 test('QA is told the level its note asks for', () => {

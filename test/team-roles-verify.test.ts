@@ -55,11 +55,12 @@ function qa(changes: Qa, note: Note | null = null): Read {
   return read('qa', qaLines(changes), { note });
 }
 
+const SHOTS = '.scratch/export-csv/qa/';
 const C2_FAILED = ['C1 pass — ok', 'C2 fail — empty file'];
 
 for (const fileName of ['C2-empty.png', 'c2-empty.png']) {
   test(`QA: the id in the screenshot name ${fileName} matches whatever its case`, () => {
-    const result = qa({ result: 'fail', criteria: C2_FAILED, screenshots: [`.scratch/x/qa/${fileName}`] });
+    const result = qa({ result: 'fail', criteria: C2_FAILED, screenshots: [`${SHOTS}${fileName}`] });
     assert.equal('kind' in result, true);
   });
 }
@@ -105,9 +106,16 @@ for (const [what, changes, reason] of [
   ],
   [
     "a failed criterion with another's screenshot",
-    { result: 'fail', criteria: C2_FAILED, screenshots: ['c2-x/c1-empty.png'] },
+    { result: 'fail', criteria: C2_FAILED, screenshots: [`${SHOTS}c2-x/c1-empty.png`] },
     'screenshots: C2 failed and no file name starts c2-',
   ],
+  ...['/tmp/c2-empty.png', 'c2-empty.png', `${SHOTS}../design/c2-empty.png`, '.scratch/other-card/qa/c2-empty.png'].map(
+    (elsewhere): [string, Qa, string] => [
+      `a screenshot at ${elsewhere}`,
+      { result: 'fail', criteria: C2_FAILED, screenshots: [`${SHOTS}c2-first.png`, elsewhere] },
+      `screenshots: ${elsewhere} is not in ${SHOTS}: save every screenshot there, and name it by its path from the top of the worktree`,
+    ],
+  ),
 ] satisfies [string, Qa, string][]) {
   test(`QA: ${what} is refused`, () => {
     assertRefused(qa(changes), 'qa', reason);

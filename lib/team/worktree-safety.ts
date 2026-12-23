@@ -1,6 +1,7 @@
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cloneRefusal, distrustedConfig, realish, safeGit, worktreesDirProblem } from '../safe-git.ts';
+import { requireRegular } from '../transcripts.ts';
 import type { Ctx } from '../watch/types.ts';
 
 export type MadeWorktree = { path: string; gitFolder: string };
@@ -26,6 +27,13 @@ export function refuseUnsafeWorktree(ctx: Ctx, worktree: MadeWorktree): void {
   if (own !== worktree.gitFolder || shared !== gitFolderIn(ctx.clone)) {
     throw new Error(`${worktree.path} is no longer the git worktree that temper made`);
   }
+}
+
+export function readInside(worktree: string, file: string): Buffer {
+  const target = path.join(worktree, file);
+  if (realpathSync(target) !== target) throw new Error(`${file} leads elsewhere through a symlink`);
+  requireRegular(target);
+  return readFileSync(target);
 }
 
 export function writeInside(worktree: string, file: string, text: string): void {

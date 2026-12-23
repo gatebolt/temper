@@ -103,7 +103,7 @@ describe('a role session', { concurrency: 4 }, () => {
       const { sessionId } = session.order.invocation;
       const { cwd } = await t.callOf(session);
       const named = [...session.startMessage.matchAll(/`(\.scratch\/[^`]+)`/g)].map(([, path]) => path);
-      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff |copy )at `([^`]+)`/gi)]
+      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff |copy |screenshot )at `([^`]+)`/gi)]
         .map(([, path]) => path);
       const handoff = `.scratch/export-csv/handoffs/${handoffName({ task: 1, role, round: 1, sessionId })}`;
       assert.ok(toWrite.includes(handoff), `the ${role}'s handoff, in ${toWrite}`);

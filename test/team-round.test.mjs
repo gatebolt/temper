@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
-import { designPath, handoffPathFor, planPath } from '../lib/team/core/card-files.ts';
+import { designPath, handoffPathFor, planPath, screenshotsDir } from '../lib/team/core/card-files.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { noteText } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
@@ -41,10 +41,11 @@ const handOver = ({ invocation }, text) => {
   return [writeFile(file, text), commitOnly(file)];
 };
 // The examples are about a task, a range and a QA level of their own.
-const exampleFor = ({ invocation: { role, task, reviewRange, note } }, index = 0) => ROLE_SPECS[role].examples[index].text
+const exampleFor = ({ invocation: { slug, role, task, reviewRange, note } }, index = 0) => ROLE_SPECS[role].examples[index].text
   .replace(/^about: task 1,/m, `about: task ${task},`)
   .replace(/^diff: .*$/m, `diff: ${reviewRange}`)
-  .replace(/^level: .*$/m, `level: ${note?.level}`);
+  .replace(/^level: .*$/m, `level: ${note?.level}`)
+  .replace('.scratch/export-csv/qa/', screenshotsDir(slug));
 
 const testFirst = (code, testFile) => [
   writeFile(testFile, [

@@ -798,7 +798,7 @@ temper keeps three comments on the card and edits them in place:
   and lists each step with its result and cost.
 - **NOTES** holds what temper told each role, with each start message attached.
 - **REPORTS** holds what each role wrote back and how its session ended: errors, times,
-  tokens, cost, versions and keys, with its transcript attached.
+  tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.

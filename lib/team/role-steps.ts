@@ -11,6 +11,7 @@ import type { AcceptedRound } from './core/decisions/next-step.ts';
 import { stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
 import { workerInWords } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
+import { screenshotsIn } from './core/roles/qa.ts';
 import { sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { missingInWords, missingSteps, resultInWords, roleEnded, roleStarts } from './core/ticket/story-changes.ts';
@@ -118,11 +119,11 @@ export async function saveRole(
 
 async function attachHistory(
   { o, files }: RoleWork,
-  { round: { step, order }, log }: EndedRole,
+  { round: { step, order }, result, log }: EndedRole,
   isLastChance: boolean,
 ): Promise<Attached & { isWhole: boolean }> {
   try {
-    return { ...(await files.attachHistory(order)), isWhole: true };
+    return { ...(await files.attachHistory(order, screenshotsIn(result))), isWhole: true };
   } catch (err) {
     if (!isLastChance) throw err;
     const name = `the history of ${workerInWords(step)}`;

@@ -1,4 +1,4 @@
-import { sourceCopiesDir } from './card-files.ts';
+import { screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE } from './design.ts';
 import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
@@ -49,9 +49,9 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       'A new file that is there at the last pass must be committed.',
     ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
-  qa: ({ note }) => {
+  qa: ({ note, slug }) => {
     const level = noteLevel(note);
-    const shots = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
+    const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
   check: ({ gates }) =>

@@ -14,7 +14,7 @@ export type MissingFile = { name: string; reason: string; keptAt: string | null;
 export type Attached = { links: Link[]; missing: MissingFile[] };
 export type SessionFiles = {
   attachStartMessage(session: { sessionId: string; startMessage: string }): Promise<Attached>;
-  attachHistory(order: RoleOrder): Promise<Attached>;
+  attachHistory(order: RoleOrder, screenshots?: readonly string[]): Promise<Attached>;
   deleteLocalCopies(sessionId: string): void;
 };
 
@@ -71,7 +71,8 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
       if (attached.missing.length > 0) keepStartMessage(options, sessionId, startMessage);
       return attached;
     },
-    attachHistory: (order) => attachOnce(histories, order.invocation.sessionId, () => historyFiles(options, order)),
+    attachHistory: (order, screenshots = []) =>
+      attachOnce(histories, order.invocation.sessionId, () => historyFiles(options, order, screenshots)),
     deleteLocalCopies(sessionId) {
       deleteUnlessMissing(roleSessionFiles(options, sessionId), histories.get(sessionId)?.missing ?? []);
     },

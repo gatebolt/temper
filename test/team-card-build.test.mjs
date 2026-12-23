@@ -327,6 +327,17 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
     });
   }
 
+  test('a failing QA, whose screenshot is linked in REPORTS and never committed', async () => {
+    const shot = '.scratch/kan-1-export-csv/qa/c2-split-column.png';
+    const t = await claimed({ work: { 'qa card': [
+      { sh: `mkdir -p "$(dirname ${shot})" && echo pixels > ${shot}` },
+      report(0, ['.scratch/export-csv/qa/c2-split-column.png', shot]), DONE,
+    ] } });
+    await assertStopped(t, /QA \(.*\) tried the product, and it failed/);
+    assert.match(t.comment('REPORTS'), /\[c2-split-column\.png\]\(http/);
+    assert.equal(git(t.worktree, 'log', '--all', '--format=%h', '--', '*.png'), '');
+  });
+
   test('a blocking Reviewer, whose commits so far are all on GitHub', async () => {
     const t = await claimed({ work: { 'reviewer 1': [
       ...SKILLS, report(), DONE,
