@@ -3,7 +3,6 @@ import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { BackupResult } from './backup.ts';
 import type { Advance, Build, Ending } from './build.ts';
-import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { reasonOf } from './session-result.ts';
 
@@ -39,12 +38,14 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   return FINISHED;
 }
 
-async function endAs(ending: Ending, { o, card, ticket }: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
+async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
+  const { o, card, ticket, unsaved } = build;
   const { prUrl } = lastPush;
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (ending.kind === 'block') {
-    await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
-    await blockForUser(o, ctx, card, notOnGithub === null ? ending.needs : withAlso(ending.needs, notOnGithub));
+    const isAllWritten = await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
+    const also = [isAllWritten ? null : unsaved, notOnGithub].filter((text) => text !== null);
+    await blockForUser(o, ctx, card, { ...ending.needs, also });
     return;
   }
   const steps = notOnGithub === null ? {} : alsoTold(ticket.story(), o.now(), notOnGithub);
@@ -58,8 +59,4 @@ function whatIsNotOnGithub({ isPushed, waiting, refused }: BackupResult): string
   return isPushed
     ? `The commits are on GitHub, but their draft pull request is not there yet: ${reason}`
     : `The newest commits are only in temper's clone, not on GitHub: ${reason}`;
-}
-
-export function withAlso(needs: NeedsYou, also: string): NeedsYou {
-  return { ...needs, also: [...(needs.also ?? []), also] };
 }

@@ -7,7 +7,7 @@ import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket } from './card-ticket.ts';
 import type { CardNames } from './card-worktree.ts';
-import { isWhereTemperPutIt, pushCommits, withAlso } from './closing.ts';
+import { isWhereTemperPutIt, pushCommits } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { workerInWords } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -70,6 +70,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, rounds: [], baseMerged: false, scratchCleared: false },
     ending: null,
+    unsaved: null,
     column: card.column,
     worktree: null,
     backup: null,
@@ -183,7 +184,7 @@ async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unk
 
 // The build has its ending already, so what failed is one more thing to tell.
 function goOnWithout(build: Build, err: unknown): void {
-  const { phase, ending, o, card, ticket } = build;
+  const { phase, o, card, ticket } = build;
   const failed = `${whatFailed(phase)}: ${reasonOf(err, o)}`;
   o.post(`${card.ticket} watch: note — ${failed}`);
   ticket.keepUnwritten();
@@ -192,8 +193,7 @@ function goOnWithout(build: Build, err: unknown): void {
     build.phase = { kind: 'saving', role: phase.role };
     return;
   }
-  if (phase.kind === 'saving' && ending?.kind === 'block')
-    build.ending = { ...ending, needs: withAlso(ending.needs, failed) };
+  if (phase.kind === 'saving') build.unsaved = failed;
   build.phase = { kind: 'closing' };
 }
 
@@ -206,7 +206,7 @@ function whatFailed(phase: Phase): string {
   }
   if (phase.kind !== 'saving') return 'temper could not go on with the card';
   const { round, log } = phase.role;
-  const kept = log === null ? 'it left no log' : `keeps its log at ${log}`;
+  const kept = log === null ? 'there is no copy of its log' : `keeps its log at ${log}`;
   return `temper could not put all of the history of ${workerInWords(round.step)} on the card, and ${kept}`;
 }
 

@@ -334,6 +334,15 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     assert.equal(isRefused, false);
     assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
     assert.equal(count(t.comment('STATUS'), 'The Architect: was stopped by temper'), 1);
+    assert.doesNotMatch(t.needsYou()[0], /history of the Architect/);
+  });
+
+  test('that the ticket refuses for good says in NEEDS YOU what is missing', async () => {
+    const t = await architectAtWork();
+    refuseEdits(t, TOO_LARGE, (text) => text.includes('was stopped by temper'));
+    await t.build.stop(t.ctx, WHY);
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card, and keeps its log at /);
   });
 
   test('and Kaneo down throughout: the log is where the note says, and the next claim writes the report', async () => {
@@ -375,4 +384,13 @@ test('a role label that Kaneo refuses for good to take off does not keep the car
   assert.match(t.needsYou()[0], /ended without writing a report/);
   assert.match(t.comment('REPORTS'), /from the Architect/);
   assert.ok(t.posts.some((line) => /KAN-1 watch: note — .*label role:architect.*no such label/.test(line)));
+});
+
+test('a role whose log folder cannot be read is saved without its log, and the card is Blocked', async () => {
+  const spoilLogFolder = { sh: 'rm -rf "$HOME/.claude/projects" && touch "$HOME/.claude/projects"' };
+  const t = await claimed({ work: { 'architect card': [{ transcript: null }, spoilLogFolder, DONE] } });
+  await assertStopped(t, /could not check its report:\n```text\nENOTDIR/);
+  assert.match(t.comment('REPORTS'), /, from the Architect:[^]*exit: code 0/);
+  assert.match(t.comment('STATUS'), /\.jsonl is not attached: ENOTDIR/);
+  assert.ok(t.posts.some((line) => /KAN-1 watch: note — the log of session \S+ cannot be looked for: ENOTDIR/.test(line)), t.posts.join('\n'));
 });

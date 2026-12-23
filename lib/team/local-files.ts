@@ -44,7 +44,14 @@ export function historyFiles(options: Options, order: RoleOrder): LocalFile[] {
 }
 
 export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): string | null {
-  const claudesCopy = claudesCopyOf(options, sessionId);
+  let claudesCopy: string | null;
+  try {
+    claudesCopy = claudesCopyOf(options, sessionId);
+  } catch (err) {
+    const reason = redact(firstLine(err), withJsonForms(options.secrets()));
+    options.post(`${ticket} watch: note — the log of session ${sessionId} cannot be looked for: ${reason}`);
+    return null;
+  }
   return claudesCopy === null ? null : keptOrClaudesCopy(options, ticket, sessionId, claudesCopy);
 }
 
@@ -53,14 +60,18 @@ function claudesCopyOf(options: Options, sessionId: string): string | null {
 }
 
 function logFiles(options: Options, { invocation: { sessionId, ticket } }: RoleOrder): LocalFile[] {
-  const claudesCopy = claudesCopyOf(options, sessionId);
-  if (claudesCopy === null) {
-    return [unreadable(`${sessionId}.jsonl`, null, new Error('the session left no log'))];
+  const name = `${sessionId}.jsonl`;
+  let claudesCopy: string | null;
+  try {
+    claudesCopy = claudesCopyOf(options, sessionId);
+  } catch (err) {
+    return [unreadable(name, null, err)];
   }
+  if (claudesCopy === null) return [unreadable(name, null, new Error('the session left no log'))];
   const log = keptOrClaudesCopy(options, ticket, sessionId, claudesCopy);
   return [
     { name: `${sessionId}.log.md`, keptAt: log, read: () => readableLogParts(options, log) },
-    { name: `${sessionId}.jsonl`, keptAt: log, read: () => rawLogParts(options, log) },
+    { name, keptAt: log, read: () => rawLogParts(options, log) },
     ...subagentLogFiles(options, sessionId, { claudesCopy, log }),
   ];
 }

@@ -45,4 +45,4 @@ export async function handToLanding(o: Options, ctx: Ctx, { card, worktree, tick
 // Kaneo made the label and its answer was lost: the card is landing's already, wherever landing put it.
 export const isHandedOver = ({ labels }: Card): boolean => labels.includes(LABEL.readyToLand);
 
-export const sayHandedOver = (ticket: CardTicket): Promise<void> => ticket.tryToWrite(HANDED_OVER);
+export const sayHandedOver = (ticket: CardTicket): Promise<boolean> => ticket.tryToWrite(HANDED_OVER);

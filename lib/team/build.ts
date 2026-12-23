@@ -31,6 +31,8 @@ type Changing = {
   onTeam: CardOnTeam;
   progress: Progress;
   ending: Ending | null;
+  // What the last role's save could not put on the card. The closing tries once more.
+  unsaved: string | null;
   // Where temper last put the card: in any other column, the user moved it.
   column: string;
   worktree: CardWorktree | null;

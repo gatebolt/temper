@@ -15,8 +15,8 @@ export type CardTicket = {
   write(changes: Partial<CardStory>): Promise<void>;
   // For a write that is not made again: the next one also makes its changes.
   keepUnwritten(): void;
-  // For what only keeps the ticket up to date: Kaneo refusing it for good is a note.
-  tryToWrite(changes: Partial<CardStory>): Promise<void>;
+  // For what only keeps the ticket up to date: Kaneo refusing it for good is a note. Gives whether it was written.
+  tryToWrite(changes: Partial<CardStory>): Promise<boolean>;
   // On the ticket alone: the story's file may hold what a failed write still has to put there.
   sayMeanwhile(now: string): Promise<void>;
   showRole(role: Role): Promise<void>;
@@ -57,9 +57,11 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     async tryToWrite(changes) {
       try {
         await write(changes);
+        return true;
       } catch (err) {
         if (failureForTheWatcher(err) !== null) throw err;
         options.noteOnce(`${card.ticket} watch: note — its comments are not up to date: ${reasonOf(err, options)}`);
+        return false;
       }
     },
     async sayMeanwhile(now) {
