@@ -3,6 +3,7 @@ import { fencedText } from '../markdown.ts';
 export type Entry = { separator: string; lead: string | null; continued: string; passages: Passage[] };
 export type Passage = { text: string; isFenced: boolean };
 
+const GOES_ON = '\nContinued in the next part.';
 const LAST_ONE_UNIT_CHARACTER = 0xffff;
 
 export function partsThatFit(entries: readonly Entry[], room: number): string[] {
@@ -10,10 +11,14 @@ export function partsThatFit(entries: readonly Entry[], room: number): string[] 
   for (const entry of entries) {
     const text = [...(entry.lead === null ? [] : [entry.lead]), ...entry.passages.map(passageText)].join('\n');
     const lastPart = parts.at(-1);
-    const joined = `${lastPart}${entry.separator}${text}`;
-    if (lastPart !== undefined && joined.length <= room) parts[parts.length - 1] = joined;
-    else if (text.length <= room) parts.push(text);
-    else parts.push(...cutEntry(entry, room));
+    const addition = `${entry.separator}${text}`;
+    if (lastPart !== undefined && lastPart.length + addition.length <= room) {
+      parts[parts.length - 1] = `${lastPart}${addition}`;
+    } else if (text.length <= room) {
+      parts.push(text);
+    } else {
+      parts.push(...cutEntry(entry, room));
+    }
   }
   return parts;
 }
@@ -26,14 +31,14 @@ function cutEntry({ lead, continued, passages }: Entry, room: number): string[] 
     let rest = text;
     while (rest !== '') {
       const separator = hasPiece ? '\n' : '';
-      const roomLeft = room - part.length - separator.length;
+      const roomLeft = room - part.length - separator.length - GOES_ON.length;
       const piece = longestPiece({ text: rest, isFenced }, roomLeft, !hasPiece);
       if (piece !== '') {
         part += `${separator}${passageText({ text: piece, isFenced })}`;
         rest = rest.slice(piece.length);
         hasPiece = true;
       } else if (hasPiece) {
-        finished.push(part);
+        finished.push(`${part}${GOES_ON}`);
         part = `${continued}\n`;
         hasPiece = false;
       } else {

@@ -1,6 +1,5 @@
 export type Link = { name: string; url: string };
-// Null when a step has no cost to show, such as a role starting. A null `usd` is a cost nobody knows.
-export type StepCost = { usd: number | null } | null;
+export type StepCost = number | 'unknown' | 'none';
 export type CardStory = {
   startedAt: number;
   prUrl: string | null;

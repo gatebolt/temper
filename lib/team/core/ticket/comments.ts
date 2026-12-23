@@ -104,13 +104,13 @@ function nowText({ now, next, prUrl }: CardStory): string {
 }
 
 function stepCost(cost: StepCost): string[] {
-  if (cost === null) return [];
-  return [cost.usd === null ? 'cost unknown' : dollars(cost.usd)];
+  if (cost === 'none') return [];
+  return [cost === 'unknown' ? 'cost unknown' : dollars(cost)];
 }
 
 function totalCost(steps: CardStory['steps']): string {
-  const total = dollars(steps.reduce((sum, { cost }) => sum + (cost?.usd ?? 0), 0));
-  return steps.some(({ cost }) => cost?.usd === null) ? `at least ${total}` : total;
+  const total = dollars(steps.reduce((sum, { cost }) => sum + (typeof cost === 'number' ? cost : 0), 0));
+  return steps.some(({ cost }) => cost === 'unknown') ? `at least ${total}` : total;
 }
 
 function dollars(amount: number): string {
@@ -122,7 +122,7 @@ function notesSection({ startedAt, notes }: CardStory): Section {
     title: '✉️ **NOTES**',
     explanation: `What temper told each role, in full. ${TIMES}`,
     entries: notes.map(({ at, to, text, links }) =>
-      messageEntry(`${timeOf(at, startedAt)}, to ${to}`, text, 'no note', linkPassages(links)),
+      messageEntry(`${timeOf(at, startedAt)}, to ${to}`, text, 'note', linkPassages(links)),
     ),
   };
 }
@@ -132,7 +132,7 @@ function reportsSection({ startedAt, reports }: CardStory): Section {
     title: '📄 **REPORTS**',
     explanation: `What each role wrote back, in full, and how its session ended. ${TIMES}`,
     entries: reports.map(({ at, from, text, ending, links }) =>
-      messageEntry(`${timeOf(at, startedAt)}, from ${from}`, text, 'no report', [
+      messageEntry(`${timeOf(at, startedAt)}, from ${from}`, text, 'report', [
         ...endingPassages(ending),
         ...linkPassages(links),
       ]),
@@ -140,13 +140,11 @@ function reportsSection({ startedAt, reports }: CardStory): Section {
   };
 }
 
-function messageEntry(name: string, text: string | null, whenMissing: string, details: Passage[]): Entry {
-  return {
-    separator: BLANK_LINE,
-    lead: text === null ? `${name}: ${whenMissing}` : `${name}:`,
-    continued: continuedLine(name),
-    passages: text === null ? details : [{ text, isFenced: true }, ...details],
-  };
+function messageEntry(name: string, text: string | null, kind: 'note' | 'report', details: Passage[]): Entry {
+  const entry = { separator: BLANK_LINE, continued: continuedLine(name) };
+  if (text === null) return { ...entry, lead: `${name}: no ${kind}`, passages: details };
+  if (text.trim() === '') return { ...entry, lead: `${name}: empty ${kind}`, passages: details };
+  return { ...entry, lead: `${name}:`, passages: [{ text, isFenced: true }, ...details] };
 }
 
 function plainEntry(separator: string, name: string, text: string): Entry {

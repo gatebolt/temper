@@ -62,9 +62,9 @@ test('STATUS says who works now, what is next, what each step came to and the co
     next: 'the Tech writer',
     prUrl: 'https://github.test/pull/7',
     steps: [
-      { at: at(10, 3), text: 'Architect finished: 3 files to change.', cost: { usd: 0.36 } },
-      { at: at(10, 9), text: 'Engineer finished task 1.', cost: { usd: 0.49 } },
-      { at: at(10, 10), text: 'Reviewer started task 1', cost: null },
+      { at: at(10, 3), text: 'Architect finished: 3 files to change.', cost: 0.36 },
+      { at: at(10, 9), text: 'Engineer finished task 1.', cost: 0.49 },
+      { at: at(10, 10), text: 'Reviewer started task 1', cost: 'none' },
     ],
   });
   const lines = onlyText('STATUS', story).split('\n');
@@ -87,9 +87,9 @@ test('STATUS leaves the pull request out until there is one, and says when nothi
 });
 
 test('an unknown cost is named, and the total becomes a least amount', () => {
-  const steps = [
-    { at: at(10, 3), text: 'Architect finished.', cost: { usd: 0.36 } },
-    { at: at(10, 9), text: 'Tech lead stopped.', cost: { usd: null } },
+  const steps: CardStory['steps'] = [
+    { at: at(10, 3), text: 'Architect finished.', cost: 0.36 },
+    { at: at(10, 9), text: 'Tech lead stopped.', cost: 'unknown' },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
   assert.match(text, /^- 10:09 Tech lead stopped\. cost unknown$/m);
@@ -97,9 +97,9 @@ test('an unknown cost is named, and the total becomes a least amount', () => {
 });
 
 test('a session that cost nothing says $0.00, and the total stays exact', () => {
-  const steps = [
-    { at: at(10, 2), text: 'Architect started', cost: null },
-    { at: at(10, 3), text: 'Architect finished.', cost: { usd: 0 } },
+  const steps: CardStory['steps'] = [
+    { at: at(10, 2), text: 'Architect started', cost: 'none' },
+    { at: at(10, 3), text: 'Architect finished.', cost: 0 },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
   assert.match(text, /^- 10:02 Architect started$/m);
@@ -108,9 +108,9 @@ test('a session that cost nothing says $0.00, and the total stays exact', () => 
 });
 
 test('a time on a later day than the start carries its date', () => {
-  const steps = [
-    { at: at(23, 59), text: 'Architect finished.', cost: { usd: 0 } },
-    { at: at(0, 5, 24), text: 'Tech lead finished.', cost: { usd: 0 } },
+  const steps: CardStory['steps'] = [
+    { at: at(23, 59), text: 'Architect finished.', cost: 0 },
+    { at: at(0, 5, 24), text: 'Tech lead finished.', cost: 0 },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
   assert.match(text, /a time without a date is on the day the build started/);
@@ -175,6 +175,16 @@ test('REPORTS gives each report in full, how its session ended and its files', (
   );
 });
 
+test('an empty note or report is called empty, not shown as a blank block', () => {
+  const notes = [{ at: at(10, 2), to: 'QA', text: '', links: [START_MESSAGE] }];
+  const story = storyWith({ notes, reports: [report('', { links: [LOG] }), report(' \n')] });
+  const reportsText = onlyText('REPORTS', story);
+  assert.match(onlyText('NOTES', story), /^10:02, to QA: empty note\nAttached: /m);
+  assert.match(reportsText, /^10:04, from the Architect: empty report\nAttached: /m);
+  assert.ok(reportsText.endsWith('\n\n10:04, from the Architect: empty report'));
+  assert.doesNotMatch(reportsText, /```/);
+});
+
 const LONG_REPORTS: Record<string, string> = {
   'of 25,000 characters': 'a finding on this line\n'.repeat(1_087).slice(0, 25_000),
   'full of code fences': '```ts\nconst a = 1;\n```\n'.repeat(1_100),
@@ -194,6 +204,22 @@ for (const [name, text] of Object.entries(LONG_REPORTS)) {
     for (const piece of pieces) assert.equal(Buffer.from(piece).toString(), piece, 'a character was cut in half');
   });
 }
+
+test('each part of a cut entry says it goes on, except the last', () => {
+  const reports = [report('word\n'.repeat(5_000), { links: [LOG] }), report('done')];
+  const texts = textsOf('REPORTS', storyWith({ reports }));
+  assertAllFit(texts, ROOM);
+  assert.ok(texts.length > 2);
+  for (const text of texts.slice(0, -1))
+    assert.ok(text.endsWith('\n```\nContinued in the next part.'), text.slice(-60));
+  assert.doesNotMatch(texts.at(-1) ?? '', /Continued in the next part/);
+});
+
+test('a part that ends between two entries does not say it goes on', () => {
+  const texts = textsOf('REPORTS', storyWith({ reports: [report('a'.repeat(6_000)), report('b'.repeat(6_000))] }));
+  assert.equal(texts.length, 2);
+  assert.doesNotMatch(texts.join('\n'), /Continued in the next part/);
+});
 
 test('a long report is cut at line ends, and later parts say whose it is', () => {
   const line = 'a finding on this line\n';
@@ -241,7 +267,7 @@ test('STATUS goes on in further parts when its steps do not fit in one', () => {
   const steps = Array.from({ length: 40 }, (_, index) => ({
     at: at(11, index),
     text: `Step ${index} finished.`,
-    cost: { usd: 0.1 },
+    cost: 0.1,
   }));
   const texts = textsOf('STATUS', storyWith({ steps }), room);
   assertAllFit(texts, room);
