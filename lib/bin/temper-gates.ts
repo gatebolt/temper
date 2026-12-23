@@ -3,14 +3,14 @@
 // --result-file writes {"result":"pass"|"fail"|"timeout","command":<the gate that failed, or null>} as JSON once
 // the gates have run; the human lines on stdout are not for parsing.
 // Exit 0 every gate passed, 1 a gate failed, 124 a gate timed out, 2 the gates could not run (bad arguments,
-// uncommitted changes with --fresh, no fresh clone, no Gates: line), 129/130/143 stopped by SIGHUP/SIGINT/SIGTERM.
+// uncommitted changes with --fresh, no fresh clone, no Gates: line or one that names no command), 129/130/143 stopped by SIGHUP/SIGINT/SIGTERM.
 import { spawn } from 'node:child_process';
 import type { ChildProcessByStdio } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { GATE_FAILED, GATE_TIMED_OUT, GATE_TIMEOUT_MS, gatesValue, gateCommands } from '../temper-md.ts';
+import { GATE_FAILED, GATE_TIMED_OUT, GATE_TIMEOUT_MS, NAMES_NO_COMMAND, gatesValue, gateCommands } from '../temper-md.ts';
 import { removeComposeProject, PROJECT_NAME } from '../docker-cleanup.ts';
 import { KILL_GRACE_MS, RUN_ID_VAR, newRunId, reapRun } from '../reap.ts';
 import { isolatedGitEnv, runGit } from '../safe-git.ts';
@@ -71,6 +71,10 @@ if (value === undefined) {
   if (value === null) { removeFresh(); fail('no Gates: line in .claude/temper.md'); }
 }
 const commands = gateCommands(value);
+if (commands === null) {
+  removeFresh();
+  fail(`${flags.gates === undefined ? 'the Gates: line in .claude/temper.md' : 'the --gates value'} ${NAMES_NO_COMMAND}`);
+}
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('TEMPER_KANEO_')));
 if (composeProject) env.COMPOSE_PROJECT_NAME = composeProject;

@@ -1,5 +1,5 @@
 import type { GitHost } from '../githost/github.ts';
-import { gateCommands, gatesValue, installValue } from '../temper-md.ts';
+import { gateCommands, gatesValue, installValue, NAMES_NO_COMMAND } from '../temper-md.ts';
 import { committedFile } from './card-branch.ts';
 import type { Refusal } from './core/types.ts';
 
@@ -18,6 +18,10 @@ export function readRepoSettings(host: GitHost, main: string): RepoSettings | Re
   if (!install) return refuse(`"- Install:" line in ${TEMPER_MD}`);
   const gates = gatesValue(temperMd);
   if (gates === null) return refuse(`"- Gates:" line in ${TEMPER_MD}`);
+  const commands = gateCommands(gates);
+  if (commands === null) {
+    return { refused: `${host.repo}: the "- Gates:" line in ${TEMPER_MD} on ${main} ${NAMES_NO_COMMAND}` };
+  }
   if (fileOnGithub(QA_FILE) === null) return refuse(QA_FILE);
-  return { install: install === 'none' ? null : install, gates: gateCommands(gates) };
+  return { install: install === 'none' ? null : install, gates: commands };
 }

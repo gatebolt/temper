@@ -193,6 +193,25 @@ test('a red gate sends a ticket back with Land failed', async () => {
   assert.equal(t.scratchLeft(), false);
 });
 
+test("an empty Gates: line on main blocks the card, and no gate runs", async () => {
+  const t = await setup({ gates: '' });
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /the Gates: line on main names no command: write "- Gates: none" for no gates/);
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'nothing is pushed');
+});
+
+test("a card that empties its own Gates: line is sent back, and nothing is pushed", async () => {
+  const t = await setup();
+  commitFile(t.worktree, '.claude/temper.md', '# temper\n\n- Gates:\n', 'drop the gates');
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /the card's Gates: line names no command: write "- Gates: none" for no gates/);
+  assert.equal((await t.getCard()).column, 'In Progress');
+  assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'nothing is pushed');
+});
+
 test('the gates get the scratch clone, main\'s Gates: line and a compose project, and never the Kaneo token',
   async () => {
   const t = await setup();

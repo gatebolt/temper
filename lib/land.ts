@@ -15,7 +15,7 @@ import {
   cloneProblem, distrustedConfig, gitHead, globalGitConfig, isolatedGitEnv, requireRepoPath, runGit, safeGit as git,
   ticketBranches, withoutSecrets, worktreesDirProblem,
 } from './safe-git.ts';
-import { GATE_FAILED, GATE_TIMED_OUT, gatesValue } from './temper-md.ts';
+import { GATE_FAILED, GATE_TIMED_OUT, NAMES_NO_COMMAND, gateCommands, gatesValue } from './temper-md.ts';
 import { sectionOf } from './description.ts';
 import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
@@ -108,6 +108,7 @@ function gatesOnMain(scratch: string, main: string | null) {
   }
   const gates = gatesValue(text);
   if (gates === null) throw new Refusal(`no Gates: line on ${main}`, COLUMN.blocked);
+  if (gateCommands(gates) === null) throw new Refusal(`the Gates: line on ${main} ${NAMES_NO_COMMAND}`, COLUMN.blocked);
   return gates;
 }
 
@@ -115,7 +116,9 @@ function gatesOnCard(scratch: string) {
   let size;
   try { size = Number(scratchGit(scratch, ['cat-file', '-s', 'HEAD:.claude/temper.md'])); } catch { return null; }
   if (size > TEMPER_MD_MAX) throw new Refusal('the card makes .claude/temper.md bigger than 64 KiB');
-  return gatesValue(scratchGit(scratch, ['cat-file', 'blob', 'HEAD:.claude/temper.md']));
+  const gates = gatesValue(scratchGit(scratch, ['cat-file', 'blob', 'HEAD:.claude/temper.md']));
+  if (gates !== null && gateCommands(gates) === null) throw new Refusal(`the card's Gates: line ${NAMES_NO_COMMAND}`);
+  return gates;
 }
 
 // More than one branch per ticket is the user's to sort out.

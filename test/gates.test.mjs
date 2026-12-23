@@ -88,6 +88,19 @@ test('temper-gates with Gates: none passes with no commands', async () => {
   assert.equal(r.stdout, '');
 });
 
+test('a Gates line that names no command is refused, from the file and from --gates', async () => {
+  for (const [cwd, extra, where] of [
+    [await scratch(''), [], 'the Gates: line in .claude/temper.md'],
+    [await scratch(';'), [], 'the Gates: line in .claude/temper.md'],
+    [await scratch('true'), ['--gates', ''], 'the --gates value'],
+    [await scratch('true'), ['--gates', ' ; '], 'the --gates value'],
+  ]) {
+    const r = await gates(cwd, extra);
+    assert.equal(r.code, 2, r.stdout + r.stderr);
+    assert.equal(r.stderr, `temper-gates: ${where} names no command: write "- Gates: none" for no gates\n`);
+  }
+});
+
 test('--gates runs the given line instead of the cwd\'s Gates line', async () => {
   const cwd = await scratch('true');
   const r = await gates(cwd, ['--gates', 'touch given; false']);
@@ -183,6 +196,15 @@ test('--fresh: gates that pass only on what is not committed fail before landing
   assert.equal(r.code, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /^card: gates — test -d node_modules: fail/m);
   assert.deepEqual(readdirSync(tmp), [], 'the fresh clone is removed');
+});
+
+test('--fresh: an empty Gates line is refused and the fresh clone is removed', async () => {
+  const repo = await repoNeedingInstall('');
+  const tmp = await tmpFor();
+  const r = await gates(repo, ['--fresh'], freshEnv(tmp));
+  assert.equal(r.code, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /names no command/);
+  assert.deepEqual(readdirSync(tmp), []);
 });
 
 test('--fresh runs the committed Gates line, so a line that installs first passes', async () => {

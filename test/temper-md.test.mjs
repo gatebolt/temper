@@ -21,5 +21,9 @@ test('an empty value is empty: it never takes the next line', () => {
   for (const [name, valueOf] of Object.entries(fields)) {
     for (const end of ['\n- Next: rm -rf x\n', '  \r\n\r\n- Next: x\r\n', '']) assert.equal(valueOf(`- ${name}:${end}`), '', name);
   }
-  assert.deepEqual(gateCommands(gatesValue('- Gates:\n- Verify: none\n')), []);
+  assert.equal(gateCommands(gatesValue('- Gates:\n- Verify: none\n')), null);
+});
+
+test('a Gates: value that names no command is not the same as none', () => {
+  for (const value of ['', '  ', ';', '; ;', ' ; ; ']) assert.equal(gateCommands(value), null, JSON.stringify(value));
 });

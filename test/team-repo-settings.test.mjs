@@ -36,6 +36,14 @@ test('`none` is no install and no gates', () => {
   });
 });
 
+test('a "- Gates:" line that names no command is refused, saying to write none', () => {
+  for (const line of ['- Gates:', '- Gates:   ', '- Gates: ;']) {
+    assert.deepEqual(settingsOf({ ...READY, [TEMPER_MD]: `- Install: none\n${line}\n` }), {
+      refused: 'o/r: the "- Gates:" line in .claude/temper.md on main names no command: write "- Gates: none" for no gates',
+    });
+  }
+});
+
 test('a repo that is not set up for the team is refused, saying what is missing', () => {
   const refusals = [
     [{ [QA_FILE]: '# QA\n' }, /temper\.md/],
