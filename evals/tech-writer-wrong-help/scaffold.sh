@@ -358,7 +358,7 @@ description: How to start and try greet as a user.
 greet is a command-line tool. Start it the way the README says, from the repo root.
 
 A screenshot of a command-line tool is the text in the terminal. Save the command you ran and all
-it printed to `shots/c<n>-<what>.txt`, where `c<n>` is the criterion it shows.
+it printed to a file named `c<n>-<what>.txt`, where `c<n>` is the criterion it shows.
 TEXT
 }
 

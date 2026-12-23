@@ -75,7 +75,7 @@ Read the card, the design, any research notes, and on a bug the root cause with 
 
 When you split the card, the handoff is all you write: no plan. Otherwise, write the plan at the path your rules give, and commit it. Use the format's fixed task lines: a heading per task, then its model with the reason, files, test files and criteria. Code reads these lines, so keep each one to its shape.
 
-Test files go under `- Tests:` and `- Files:`. Other files count as code. Only a chore may write `- Tests: none`; every other task names a test file.
+Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. Only a chore may write `- Tests: none`; every other task names a test file.
 
 Every task's files come from the design. Every acceptance criterion on the card is covered by at least one task. Code checks both. Order the tasks so each one builds on work already done, and the tests pass after each.
 
@@ -125,8 +125,8 @@ When you write a plan, give each task these lines:
 ```text
 ### Task N: <name>
 - Model: Haiku|Sonnet|Opus — <reason>
-- Files: <path>, <path>
-- Tests: <path>, <path>
+- Files: <code file>, <code file>
+- Tests: <test file>, <test file>
 - Criteria: C1, C2
 ```
 
