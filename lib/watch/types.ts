@@ -3,13 +3,10 @@ import type { GitHost } from '../githost/github.ts';
 import type { Client } from '../kaneo.ts';
 import type { KeyManager } from '../keys.ts';
 import type { readBotLogin } from '../keyfile.ts';
-import type { landCard } from '../land.ts';
 import type { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
-import type { CardBuild } from '../team/card-build.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
-import type { upkeepPr } from '../upkeep.ts';
 import type { WatchList } from '../watch-list.ts';
 import type { WatchSettings } from './settings.ts';
 
@@ -26,27 +23,6 @@ export type Limits = {
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
 
-export type WatchOptions = {
-  hostFor?: (repo: string) => GitHost;
-  pluginDir?: string;
-  // The version of the code that runs, null when it couldn't be read; left out, it is read from pluginDir.
-  version?: string | null;
-  claude?: string;
-  signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv;
-  home?: string;
-  limits?: Partial<Limits>;
-  pollMs?: () => number;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  land?: typeof landCard;
-  upkeep?: typeof upkeepPr;
-  platform?: string;
-  npm?: string;
-  fetch?: typeof globalThis.fetch;
-  perMinute?: number;
-};
-
 export type Options = {
   watch: WatchList;
   // Null until the watcher has signed in as the bot.
@@ -61,8 +37,6 @@ export type Options = {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   hostFor: (repo: string) => GitHost;
-  land: typeof landCard;
-  upkeep: typeof upkeepPr;
   signal?: AbortSignal;
   npm?: string;
   limits: Limits;
@@ -90,6 +64,22 @@ export type Ctx = {
   cards: Card[];
   dirty?: boolean;
   refused?: boolean;
+};
+
+export type CardBuild = {
+  readonly card: Card;
+  readonly claimedOn: Ctx;
+  backUp(): Promise<void>;
+  tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
+  stop(ctx: Ctx, happened: string): Promise<void>;
+  // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
+  letGo(ctx: Ctx, why: string): Promise<void>;
+  // Whether a role or an install, or anything one of them started, is still there.
+  isRunning(): boolean;
+  isFinished(): boolean;
+  // Whether the card is finished and nothing that it started is left.
+  isOver(): boolean;
+  current(): CurrentCard;
 };
 
 export type Memo = {

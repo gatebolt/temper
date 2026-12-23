@@ -12,10 +12,10 @@ import {
   WatchRefused,
   resolveClaude,
 } from './watch/refusals.ts';
-import type { Memo, Options, WatchOptions } from './watch/types.ts';
+import type { Memo, Options } from './watch/types.ts';
 import { dropBuildIfOver, stopBuild } from './watch/building.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
-import { memoOf, resolveOptions } from './watch/options.ts';
+import { memoOf, resolveOptions, type WatchOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';

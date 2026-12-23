@@ -4,7 +4,8 @@ import type { PrStore } from '../prs.ts';
 import { landingEntry } from '../time-cost.ts';
 import { LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
-import type { Ctx, CycleOptions, Memo } from './types.ts';
+import type { PullRequestOptions } from './options.ts';
+import type { Ctx, Memo } from './types.ts';
 import { setCurrent } from './status.ts';
 import { loadCardState } from './card-state.ts';
 import { cardSpeaker } from './card-speaker.ts';
@@ -18,7 +19,7 @@ function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean;
   return result.ok ? 'landed' : `failed: ${result.reason}`;
 }
 
-export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
+export async function landAll(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   const prs = prStore(o.paths.prs);
   const isLeftToLanding = (card: Card) =>
     card.type !== null && card.labels.includes(LABEL.readyToLand) && card.id !== m.build?.card.id;
@@ -30,7 +31,7 @@ export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
 }
 
 // Lands one card; returns whether its time entry was logged.
-async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card) {
+async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card) {
   let logged = false;
   const log = async (start: number, how: string) => {
     logged = true;

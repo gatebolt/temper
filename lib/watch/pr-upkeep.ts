@@ -3,6 +3,7 @@ import type { Card } from '../board.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
+import type { PullRequestOptions } from './options.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 import { sessionsOf } from './card-state.ts';
 import { forbidden, isForbidden } from './forbidden.ts';
@@ -22,7 +23,7 @@ type Failure = NonNullable<PrRecord['failure']>;
 
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
-export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
+export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
   const prs = prStore(o.paths.prs);
   for (let rec of prs.all()) {
     const ctx = ctxs.find((c) => c.projectId === rec.projectId);
@@ -36,7 +37,7 @@ export async function upkeepAll(o: CycleOptions, m: Memo, ctxs: Ctx[]) {
   }
 }
 
-async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord) {
+async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord) {
   const did = await o.upkeep({
     rec,
     sessions: sessionsOf(o, ctx, rec.cardId),

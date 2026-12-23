@@ -1,12 +1,11 @@
 import type { Card } from '../board.ts';
-import type { CardBuild } from '../team/card-build.ts';
 import { claimCard } from '../team/claim.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { pickAcross } from '../workflow.ts';
 import { onBoard } from './forbidden.ts';
 import { asPicked, writeStatus } from './status.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
-import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
+import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
 
 // 'ran': there is more to do at once. 'working': a card is being built, and the next poll looks at it again.
 export type CycleStatus = 'ran' | 'working' | 'idle';

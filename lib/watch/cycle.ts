@@ -1,10 +1,10 @@
 import { COLUMN } from '../workflow.ts';
 import { claimNext, dropBuildIfOver, tickBuild, type CycleStatus } from './building.ts';
 import { resolveClaude } from './refusals.ts';
-import type { Ctx, CycleOptions, Memo, Options, WatchOptions } from './types.ts';
+import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import { writeStatus } from './status.ts';
 import { startKeys } from './bot-keys.ts';
-import { memoOf, resolveOptions } from './options.ts';
+import { memoOf, resolveOptions, type PullRequestOptions, type WatchOptions } from './options.ts';
 import { resetAnswered } from './card-state.ts';
 import { onBoard } from './forbidden.ts';
 import { handBackLeftovers } from './assignment.ts';
@@ -44,7 +44,7 @@ async function respondToBoardMoves(o: CycleOptions, ctx: Ctx) {
 }
 
 // Each step sees the board as the one before it left it.
-async function settleBoard(o: CycleOptions, m: Memo, ctx: Ctx) {
+async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   await refreshIfDirty(ctx);
   await landAll(o, m, ctx);
   await refreshIfDirty(ctx);
@@ -56,7 +56,7 @@ async function settleBoard(o: CycleOptions, m: Memo, ctx: Ctx) {
   await handBackLeftovers(o, ctx);
 }
 
-async function cycle(o: CycleOptions, m: Memo): Promise<CycleStatus> {
+async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   o.noteOnce = (line: string) => {
     if (!m.noted.has(line)) o.post(line);
     m.noted.add(line);
@@ -96,7 +96,7 @@ async function cycle(o: CycleOptions, m: Memo): Promise<CycleStatus> {
 
 export async function runCycle(opts: WatchOptions): Promise<CycleStatus> {
   const m = memoOf(opts);
-  const o = resolveOptions(opts, m) as CycleOptions;
+  const o = resolveOptions(opts, m) as PullRequestOptions;
   // Before Kaneo is asked anything: the commits go to GitHub although it may be down.
   await m.build?.backUp();
   const claude = resolveClaude(opts.claude, o.env);

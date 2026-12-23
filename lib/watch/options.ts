@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendEvent } from '../events.ts';
-import { githubHost } from '../githost/github.ts';
+import { githubHost, type GitHost } from '../githost/github.ts';
 import { TREE_LIMIT_BYTES } from '../agent-tree.ts';
 import { landCard } from '../land.ts';
 import { mirrorDir, statePaths } from '../paths.ts';
@@ -13,8 +13,30 @@ import { readVersion } from '../version.ts';
 import { readWatchSettings } from './settings.ts';
 import type { WatchSettings } from './settings.ts';
 import { WatchRefused } from './refusals.ts';
-import type { KaneoUntil, Limits, Memo, Options, WatchOptions } from './types.ts';
+import type { CycleOptions, KaneoUntil, Limits, Memo, Options } from './types.ts';
 import { githubStampOf, readGithubTokens } from './github-tokens.ts';
+
+type PullRequestSteps = { land: typeof landCard; upkeep: typeof upkeepPr };
+export type PullRequestOptions = CycleOptions & PullRequestSteps;
+
+export type WatchOptions = Partial<PullRequestSteps> & {
+  hostFor?: (repo: string) => GitHost;
+  pluginDir?: string;
+  // The version of the code that runs, null when it couldn't be read; left out, it is read from pluginDir.
+  version?: string | null;
+  claude?: string;
+  signal?: AbortSignal;
+  env?: NodeJS.ProcessEnv;
+  home?: string;
+  limits?: Partial<Limits>;
+  pollMs?: () => number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  platform?: string;
+  npm?: string;
+  fetch?: typeof globalThis.fetch;
+  perMinute?: number;
+};
 
 const ROOT = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', '..');
 // How long a watcher that is told to stop may go on talking to Kaneo. Its unit gives it 90 seconds for all it does then.
@@ -109,7 +131,7 @@ function bindToMemo(o: Options, m: Memo) {
   o.post = (line: string) => appendEvent(line, { home: o.home, secrets: o.secrets() });
 }
 
-export function resolveOptions(opts: WatchOptions, m: Memo): Options {
+export function resolveOptions(opts: WatchOptions, m: Memo): Options & PullRequestSteps {
   const env = opts.env ?? process.env;
   const home = opts.home ?? os.homedir();
   const settings = settingsOrRefusal(home, m);
@@ -125,7 +147,7 @@ export function resolveOptions(opts: WatchOptions, m: Memo): Options {
     upkeep: upkeepPr,
     ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     limits: limitsFrom(opts.limits, settings),
-  } as Options;
+  } as Options & PullRequestSteps;
   o.watch = settings.watch;
   o.paths = statePaths(home);
   bindToMemo(o, m);

@@ -1,7 +1,7 @@
 import type { Card } from '../board.ts';
 import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
-import type { Ctx, CurrentCard, CycleOptions, Memo } from '../watch/types.ts';
+import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { backup } from './backup.ts';
 import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
@@ -22,21 +22,6 @@ import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
-export type CardBuild = {
-  readonly card: Card;
-  readonly claimedOn: Ctx;
-  backUp(): Promise<void>;
-  tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
-  stop(ctx: Ctx, happened: string): Promise<void>;
-  // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
-  letGo(ctx: Ctx, why: string): Promise<void>;
-  // Whether a role or an install, or anything one of them started, is still there.
-  isRunning(): boolean;
-  isFinished(): boolean;
-  // Whether the card is finished and nothing that it started is left.
-  isOver(): boolean;
-  current(): CurrentCard;
-};
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
 
 const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running'];
