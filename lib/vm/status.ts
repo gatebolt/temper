@@ -40,8 +40,9 @@ import type { UpdateOutcome } from './update-outcome.ts';
 
 const EVENTS = 10;
 
-const PR_STATES: Record<StatusFile['prs'][number]['phase'], string> = {
-  building: 'being built',
+type OpenPr = StatusFile['prs'][number];
+
+const PR_STATES: Record<Exclude<OpenPr['phase'], 'building'>, string> = {
   ci: 'waiting for CI',
   review: 'waiting for your review',
   blocked: 'needs you: its card is Blocked',
@@ -150,6 +151,13 @@ function building(vm: Vm, current: Partial<CurrentCard> | null | undefined, stat
   return `${current.ticket}${phase ? ` (${phase})` : ''}${minutesSince(vm, current.startedAt)}`;
 }
 
+function prState({ ticket, phase }: OpenPr, ticketBeingBuilt: string | undefined, blocked: readonly string[]) {
+  if (phase !== 'building') return PR_STATES[phase] ?? phase;
+  if (ticket === null) return 'a draft';
+  if (blocked.includes(ticket)) return 'a draft; its card is Blocked';
+  return ticket === ticketBeingBuilt ? 'being built' : 'a draft';
+}
+
 function printNow(vm: Vm, state: ServiceState | null) {
   const report: Partial<StatusFile> | null = readStatus(vm);
   const at = state !== 'running' && report?.updatedAt;
@@ -164,7 +172,10 @@ function printNow(vm: Vm, state: ServiceState | null) {
   line('Building:', building(vm, report.current, state));
   line('Next:', queue.join(', ') || 'nothing');
   if (!prs.length) line('Open PRs:', 'none');
-  prs.forEach((pr, n) => line(n ? '' : 'Open PRs:', `${pr.ticket ?? pr.url}, ${PR_STATES[pr.phase] ?? pr.phase}`));
+  const ticketBeingBuilt = state === 'stopped' ? undefined : report.current?.ticket;
+  prs.forEach((pr, n) =>
+    line(n ? '' : 'Open PRs:', `${pr.ticket ?? pr.url}, ${prState(pr, ticketBeingBuilt, blocked)}`),
+  );
   line('Blocked:', blocked.join(', ') || 'none');
   if (paused.length) line('Paused:', paused.join(', '));
 }

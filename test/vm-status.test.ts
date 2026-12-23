@@ -1391,6 +1391,36 @@ test('what is open, in plain words', async () => {
   );
 });
 
+describe('a draft whose card is only half built', { concurrency: 4 }, () => {
+  const draft = { ticket: 'LINK-33', url: 'https://github.com/a/b/pull/3', phase: 'building' };
+  const building = { ticket: 'LINK-33', phase: 'the Engineer', startedAt: '2026-12-17T11:48:00.000Z' };
+  const openPrs = async (report: object, changeVm?: (t: Awaited<ReturnType<typeof healthy>>) => void) => {
+    const t = await healthy();
+    t.report({ ...REPORT, blocked: [], prs: [draft], ...report });
+    changeVm?.(t);
+    return nowOf((await status(t)).text).match(/Open PRs: +(.*)/)![1];
+  };
+
+  test('it is being built while the watcher builds its card', async () => {
+    assert.equal(await openPrs({ current: building }), 'LINK-33, being built');
+  });
+
+  test('it says that its card is Blocked', async () => {
+    assert.equal(await openPrs({ current: null, blocked: ['LINK-33'] }), 'LINK-33, a draft; its card is Blocked');
+  });
+
+  test('it is only a draft when the watcher is not at its card', async () => {
+    assert.equal(await openPrs({ current: null }), 'LINK-33, a draft');
+  });
+
+  test('it is only a draft once the watcher is stopped', async () => {
+    const stop = (t: Awaited<ReturnType<typeof healthy>>) => {
+      t.state.active = 'inactive';
+    };
+    assert.equal(await openPrs({ current: building }, stop), 'LINK-33, a draft');
+  });
+});
+
 test('the last ten events, newest first, without control characters', async () => {
   const t = await healthy();
   const many = Array.from({ length: 3000 }, (_, n) => `2026-12-16T09:00:00.000Z LINK-1 build: line ${n} \x1b[2J…`);
