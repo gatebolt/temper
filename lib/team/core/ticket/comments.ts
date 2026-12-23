@@ -23,6 +23,7 @@ export type EndedFacts = {
 type Section = { title: string; explanation: string; entries: Entry[] };
 
 const BLANK_LINE = '\n\n';
+const LATER_PART = ', part ';
 const HIGHEST_PART_NUMBER = 9_999;
 const UNKNOWN = 'unknown';
 const TIMES = 'Times are UTC; a time without a date is on the day the build started.';
@@ -31,6 +32,10 @@ export function ticketComments(story: CardStory, room: number): TicketComment[] 
   return [statusSection(story), notesSection(story), reportsSection(story)].flatMap((section) =>
     sectionComments(section, story.startedAt, room),
   );
+}
+
+export function isLaterPartOf(heading: string, line: string): boolean {
+  return line.startsWith(`${heading}${LATER_PART}`) && /^\d+$/.test(line.slice(heading.length + LATER_PART.length));
 }
 
 export function sessionEnding(ended: EndedFacts): string[] {
@@ -169,7 +174,7 @@ function linkPassages(links: readonly Link[]): Passage[] {
 
 function sectionComments({ title, explanation, entries }: Section, startedAt: number, room: number): TicketComment[] {
   const headingOf = (part: number) =>
-    `${title} — build started ${dateAndTime(startedAt)} UTC${part === 1 ? '' : `, part ${part}`}`;
+    `${title} — build started ${dateAndTime(startedAt)} UTC${part === 1 ? '' : `${LATER_PART}${part}`}`;
   const commentOf = (body: string, part: number): TicketComment => {
     const heading = headingOf(part);
     return { heading, text: `${heading}\n${explanation}${BLANK_LINE}${body}` };

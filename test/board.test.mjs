@@ -351,6 +351,50 @@ test('card-comments lists a card\'s comments, ours and hand-written', async () =
   assert.deepEqual(listed.map((c) => c.content), ['by hand', '🔧 temper: ours']);
 });
 
+test('card-comment prints null', async () => {
+  await seedColumns();
+  const t = seed('Done');
+  const r = await run('card-comment', { ref: `#${t.number}`, markdown: 'ours' });
+  assert.equal(r.stdout, 'null\n');
+});
+
+function boardInProcess(events) {
+  const client = createClient({ url: fake.url, token });
+  return createBoard({ client, projectId: project.id, workspaceId: 'ws1', events: (line) => events.push(line) });
+}
+
+test('a comment can be edited by the id it was given, with its marker and no event line', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  const events = [];
+  const board = boardInProcess(events);
+  await board.comment(t.id, 'another');
+  const { id } = await board.comment(t.id, 'before');
+  await board.editComment(id, 'after');
+  assert.deepEqual(fake.state.comments.map((c) => c.content), ['🔧 temper: another', '🔧 temper: after']);
+  assert.deepEqual(events, ['KAN-1 board: commented', 'KAN-1 board: commented']);
+});
+
+test('an edit longer than Kaneo allows is cut to fit', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  const board = boardInProcess([]);
+  const { id } = await board.comment(t.id, 'short');
+  await board.editComment(id, 'x'.repeat(20_000));
+  const { content } = fake.state.comments[0];
+  assert.ok(content.length <= 10_000);
+  assert.match(content, /cut to fit\]$/);
+});
+
+test('an upload that storage refuses says so with its status', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  fake.state.storageRefusal = 413;
+  await assert.rejects(boardInProcess([]).upload(t.id, { name: 'log.gz', bytes: Buffer.from('log') }),
+    { message: 'the upload of log.gz was refused (413)', status: 413 });
+  assert.deepEqual(fake.state.uploads, []);
+});
+
 test('401 exits 1 without printing the token', async () => {
   await boot();
   const r = await run('workspaces', undefined, { env: { TEMPER_KANEO_TOKEN: 'wrong-token-999' } });

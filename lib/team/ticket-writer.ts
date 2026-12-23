@@ -1,0 +1,103 @@
+import { COMMENT_MAX, MARKER, UploadRefused, type Board, type Comment } from '../board.ts';
+import { redact } from '../events.ts';
+import { KaneoError } from '../kaneo.ts';
+import { withJsonForms } from '../transcripts.ts';
+import { isLaterPartOf, ticketComments, type TicketComment } from './core/ticket/comments.ts';
+import type { CardStory } from './core/ticket/story.ts';
+
+export type TicketWriter = { write(story: CardStory): Promise<void> };
+
+const START = `${MARKER} `;
+const ROOM = COMMENT_MAX - START.length;
+const NOTHING_MORE = 'There is nothing more in this part.';
+const REFUSED_FOR_GOOD: readonly number[] = [400, 404, 413, 415, 422];
+const NOT_OURS_OR_GONE: readonly number[] = [403, 404];
+
+export function ticketWriter(board: Board, cardId: string, secrets: () => string[]): TicketWriter {
+  let knowsTheCard = false;
+  let idsByHeading = new Map<string, string[]>();
+  const writtenTexts = new Map<string, string>();
+
+  async function readCard(): Promise<void> {
+    idsByHeading = idsByFirstLine(await board.comments({ id: cardId }));
+    knowsTheCard = true;
+  }
+
+  async function editOurs({ heading, text }: TicketComment): Promise<boolean> {
+    // An edit whose answer is lost may still have been made.
+    writtenTexts.delete(heading);
+    for (const id of idsByHeading.get(heading) ?? []) {
+      if (await wasEdited(board, id, text)) {
+        idsByHeading.set(heading, [id]);
+        writtenTexts.set(heading, text);
+        return true;
+      }
+    }
+    idsByHeading.delete(heading);
+    return false;
+  }
+
+  async function make({ heading, text }: TicketComment): Promise<void> {
+    // A comment whose answer is lost may still be on the card, so the next write reads the card again.
+    knowsTheCard = false;
+    const { id } = await board.comment(cardId, text);
+    knowsTheCard = true;
+    idsByHeading.set(heading, [id]);
+    writtenTexts.set(heading, text);
+  }
+
+  const isWritten = ({ heading, text }: TicketComment) => writtenTexts.get(heading) === text;
+
+  return {
+    async write(story) {
+      const comments = ticketComments(redactedStory(story, secrets()), ROOM);
+      if (!knowsTheCard) await readCard();
+      for (const comment of comments) {
+        if (!isWritten(comment) && !(await editOurs(comment))) await make(comment);
+      }
+      for (const comment of emptiedParts(comments, [...idsByHeading.keys()])) {
+        if (!isWritten(comment)) await editOurs(comment);
+      }
+    },
+  };
+}
+
+export function refusedForGood(err: unknown): boolean {
+  return (err instanceof KaneoError || err instanceof UploadRefused) && REFUSED_FOR_GOOD.includes(err.status);
+}
+
+// Redacted before it is cut into parts: half a secret would not be recognised.
+function redactedStory(story: CardStory, secrets: string[]): CardStory {
+  const forms = withJsonForms(secrets);
+  return JSON.parse(
+    JSON.stringify(story, (_key, value: unknown) => (typeof value === 'string' ? redact(value, forms) : value)),
+  );
+}
+
+function idsByFirstLine(comments: readonly Comment[]): Map<string, string[]> {
+  const ids = new Map<string, string[]>();
+  for (const { id, content } of comments) {
+    if (!content.startsWith(START)) continue;
+    const [firstLine] = content.slice(START.length).split('\n');
+    ids.set(firstLine, [...(ids.get(firstLine) ?? []), id]);
+  }
+  return ids;
+}
+
+// Kaneo lets only its author edit a comment, which tells temper's from one a person started with the same line.
+async function wasEdited(board: Board, id: string, text: string): Promise<boolean> {
+  try {
+    await board.editComment(id, text);
+    return true;
+  } catch (err) {
+    if (err instanceof KaneoError && NOT_OURS_OR_GONE.includes(err.status)) return false;
+    throw err;
+  }
+}
+
+function emptiedParts(comments: readonly TicketComment[], headingsOnCard: readonly string[]): TicketComment[] {
+  const needed = new Set(comments.map(({ heading }) => heading));
+  return headingsOnCard
+    .filter((line) => !needed.has(line) && comments.some(({ heading }) => isLaterPartOf(heading, line)))
+    .map((heading) => ({ heading, text: `${heading}\n${NOTHING_MORE}` }));
+}
