@@ -127,6 +127,7 @@ const JOINED: [written: string, joined: boolean][] = [
   ['cd "/my w" && npm test', false],
   ["cd '/my w' && npm test", false],
   ['cd /my w && npm test', true],
+  ['cd - && npm test', true],
   ['npm run build && npm test', true],
   ['cd a && npm run build && npm test', true],
 ];

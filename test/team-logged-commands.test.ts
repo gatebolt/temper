@@ -110,7 +110,7 @@ test("a helper's commands count and its skills do not", () => {
 });
 
 test("a call a helper's log repeats from the session counts once, as the session has it", () => {
-  const replay = text(bash('a'), errored('a', 'Exit code 1'));
+  const replay = text(bash('a', 'pnpm lint'), errored('a', 'Exit code 1'));
   assert.deepEqual(read(text(bash('a'), succeeded('a')), [replay]).commands, [
     { toolUseId: 'a', command: 'pnpm test', exit: 'passed' },
   ]);

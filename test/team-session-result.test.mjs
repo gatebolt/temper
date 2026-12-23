@@ -138,6 +138,9 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     ['a change after the last pass, in a file with a space and é in its name',
       [...TEST_FIRST, edit(write('lib/résumé data.sh', 'true')), bash(COMMIT_ALL)],
       `test-passed-after-code: lib/résumé data.sh is not the same in the commit as when ${RUN_TEST} ran: commit your work or undo that change, then run ${RUN_TEST} again`],
+    ['a tracked file deleted after the last pass',
+      [...TEST_FIRST, bash(`git rm -q README.md && ${COMMIT}`)],
+      `test-passed-after-code: README.md is not the same in the commit as when ${RUN_TEST} ran: commit your work or undo that change, then run ${RUN_TEST} again`],
     ['a test whose result a pipe hides',
       [edit(WRITE_TEST), bash(`${RUN_TEST} | tail -3`), edit(WRITE_CODE), bash(`${RUN_TEST} | tail -3`)],
       `test-failed-before-code: you ran "${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`],
@@ -189,6 +192,18 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       ]), 'check');
     });
   }
+
+  test("a tracked file deleted after a Check's gates ran is refused", async () => {
+    const t = rig({ files: FILES });
+    const order = t.orderFor({ role: 'check', gates: GATES });
+    const deleteTracked = bash(`git rm -q README.md && ${COMMIT}`);
+    assert.deepEqual(await resultOf(t, order, [
+      ...loadSkills('check'), ...GATES.map(bash), deleteTracked, ...handOver(order, checkHandoff),
+    ]), {
+      kind: 'refused',
+      refused: 'check handoff: the Check commits nothing but its handoff: undo your commit that changed README.md',
+    });
+  });
 
   test('a secret in a logged command is redacted in the refusal', async () => {
     const t = rig({ files: FILES });
