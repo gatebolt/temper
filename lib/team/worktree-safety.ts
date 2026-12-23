@@ -1,0 +1,46 @@
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { distrustedConfig, realish, safeGit, worktreesDirProblem } from '../safe-git.ts';
+import type { Ctx } from '../watch/types.ts';
+
+export type MadeWorktree = { path: string; gitFolder: string };
+
+export function madeWorktreeAt(folder: string): MadeWorktree {
+  return { path: realpathSync(folder), gitFolder: gitFoldersOf(folder).own };
+}
+
+export function refuseUnsafeClone({ clone, host }: Ctx): void {
+  const problem = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
+  if (problem) throw new Error(`clone ${problem}; remove it`);
+  if (gitFoldersOf(clone).shared !== gitFolderIn(clone)) {
+    throw new Error(`clone ${clone} uses the .git of another repo; remove it`);
+  }
+}
+
+// A worktree has config of its own, and a role can delete its .git, or point it at the clone or another repo.
+export function refuseUnsafeWorktree(ctx: Ctx, worktree: MadeWorktree): void {
+  refuseUnsafeClone(ctx);
+  const problem = distrustedConfig(worktree.path, ctx.host.remote);
+  if (problem) throw new Error(`worktree ${worktree.path} ${problem}`);
+  const { own, shared } = gitFoldersOf(worktree.path);
+  if (own !== worktree.gitFolder || shared !== gitFolderIn(ctx.clone)) {
+    throw new Error(`${worktree.path} is no longer the git worktree that temper made`);
+  }
+}
+
+export function writeInside(worktree: string, file: string, text: string): void {
+  const target = path.join(worktree, file);
+  const folder = path.dirname(target);
+  if (realish(folder) !== folder) throw new Error(`${path.dirname(file)} leads elsewhere through a symlink`);
+  mkdirSync(folder, { recursive: true });
+  rmSync(target, { force: true });
+  writeFileSync(target, text, { flag: 'wx' });
+}
+
+const gitFolderIn = (clone: string) => path.join(realpathSync(clone), '.git');
+
+function gitFoldersOf(folder: string): { own: string; shared: string } {
+  const flags = ['--path-format=absolute', '--git-dir', '--git-common-dir'];
+  const [own, shared] = safeGit(folder, ['rev-parse', ...flags]).split('\n');
+  return { own, shared };
+}
