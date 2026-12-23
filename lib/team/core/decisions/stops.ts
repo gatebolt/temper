@@ -2,10 +2,10 @@ import { COLUMN } from '../../../workflow.ts';
 import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
-import { aboutText } from '../parties.ts';
+import { partyInWords, roleAtWork } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
-import { ROLE_NAMES, type DoneHandoff, type Handoff, type Party, type SessionResult } from '../types.ts';
+import type { DoneHandoff, Handoff, SessionResult } from '../types.ts';
 import { ONLY_ROUND, type RoleStep } from './next-step.ts';
 
 const MOST_POINTS = 5;
@@ -29,7 +29,7 @@ const ALREADY_IN_PROGRESS: NeedsYou = {
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SessionResult, errorText: string, branch: string): NeedsYou | null {
-  const happened = whatWentWrong(roleAtWork(step), result, errorText);
+  const happened = whatWentWrong(roleAtWork({ ...step, round: ONLY_ROUND }), result, errorText);
   return happened === null ? null : stopped(happened, branch);
 }
 
@@ -81,25 +81,6 @@ function notYet(what: string, ticket: string): NeedsYou {
       `leave it in ${COLUMN.blocked} until ${ticket} is done, then move it to ${COLUMN.ready}`,
     ],
   };
-}
-
-function roleAtWork({ role, task }: RoleStep): string {
-  const name = partyInWords(role);
-  const about = aboutText({ role: null, task, round: ONLY_ROUND });
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${about})`;
-}
-
-function partyInWords(party: Party): string {
-  switch (party) {
-    case 'user':
-      return 'you';
-    case 'watcher':
-      return 'temper';
-    case 'qa':
-      return ROLE_NAMES.qa;
-    default:
-      return `the ${ROLE_NAMES[party]}`;
-  }
 }
 
 function whatWentWrong(who: string, result: SessionResult, errorText: string): string | null {

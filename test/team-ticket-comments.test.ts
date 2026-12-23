@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
+import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
+
+const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
+const ROOM = 9_900;
+const LOG = { name: 'full log', url: 'https://kaneo.test/log' };
+const START_MESSAGE = { name: 'start message', url: 'https://kaneo.test/start' };
+const FENCED_BODY = /^(`{3,})text\n([\s\S]*?)\n\1$/gm;
+
+type Report = CardStory['reports'][number];
+
+function at(hour: number, minute: number, day = 23): number {
+  return Date.UTC(2026, 11, day, hour, minute);
+}
+
+function storyWith(changes: Partial<CardStory>): CardStory {
+  return { ...newStory(STARTED_AT), ...changes };
+}
+
+function report(text: string | null, changes: Partial<Report> = {}): Report {
+  return { at: at(10, 4), from: 'the Architect', text, ending: [], links: [], ...changes };
+}
+
+function textsOf(name: 'STATUS' | 'NOTES' | 'REPORTS', story: CardStory, room = ROOM): string[] {
+  return ticketComments(story, room)
+    .filter(({ heading }) => heading.includes(`**${name}**`))
+    .map(({ text }) => text);
+}
+
+function onlyText(name: 'STATUS' | 'NOTES' | 'REPORTS', story: CardStory): string {
+  const texts = textsOf(name, story);
+  assert.equal(texts.length, 1);
+  return texts[0];
+}
+
+function fencedBodies(texts: readonly string[]): string[] {
+  return texts.flatMap((text) => [...text.matchAll(FENCED_BODY)].map(([, , body]) => body));
+}
+
+function assertAllFit(texts: readonly string[], room: number): void {
+  for (const text of texts) assert.ok(text.length <= room, `${text.length} is over ${room}`);
+}
+
+test('a new story has the three comments, each starting with its heading', () => {
+  const comments = ticketComments(newStory(STARTED_AT), ROOM);
+  assert.deepEqual(
+    comments.map(({ heading }) => heading),
+    [
+      '▶️ **STATUS** — build started 2026-12-23 10:01 UTC',
+      '✉️ **NOTES** — build started 2026-12-23 10:01 UTC',
+      '📄 **REPORTS** — build started 2026-12-23 10:01 UTC',
+    ],
+  );
+  for (const { heading, text } of comments) assert.equal(text.split('\n')[0], heading);
+});
+
+test('STATUS says who works now, what is next, what each step came to and the cost', () => {
+  const story = storyWith({
+    now: 'the Reviewer is checking task 1',
+    next: 'the Tech writer',
+    prUrl: 'https://github.test/pull/7',
+    steps: [
+      { at: at(10, 3), text: 'Architect finished: 3 files to change.', costUsd: 0.36 },
+      { at: at(10, 9), text: 'Engineer finished task 1.', costUsd: 0.49 },
+      { at: at(10, 10), text: 'Reviewer started task 1', costUsd: 0 },
+    ],
+  });
+  const lines = onlyText('STATUS', story).split('\n');
+  assert.deepEqual(lines.slice(lines.indexOf('') + 1), [
+    '**Now:** the Reviewer is checking task 1. **Next:** the Tech writer.',
+    '**Pull request:** https://github.test/pull/7',
+    '',
+    '- 10:03 Architect finished: 3 files to change. $0.36',
+    '- 10:09 Engineer finished task 1. $0.49',
+    '- 10:10 Reviewer started task 1',
+    '',
+    '**Cost so far:** $0.85',
+  ]);
+});
+
+test('STATUS leaves the pull request out until there is one, and says when nothing is next', () => {
+  const text = onlyText('STATUS', storyWith({ now: 'the build has stopped', next: null }));
+  assert.match(text, /\*\*Now:\*\* the build has stopped\. \*\*Next:\*\* nothing\.$/m);
+  assert.doesNotMatch(text, /Pull request/);
+});
+
+test('an unknown cost is named, and the total becomes a least amount', () => {
+  const steps = [
+    { at: at(10, 3), text: 'Architect finished.', costUsd: 0.36 },
+    { at: at(10, 9), text: 'Tech lead stopped.', costUsd: null },
+  ];
+  const text = onlyText('STATUS', storyWith({ steps }));
+  assert.match(text, /^- 10:09 Tech lead stopped\. cost unknown$/m);
+  assert.match(text, /^\*\*Cost so far:\*\* at least \$0\.36$/m);
+});
+
+test('a time on a later day than the start carries its date', () => {
+  const steps = [
+    { at: at(23, 59), text: 'Architect finished.', costUsd: 0 },
+    { at: at(0, 5, 24), text: 'Tech lead finished.', costUsd: 0 },
+  ];
+  const text = onlyText('STATUS', storyWith({ steps }));
+  assert.match(text, /a time without a date is on the day the build started/);
+  assert.match(text, /^- 23:59 Architect/m);
+  assert.match(text, /^- 2026-12-24 00:05 Tech lead/m);
+});
+
+test('NOTES gives each note in full, and says when a role got none', () => {
+  const notes = [
+    { at: at(10, 2), to: 'the Architect', text: null, links: [START_MESSAGE] },
+    { at: at(10, 14), to: 'QA', text: 'about: the whole card\nQA level: 1', links: [START_MESSAGE] },
+  ];
+  const text = onlyText('NOTES', storyWith({ notes }));
+  assert.ok(
+    text.endsWith(
+      [
+        '10:02, to the Architect: no note',
+        'Attached: [start message](https://kaneo.test/start)',
+        '',
+        '10:14, to QA:',
+        '```text',
+        'about: the whole card',
+        'QA level: 1',
+        '```',
+        'Attached: [start message](https://kaneo.test/start)',
+      ].join('\n'),
+    ),
+    text,
+  );
+});
+
+test('REPORTS gives each report in full, how its session ended and its files', () => {
+  const reports = [
+    report('summary: 3 files to change\ndone', {
+      ending: ['exit: code 0', 'error: none'],
+      links: [LOG, START_MESSAGE],
+    }),
+    report(null, { from: 'the Tech lead', links: [LOG] }),
+  ];
+  const text = onlyText('REPORTS', storyWith({ reports }));
+  assert.ok(
+    text.endsWith(
+      [
+        '10:04, from the Architect:',
+        '```text',
+        'summary: 3 files to change',
+        'done',
+        '```',
+        'How the session ended:',
+        '```text',
+        'exit: code 0',
+        'error: none',
+        '```',
+        'Attached: [full log](https://kaneo.test/log)',
+        'Attached: [start message](https://kaneo.test/start)',
+        '',
+        '10:04, from the Tech lead: no report',
+        'Attached: [full log](https://kaneo.test/log)',
+      ].join('\n'),
+    ),
+    text,
+  );
+});
+
+const LONG_REPORTS: Record<string, string> = {
+  'of 25,000 characters': 'a finding on this line\n'.repeat(1_087).slice(0, 25_000),
+  'full of code fences': '```ts\nconst a = 1;\n```\n'.repeat(1_100),
+  'with a fence longer than three': `${'plain\n'.repeat(1_700)}\`\`\`\`\`\`\nx\n\`\`\`\`\`\`\n${'plain\n'.repeat(1_700)}`,
+  'on one line longer than a part': 'x'.repeat(25_000),
+  'on one line of emoji': `a${'😀'.repeat(12_000)}`,
+  'of nothing but backticks': '`'.repeat(25_000),
+};
+
+for (const [name, text] of Object.entries(LONG_REPORTS)) {
+  test(`a report ${name} is cut into parts that give it back exactly`, () => {
+    const texts = textsOf('REPORTS', storyWith({ reports: [report(text)] }));
+    assert.ok(texts.length > 1);
+    assertAllFit(texts, ROOM);
+    const pieces = fencedBodies(texts);
+    assert.equal(pieces.join(''), text);
+    for (const piece of pieces) assert.equal(Buffer.from(piece).toString(), piece, 'a character was cut in half');
+  });
+}
+
+test('a long report is cut at line ends, and later parts say whose it is', () => {
+  const line = 'a finding on this line\n';
+  const texts = textsOf('REPORTS', storyWith({ reports: [report(line.repeat(1_000), { links: [LOG] })] }));
+  for (const piece of fencedBodies(texts)) assert.equal(piece.length % line.length, 0);
+  assert.ok(texts[1].startsWith('📄 **REPORTS** — build started 2026-12-23 10:01 UTC, part 2\n'));
+  assert.match(texts[1], /^10:04, from the Architect, continued:$/m);
+  assert.ok(texts.at(-1)?.endsWith('Attached: [full log](https://kaneo.test/log)'));
+});
+
+test('a link moves to the next part whole when the report leaves no room for it', () => {
+  const room = 400;
+  for (let length = 1; length <= room; length += 1) {
+    const texts = textsOf('REPORTS', storyWith({ reports: [report('x'.repeat(length), { links: [LOG] })] }), room);
+    assertAllFit(texts, room);
+    assert.equal(fencedBodies(texts).join(''), 'x'.repeat(length));
+    assert.match(texts.join('\n'), /^Attached: \[full log\]\(https:\/\/kaneo\.test\/log\)$/m);
+  }
+});
+
+test('an entry that fits in one part is never cut', () => {
+  const bodies = ['a', 'b', 'c', 'd', 'e'].map((letter) => letter.repeat(3_500));
+  const texts = textsOf('REPORTS', storyWith({ reports: bodies.map((body) => report(body)) }));
+  assert.equal(texts.length, 3);
+  assertAllFit(texts, ROOM);
+  assert.deepEqual(fencedBodies(texts), bodies);
+});
+
+test('adding entries leaves every earlier part as it was', () => {
+  const sizes = [30, 5_000, 4_600, 25_000, 10, 9_000, 200];
+  const reports = sizes.map((size) => report('word \n'.repeat(size / 5), { links: [LOG] }));
+  const notes = sizes.map((size) => ({ at: at(10, 2), to: 'QA', text: 'y'.repeat(size), links: [START_MESSAGE] }));
+  for (let count = 0; count < sizes.length; count += 1) {
+    const before = storyWith({ reports: reports.slice(0, count), notes: notes.slice(0, count) });
+    const after = storyWith({ reports: reports.slice(0, count + 1), notes: notes.slice(0, count + 1) });
+    for (const name of ['NOTES', 'REPORTS'] as const) {
+      const unchanged = textsOf(name, before).slice(0, -1);
+      assert.deepEqual(textsOf(name, after).slice(0, unchanged.length), unchanged);
+    }
+  }
+});
+
+test('STATUS goes on in further parts when its steps do not fit in one', () => {
+  const room = 500;
+  const steps = Array.from({ length: 40 }, (_, index) => ({
+    at: at(11, index),
+    text: `Step ${index} finished.`,
+    costUsd: 0.1,
+  }));
+  const texts = textsOf('STATUS', storyWith({ steps }), room);
+  assertAllFit(texts, room);
+  assert.ok(texts[1].startsWith('▶️ **STATUS** — build started 2026-12-23 10:01 UTC, part 2\n'));
+  const shown = texts.flatMap((text) => text.split('\n').filter((line) => line.startsWith('- ')));
+  assert.deepEqual(
+    shown,
+    steps.map((_, index) => `- 11:${String(index).padStart(2, '0')} Step ${index} finished. $0.10`),
+  );
+  assert.ok(texts.at(-1)?.endsWith('**Cost so far:** $4.00'));
+});
+
+test('room too small for any of the text is refused', () => {
+  assert.throws(() => ticketComments(storyWith({ reports: [report('x'.repeat(500))] }), 100), /too small/);
+});
+
+const ENDED: EndedFacts = {
+  exit: { code: 0, signal: null },
+  stoppedByWatcher: false,
+  reportedError: false,
+  errorText: '',
+  usage: { input_tokens: 1200, output_tokens: 340, cost_usd: 0.361 },
+  versions: { claude: '2.1.0', superpowers: '7.0.2', skills: null },
+  temperVersion: '0.0.5',
+  context: {
+    peakTokens: 84_000,
+    windowTokens: 200_000,
+    compactions: [{ tokensBefore: 150_000 }, { tokensBefore: null }],
+  },
+  keys: [
+    {
+      name: 'temper-ab12',
+      id: 'key-1',
+      start: 'SECRETSTART',
+      createdAt: '2026-12-23T10:01:00.000Z',
+      expiresAt: '2026-12-24T10:01:00.000Z',
+      deletedAt: null,
+    },
+  ],
+  startedAt: at(23, 58),
+  endedAt: at(0, 7, 24),
+};
+
+test('how a session ended is given in full, with its keys by name and id only', () => {
+  assert.deepEqual(sessionEnding(ENDED), [
+    'exit: code 0',
+    'error: none',
+    'started: 2026-12-23 23:58 UTC',
+    'ended: 2026-12-24 00:07 UTC',
+    'tokens in 1200 / out 340',
+    'cost: $0.36',
+    'peak context: 84000 of 200000 tokens',
+    'compactions: 2 (at 150000 tokens, at an unknown size)',
+    'versions: temper 0.0.5, Claude Code 2.1.0, superpowers 7.0.2, mattpocock-skills unknown',
+    'keys: temper-ab12 (id key-1)',
+  ]);
+});
+
+test('what a killed session never said is unknown, not zero', () => {
+  const lines = sessionEnding({
+    ...ENDED,
+    exit: { code: null, signal: 'SIGTERM' },
+    stoppedByWatcher: true,
+    reportedError: null,
+    errorText: 'out of memory',
+    usage: null,
+    versions: null,
+    temperVersion: null,
+    context: { peakTokens: 0, windowTokens: null, compactions: [] },
+    keys: [],
+  });
+  assert.deepEqual(lines, [
+    'exit: signal SIGTERM, stopped by temper',
+    'error: out of memory',
+    'started: 2026-12-23 23:58 UTC',
+    'ended: 2026-12-24 00:07 UTC',
+    'tokens unknown',
+    'cost: unknown',
+    'peak context: unknown',
+    'compactions: none',
+    'versions: temper unknown, Claude Code unknown, superpowers unknown, mattpocock-skills unknown',
+    'keys: none',
+  ]);
+});
+
+for (const [reportedError, expected] of [
+  [true, 'error: the session reported an error, but gave no text'],
+  [null, 'error: none given, but the session ended without its final result'],
+] as const) {
+  test(`an ending with reportedError ${reportedError} and no error text says so`, () => {
+    assert.equal(sessionEnding({ ...ENDED, reportedError })[1], expected);
+  });
+}

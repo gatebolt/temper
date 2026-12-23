@@ -1,4 +1,14 @@
-import type { About, HandoffName, Note, Party, Refusal, Role, RoleContext, TaskRef } from './types.ts';
+import {
+  ROLE_NAMES,
+  type About,
+  type HandoffName,
+  type Note,
+  type Party,
+  type Refusal,
+  type Role,
+  type RoleContext,
+  type TaskRef,
+} from './types.ts';
 
 export const HEADER_SHAPES = {
   from: '<your role>',
@@ -34,6 +44,24 @@ export function aboutText({ role, task, round }: About): string {
 
 export function taskText(task: TaskRef): string {
   return task === 'card' ? 'the whole card' : `task ${task}`;
+}
+
+export function roleAtWork({ role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>): string {
+  const name = partyInWords(role);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${aboutText({ role: null, task, round })})`;
+}
+
+export function partyInWords(party: Party): string {
+  switch (party) {
+    case 'user':
+      return 'you';
+    case 'watcher':
+      return 'temper';
+    case 'qa':
+      return ROLE_NAMES.qa;
+    default:
+      return `the ${ROLE_NAMES[party]}`;
+  }
 }
 
 export function expectedAbout({ task, round }: Pick<HandoffName, 'task' | 'round'>, note: Note | null): About {
