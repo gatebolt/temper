@@ -31,7 +31,7 @@ function optionName(index: number): string {
   return index === 0 ? `${letter} (recommended)` : letter;
 }
 
-// The first line, and the first of the details under it.
+// For the log: `withDetails` puts the reason under the first line, in a code block.
 export function inOneLine(happened: string): string {
   const [what, ...rest] = happened.split('\n');
   const detail = rest.find((line) => line.trim() !== '' && !line.startsWith('```'));

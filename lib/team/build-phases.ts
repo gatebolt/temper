@@ -15,8 +15,7 @@ import { budgetOf } from './session-accounts.ts';
 import { handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
-// changed. When it throws, the build keeps its phase and may do the work again, so each phase's work must be safe to
-// repeat.
+// changed. When it throws, the same phase's work may be done again, so each phase's work must be safe to repeat.
 export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLastChance: false }): Promise<Advance> {
   const { phase } = build;
   switch (phase.kind) {

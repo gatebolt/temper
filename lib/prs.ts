@@ -9,7 +9,7 @@ export type PrRecord = {
   url: string;
   branch: string;
   kind: 'ticket' | 'project';
-  // 'building': a draft that its card's build has not finished, even once that build has stopped.
+  // 'building': a card build's draft that landing has not taken up yet, even once the build has ended.
   phase: 'building' | 'ci' | 'review' | 'blocked';
   noneSeen?: number;
   // The upkeep failure repeating now.
