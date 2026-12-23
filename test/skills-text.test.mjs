@@ -975,18 +975,21 @@ test("this repo's temper.md has an install value", () => {
 });
 
 test('the criteria examples are ones temper reads', () => {
-  for (const name of ['project', 'project-card']) {
-    assert.deepEqual(criteriaOf(exampleWith(doc(name), '## Acceptance criteria')), ['C1', 'C2'], name);
-  }
-  assert.match(skill('project-card'), /^## Acceptance criteria$/m);
+  assert.deepEqual(criteriaOf(exampleWith(command('project'), '## Acceptance criteria')), ['C1', 'C2']);
+  const step5 = project().slice(project().indexOf('5. After each round'), project().indexOf('6. Link the tree'));
+  assert.match(step5, /## Acceptance criteria/);
+  assert.match(skill('project-card'), /acceptance criteria as `\/temper:project` shows in its section 2, step 5/);
 });
 
-test('project and project-card say which cards temper cannot build yet', () => {
-  for (const [name, tree] of [['project', /Epic, Initiative or card in one until TEMPER-110/], ['project-card', /card in a tree until TEMPER-110/]]) {
-    const text = doc(name).replace(/\n\s*/g, ' ');
-    assert.match(text, /Bug, Chore, Improvement or Spike to Blocked until TEMPER-129/, name);
-    assert.match(text, tree, name);
-  }
+test('project says once which cards temper cannot build yet, and project-card points to it', () => {
+  const [, said, rest] = project().match(/\*\*What temper builds today\.\*\*(.*?)(Load `temper:progress`.*)$/s);
+  assert.match(said, /Bug, Chore, Improvement or Spike to Blocked until TEMPER-129/);
+  assert.match(said, /Epic, Initiative or card in one until TEMPER-110/);
+  assert.match(rest.slice(rest.indexOf('## 3. The "go"')), /\*What temper builds today\*.* ask once: \*Go\?\*/);
+  const card = skill('project-card').replace(/\n\s*/g, ' ');
+  for (const text of [rest, card]) assert.doesNotMatch(text, /TEMPER-1(10|29)/);
+  assert.match(card, /\*What temper builds today\*[^.]*ask once: \*Grill it as an Initiative tree instead\?\*/);
+  assert.match(card, /any type but story, say what happens to it in Ready today \(\*What temper builds today\*\)/);
 });
 
 test('whoever is sent to /temper:project hears at once that only a single Story is built today', () => {
