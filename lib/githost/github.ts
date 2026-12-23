@@ -102,9 +102,10 @@ export class HostError extends Error {
 export class DraftsUnavailable extends HostError {}
 
 const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
-// Only what git gives as the reason, in brackets after the branch: a branch is named after its card's title.
+// Only what git gives as the reason, in brackets after the branch, up to a ref it quotes: a branch is named after its
+// card's title.
 const NOT_FAST_FORWARD = /rejected\]\s+\S+ -> \S+ \((non-fast-forward|fetch first)\)/;
-const DECLINED = /\[remote rejected\]\s+\S+ -> \S+ \(.*(declined|refusing to allow)/;
+const DECLINED = /\[remote rejected\]\s+\S+ -> \S+ \([^']*(declined|refusing to allow)/;
 
 const stderrOf = (err: unknown) => String((err as Failure)?.stderr ?? '');
 const pushFailureKind = (err: unknown): HostErrorKind => {
@@ -291,7 +292,8 @@ export function githubHost({
       const found = json<Found[]>(['pr', 'list', '--repo', repo, '--head', head, '--state', 'all',
         '--json', 'number,url,state,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
       // A fork's branch can have the same name.
-      const pr = found.find((p) => !p.isCrossRepository);
+      const own = found.filter((p) => !p.isCrossRepository);
+      const pr = own.find((p) => p.state === 'OPEN') ?? own[0];
       return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
     },
     openPr(pr: NewPr) {

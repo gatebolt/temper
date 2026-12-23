@@ -325,6 +325,13 @@ test('github host: findPr leaves out pull requests from forks, whose branch can 
   assert.equal(host.findPr('feat/x'), null);
 });
 
+test('github host: findPr prefers an open pull request to a newer closed one, and else takes the newest', () => {
+  const { host, setState } = ghFixture({ prs: [pr({ number: 9, state: 'CLOSED' }), pr({ number: 8, state: 'MERGED' }), pr()] });
+  assert.equal(host.findPr('feat/x').number, 7);
+  setState({ prs: [pr({ number: 9, state: 'CLOSED' }), pr({ number: 8, state: 'MERGED' })] });
+  assert.equal(host.findPr('feat/x').number, 9);
+});
+
 test('github host: prState maps OPEN, MERGED, CLOSED', () => {
   const { host, setState } = ghFixture();
   for (const [s, want] of [['OPEN', 'open'], ['MERGED', 'merged'], ['CLOSED', 'closed']]) {
@@ -418,20 +425,37 @@ exit 1
   });
 });
 
-test('github host: a push the token may not make, as it changes a workflow, is declined', () => {
-  const { host, remote, clone } = ghFixture();
-  const refusal = ' ! [remote rejected] main -> main (refusing to allow a Personal Access Token to create or update '
-    + 'workflow `.github/workflows/ci.yml` without `workflow` scope)';
-  clone();
-  const push = fakeBin(join(tmp, 'refusing'), 'git', `#!/bin/sh
+// A host whose git answers a push as GitHub would, with this line.
+function hostAnsweringPush({ host, remote }, line) {
+  const refusing = fakeBin(join(tmp, 'refusing'), 'git', `#!/bin/sh
 case "$*" in
-  *" push "*) printf '%s\\n' 'To https://github.com/o/r.git' '${refusal}' >&2; exit 1 ;;
+  *" push "*) cat >&2 <<'END'
+To https://github.com/o/r.git
+${line}
+END
+  exit 1 ;;
   *) PATH="${process.env.PATH}" exec git "$@" ;;
 esac
 `);
-  const refusing = githubHost({ repo: 'o/r', remote, mirror: host.mirror,
-    env: { ...process.env, PATH: `${dirname(push)}:${process.env.PATH}` } });
+  return githubHost({ repo: 'o/r', remote, mirror: host.mirror,
+    env: { ...process.env, PATH: `${dirname(refusing)}:${process.env.PATH}` } });
+}
+
+test('github host: a push the token may not make, as it changes a workflow, is declined', () => {
+  const fixture = ghFixture();
+  fixture.clone();
+  const refusing = hostAnsweringPush(fixture, ' ! [remote rejected] main -> main (refusing to allow a Personal Access '
+    + 'Token to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)');
   assert.throws(() => refusing.push('main', 'main'), { kind: 'declined', message: /without `workflow` scope/ });
+});
+
+test('github host: a reason that quotes a branch named like a refusal does not make the push declined', () => {
+  const fixture = ghFixture();
+  fixture.clone();
+  const branch = 'feat/KAN-12-declined-payments';
+  const locked = hostAnsweringPush(fixture, ` ! [remote rejected] main -> ${branch} (cannot lock ref `
+    + `'refs/heads/${branch}': is at aaa but expected bbb)`);
+  assert.throws(() => locked.push('main', branch), { kind: 'transient', message: /cannot lock ref/ });
 });
 
 test('github host: checks reads actions runs and commit statuses on the head commit, never gh pr checks', () => {

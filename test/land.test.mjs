@@ -91,7 +91,8 @@ process.exit(r.status ?? 1);
   const ticket = `KAN-${card.number}`;
   const getCard = () => board.getCard(card.id);
   const land = (over = {}) => getCard().then((c) => landCard({
-    card: c, board, clone, host, target, projectId: project.id, home, prs, events: (l) => lines.push(l), ...over }));
+    card: c, board, clone, host, target, projectId: project.id, home, prs, events: (l) => lines.push(l),
+    secrets: () => [], ...over }));
   const ghCalls = () => (existsSync(`${stateFile}.calls`)
     ? readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   return {
@@ -599,6 +600,33 @@ test('a push that a rule on GitHub declines blocks the land with what GitHub sai
   assert.equal(result.ok, false);
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.match(result.reason, /^land error: ! \[remote rejected\] .* \(pre-receive hook declined\)$/);
+});
+
+test('what GitHub says of a declined push reaches the card without the secrets in it', async () => {
+  const secret = 'ghp-"quoted"-secret';
+  const t = await setup();
+  fakeBin(join(t.remote, 'hooks'), 'pre-receive', `#!/bin/sh
+cat >&2 <<'END'
+error: GH013: found ${secret} in a.txt:4, ${JSON.stringify(secret)} in b.json:2
+END
+exit 1
+`);
+  const result = await t.land({ secrets: () => [secret] });
+  const said = /error: GH013: found \*\*\* in a\.txt:4, "\*\*\*" in b\.json:2/;
+  const onCard = t.comments().filter((c) => c.includes('Needs you:'));
+  assert.equal(onCard.length, 1);
+  for (const text of [onCard[0], result.reason, t.lines.at(-1)]) assert.match(text, said);
+  assert.doesNotMatch([...t.comments(), ...t.lines].join('\n'), /ghp/);
+});
+
+test('a ticket whose open PR is older than a closed one lands on the open one', async () => {
+  const t = await setup();
+  const pr = (number, state) => ({ number, state, head: t.branch, base: 'main', checks: [],
+    url: `https://github.com/o/app/pull/${number}` });
+  writeFileSync(t.stateFile, JSON.stringify({ ...t.ghState(), prs: [pr(2, 'CLOSED'), pr(1, 'OPEN')] }));
+  const result = await t.land();
+  assert.equal(result.pr?.number, 1);
+  assert.deepEqual(t.prCreates(), []);
 });
 
 test('an Initiative fix that merged main in is not blamed for main\'s .claude changes', async () => {

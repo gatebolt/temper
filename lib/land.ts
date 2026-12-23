@@ -17,6 +17,8 @@ import {
 } from './safe-git.ts';
 import { GATE_FAILED, GATE_TIMED_OUT, gatesValue } from './temper-md.ts';
 import { sectionOf } from './description.ts';
+import { redact } from './events.ts';
+import { withJsonForms } from './transcripts.ts';
 import { firstErrorLine } from './error-line.ts';
 import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
@@ -43,6 +45,7 @@ export type Land = {
   sessions: string[]; prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
   gateTimeoutMs?: number;
   killGraceMs: number; landDir: string; scratches: string[]; sg: Sg; step: Step; say: (line: string) => void;
+  secrets: () => string[];
 };
 
 // What a land came to: `pr` for a ticket, `merged` for a project card, `skip` to leave the card labelled for the next
@@ -560,12 +563,14 @@ async function finishInitiativeFix({ card, board, prs, target, step }: Land): Pr
   return { ok: true };
 }
 
-async function sendBack({ board, card, step }: Land, refusal: Refusal): Promise<LandResult> {
-  if (refusal.column === COLUMN.blocked) await board.moveCard(card.id, COLUMN.blocked, `Needs you: ${refusal.message}`);
-  else await board.moveCard(card.id, COLUMN.inProgress, `Land failed: ${refusal.message}`);
+// What a refusal quotes, from GitHub or a gate, can hold a secret.
+async function sendBack({ board, card, secrets, step }: Land, refusal: Refusal): Promise<LandResult> {
+  const reason = redact(refusal.message, withJsonForms(secrets()));
+  if (refusal.column === COLUMN.blocked) await board.moveCard(card.id, COLUMN.blocked, `Needs you: ${reason}`);
+  else await board.moveCard(card.id, COLUMN.inProgress, `Land failed: ${reason}`);
   await board.unlabel(card.id, LABEL.readyToLand);
-  step(refusal.column === COLUMN.blocked ? 'blocked' : 'failed', refusal.message);
-  return { ok: false, reason: refusal.message };
+  step(refusal.column === COLUMN.blocked ? 'blocked' : 'failed', reason);
+  return { ok: false, reason };
 }
 
 // GitHub or the network having a bad moment, or a mirror the watcher must rebuild: the card stays labelled and the
@@ -589,11 +594,12 @@ function landFailure(err: unknown, kind: string | null, branch: string | null):
 // fix.
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
-  events = () => {},
+  events = () => {}, secrets,
   gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
-  sessions?: string[]; version: string | null; home?: string; events?: (line: string) => void; gatesCommand?: string[];
+  sessions?: string[]; version: string | null; home?: string; events?: (line: string) => void;
+  secrets: () => string[]; gatesCommand?: string[];
   env?: NodeJS.ProcessEnv; signal?: AbortSignal; gateTimeoutMs?: number; killGraceMs?: number;
 }): Promise<LandResult> {
   requireRepoPath(clone, 'clone');
@@ -603,7 +609,7 @@ export async function landCard({
   // What every step of this land shares. `step(name, what)` posts `<ticket> land: name — what`; `say(line)` posts
   // `<ticket> line`.
   const land: Land = {
-    card, board, clone, host, main: null, target, sessions, projectId, prs, version, env, signal, gatesCommand,
+    card, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env, signal, gatesCommand,
     gateTimeoutMs, killGraceMs,
     landDir: statePaths(home).land,
     scratches: [],

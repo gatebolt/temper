@@ -54,6 +54,7 @@ async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: C
         version: m.version,
         home: o.home,
         events: o.post,
+        secrets: o.secrets,
         signal: o.signal,
         env: o.env,
         killGraceMs: o.limits.killGraceMs,
