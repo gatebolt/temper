@@ -226,7 +226,22 @@ change rather than overwriting, and adds an Install line, or an install step at 
 start of Gates, to a file that lacks it.
 
 The watcher also needs `.claude/skills/qa/SKILL.md` in the repo. You write it: it says
-how to start and reach the product, and the team's QA follows it.
+how to start and reach the product, and the team's QA follows it. temper only checks
+that the file is there, so its shape is up to you. For a web app, it could be:
+
+```markdown
+---
+name: qa
+description: How to start this app and try it. Use when testing a change as a user would.
+---
+
+# Try the app
+
+1. Start it: `docker compose up -d --wait`. It is ready when that command returns.
+2. Reach it from a container: `docker compose run --rm e2e`, at `http://web:3000`.
+3. Sign in as `demo@example.com` with the password `demo`, from `seed.sql`.
+4. Stop it: `docker compose down -v`.
+```
 
 `temper:standards` looks for recognised lint, format and type tools in the
 categories the repo has none for, and offers them. The repo's own tool config
@@ -477,7 +492,8 @@ as an Initiative tree instead, and reuses the same Initiative.
 #### An Initiative tree
 
 For work bigger than one card: an Initiative, its Epics and their cards. You can plan
-one now, but the watcher builds nothing in it [until TEMPER-110](#what-temper-builds-today).
+one now, but the watcher builds nothing in it [until TEMPER-110, building Epics and
+Initiatives](#what-temper-builds-today).
 
 1. **The grill.** The Initiative sits in Grilling with the grill record and is
    labelled `kind:<kind>`; the draft cards appear in Backlog as you go.
@@ -612,7 +628,8 @@ Run it again at any time to repair the setup.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
 - **`temper limits`** shows the stall time and the cost limit per card, both off by default.
-  `temper limits stall 30` saves a stall time, which has no effect until TEMPER-126;
+  `temper limits stall 30` saves a stall time, which has no effect until
+  [TEMPER-126](#what-temper-builds-today), the stall limit;
   `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
   without a `$`); `off` removes either. A running watcher uses a new cost limit from its
   next card. See [Budgets](#budgets).
@@ -684,7 +701,7 @@ every round, also while a card is being built.
   sooner. Across boards, it goes round-robin. A card waits until its blockers are Done.
   A card found In Progress that temper isn't building and that has no finished pull
   request to follow goes to Blocked first: temper cannot carry on with a half-built card
-  until TEMPER-126.
+  until [TEMPER-126](#what-temper-builds-today), crashes and restarts.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -722,12 +739,22 @@ every round, also while a card is being built.
 #### What temper builds today
 
 - **A single Story**, with no parent and no cards under it, is built into a pull request.
-- **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129.
+- **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, the other
+  card types.
 - **A card with no `type:` label** is never built and stays where it is. For one in
   Ready, only `temper logs` says so.
-- **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, and the
-  Initiative with it. No Epic or Initiative is built, so a project gets no wrap-up and
-  no pull request either.
+- **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, building
+  Epics and Initiatives, and the Initiative with it. No Epic or Initiative is built, so
+  a project gets no wrap-up and no pull request either.
+
+TEMPER-110 and the other numbers like it in these docs are cards on temper's own board,
+which you can't open. Each is work on temper that isn't done yet:
+
+- TEMPER-1: a sandbox for the team's sessions
+- TEMPER-110: building Epics and Initiatives
+- TEMPER-124: fix rounds, so that a finding is fixed instead of stopping the card
+- TEMPER-126: the stall limit, and carrying on after a crash or a restart
+- TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
 A Story is built only when all of these are there:
 
@@ -782,7 +809,8 @@ do. Every commit stays on its branch. These stop a card:
 
 - **Before the build:** a card or repo that isn't ready, as above, or a card that has a
   branch from earlier work.
-- **The install:** it fails, or it leaves changed files that aren't committed.
+- **The install:** it fails, one of its commands runs for more than 20 minutes, or it
+  leaves changed files that aren't committed.
 - **A role:** it gets stuck, asks a question, ends without a report temper can accept,
   or leaves changed files that aren't committed.
 - **The work:** the Tech lead sizes the card above 5 points, QA fails, or a role finds
@@ -815,18 +843,19 @@ What you can do depends on where it stopped:
     to Ready. The old card's branch keeps its commits.
 - **Somebody else pushed to the branch.** Keep both sets of commits: the comment gives
   the two commands to run on the VM, as the watcher's user. Then finish the work from
-  the branch. If the team was already done, mark the pull request ready, merge it and
-  move the card to Done.
+  the branch. If the team was already done, mark the pull request ready, or open one if
+  there is none, merge it and move the card to Done.
 - **Its finished pull request stopped**, on red CI or a conflict. Fix it on the branch,
   push, and move the card to In Progress: temper follows the pull request again. Or
   close the pull request, and the card moves to Backlog.
 
-When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop:
-temper tries again on every round. STATUS says when it waits for GitHub, except while a
-role is at work: a push that fails then shows only in `temper logs`. So does an outage
-of Kaneo, since the card can't be written to. A finished pull request that temper can't
-follow for long does go to Blocked: see "Upkeep that keeps failing" in
-[The GitHub flow](#the-github-flow).
+When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop.
+temper tries GitHub again on every round. With Kaneo down, it waits 65 seconds, then
+twice as long each time, up to 10 minutes; new commits still go to GitHub meanwhile.
+STATUS says when it waits for GitHub, except while a role is at work: a push that fails
+then shows only in `temper logs`. So does an outage of Kaneo, since the card can't be
+written to. A finished pull request that temper can't follow for long does go to
+Blocked: see "Upkeep that keeps failing" in [The GitHub flow](#the-github-flow).
 
 Moving a card to another column while it is being built, or closing or merging its pull
 request, ends the build.
@@ -853,7 +882,8 @@ request, ends the build.
   default branch opens with the first push. Once the team is done, the watcher's own
   code, never Claude, runs the gates in a fresh clone, pushes the branch, writes the
   pull request's description and marks it ready.
-- **A project** is not built until TEMPER-110: it gets no pull request.
+- **A project** is not built until TEMPER-110, building Epics and Initiatives: it gets
+  no pull request.
 - **GitHub having a bad moment.** A land that fails on `gh` or the network
   leaves the card labelled and tries again next cycle.
 - **CI.** Green moves the card to In Review with the PR link. Red moves it to Blocked,
@@ -908,11 +938,12 @@ There is no total time limit, and no limit at all unless you set one:
 - **Cost.** `temper limits cost 40` caps a card at $40, summed over all its sessions.
   It is checked before each role starts, so one session can run past it. The card then
   goes to Blocked. A running watcher picks the change up from its next card.
-- **Stall.** `temper limits stall 30` is saved, but it has no effect until TEMPER-126.
-  Until then, a session that truly hangs holds the watcher until `temper stop`.
+- **Stall.** `temper limits stall 30` is saved, but it has no effect until TEMPER-126,
+  the stall limit. Until then, a session that truly hangs holds the watcher until
+  `temper stop`.
 
-There are no fix rounds until TEMPER-124: a blocking finding, a failed land, red CI or a
-conflict with main sends the card to Blocked the first time.
+There are no fix rounds until TEMPER-124, which adds them: a blocking finding, a failed
+land, red CI or a conflict with main sends the card to Blocked the first time.
 
 Moving a card out of Blocked starts its cost again from zero.
 
@@ -932,10 +963,10 @@ What temper does about it:
   in any form, and no `docker compose -p` aimed at another stack. If the hook
   fails, the command is refused.
 - **temper's own guard** keeps what Safety Net can't express: `gh` only for the
-  default-branch query, `temper-board` only for the card's own project and never
-  its admin verbs, no Kaneo API calls but through `temper-board`, no cloud or
-  deploy CLIs, no privileged Docker runs, no `temper` command, and writes only
-  inside the card's worktree and the temp folder.
+  default-branch query, `temper-board` only to read cards, and only in the card's own
+  project, no Kaneo API calls but through `temper-board`, no cloud or deploy CLIs, no
+  privileged Docker runs, no `temper` command, and writes only inside the card's
+  worktree and the temp folder.
 - **Only the watcher pushes**, never forced, and only from its own mirror. All
   its GitHub git (fetch, ls-remote, push) runs there, naming GitHub by its URL,
   with `gh`'s credential given on the command line. It takes a card's commits
@@ -1278,10 +1309,10 @@ flowchart TD
 
 | | local feature | local bug | local refactor | `/review` | `/cleanup` | `/project`, one card | `/project`, tree |
 |---|---|---|---|---|---|---|---|
-| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | none until TEMPER-110 |
+| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | none until TEMPER-110, Epics and Initiatives |
 | You type a command | `/to-spec` | — | — | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; a single Story only | nothing until TEMPER-110 |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; a single Story only | nothing until TEMPER-110, Epics and Initiatives |
 | Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then Check | — |
 | Fixes return to the gates | yes | yes | yes | no | no | no: the card goes to Blocked | — |
 | Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | cards on the board |
@@ -1353,7 +1384,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (no effect until TEMPER-126) and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (no effect until TEMPER-126, the stall limit) and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
@@ -1385,7 +1416,7 @@ It never merges.
 - **A wide refactor is a project.** The local refactor route stops when the change is too
   wide for one run. `/temper:project` plans it as Chores: add the new shape beside
   the old, move callers in batches, delete the old. The watcher can't build them until
-  TEMPER-110.
+  TEMPER-110, building Epics and Initiatives.
 - **One task at a time.** Parallel builds need integration and conflict handling
   that nothing yet has justified.
 - **Nothing in `CLAUDE.md`.** A repo's instructions describe the repo, not the
@@ -1432,7 +1463,7 @@ but only a real run can settle them:
   and what gets deleted before the PR.
 - **Chores, outside the board.** A docs or config change doesn't need a
   `/temper:work` pipeline. `/temper:project` can write a Chore card, which the
-  watcher can't build until TEMPER-129.
+  watcher can't build until TEMPER-129, the other card types.
 - **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
 - **Merging by temper.** The watcher never merges a pull request into the default
   branch, and it doesn't rework a PR after your review.

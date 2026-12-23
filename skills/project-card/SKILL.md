@@ -11,7 +11,9 @@ This skill grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
 (an always-on service on the dev VM) builds a Story once it is in Ready and opens
 a pull request to the default branch on GitHub. It moves a Bug, Chore,
-Improvement or Spike to Blocked until TEMPER-129. This skill never builds
+Improvement or Spike to Blocked until TEMPER-129 (building the other card types).
+That number, like TEMPER-110 below, is a card on temper's own board, which the user
+can't open: name its subject whenever you name it. This skill never builds
 anything, and it runs anywhere, macOS included.
 
 Load `temper:progress` before the first step. Every line this session posts uses
@@ -73,7 +75,7 @@ Keep a grill record as you go: each decision, with its reason.
 **Too big for one card.** When the kind always needs a tree (its `temper:kinds`
 table row is a tree alone, or its design step runs), or the answers show the ask
 fails `temper:kinds`' one-card test, say so, say that temper cannot build a card
-in a tree until TEMPER-110, and ask once:
+in a tree until TEMPER-110 (building Epics and Initiatives), and ask once:
 *Grill it as an Initiative tree instead?*
 
 - **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:
@@ -128,9 +130,9 @@ is one of its Constraints. Test-first and the
 90% changed-line coverage are never ruled out.
 
 Show the card's ticket and title. For any type but story, say that in Ready
-temper moves it to Blocked until TEMPER-129, with a note saying what they can do
-instead. Then ask once: *Move it to Ready now?* On yes,
-`card-move --json '{"ref":"<ticket>","column":"Ready"}'`.
+temper moves it to Blocked until TEMPER-129 (building the other card types),
+with a note saying what they can do instead. Then ask once: *Move it to Ready
+now?* On yes, `card-move --json '{"ref":"<ticket>","column":"Ready"}'`.
 
 Tell the user: in Ready, the watcher builds a Story on its next poll, opens a
 pull request, waits on its CI and moves the card to In Review with the PR link.

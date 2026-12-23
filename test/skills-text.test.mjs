@@ -989,6 +989,22 @@ test('project and project-card say which cards temper cannot build yet', () => {
   }
 });
 
+test('whoever is sent to /temper:project hears at once that only a single Story is built today', () => {
+  const only = 'temper builds only a single Story today';
+  const work = command('work').replace(/\n\s*/g, ' ');
+  assert.ok(work.indexOf(only) > work.indexOf('A new app is a project: use /temper:project.'), 'work');
+  const refactor = skill('work-refactor').replace(/\n\s*/g, ' ');
+  assert.match(refactor, new RegExp(`\\*\\*Too wide\\*\\*[^*]*${only}`));
+  const said = project().indexOf(only);
+  assert.ok(said > project().indexOf('Once the user confirms the kind') && said < project().indexOf('**One card or a tree.**'), 'project');
+});
+
+test('the README shows a QA file, and setup points to it', () => {
+  const raw = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  assert.match(raw, /```markdown\n---\nname: qa\ndescription: .+\n---\n/);
+  assert.match(command('setup').replace(/\n\s*/g, ' '), /example under "Set up a repo" in temper's README/);
+});
+
 test('setup says what a missing QA skill does to every card', () => {
   const setup = command('setup').replace(/\n\s*/g, ' ');
   assert.match(setup, /`\.claude\/skills\/qa\/SKILL\.md`[^.]*every card goes to Blocked/);

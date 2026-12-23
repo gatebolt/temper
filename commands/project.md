@@ -17,8 +17,11 @@ and it runs anywhere, macOS included.
 Today temper builds one kind of card: a Story that belongs to no Epic or
 Initiative. It moves a Bug, Chore, Improvement or Spike to Blocked until
 TEMPER-129, and temper builds no Epic, Initiative or card in one until TEMPER-110.
-Grill and file them as below all the same, and tell the user this before they say
-go.
+Those two numbers are cards on temper's own board, which the user can't open:
+TEMPER-129 is building the other card types, and TEMPER-110 is building Epics and
+Initiatives. Name the subject whenever you name a number. Grill and file these
+cards as below all the same. Tell the user as soon as the kind is settled, and
+again before they say go.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -82,10 +85,13 @@ said so.
    1, says which questions that kind asks, and says whether the design step
    (step 4) runs. Once the user confirms the kind, label the Initiative with it:
    `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`, as in
-   `kind:feature`. If the record already holds a confirmed kind, label it and
-   don't ask again. Only the Initiative gets a `kind:<kind>` label; every other
-   card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
-   the old one, then `card-label` the new.
+   `kind:feature`. In the same message, say that temper builds only a single
+   Story today: a feature or a new app that needs a tree, and every other kind,
+   can be planned here, but the watcher will not build it yet. If the record
+   already holds a confirmed kind, label it and don't ask again. Only the
+   Initiative gets a `kind:<kind>` label; every other card's type label says
+   what it is. A switch of kind swaps the label: `card-unlabel` the old one,
+   then `card-label` the new.
 
    **One card or a tree.** Settle which before any draft card is created.
    `temper:kinds`' one-card test decides it. A bug, an improvement or research is
@@ -258,7 +264,8 @@ When the tree has a `Record the design` Chore, new app or existing repo, link it
 the same way as a blocker of every epic, so every card is built against the
 recorded design.
 
-Show the tree. Say that temper cannot build a card in a tree until TEMPER-110:
+Show the tree. Say that temper cannot build a card in a tree until TEMPER-110
+(building Epics and Initiatives):
 after the go, the watcher moves the first Ready card to Blocked, and the
 Initiative with it. Then ask once: *Go?*
 
@@ -274,10 +281,10 @@ Done when the tree is Ready and the Initiative is In Progress.
 
 The command ends here. Tell the user:
 
-- **Building:** until TEMPER-110 the watcher builds nothing in the tree. It
-  moves the first Ready card to Blocked, with a note saying why, and the
-  Initiative to Blocked with it. No wrap-up is written and no pull request is
-  opened.
+- **Building:** until TEMPER-110 (building Epics and Initiatives) the watcher
+  builds nothing in the tree. It moves the first Ready card to Blocked, with a
+  note saying why, and the Initiative to Blocked with it. No wrap-up is written
+  and no pull request is opened.
 - **Following along:** `temper status` on the VM shows the current card and
   phase, the queue, open PRs, Blocked and Paused cards; `temper logs` follows the
   events as they come.
