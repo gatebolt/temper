@@ -312,8 +312,9 @@ test('github host: describePr and markReady turn a draft into the finished pull 
 });
 
 test('github host: findPr finds an existing PR for the head, any state', () => {
-  const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
-  assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
+  const { host } = ghFixture({ prs: [pr({ state: 'MERGED', createdAt: '2026-12-01T00:00:00Z' })] });
+  assert.deepEqual(host.findPr('feat/x'),
+    { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', openedAt: Date.UTC(2026, 11, 1) });
   assert.equal(host.findPr('nope'), null);
 });
 
@@ -349,25 +350,30 @@ test('github host: checks reads the buckets', () => {
   }
 });
 
-test('github host: failedLog returns the last failed run log tail', () => {
-  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log } } });
-  const tail = host.failedLog('feat/x').split('\n');
-  assert.equal(tail.length, 200);
-  assert.equal(tail.at(-1), 'line 300');
-  assert.match(host.failedLog('none'), /no failed run log found on none/);
+test('github host: headSha is the head commit of the pull request', () => {
+  const { host } = ghFixture({ prs: [pr({ headSha: 'a'.repeat(40) })] });
+  assert.equal(host.headSha(7), 'a'.repeat(40));
 });
 
-test('github host: failedLog skips newer runs that passed and prefers the PR head', () => {
+test('github host: failedLog returns the last failed run log tail', () => {
+  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
+  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log, headSha: 'aaa' } } });
+  const tail = host.failedLog('feat/x', 'aaa').split('\n');
+  assert.equal(tail.length, 200);
+  assert.equal(tail.at(-1), 'line 300');
+  assert.match(host.failedLog('none', 'aaa'), /no failed run log found on none/);
+});
+
+test('github host: failedLog skips runs that passed, and runs of any other commit', () => {
   const { host, calls } = ghFixture({ runs: { 'feat/x': [
     { id: 3, log: 'lint passed', conclusion: 'success', headSha: 'bbb' },
     { id: 2, log: 'FAIL: new test', conclusion: 'failure', headSha: 'bbb' },
     { id: 1, log: 'FAIL: old test', conclusion: 'failure', headSha: 'aaa' },
   ], 'feat/y': [{ id: 9, log: 'ok', conclusion: 'success' }] } });
-  assert.equal(host.failedLog('feat/x'), 'FAIL: new test');
+  assert.equal(host.failedLog('feat/x', 'bbb'), 'FAIL: new test');
   assert.equal(host.failedLog('feat/x', 'aaa'), 'FAIL: old test');
-  assert.equal(host.failedLog('feat/x', 'ccc'), 'FAIL: new test');
-  assert.match(host.failedLog('feat/y'), /no failed run log found on feat\/y/);
+  assert.match(host.failedLog('feat/x', 'ccc'), /no failed run log found on feat\/x at ccc/);
+  assert.match(host.failedLog('feat/y', 'aaa'), /no failed run log found on feat\/y/);
   const list = calls().find((c) => c[0] === 'run' && c[1] === 'list');
   assert.ok(list.includes('databaseId,conclusion,headSha'), JSON.stringify(list));
 });
@@ -491,8 +497,8 @@ test('github host: checks reads only the newest run of each workflow, and refuse
 test('github host: failedLog survives a log over 1 MiB', () => {
   const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
   assert.ok(log.length > 1024 * 1024);
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log } } });
-  const tail = host.failedLog('feat/x').split('\n');
+  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log, headSha: 'aaa' } } });
+  const tail = host.failedLog('feat/x', 'aaa').split('\n');
   assert.equal(tail.length, 200);
   assert.match(tail.at(-1), /^line 40000 /);
 });

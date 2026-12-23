@@ -58,7 +58,7 @@ async function upkeepOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: 
     ...cardSpeaker(o, ctx),
   });
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
-  if (['waiting', 'skipped'].includes(did)) return;
+  if (['waiting', 'skipped', 'cardless'].includes(did)) return;
   ctx.dirty = true;
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
@@ -116,8 +116,8 @@ async function blockUnfollowed(o: CycleOptions, ctx: Ctx, card: Card, prs: PrSto
 
 // The pull request of a card that the user moved out of Blocked, to go on with it, waits on CI again.
 async function followAgain(o: CycleOptions, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
-  const card = await ctx.board.getCard(rec.cardId);
-  if (!FOLLOWED_IN.includes(card.column)) return rec;
+  const card = await ctx.board.findCard(rec.cardId);
+  if (card === null || !FOLLOWED_IN.includes(card.column)) return rec;
   await cardSpeaker(o, ctx).tell(card, waitsForChecks(rec.url));
   o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
   return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;

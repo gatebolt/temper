@@ -167,13 +167,14 @@ export type GitHost = {
   hasEveryCommit(dir: string, branch: string, number: number): boolean;
   ensureClone(dir: string, main: string): void;
   createBranch(from: string, branch: string): void;
-  findPr(head: string): { number: number; url: string; state: string } | null;
+  findPr(head: string): { number: number; url: string; state: string; openedAt: number } | null;
   openPr(pr: NewPr): { number: number; url: string };
   describePr(number: number, text: { title: string; body: string }): void;
   markReady(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(number: number | string): 'red' | 'pending' | 'green' | 'none';
-  failedLog(branch: string, headSha?: string): string;
+  headSha(number: number | string): string;
+  failedLog(branch: string, headSha: string): string;
 };
 
 export function githubHost({
@@ -261,10 +262,17 @@ export function githubHost({
     return inMirror(['rev-list', '--max-count=1', tip, '--not', '--remotes=origin', head]) === '';
   };
 
+  const headSha = (number: number | string) => {
+    const sha = run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.head.sha']).trim();
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new HostError(`pull request ${number} has no head commit`);
+    return sha;
+  };
+
   return {
     repo,
     remote,
     mirror,
+    headSha,
     hasEveryCommit,
     defaultBranch: () => run(['repo', 'view', repo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']).trim(),
     fetch,
@@ -301,13 +309,13 @@ export function githubHost({
       netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
     },
     findPr(head: string) {
-      type Found = { number: number; url: string; state: string; isCrossRepository: boolean };
+      type Found = { number: number; url: string; state: string; createdAt: string; isCrossRepository: boolean };
       const found = json<Found[]>(['pr', 'list', '--repo', repo, '--head', head, '--state', 'all',
-        '--json', 'number,url,state,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
+        '--json', 'number,url,state,createdAt,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
       // A fork's branch can have the same name.
       const own = found.filter((p) => !p.isCrossRepository);
       const pr = own.find((p) => p.state === 'OPEN') ?? own[0];
-      return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
+      return pr ? { number: pr.number, url: pr.url, state: pr.state, openedAt: Date.parse(pr.createdAt) } : null;
     },
     openPr(pr: NewPr) {
       const url = createPr(pr).trim().split('\n').pop()!;
@@ -332,20 +340,17 @@ export function githubHost({
     // CI on the PR's head commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read):
     // a fine-grained token can't be given the Checks permission `gh pr checks` needs.
     checks(number: number | string) {
-      const sha = run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.head.sha']).trim();
-      if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new HostError(`pull request ${number} has no head commit`);
+      const sha = headSha(number);
       const { workflow_runs: runs = [] } = json<{ workflow_runs?: Run[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
       const { statuses = [] } = json<{ statuses?: { state: string }[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
       return ciOutcome([...newestRuns(runs).map(runBucket), ...statuses.map((s) => STATUS_BUCKET[s.state])]);
     },
-    // The newest failed run on the branch, on the PR's head commit when `headSha` is given: with several workflows
-    // the newest run is often one that passed.
-    failedLog(branch: string, headSha?: string) {
+    // The newest failed run of that commit: with several workflows the newest run is often one that passed.
+    failedLog(branch: string, headSha: string) {
       const runs = json<{ databaseId: number; conclusion: string; headSha: string }[]>(['run', 'list', '--repo', repo, '--branch', branch,
         '--json', 'databaseId,conclusion,headSha', '--limit', String(RUNS_SEARCHED)]);
-      const failed = runs.filter((r) => r.conclusion === 'failure');
-      const found = (headSha && failed.find((r) => r.headSha === headSha)) || failed[0];
-      if (!found) return `(no failed run log found on ${branch} in its last ${RUNS_SEARCHED} runs)`;
+      const found = runs.find((r) => r.conclusion === 'failure' && r.headSha === headSha);
+      if (!found) return `(no failed run log found on ${branch} at ${headSha} in its last ${RUNS_SEARCHED} runs)`;
       const log = run(['run', 'view', String(found.databaseId), '--repo', repo, '--log-failed']);
       return log.split('\n').slice(-LOG_LINES).join('\n');
     },

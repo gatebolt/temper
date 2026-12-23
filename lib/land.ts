@@ -776,7 +776,7 @@ export async function openProjectPr({ initiative, board, host, branch, prs, proj
       { card: initiative.ticket, sessions }),
   });
   await recordPr(board, initiative, pr.url, version);
-  // A PR reopened under a new number replaces the old record; its fix tries are kept.
+  // A PR reopened under a new number replaces the old record.
   prs.track({ cardId: initiative.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch,
     kind: 'project' });
   return pr;

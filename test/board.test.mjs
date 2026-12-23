@@ -1207,6 +1207,17 @@ test('list-members answered in an unexpected shape names the call', async () => 
   await assert.rejects(workspaceOwner(client, 'ws1'), { message: 'Kaneo answered GET organization/list-members with an unexpected shape' });
 });
 
+test('findCard is null only for a card that is not on this board any more', async () => {
+  await boot();
+  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });
+  const task = fake.state.addTask({ projectId: project.id, title: 'Found', column: 'In Review' });
+  assert.equal((await board.findCard(task.id)).title, 'Found');
+  task.status = 'archived';
+  await assert.rejects(board.findCard(task.id), /Kaneo's list of cards leaves out/);
+  fake.state.tasks = [];
+  assert.equal(await board.findCard(task.id), null);
+});
+
 test('columnOf reads the one card: its column, or null once it is not on this board', async () => {
   await boot();
   const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });

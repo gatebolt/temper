@@ -27,8 +27,18 @@ function fenced(text: string) {
   return `${fence}\n${text.trimEnd()}\n${fence}`;
 }
 
+// What git answers when there is no such ref. For one that it can't read it also prints a warning.
+const NO_SUCH_REF = 1;
+
 function hasBranch(clone: string, branch: string) {
-  try { safeGit(clone, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
+  try {
+    safeGit(clone, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]);
+    return true;
+  } catch (err) {
+    const { status, stderr } = err as { status?: unknown; stderr?: unknown };
+    if (status === NO_SUCH_REF && stderr === '') return false;
+    throw err;
+  }
 }
 
 type CleanUp = { clone: string; host: GitHost; say: (what: string) => void };
@@ -102,8 +112,9 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
   }
 }
 
+// 'cardless': the card is not on the board any more, so there is nothing to move or tell.
 export type UpkeepResult =
-  'done' | 'backlog' | 'review' | 'blocked' | 'waiting' | 'updated' | 'skipped';
+  'done' | 'backlog' | 'review' | 'blocked' | 'waiting' | 'updated' | 'skipped' | 'cardless';
 
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
@@ -119,34 +130,42 @@ export async function upkeepPr({
   handBack?: (card: Card) => Promise<void>;
   stopBuild?: (why: string) => Promise<void>;
 }): Promise<UpkeepResult> {
-  const card = await board.getCard(rec.cardId);
-  const say = (what: string) => events(`${card.ticket} upkeep: ${what}`);
-  const leaveToUser = async (happened: string) => {
-    await block(card, pullRequestStopped(happened, rec.branch));
-    prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
-  };
+  const card = await board.findCard(rec.cardId);
+  const say = (what: string) => events(`${card?.ticket ?? rec.branch} upkeep: ${what}`);
 
   // Merged or closed wins over anything else, a build under way included.
   const state = host.prState(rec.number);
-  if (state === 'merged' || state === 'closed') {
+  const hasEnded = state === 'merged' || state === 'closed';
+  if (hasEnded) await stopBuild(`its pull request was ${state}`);
+  const forget = () => {
+    cleanUp({ clone, host, say }, rec);
+    prs.drop(rec.cardId);
+    say(`${state} — ${rec.url}`);
+  };
+  if (card === null) {
+    if (hasEnded) forget();
+    return 'cardless';
+  }
+  if (hasEnded) {
     const merged = state === 'merged';
     const to = merged ? COLUMN.done : COLUMN.backlog;
-    await stopBuild(`its pull request was ${state}`);
     await tell(card, pullRequestEnded(state));
     // Before the move, or landing would give the move as the reason why temper stopped.
     if (card.labels.includes(LABEL.readyToLand)) await board.unlabel(card.id, LABEL.readyToLand);
     if (card.column !== to) {
       await board.moveCard(card.id, to, merged ? `Merged: ${rec.url}` : `PR closed without merging: ${rec.url}`);
     }
-    cleanUp({ clone, host, say }, rec);
-    prs.drop(rec.cardId);
-    say(`${state} — ${rec.url}`);
+    forget();
     return merged ? 'done' : 'backlog';
   }
 
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
   if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
+  const leaveToUser = async (happened: string) => {
+    await block(card, pullRequestStopped(happened, rec.branch));
+    prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
+  };
   const main = host.defaultBranch();
   const merge = mainIsIn(host.mirror, main, rec.branch)
     ? 'current'
@@ -178,7 +197,7 @@ export async function upkeepPr({
   if (noneSeen !== (rec.noneSeen ?? 0)) prs.update(rec.cardId, { noneSeen });
   if (checks === 'red') {
     // Its end is what says why, so it goes in a comment of its own: NEEDS YOU keeps the start of a long text.
-    const log = redact(host.failedLog(rec.branch), withJsonForms(secrets()));
+    const log = redact(host.failedLog(rec.branch, host.headSha(rec.number)), withJsonForms(secrets()));
     await board.comment(card.id, `CI failed:\n\n${fenced(log.slice(-CI_LOG_KEPT))}`);
     await leaveToUser(`CI failed on the pull request ${rec.url}. The end of its log is in the comment above.`);
     say('CI red — blocked');

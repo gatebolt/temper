@@ -20,6 +20,7 @@ const git = (args) =>
   hermeticGit(['-c', 'commit.gpgsign=false', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const PROJECT = 'project/kan-1-ship-it';
 const URL = 'https://github.com/o/app/pull/1';
+const HEAD = 'a'.repeat(40);
 
 let fake;
 afterEach(async () => { await fake?.close(); fake = undefined; });
@@ -68,8 +69,12 @@ process.exit(r.status ?? 1);
 `);
   const stateFile = join(base, 'gh-state.json');
   const gh = fakeGh(join(base, 'bin'), stateFile, {
-    prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, title: 't', body: 'b' }],
-    runs: { [branch]: { id: 77, log: 'test\tstep\tFAIL: thing is wrong' } },
+    prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, title: 't', body: 'b',
+      headSha: HEAD }],
+    runs: { [branch]: [
+      { id: 78, log: 'FAIL: a commit that is not the head', headSha: 'b'.repeat(40) },
+      { id: 77, log: 'test\tstep\tFAIL: thing is wrong', headSha: HEAD },
+    ] },
   });
   const host = githubHost({ repo: 'o/app', remote, gh, mirror: join(base, 'mirror.git'),
     env: { ...fakeGhEnv(stateFile), PATH: `${join(base, 'gitbin')}:${process.env.PATH}` } });
@@ -396,6 +401,55 @@ test('both are kept when GitHub cannot say what the pull request held', async ()
   t.setPr({ state: 'CLOSED' });
   assert.equal(await t.upkeep(), 'backlog');
   assertBothKept(t, 'temper could not compare it with GitHub');
+});
+
+test('both are kept when git cannot say whether the branch is there', async () => {
+  const t = await setup({ phase: 'review' });
+  const ref = join(t.clone, '.git', 'refs', 'heads', t.branch);
+  const tip = readFileSync(ref, 'utf8');
+  writeFileSync(ref, 'not a commit\n');
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'backlog');
+  writeFileSync(ref, tip);
+  assertBothKept(t, 'temper could not compare it with GitHub');
+});
+
+const deleteCard = (t) => { fake.state.tasks = fake.state.tasks.filter(({ id }) => id !== t.card.id); };
+
+for (const state of ['MERGED', 'CLOSED']) {
+  test(`a pull request whose card was deleted is followed until it is ${state.toLowerCase()}`, async () => {
+    const t = await setup({ phase: 'building', checks: ['fail'] });
+    deleteCard(t);
+    assert.equal(await t.upkeep(), 'cardless');
+    assert.equal(t.prs.all().length, 1);
+    assert.ok(existsSync(t.worktree));
+    t.setPr({ state });
+    const stopped = [];
+    assert.equal(await t.upkeep({ stopBuild: async (why) => { stopped.push(why); } }), 'cardless');
+    assert.deepEqual(stopped, [`its pull request was ${state.toLowerCase()}`]);
+    assertBothRemoved(t);
+    assert.deepEqual(t.prs.all(), []);
+  });
+}
+
+test('commits that GitHub lacks are kept, also when the card was deleted', async () => {
+  const t = await setup({ phase: 'building' });
+  commitByHand(t);
+  deleteCard(t);
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'cardless');
+  assertBothKept(t, 'it has commits that GitHub lacks');
+});
+
+test('a Kaneo that is down has not deleted the card', async () => {
+  const t = await setup({ phase: 'review' });
+  t.setPr({ state: 'MERGED' });
+  await fake.close();
+  fake = undefined;
+  await assert.rejects(t.upkeep(), { name: 'KaneoError' });
+  assert.equal(t.prs.all().length, 1);
+  assert.ok(existsSync(t.worktree));
+  assert.ok(t.hasBranch());
 });
 
 test('a card labelled ready-to-land is left alone', async () => {

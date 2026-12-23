@@ -202,11 +202,23 @@ test('a card Blocked for its pull request and put back in Backlog is left there'
   assert.deepEqual(seen, ['blocked']);
 });
 
-test('a card gone from Kaneo while its PR is open is noted, and the other board still builds', async () => {
+test('a card gone from Kaneo while its PR is open is no failure, and the other board still builds', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }], other: [story({ key: 'o' })] });
   blockedPr(t, 's', 'ci');
+  t.setGh({ prs: [{ number: 1, head: 'feat/kan-1-x', state: 'OPEN' }] });
   fake.state.tasks = fake.state.tasks.filter((x) => x.id !== t.tasks.s.id);
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await t.column('o'), 'In Progress');
-  assert.match(t.events(), /^watch: note — upkeep of https:\/\/github\.com\/o\/app\/pull\/1 failed: no card matches/m);
+  assert.doesNotMatch(t.events(), /upkeep of \S+ failed/);
+});
+
+test('a Blocked pull request is still followed once its card is gone from Kaneo', async () => {
+  const seen = [];
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }],
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'cardless'; } });
+  blockedPr(t, 's');
+  fake.state.tasks = [];
+  await runCycle(t.opts);
+  assert.deepEqual(seen, ['blocked']);
+  assert.doesNotMatch(t.events(), /upkeep of \S+ failed/);
 });

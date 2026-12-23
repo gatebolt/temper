@@ -311,6 +311,14 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     return columnName(column?.name ?? task.status);
   }
 
+  // Null as columnOf says it. The list alone can't: it comes in pages, and a card can fall between two of them.
+  async function findCard(id: string): Promise<Card | null> {
+    const card = (await listCards()).find((c) => c.id === id);
+    if (card) return card;
+    if ((await columnOf(id)) === null) return null;
+    throw new Error(`Kaneo's list of cards leaves out ${id}`);
+  }
+
   // Kaneo wants ISO 8601 with a zone; start and end are Dates or epoch ms.
   async function timeEntry(ref: string, { start, end, description }: { start: Date | number; end: Date | number; description: string }) {
     const card = await target(ref);
@@ -502,7 +510,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }
