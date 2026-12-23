@@ -23,9 +23,21 @@ function keys({ cardType }: RoleContext): readonly KeyRule[] {
   return cardType === 'chore' ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
 }
 
-function validate(_handoff: DoneHandoff, { changedFiles, designFiles }: HandoffFacts): string | null {
+function failedTestProblem({ proof }: DoneHandoff): string | null {
+  const passed = proof.filter(({ key }) => key === TEST_PASSED.key).map(({ command }) => command);
+  const unpaired = proof.find(({ key, command }) => key === TEST_FAILED.key && !passed.includes(command));
+  return unpaired === undefined
+    ? null
+    : `${TEST_FAILED.key}: ${unpaired.command} is not under ${TEST_PASSED.key}: run it after your last edit and list it there too`;
+}
+
+function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {
   const outside = fileOutsideDesign(changedFiles, designFiles);
   return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
+}
+
+function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
+  return failedTestProblem(handoff) ?? designProblem(facts);
 }
 
 const storyHandoff = [

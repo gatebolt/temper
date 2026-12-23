@@ -17,6 +17,7 @@ import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Part
 
 type Example = RoleSpec['examples'][number];
 
+const ONE_FAILING_COMMAND_RULE = 'A command that must fail is one command, with no `&&` except after its leading `cd`.';
 const MUST_EXIT: Record<NonNullable<KeyRule['proof']>, string> = {
   fail: 'must fail',
   pass: 'must pass',
@@ -66,6 +67,7 @@ function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string 
     `After \`${SUMMARY}:\`, the handoff holds only these keys and their \`- \` items, nothing else. Say anything else in \`${SUMMARY}:\` itself.`,
     'The last line is `done`, alone.',
     ...(rules.some(({ proof }) => proof !== undefined) ? ['', OWN_RESULT_RULE] : []),
+    ...(rules.some(({ proof }) => proof === 'fail') ? ['', ONE_FAILING_COMMAND_RULE] : []),
   ].join('\n');
 }
 

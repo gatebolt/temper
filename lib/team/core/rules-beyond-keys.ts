@@ -3,7 +3,7 @@ import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { ANSWER, isQuestion } from './roles/answer.ts';
-import { TEST_FAILED } from './roles/engineer.ts';
+import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
@@ -37,9 +37,12 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       answeringRule(invocation, 'plan', 'points and the keys its value calls for'),
     ),
   engineer: (invocation) =>
-    ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
-      ? `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan, and that file has changed before the command runs.`
-      : '',
+    paragraphs(
+      ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
+        ? `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan, and that file has changed before the command runs. List each command, written the same, under ${TEST_PASSED.key} too.`
+        : '',
+      'A new file that is there at the last pass must be committed.',
+    ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
   qa: ({ note }) => {
     const level = noteLevel(note);

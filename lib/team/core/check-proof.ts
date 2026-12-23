@@ -1,6 +1,5 @@
 import type { LoggedCommand } from './logged-commands.ts';
 import { commandInFolder, joinsCommands, mentions, showsOwnResult } from './own-result.ts';
-import { pathFrom } from './paths.ts';
 import * as refusals from './proof-refusals.ts';
 import { testFilesIn } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -8,6 +7,9 @@ import { GATES } from './roles/check.ts';
 import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
 import type { CardType, CommandProof, DoneHandoff, Refusal, StuckHandoff } from './types.ts';
 
+// `before`: changed between the round's start and the run.
+// `after`: not the same in the commit as at the run, leaving out the files in `leftBehind`.
+// `leftBehind`: there at the run, in neither the round's start nor the commit.
 export type Changes = {
   before: readonly string[];
   after: readonly string[];
@@ -92,13 +94,13 @@ function everyCommandEndedAsItMust(handoff: DoneHandoff, evidence: Evidence): Pr
   return firstProblem(handoff.proof, (proof) => {
     const runs = ownRuns(proof, evidence);
     if (proof.mustExit === 'any' || runs.some((run) => endedAsItMust(proof, run))) return null;
-    return { refused: refusals.endedWrong(proof, proof.mustExit, runs.every(gaveResult)) };
+    return { refused: refusals.endedWrong(proof, proof.mustExit) };
   });
 }
 
 function everyFailedTestWasWrittenFirst(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
   return firstProblem(proofUnder(TEST_FAILED.key, handoff), (proof) => {
-    const [test] = testsNamedIn(proof, evidence);
+    const [test] = testFilesIn(proof.command, evidence.testFiles, evidence.worktree);
     if (test === undefined) return { refused: refusals.namesNoTestFile(proof, evidence.testFiles) };
     return needOneRun(
       provingRuns(proof, evidence),
@@ -125,7 +127,7 @@ function nothingChangedAfterTheLastRun(handoff: DoneHandoff, evidence: Evidence)
   const mustMatchTheCommit = [...proofUnder(TEST_PASSED.key, handoff), ...proofUnder(GATES.key, handoff)];
   return firstProblem(mustMatchTheCommit, (proof) =>
     needOneRun(provingRuns(proof, evidence), nothingChangedAfter, ({ changes }) =>
-      refusals.changedAfterRun(proof, changes.after[0]),
+      refusals.commitDiffersFromRun(proof, changes.after[0]),
     ),
   );
 }
@@ -206,12 +208,6 @@ function nothingChangedAfter({ changes }: RecordedRun): boolean {
   return changes.after.length === 0;
 }
 
-function testHadChanged({ proof, changes }: RecordedRun, evidence: Evidence): boolean {
-  return testsNamedIn(proof, evidence).some((file) => changes.before.includes(file));
-}
-
-// A `cd` to a wrong folder fails before the test runs, so a test file outside that folder is not named.
-function testsNamedIn({ command }: CommandProof, { testFiles, worktree }: Evidence): string[] {
-  const { folder } = commandInFolder(command, worktree);
-  return testFilesIn(command, testFiles).filter((file) => pathFrom(worktree, file).startsWith(`${folder}/`));
+function testHadChanged({ proof, changes }: RecordedRun, { testFiles, worktree }: Evidence): boolean {
+  return testFilesIn(proof.command, testFiles, worktree).some((file) => changes.before.includes(file));
 }

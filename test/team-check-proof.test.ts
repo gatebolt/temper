@@ -95,15 +95,18 @@ refuses(
   `${PASSED_KEY}: you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
   { what: 'a hidden result', runs: [run('passed', {}, HIDDEN)] },
 );
-refuses(`${PASSED_KEY}: ${TEST} ran in /w/a, not in /w: run it there, in a call of its own`, {
+refuses(`${PASSED_KEY}: ${TEST} ran in /w/a, not in /w: run it in /w, or list it with the folder it ran in`, {
   what: 'a run in another folder, after a hidden one',
   runs: [run('passed', {}, HIDDEN), run('passed', {}, TEST, '/w/a')],
 });
-refuses(`${PASSED_KEY}: cd b && ${TEST} ran in /w/a, not in /w/b: run it there, in a call of its own`, {
-  what: 'a run in another folder than the one the report gives',
-  runs: [run('passed', {}, `cd a && ${TEST}`)],
-  proof: [proofOf(PASSED_KEY, 'pass', `cd b && ${TEST}`)],
-});
+refuses(
+  `${PASSED_KEY}: cd b && ${TEST} ran in /w/a, not in /w/b: run it in /w/b, or list it with the folder it ran in`,
+  {
+    what: 'a run in another folder than the one the report gives',
+    runs: [run('passed', {}, `cd a && ${TEST}`)],
+    proof: [proofOf(PASSED_KEY, 'pass', `cd b && ${TEST}`)],
+  },
+);
 refuses(`${PASSED_KEY}: ${TEST} ran in the background, so its result was not recorded: run it in the foreground`, {
   what: 'a background run',
   runs: [run('background')],
@@ -117,16 +120,18 @@ refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in
   runs: [run('passed', {}, 'npm run lint')],
 });
 
-refuses(`${FAILED_KEY}: ${TEST} passed every time, but it must fail`, {
+refuses(`${FAILED_KEY}: ${TEST} never failed, but it must fail: list a command that fails and shows the problem`, {
   what: 'a test that only passed',
   runs: [PASSED_LAST],
   proof: [TEST_FAILED],
 });
-refuses(`${PASSED_KEY}: ${TEST} failed every time, but it must pass`, {
+const NEVER_PASSED =
+  'never passed, but it must pass: if the fix is yours, make it and run it again; if not, hand over the failure as a blocking finding, or as stuck when your handoff has no findings';
+refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
   what: 'a test that only failed',
   runs: [FAILED_FIRST],
 });
-refuses(`${PASSED_KEY}: ${TEST} failed every time it gave a result, but it must pass`, {
+refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
   what: 'a test that failed once and was stopped once',
   runs: [FAILED_FIRST, run('no-result')],
 });
@@ -146,17 +151,22 @@ refuses(`reproduce: ${TEST} was stopped or blocked before it gave a result: run 
   role: 'investigator',
 });
 
-refuses(`${FAILED_KEY}: npm test names none of the task's test files: ${TEST_FILE}, test/b.test.ts`, {
-  what: 'a failing command that names no test file',
-  runs: [run('failed', { before: [TEST_FILE] }, 'npm test')],
-  proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
-  given: { testFiles: [TEST_FILE, 'test/b.test.ts'] },
-});
-refuses(`${FAILED_KEY}: cd typo && ${TEST} names none of the task's test files: ${TEST_FILE}`, {
-  what: 'a failing command in a folder that does not hold the test file',
-  runs: [run('failed', { before: [TEST_FILE] }, `cd typo && ${TEST}`)],
-  proof: [proofOf(FAILED_KEY, 'fail', `cd typo && ${TEST}`)],
-});
+refuses(
+  `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}, test/b.test.ts): with the code undone, run one of them so that it fails, then put the code back`,
+  {
+    what: 'a failing command that names no test file',
+    runs: [run('failed', { before: [TEST_FILE] }, 'npm test')],
+    proof: [proofOf(FAILED_KEY, 'fail', 'npm test')],
+    given: { testFiles: [TEST_FILE, 'test/b.test.ts'] },
+  },
+);
+for (const command of [`cd test && ${TEST}`, 'node --test csv.test.ts', `node --tset ${TEST_FILE}`]) {
+  refuses(`${PASSED_KEY}: ${command} ${NEVER_PASSED}`, {
+    what: `${command}, which never ran the test`,
+    runs: [run('failed', { before: [TEST_FILE] }, command), run('failed', { before: [CODE_FILE, TEST_FILE] }, command)],
+    proof: [proofOf(FAILED_KEY, 'fail', command), proofOf(PASSED_KEY, 'pass', command)],
+  });
+}
 for (const command of ['cd packages/a && node --test test/x.test.ts', 'pnpm --filter a test test/x.test.ts']) {
   accepts({
     what: `${command} names packages/a/test/x.test.ts`,
@@ -165,11 +175,14 @@ for (const command of ['cd packages/a && node --test test/x.test.ts', 'pnpm --fi
     given: { testFiles: ['packages/a/test/x.test.ts'] },
   });
 }
-refuses(`${FAILED_KEY}: ${TEST_FILE} had not changed when ${TEST} failed: write the test first, then run it`, {
-  what: 'a test that failed before it was written',
-  runs: [run('failed')],
-  proof: [TEST_FAILED],
-});
+refuses(
+  `${FAILED_KEY}: ${TEST_FILE} had not changed when ${TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
+  {
+    what: 'a test that failed before it was written',
+    runs: [run('failed')],
+    proof: [TEST_FAILED],
+  },
+);
 
 const SECOND_TEST = 'node --test test/b.test.ts';
 const TWO_TESTS = [TEST_FAILED, proofOf(FAILED_KEY, 'fail', SECOND_TEST)];
@@ -191,17 +204,23 @@ refuses(
   },
 );
 
-refuses(`${PASSED_KEY}: ${CODE_FILE} changed after ${TEST} ran: run it again, then commit`, {
-  what: 'work changed after its last pass',
-  runs: [run('passed', { after: ['lib/a.ts'] }), run('passed', { after: [CODE_FILE] })],
-});
+refuses(
+  `${PASSED_KEY}: ${CODE_FILE} is not the same in the commit as when ${TEST} ran: commit your work or undo that change, then run ${TEST} again`,
+  {
+    what: 'work changed after its last pass',
+    runs: [run('passed', { after: ['lib/a.ts'] }), run('passed', { after: [CODE_FILE] })],
+  },
+);
 const GATE_PASSED = proofOf('gates', 'pass', 'pnpm lint');
-refuses(`gates: ${CODE_FILE} changed after pnpm lint ran: run it again, then commit`, {
-  what: 'a gate that ran before the last change',
-  runs: [run('passed', { after: [CODE_FILE] }, 'pnpm lint')],
-  proof: [GATE_PASSED],
-  role: 'check',
-});
+refuses(
+  `gates: ${CODE_FILE} is not the same in the commit as when pnpm lint ran: commit your work or undo that change, then run pnpm lint again`,
+  {
+    what: 'a gate that ran before the last change',
+    runs: [run('passed', { after: [CODE_FILE] }, 'pnpm lint')],
+    proof: [GATE_PASSED],
+    role: 'check',
+  },
+);
 
 const LEFT_BEHIND = { leftBehind: ['coverage/index.html'] };
 accepts({

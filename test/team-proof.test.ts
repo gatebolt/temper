@@ -62,16 +62,31 @@ test('readProofItem: a pipe in the result is allowed', () => {
 
 test('testFilesIn: the test files the command names, once each', () => {
   const testFiles = ['test/a.test.ts', 'test/b.test.ts', 'test/d.test.ts'];
-  const named = testFilesIn('node --test  ./test/b.test.ts test/a.test.ts test/b.test.ts test/c.test.ts', testFiles);
-  assert.deepEqual(named, ['test/a.test.ts', 'test/b.test.ts']);
+  const command = 'node --test  ./test/b.test.ts test/a.test.ts test/b.test.ts test/c.test.ts';
+  assert.deepEqual(testFilesIn(command, testFiles, '/w'), ['test/a.test.ts', 'test/b.test.ts']);
 });
 
-test('testFilesIn: a word may be the end of the path after a /', () => {
-  const testFiles = ['packages/a/test/x.test.ts', 'packages/a/test/max.test.ts'];
-  assert.deepEqual(testFilesIn('node --test test/x.test.ts', testFiles), ['packages/a/test/x.test.ts']);
-  assert.deepEqual(testFilesIn('node --test x.test.ts', testFiles), ['packages/a/test/x.test.ts']);
-});
+const CSV_TEST = 'packages/a/test/csv.test.ts';
+const NAMING: [command: string, named: boolean][] = [
+  [`pytest ${CSV_TEST}::test_a`, true],
+  [`vitest run ${CSV_TEST}:12`, true],
+  [`node --test "${CSV_TEST}"`, true],
+  [`node --test '${CSV_TEST}'`, true],
+  [`node --test /w/${CSV_TEST}`, true],
+  ['cd packages/a/lib && node --test ../test/csv.test.ts', true],
+  ['cd packages/a && node --test ./test/csv.test.ts', true],
+  ['pnpm --filter a test test/csv.test.ts', true],
+  ['pnpm --filter a test ./csv.test.ts', true],
+  ['node --test test/my-csv.test.ts', false],
+  ['node --test my-csv.test.ts', false],
+  ['node --test test/csv.test.ts.bak', false],
+  ['node --test /elsewhere/csv.test.ts', false],
+  ['cd packages/b && node --test ../test/csv.test.ts', false],
+  ['cd packages/a/test && npm test', false],
+];
 
-test('testFilesIn: a word that holds more than the path names no file', () => {
-  assert.deepEqual(testFilesIn(' node --test test/a.test.ts.bak x/test/a.test.ts ', ['test/a.test.ts']), []);
-});
+for (const [command, named] of NAMING) {
+  test(`testFilesIn: ${command} ${named ? 'names' : 'does not name'} ${CSV_TEST}`, () => {
+    assert.deepEqual(testFilesIn(command, [CSV_TEST], '/w'), named ? [CSV_TEST] : []);
+  });
+}

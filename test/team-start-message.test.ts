@@ -217,6 +217,22 @@ test('the example that counts shows its own result, and the two that do not coun
   );
 });
 
+test('a role that must show a failing command is told it is one command', () => {
+  const rule = 'A command that must fail is one command, with no `&&` except after its leading `cd`.';
+  const rootCause = { note: { ...noteTo('investigator'), reason: 'root-cause' }, notePath: 'n.md' } as const;
+  assert.ok(rulesBlock(invocation('engineer')).includes(rule));
+  assert.ok(rulesBlock(invocation('investigator', rootCause)).includes(rule));
+  assert.ok(!rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(rule));
+  assert.ok(!rulesBlock(invocation('check')).includes(rule));
+});
+
+test('every engineer is told that a new file at the last pass must be committed', () => {
+  for (const cardType of ['story', 'chore'] as const) {
+    const block = rulesBlock(invocation('engineer', { cardType }));
+    assert.ok(block.includes('A new file that is there at the last pass must be committed.'), cardType);
+  }
+});
+
 test('a chore engineer is not told about a failing test', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });

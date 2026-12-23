@@ -98,10 +98,14 @@ test('Engineer: the old test keys are refused by name', () => {
   );
 });
 
-test('Engineer: which files are tests is left to the proof check, which knows the plan', () => {
-  const read = engineer([COMMIT, ...TEST_FAILED, '- pnpm test — 1 fail', ...TEST_PASSED]);
-  assert.equal('kind' in read, true);
-});
+for (const passed of ['git status', 'cd /w && node --test test/csv.test.ts']) {
+  test(`Engineer: a failing test with only "${passed}" as the pass is refused`, () => {
+    assertEngineerRefused(
+      engineer([COMMIT, ...TEST_FAILED, 'test-passed-after-code:', `- ${passed} — fine`]),
+      'test-failed-before-code: node --test test/csv.test.ts is not under test-passed-after-code: run it after your last edit and list it there too',
+    );
+  });
+}
 
 test('Engineer: a failing-test command with a pipe is refused', () => {
   const read = engineer([

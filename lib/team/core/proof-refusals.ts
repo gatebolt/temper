@@ -1,6 +1,9 @@
 import type { CommandProof } from './types.ts';
 
-const OPPOSITE_ENDING = { fail: 'passed', pass: 'failed' } as const;
+const NEVER_ENDED_SO = {
+  fail: 'never failed, but it must fail: list a command that fails and shows the problem',
+  pass: 'never passed, but it must pass: if the fix is yours, make it and run it again; if not, hand over the failure as a blocking finding, or as stuck when your handoff has no findings',
+} as const;
 
 function aboutProof({ key, command }: CommandProof, problem: string): string {
   return `${key}: ${command} ${problem}`;
@@ -19,7 +22,10 @@ export function resultHidden({ key, command }: CommandProof, logged: string): st
 }
 
 export function ranInAnotherFolder(proof: CommandProof, found: string, given: string): string {
-  return aboutProof(proof, `ran in ${found}, not in ${given}: run it there, in a call of its own`);
+  return aboutProof(
+    proof,
+    `ran in ${found}, not in ${given}: run it in ${given}, or list it with the folder it ran in`,
+  );
 }
 
 export function ranInBackground(proof: CommandProof): string {
@@ -34,25 +40,27 @@ export function neverRan(proof: CommandProof): string {
   return aboutProof(proof, "is not in the session's log: run exactly that in a call of its own");
 }
 
-export function endedWrong(proof: CommandProof, mustExit: 'fail' | 'pass', everyRunGaveResult: boolean): string {
-  const times = everyRunGaveResult ? 'every time' : 'every time it gave a result';
-  return aboutProof(proof, `${OPPOSITE_ENDING[mustExit]} ${times}, but it must ${mustExit}`);
+export function endedWrong(proof: CommandProof, mustExit: 'fail' | 'pass'): string {
+  return aboutProof(proof, NEVER_ENDED_SO[mustExit]);
 }
 
 export function namesNoTestFile(proof: CommandProof, testFiles: readonly string[]): string {
-  return aboutProof(proof, `names none of the task's test files: ${testFiles.join(', ')}`);
+  return aboutProof(
+    proof,
+    `names none of the task's test files (${testFiles.join(', ')}): with the code undone, run one of them so that it fails, then put the code back`,
+  );
 }
 
 export function testNotWrittenFirst({ key, command }: CommandProof, file: string): string {
-  return `${key}: ${file} had not changed when ${command} failed: write the test first, then run it`;
+  return `${key}: ${file} had not changed when ${command} failed: write the test, run it with the code undone so that it fails, then put the code back`;
 }
 
 export function codeChangedFirst({ key, command }: CommandProof, file: string): string {
   return `${key}: ${file} had already changed when ${command} failed: undo the code, run the test so that it fails, then put the code back`;
 }
 
-export function changedAfterRun({ key, command }: CommandProof, file: string): string {
-  return `${key}: ${file} changed after ${command} ran: run it again, then commit`;
+export function commitDiffersFromRun({ key, command }: CommandProof, file: string): string {
+  return `${key}: ${file} is not the same in the commit as when ${command} ran: commit your work or undo that change, then run ${command} again`;
 }
 
 export function leftUncommitted({ key, command }: CommandProof, file: string): string {

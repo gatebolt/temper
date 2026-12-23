@@ -125,7 +125,11 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 - Counts: `npm test`
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
-Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs.
+A command that must fail is one command, with no `&&` except after its leading `cd`.
+
+Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs. List each command, written the same, under test-passed-after-code too.
+
+A new file that is there at the last pass must be committed.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

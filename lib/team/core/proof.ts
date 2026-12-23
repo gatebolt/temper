@@ -1,5 +1,6 @@
 import { DASH, LOCATION, repoPath } from './line-format.ts';
-import { hidesItsResult, OWN_RESULT_WORDING } from './own-result.ts';
+import { commandInFolder, hidesItsResult, OWN_RESULT_WORDING } from './own-result.ts';
+import { pathFrom } from './paths.ts';
 import type { Refusal } from './types.ts';
 
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
@@ -29,7 +30,15 @@ export function startsLikeLocation(item: string): boolean {
   return STARTS_WITH_LOCATION.test(item.trim());
 }
 
-export function testFilesIn(command: string, testFiles: readonly string[]): string[] {
-  const words = command.split(/\s+/).map(repoPath);
-  return testFiles.filter((file) => words.some((word) => `/${file}`.endsWith(`/${word}`)));
+export function testFilesIn(command: string, testFiles: readonly string[], worktree: string): string[] {
+  const { folder, text } = commandInFolder(command, worktree);
+  const paths = text.split(/\s+/).map(pathInWord);
+  return testFiles.filter((file) =>
+    paths.some((path) => pathFrom(folder, path) === pathFrom(worktree, file) || `/${file}`.endsWith(`/${path}`)),
+  );
+}
+
+// Test runners take one test of a file as `<file>:<line>` or `<file>::<name>`.
+function pathInWord(word: string): string {
+  return repoPath(word.replace(/^(["'])(.*)\1$/, '$2').replace(/:.*/, ''));
 }
