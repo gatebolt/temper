@@ -6,7 +6,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
-import { OWN_RESULT_WORDING } from '../lib/team/core/own-result.ts';
+import { OWN_RESULT_WORDING, showsOwnResult } from '../lib/team/core/own-result.ts';
 import { HEADER_KEYS } from '../lib/team/core/parties.ts';
 import { PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
@@ -166,6 +166,22 @@ test('every example is shown in the situation it was written for, unless an earl
 test('the Tech writer is told the nothing-to-change form, and that it takes no commit', () => {
   const message = messageFor('tech-writer', STORY_FACTS);
   assert.ok(message.includes('"docs: none — <why>", and no commit'));
+});
+
+test('the Engineer is told in the steps to run each proof command on its own, with a real mistake that counts for nothing', () => {
+  const message = messageFor('engineer', STORY_FACTS);
+  const step = message.split('\n').find((line) => line.startsWith('2. ')) ?? '';
+  assert.match(
+    step,
+    /^2\. Run each proof command on its own, never joined to another command, the failing run before the/,
+  );
+  assert.match(step, /temper counts a command only when your log shows it ran alone/);
+  const [, joined] = /`(npm test [^`]+)`/.exec(step) ?? [];
+  const call = { command: joined, folder: '/w' };
+  for (const proof of ['npm test', 'node --test test/cli.test.ts']) {
+    assert.ok(joined.includes(proof), proof);
+    assert.equal(showsOwnResult(proof, call, '/w'), false, proof);
+  }
 });
 
 test('an Engineer who proves a failing test is told the plan decides what a test is', () => {
