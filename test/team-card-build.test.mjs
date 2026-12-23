@@ -67,6 +67,14 @@ test('a whole Story: every role in turn, everything on the ticket, and the card 
   assert.equal(t.build.isRunning(), false);
 });
 
+test('what a role wrote does nothing on GitHub, and a secret in it is still taken out', async () => {
+  const summary = ['Added the CSV export', `Asked @octocat, closes #12, used ${SECRET}`];
+  const t = await claimed({ work: { 'engineer 1': [...SKILLS, ...GOOD_WORK['engineer 1'].slice(0, -1), report(0, summary), DONE] } });
+  t.m.secrets.push('@octocat, closes');
+  await t.finish();
+  assert.match(await t.description(), /round 1\): Asked \*\*\* #\u200B12, used \*\*\*/);
+});
+
 test('a whole Story in a repo without gates is ready to land too', async () => {
   const t = await claimed({
     files: { '.claude/temper.md': '- Install: none\n- Gates: none\n' },

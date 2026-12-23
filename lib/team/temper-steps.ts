@@ -6,7 +6,7 @@ import type { CardTicket } from './card-ticket.ts';
 import type { CardWorktree } from './card-worktree.ts';
 import type { AcceptedRound } from './core/decisions/next-step.ts';
 import { withDetails } from './core/decisions/stops.ts';
-import { reviewRecord } from './core/ticket/review-record.ts';
+import { inertOnGithub, reviewRecord } from './core/ticket/review-record.ts';
 import { runsTheGates } from './core/ticket/story-changes.ts';
 import { redacted } from './session-result.ts';
 
@@ -35,7 +35,7 @@ export function mergeProblem(worktree: CardWorktree, base: string): string | nul
 export async function handToLanding(o: Options, ctx: Ctx, { card, worktree, ticket, prUrl, rounds }: FinishedCard) {
   worktree.clearScratch();
   await ticket.write({ ...runsTheGates(), prUrl });
-  const record = redacted(reviewRecord(rounds), o);
+  const record = inertOnGithub(redacted(reviewRecord(rounds), o));
   await ctx.board.rewriteDescription(card, (description) => withSection(description, 'Review record', record));
   await ctx.board.label(card.id, LABEL.readyToLand);
   o.post(`${card.ticket} watch: the team is done — ready to land`);

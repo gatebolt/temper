@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AcceptedRound } from '../lib/team/core/decisions/next-step.ts';
-import { reviewRecord } from '../lib/team/core/ticket/review-record.ts';
+import { inertOnGithub, reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { Finding, Role, TaskRef } from '../lib/team/core/types.ts';
 
 function round(role: Role, task: TaskRef, summary: string, findings: Finding[] = []): AcceptedRound {
@@ -45,6 +45,27 @@ test('the review record lists what each task did, then the minor findings', () =
       '- The Reviewer (task 2, round 1): minor: R1 rename rows',
     ].join('\n'),
   );
+});
+
+for (const [what, text] of [
+  ['a name', 'asked @octocat and (@gatebolt/devs), not me@example.com'],
+  ['an issue number', 'closes #12, fixes gatebolt/temper#12 and Resolves: #7'],
+  ['the short form of an issue', 'fixes GH-12 and gh-7'],
+  [
+    'the address of an issue or a pull request',
+    'closes https://github.com/o/r/issues/12 and https://github.com/o/r/pull/7',
+  ],
+]) {
+  test(`${what} does nothing on GitHub, and reads as before`, () => {
+    const inert = inertOnGithub(text);
+    assert.doesNotMatch(inert, /@\w|#\d|gh-\d|(issues|pull)\/\d/i);
+    assert.equal(inert.replaceAll('\u200B', ''), text);
+  });
+}
+
+test('text that GitHub does not act on stays as it is', () => {
+  const text = '# 2 files: lib/a.ts:8, 50 % faster @ night, C# and issues/open';
+  assert.equal(inertOnGithub(text), text);
 });
 
 test('the review record says when there are no minor findings', () => {
