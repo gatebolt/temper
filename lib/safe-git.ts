@@ -11,7 +11,11 @@ import { githubRepoOf } from './board.ts';
 // planted in .git/worktrees and empties whatever it points to.
 export const SAFE_GIT = ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
   '-c', 'commit.gpgsign=false', '-c', 'log.showSignature=false',
-  '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
+  '-c', 'maintenance.auto=false', '-c', 'gc.auto=0',
+  '-c', 'submodule.recurse=false', '-c', 'fetch.recurseSubmodules=false'];
+
+// For git status: looking for changes inside a nested repo runs the programs that repo's own config names.
+export const IGNORE_NESTED_CHANGES = '--ignore-submodules=dirty';
 
 // A local fetch runs upload-pack in the repo fetched from, under that repo's config, and passes none of its own -c
 // on: this names the same safe git for it. Its words need no shell quoting.
@@ -24,10 +28,12 @@ export const UPLOAD_PACK = ['git', ...SAFE_GIT, 'upload-pack'].join(' ');
 export const RISKY_GIT_CONFIG = [
   /^filter\./, /^merge\..+\.driver$/, /^diff\..+\.(command|textconv)$/, /^diff\.external$/,
   /^url\./, /^http\./, /^includeif\./, /^include\./, /^gpg\./, /^credential\./, /^protocol\./,
-  /^sequence\.editor$/, /^pager\./,
+  /^sequence\.editor$/, /^pager\./, /^hook\./,
   /^core\.(sshcommand|gitproxy|askpass|pager|editor|worktree|alternaterefscommand)$/,
   /^remote\..+\.(pushurl|receivepack|uploadpack|proxy|vcs)$/,
   /^submodule\..+\.update$/, /^uploadpack\.packobjectshook$/,
+  // These run nothing: they let a merge drop main's changes, or leave out the merge commit, and still succeed.
+  /^branch\..+\.mergeoptions$/, /^pull\.twohead$/, /^merge\.default$/,
 ];
 // core.fsmonitor true or false picks git's own daemon or none; any other value is a command.
 // core.hooksPath may name a dir inside the work tree, as husky's `.husky/_` does: those hooks are the repo's
@@ -111,7 +117,8 @@ export function gitHead(dir: string, args: string[], env?: NodeJS.ProcessEnv) {
 // Whether the clone can run and land cards: clean, and on the default branch. Paths under
 // .claude/worktrees are the cards' own worktrees, so they don't count. Phrased to follow "clone", or null.
 export function cloneProblem(clone: string, main: string) {
-  const status = ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.', ':(exclude).claude/worktrees'];
+  const status = ['status', '--porcelain', '-z', '--untracked-files=all', IGNORE_NESTED_CHANGES, '--', '.',
+    ':(exclude).claude/worktrees'];
   const { out, cut } = gitHead(clone, status, safeGitEnv());
   if (out || cut) return 'has uncommitted changes';
   if (safeGit(clone, ['branch', '--show-current']) !== main) return `is not on ${main}`;
