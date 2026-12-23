@@ -669,7 +669,13 @@ test('a watcher that is stopped as the new password is being tried stays off', a
 test('the help gives the order in which to change the password, and what happens otherwise', async () => {
   const t = await running();
   assert.equal(await main(['rotate', '--help'], t.vm), 0);
-  const steps = ['temper pause', 'temper status', 'Change the password in Kaneo', 'temper rotate kaneo', 'temper resume'];
+  const steps = [
+    'temper pause',
+    'temper status',
+    'Change the password in Kaneo',
+    'temper rotate kaneo',
+    'temper resume',
+  ];
   const places = steps.map((step) => t.output().indexOf(step, t.output().indexOf('in this order')));
   assert.ok(!places.includes(-1), t.output());
   assert.deepEqual(
