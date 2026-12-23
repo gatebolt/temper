@@ -283,7 +283,6 @@ export const uploadedText = ({ contentType, bytes }) =>
   (contentType === 'application/gzip' ? gunzipSync(bytes) : bytes).toString('utf8');
 export const sessionTickets = (t) => t.calls().map(({ env }) => env.TEMPER_CARD);
 
-// The branch that a card's build left in the watcher's clone.
 export function leaveBranch(t, branch, repo = 'o/app') {
   const clone = t.clone(repo);
   const worktree = join(t.base, 'left-branch');

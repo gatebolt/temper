@@ -1,9 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-// A record: { cardId, projectId, repo, number, url, branch, kind: 'ticket' | 'project',
-// phase: 'building' | 'ci' | 'review' | 'blocked', noneSeen, failure }. 'building' is a draft whose card is
-// still being built. `failure` is the upkeep failure repeating now: { message, count, since, blocked }.
 export type PrRecord = {
   cardId: string;
   projectId: string;
@@ -12,8 +9,10 @@ export type PrRecord = {
   url: string;
   branch: string;
   kind: 'ticket' | 'project';
+  // 'building': a draft that its card's build has not finished, even once that build has stopped.
   phase: 'building' | 'ci' | 'review' | 'blocked';
   noneSeen?: number;
+  // The upkeep failure repeating now.
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
 

@@ -23,7 +23,6 @@ function assertNowhere(t, token) {
   }
 }
 
-// A role that says a line holding a secret, then runs a command.
 const scriptedRole = () => [
   { type: 'user', timestamp: '2026-12-16T12:00:00.000Z', message: { role: 'user', content: 'go' } },
   { type: 'assistant', timestamp: '2026-12-16T12:00:01.000Z', message: { role: 'assistant', model: 'claude-opus-5-5',

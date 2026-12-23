@@ -12,7 +12,6 @@ import {
 const withA = (over) => project().map((card) => (card.key === 'a' ? { ...card, ...over } : card));
 const onlyA = (over) => withA(over).filter(({ key }) => key !== 'b');
 
-// A project whose first card waits to land, and the branches that landing was given as its target.
 async function waitsToLand() {
   const targets = [];
   const { column, labels } = landingCard;

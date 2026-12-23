@@ -15,7 +15,8 @@ import { budgetOf } from './session-accounts.ts';
 import { handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
-// changed. When it throws, nothing has changed and the same work is done again.
+// changed. When it throws, the build keeps its phase and may do the work again, so each phase's work must be safe to
+// repeat.
 export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLastChance: false }): Promise<Advance> {
   const { phase } = build;
   switch (phase.kind) {
@@ -61,7 +62,7 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
 
 async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> {
   await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
-  // Until the board is read again.
+  // The cards already read would say Ready until the next read.
   ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
   await assignBot(o, ctx, card);
   return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress } };

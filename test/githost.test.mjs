@@ -430,7 +430,6 @@ exit 1
   });
 });
 
-// A host whose git answers a push as GitHub would, with this line.
 function hostAnsweringPush({ host, remote }, line) {
   const refusing = fakeBin(join(tmp, 'refusing'), 'git', `#!/bin/sh
 case "$*" in

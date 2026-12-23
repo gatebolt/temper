@@ -128,7 +128,6 @@ export type UpkeepResult =
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
 // moved, and fetches into a scratch clone only when it has.
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
-// `stopBuild(why)` stops the team that is still building the card, if there is one.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
   handBack = async () => {}, stopBuild = async () => {},

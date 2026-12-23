@@ -2,7 +2,7 @@ import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, ty
 import path from 'node:path';
 
 export type AgentStatus = 'done' | 'running' | 'failed' | null; // null: the files don't say
-type NowCall = { call: string; since: number }; // since: ms epoch of the waiting tool call
+type NowCall = { call: string; sinceEpochMs: number };
 export type AgentNode = {
   id: string; // 'session' for the root, else the agent file id
   name: string; // meta.description; the root's name is the session id
@@ -569,7 +569,7 @@ function blocks(line: Line): Block[] {
 function openCall(summary: Summary): NowCall | null {
   for (let i = summary.toolUses.length - 1; i >= 0; i--) {
     const { id, call, at } = summary.toolUses[i];
-    if (!summary.answered.has(id)) return { call, since: at };
+    if (!summary.answered.has(id)) return { call, sinceEpochMs: at };
   }
   return null;
 }
@@ -622,7 +622,7 @@ function nowLine(now: NowCall, at: number, pad: string): string | null {
   if (now.call.startsWith('Agent ')) return null; // the running child agent already shows below
   let call = now.call.split('\n')[0] ?? '';
   if (call.length > CALL_WIDTH) call = `${call.slice(0, CALL_WIDTH - 1)}…`;
-  return `${pad}   now: ${call} (${minutesBetween(now.since, at)} min)`;
+  return `${pad}   now: ${call} (${minutesBetween(now.sinceEpochMs, at)} min)`;
 }
 
 // A running agent in a finished build failed.

@@ -123,7 +123,6 @@ export function cloneProblem(clone: string, main: string) {
 export const isTicketBranch = (branch: string, ticket: string) =>
   new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i').test(branch);
 
-// A card's branches in the loop folder.
 export function ticketBranches(loopFolder: string, ticket: string) {
   const glob = `*${ticket.replace(/[*?[\]\\]/g, '\\$&')}*`;
   return safeGit(loopFolder, ['branch', '--list', '--ignore-case', '--format=%(refname:short)', glob])

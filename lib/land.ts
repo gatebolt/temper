@@ -382,7 +382,6 @@ function squash({ card, target, sessions }: Pick<Land, 'card' | 'target' | 'sess
   return mergeSha;
 }
 
-// The ticket's branch, gated as it is, pushed, with its PR to main: the open draft, now ready, or a new one.
 async function pushTicket(land: Land, branch: string): Promise<Pr> {
   const { card, host, main, prs } = land;
   const scratch = makeScratch(land);

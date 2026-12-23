@@ -64,7 +64,7 @@ export async function announceRole(work: RoleWork, { step, order }: Round, next:
 export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
   const { step, order, startCommit } = round;
-  // The role may have found a token that is newer than the last cycle.
+  // A token rotated while the role ran must be known before its log is redacted.
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
   removeCardComposeProject(card.ticket, o.env);

@@ -45,7 +45,7 @@ async function refuse(o: Options, m: Memo, err: WatchRefused): Promise<void> {
   if (!o.signal?.aborted) await stopFor(o, m, err);
 }
 
-// The last word on the card being built, and on a pause written or cleared since the last cycle that got this far.
+// Before the watcher dies: the card must say it stopped, and a new pause must be acknowledged.
 async function stopFor(o: Options, m: Memo, err: Error): Promise<never> {
   await stopBuild(o, m, withDetails('temper stopped while it was building this card', [err.message]));
   dropBuildIfOver(m);

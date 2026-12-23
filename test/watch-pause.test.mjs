@@ -49,7 +49,6 @@ test('a paused watcher starts no session, and still lands and follows PRs', asyn
   assert.equal(await t.column('s'), 'Ready');
 });
 
-// Polls until the card's role works.
 async function untilRoleWorks(t) {
   await waitFor(async () => {
     await runCycle(t.opts);

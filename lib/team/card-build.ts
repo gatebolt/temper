@@ -233,7 +233,7 @@ async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void
   if (ON_THE_WAY_OUT.includes(phase.kind)) return;
   await stopWhoeverIsAtWork(phase);
   if (phase.kind === 'running') enter(build, endRole(build, ctx, phase));
-  // STATUS already has its start.
+  // STATUS already says the role started, so it must also say that it did not.
   else if (phase.kind === 'announced') build.phase = notStartedAfterAll(build, phase);
   // Nothing was done to a card that was not claimed yet.
   else build.phase = { kind: phase.kind === 'claiming' ? 'finished' : 'closing' };

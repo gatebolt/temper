@@ -83,7 +83,6 @@ test('a paused watcher lands what is finished, then restarts on a new version to
   assert.deepEqual(t.status().watcherPaused, { since: pause.since, idle: true });
 });
 
-// A card that lands as the version on disk changes, and one in Ready that is Blocked when it is claimed.
 async function changesWhileLanding(from, to) {
   const t = await setup({ cards: [landingCard, { key: 'next', type: 'story' }], land: async ({ card, board }) => {
     plugin.set(to);

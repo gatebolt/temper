@@ -69,7 +69,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     },
     async sayMeanwhile(now) {
       isOnTicket = false;
-      // For the claim after a crash, which puts right the ticket of the story in the file.
+      // After a crash, the claim corrects the ticket from this file.
       saveStory(lastTried);
       await writer.write({ ...story, now });
     },

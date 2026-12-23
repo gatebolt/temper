@@ -60,7 +60,6 @@ function repoWithWorktree(base, files) {
   return { clone, worktree };
 }
 
-// `repo` is a clone and a worktree that the test made itself.
 export function rig({ files, repo } = {}) {
   const base = tempDir('temper-role-');
   const home = join(base, 'home');

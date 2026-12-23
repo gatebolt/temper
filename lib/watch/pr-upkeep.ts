@@ -79,8 +79,8 @@ const isBeingBuilt = ({ build }: Memo, rec: PrRecord) => build?.card.id === rec.
 
 const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
 
-// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once. A half-built draft's
-// failures are noted on.
+// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once. A half-built draft is
+// never marked blocked here, so each of its failures is noted.
 async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
   const before = rec.failure?.message === message ? rec.failure : { count: 0, since: o.now() };
   const failure = { message, count: before.count + 1, since: before.since, blocked: !!rec.failure?.blocked };

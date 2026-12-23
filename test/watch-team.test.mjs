@@ -28,7 +28,6 @@ const ARCHITECT_HANGS = teamScript('KAN-1', { work: { 'architect card': [HANG] }
 const watchers = new Set();
 afterEach(async () => { for (const watcher of [...watchers]) await watcher.stop().catch(() => {}); });
 
-// The whole watcher, polling until it is stopped or ends by itself.
 function watch(t, opts = {}) {
   const controller = new AbortController();
   const ended = runWatcher({ ...t.opts, pollMs: () => 50, ...opts, signal: controller.signal,

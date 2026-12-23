@@ -16,8 +16,7 @@ import { failureForTheWatcher } from './failures.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
 
-// Nothing is made or moved for a card that is taken: the build's first tick moves it to In Progress. Null is a card
-// that went to Blocked, or one that is finished and waits for landing.
+// Null is a card that went to Blocked, or one that is finished and waits for landing.
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {
   if (card.labels.includes(LABEL.readyToLand)) return null;
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);

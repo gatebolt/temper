@@ -381,7 +381,6 @@ function report(links: Link[], changes: Partial<Report> = {}): Report {
   return { at: FIRST_BUILD, from: 'the Engineer', text: 'It is built.', ending: ['exit: code 0'], links, ...changes };
 }
 
-// The three comments as the team writes them on the card, with `room` for each.
 function teamComments(reports: Report[], { startedAt = FIRST_BUILD, room = COMMENT_MAX - MARKER.length - 1 } = {}) {
   return ticketComments({ ...newStory(startedAt), reports }, room).map(({ text }) => ({
     content: `${MARKER} ${text}`,

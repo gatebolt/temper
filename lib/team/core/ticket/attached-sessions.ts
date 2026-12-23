@@ -10,7 +10,6 @@ type LogFile = { id: string; link: Link; part: number; parts: number; isReadable
 const LOG_FILE =
   /^(?<id>[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.(?<kind>log|jsonl)(?:\.part(?<part>\d+)of(?<parts>\d+))?\.(?:md|gz)$/;
 
-// The sessions whose logs the REPORTS among `comments` link, in the order they ran.
 export function attachedSessions(comments: readonly string[]): AttachedSession[] {
   const links = reportsInOrder(comments).flatMap(attachedLinks);
   const logFiles = withoutRepeats(links).flatMap(logFileOf);

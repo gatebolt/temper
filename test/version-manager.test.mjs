@@ -1,5 +1,4 @@
-// temper with Node from a version manager (fnm here), not /usr/bin: a watcher cycle whose PATH reaches node
-// only through an fnm-style per-shell dir still runs a role, its hook and the board, and the gates of a land.
+// Node from a version manager (fnm here) is not in /usr/bin.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

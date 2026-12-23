@@ -37,7 +37,6 @@ else if (a === 'pr' && b === 'list') {
   state.prs.push({ number, head: opt('--head'), base: opt('--base'), url, state: 'OPEN', checks: [],
     title: opt('--title'), body, draft });
   save();
-  // state.answerLost: the pull request is made, but its url is not printed.
   if (!state.answerLost) out(url + '\\n');
 } else if (a === 'pr' && b === 'ready') {
   if (pr().state !== 'OPEN') {
