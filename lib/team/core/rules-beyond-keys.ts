@@ -45,7 +45,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     paragraphs(
       ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
         ? `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan, and that file has changed before the command runs. List each command, written the same, under ${TEST_PASSED.key} too.`
-        : '',
+        : 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.',
       'A new file that is there at the last pass must be committed.',
     ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,

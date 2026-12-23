@@ -240,6 +240,13 @@ test('every engineer is told that a new file at the last pass must be committed'
   }
 });
 
+test('only a chore engineer is told which commands can have passed before the first edit', () => {
+  const rule =
+    'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+  assert.ok(rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(rule));
+  assert.ok(!rulesBlock(invocation('engineer')).includes(rule));
+});
+
 test('a chore engineer is not told about a failing test', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });

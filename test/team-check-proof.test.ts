@@ -270,11 +270,14 @@ accepts({
   proof: [proofOf(PASSED_KEY, 'pass', 'pnpm typecheck')],
   given: CHORE,
 });
-refuses(`${PASSED_KEY}: ${TEST} did not pass before lib/a.ts changed: undo your changes, run it, then put them back`, {
-  what: 'a chore whose test first passed after a change',
-  runs: [run('passed', { before: ['lib/a.ts'], after: [CODE_FILE] }), run('passed', { before: [CODE_FILE] })],
-  given: CHORE,
-});
+refuses(
+  `${PASSED_KEY}: ${TEST} did not pass before lib/a.ts changed: undo your changes, run it, then put them back, or, when it needs a file you added, do that with an existing test or a command such as type checking`,
+  {
+    what: 'a chore whose test first passed after a change',
+    runs: [run('passed', { before: ['lib/a.ts'], after: [CODE_FILE] }), run('passed', { before: [CODE_FILE] })],
+    given: CHORE,
+  },
+);
 
 accepts({
   what: 'a run without saved changes beside a good one',

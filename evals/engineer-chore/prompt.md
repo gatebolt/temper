@@ -122,6 +122,8 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 - Counts: `npm test`
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
+List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.
+
 A new file that is there at the last pass must be committed.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:

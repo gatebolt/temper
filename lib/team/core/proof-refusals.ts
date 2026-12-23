@@ -71,7 +71,10 @@ export function leftUncommitted({ key, command }: CommandProof, file: string): s
 }
 
 export function didNotPassBeforeChange(proof: CommandProof, file: string): string {
-  return aboutProof(proof, `did not pass before ${file} changed: undo your changes, run it, then put them back`);
+  return aboutProof(
+    proof,
+    `did not pass before ${file} changed: undo your changes, run it, then put them back, or, when it needs a file you added, do that with an existing test or a command such as type checking`,
+  );
 }
 
 export function stuckCommandNeverRan(command: string): string {
