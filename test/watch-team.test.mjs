@@ -113,10 +113,7 @@ if (process.cwd().includes('/land/')) {
     writeFileSync(goOn, '');
   }
   await inColumn(t, 'Backlog');
-  // The land stopped before its push, so the last commit is only in the clone.
-  await waitFor(() => /upkeep: clone — \S+ and its worktree are kept: it has commits that GitHub lacks/.test(t.events()),
-    'both to be kept');
-  assert.ok(existsSync(worktreeOf(t)));
+  await waitFor(() => !existsSync(worktreeOf(t)), 'the worktree to go, as GitHub has every commit');
   await sleep(300);
   assert.deepEqual(pullRequests(t).map(({ state }) => state), ['CLOSED']);
   assert.equal(now(t), 'temper has stopped, as its pull request was closed');

@@ -68,6 +68,35 @@ test('a whole Story: every role in turn, everything on the ticket, and the card 
   assert.equal(t.build.isRunning(), false);
 });
 
+describe("temper's last commit, which takes the Check's report out", { concurrency: 2 }, () => {
+  const headOnGithub = (t) => git(t.host.remote, 'rev-parse', BRANCH);
+
+  test('is on GitHub before landing gets the card', async () => {
+    const t = await claimed();
+    const { label } = t.ctx.board;
+    let onGithubByThen;
+    t.ctx.board.label = async (id, name) => {
+      if (name === 'ready-to-land') onGithubByThen = headOnGithub(t);
+      return label(id, name);
+    };
+    await t.finish();
+    assert.equal(onGithubByThen, git(t.worktree, 'rev-parse', 'HEAD'));
+    assert.equal(git(t.host.remote, 'ls-tree', '-r', '--name-only', BRANCH, '.scratch'), '');
+  });
+
+  test('waits for the push at landing when GitHub is away, and the card is handed over', async () => {
+    const t = await claimed();
+    await t.untilRunning('check card');
+    const back = t.takeGithubDown();
+    await t.finish();
+    back();
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(t.needsYou(), []);
+    assert.notEqual(headOnGithub(t), git(t.worktree, 'rev-parse', 'HEAD'));
+    assert.ok(t.posts.some((line) => /KAN-1 watch: note — The newest commits are only in temper's clone/.test(line)), t.posts.join('\n'));
+  });
+});
+
 test('what a role wrote does nothing on GitHub, and a secret in it is still taken out', async () => {
   const summary = ['Added the CSV export', `Asked @octocat, closes #12, used ${SECRET}`];
   const t = await claimed({ work: { 'engineer 1': [...SKILLS, ...GOOD_WORK['engineer 1'].slice(0, -1), report(0, summary), DONE] } });

@@ -12,7 +12,6 @@ import { redacted } from './session-result.ts';
 
 type FinishedCard = {
   card: Card;
-  worktree: CardWorktree;
   ticket: CardTicket;
   prUrl: string | null;
   rounds: readonly AcceptedRound[];
@@ -32,8 +31,7 @@ export function mergeProblem(worktree: CardWorktree, base: string): string | nul
 }
 
 // The label comes last: from then on the card is landing's.
-export async function handToLanding(o: Options, ctx: Ctx, { card, worktree, ticket, prUrl, rounds }: FinishedCard) {
-  worktree.clearScratch();
+export async function handToLanding(o: Options, ctx: Ctx, { card, ticket, prUrl, rounds }: FinishedCard) {
   await ticket.write({ ...runsTheGates(), prUrl });
   const record = inertOnGithub(redacted(reviewRecord(rounds), o));
   await ctx.board.rewriteDescription(card, (description) => withSection(description, 'Review record', record));

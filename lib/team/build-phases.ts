@@ -4,7 +4,7 @@ import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
-import { close } from './closing.ts';
+import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import { nextStep, type Progress, type RoleStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
@@ -128,7 +128,12 @@ async function finishOwnStep({ o, ticket }: Build, progress: Progress, did: stri
 }
 
 async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
-  const { o, card, ticket, prUrl, progress } = build;
-  await handToLanding(o, ctx, { card, ticket, prUrl, worktree: worktreeOf(build), rounds: progress.rounds });
+  const { o, card, ticket, progress } = build;
+  worktreeOf(build).clearScratch();
+  // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
+  const lastPush = pushCommits(build);
+  const notOnGithub = whatIsNotOnGithub(lastPush);
+  if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
+  await handToLanding(o, ctx, { card, ticket, prUrl: lastPush.prUrl, rounds: progress.rounds });
   return { phase: { kind: 'finished' } };
 }
