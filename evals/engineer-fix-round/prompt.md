@@ -116,7 +116,7 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. Run it in the foreground, with a `timeout` long enough for it to finish (at most 600000). Run it yourself: a run by a helper agent may not count.
+Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. Run it in the foreground, with a `timeout` long enough for it to finish (at most 1200000). Run it yourself: a run by a helper agent may not count.
 
 When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.
 
