@@ -10,6 +10,9 @@ export const gateCommands = (value: string) => (value === '' || value === 'none'
 export const GATE_FAILED = 1;
 export const GATE_TIMED_OUT = 124;
 
+// A gate that runs longer than this fails: a hung test server must not hold up the board for ever.
+export const GATE_TIMEOUT_MS = 20 * 60_000;
+
 export const boardValue = (text: string) => field(text, 'Board');
 export const githubValue = (text: string) => field(text, 'GitHub');
 

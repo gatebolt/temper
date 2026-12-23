@@ -107,7 +107,7 @@ export type RoleSpec = {
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
 export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
-type ReviewInput =
+export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
 export type Invocation = Pick<HandoffFacts, 'cardType' | 'gates'> &

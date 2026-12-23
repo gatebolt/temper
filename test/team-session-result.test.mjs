@@ -222,12 +222,12 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     });
   });
 
-  test('a note the role committed, deleted by temper at the end, changes nothing', async () => {
+  test('a note the role committed changes nothing', async () => {
     const t = rig({ files: FILES });
     const order = t.orderFor({ note: NOTE });
     const commitNote = bash(`git add -f '${order.invocation.notePath}' && ${COMMIT}`);
     assertAccepted(await resultOf(t, order, engineerWork(order, [commitNote, ...TEST_FIRST])));
-    assert.match(git(t, 'status', '--porcelain'), /^D .*\/notes\//);
+    assert.equal(git(t, 'status', '--porcelain'), '');
   });
 });
 

@@ -13,7 +13,7 @@ import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { changesBetween, readSnapshots } from '../lib/team/worktree-snapshots.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertKeyAndNoteGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
+  assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
   pauseCleanUp, RESULT, rig, ROOT, temporaryFoldersOf,
 } from './helpers/role-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -121,6 +121,26 @@ describe('a role session', { concurrency: 4 }, () => {
     }
   });
 
+  for (const [gates, limit] of [
+    [['pnpm typecheck', 'pnpm lint', 'pnpm test'], '3600000'],
+    [['pnpm test'], '1200000'],
+    [[], '1200000'],
+  ]) {
+    test(`with ${gates.length} gates one Bash call may take ${limit} ms`, async () => {
+      const t = rig();
+      const session = await t.start([RESULT], t.orderFor({ gates }));
+      assert.equal((await t.callOf(session)).env.BASH_MAX_TIMEOUT_MS, limit);
+      await ended(session);
+    });
+  }
+
+  test('the note is still there after the session', async () => {
+    const t = rig();
+    const session = await t.start([RESULT], t.orderFor({ note: NOTE }));
+    await ended(session);
+    assert.equal(readFileSync(join(t.worktree, session.order.invocation.notePath), 'utf8'), noteText(NOTE));
+  });
+
   test('without a note there is no notes folder', async () => {
     const t = rig();
     const session = await t.start([HANG]);
@@ -148,7 +168,7 @@ describe('a role session', { concurrency: 4 }, () => {
       open();
       await ended(session);
       assert.deepEqual(temporaryFoldersOf(sessionId), []);
-      assertKeyAndNoteGone(t, session.order);
+      assertKeyGone(t, session.order);
       assert.deepEqual(cardsFilesOf(t, sessionId), filesLeft);
     });
   }
@@ -339,7 +359,7 @@ describe('a role session', { concurrency: 4 }, () => {
     await ended(session);
     const said = 'KAN-12 engineer: note — could not delete its temporary folder: ';
     assert.ok(t.posts.some((line) => line.startsWith(said) && line.length > said.length), t.posts.join('\n'));
-    assertKeyAndNoteGone(t, session.order);
+    assertKeyGone(t, session.order);
     assert.deepEqual(cardsFilesOf(t, session.order.invocation.sessionId), []);
   });
 
@@ -356,7 +376,7 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(end.reportedError, false);
     assert.equal(end.keys.length, 1);
     assert.ok(end.keys[0].deletedAt);
-    assertKeyAndNoteGone(t, session.order);
+    assertKeyGone(t, session.order);
     assert.deepEqual(temporaryFoldersOf(sessionId), []);
     assert.deepEqual(cardsFilesOf(t, sessionId), []);
   });

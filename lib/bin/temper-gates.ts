@@ -10,14 +10,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { GATE_FAILED, GATE_TIMED_OUT, gatesValue, gateCommands } from '../temper-md.ts';
+import { GATE_FAILED, GATE_TIMED_OUT, GATE_TIMEOUT_MS, gatesValue, gateCommands } from '../temper-md.ts';
 import { removeComposeProject, PROJECT_NAME } from '../docker-cleanup.ts';
 import { KILL_GRACE_MS, RUN_ID_VAR, newRunId, reapRun } from '../reap.ts';
 import { isolatedGitEnv, runGit } from '../safe-git.ts';
 import { parseFlags } from '../cli.ts';
-
-// A gate that runs longer than this fails: a hung test server must not hold up the board for ever.
-const GATE_TIMEOUT_MS = 20 * 60_000;
 
 function removeFresh() {
   if (fresh) rmSync(fresh, { recursive: true, force: true });

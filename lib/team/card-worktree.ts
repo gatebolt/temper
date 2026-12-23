@@ -22,6 +22,7 @@ export type CardNames = { ticket: string; slug: string; branch: string };
 export type CardWorktree = {
   readonly path: string;
   readonly branch: string;
+  refuseUnsafe(): void;
   head(): string;
   isOnBranch(): boolean;
   changedFiles(): string[];
@@ -70,12 +71,12 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     refuseUnsafe();
     if (!isOnBranch()) throw new Error(`${worktree.path} is not on ${branch}`);
   };
-  const message = (what: string, sessions: string[] = []) =>
-    withTrailers(`chore(${ticket}): ${what}`, { card: ticket, sessions });
+  const message = commitMessagesFor(ticket);
 
   return {
     path: worktree.path,
     branch,
+    refuseUnsafe,
     head() {
       refuseUnsafe();
       return git('rev-parse', 'HEAD').trim();
@@ -121,6 +122,11 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', 'HEAD')));
     },
   };
+}
+
+function commitMessagesFor(ticket: string) {
+  return (what: string, sessions: string[] = []) =>
+    withTrailers(`chore(${ticket}): ${what}`, { card: ticket, sessions });
 }
 
 function changesOutsideScratch(git: WorktreeGit): string[] {

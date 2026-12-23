@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -40,17 +40,32 @@ export type RoleSession = {
 type Preparation = { team: TeamContext; order: RoleOrder; prompt: string; temporaryFolder: string };
 type RunningRole = { session: Session; output: OutputReader; startedAt: number; lastActivityAt: () => number };
 
+export class RoleNotStarted extends Error {
+  readonly keys: KeyRecord[];
+  constructor(cause: unknown, keys: KeyRecord[]) {
+    super((cause as Error).message, { cause });
+    this.name = 'RoleNotStarted';
+    this.keys = keys;
+  }
+}
+
 export async function startRole(team: TeamContext, order: RoleOrder): Promise<RoleSession> {
-  refuseUnusable(order);
-  const prompt = roleStartMessage(order.invocation);
-  const temporaryFolder = mkdtempSync(path.join(tmpdir(), `temper-${order.invocation.sessionId}-`));
-  const preparation = { team, order, prompt, temporaryFolder };
+  const preparation = prepare(team, order);
   try {
-    writeNote(order);
     return follow(preparation, await startProcess(preparation));
   } catch (err) {
-    await cleanUp(preparation);
-    throw err;
+    throw new RoleNotStarted(err, await cleanUp(preparation));
+  }
+}
+
+function prepare(team: TeamContext, order: RoleOrder): Preparation {
+  try {
+    refuseUnusable(order);
+    const prompt = roleStartMessage(order.invocation);
+    const temporaryFolder = mkdtempSync(path.join(tmpdir(), `temper-${order.invocation.sessionId}-`));
+    return { team, order, prompt, temporaryFolder };
+  } catch (err) {
+    throw new RoleNotStarted(err, []);
   }
 }
 
@@ -58,17 +73,20 @@ function refuseUnusable({ invocation, worktree }: RoleOrder): void {
   if (!statSync(worktree, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`the worktree ${worktree} is not a folder: make it before starting the ${invocation.role}`);
   }
+  if (invocation.note === null) return;
+  const { note, notePath, role } = invocation;
   const expected = notePathFor(invocation);
-  if (invocation.note !== null && invocation.notePath !== expected) {
-    throw new Error(`the note path is ${invocation.notePath}, but this session's note belongs at ${expected}`);
+  if (notePath !== expected) {
+    throw new Error(`the note path is ${notePath}, but this session's note belongs at ${expected}`);
+  }
+  if (!isPlainFileHolding(path.join(worktree, notePath), noteText(note))) {
+    throw new Error(`the note at ${notePath} is not on disk as temper wrote it: commit it before starting the ${role}`);
   }
 }
 
-function writeNote({ invocation, worktree }: RoleOrder): void {
-  if (invocation.note === null) return;
-  const file = path.join(worktree, invocation.notePath);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, noteText(invocation.note));
+function isPlainFileHolding(file: string, text: string): boolean {
+  const isPlainFile = lstatSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+  return isPlainFile && readFileSync(file, 'utf8') === text;
 }
 
 async function startProcess({ team, order, prompt, temporaryFolder }: Preparation): Promise<RunningRole> {
@@ -151,14 +169,9 @@ async function cleanUp(preparation: Preparation): Promise<KeyRecord[]> {
   const { sessionId } = order.invocation;
   const deleteFolder = () => rm(temporaryFolder, { recursive: true, force: true });
   const keyRecords = await attempt(preparation, 'end its key', () => options.keys.endSession(sessionId));
-  await attempt(preparation, 'delete its note', () => deleteNote(order));
   await attempt(preparation, 'delete its temporary folder', deleteFolder);
   await attempt(preparation, 'delete its settings files', () => deleteSettingsFiles(options, sessionId));
   return keyRecords ?? [];
-}
-
-function deleteNote({ invocation, worktree }: RoleOrder): void {
-  if (invocation.note !== null) rmSync(path.join(worktree, invocation.notePath), { force: true });
 }
 
 async function attempt<T>(preparation: Preparation, action: string, run: () => T | Promise<T>): Promise<T | null> {

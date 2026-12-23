@@ -33,7 +33,7 @@ export type RoundFacts = {
   testFiles: readonly string[];
 };
 
-type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
+export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
 type ProvenHandoff = DoneHandoff | StuckHandoff;
 
@@ -49,11 +49,15 @@ export function readSessionResult(
     const result = resultOf({ options, invocation: order.invocation, worktree, round });
     return result.kind === 'refused' ? { ...result, refused: redacted(result.refused, options) } : result;
   } catch (err) {
-    return { kind: 'broken-tool', reason: reasonOf(err, options) };
+    return brokenTool(err, options);
   }
 }
 
-function redacted(text: string, { secrets }: ResultOptions): string {
+export function brokenTool(err: unknown, options: ResultOptions): SessionResult {
+  return { kind: 'broken-tool', reason: reasonOf(err, options) };
+}
+
+export function redacted(text: string, { secrets }: ResultOptions): string {
   return redact(text, withJsonForms(secrets()));
 }
 

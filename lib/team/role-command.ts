@@ -1,5 +1,6 @@
 import { globSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { GATE_TIMEOUT_MS } from '../temper-md.ts';
 import { sessionSpawn, type Spawn } from '../watch/session-environment.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
 import { startMessage } from './core/start-message.ts';
@@ -52,6 +53,15 @@ export function roleCommand(
   return {
     ...spawn,
     args: [...spawn.args, '--model', model.toLowerCase()],
-    env: { ...spawn.env, TMPDIR: temporaryFolder },
+    env: {
+      ...spawn.env,
+      TMPDIR: temporaryFolder,
+      BASH_MAX_TIMEOUT_MS: String(timeForEveryGate(invocation.gates)),
+    },
   };
+}
+
+// One Bash call may run every gate.
+function timeForEveryGate(gates: readonly string[]): number {
+  return GATE_TIMEOUT_MS * Math.max(gates.length, 1);
 }

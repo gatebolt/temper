@@ -1,0 +1,309 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { designPath, handoffPathFor, planPath } from '../lib/team/core/card-files.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { noteText } from '../lib/team/core/note.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { orderRound, resultOfRound } from '../lib/team/round.ts';
+import { cardRepo, git } from './helpers/card-repo.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
+import { startLines } from './helpers/handoff-text.ts';
+import { closeRoleRigs, ended, openRoleRigs, RESULT, rig } from './helpers/role-rig.mjs';
+
+const CODE = 'lib/export/csv.ts';
+const TEST = 'test/export-csv.test.ts';
+const RUN_TEST = `node --test ${TEST}`;
+const GATES = ['pnpm typecheck', 'pnpm lint', 'pnpm test'];
+const NOT_COMMITTED = 'it is not committed: commit it with git add -f';
+
+const DESIGN = `${CODE} — new — turns rows into CSV\n${TEST} — new — tests it`;
+const planText = ({ files = `${CODE}, ${TEST}`, tests = TEST, criteria = 'C1, C2' } = {}) => [
+  '### Task 1: Export the rows',
+  '- Model: Sonnet — an ordinary change',
+  `- Files: ${files}`,
+  `- Tests: ${tests}`,
+  `- Criteria: ${criteria}`,
+].join('\n');
+const TASK = {
+  n: 1, name: 'Export the rows', model: 'Sonnet', reason: 'an ordinary change',
+  files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'],
+};
+
+const bash = (command) => ({ bash: command });
+const COMMIT = "git -c core.hooksPath=/dev/null commit -qm 'work'";
+const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
+const commitOnly = (...files) => bash(`git add -f ${files.join(' ')} && ${COMMIT}`);
+const loadSkills = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
+const handOver = ({ invocation }, text) => {
+  const file = handoffPathFor(invocation);
+  return [writeFile(file, text), commitOnly(file)];
+};
+// The examples are about a range and a QA level of their own.
+const exampleFor = ({ invocation: { role, reviewRange, note } }, index = 0) => ROLE_SPECS[role].examples[index].text
+  .replace(/^diff: .*$/m, `diff: ${reviewRange}`)
+  .replace(/^level: .*$/m, `level: ${note?.level}`);
+
+const WORK = {
+  architect: ({ slug }) => [writeFile(designPath(slug), DESIGN), commitOnly(designPath(slug))],
+  'tech-lead': ({ slug }) => [writeFile(planPath(slug), planText()), commitOnly(planPath(slug))],
+  engineer: () => [
+    writeFile(TEST, [
+      "import assert from 'node:assert/strict';",
+      "import { test } from 'node:test';",
+      `import { toCsv } from '../${CODE}';`,
+      "test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));",
+    ].join('\n')),
+    bash(RUN_TEST),
+    writeFile(CODE, "export const toCsv = (row: string[]) => row.join(',');"),
+    bash(RUN_TEST),
+    commitOnly(CODE, TEST),
+  ],
+  reviewer: () => [],
+  'tech-writer': () => [
+    writeFile('README.md', '# exports CSV'), writeFile('docs/export.md', 'How to export'),
+    commitOnly('README.md', 'docs/export.md'),
+  ],
+  qa: () => [],
+  check: () => GATES.map(bash),
+};
+const exampleSession = (order) => {
+  const { role } = order.invocation;
+  return [...loadSkills(role), ...WORK[role](order.invocation), ...handOver(order, exampleFor(order))];
+};
+
+function cardAtWork() {
+  const { ctx } = cardRepo();
+  const names = cardNames({ ticket: 'KAN-12', title: 'Export csv' });
+  const worktree = makeWorktree(ctx, names);
+  const t = rig({ repo: { clone: ctx.clone, worktree: worktree.path } });
+  const bin = join(t.base, 'bin');
+  fakeBin(bin, 'pnpm', '#!/bin/sh\necho passed\n');
+  t.options.env.PATH = `${bin}:${t.options.env.PATH}`;
+  const card = {
+    ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null,
+  };
+  return { ...t, worktree, card };
+}
+
+async function play(t, step, { card = t.card, plan = null, actionsFor = exampleSession } = {}) {
+  const round = orderRound(card, step, t.worktree);
+  const session = await t.start([...actionsFor(round.order), RESULT], round.order);
+  const end = await ended(session);
+  return { round, session, ...resultOfRound(t.options, card, round, end, plan, t.worktree) };
+}
+
+const NOTHING_DONE = { plan: null, rounds: [], baseMerged: false, scratchCleared: false };
+const PLANNED = { ...NOTHING_DONE, plan: [TASK] };
+const roundBy = (role, task = 'card') => ({
+  handoff: { role, task, round: 1, sessionId: `${role}-1` }, startCommit: `before-${role}`, endCommit: `after-${role}`,
+});
+const DESIGNED = [roundBy('architect')];
+const READY_TO_BUILD = [...DESIGNED, roundBy('tech-lead')];
+const BUILT = [...READY_TO_BUILD, roundBy('engineer', 1)];
+const DOCUMENTED = [...BUILT, roundBy('reviewer', 1), roundBy('tech-writer')];
+const ARCHITECT = nextStep(NOTHING_DONE);
+const TECH_LEAD = nextStep({ ...NOTHING_DONE, rounds: DESIGNED });
+const ENGINEER = nextStep({ ...PLANNED, rounds: READY_TO_BUILD });
+const REVIEWER = nextStep({ ...PLANNED, rounds: BUILT });
+const QA = nextStep({ ...PLANNED, rounds: DOCUMENTED, baseMerged: true });
+
+before(openRoleRigs);
+after(closeRoleRigs);
+
+test('a whole card: every order starts, every example report is accepted, and the next role follows', async () => {
+  const t = cardAtWork();
+  const order = [];
+  let { card } = t;
+  let progress = NOTHING_DONE;
+  for (let step = nextStep(progress); step.kind !== 'land'; step = nextStep(progress)) {
+    assert.ok(order.length < 12, `the card never lands: ${order.join(', ')}`);
+    order.push(step.kind === 'run' ? `${step.role} ${step.task}` : step.kind);
+    if (step.kind === 'merge-base') {
+      assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
+      progress = { ...progress, baseMerged: true };
+    } else if (step.kind === 'clear-scratch') {
+      t.worktree.clearScratch();
+      progress = { ...progress, scratchCleared: true };
+    } else {
+      const { round, session, result, designFiles, plan } = await play(t, step, { card, plan: progress.plan });
+      assert.equal(result.kind, 'accepted', `${step.role}: ${JSON.stringify(result)}`);
+      assert.equal(result.handoff.role, step.role);
+      const { argv } = await t.callOf(session);
+      assert.equal(argv.at(-1), step.model.toLowerCase());
+      if (designFiles) card = { ...card, designFiles };
+      const accepted = { handoff: result.handoff, startCommit: round.startCommit, endCommit: t.worktree.head() };
+      progress = { ...progress, plan: plan ?? progress.plan, rounds: [...progress.rounds, accepted] };
+    }
+  }
+  assert.deepEqual(order, [
+    'architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'merge-base', 'qa card',
+    'clear-scratch', 'check card',
+  ]);
+  assert.deepEqual(card.designFiles, [CODE, TEST]);
+  assert.deepEqual(progress.plan, [TASK]);
+});
+
+test("the Reviewer gets the Engineer's commits and report", () => {
+  const t = cardAtWork();
+  const { order } = orderRound(t.card, REVIEWER, t.worktree);
+  assert.equal(order.invocation.reviewRange, 'before-engineer..after-engineer');
+  assert.equal(order.invocation.engineerHandoff, '.scratch/kan-12-export-csv/handoffs/1.engineer.r1.engineer-1.md');
+});
+
+test('an order says what the card and the step say', () => {
+  const t = cardAtWork();
+  const { step, order } = orderRound(t.card, ENGINEER, t.worktree);
+  const { sessionId, ...invocation } = order.invocation;
+  assert.match(sessionId, /^[0-9a-f-]{36}$/);
+  assert.equal(step, ENGINEER);
+  assert.equal(order.model, 'Sonnet');
+  assert.equal(order.worktree, t.worktree.path);
+  assert.deepEqual(invocation, {
+    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', gates: GATES,
+    role: 'engineer', task: 1, round: 1, note: null, notePath: null, reviewRange: null, engineerHandoff: null,
+  });
+});
+
+test('a note is committed before the round starts, and stays in history and on disk after it', async () => {
+  const t = cardAtWork();
+  const { round } = await play(t, QA);
+  const { note, notePath } = round.order.invocation;
+  assert.equal(git(t.worktree.path, 'show', `${round.startCommit}:${notePath}`), noteText(note));
+  assert.equal(t.worktree.read(notePath), noteText(note));
+  assert.equal(readFileSync(join(t.worktree.path, notePath), 'utf8'), noteText(note));
+});
+
+test('a round without a note starts at the commit that was there', () => {
+  const t = cardAtWork();
+  const head = t.worktree.head();
+  assert.equal(orderRound(t.card, ARCHITECT, t.worktree).startCommit, head);
+  assert.equal(t.worktree.head(), head);
+});
+
+describe("the Architect's design", { concurrency: 4 }, () => {
+  const designed = (design, extra = []) => (order) => {
+    const file = designPath(order.invocation.slug);
+    return [...loadSkills('architect'), ...extra, writeFile(file, design), commitOnly(file),
+      ...handOver(order, exampleFor(order))];
+  };
+
+  for (const [what, design, problem] of [
+    ['with no file line', 'We should think about it.', /^the design lists no file; /],
+    ['that changes a file the repo does not have', `${CODE} — change — turns rows into CSV`,
+      new RegExp(`^${CODE} is marked change, but the repo has no such file$`)],
+  ]) {
+    test(`${what} is refused, naming the design`, async () => {
+      const t = cardAtWork();
+      const { result, designFiles } = await play(t, ARCHITECT, { actionsFor: designed(design) });
+      const start = `${designPath(t.card.slug)}: `;
+      assert.equal(result.kind, 'refused');
+      assert.ok(result.refused.startsWith(start), result.refused);
+      assert.match(result.refused.slice(start.length), problem);
+      assert.equal(designFiles, undefined);
+    });
+  }
+
+  test('that is not committed is refused', async () => {
+    const t = cardAtWork();
+    const file = designPath(t.card.slug);
+    const actionsFor = (order) => [
+      ...loadSkills('architect'), writeFile(file, DESIGN), ...handOver(order, exampleFor(order)),
+    ];
+    assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, {
+      kind: 'refused', refused: `${file}: ${NOT_COMMITTED}`,
+    });
+  });
+
+  test('is read against the files from before the Architect started', async () => {
+    const t = cardAtWork();
+    const sketch = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
+    const { result, designFiles } = await play(t, ARCHITECT, { actionsFor: designed(DESIGN, sketch) });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(designFiles, [CODE, TEST]);
+  });
+
+  test('is refused with a secret in it redacted', async () => {
+    const t = cardAtWork();
+    t.secrets.push('hunter2');
+    const actionsFor = designed('lib/hunter2.ts — change — turns rows into CSV');
+    assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, {
+      kind: 'refused',
+      refused: `${designPath(t.card.slug)}: lib/***.ts is marked change, but the repo has no such file`,
+    });
+  });
+});
+
+describe("the Tech lead's plan", { concurrency: 4 }, () => {
+  const playPlan = (t, plan) => {
+    const file = planPath(t.card.slug);
+    const actionsFor = (order) => [writeFile(file, plan), commitOnly(file), ...handOver(order, exampleFor(order))];
+    return play(t, TECH_LEAD, { card: { ...t.card, designFiles: [CODE, TEST] }, actionsFor });
+  };
+
+  for (const [what, plan, problem] of [
+    ['with a file outside the design', planText({ files: `${CODE}, ${TEST}, lib/other.ts` }),
+      'task 1: lib/other.ts is not in the design'],
+    ['that leaves out a criterion', planText({ criteria: 'C1' }), 'no task covers C2'],
+    ['with a task that has no tests', planText({ tests: 'none' }),
+      'task 1: only a chore\'s task may have "- Tests: none"'],
+  ]) {
+    test(`${what} is refused, naming the plan`, async () => {
+      const t = cardAtWork();
+      const { result, plan: tasks } = await playPlan(t, plan);
+      assert.deepEqual(result, { kind: 'refused', refused: `${planPath(t.card.slug)}: ${problem}` });
+      assert.equal(tasks, undefined);
+    });
+  }
+
+  test('is not looked for when the card is too big to plan', async () => {
+    const t = cardAtWork();
+    const actionsFor = (order) => handOver(order, exampleFor(order, 1));
+    const { result, plan } = await play(t, TECH_LEAD, { actionsFor });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.equal(result.handoff.fields.points, '8');
+    assert.equal(plan, undefined);
+  });
+});
+
+test("the Engineer's failed test must be one that the plan names", async () => {
+  const t = cardAtWork();
+  const plan = [{ ...TASK, tests: ['test/rows.test.ts'] }];
+  const { result } = await play(t, ENGINEER, { plan });
+  assert.equal(result.kind, 'refused');
+  assert.match(result.refused, /test\/rows\.test\.ts/);
+});
+
+describe('a report with no design or plan to read', { concurrency: 4 }, () => {
+  for (const [who, step] of [['Architect', ARCHITECT], ['Tech lead', TECH_LEAD]]) {
+    for (const [kind, linesFor] of [
+      ['question', (role) => [...startLines(role, { to: 'user' }), 'question: Which columns?', 'done']],
+      ['stuck', (role) => [...startLines(role), 'command: false', 'stuck: it exits 1', 'done']],
+    ]) {
+      test(`a ${kind} report from the ${who} is accepted as it is`, async () => {
+        const t = cardAtWork();
+        const text = linesFor(step.role).join('\n');
+        const { result } = await play(t, step, { actionsFor: (order) => [bash('false'), ...handOver(order, text)] });
+        assert.equal(result.kind, 'accepted', JSON.stringify(result));
+        assert.equal(result.handoff.kind, kind);
+      });
+    }
+  }
+
+  test('a role that writes nothing has no handoff', async () => {
+    const t = cardAtWork();
+    assert.deepEqual((await play(t, ARCHITECT, { actionsFor: () => [] })).result, { kind: 'no-handoff' });
+  });
+});
+
+test('a role that made the git config unsafe gives a broken tool, with secrets redacted', async () => {
+  const t = cardAtWork();
+  t.secrets.push('hunter2');
+  const actionsFor = () => [{ sh: 'git config filter.hunter2.clean /bin/hunter2' }];
+  const { result } = await play(t, ARCHITECT, { actionsFor });
+  assert.equal(result.kind, 'broken-tool', JSON.stringify(result));
+  assert.match(result.reason, /filter\.\*\*\*\.clean/);
+  assert.doesNotMatch(result.reason, /hunter2/);
+});
