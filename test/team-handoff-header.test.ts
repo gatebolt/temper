@@ -181,7 +181,7 @@ const RESEARCH = [
   'topic: Which queue fits?',
   'research: .scratch/pick-queue/research/queue.md',
   'sources:',
-  '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library"',
+  '- https://docs.bullmq.io/guide/introduction — .scratch/pick-queue/research/sources/bullmq.html:212 — "BullMQ is a Node.js library"',
   'options:',
   '- BullMQ',
   '- pg-boss',

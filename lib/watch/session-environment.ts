@@ -6,7 +6,7 @@ import type { BoardAccess } from '../guard/index.ts';
 import { botFilePath, keyFilePath } from '../keyfile.ts';
 import { hooksDir, mirrorsDir, trashDir, wrapperDir } from '../paths.ts';
 import { globalGitConfig, withoutSecrets } from '../safe-git.ts';
-import { writeSessionSettings } from '../settings.ts';
+import { writeSessionSettings, type SnapshotPaths } from '../settings.ts';
 import { nodeCommand } from '../shell-words.ts';
 import { writeWhole } from '../vm/disk.ts';
 import type { CycleOptions, Options } from './types.ts';
@@ -24,6 +24,7 @@ type SessionToSpawn = {
   safetyNetDir: string;
   sessionKeyFile: string;
   boardAccess: BoardAccess;
+  snapshots: SnapshotPaths | null;
 };
 
 const writeSettings = (o: Options, session: SessionToSpawn) =>
@@ -41,6 +42,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     safetyNet: { dir: o.paths.safetyNet, pkgDir: session.safetyNetDir },
     keyFile: keyFilePath(o.home),
     botFile: botFilePath(o.home),
+    snapshots: session.snapshots,
   });
 
 // Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.

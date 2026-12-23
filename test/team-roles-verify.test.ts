@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { showsOwnResult } from '../lib/team/core/own-result.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
@@ -153,6 +154,14 @@ test('Check: with a blocking verdict, a gate may exit either way, since a red ga
   assert.deepEqual('proof' in result && result.proof.map(({ mustExit }) => mustExit), ['any', 'any', 'any']);
 });
 
+test('Check: a gate run from the worktree with 2>&1 counts, written as the gate alone', () => {
+  const result = check(GATES);
+  assert.ok('proof' in result, JSON.stringify(result));
+  for (const { command } of result.proof) {
+    assert.ok(showsOwnResult(command, { command: `cd /w && ${command} 2>&1`, folder: '/w/a' }, '/w'), command);
+  }
+});
+
 for (const [what, gates, reason] of [
   ['a gate missing', GATES.slice(1), 'gates: pnpm typecheck is missing: give every gate once'],
   ['a gate listed twice', [...GATES, GATES[1]], 'gates: pnpm lint is extra: give only the gates, each once'],
@@ -213,8 +222,8 @@ const ROOT_CAUSE_LINES = [
 ];
 const INVESTIGATE_LINES = ['path: B', 'affects: every card', 'cause: the token expires', ...EVIDENCE];
 
-function investigator(lines: readonly string[], note: Note, changedFiles: string[] = []): Read {
-  return read('investigator', lines, { note, changedFiles });
+function investigator(lines: readonly string[], note: Note): Read {
+  return read('investigator', lines, { note });
 }
 
 test('Investigator: a root cause runs the reproduction and each command in the evidence', () => {
@@ -232,6 +241,12 @@ function evidence(item: string): Read {
 test('Investigator: evidence that is neither a location nor a command is refused', () => {
   const reason = 'evidence: a proof item is <command> — <result>: the comma is raw (or <file>:<line> — <what>)';
   assertRefused(evidence('the comma is raw'), 'investigator', reason);
+});
+
+test('Investigator: an evidence command that hides its result is refused, naming both shapes', () => {
+  const reason =
+    'evidence: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed): git log | head (or <file>:<line> — <what>)';
+  assertRefused(evidence('git log | head — one commit'), 'investigator', reason);
 });
 
 for (const item of ['lib/a.ts:3-9 — x', 'lib/a.ts:3:4 — x', 'lib/a.ts:3 - x', 'lib/a.ts:3']) {
@@ -347,10 +362,16 @@ test("Investigator: a look that is not about the note's work is refused", () => 
   assertRefused(result, 'investigator', 'about: expected "about: engineer, task 2, round 1"');
 });
 
-test('Investigator: a commit is refused', () => {
-  assertRefused(
-    investigator(INVESTIGATE_LINES, INVESTIGATE, ['lib/csv.ts']),
-    'investigator',
-    'the investigator commits nothing',
-  );
-});
+for (const [role, name, lines, note] of [
+  ['investigator', 'Investigator', INVESTIGATE_LINES, INVESTIGATE],
+  ['check', 'Check', [...CLEAN, 'gates:', ...GATES.map((gate) => `- ${gate}`), 'findings: none'], null],
+  ['qa', 'QA', qaLines({}), null],
+] as const) {
+  test(`${name}: a commit of another file than its handoff is refused`, () => {
+    assertRefused(
+      read(role, lines, { note, changedFiles: ['lib/csv.ts'] }),
+      role,
+      `the ${name} commits nothing but its handoff: undo your commit that changed lib/csv.ts`,
+    );
+  });
+}

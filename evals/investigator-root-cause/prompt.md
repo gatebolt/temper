@@ -124,7 +124,16 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Run and write each proof command bare, with no backticks and no pipe. Its exit code in the session log is the proof.
+Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. Run it in the foreground, with a `timeout` long enough for it to finish (at most 600000). Run it yourself: a run by a helper agent may not count.
+
+When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.
+
+In the handoff, write it exactly as you ran it, but leave out the backticks shown here, and the `cd` to the worktree and the `2>&1` if you added them.
+
+- Counts: `npm test`
+- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
+
+A command that must fail is one command, with no `&&` except after its leading `cd`.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

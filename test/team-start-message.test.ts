@@ -3,16 +3,19 @@ import { test } from 'node:test';
 import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { showsOwnResult } from '../lib/team/core/own-result.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES, type Invocation, type Note, type NoteFile, type Role } from '../lib/team/core/types.ts';
+import { ENGINEER_HANDOFF_PATH, reviewInput } from './helpers/review-input.ts';
 
-type Changes = Partial<Omit<Invocation, keyof NoteFile>> & (NoteFile | Record<never, never>);
+type Changes = Partial<Omit<Invocation, keyof NoteFile | 'role' | 'reviewRange' | 'engineerHandoff'>> &
+  (NoteFile | Record<never, never>);
 
 function invocation(role: Role, changes: Changes = {}): Invocation {
   return {
-    role,
+    ...reviewInput(role),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 2,
@@ -22,7 +25,6 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     cardType: 'story',
     note: null,
     notePath: null,
-    reviewRange: null,
     gates: ['pnpm typecheck', 'pnpm test'],
     ...changes,
   };
@@ -83,11 +85,18 @@ test('QA is told the level its note asks for', () => {
   assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
 });
 
-test('the Researcher is told the shape of a source, how many options, and where its notes go', () => {
+test('the Researcher is told the shape of a source, how many options, and where its notes and copies go', () => {
   const block = rulesBlock(invocation('researcher', { cardType: 'spike' }));
-  assert.match(block, /- sources, required: "sources:" then "- <https link> — "<quote>"" lines/);
+  assert.match(
+    block,
+    /- sources, required: "sources:" then "- <https link, or file:line> — <copy>:<line> — "<quote>"" lines/,
+  );
   assert.match(block, /Give at least 2 options\./);
   assert.match(block, /Write the research notes at `\.scratch\/export-csv\/research\/<short-name>\.md`/);
+  assert.match(
+    block,
+    /Save each copy at `\.scratch\/export-csv\/research\/sources\/<file-name>`\. Its line is where the quote starts\. For a file in this repo, the copy's line and the file's line are the same\./,
+  );
 });
 
 test('the Architect and the Tech lead are told the file they write', () => {
@@ -173,12 +182,69 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
   );
 });
 
-test('a role with proof is told to run and write each command bare, since its exit code is the proof', () => {
-  assert.match(
-    rulesBlock(invocation('engineer')),
-    /Run and write each proof command bare, with no backticks and no pipe\. Its exit code in the session log is the proof\./,
+const OWN_RESULT_RULE = [
+  'Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. Run it in the foreground, with a `timeout` long enough for it to finish (at most 600000). Run it yourself: a run by a helper agent may not count.',
+  '',
+  'When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
+  '',
+  'In the handoff, write it exactly as you ran it, but leave out the backticks shown here, and the `cd` to the worktree and the `2>&1` if you added them.',
+  '',
+  '- Counts: `npm test`',
+  '- Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.',
+].join('\n');
+
+const ROLES_WITH_PROOF: Record<Role, boolean> = {
+  architect: false,
+  'tech-lead': false,
+  engineer: true,
+  reviewer: false,
+  check: true,
+  qa: false,
+  'tech-writer': false,
+  investigator: true,
+  researcher: false,
+};
+
+for (const role of ROLES) {
+  const hasProof = ROLES_WITH_PROOF[role];
+  test(`the ${role} is ${hasProof ? '' : 'not '}told how a proof command shows its own result`, () => {
+    const changes: Changes =
+      role === 'investigator' ? { note: { ...noteTo(role), reason: 'root-cause' }, notePath: 'n.md' } : {};
+    assert.equal(rulesBlock(invocation(role, changes)).includes(OWN_RESULT_RULE), hasProof);
+  });
+}
+
+test('the example that counts shows its own result, and the two that do not count hide it', () => {
+  const block = rulesBlock(invocation('engineer'));
+  const [, counts] = /^- Counts: `(.+)`$/m.exec(block) ?? [];
+  const [, piped, chained] = /^- Does not count: `(.+?)` and `(.+?)`\./m.exec(block) ?? [];
+  assert.deepEqual(
+    [counts, piped, chained].map((command) => showsOwnResult('npm test', { command, folder: '/w' }, '/w')),
+    [true, false, false],
   );
-  assert.doesNotMatch(rulesBlock(invocation('architect')), /bare/);
+});
+
+test('a role that must show a failing command is told it is one command', () => {
+  const rule = 'A command that must fail is one command, with no `&&` except after its leading `cd`.';
+  const rootCause = { note: { ...noteTo('investigator'), reason: 'root-cause' }, notePath: 'n.md' } as const;
+  assert.ok(rulesBlock(invocation('engineer')).includes(rule));
+  assert.ok(rulesBlock(invocation('investigator', rootCause)).includes(rule));
+  assert.ok(!rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(rule));
+  assert.ok(!rulesBlock(invocation('check')).includes(rule));
+});
+
+test('every engineer is told that a new file at the last pass must be committed', () => {
+  for (const cardType of ['story', 'chore'] as const) {
+    const block = rulesBlock(invocation('engineer', { cardType }));
+    assert.ok(block.includes('A new file that is there at the last pass must be committed.'), cardType);
+  }
+});
+
+test('only a chore engineer is told which commands can have passed before the first edit', () => {
+  const rule =
+    'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+  assert.ok(rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(rule));
+  assert.ok(!rulesBlock(invocation('engineer')).includes(rule));
 });
 
 test('a chore engineer is not told about a failing test', () => {
@@ -276,6 +342,7 @@ test('the Tech lead is given the plan lines that code reads', () => {
     '### Task N: <name>',
     '- Model: Haiku|Sonnet|Opus — <reason>',
     '- Files: <path>, <path>',
+    '- Tests: <path>, <path>',
     '- Criteria: C1, C2',
   ]) {
     assert.ok(block.includes(line), line);
@@ -296,7 +363,29 @@ test('the Tech lead is told a split takes the place of a plan, and is shown the 
 });
 
 test('the Reviewer is given the range its diff is checked against', () => {
-  assert.match(rulesBlock(invocation('reviewer', { reviewRange: '9b2e0d1..4f1c2ab' })), /`9b2e0d1\.\.4f1c2ab`/);
+  assert.match(
+    rulesBlock(invocation('reviewer')),
+    /The commits to review are `9b2e0d1\.\.4f1c2ab`\. Give that range as the diff, exactly\./,
+  );
+});
+
+test("only the Reviewer is told where the Engineer's handoff is", () => {
+  const sentence = `The Engineer's handoff is at \`${ENGINEER_HANDOFF_PATH}\`.`;
+  assert.ok(rulesBlock(invocation('reviewer')).includes(sentence));
+  for (const role of ROLES.filter((other) => other !== 'reviewer')) {
+    assert.doesNotMatch(rulesBlock(invocation(role)), /Engineer's handoff is at/, role);
+  }
+});
+
+test('a Reviewer with no range does not compile', () => {
+  // @ts-expect-error a Reviewer is always given what to review
+  const withoutRange: Invocation = {
+    ...invocation('reviewer'),
+    role: 'reviewer',
+    reviewRange: null,
+    engineerHandoff: ENGINEER_HANDOFF_PATH,
+  };
+  assert.equal(withoutRange.reviewRange, null);
 });
 
 test('the Check is given the gate commands its proof is checked against', () => {
@@ -392,9 +481,9 @@ test('the rules list whom the role may ask', () => {
 test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
   for (const role of ROLES) {
     for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
-      const { cardType, note, reviewRange, gates } = facts;
+      const { cardType, note, gates } = facts;
       const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
-      const run = invocation(role, { task, round, cardType, reviewRange, gates, ...noteFile });
+      const run = invocation(role, { task, round, cardType, gates, ...noteFile });
       const [start] = shownStarts(rulesBlock(run));
       const keys = text.split('\n').slice(start.length);
       const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');

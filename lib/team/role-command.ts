@@ -17,7 +17,12 @@ export const roleStartMessage = (invocation: Invocation): string =>
 
 export function roleSessionFiles(options: Pick<Options, 'paths'>, sessionId: string) {
   const file = (ending: string) => path.join(options.paths.cards, `${sessionId}.${ending}`);
-  return { settings: file('settings.json'), pid: file('pid'), stderr: file('stderr.log') };
+  return {
+    settings: file('settings.json'),
+    pid: file('pid'),
+    stderr: file('stderr.log'),
+    snapshots: file('snapshots.jsonl'),
+  };
 }
 
 export function deleteSettingsFiles({ paths }: Pick<Options, 'paths'>, sessionId: string): void {
@@ -29,6 +34,7 @@ export function roleCommand(
   { invocation, model, worktree }: RoleOrder,
   { prompt, keyFile, temporaryFolder }: { prompt: string; keyFile: string; temporaryFolder: string },
 ): Spawn {
+  const files = roleSessionFiles(options, invocation.sessionId);
   const spawn = sessionSpawn(options, {
     prompt,
     ticket: invocation.ticket,
@@ -36,10 +42,11 @@ export function roleCommand(
     projectId,
     clone,
     cwd: worktree,
-    settingsFile: roleSessionFiles(options, invocation.sessionId).settings,
+    settingsFile: files.settings,
     safetyNetDir,
     sessionKeyFile: keyFile,
     boardAccess: 'read',
+    snapshots: { worktree, file: files.snapshots },
   });
   return {
     ...spawn,

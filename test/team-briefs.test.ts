@@ -6,8 +6,9 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { NOTE_PREFIXES } from '../lib/team/core/note.ts';
+import { OWN_RESULT_WORDING } from '../lib/team/core/own-result.ts';
 import { HEADER_KEYS } from '../lib/team/core/parties.ts';
-import { BARE_COMMAND, PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
+import { PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
@@ -22,6 +23,7 @@ import {
   type RoleContext,
   type RoleSpec,
 } from '../lib/team/core/types.ts';
+import { reviewInput } from './helpers/review-input.ts';
 
 const BRIEFS = new URL('../lib/team/briefs/', import.meta.url);
 const SHARED = 'shared';
@@ -40,7 +42,7 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
   const { cardType, note, reviewRange, gates } = facts;
   const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
   return {
-    role,
+    ...reviewInput(role, reviewRange),
     ticket: 'KAN-12',
     slug: 'export-csv',
     task: 1,
@@ -49,7 +51,6 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     base: 'main',
     cardType,
     ...noteFile,
-    reviewRange,
     gates,
   };
 }
@@ -86,7 +87,7 @@ function shownExamples(role: Role, message: string): Example[] {
   return ROLE_SPECS[role].examples.filter(({ text }) => message.includes(text.trimEnd()));
 }
 
-const PROOF_RULES = [BARE_COMMAND, PROOF_ITEM_SHAPE];
+const PROOF_RULES = [OWN_RESULT_WORDING, PROOF_ITEM_SHAPE];
 const ALWAYS_ALLOWED_KEYS = [...HEADER_KEYS, SUMMARY, 'question', 'stuck', 'command', 'commit', 'done'];
 const SEVERITIES = ['blocking', 'minor'];
 const KEY_MENTION = /(?:^|[`"])([a-z][a-z-]*):(?=[\s"`]|$)/gm;
@@ -167,10 +168,15 @@ test('the Tech writer is told the nothing-to-change form, and that it takes no c
   assert.ok(message.includes('"docs: none — <why>", and no commit'));
 });
 
-test('an Engineer who proves a failing test is told its command names a test file this task changes', () => {
-  const rule = 'Each test-failed-before-code command names a test file this task changes.';
+test('an Engineer who proves a failing test is told the plan decides what a test is', () => {
+  const rule =
+    "Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs. List each command, written the same, under test-passed-after-code too.";
   assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
+});
+
+test('the Engineer is told what proves a chore whose task has no tests', () => {
+  assert.match(brief('engineer'), /`- Tests: none`, list one command that shows the repo works/);
 });
 
 test('a start message names only keys its role may write', () => {
@@ -249,7 +255,7 @@ test('the parser refuses no choice a start message lists', () => {
 });
 
 test('every proof refusal names a rule the start message prints', () => {
-  const bad = ['pnpm lint', '`pnpm lint` — clean', 'pnpm lint | tail — clean'];
+  const bad = ['pnpm lint', '`pnpm lint` — clean', 'pnpm lint | tail — clean', 'echo $(pnpm lint) — clean'];
   for (const role of ROLES) {
     for (const context of contextsOf(role)) {
       const hasProof = handoffKeyRules(ROLE_SPECS[role], context).some(({ proof }) => proof !== undefined);
@@ -338,6 +344,25 @@ test("the reviewer sees the task's tests fail at the commit before it, in a fold
   // Claude Code's sandbox keeps .git/worktrees read-only.
   assert.doesNotMatch(reviewer, /git worktree/);
   assert.match(reviewer, /You change no file in the card's worktree/);
+});
+
+test('the researcher saves the page itself, not a summary of it, and quotes from the copy', () => {
+  const researcher = brief('researcher');
+  assert.match(researcher, /`curl -sSL <link> -o <copy>`/);
+  assert.match(researcher, /as a reader sees them, without its tags/);
+  assert.match(
+    researcher,
+    /codes such as `&#x27;` can split a sentence, so search for one or two of its rarer words with `grep -no`/,
+  );
+  assert.match(researcher, /A hit can be on a later line than the quote's start: give the starting line\./);
+  assert.match(researcher, /Keep a quote inside one paragraph\./);
+  assert.match(researcher, /Quote code and Markdown as they are written/);
+  assert.match(researcher, /WebFetch returns a rewritten summary/);
+  assert.match(researcher, /choose another source/);
+});
+
+test('the tech lead is told that only a chore may have no tests', () => {
+  assert.match(brief('tech-lead'), /Only a chore may write `- Tests: none`; every other task names a test file\./);
 });
 
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {

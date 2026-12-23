@@ -1,20 +1,15 @@
-import { researchNotePath } from '../card-files.ts';
+import { researchNotePath, sourceCopiesDir } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../line-format.ts';
-import type { Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
+import { SOURCE } from '../sources.ts';
+import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
 export const FEWEST_OPTIONS = 2;
 
-const QUOTED_SOURCE: TextFormat = {
-  shape: '<https link> — "<quote>"',
-  pattern: new RegExp(`^https://\\S+ ${DASH} ".+"$`),
-};
-
 const KEYS: readonly KeyRule[] = [
   { key: 'topic', shape: 'value', required: true },
   { key: 'research', shape: 'value', required: true },
-  { key: 'sources', shape: 'list', required: true, itemFormat: QUOTED_SOURCE },
+  { key: 'sources', shape: 'list', required: true, itemFormat: SOURCE },
   { key: 'options', shape: 'list', required: true },
   { key: 'recommendation', shape: 'value', required: true },
 ];
@@ -33,6 +28,8 @@ const spikeFacts: HandoffFacts = {
   changedFiles: [],
 };
 
+const COPIES = sourceCopiesDir('pick-job-queue');
+
 const spikeHandoff = [
   'from: researcher',
   'to: user',
@@ -41,12 +38,13 @@ const spikeHandoff = [
   'topic: Which job queue fits a single-node service that already runs Postgres?',
   `research: ${researchNotePath('pick-job-queue', 'job-queue')}`,
   'sources:',
-  '- https://docs.bullmq.io/guide/introduction — "BullMQ is a Node.js library that implements a fast and robust queue system built on top of Redis"',
-  '- https://github.com/timgit/pg-boss#readme — "Queueing jobs in Postgres from Node.js like a boss"',
+  `- https://docs.bullmq.io/guide/introduction — ${COPIES}bullmq-introduction.html:25 — "BullMQ is an open source library for running background jobs and message queues on top of Redis™ or PostgreSQL."`,
+  `- https://raw.githubusercontent.com/timgit/pg-boss/master/README.md — ${COPIES}pg-boss-readme.md:1 — "Queueing jobs in Postgres from Node.js like a boss"`,
+  `- src/db.ts:7 — ${COPIES}db.ts:7 — "export const pool = new Pool({ max: 10 })"`,
   'options:',
-  '- BullMQ, which adds Redis to run and watch',
-  '- pg-boss, which keeps its jobs in the Postgres we run already',
-  'recommendation: pg-boss, since it adds no new service',
+  '- BullMQ, which runs on Redis, one more service to watch, or on the Postgres we run already',
+  '- pg-boss, which runs only on Postgres and databases based on it, so another store would mean another queue',
+  'recommendation: pg-boss, since it is built for the Postgres we run already and adds no new service',
   'done',
   '',
 ].join('\n');

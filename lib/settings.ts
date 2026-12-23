@@ -8,8 +8,11 @@ import { safetyNetHook } from './safety-net.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
 
 type SafetyNetPaths = { dir: string; pkgDir: string };
+export type SnapshotPaths = { worktree: string; file: string };
 
-const GUARD_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin', 'temper-guard');
+const BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin');
+const GUARD_BIN = path.join(BIN, 'temper-guard');
+const SNAPSHOT_BIN = path.join(BIN, 'temper-worktree-snapshot');
 
 const BASH_DENIES = [
   'Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr *)', 'Bash(gh api *)', 'Bash(gh repo create *)',
@@ -25,11 +28,21 @@ export function envFileText({ composeProject }: { composeProject?: string } = {}
   return [...compose, ''].join('\n');
 }
 
+const snapshotHook = ({ worktree, file }: SnapshotPaths, nodePath: string) => ({
+  matcher: 'Bash',
+  hooks: [{
+    type: 'command',
+    command: `${nodeCommand(SNAPSHOT_BIN, nodePath)} --worktree ${shellWord(worktree)} --file ${shellWord(file)}`,
+  }],
+});
+
 // Safety Net runs first, on every tool; temper's guard then adds the rules Safety Net can't express. A leading
 // `/` makes a permission path absolute.
-export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, botFile, nodePath = process.execPath }: {
+export function buildSettings({
+  guardScript, contextFile, safetyNet, keyFile, botFile, snapshots, nodePath = process.execPath,
+}: {
   guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
-  nodePath?: string;
+  snapshots: SnapshotPaths | null; nodePath?: string;
 }) {
   return {
     // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
@@ -48,7 +61,7 @@ export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, bo
           command: `${nodeCommand(guardScript, nodePath)} --context ${shellWord(contextFile)}`,
           onFailure: 'block',
         }],
-      }],
+      }, ...(snapshots ? [snapshotHook(snapshots, nodePath)] : [])],
     },
   };
 }
@@ -57,11 +70,11 @@ export function buildSettings({ guardScript, contextFile, safetyNet, keyFile, bo
 // worktrees folder in the clone.
 export function writeSessionSettings({
   out, clone: givenClone, projectId, boardAccess, kaneoUrl, composeProject, stateDir, mirrorsDir, trashDir,
-  protectedDirs, safetyNet, keyFile, botFile,
+  protectedDirs, safetyNet, keyFile, botFile, snapshots,
 }: {
   out: string; clone: string; projectId: string; boardAccess: BoardAccess; kaneoUrl: string; composeProject?: string;
   stateDir: string; mirrorsDir: string; trashDir?: string; protectedDirs?: string[]; safetyNet: SafetyNetPaths;
-  keyFile: string; botFile?: string;
+  keyFile: string; botFile?: string; snapshots: SnapshotPaths | null;
 }) {
   if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
   const clone = realpathSync(givenClone);
@@ -76,7 +89,7 @@ export function writeSessionSettings({
   const context = { clone, projectId, boardAccess, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir,
     ...(trashDir ? { trashDir } : {}), ...(protectedDirs?.length ? { protectedDirs } : {}) };
   writeFileSync(contextFile, `${JSON.stringify(context, null, 2)}\n`);
-  const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile });
+  const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile, snapshots });
   writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   const envFile = path.join(dir, `${stem}.env.sh`);
   writeFileSync(envFile, envFileText({ composeProject }));

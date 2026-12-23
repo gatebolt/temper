@@ -27,6 +27,7 @@ const invocation: Invocation = {
   note: null,
   notePath: null,
   reviewRange: null,
+  engineerHandoff: null,
   gates: ['node --test'],
 };
 
@@ -44,6 +45,7 @@ const reviewerCase: EvalCase = {
     task: 1,
     sessionId: 'eval-reviewer',
     reviewRange: 'review-from..review-to',
+    engineerHandoff: '.scratch/greet-name/handoffs/1.engineer.r1.scaffold.md',
   },
   facts: { criteria: ['C1'], designFiles: ['src/greet.js'] },
 };
@@ -116,6 +118,26 @@ test('a note path with no note is refused', () => {
     message: `${file}: invocation.notePath is set exactly when there is a note`,
   });
 });
+
+for (const [what, evalCase] of [
+  ['a Reviewer with no range', { ...reviewerCase, invocation: { ...reviewerCase.invocation, reviewRange: null } }],
+  [
+    "a Reviewer with no Engineer's handoff",
+    { ...reviewerCase, invocation: { ...reviewerCase.invocation, engineerHandoff: null } },
+  ],
+  ['another role with a range', { ...architectCase, invocation: { ...invocation, reviewRange: 'from..to' } }],
+  [
+    "another role with an Engineer's handoff",
+    { ...architectCase, invocation: { ...invocation, engineerHandoff: 'h.md' } },
+  ],
+] as const) {
+  test(`${what} is refused`, () => {
+    const file = caseFile(evalCase);
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.reviewRange and invocation.engineerHandoff are set exactly for a Reviewer`,
+    });
+  });
+}
 
 function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
   const evals = tempDir('evals-');
@@ -203,19 +225,16 @@ const ENGINEER_HANDOFF = [
   '',
 ].join('\n');
 
-test("an engineer's failing test is held to the files the run really changed", () => {
+test("an engineer's changed files are held to the design", () => {
   const kept = tempDir('kept-');
-  const tested = keptRepo(kept, 'tested');
-  commitFiles(tested, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
-  const good = keptHandoff(tested, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
-  const untested = keptRepo(kept, 'untested');
-  commitFiles(untested, { 'src/greet.js': 'shout\n' }, 'feat: shout');
-  const bad = keptHandoff(untested, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
+  const inside = keptRepo(kept, 'inside');
+  commitFiles(inside, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
+  const good = keptHandoff(inside, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
+  const outside = keptRepo(kept, 'outside');
+  commitFiles(outside, { 'src/cli.js': 'shout\n' }, 'feat: shout');
+  const bad = keptHandoff(outside, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
   assert.deepEqual(checkKeptHandoffs(kept, [engineerCase]), {
-    lines: [
-      `ok ${good}`,
-      `${bad}: engineer handoff: test-failed-before-code: the command names no test file this task changes: node --test test/greet.test.js`,
-    ],
+    lines: [`ok ${good}`, `${bad}: engineer handoff: src/cli.js is outside the design: ask the Architect`],
     refused: true,
   });
 });

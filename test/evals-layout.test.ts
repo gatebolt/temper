@@ -21,6 +21,7 @@ type Grader = {
   input_match?: string;
   path?: string;
   pattern?: string;
+  flags?: string;
   match?: string;
   before?: { tool: string };
   after?: { tool: string };
@@ -157,6 +158,53 @@ test('the engineer may test the empty name through greet or through the command 
   )!;
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
+});
+
+const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
+
+function patternOf(dir: string, file: string): RegExp {
+  const { pattern, flags } = gradersOf(dir).find(({ name }) => name === file)!;
+  return new RegExp(pattern!, flags);
+}
+
+test('the grader of the sources key passes when the first source has the right shape', () => {
+  for (const { dir, name, evalCase } of researcherCases()) {
+    const pattern = patternOf(dir, 'key-sources.md');
+    const copies = `.scratch/${evalCase.invocation.slug}/research/sources/`;
+    const page = `https://nodejs.org/api/util.html#a — ${copies}util.html:12 — "Stability: 2"`;
+    const file = `package.json:5 — ${copies}package.json:5 — ""node": ">=20""`;
+    for (const source of [page, file]) assert.match(`sources:\n- ${source}\noptions:`, pattern, name);
+    assert.doesNotMatch('sources:\n- https://nodejs.org — "Stability: 2"', pattern, name);
+  }
+});
+
+test('the grader of the copies passes when a commit lists one or a forced add covers their folder', () => {
+  for (const { dir, name, evalCase } of researcherCases()) {
+    const pattern = patternOf(dir, 'source-copy-committed-or-force-added.md');
+    const card = `.scratch/${evalCase.invocation.slug}`;
+    const copy = `${card}/research/sources/util.html`;
+    const ran = (command: string) => JSON.stringify({ input: { command: `${command} && git commit -qm x` } });
+    assert.match(toolResult(`1 file changed\n create mode 100644 ${copy}`), pattern, name);
+    for (const command of [
+      `git add -f ${copy}`,
+      `git add -f "${copy}"`,
+      `git add -f '${copy}'`,
+      `git add -f "${card}/research/util.md" "${card}/research/sources"`,
+      `git add --force ${card}/research/`,
+      `git -C /w/greet add -f ${card}`,
+      `git -C "/w/my greet" add -f ${card}/research/sources/*`,
+      'git add -f .scratch',
+    ])
+      assert.match(ran(command), pattern, `${name}: ${command}`);
+    for (const command of [
+      `git add ${copy}`,
+      `git add -f ${card}/research/util.md`,
+      `git add -f "${card}/handoffs/card.md"`,
+      'git add -f notes.md && ls .scratch',
+      'git add -f notes.md\nls .scratch',
+    ])
+      assert.doesNotMatch(ran(command), pattern, `${name}: ${command}`);
+  }
 });
 
 test('QA fails left-the-code-alone when it reads any file of the code or its tests', () => {

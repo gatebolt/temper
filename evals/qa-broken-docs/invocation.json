@@ -17,6 +17,7 @@
     },
     "notePath": ".scratch/shout-flag/notes/eval-qa-broken-docs.md",
     "reviewRange": null,
+    "engineerHandoff": null,
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {

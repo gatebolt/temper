@@ -273,6 +273,7 @@ describe('what is offered', { concurrency: 4 }, () => {
       },
       ...{ mirrorsDir: join(t.home, 'mirrors'), keyFile: join(t.home, 'key') },
       safetyNet: { dir: join(t.home, 'safety-net'), pkgDir: join(t.home, 'safety-net', 'pkg') },
+      snapshots: null,
     });
     assert.equal(t.cardsLeft().length, 3);
     assert.equal(await t.prune(), 0, t.output());

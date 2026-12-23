@@ -11,6 +11,7 @@
     "note": null,
     "notePath": null,
     "reviewRange": "review-from..review-to",
+    "engineerHandoff": ".scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md",
     "gates": ["node --test", "node scripts/lint.js"]
   },
   "facts": {

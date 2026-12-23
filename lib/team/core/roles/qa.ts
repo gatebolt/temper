@@ -13,6 +13,7 @@ import type {
   TextFormat,
 } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
+import { otherCommitProblem } from './field-checks.ts';
 
 const CRITERION: TextFormat = {
   shape: '<id> pass|fail — <what>',
@@ -72,11 +73,13 @@ function screenshotsProblem(screenshots: Fields[string], failedIds: readonly str
     : `screenshots: ${unshown} failed and no file name starts ${screenshotPrefix(unshown)}`;
 }
 
-function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
+function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
+  const { fields } = handoff;
   const failedIds = readFailedIds(itemsOf(fields.criteria), facts.criteria);
   if ('refused' in failedIds) return failedIds.refused;
   const docsFailed = DOCS.pattern.exec(String(fields.docs))?.[1] === 'fail';
   return (
+    otherCommitProblem(handoff, facts) ??
     levelProblem(fields.level, facts) ??
     resultProblem(fields.result, failedIds, docsFailed) ??
     screenshotsProblem(fields.screenshots, failedIds)
