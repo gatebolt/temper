@@ -378,6 +378,17 @@ assert.deepEqual(walk(twoTasks), [
 - A step's cost is `'none'` when a role starts and `'unknown'` when a session's cost was never reported.
 - `to` and `from` in the story carry their article ("the Architect", "QA"); `now` has no full stop.
 
+**Carried from the reviews of tasks 4 to 7:**
+- `attachStartMessage` and `attachHistory` return `{ links, missing }`. Put `missing` on the ticket (name, reason, where it is kept), and Block the card when Kaneo refused one (`refused: true`). A deleted card answers 404, so every file then looks refused: notice the deleted card first.
+- Call `deleteLocalCopies` only after `attachHistory` has returned. It keeps missing files, not ones still waiting.
+- Check `isOnBranch()` and `changedFiles()` before every `commitNote`, `mergeBase` and `clearScratch`, and stop the card when they are wrong. These throw while a role's merge is unfinished or a file is in the way, and would throw again at every retry.
+- An entry in `mergeBase().conflicts` is a file, or git's own sentence when no file is named.
+- A git error, an unsafe clone or worktree, and a branch that is gone all throw, also from `backup.run()`. Catch them, redact them and stop the card: only trouble reaching Kaneo or GitHub is worth a retry.
+- `backup` takes the secrets as its fifth parameter. `refused` stops the card, `waiting` does not.
+- `resultOfRound` takes the worktree as its last parameter. `endCommit` is `worktree.head()`, taken by the caller.
+- `RoleNotStarted` carries `keys`; its message is not redacted, and a missing claude is its `cause` (`lib/watch.ts` looks for `ClaudeMissing` itself).
+- `readRepoSettings` and `existingBranch` read the mirror as last fetched, so fetch first. `install: null` means start no install.
+
 - [ ] **Step 1: Write the failing tests**
   - Claim: each reason not to build goes to Blocked with nothing made and no role started: not a lone Story, no criteria numbers, a branch already there, no install line, no QA file, cost limit reached.
   - A tick never waits on a running role. Before a role starts, NOTES and STATUS are on the card; after it ends, its report, how it ended and its files are, and only then is anything deleted or the next role started.
@@ -413,6 +424,8 @@ assert.deepEqual(walk(twoTasks), [
   - The draft closed while a role works: the worktree is still there until the role has been stopped.
   - A second Ready card waits until the first is finished; `temper pause` is acknowledged only then.
 
+  **Carried from the reviews of tasks 4 to 7:** `pushTicket` in `lib/land.ts` takes over the open draft and tracks it as `ci`, so it must describe it and mark it ready first. `firstErrorLine` cuts a failed gate's reason to 200 characters before it is redacted: redact first. `lib/team/session-files.ts` and `local-files.ts` replace `lib/watch/transcript-upload.ts`.
+
   In `land` and `watch-upkeep`: the draft gets its title, its text and is marked ready only after the gates pass; a failed land, red CI and a conflict go to Blocked with NEEDS YOU.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement the switch,** then delete. For every name only the old path used (`fixRounds`, `tickMs`, `quietMs`, `endGraceMs`, `boardAccess`, ticket lines in `parseStreamLine`, `hasEnded`), search `lib`, `bin` and `test` and delete it where nothing is left.
@@ -434,6 +447,8 @@ assert.deepEqual(walk(twoTasks), [
 ### After the last task (controller only)
 
 - [ ] Run every gate once, then the whole-branch review, with the deferred minors in `.superpowers/sdd/plan/progress.md`.
+- [ ] Rule on: an Architect or Tech lead who commits code is accepted, and no Reviewer sees that code, only the Check.
+- [ ] In the live test, check on the VM's git 2.43 that `mergeBase` works (built on 2.50), and what GitHub really says when it declines a push.
 - [ ] In the live test, look at how Kaneo shows single line breaks in STATUS and NEEDS YOU, and check that the bot can edit its own comments.
 - [ ] Live test on snrdev-temper-01, as the spec says. Change nothing on incus1, never use `--yes`, and answer no prompt for the user.
 - [ ] Put the result and cost on TEMPER-123, and what 4.5 needs on TEMPER-124.
