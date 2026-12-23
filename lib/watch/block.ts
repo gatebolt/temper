@@ -1,6 +1,6 @@
 import type { Card } from '../board.ts';
 import { redact } from '../events.ts';
-import { needsYouText, type NeedsYou } from '../team/core/ticket/needs-you.ts';
+import { inOneLine, needsYouText, type NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { withJsonForms } from '../transcripts.ts';
 import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
@@ -14,7 +14,7 @@ export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): 
   const happened = redact(needs.happened, forms);
   const also = needs.also?.map((text) => redact(text, forms));
   await ctx.board.moveCard(card.id, COLUMN.blocked, redact(needsYouText({ ...needs, happened, also }), forms));
-  o.post(`${card.ticket} watch: blocked — ${happened.split('\n')[0]}`);
+  o.post(`${card.ticket} watch: blocked — ${inOneLine(happened)}`);
   await noteFailure(o, card, async () => {
     markBlocked(o, card);
     await handBack(o, ctx, card);

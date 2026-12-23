@@ -15,6 +15,12 @@ test('builds the top Ready card, then the other board\'s top card next', async (
   assert.deepEqual(sessionTickets(t), ['KAN-2', 'APP-1', 'KAN-1']);
 });
 
+test('the log line of a Blocked card holds the first line of the reason too', async () => {
+  const t = await setup({ cards: [story({ description: 'Export the rows.' })] });
+  assert.equal(await runCycle(t.opts), 'ran');
+  assert.match(t.events(), /^KAN-1 watch: blocked — temper cannot read what to build: \S.*criteria/mi);
+});
+
 test('a card whose branch is only in temper\'s clone is Blocked, and no session starts', async () => {
   const t = await setup({ cards: [story({ column: 'Blocked' })] });
   assert.equal(await runCycle(t.opts), 'idle');

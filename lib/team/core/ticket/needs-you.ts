@@ -30,3 +30,10 @@ function optionName(index: number): string {
   const letter = String.fromCharCode(FIRST_LETTER + index);
   return index === 0 ? `${letter} (recommended)` : letter;
 }
+
+// The first line, and the first of the details under it.
+export function inOneLine(happened: string): string {
+  const [what, ...rest] = happened.split('\n');
+  const detail = rest.find((line) => line.trim() !== '' && !line.startsWith('```'));
+  return detail === undefined ? what : `${what} ${detail}`;
+}
