@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { withoutFencedBlocksOrComments } from '../lib/team/core/markdown.ts';
+import { fencedText, withoutFencedBlocksOrComments } from '../lib/team/core/markdown.ts';
 
 for (const [what, lines, kept] of [
   ['a backtick fence with a language', ['a', '```ts', 'b', '```', 'c'], ['a', '```', 'c']],
@@ -47,3 +47,15 @@ for (const [what, lines, kept] of [
     assert.deepEqual(withoutFencedBlocksOrComments(lines), kept);
   });
 }
+
+test('fencedText: a body with no backticks gets a fence of three', () => {
+  assert.equal(fencedText('exit 1'), '```text\nexit 1\n```');
+});
+
+test('fencedText: a short run of backticks does not lengthen the fence', () => {
+  assert.equal(fencedText('run `pnpm test`'), '```text\nrun `pnpm test`\n```');
+});
+
+test('fencedText: the fence is longer than the longest run of backticks in the body', () => {
+  assert.equal(fencedText('```\na\n````\nb'), '`````text\n```\na\n````\nb\n`````');
+});

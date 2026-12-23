@@ -28,6 +28,10 @@ for (const [what, criteria, expected, line] of [
   ['a checkbox without a number', ['- [ ] C1: a', '- [ ] b'], 'C2', '- [ ] b'],
   ['a number with no text', ['- [ ] C1:'], 'C1', '- [ ] C1:'],
   ['a gap in the numbers', ['- [ ] C1: a', '- [ ] C3: c'], 'C2', '- [ ] C3: c'],
+  ['a plain bullet', ['- [ ] C1: a', '- C2: b'], 'C2', '- C2: b'],
+  ['a checkbox with no space in it', ['- [ ] C1: a', '- [] C2: b'], 'C2', '- [] C2: b'],
+  ['a numbered list', ['- [ ] C1: a', '1. [ ] C2: b'], 'C2', '1. [ ] C2: b'],
+  ['an indented checkbox out of order', ['- [ ] C1: a', '  - [ ] b'], 'C2', '- [ ] b'],
   ['a number given twice', ['- [ ] C1: a', '- [ ] C1: b'], 'C2', '- [ ] C1: b'],
 ] satisfies [string, string[], string, string][]) {
   test(`${what} is refused, naming the line`, () => {

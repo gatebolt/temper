@@ -3,6 +3,7 @@ import type { Refusal } from './types.ts';
 
 const HEADING = '## Acceptance criteria';
 const NEXT_HEADING = /^##? /;
+const TOP_LEVEL_ITEM = /^ ?(?:[-*+]|\d+[.)])\s/;
 const CHECKBOX = /^\s*[-*+] +\[[ xX]\]/;
 const NUMBERED_CHECKBOX = /^\s*[-*+] +\[[ xX]\] +(C\d+): +\S/;
 
@@ -16,15 +17,15 @@ export function criteriaOf(description: string): string[] | Refusal {
   const following = lines.slice(start + 1);
   const end = following.findIndex((line) => NEXT_HEADING.test(line));
   const section = end === -1 ? following : following.slice(0, end);
-  return readNumbers(section.filter((line) => CHECKBOX.test(line)));
+  return readNumbers(section.filter((line) => TOP_LEVEL_ITEM.test(line) || CHECKBOX.test(line)));
 }
 
-function readNumbers(checkboxes: readonly string[]): string[] | Refusal {
-  if (checkboxes.length === 0) return { refused: `the "${HEADING}" section has no "${criterionLine('C1')}" line` };
-  const expected = checkboxes.map((_, index) => `C${index + 1}`);
-  const wrong = checkboxes.findIndex((line, index) => NUMBERED_CHECKBOX.exec(line)?.[1] !== expected[index]);
+function readNumbers(items: readonly string[]): string[] | Refusal {
+  if (items.length === 0) return { refused: `the "${HEADING}" section has no "${criterionLine('C1')}" line` };
+  const expected = items.map((_, index) => `C${index + 1}`);
+  const wrong = items.findIndex((line, index) => NUMBERED_CHECKBOX.exec(line)?.[1] !== expected[index]);
   if (wrong === -1) return expected;
   return {
-    refused: `the acceptance criteria are numbered in order from C1: expected "${criterionLine(expected[wrong])}", got "${checkboxes[wrong].trim()}"`,
+    refused: `the acceptance criteria are numbered in order from C1: expected "${criterionLine(expected[wrong])}", got "${items[wrong].trim()}"`,
   };
 }

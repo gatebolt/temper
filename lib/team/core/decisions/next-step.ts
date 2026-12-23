@@ -1,6 +1,6 @@
 import type { PlanTask } from '../plan.ts';
 import type { DoneHandoff, Model, Note, Role, TaskRef } from '../types.ts';
-import { reviewerModel, roleModel } from './models.ts';
+import { reviewerModel, roleModel, type CardRole } from './models.ts';
 
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type Progress = {
@@ -20,7 +20,6 @@ export type RoleStep = {
 };
 export type Step = RoleStep | { kind: 'merge-base' } | { kind: 'clear-scratch' } | { kind: 'land' };
 
-type CardRole = 'architect' | 'tech-lead' | 'tech-writer' | 'qa' | 'check';
 type Stage = (progress: Progress) => Step | null;
 
 export const ONLY_ROUND = 1;

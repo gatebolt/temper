@@ -18,7 +18,14 @@ type Fence = { marks: string; line: number; quoted: boolean };
 type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
 
 export function fencedText(body: string): string {
-  return `${CODE_FENCE}text\n${body}\n${CODE_FENCE}`;
+  const fence = fenceLongerThanAnyIn(body);
+  return `${fence}text\n${body}\n${fence}`;
+}
+
+function fenceLongerThanAnyIn(body: string): string {
+  const runs = body.match(/`+/g) ?? [];
+  const longest = Math.max(0, ...runs.map((run) => run.length));
+  return '`'.repeat(Math.max(CODE_FENCE.length, longest + 1));
 }
 
 export function withoutFencedBlocksOrComments(lines: readonly string[]): string[] | Refusal {

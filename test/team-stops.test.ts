@@ -126,13 +126,13 @@ for (const [what, role, result, happened] of [
     'a question',
     'engineer',
     report('engineer', { to: 'user' }, ['question:', '- Which separator?', '- Is a header needed?']),
-    `The Engineer (task 1, round 1) asked a question, and temper cannot get it answered yet:\n${fenced('Which separator?', 'Is a header needed?')}`,
+    `The Engineer (task 1, round 1) asked you a question, and temper cannot get it answered yet:\n${fenced('Which separator?', 'Is a header needed?')}`,
   ],
   [
     'a stuck role',
     'qa',
     report('qa', {}, ['command: pnpm dev', 'stuck: port 3000 is taken', 'exit 1']),
-    `QA (the whole card, round 1) got stuck on this command:\n${fenced('pnpm dev', 'port 3000 is taken', 'exit 1')}`,
+    `QA (the whole card, round 1) got stuck. This is the command that failed, and its error:\n${fenced('command: pnpm dev', 'error:', 'port 3000 is taken', 'exit 1')}`,
   ],
 ] satisfies [string, Role, SessionResult, string][]) {
   test(`the card stops after ${what}`, () => {
@@ -145,6 +145,29 @@ test('the card stops after a session that died, with its error', () => {
     happened: `The Architect (the whole card, round 1) stopped before it was done:\n${fenced('API Error: 529 overloaded')}`,
     options: OPTIONS,
   });
+});
+
+test('a question for another role names that role', () => {
+  const question = report('engineer', { to: 'architect' }, ['question: Which file?']);
+  assert.equal(
+    stopFor('engineer', question)?.happened,
+    `The Engineer (task 1, round 1) asked the Architect a question, and temper cannot get it answered yet:\n${fenced('Which file?')}`,
+  );
+});
+
+test('a code fence in the error of a stuck role does not end the block early', () => {
+  const stuck = report('engineer', {}, ['command: pnpm test', 'stuck: failed', '```', 'exit 1']);
+  assert.equal(
+    stopFor('engineer', stuck)?.happened,
+    'The Engineer (task 1, round 1) got stuck. This is the command that failed, and its error:\n````text\ncommand: pnpm test\nerror:\nfailed\n```\nexit 1\n````',
+  );
+});
+
+test('a code fence in the error of a session that died does not end the block early', () => {
+  assert.equal(
+    stopFor('architect', { kind: 'died' }, 'failed\n```\nexit 1')?.happened,
+    'The Architect (the whole card, round 1) stopped before it was done:\n````text\nfailed\n```\nexit 1\n````',
+  );
 });
 
 test('a session that died with no error says so', () => {
@@ -166,36 +189,56 @@ const buildLater = (ticket: string) => [
   'build it yourself with /temper:work',
   `leave it in Blocked until ${ticket} is done, then move it to Ready`,
 ];
-const NOT_A_STORY = 'This card is not a Story. temper cannot build other types until TEMPER-129 is done.';
 
-for (const [what, card, happened, ticket] of [
-  ['a Bug', { type: 'bug', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
-  ['a Chore', { type: 'chore', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
-  ['an Improvement', { type: 'improvement', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
-  ['a Spike', { type: 'spike', isAlone: true }, NOT_A_STORY, 'TEMPER-129'],
-  [
-    'an Epic',
-    { type: 'epic', isAlone: true },
-    'This card is an Epic. temper cannot build those until TEMPER-110 is done.',
-    'TEMPER-110',
-  ],
-  [
-    'an Initiative',
-    { type: 'initiative', isAlone: true },
-    'This card is an Initiative. temper cannot build those until TEMPER-110 is done.',
-    'TEMPER-110',
-  ],
+for (const [what, card, reason, ticket] of [
+  ['a Bug', { type: 'bug', isAlone: true }, 'This card is a Bug', 'TEMPER-129'],
+  ['a Chore', { type: 'chore', isAlone: true }, 'This card is a Chore', 'TEMPER-129'],
+  ['an Improvement', { type: 'improvement', isAlone: true }, 'This card is an Improvement', 'TEMPER-129'],
+  ['a Spike', { type: 'spike', isAlone: true }, 'This card is a Spike', 'TEMPER-129'],
+  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic', 'TEMPER-110'],
+  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative', 'TEMPER-110'],
   [
     'a Story inside an Epic',
     { type: 'story', isAlone: false },
-    'This card is part of an Epic or an Initiative. temper cannot build those until TEMPER-110 is done.',
+    'This card is part of an Epic or an Initiative',
+    'TEMPER-110',
+  ],
+  [
+    'a Bug inside an Epic',
+    { type: 'bug', isAlone: false },
+    'This card is part of an Epic or an Initiative',
     'TEMPER-110',
   ],
 ] satisfies [string, { type: string; isAlone: boolean }, string, string][]) {
   test(`${what} cannot be built yet, and the reason names ${ticket}`, () => {
-    assert.deepEqual(whyNotBuildable({ ...card, column: 'Ready' }), { happened, options: buildLater(ticket) });
+    assert.deepEqual(whyNotBuildable({ ...card, column: 'Ready' }), {
+      happened: `${reason}, and temper cannot build that until ${ticket} is done.`,
+      options: buildLater(ticket),
+    });
   });
 }
+
+for (const [type, happened] of [
+  [null, 'This card has no type label.'],
+  ['task', 'temper does not know the type label type:task.'],
+] satisfies [string | null, string][]) {
+  test(`a card with the type ${type} needs a type label`, () => {
+    assert.deepEqual(whyNotBuildable({ type, isAlone: true, column: 'Ready' }), {
+      happened,
+      options: [
+        'give the card the label type:story, if it is a Story, then move it to Ready',
+        'build it yourself with /temper:work',
+      ],
+    });
+  });
+}
+
+test('a Story in any other column is not built, naming the column', () => {
+  assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'Backlog' }), {
+    happened: 'This card is in Backlog, and temper builds only cards in Ready.',
+    options: ['move the card to Ready', 'build it yourself with /temper:work'],
+  });
+});
 
 test('a Story already In Progress is not built twice', () => {
   assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {

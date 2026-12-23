@@ -5,7 +5,7 @@ import { fencedText } from '../markdown.ts';
 import { aboutText } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
-import { ROLE_NAMES, type DoneHandoff, type Handoff, type SessionResult } from '../types.ts';
+import { ROLE_NAMES, type DoneHandoff, type Handoff, type Party, type SessionResult } from '../types.ts';
 import { ONLY_ROUND, type RoleStep } from './next-step.ts';
 
 const MOST_POINTS = 5;
@@ -13,6 +13,20 @@ const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
 ]);
+const LATER_TYPES = new Map([
+  ['bug', 'a Bug'],
+  ['chore', 'a Chore'],
+  ['improvement', 'an Improvement'],
+  ['spike', 'a Spike'],
+]);
+const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
+const ALREADY_IN_PROGRESS: NeedsYou = {
+  happened:
+    'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
+  options: finishOrStartAgain("the card's branch"),
+};
+
+type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SessionResult, errorText: string, branch: string): NeedsYou | null {
   const happened = whatWentWrong(roleAtWork(step), result, errorText);
@@ -23,16 +37,32 @@ export function stopped(happened: string, branch: string): NeedsYou {
   return { happened, options: finishOrStartAgain(`the branch ${branch}`) };
 }
 
-export function whyNotBuildable(card: { type: string | null; isAlone: boolean; column: string }): NeedsYou | null {
-  const treeType = TREE_TYPES.get(card.type ?? '');
-  if (treeType !== undefined) return partOfTree(`This card is ${treeType}.`);
-  if (!card.isAlone) return partOfTree('This card is part of an Epic or an Initiative.');
-  if (card.type !== 'story') return notYet('This card is not a Story. temper cannot build other types', 'TEMPER-129');
-  if (card.column !== COLUMN.inProgress) return null;
+export function whyNotBuildable(card: BoardCard): NeedsYou | null {
+  return typeProblem(card) ?? columnProblem(card.column);
+}
+
+function typeProblem({ type, isAlone }: BoardCard): NeedsYou | null {
+  const treeType = TREE_TYPES.get(type ?? '');
+  if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
+  if (!isAlone) return notYet('part of an Epic or an Initiative', 'TEMPER-110');
+  if (type === 'story') return null;
+  const laterType = LATER_TYPES.get(type ?? '');
+  if (laterType !== undefined) return notYet(laterType, 'TEMPER-129');
   return {
-    happened:
-      'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
-    options: finishOrStartAgain("the card's branch"),
+    happened: type === null ? 'This card has no type label.' : `temper does not know the type label type:${type}.`,
+    options: [
+      `give the card the label type:story, if it is a Story, then move it to ${COLUMN.ready}`,
+      BUILD_IT_YOURSELF,
+    ],
+  };
+}
+
+function columnProblem(column: string): NeedsYou | null {
+  if (column === COLUMN.ready) return null;
+  if (column === COLUMN.inProgress) return ALREADY_IN_PROGRESS;
+  return {
+    happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
+    options: [`move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF],
   };
 }
 
@@ -43,23 +73,33 @@ function finishOrStartAgain(branch: string): NeedsYou['options'] {
   ];
 }
 
-function partOfTree(what: string): NeedsYou {
-  return notYet(`${what} temper cannot build those`, 'TEMPER-110');
-}
-
 function notYet(what: string, ticket: string): NeedsYou {
   return {
-    happened: `${what} until ${ticket} is done.`,
+    happened: `This card is ${what}, and temper cannot build that until ${ticket} is done.`,
     options: [
-      'build it yourself with /temper:work',
+      BUILD_IT_YOURSELF,
       `leave it in ${COLUMN.blocked} until ${ticket} is done, then move it to ${COLUMN.ready}`,
     ],
   };
 }
 
 function roleAtWork({ role, task }: RoleStep): string {
-  const name = role === 'qa' ? ROLE_NAMES.qa : `The ${ROLE_NAMES[role]}`;
-  return `${name} (${aboutText({ role: null, task, round: ONLY_ROUND })})`;
+  const name = partyInWords(role);
+  const about = aboutText({ role: null, task, round: ONLY_ROUND });
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${about})`;
+}
+
+function partyInWords(party: Party): string {
+  switch (party) {
+    case 'user':
+      return 'you';
+    case 'watcher':
+      return 'temper';
+    case 'qa':
+      return ROLE_NAMES.qa;
+    default:
+      return `the ${ROLE_NAMES[party]}`;
+  }
 }
 
 function whatWentWrong(who: string, result: SessionResult, errorText: string): string | null {
@@ -82,9 +122,16 @@ function whatWentWrong(who: string, result: SessionResult, errorText: string): s
 function problemReported(who: string, handoff: Handoff): string | null {
   switch (handoff.kind) {
     case 'question':
-      return withDetails(`${who} asked a question, and temper cannot get it answered yet`, handoff.questions);
+      return withDetails(
+        `${who} asked ${partyInWords(handoff.to)} a question, and temper cannot get it answered yet`,
+        handoff.questions,
+      );
     case 'stuck':
-      return withDetails(`${who} got stuck on this command`, [handoff.command, handoff.error]);
+      return withDetails(`${who} got stuck. This is the command that failed, and its error`, [
+        `command: ${handoff.command}`,
+        'error:',
+        handoff.error,
+      ]);
     case 'done':
       return tooManyPoints(who, handoff) ?? failedQa(who, handoff) ?? blockingFindings(who, handoff);
   }
