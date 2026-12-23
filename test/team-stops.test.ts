@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { before, test } from 'node:test';
 import type { RoleStep } from '../lib/team/core/decisions/next-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
@@ -8,13 +10,23 @@ import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
 import type { Party, Role, SessionResult, TaskRef } from '../lib/team/core/types.ts';
+// @ts-expect-error plain JavaScript
+import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
+// @ts-expect-error plain JavaScript
+import { sealProcessEnv } from './helpers/hermetic.mjs';
+
+before(sealProcessEnv);
 
 const { stopAfter, stopped, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
-const OPTIONS = [`finish it yourself from the branch ${BRANCH}`, START_AGAIN];
+const NOTES_OUT = 'git fetch origin HEAD && git restore --source=FETCH_HEAD --staged --worktree :/.scratch';
+const finishFrom = (branch: string) =>
+  `finish it yourself from ${branch}. If \`.scratch/\` there still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\` on the branch, then commit and push. ` +
+  'Then mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no draft, open a pull request, and move the card to Done once it is merged';
+const OPTIONS = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
   const task: TaskRef = role === 'engineer' || role === 'reviewer' ? 1 : 'card';
@@ -177,6 +189,31 @@ test('a session that died with no error says so', () => {
   );
 });
 
+for (const [what, onMain] of [
+  ['has files there', { '.scratch/theirs/plan.md': 'theirs\n' }],
+  ['has nothing there', {}],
+] satisfies [string, Record<string, string>][]) {
+  test(`the command of the first option puts .scratch/ back as on main, where main ${what}`, () => {
+    const { clone, pushFiles } = cardRepo({ files: { 'README.md': '# a repo\n', ...onMain } });
+    git(clone, 'checkout', '-q', '-b', BRANCH);
+    commitFiles(clone, { '.scratch/temper-7/plan.md': 'ours\n', '.scratch/theirs/plan.md': 'ours\n', 'src/a.ts': '' });
+    pushFiles({ 'later.txt': 'later\n' });
+    const [option] = stopped('It failed.', BRANCH).options;
+    const command = /`(git [^`]*)`/.exec(option)?.[1] ?? '';
+    execFileSync('sh', ['-c', command], { cwd: join(clone, 'src'), stdio: 'pipe' });
+    git(clone, 'commit', '-q', '-m', 'take the notes out');
+    assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD', '.scratch'), Object.keys(onMain).join('\n'));
+    assert.equal(git(clone, 'diff', 'FETCH_HEAD', 'HEAD', '--', '.scratch'), '');
+    assert.equal(git(clone, 'status', '--porcelain'), '');
+  });
+}
+
+test('commits of others are kept first, and then the card is finished in the same way', () => {
+  const { options } = stops.othersPushedWhileBuilding('No.', BRANCH, null);
+  assert.equal(options.length, 1);
+  assert.ok(options[0].endsWith(`, then ${finishFrom(`the branch ${BRANCH}`)}`), options[0]);
+});
+
 test('any other stop has the same options', () => {
   assert.deepEqual(stopped('The install failed.', BRANCH), { happened: 'The install failed.', options: OPTIONS });
 });
@@ -285,7 +322,7 @@ test('a Story already In Progress is not built twice', () => {
   assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
     happened:
       'This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done.',
-    options: ["finish it yourself from the card's branch", START_AGAIN],
+    options: [finishFrom("the card's branch"), START_AGAIN],
   });
 });
 

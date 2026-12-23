@@ -1,8 +1,6 @@
 import type { Card } from '../board.ts';
 import type { CardBuild } from '../team/card-build.ts';
-import { cardNames } from '../team/card-worktree.ts';
 import { claimCard } from '../team/claim.ts';
-import { stopped } from '../team/core/decisions/stops.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { pickAcross } from '../workflow.ts';
 import { onBoard } from './forbidden.ts';
@@ -73,7 +71,7 @@ export async function stopBuild(o: Options, m: Memo, happened: string): Promise<
   const { card, claimedOn } = build;
   try {
     // No cards: where the card is now is asked of Kaneo.
-    await build.stop({ ...claimedOn, cards: [] }, stopped(happened, cardNames(card).branch));
+    await build.stop({ ...claimedOn, cards: [] }, happened);
   } catch (err) {
     const reason = reasonOf(err, o);
     o.post(

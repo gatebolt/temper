@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { BRANCH, buildRig } from './build-rig.mjs';
 
-export const WHY = { happened: 'The watcher was told to stop.', options: ['start it again'] };
+export const WHY = 'The watcher was told to stop.';
 
 export async function claimed(options) {
   const t = await buildRig(options);

@@ -502,7 +502,7 @@ describe('the backup', { concurrency: 3 }, () => {
     assert.ok(needsYou.includes(`\`${realpathSync(t.worktree)}\``), needsYou);
     assert.match(needsYou, /`git -c core\.hooksPath=\/dev\/null -c credential\.helper='!gh auth git-credential' pull /);
     assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH}`));
-    assert.doesNotMatch(needsYou, /delete|merge it|pull request ready/);
+    assert.doesNotMatch(needsYou, /delete/);
   });
 
   test('a push that a rule on GitHub declines stops the card with the ordinary choice', async () => {

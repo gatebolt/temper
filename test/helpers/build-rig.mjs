@@ -108,7 +108,7 @@ export async function closeBuildRig(t) {
   open.delete(t);
   const { build } = t;
   t.fake.state.commentRefusal = null;
-  await build?.stop(t.ctx, { happened: 'The test is over.', options: ['nothing'] }).catch(() => {});
+  await build?.stop(t.ctx, 'The test is over.').catch(() => {});
   await t.fake.close();
 }
 

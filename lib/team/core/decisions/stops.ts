@@ -22,6 +22,8 @@ const LATER_TYPES = new Map([
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
 const GIT_WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
+// On GitHub, HEAD is the main branch, whatever its name.
+const SCRATCH_AS_ON_MAIN = 'git fetch origin HEAD && git restore --source=FETCH_HEAD --staged --worktree :/.scratch';
 // A new card gets a branch and a folder of its own, so what this one has is left alone.
 const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -126,7 +128,13 @@ function keepEverybodysCommits(branch: string, worktree: string | null): string 
 }
 
 function finishFrom(branch: string): string {
-  return `finish it yourself from ${branch}`;
+  return [
+    `finish it yourself from ${branch}`,
+    `If \`.scratch/\` there still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\` on the branch, then commit and push`,
+    `Then mark the draft pull request ready and merge it`,
+    `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
+    `If there is no draft, open a pull request, and move the card to ${COLUMN.done} once it is merged`,
+  ].join('. ');
 }
 
 function finishOrStartAgain(branch: string): NeedsYou['options'] {

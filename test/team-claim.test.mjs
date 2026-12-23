@@ -104,7 +104,7 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
     assert.match(t.comment('NOTES'), /to the Architect/);
     assert.deepEqual(await t.labels(), ['type:story']);
     assert.deepEqual(t.branches(), ['main']);
-    await killed.stop(t.ctx, { happened: 'over', options: ['nothing'] });
+    await killed.stop(t.ctx, 'over');
     assert.ok(containersWereLookedFor(dockerCalls), dockerCalls.join('\n'));
   });
 

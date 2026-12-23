@@ -27,7 +27,7 @@ export type CardBuild = {
   readonly claimedOn: Ctx;
   backUp(): Promise<void>;
   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
-  stop(ctx: Ctx, why: NeedsYou): Promise<void>;
+  stop(ctx: Ctx, happened: string): Promise<void>;
   // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
   letGo(ctx: Ctx, why: string): Promise<void>;
   // Whether a role or an install, or anything one of them started, is still there.
@@ -61,7 +61,7 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
     }),
     backUp: async () => backUpWhileBuilding(build),
     tick: (newest) => tick(build, newest),
-    stop: (newest, needs) => stopNow(build, newest, { kind: 'block', needs }),
+    stop: (newest, happened) => stopNow(build, newest, { kind: 'block', needs: whatToDo(build, happened) }),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'leave', why }),
   };
 }
@@ -182,7 +182,7 @@ function enter(build: Build, { phase, changes }: Advance): void {
 }
 
 async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
-  const { phase, o, branch, worktree } = build;
+  const { phase, o } = build;
   const forTheWatcher = failureForTheWatcher(err);
   if (forTheWatcher !== null) {
     await sayWhatItWaitsFor(build, forTheWatcher);
@@ -191,10 +191,15 @@ async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
   if (phase.kind === 'closing') throw err;
   if (build.ending !== null) return goOnWithout(build, err);
   const happened = withDetails(whatFailed(phase), [reasonOf(err, o)]);
-  build.ending = { kind: 'block', needs: worktree === null ? notStarted(happened) : stopped(happened, branch) };
+  build.ending = { kind: 'block', needs: whatToDo(build, happened) };
   if (phase.kind === 'saving') build.ticket.keepUnwritten();
   if (phase.kind === 'claiming' || ON_THE_WAY_OUT.includes(phase.kind)) build.phase = { kind: 'closing' };
   else await startEnding(build, ctx, build.ending);
+}
+
+// The branch is made with the worktree.
+function whatToDo({ worktree, branch }: Build, happened: string): NeedsYou {
+  return worktree === null ? notStarted(happened) : stopped(happened, branch);
 }
 
 async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unknown): Promise<void> {

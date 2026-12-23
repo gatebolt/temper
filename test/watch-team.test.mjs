@@ -390,7 +390,7 @@ test('a build that has finished holds the watcher until everything it started is
   let isRunning = true;
   await runCycle(t.opts);
   const { build } = memoOf(t.opts);
-  await build.stop({ ...build.claimedOn, cards: [] }, { happened: 'over', options: ['nothing'] });
+  await build.stop({ ...build.claimedOn, cards: [] }, 'over');
   await t.move('s', 'Backlog');
   memoOf(t.opts).build = { ...build, isRunning: () => isRunning, isOver: () => !isRunning };
   writePause(t.home, 'update');

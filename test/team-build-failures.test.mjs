@@ -123,7 +123,7 @@ describe('the last push of a build that stops after somebody else pushed', { con
     const { needsYou, folder } = await stopped();
     assert.match(needsYou, /The watcher was told to stop\./);
     assert.ok(needsYou.includes(`keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`${folder}\``), needsYou);
-    assert.doesNotMatch(needsYou, /delete|start it again/);
+    assert.doesNotMatch(needsYou, /delete|start again/);
   });
 
   test('names no worktree that a role put something else in the place of', async () => {
@@ -158,6 +158,17 @@ describe('commits that no push took to GitHub are kept when the pull request end
       assert.equal(tipInClone(t), tip);
     });
   }
+
+  test('MERGED by the user, who finished a card that waits in Blocked: the card moves to Done', async () => {
+    const t = await architectAtWork();
+    commitInWorktree(t, 'one');
+    await t.poll();
+    await t.build.stop(t.ctx, WHY);
+    assert.equal(await t.column(), 'Blocked');
+    endPullRequest(t, 'MERGED');
+    assert.equal(await upkeepPr({ rec: recordOf(t), ...atWork(t) }), 'done');
+    assert.equal(await t.column(), 'Done');
+  });
 
   test('CLOSED after the build was handed over while GitHub was out of reach', async () => {
     const t = await claimed();
@@ -509,6 +520,18 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     t.o.client.request = request;
     assert.equal(await t.claim(), null);
     assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
+  });
+
+  test('of a card that has no branch yet: NEEDS YOU says nothing of a branch', async () => {
+    const t = await claimed(ARCHITECT_HANGS);
+    const back = t.takeGithubDown();
+    await assert.rejects(t.finish(), { name: 'HostError' });
+    back();
+    await t.build.stop(t.ctx, WHY);
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], /The watcher was told to stop\./);
+    assert.match(t.needsYou()[0], /A \(recommended\): put that right, then move the card to Ready/);
+    assert.doesNotMatch(t.needsYou()[0], /branch/);
   });
 
   test('of a role that waits to start: STATUS says that it was not started', async () => {
