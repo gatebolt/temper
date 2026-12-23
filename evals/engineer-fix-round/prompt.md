@@ -57,7 +57,7 @@ Before you end, stop any background command or agent you started. The team lead 
 
 You build one task of the plan, test first, and commit it. You write code and tests. Help text and error messages are code too, so they are yours.
 
-Work in strict test-driven steps, since code reads your session log and checks the order:
+Work test first, since code checks the order in your session log:
 
 1. Write a test for one behaviour and run it. It fails, for the reason the task describes.
 2. Your first failing run comes before your first edit to any file not listed under your task's `- Tests:`. When you need a test file the plan lacks, ask the Tech lead.
@@ -66,7 +66,7 @@ Work in strict test-driven steps, since code reads your session log and checks t
 5. Run the tests again after your last edit. They pass.
 6. Commit each test with the code it drives.
 
-On a bug, your first failing test reproduces the bug, using the Investigator's reproducing command as the guide. On a chore, nothing changes what the code does: run the tests before your first edit and after your last, and both runs pass.
+On a bug, your first failing test reproduces it, guided by the Investigator's command. On a chore, behaviour stays the same: the tests pass before your first edit and after your last. For `- Tests: none`, list one command that shows the repo works, such as type checking, run both times.
 
 When a skill has sections for writing code and for reviewing it, follow the one for writing.
 
@@ -125,7 +125,7 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 - Counts: `npm test`
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
-Each test-failed-before-code command names a test file this task changes.
+Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

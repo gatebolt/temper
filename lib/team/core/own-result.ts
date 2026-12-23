@@ -39,15 +39,19 @@ function splitFolders(command: string): { folders: string[]; text: string } {
   return { folders, text };
 }
 
+export function commandInFolder(command: string, startFolder: string): { folder: string; text: string } {
+  const { folders, text } = splitFolders(command);
+  return { folder: folders.reduce(pathFrom, startFolder), text };
+}
+
 export function showsOwnResult(
   written: string,
   call: Pick<LoggedCommand, 'command' | 'folder'>,
   worktree: string,
 ): boolean {
-  const listed = splitFolders(written);
-  const logged = splitFolders(call.command);
-  const sameFolder = listed.folders.reduce(pathFrom, worktree) === logged.folders.reduce(pathFrom, call.folder);
-  return sameFolder && listed.text === logged.text;
+  const listed = commandInFolder(written, worktree);
+  const logged = commandInFolder(call.command, call.folder);
+  return listed.folder === logged.folder && listed.text === logged.text;
 }
 
 export function mentions(written: string, logged: string): boolean {

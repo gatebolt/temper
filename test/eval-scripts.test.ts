@@ -225,19 +225,16 @@ const ENGINEER_HANDOFF = [
   '',
 ].join('\n');
 
-test("an engineer's failing test is held to the files the run really changed", () => {
+test("an engineer's changed files are held to the design", () => {
   const kept = tempDir('kept-');
-  const tested = keptRepo(kept, 'tested');
-  commitFiles(tested, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
-  const good = keptHandoff(tested, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
-  const untested = keptRepo(kept, 'untested');
-  commitFiles(untested, { 'src/greet.js': 'shout\n' }, 'feat: shout');
-  const bad = keptHandoff(untested, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
+  const inside = keptRepo(kept, 'inside');
+  commitFiles(inside, { 'src/greet.js': 'shout\n', 'test/greet.test.js': 'shout\n' }, 'feat: shout');
+  const good = keptHandoff(inside, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
+  const outside = keptRepo(kept, 'outside');
+  commitFiles(outside, { 'src/cli.js': 'shout\n' }, 'feat: shout');
+  const bad = keptHandoff(outside, '1.engineer.r1.eval-engineer.md', ENGINEER_HANDOFF);
   assert.deepEqual(checkKeptHandoffs(kept, [engineerCase]), {
-    lines: [
-      `ok ${good}`,
-      `${bad}: engineer handoff: test-failed-before-code: the command names no test file this task changes: node --test test/greet.test.js`,
-    ],
+    lines: [`ok ${good}`, `${bad}: engineer handoff: src/cli.js is outside the design: ask the Architect`],
     refused: true,
   });
 });

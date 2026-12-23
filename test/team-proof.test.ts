@@ -60,12 +60,18 @@ test('readProofItem: a pipe in the result is allowed', () => {
   assert.deepEqual(readProofItem('pnpm lint — a | b'), { command: 'pnpm lint', result: 'a | b' });
 });
 
-test('testFilesIn: the changed files the command names, in its order, once each', () => {
-  const changed = ['lib/a.ts', 'test/a.test.ts', 'test/b.test.ts'];
-  const named = testFilesIn('node --test  ./test/b.test.ts test/a.test.ts test/b.test.ts test/c.test.ts', changed);
-  assert.deepEqual(named, ['test/b.test.ts', 'test/a.test.ts']);
+test('testFilesIn: the test files the command names, once each', () => {
+  const testFiles = ['test/a.test.ts', 'test/b.test.ts', 'test/d.test.ts'];
+  const named = testFilesIn('node --test  ./test/b.test.ts test/a.test.ts test/b.test.ts test/c.test.ts', testFiles);
+  assert.deepEqual(named, ['test/a.test.ts', 'test/b.test.ts']);
 });
 
-test('testFilesIn: only a whole token names a file', () => {
-  assert.deepEqual(testFilesIn('node --test test/a.test.ts.bak x/test/a.test.ts', ['test/a.test.ts']), []);
+test('testFilesIn: a word may be the end of the path after a /', () => {
+  const testFiles = ['packages/a/test/x.test.ts', 'packages/a/test/max.test.ts'];
+  assert.deepEqual(testFilesIn('node --test test/x.test.ts', testFiles), ['packages/a/test/x.test.ts']);
+  assert.deepEqual(testFilesIn('node --test x.test.ts', testFiles), ['packages/a/test/x.test.ts']);
+});
+
+test('testFilesIn: a word that holds more than the path names no file', () => {
+  assert.deepEqual(testFilesIn(' node --test test/a.test.ts.bak x/test/a.test.ts ', ['test/a.test.ts']), []);
 });

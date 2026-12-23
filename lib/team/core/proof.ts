@@ -29,7 +29,7 @@ export function startsLikeLocation(item: string): boolean {
   return STARTS_WITH_LOCATION.test(item.trim());
 }
 
-export function testFilesIn(command: string, changedFiles: readonly string[]): string[] {
-  const named = new Set(command.split(/\s+/).map(repoPath));
-  return [...named].filter((token) => changedFiles.includes(token));
+export function testFilesIn(command: string, testFiles: readonly string[]): string[] {
+  const words = command.split(/\s+/).map(repoPath);
+  return testFiles.filter((file) => words.some((word) => `/${file}`.endsWith(`/${word}`)));
 }

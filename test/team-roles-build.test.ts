@@ -98,9 +98,9 @@ test('Engineer: the old test keys are refused by name', () => {
   );
 });
 
-test('Engineer: a failing-test command naming no changed test file is refused', () => {
+test('Engineer: which files are tests is left to the proof check, which knows the plan', () => {
   const read = engineer([COMMIT, ...TEST_FAILED, '- pnpm test — 1 fail', ...TEST_PASSED]);
-  assertEngineerRefused(read, 'test-failed-before-code: the command names no test file this task changes: pnpm test');
+  assert.equal('kind' in read, true);
 });
 
 test('Engineer: a failing-test command with a pipe is refused', () => {
