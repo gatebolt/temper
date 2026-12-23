@@ -965,6 +965,11 @@ test("setup's temper.md example carries an install command", () => {
   assert.ok(install && install !== 'none', `install: ${install}`);
 });
 
+test("the README's temper.md example carries an install command", () => {
+  const install = installValue(exampleWith(readFileSync(join(ROOT, 'README.md'), 'utf8'), '# temper'));
+  assert.ok(install && install !== 'none', `install: ${install}`);
+});
+
 test("this repo's temper.md has an install value", () => {
   assert.ok(installValue(readFileSync(join(ROOT, '.claude', 'temper.md'), 'utf8')));
 });
@@ -989,10 +994,10 @@ test('setup says what a missing QA skill does to every card', () => {
   assert.match(setup, /`\.claude\/skills\/qa\/SKILL\.md`[^.]*every card goes to Blocked/);
 });
 
-test('nothing temper ships names the deleted card skill', () => {
-  const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin'], { cwd: ROOT, encoding: 'utf8' })
+test('nothing temper ships names the deleted card skill or temper-review-plan', () => {
+  const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin', 'README.md'], { cwd: ROOT, encoding: 'utf8' })
     .stdout.split('\n').filter((f) => f && existsSync(join(ROOT, f)));
   assert.ok(shipped.length > 0);
-  const hits = shipped.filter((f) => /temper:card|skills\/card/.test(readFileSync(join(ROOT, f), 'utf8')));
+  const hits = shipped.filter((f) => /temper:card|skills\/card|temper-review-plan/.test(readFileSync(join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, []);
 });
