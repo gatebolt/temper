@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { parseFlags } from '../cli.ts';
 import { saveSnapshot } from '../team/worktree-snapshots.ts';
-import { oneLine } from '../watch/text.ts';
+import { failureText, oneLine } from '../watch/text.ts';
 
 type Flags = { worktree: string; file: string };
 
@@ -12,7 +12,6 @@ try {
   if (typeof cwd !== 'string') throw new Error('the hook input has no cwd');
   saveSnapshot({ worktree, file, toolUseId, folder: realpathSync(cwd) });
 } catch (err) {
-  const { stderr, message } = err as Error & { stderr?: string };
-  process.stderr.write(`temper-worktree-snapshot: ${oneLine(stderr || message)}\n`);
+  process.stderr.write(`temper-worktree-snapshot: ${oneLine(failureText(err))}\n`);
   process.exit(1);
 }

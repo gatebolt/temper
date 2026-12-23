@@ -275,7 +275,21 @@ describe('what temper itself can not tell is a broken tool', { concurrency: 4 },
   test('a hook that did not run', async () => {
     const withoutHook = TEST_FIRST.map((action) => (action.bash ? { withoutHook: action.bash } : action));
     assert.deepEqual(await engineerResult(withoutHook), {
-      kind: 'broken-tool', reason: `nothing was saved about the files when ${RUN_TEST} ran: the snapshot hook failed or did not run`,
+      kind: 'broken-tool', reason: `nothing was saved about the files when ${RUN_TEST} ran: the snapshot hook did not run`,
+    });
+  });
+
+  test("a hook that git failed, with git's error and not its warning, and a secret in it redacted", async () => {
+    const t = rig({ files: FILES });
+    t.secrets.push('hunter2');
+    const order = t.orderFor();
+    const result = await resultOf(t, order, engineerWork(order, [
+      bash("git config core.autocrlf input && printf 'a\\r\\n' > a.txt && git -c core.hooksPath=/dev/null init -q hunter2"),
+      edit(WRITE_TEST), bash(RUN_TEST), edit(WRITE_CODE), bash(RUN_TEST), bash(`git add lib test && ${COMMIT}`),
+    ]));
+    assert.deepEqual(result, {
+      kind: 'broken-tool',
+      reason: `nothing was saved about the files when ${RUN_TEST} ran: error: '***/' does not have a commit checked out`,
     });
   });
 

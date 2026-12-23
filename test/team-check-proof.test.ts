@@ -24,7 +24,7 @@ function run(exit: LoggedExit, changes: Partial<Changes> = {}, command = TEST, f
   return { command, exit, folder, changes: { ...NO_CHANGES, ...changes } };
 }
 
-const PROBLEM = 'the snapshot hook failed or did not run';
+const PROBLEM = 'the snapshot hook did not run';
 
 function withoutChanges(exit: LoggedExit, command = TEST): Run {
   return { command, exit, folder: '/w', problem: PROBLEM };

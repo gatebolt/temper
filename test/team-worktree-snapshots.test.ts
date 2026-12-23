@@ -12,7 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +44,9 @@ function linkedWorktree() {
   const write = (name: string, content: string) => writeFileSync(join(worktree, name), content);
   const snapshot = (toolUseId = 'toolu_1') => {
     saveSnapshot({ worktree, file, toolUseId, folder: worktree });
-    return readSnapshots(file).get(toolUseId)!.tree;
+    const saved = readSnapshots(file).get(toolUseId);
+    assert.ok(saved && 'tree' in saved, JSON.stringify(saved));
+    return saved.tree;
   };
   return { base, worktree, records, file, write, snapshot };
 }
@@ -165,8 +167,9 @@ test('ten snapshots saved at the same time are all read back', async () => {
   for (const run of runs) assert.deepEqual(run, { status: 0, stdout: '', stderr: '' });
   const snapshots = readSnapshots(card.file);
   assert.deepEqual([...snapshots.keys()].sort(), ids);
-  for (const { tree } of snapshots.values()) {
-    assert.deepEqual(changesBetween(card.worktree, 'HEAD', tree), [{ file: 'new.txt', status: 'A' }]);
+  for (const saved of snapshots.values()) {
+    assert.ok('tree' in saved);
+    assert.deepEqual(changesBetween(card.worktree, 'HEAD', saved.tree), [{ file: 'new.txt', status: 'A' }]);
   }
   assert.deepEqual(readdirSync(card.records), ['session.snapshots.jsonl']);
 });
@@ -216,20 +219,23 @@ for (const [missing, input] of [
   });
 }
 
-test("a hook that git fails gives git's own reason in one line, exits 1 and saves nothing", async () => {
+test("a hook that git fails gives git's own reason in one line, exits 1 and saves that reason with the folder", async () => {
   const card = linkedWorktree();
   hermeticGit(['init', '-q', join(card.worktree, 'nested')]);
   const { status, stdout, stderr } = await runHook(card, hookInput('toolu_1', card.worktree));
   assert.deepEqual([status, stdout], [1, '']);
   assert.match(stderr, /^temper-worktree-snapshot: error: 'nested\/' does not have a commit checked out .*\n$/);
-  assert.equal(existsSync(card.file), false);
+  const saved = readSnapshots(card.file).get('toolu_1');
+  assert.ok(saved && 'problem' in saved, JSON.stringify(saved));
+  assert.equal(saved.folder, realpathSync(card.worktree));
+  assert.match(saved.problem, /^error: 'nested\/' does not have a commit checked out$/m);
 });
 
 test('a snapshot git can not take leaves no copy of the index behind', () => {
-  const { worktree, records, snapshot } = linkedWorktree();
+  const { worktree, records, file, snapshot } = linkedWorktree();
   hermeticGit(['init', '-q', join(worktree, 'nested')]);
   assert.throws(snapshot, /nested/);
-  assert.deepEqual(readdirSync(records), []);
+  assert.deepEqual(readdirSync(records), [basename(file)]);
 });
 
 test('no snapshots file reads as no snapshots', () => {

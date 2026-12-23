@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { redact } from '../events.ts';
 import { withJsonForms } from '../transcripts.ts';
-import { firstLine } from '../watch/text.ts';
+import { failureText, firstLine } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
@@ -57,8 +57,12 @@ function redacted(text: string, { secrets }: ResultOptions): string {
 
 // Redacted first: the first line of a secret with several lines is no longer that secret.
 function reasonOf(err: unknown, options: ResultOptions): string {
-  const { stderr, message } = err as Error & { stderr?: string };
-  return firstLine(redacted(stderr || message, options));
+  return firstLine(redacted(failureText(err), options));
+}
+
+// git can print warnings before the line that says why it failed.
+function gitErrorIn(text: string): string {
+  return /^(?:error|fatal): .+$/m.exec(text)?.[0] ?? firstLine(text);
 }
 
 function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
@@ -157,12 +161,13 @@ function runOf(
   proof: readonly CommandProof[],
   session: Session,
 ): Run {
-  if (snapshot === undefined) {
-    return { command, exit, folder: null, problem: 'the snapshot hook failed or did not run' };
+  if (snapshot === undefined) return { command, exit, folder: null, problem: 'the snapshot hook did not run' };
+  const { folder } = snapshot;
+  if ('problem' in snapshot) {
+    return { command, exit, folder, problem: gitErrorIn(redacted(snapshot.problem, session.options)) };
   }
-  const { folder, tree } = snapshot;
   return isRunOf(proof, { command, folder }, session.worktree)
-    ? { command, exit, folder, changes: changesAround(tree, session) }
+    ? { command, exit, folder, changes: changesAround(snapshot.tree, session) }
     : { command, exit, folder, problem: 'the handoff does not list it' };
 }
 
