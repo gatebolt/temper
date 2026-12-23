@@ -22,7 +22,7 @@ export function fencedText(body: string): string {
   return `${fence}text\n${body}\n${fence}`;
 }
 
-function fenceLongerThanAnyIn(body: string): string {
+export function fenceLongerThanAnyIn(body: string): string {
   const runs = body.match(/`+/g) ?? [];
   const longest = Math.max(0, ...runs.map((run) => run.length));
   return '`'.repeat(Math.max(CODE_FENCE.length, longest + 1));

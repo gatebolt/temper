@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
+import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { backup } from './backup.ts';
@@ -263,7 +263,7 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
 }
 
 function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): void {
-  removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+  removeCardComposeProject(card.ticket, o.env);
   const ended = session.poll();
   if (ended.state === 'running') return;
   const { sessionId } = round.order.invocation;

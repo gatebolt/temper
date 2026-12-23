@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
+import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { sessionEntry } from '../time-cost.ts';
 import { readGithubTokens } from '../watch/github-tokens.ts';
 import { logTime } from '../watch/time-entries.ts';
@@ -67,7 +67,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   // The role may have found a token that is newer than the last cycle.
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
-  removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+  removeCardComposeProject(card.ticket, o.env);
   const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.plan, team.worktree);
   accountFor(o, card, {
     sessionId: order.invocation.sessionId,

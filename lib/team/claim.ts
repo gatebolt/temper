@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { composeProjectFor, removeComposeProject } from '../docker-cleanup.ts';
+import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { block } from '../watch/block.ts';
 import { cardFile, loadCardState } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
@@ -56,7 +56,7 @@ function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts
 
 // A watcher that was killed left the ticket saying that someone is at work.
 async function endLastBuild(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
-  removeComposeProject(composeProjectFor(card.ticket, 'card'), { env: o.env });
+  removeCardComposeProject(card.ticket, o.env);
   for (const label of card.labels) if (label.startsWith(ROLE_LABEL)) await tryToUnlabel(o, ctx.board, card, label);
   await continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
 }

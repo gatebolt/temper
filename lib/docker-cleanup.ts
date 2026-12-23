@@ -31,3 +31,6 @@ export function removeComposeProject(project: string | null | undefined, { env =
   }
   return removed;
 }
+
+export const removeCardComposeProject = (ticket: string, env: NodeJS.ProcessEnv) =>
+  removeComposeProject(composeProjectFor(ticket, 'card'), { env });

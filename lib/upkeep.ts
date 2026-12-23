@@ -10,6 +10,7 @@ import type { PrRecord, PrStore } from './prs.ts';
 import { distrustedConfig, runGit, safeGit } from './safe-git.ts';
 import { firstLine } from './watch/text.ts';
 import { pullRequestStopped, withDetails } from './team/core/decisions/stops.ts';
+import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
 import { pullRequestEnded, readyToMerge, waitsForChecks } from './team/core/ticket/story-changes.ts';
 import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
@@ -20,10 +21,8 @@ import { withTrailers } from './conventional.ts';
 // What a comment has room for, with the words around it.
 const CI_LOG_KEPT = 9_000;
 
-// A fence longer than any run of backticks in the log, so the log can't close it.
 function fenced(text: string) {
-  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((r) => r.length));
-  const fence = '`'.repeat(longest + 1);
+  const fence = fenceLongerThanAnyIn(text);
   return `${fence}\n${text.trimEnd()}\n${fence}`;
 }
 
