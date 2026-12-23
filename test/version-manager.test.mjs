@@ -60,12 +60,12 @@ test('a watcher cycle with node only on an fnm-style PATH runs a role, its hook 
   ] };
   writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
   const said = () => (existsSync(shLog) ? readFileSync(shLog, 'utf8').trim().split('\n') : []);
-  await waitFor(async () => (await runCycle(t.opts), said().length === 2), 'the role to use node and the board', { tries: 60 });
+  await waitFor(async () => (await runCycle(t.opts), said().length === 2), 'the role to use node and the board');
   assert.deepEqual(said(), [join(fnm.shell, 'bin', 'node'), 'BOARD-OK']);
 
   const [role] = t.calls();
   const newestCommit = () => git(['-C', role.cwd, 'log', '-1', '--format=%s']);
-  await waitFor(() => newestCommit() === 'feat(KAN-1): add thing', 'the commit hook to name the ticket', { tries: 200 });
+  await waitFor(() => newestCommit() === 'feat(KAN-1): add thing', 'the commit hook to name the ticket');
   const { command } = settingsOf(role).hooks.PreToolUse.find((e) => e.matcher !== '*').hooks[0];
   assert.ok(command.startsWith(`"${process.execPath}" "${join(ROOT, 'bin', 'temper-guard')}" --context "`), command);
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git remote add x /tmp/y' }, cwd: role.cwd });

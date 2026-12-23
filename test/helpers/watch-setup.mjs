@@ -19,10 +19,11 @@ import { createBoard, MOVE_MARKER } from '../../lib/board.ts';
 import { keyNames } from '../../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../../lib/rights.ts';
 import { githubHost } from '../../lib/githost/github.ts';
-import { mirrorDir } from '../../lib/paths.ts';
+import { mirrorDir, statePaths } from '../../lib/paths.ts';
 import { SAFETY_NET_VERSION } from '../../lib/safety-net.ts';
 import { runWatcher } from '../../lib/watch.ts';
 import { runCycle } from '../../lib/watch/cycle.ts';
+import { reapLeftovers } from '../../lib/watch/leftovers.ts';
 import { memoOf } from '../../lib/watch/options.ts';
 import { tempDir } from './temp-dir.ts';
 import { waitFor } from './wait-for.mjs';
@@ -46,7 +47,16 @@ sealProcessEnv();
 Object.assign(process.env, IDENTITY);
 
 export let fake;
-afterEach(async () => { await fake?.close(); fake = undefined; });
+const setups = new Set();
+afterEach(async () => {
+  for (const t of setups) await stopRoles(t);
+  setups.clear();
+  await fake?.close();
+  fake = undefined;
+});
+
+// A test that failed never writes the file its role waits for, and `node --test` waits for the role.
+const stopRoles = ({ home, opts }) => reapLeftovers({ paths: statePaths(home), limits: opts.limits, post: () => {} });
 
 // Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
 // `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
@@ -192,6 +202,7 @@ export async function setup({
       try { return git(['--git-dir', repos[repo].remote, 'rev-parse', '--verify', '-q', ref]); } catch { return null; }
     },
   };
+  setups.add(t);
   return t;
 }
 
@@ -299,7 +310,7 @@ export async function whileARoleWorks(t, { lastly = [], opts = t.opts }, check) 
   const reached = join(t.base, 'role-at-work');
   everyRole(t, [{ sh: `touch '${reached}'` }, closed, ...lastly, DONE]);
   try {
-    await waitFor(async () => (await runCycle(opts), existsSync(reached)), 'the role to be at work', { tries: 200 });
+    await waitFor(async () => (await runCycle(opts), existsSync(reached)), 'the role to be at work');
     await check(t.calls().at(-1));
   } finally {
     open();

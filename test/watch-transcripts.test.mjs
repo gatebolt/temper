@@ -135,10 +135,10 @@ test('a GitHub token that only gh knows of is hidden in what a role leaves when 
   };
   const ended = runWatcher({ ...gh.opts, sleep: undefined, pollMs, signal: controller.signal });
   try {
-    await waitFor(() => isWatcherAsleep && t.calls().length === 1, 'the role to be at work', { tries: 400 });
+    await waitFor(() => isWatcherAsleep && t.calls().length === 1, 'the role to be at work');
     execFileSync('/bin/sh', ['-c', gh.rotateUnseen(NEW_GITHUB)]);
     writeFileSync(rotated, '');
-    await waitFor(() => existsSync(said), 'the role to say the token', { tries: 200 });
+    await waitFor(() => existsSync(said), 'the role to say the token');
   } finally {
     writeFileSync(rotated, '');
     controller.abort();

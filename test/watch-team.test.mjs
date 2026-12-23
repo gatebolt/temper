@@ -11,7 +11,7 @@ import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { BRANCH, COST, DONE, GATE, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
 import { ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
-import { waitFor as waitForUpTo } from './helpers/wait-for.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
 
 const GATE_SCRIPT = 'scripts/changed-files.mjs';
 const CHANGED_FILES_GATE = `node ${GATE_SCRIPT}`;
@@ -25,7 +25,6 @@ const WORKTREE = join('.claude', 'worktrees', 'kan-1-export-csv');
 const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
 const ARCHITECT_HANGS = teamScript('KAN-1', { work: { 'architect card': [HANG] } });
 
-const waitFor = (check, what) => waitForUpTo(check, what, { tries: 400 });
 const watchers = new Set();
 afterEach(async () => { for (const watcher of [...watchers]) await watcher.stop().catch(() => {}); });
 
@@ -104,9 +103,12 @@ if (process.cwd().includes('/land/')) {
   const t = await setup({ cards: [story()], gates: CHANGED_FILES_GATE, files: { [GATE_SCRIPT]: waitsAtTheLand },
     script: teamScript('KAN-1', { gate: CHANGED_FILES_GATE }) });
   watch(t);
-  await waitFor(() => existsSync(running), 'the gates at the land');
-  t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, state: 'CLOSED' })) });
-  writeFileSync(goOn, '');
+  try {
+    await waitFor(() => existsSync(running), 'the gates at the land');
+    t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, state: 'CLOSED' })) });
+  } finally {
+    writeFileSync(goOn, '');
+  }
   await inColumn(t, 'Backlog');
   // The land stopped before its push, so the last commit is only in the clone.
   await waitFor(() => /upkeep: clone — \S+ and its worktree are kept: it has commits that GitHub lacks/.test(t.events()),
