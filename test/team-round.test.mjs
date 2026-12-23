@@ -228,12 +228,13 @@ describe("the Architect's design", { concurrency: 4 }, () => {
     });
   });
 
-  test('is read against the files from before the Architect started', async () => {
+  test('that comes with committed code is refused, naming the file', async () => {
     const t = cardAtWork();
     const sketch = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
-    const { result, designFiles } = await play(t, ARCHITECT, { actionsFor: designed(DESIGN, sketch) });
-    assert.equal(result.kind, 'accepted', JSON.stringify(result));
-    assert.deepEqual(designFiles, [CODE, TEST]);
+    assert.deepEqual((await play(t, ARCHITECT, { actionsFor: designed(DESIGN, sketch) })).result, {
+      kind: 'refused',
+      refused: `architect handoff: the Architect commits nothing outside .scratch/: undo your commit that changed ${CODE}`,
+    });
   });
 
   test('is refused with a secret in it redacted', async () => {

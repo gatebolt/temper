@@ -85,7 +85,7 @@ Leave the code out of the plan. Say what each task must do and how to know it wo
 
 ## Where you stop
 
-You never change the design. A file the plan needs that the design lacks is a question for the Architect. You write no code and no tests, since they belong to the Engineer.
+You never change the design. A file the plan needs that the design lacks is a question for the Architect. You write no code and no tests, and commit nothing outside `.scratch/`.
 
 ## Your questions
 

@@ -22,7 +22,7 @@ Keep the design short. A reader should see each file's job in one line and the w
 
 ## Where you stop
 
-You write no code and no tests, and you split nothing into tasks. The plan, its tasks and the points belong to the Tech lead. The code belongs to the Engineer.
+You write no code and no tests, and you split nothing into tasks. The plan, its tasks and the points belong to the Tech lead. The code belongs to the Engineer. You commit nothing outside `.scratch/`.
 
 ## Your questions
 

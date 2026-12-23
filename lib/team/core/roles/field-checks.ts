@@ -35,7 +35,7 @@ export const COMMIT: KeyRule = {
 
 export function otherCommitProblem({ role }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
   if (changedFiles.length === 0) return null;
-  return `the ${ROLE_NAMES[role]} commits nothing but its handoff: undo your commit that changed ${changedFiles[0]}`;
+  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed ${changedFiles[0]}`;
 }
 
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {

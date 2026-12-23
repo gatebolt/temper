@@ -371,7 +371,7 @@ for (const [role, name, lines, note] of [
     assertRefused(
       read(role, lines, { note, changedFiles: ['lib/csv.ts'] }),
       role,
-      `the ${name} commits nothing but its handoff: undo your commit that changed lib/csv.ts`,
+      `the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`,
     );
   });
 }
