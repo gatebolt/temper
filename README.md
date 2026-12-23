@@ -596,11 +596,17 @@ Run it again at any time to repair the setup.
 - **`temper rotate github`** asks for a new GitHub token, with
   [the same permissions](#before-you-run-the-watcher). The watcher uses it at once.
   Then delete the old token on GitHub, as it tells you.
-- **`temper rotate kaneo`** asks for AI Snr Dev's new password. Change it in Kaneo
-  first, then run this soon: the old one stops working at once. The watcher restarts
-  after the card being built, or at once with `--now`, which cuts that card off as
-  [`temper stop`](#pause-it-or-stop-it) does. To change the Kaneo URL or the
-  email instead, run `rm ~/.config/temper/kaneo-bot`, then `temper install`.
+- **`temper rotate kaneo`** asks for AI Snr Dev's new password. Change it in this order:
+  1. `temper pause`.
+  2. Wait until `temper status` says `Building: nothing`.
+  3. Change the password in Kaneo.
+  4. `temper rotate kaneo`, which restarts the watcher.
+  5. `temper resume`.
+
+  Otherwise the card being built stops and goes to Blocked: the old password stops
+  working at once, and each role signs in with it. `--now` doesn't wait for that card,
+  and cuts it off as [`temper stop`](#pause-it-or-stop-it) does. To change the Kaneo URL
+  or the email instead, run `rm ~/.config/temper/kaneo-bot`, then `temper install`.
 - **`temper boards`** ([limit a watcher](#limit-a-watcher-to-some-boards)) shows the boards the watcher can see and which it builds from.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each

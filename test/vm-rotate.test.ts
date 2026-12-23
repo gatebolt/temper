@@ -26,6 +26,12 @@ const CARD = { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:0
 const WAITING = 'Waiting for LINK-20 to finish. Ctrl-C to cancel.';
 const NOT_WAITING =
   'To not wait, run it again with --now. The card is cut off: LINK-20 goes to Blocked in Kaneo, and is not built again until you act on its NEEDS YOU comment.';
+const IN_ORDER = `Change AI Snr Dev's password in this order, or the card being built stops and goes to Blocked:
+  1. temper pause
+  2. Wait until temper status says "Building: nothing".
+  3. Change the password in Kaneo.
+  4. Type it here.
+  5. temper resume`;
 const LINKED = ['gatebolt/links', 'gatebolt/site', 'gatebolt/new-app'];
 
 // Keeps its token in a file, and fails when a shell's own token reaches it.
@@ -377,7 +383,7 @@ describe('temper rotate kaneo', { concurrency: 4 }, () => {
     assert.equal(await rotate(t), 0);
     assert.equal(
       t.output(),
-      `First change AI Snr Dev's password in Kaneo. The watcher's own keys change daily by themselves.
+      `${IN_ORDER}
 AI Snr Dev's new password:
 Testing it… signed in as AI Snr Dev, 3 linked boards.
 ${WAITING}
@@ -658,6 +664,19 @@ test('a watcher that is stopped as the new password is being tried stays off', a
   onSleep(late, [() => void (late.state.enabled = false)]);
   assert.equal(await main(['rotate', 'kaneo', '--now'], late.vm), 0);
   assert.deepEqual([late.state.enabled, late.state.active], [false, 'inactive']);
+});
+
+test('the help gives the order in which to change the password, and what happens otherwise', async () => {
+  const t = await running();
+  assert.equal(await main(['rotate', '--help'], t.vm), 0);
+  const steps = ['temper pause', 'temper status', 'Change the password in Kaneo', 'temper rotate kaneo', 'temper resume'];
+  const places = steps.map((step) => t.output().indexOf(step, t.output().indexOf('in this order')));
+  assert.ok(!places.includes(-1), t.output());
+  assert.deepEqual(
+    places,
+    places.toSorted((a, b) => a - b),
+  );
+  assert.match(t.output(), /the card being built stops and goes to\s+Blocked/);
 });
 
 test('rotate needs to know which secret, and names both', async () => {
