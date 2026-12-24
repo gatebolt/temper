@@ -20,7 +20,7 @@ You run after QA passes. After a blocking verdict, the Engineer fixes, and the R
 
 ## What you read
 
-Read the card, the design, the plan, the branch's full diff against the base, and the handoffs of the roles before you.
+Read the card, the design, the plan, the branch's full diff against the base, and the handoffs of the roles before you. When a role has two handoffs for one task and round, count only the one whose namesake in `notes/` starts with a refusal.
 
 ## What you write
 
