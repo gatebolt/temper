@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { BRANCH, DONE, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, FAILS, teamScript } from './helpers/build-rig.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
 import { ROOT, finishCard, git, leaveToLanding, setup, story } from './helpers/watch-setup.mjs';
@@ -55,7 +55,7 @@ test('a watcher cycle with node only on an fnm-style PATH runs a role, its hook 
     { sh: 'command -v node' },
     { sh: `temper-board card-get --project "$TEMPER_KANEO_PROJECT" --json '{"ref":"KAN-1"}' >/dev/null && echo BOARD-OK` },
     { sh: 'git commit -q --allow-empty -m "feat: add thing"' },
-    { sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, DONE,
+    { sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, FAILS,
   ] };
   writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
   const said = () => (existsSync(shLog) ? readFileSync(shLog, 'utf8').trim().split('\n') : []);

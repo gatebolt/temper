@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { FAILS, teamScript } from './helpers/build-rig.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { statePaths } from '../lib/paths.ts';
@@ -59,7 +59,7 @@ async function untilRoleWorks(t) {
 test('a pause is acknowledged in the status file once the card is finished', async () => {
   const t = await setup({ cards: [story(), story({ key: 'b' })] });
   const goOn = join(t.base, 'go-on');
-  const work = { 'architect card': [{ sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, DONE] };
+  const work = { 'architect card': [{ sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, FAILS] };
   writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
   await untilRoleWorks(t);
   const { ticket, phase, startedAt } = t.status().current;

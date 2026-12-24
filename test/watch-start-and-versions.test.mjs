@@ -6,7 +6,7 @@ import { PLATFORM_REFUSAL } from '../lib/preflight.cjs';
 import { writePause } from '../lib/vm/pause.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
-import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { FAILS, teamScript } from './helpers/build-rig.mjs';
 import { SETTINGS_LIST, count, fake, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 test('runWatcher refuses macOS; on Linux it warns once that cards run unsandboxed and writes watch.pid', async () => {
   const t = await setup();
@@ -110,7 +110,7 @@ test('a watcher whose own version could not be read restarts once one can be', a
 test('runWatcher sleeps the poll interval while a role works and when there is nothing to do, never between', async () => {
   const t = await setup({ cards: [{ key: 'a', type: 'story', position: 1 }, story({ key: 'b', position: 2 })] });
   const polled = join(t.base, 'polled');
-  const work = { 'architect card': [{ sh: `until [ -e '${polled}' ]; do sleep 0.05; done` }, DONE] };
+  const work = { 'architect card': [{ sh: `until [ -e '${polled}' ]; do sleep 0.05; done` }, FAILS] };
   writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-2', { work })));
   const controller = new AbortController();
   const slept = new Set();

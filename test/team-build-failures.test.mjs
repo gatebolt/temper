@@ -13,7 +13,7 @@ import { alive } from './helpers/alive.mjs';
 import {
   assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
 } from './helpers/build-checks.mjs';
-import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
+import { BRANCH, closeBuildRigs, DONE, FAILS, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
@@ -227,7 +227,7 @@ describe('a tick that waits says on the ticket what for', { concurrency: 4 }, ()
   });
 
   test('while its history is being saved, a role that ended is not said to be at work', async () => {
-    const t = await claimed({ work: { 'architect card': [DONE] } });
+    const t = await claimed({ work: { 'architect card': [FAILS] } });
     await t.untilRunning('architect card');
     const { upload } = t.ctx.board;
     const seen = [];
@@ -405,12 +405,12 @@ describe('a role that cannot be started', { concurrency: 2 }, () => {
 });
 
 test('a card that cannot be handed back is Blocked once, with a note', async () => {
-  const t = await claimed({ work: { 'architect card': [DONE] } });
+  const t = await claimed({ work: { 'architect card': [FAILS] } });
   await t.untilRunning('architect card');
   t.ctx.board.assign = async () => {
     throw FORBIDDEN;
   };
-  await assertStopped(t, /ended without writing a report/);
+  await assertStopped(t, /stopped before it was done/);
   assert.ok(t.posts.some((line) => /KAN-1 watch: note — could not hand the card back: You do not have permission/.test(line)));
 });
 
@@ -576,7 +576,7 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
 });
 
 test('a card let go of while it waits to be Blocked is not Blocked any more', async () => {
-  const t = await claimed({ work: { 'architect card': [DONE] } });
+  const t = await claimed({ work: { 'architect card': [FAILS] } });
   await t.untilRunning('architect card');
   const { moveCard } = t.ctx.board;
   t.ctx.board.moveCard = async () => {
@@ -592,14 +592,14 @@ test('a card let go of while it waits to be Blocked is not Blocked any more', as
 });
 
 test('a role label that Kaneo refuses for good to take off does not keep the card from being Blocked', async () => {
-  const t = await claimed({ work: { 'architect card': [DONE] } });
+  const t = await claimed({ work: { 'architect card': [FAILS] } });
   await t.untilRunning('architect card');
   t.ctx.board.unlabel = async () => {
     throw new KaneoError({ status: 400, code: 'BAD_REQUEST', message: 'no such label' });
   };
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
-  assert.match(t.needsYou()[0], /ended without writing a report/);
+  assert.match(t.needsYou()[0], /stopped before it was done/);
   assert.match(t.comment('REPORTS'), /from the Architect/);
   assert.ok(t.posts.some((line) => /KAN-1 watch: note — .*label role:architect.*no such label/.test(line)));
 });
@@ -618,7 +618,7 @@ test('a role label that Kaneo refused to take off is tried again when the next r
 });
 
 test('a card deleted while its history is uploaded ends the build with a note, and nobody is asked anything', async () => {
-  const t = await claimed({ work: { 'architect card': [DONE] } });
+  const t = await claimed({ work: { 'architect card': [FAILS] } });
   await t.untilRunning('architect card');
   const { upload } = t.ctx.board;
   t.ctx.board.upload = async (...args) => {

@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { claimed, containersWereLookedFor } from './helpers/build-checks.mjs';
 import {
-  BRANCH, buildRig, closeBuildRigs, DESCRIPTION, DONE, HANG, openBuildRigs, SECRET,
+  BRANCH, buildRig, closeBuildRigs, DESCRIPTION, FAILS, HANG, openBuildRigs, SECRET,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 
@@ -128,7 +128,7 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
   });
 
   test('after such a kill has the STATUS of the new build put right, not that of an older one', async () => {
-    const t = await claimed({ work: { 'architect card': [DONE] } });
+    const t = await claimed({ work: { 'architect card': [FAILS] } });
     await t.finish();
     const [older] = statuses(t);
     await t.usersBoard.moveCard(t.task.id, 'Ready');

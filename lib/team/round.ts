@@ -3,10 +3,12 @@ import type { CardWorktree } from './card-worktree.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import { ONLY_ROUND, type RoleStep } from './core/decisions/next-step.ts';
 import { readDesign } from './core/design.ts';
+import { secondTryInWords, workerInWords } from './core/parties.ts';
 import { readPlan, type PlanTask } from './core/plan.ts';
 import type {
   CardType,
   DoneHandoff,
+  FailedTry,
   Invocation,
   NoteFile,
   Refusal,
@@ -34,7 +36,6 @@ export type CardOnTeam = {
   gates: string[];
   designFiles: string[] | null;
 };
-export type FailedTry = { sessionId: string; why: string };
 export type Round = {
   step: RoleStep;
   order: RoleOrder;
@@ -69,6 +70,10 @@ export function secondTry(round: Round, why: string, worktree: CardWorktree): Ro
     order: { ...order, invocation },
     failedTries: [...failedTries, { sessionId: order.invocation.sessionId, why }],
   };
+}
+
+export function workerOf({ step, failedTries }: Pick<Round, 'step' | 'failedTries'>): string {
+  return failedTries.length === 0 ? workerInWords(step) : secondTryInWords(step);
 }
 
 export function resultOfRound(

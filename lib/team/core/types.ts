@@ -71,6 +71,7 @@ export type SessionResult =
   | { kind: 'no-handoff' }
   | { kind: 'broken-tool'; reason: string }
   | { kind: 'died' };
+export type FailedTry = { sessionId: string; why: string };
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {

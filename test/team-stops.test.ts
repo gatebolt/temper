@@ -18,7 +18,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { stopAfter, stopped, whyNotBuildable } = stops;
+const { refusedTwice, stopAfter, stopped, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -123,13 +123,6 @@ for (const [what, role, result, happened] of [
     `The Tech lead (the whole card, round 1) sized the card at 13 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
   ],
   [
-    'a refused report',
-    'reviewer',
-    { kind: 'refused', refused: 'reviewer handoff: no done line at the end' },
-    `The Reviewer (task 1, round 1) wrote a report that temper cannot accept:\n${fenced('reviewer handoff: no done line at the end')}`,
-  ],
-  ['no report', 'engineer', { kind: 'no-handoff' }, 'The Engineer (task 1, round 1) ended without writing a report.'],
-  [
     'a broken tool',
     'check',
     { kind: 'broken-tool', reason: 'fatal: bad object HEAD' },
@@ -150,6 +143,31 @@ for (const [what, role, result, happened] of [
 ] satisfies [string, Role, SessionResult, string][]) {
   test(`the card stops after ${what}`, () => {
     assert.deepEqual(stopFor(role, result), { happened, options: OPTIONS });
+  });
+}
+
+const tryOf = (sessionId: string, why: string) => ({ sessionId, why });
+
+test('the card stops after two refused tries, with both reasons in order', () => {
+  const tries = [tryOf('s1', 'colour: unknown key'), tryOf('s2', 'it ended without writing a report')];
+  assert.deepEqual(refusedTwice('The Architect (the whole card, round 1)', tries, BRANCH), {
+    happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced('try 1: colour: unknown key', 'try 2: it ended without writing a report')}`,
+    options: OPTIONS,
+  });
+});
+
+test('a very long first reason leaves room for the second one in NEEDS YOU', () => {
+  const tries = [tryOf('s1', 'a long line\n'.repeat(2_000)), tryOf('s2', 'the second reason')];
+  const text = needsYouText(refusedTwice('The Architect', tries, BRANCH));
+  assert.match(
+    text,
+    /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
+  );
+});
+
+for (const result of [{ kind: 'refused', refused: 'no done line' }, { kind: 'no-handoff' }] satisfies SessionResult[]) {
+  test(`one ${result.kind} result does not stop the card, as the role gets another try`, () => {
+    assert.equal(stopFor('architect', result), null);
   });
 }
 
@@ -262,6 +280,7 @@ test('no NEEDS YOU advises deleting anything', () => {
   const card = { type: 'story', isAlone: true, column: 'Ready' };
   const every: Record<Exclude<keyof typeof stops, 'withDetails'>, (NeedsYou | null)[]> = {
     stopAfter: [stopFor('architect', { kind: 'died' })],
+    refusedTwice: [refusedTwice('The Architect', [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
     worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],

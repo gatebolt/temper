@@ -8,7 +8,7 @@ import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { UNSANDBOXED_WARNING } from '../lib/watch/refusals.ts';
-import { DONE, HANG } from './helpers/build-rig.mjs';
+import { FAILS, HANG } from './helpers/build-rig.mjs';
 import {
   BOT_EMAIL, BOT_PASSWORD, MIN, NAMES, ROOT, TAG, bearerOf, buildNextCard, esc, fake, keepKeys, sessionIdOf, setup, story,
   watcherKeys, whileARoleWorks,
@@ -56,7 +56,7 @@ test('the watcher swaps its own key after 22 hours of fake time', async () => {
 });
 
 test('each role gets its own key, named temper <ticket> <session id>, and its board reads are made with it', async () => {
-  const t = await setup({ cards: [story()], script: { '*': [READ_THE_CARD, DONE] } });
+  const t = await setup({ cards: [story()], script: { '*': [READ_THE_CARD, FAILS] } });
   rmSync(t.keyFile);
   const made = keepKeys();
   await buildNextCard(t.opts);

@@ -23,7 +23,11 @@ export function needsYouText({ happened, also = [], options }: NeedsYou): string
 function cutToFit(text: string, longest: number): string {
   if (text.length <= longest) return text;
   const lastLine = text.includes('\n') ? text.slice(text.lastIndexOf('\n')) : '';
-  return `${text.slice(0, longest)}${CUT_TO_FIT}${lastLine}`;
+  return `${cutTo(longest, text)}${lastLine}`;
+}
+
+export function cutTo(longest: number, text: string): string {
+  return text.length <= longest ? text : `${text.slice(0, longest)}${CUT_TO_FIT}`;
 }
 
 function optionName(index: number): string {

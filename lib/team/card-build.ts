@@ -9,14 +9,13 @@ import { cardTicket } from './card-ticket.ts';
 import type { CardNames } from './card-worktree.ts';
 import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
-import { workerInWords } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { keepLog } from './local-files.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
-import type { Round } from './round.ts';
+import { workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
@@ -24,7 +23,7 @@ import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
 
-const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running'];
+const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running', 'trying-again'];
 const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
 // A build with an ending goes through these, so that the ticket has everything before the card is let go.
 const ON_THE_WAY_OUT: readonly Phase['kind'][] = ['not-started', 'ended', 'saving', ...RELEASES_THE_CARD];
@@ -216,15 +215,16 @@ function goOnWithout(build: Build, err: unknown): void {
 
 function whatFailed(phase: Phase): string {
   if (phase.kind === 'not-started') {
-    return `temper could not write on the card that ${workerInWords(phase.round.step)} was not started`;
+    return `temper could not write on the card that ${workerOf(phase.round)} was not started`;
   }
   if (phase.kind === 'ended') {
-    return `temper could not write on the card that ${workerInWords(phase.role.round.step)} has ended`;
+    return `temper could not write on the card that ${workerOf(phase.role.round)} has ended`;
   }
+  if (phase.kind === 'trying-again') return `temper could not give ${workerOf(phase.round)} a second try`;
   if (phase.kind !== 'saving') return 'temper could not go on with the card';
   const { round, log } = phase.role;
   const kept = log === null ? 'there is no copy of its log' : `keeps its log at ${log}`;
-  return `temper could not put all of the history of ${workerInWords(round.step)} on the card, and ${kept}`;
+  return `temper could not put all of the history of ${workerOf(round)} on the card, and ${kept}`;
 }
 
 async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
@@ -267,7 +267,7 @@ function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session
   const ended = session.poll();
   if (ended.state === 'running') return;
   const { sessionId } = round.order.invocation;
-  const outcome = `${workerInWords(round.step)}: its card was deleted`;
+  const outcome = `${workerOf(round)}: its card was deleted`;
   accountFor(o, card, { sessionId, repo: ctx.host.repo, temper: m.version, outcome, ended });
 }
 
@@ -277,8 +277,9 @@ function roundOf(phase: Phase): Round | null {
 }
 
 function phaseInWords(phase: Phase): string {
+  if (phase.kind === 'trying-again') return `between two tries of ${workerOf(phase.round)}`;
   const round = roundOf(phase);
-  if (round !== null) return workerInWords(round.step);
+  if (round !== null) return workerOf(round);
   switch (phase.kind) {
     case 'installing':
       return 'the install';

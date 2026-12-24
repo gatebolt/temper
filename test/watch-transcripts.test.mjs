@@ -7,7 +7,7 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
-import { DONE, GOOD_WORK, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
+import { DONE, FAILS, GOOD_WORK, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
 import {
   BOT_PASSWORD, TOKEN, botKeys, buildNextCard, entriesOf, everyRole, fake, landingCard, sessionIdOf, sessionTickets, setup, story,
   uploadedText,
@@ -34,7 +34,7 @@ const scriptedRole = () => [
 ].map((line) => `${JSON.stringify(line)}\n`).join('');
 
 test("a role's transcript is kept on the VM and linked from REPORTS, with no Kaneo key sent to storage", async () => {
-  const t = await setup({ cards: [story()], script: { '*': [{ transcript: scriptedRole() }, DONE] } });
+  const t = await setup({ cards: [story()], script: { '*': [{ transcript: scriptedRole() }, FAILS] } });
   await buildNextCard(t.opts);
   const id = sessionIdOf(t.calls()[0]);
   const kept = readFileSync(keptTranscript(t, id), 'utf8');
@@ -60,7 +60,7 @@ test('no uploaded transcript contains a key, the bot password or the GitHub toke
   const fromGh = 'gho_FROM-GH-AUTH-555';
   const fromEnv = 'ghp_FROM-ENV-444';
   const t = await setup({ cards: [story()], script: { '*': [
-    { emit: `found ${BOT_PASSWORD}, ${TOKEN}, ${fromEnv} and ${fromGh}` }, { sh: 'cat "$TEMPER_KANEO_KEY_FILE"' }, DONE] } });
+    { emit: `found ${BOT_PASSWORD}, ${TOKEN}, ${fromEnv} and ${fromGh}` }, { sh: 'cat "$TEMPER_KANEO_KEY_FILE"' }, FAILS] } });
   const ghDir = join(t.base, 'auth-gh');
   fakeBin(ghDir, 'gh', `#!/bin/sh\n[ "$1 $2" = "auth token" ] && echo ${fromGh}\n`);
   const env = { ...t.env, PATH: `${ghDir}:${t.env.PATH}`, GH_TOKEN: fromEnv };
@@ -101,7 +101,7 @@ function assertHidden(t) {
 test('a GitHub token rotated between two roles is hidden in all that the second leaves', async () => {
   const t = await setup({ cards: [story({ key: 'first' }), story()] });
   const gh = rotatingGh(t, OLD_GITHUB);
-  everyRole(t, [DONE]);
+  everyRole(t, [FAILS]);
   await buildNextCard(gh.opts);
   fake.state.uploads = [];
   execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
@@ -165,7 +165,7 @@ test('a GitHub token that can not be read again keeps the ones known hidden, and
   const work = {
     'architect card': [...SKILLS, { sh: gh.forget }, { emit: `hello, found ${OLD_GITHUB}` }, ...GOOD_WORK['architect card'].slice(0, -1),
       report(0, ['Designed the CSV export', `Found ${OLD_GITHUB}`]), DONE],
-    'tech-lead card': [DONE],
+    'tech-lead card': [FAILS],
   };
   writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
   await buildNextCard(gh.opts);

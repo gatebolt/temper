@@ -10,9 +10,9 @@ import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stop
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { startInstall } from './install.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
-import { orderRound } from './round.ts';
+import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
-import { handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
+import { branchProblem, handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
 // changed. When it throws, the same phase's work may be done again, so each phase's work must be safe to repeat.
@@ -29,6 +29,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return lookAtInstall(build, phase);
     case 'between':
       return takeNextStep(build, phase);
+    case 'trying-again':
+      return orderSecondTry(build, phase);
     case 'handing-over':
       return handOver(build, ctx);
     case 'closing':
@@ -116,10 +118,23 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
 }
 
 function orderRole(build: Build, step: RoleStep): Advance {
-  const { o, card, branch, onTeam } = build;
-  const cost = costOver(o, budgetOf(o, card));
-  if (cost !== null) return blocked(stopped(`The card has reached its cost limit: ${cost}.`, branch));
+  const { branch, onTeam } = build;
+  const problem = costProblem(build);
+  if (problem !== null) return blocked(stopped(problem, branch));
   return { phase: { kind: 'ordered', round: orderRound(onTeam, step, worktreeOf(build)) } };
+}
+
+// The files that the first try left uncommitted are the second one's to go on with.
+function orderSecondTry(build: Build, { round, why }: PhaseOf<'trying-again'>): Advance {
+  const worktree = worktreeOf(build);
+  const problem = branchProblem(worktree, workerOf(round)) ?? costProblem(build);
+  if (problem !== null) return blocked(stopped(problem, build.branch));
+  return { phase: { kind: 'ordered', round: secondTry(round, why, worktree) } };
+}
+
+function costProblem({ o, card }: Build): string | null {
+  const cost = costOver(o, budgetOf(o, card));
+  return cost === null ? null : `The card has reached its cost limit: ${cost}.`;
 }
 
 async function finishOwnStep({ o, ticket }: Build, progress: Progress, did: string): Promise<Advance> {

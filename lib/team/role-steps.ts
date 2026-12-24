@@ -7,9 +7,10 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
 import type { CardWorktree } from './card-worktree.ts';
 import { handoffPathFor } from './core/card-files.ts';
-import type { AcceptedRound } from './core/decisions/next-step.ts';
-import { stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
-import { workerInWords } from './core/parties.ts';
+import { ONLY_ROUND, type AcceptedRound } from './core/decisions/next-step.ts';
+import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
+import { noteFileText } from './core/note.ts';
+import { roleAtWork } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
 import { screenshotsIn } from './core/roles/qa.ts';
 import { sessionEnding } from './core/ticket/comments.ts';
@@ -19,10 +20,10 @@ import type { SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, type CardOnTeam, type Round } from './round.ts';
+import { resultOfRound, workerOf, type CardOnTeam, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
-import { reasonOf } from './session-result.ts';
+import { reasonOf, whyTryAgain } from './session-result.ts';
 
 export type RoleWork = {
   o: CycleOptions;
@@ -40,14 +41,17 @@ export type EndedRole = {
   report: string | null;
   accepted: AcceptedRound | null;
   problem: NeedsYou | null;
+  // Why the role gets a second try.
+  tryAgain: string | null;
   designFiles?: string[];
   plan?: PlanTask[];
 };
 type OnTeam = { card: CardOnTeam; plan: readonly PlanTask[] | null; worktree: CardWorktree; repo: string };
 
-export async function announceRole(work: RoleWork, { step, order }: Round, next: string): Promise<NeedsYou | null> {
+export async function announceRole(work: RoleWork, round: Round, next: string): Promise<NeedsYou | null> {
   const { o, ticket, files } = work;
-  const { sessionId } = order.invocation;
+  const { step, order } = round;
+  const { sessionId, note, retryNotes } = order.invocation;
   const startMessage = roleStartMessage(order.invocation);
   const { links, missing } = await files.attachStartMessage({ sessionId, startMessage });
   const refused = refusedFiles(missing, work.branch);
@@ -56,14 +60,15 @@ export async function announceRole(work: RoleWork, { step, order }: Round, next:
     return refused;
   }
   await ticket.showRole(step.role);
-  await ticket.write(roleStarts(ticket.story(), { at: o.now(), step, links, missing, next }));
+  const start = { at: o.now(), worker: workerOf(round), step, note: noteFileText(note, retryNotes) };
+  await ticket.write(roleStarts(ticket.story(), { ...start, links, missing, next }));
   return null;
 }
 
 // What is done here is done once, however often the ticket has to be written again.
 export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
-  const { step, order, startCommit } = round;
+  const { order, startCommit } = round;
   // A token rotated while the role ran must be known before its log is redacted.
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
@@ -73,10 +78,10 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     sessionId: order.invocation.sessionId,
     repo: team.repo,
     temper: m.version,
-    outcome: `${workerInWords(step)}: ${ended.stoppedByWatcher ? 'stopped by temper' : resultInWords(result)}`,
+    outcome: `${workerOf(round)}: ${ended.stoppedByWatcher ? 'stopped by temper' : resultInWords(result)}`,
     ended,
   });
-  const role = { round, ended, result, log, ...planning, problem: stopAfter(step, result, ended.errorText, branch) };
+  const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
   try {
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
@@ -85,8 +90,21 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     return { ...role, report, accepted: { handoff: result.handoff, startCommit, endCommit: team.worktree.head() } };
   } catch (err) {
     const unread = stopped(withDetails('temper could not read the worktree', [reasonOf(err, o)]), branch);
-    return { ...role, report: null, accepted: null, problem: role.problem ?? unread };
+    return { ...role, report: null, accepted: null, problem: role.problem ?? unread, tryAgain: null };
   }
+}
+
+function verdictOn(
+  { step, order, failedTries }: Round,
+  result: SessionResult,
+  errorText: string,
+  branch: string,
+): Pick<EndedRole, 'problem' | 'tryAgain'> {
+  const why = whyTryAgain(result);
+  if (why === null) return { problem: stopAfter(step, result, errorText, branch), tryAgain: null };
+  if (failedTries.length === 0) return { problem: null, tryAgain: why };
+  const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
+  return { problem: refusedTwice(roleAtWork({ ...step, round: ONLY_ROUND }), tries, branch), tryAgain: null };
 }
 
 export async function saveRole(
@@ -97,12 +115,11 @@ export async function saveRole(
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
-  const { step, order } = round;
   const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,
-      step,
+      worker: workerOf(round),
       cameTo: ended.stoppedByWatcher ? 'was stopped by temper' : resultInWords(result),
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,
@@ -113,30 +130,34 @@ export async function saveRole(
     }),
   );
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
-  if (isWhole) deleteLocalCopies(work, order.invocation.sessionId);
+  // The second try may prove its work with what the first one ran.
+  const isNeededAgain = role.tryAgain !== null && next !== null;
+  if (isWhole && !isNeededAgain) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
 }
 
 async function attachHistory(
   { o, files }: RoleWork,
-  { round: { step, order }, result, log }: EndedRole,
+  { round, result, log }: EndedRole,
   isLastChance: boolean,
 ): Promise<Attached & { isWhole: boolean }> {
   try {
-    return { ...(await files.attachHistory(order, screenshotsIn(result))), isWhole: true };
+    return { ...(await files.attachHistory(round.order, screenshotsIn(result))), isWhole: true };
   } catch (err) {
     if (!isLastChance) throw err;
-    const name = `the history of ${workerInWords(step)}`;
+    const name = `the history of ${workerOf(round)}`;
     const missing = [{ name, reason: reasonOf(err, o), keptAt: log, refused: false }];
     return { links: [], missing, isWhole: false };
   }
 }
 
-function deleteLocalCopies({ o, card, files }: RoleWork, sessionId: string): void {
-  try {
-    files.deleteLocalCopies(sessionId);
-  } catch (err) {
-    o.post(`${card.ticket} watch: note — the files of session ${sessionId} are still on the VM: ${reasonOf(err, o)}`);
+function deleteLocalCopies({ o, card, files }: RoleWork, { order, failedTries }: Round): void {
+  for (const { sessionId } of [...failedTries, order.invocation]) {
+    try {
+      files.deleteLocalCopies(sessionId);
+    } catch (err) {
+      o.post(`${card.ticket} watch: note — the files of session ${sessionId} are still on the VM: ${reasonOf(err, o)}`);
+    }
   }
 }
 

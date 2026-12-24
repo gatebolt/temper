@@ -35,6 +35,8 @@ export const SKILLS = [...new Set(Object.values(ROLE_SPECS).flatMap(({ skills })
 export const HANG = { sleep: 600_000 };
 export const COST = 0.25;
 export const DONE = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: COST } };
+// A session that ends with an error, which stops the card at once.
+export const FAILS = { resultEvent: { ...DONE.resultEvent, is_error: true } };
 
 const SLUG = 'kan-1-export-csv';
 const CODE = 'lib/export/csv.ts';
@@ -107,6 +109,7 @@ export const workOnTwoTasks = () => sessionsOf({
 });
 
 // What the fake claude does as each role of a card's team. `work` replaces a role's actions, or adds a role, as in { 'engineer 1': [...] }.
+// A list of sessions, as in { 'engineer 1': [[...], [...]] }, has one for each start of the role.
 export function teamScript(ticket, { work = {}, gate = GATE } = {}) {
   const sessions = { ...sessionsOf({ ...GOOD_WORK, 'check card': checkWith(gate) }), ...work };
   return Object.fromEntries(Object.entries(sessions).map(([worker, actions]) => [`${ticket} ${worker}`, actions]));

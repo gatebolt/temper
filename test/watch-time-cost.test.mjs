@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionEntry } from '../lib/time-cost.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { FAILS, teamScript } from './helpers/build-rig.mjs';
 import {
   TOKEN, blockedPr, buildNextCard, count, entriesOf, fake, finishCard, initEvent, landingCard, pluginOf, sessionIdOf, sessionTickets,
   setup, story,
@@ -21,17 +21,17 @@ test('a session with no result still logs its time, with its figures unknown', a
 });
 
 test('a refused time entry is a note, and the card goes on', async () => {
-  const t = await setup({ cards: [story()], script: teamScript('KAN-1', { work: { 'tech-lead card': [DONE] } }) });
+  const t = await setup({ cards: [story()], script: teamScript('KAN-1', { work: { 'tech-lead card': [FAILS] } }) });
   fake.state.refuseTimeEntries = true;
   await buildNextCard(t.opts);
   assert.match(t.events(), /watch: note — time entry for KAN-1 failed: /);
   assert.deepEqual(entriesOf(t, 's'), []);
   assert.deepEqual(sessionTickets(t), ['KAN-1', 'KAN-1'], 'the next role started');
-  assert.match(t.needsYou('s')[0], /The Tech lead .* ended without writing a report/);
+  assert.match(t.needsYou('s')[0], /The Tech lead .* stopped before it was done/);
 });
 
 test('each session adds one line to sessions.jsonl', async () => {
-  const resultEvent = { total_cost_usd: 0.6, modelUsage: { 'claude-opus-5-5': { inputTokens: 10, cacheReadInputTokens: 90, outputTokens: 50 } } };
+  const resultEvent = { is_error: true, total_cost_usd: 0.6, modelUsage: { 'claude-opus-5-5': { inputTokens: 10, cacheReadInputTokens: 90, outputTokens: 50 } } };
   const t = await setup({ cards: [story()], script: { '*': [initEvent, { resultEvent }] } });
   const { pluginDir } = pluginOf(t, '0.17.0');
   await buildNextCard({ ...t.opts, pluginDir });
@@ -40,17 +40,17 @@ test('each session adds one line to sessions.jsonl', async () => {
   assert.equal(typeof line.minutes, 'number');
   assert.match(line.at, /^\d{4}-\d\d-\d\dT/);
   assert.deepEqual({ ...line, minutes: null, at: null }, { at: null, repo: 'o/app', ticket: 'KAN-1', type: 'story',
-    session: sessionIdOf(t.calls()[0]), temper: '0.17.0', minutes: null, outcome: 'the Architect: ended without a report',
+    session: sessionIdOf(t.calls()[0]), temper: '0.17.0', minutes: null, outcome: 'the Architect: stopped before it was done',
     tokens: { 'claude-opus-5-5': { in: 100, out: 50 } }, costUsd: 0.6 });
 });
 
 test('a session log that cannot be written is only a note, and the role is still on the ticket', async () => {
-  const t = await setup({ cards: [story()], script: { '*': [DONE] } });
+  const t = await setup({ cards: [story()], script: { '*': [FAILS] } });
   mkdirSync(join(t.state, 'sessions.jsonl'), { recursive: true });
   await buildNextCard(t.opts);
   assert.match(t.events(), /^KAN-1 watch: note — a session's cost or log line not written: /m);
   assert.equal(count(t.comment('s', 'REPORTS'), ', from the Architect:'), 1);
-  assert.match(t.needsYou('s')[0], /ended without writing a report/);
+  assert.match(t.needsYou('s')[0], /stopped before it was done/);
 });
 
 test('a land logs one landing entry', async () => {
