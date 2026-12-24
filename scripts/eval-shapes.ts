@@ -50,7 +50,7 @@ export const isRetryNoteList: Test = (value) => Array.isArray(value) && value.ev
 const HEADER_FIELDS: Record<HeaderKey, Test> = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
 
 const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
-  'review-blocking': { task: isWholeAboveZero, round: isWholeAboveZero, findings: isFindingList },
+  'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFindingList },
   'docs-blocking': { findings: isFindingList },
   'qa-failed': { level: isQaLevel, failures: isFilledTextList },
   'check-blocking': { findings: isFindingList },

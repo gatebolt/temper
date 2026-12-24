@@ -64,7 +64,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
-    progress: { plan: null, rounds: [], baseMerged: false, scratchCleared: false },
+    progress: { plan: null, events: [] },
     ending: null,
     unsaved: null,
     column: card.column,

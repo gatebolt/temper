@@ -7,7 +7,7 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
 import type { CardWorktree } from './card-worktree.ts';
 import { handoffPathFor } from './core/card-files.ts';
-import { ONLY_ROUND, type AcceptedRound } from './core/decisions/next-step.ts';
+import type { AcceptedRound } from './core/decisions/history.ts';
 import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import { roleAtWork } from './core/parties.ts';
@@ -103,7 +103,7 @@ function verdictOn(
   const why = whyTryAgain(result);
   if (failedTries.length === 0) return { problem: null, retryReason: why };
   const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
-  return { problem: refusedTwice(roleAtWork({ ...step, round: ONLY_ROUND }), tries, branch), retryReason: null };
+  return { problem: refusedTwice(roleAtWork(step), tries, branch), retryReason: null };
 }
 
 export async function saveRole(

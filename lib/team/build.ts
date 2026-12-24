@@ -1,7 +1,7 @@
 import type { KeyRecord } from '../keys.ts';
 import type { Backup } from './backup.ts';
 import type { CardNames, CardWorktree } from './card-worktree.ts';
-import type { Progress } from './core/decisions/next-step.ts';
+import type { Progress } from './core/decisions/history.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { Install } from './install.ts';
 import type { RoleSession } from './role-session.ts';

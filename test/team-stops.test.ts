@@ -31,7 +31,7 @@ const OPTIONS = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
   const task: TaskRef = role === 'engineer' || role === 'reviewer' ? 1 : 'card';
-  return { kind: 'run', role, task, model: 'Sonnet', reason: 'it fits', note: null, reviewed: null };
+  return { kind: 'run', role, task, round: 1, model: 'Sonnet', reason: 'it fits', note: null, reviewed: null };
 }
 
 function stopFor(role: Role, result: SettledResult, errorText = '') {
@@ -60,6 +60,11 @@ function fenced(...lines: string[]): string {
 }
 
 const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
+
+test('a stop names the round that ended', () => {
+  const needs = stopAfter({ ...stepOf('engineer'), round: 3 }, { kind: 'died' }, '', BRANCH);
+  assert.equal(needs?.happened, 'The Engineer (task 1, round 3) stopped before it was done, and gave no error.');
+});
 
 for (const [role, result] of [
   ['architect', example('architect', 0)],

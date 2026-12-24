@@ -1,5 +1,6 @@
 import type { KeyRecord } from '../../../keys.ts';
-import { turnAfter, type Progress, type RoleStep, type Turn } from '../decisions/next-step.ts';
+import type { Progress } from '../decisions/history.ts';
+import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { atLineStart, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
@@ -26,10 +27,10 @@ type RoleEnd = Attachments & {
 
 const THE_USER_MERGES = 'you merge the pull request';
 
-export function turnInWords(turn: Turn): string {
-  switch (turn.kind) {
+export function turnInWords(step: Step): string {
+  switch (step.kind) {
     case 'run':
-      return workerInWords(turn);
+      return workerInWords(step);
     case 'merge-base':
       return 'temper merges the base branch into the branch';
     case 'clear-scratch':
@@ -39,8 +40,8 @@ export function turnInWords(turn: Turn): string {
   }
 }
 
-export function turnAfterInWords(progress: Progress, turn: Turn): string {
-  const after = turnAfter(progress, turn);
+export function turnAfterInWords(progress: Progress, step: Step): string {
+  const after = turnAfter(progress, step);
   return after === null ? 'the first task of the plan' : turnInWords(after);
 }
 

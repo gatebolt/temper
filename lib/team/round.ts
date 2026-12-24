@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CardWorktree } from './card-worktree.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
-import { ONLY_ROUND, type RoleStep } from './core/decisions/next-step.ts';
+import type { RoleStep } from './core/decisions/next-step.ts';
 import { readDesign } from './core/design.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import { readPlan, type PlanTask } from './core/plan.ts';
@@ -98,9 +98,9 @@ export function resultOfRound(
 }
 
 function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep): Invocation {
-  const { role, task, note } = step;
+  const { role, task, round, note } = step;
   const sessionId = randomUUID();
-  const notePath = notePathFor({ slug, task, role, round: ONLY_ROUND, sessionId });
+  const notePath = notePathFor({ slug, task, role, round, sessionId });
   const noteFile: NoteFile =
     note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
   return {
@@ -112,7 +112,7 @@ function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep
     gates,
     cardType: CARD_TYPE,
     task,
-    round: ONLY_ROUND,
+    round,
     sessionId,
   };
 }

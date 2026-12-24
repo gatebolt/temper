@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AcceptedRound } from '../lib/team/core/decisions/next-step.ts';
+import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { inertOnGithub, reviewRecord } from '../lib/team/core/ticket/review-record.ts';
-import type { Finding, Role, TaskRef } from '../lib/team/core/types.ts';
+import type { DoneHandoff, Finding, Role, TaskRef } from '../lib/team/core/types.ts';
 
-function round(role: Role, task: TaskRef, summary: string, findings: Finding[] = []): AcceptedRound {
+function round(role: Role, task: TaskRef, summary: string, findings: Finding[] = []): CardEvent {
   return {
+    kind: 'round',
     handoff: {
       kind: 'done',
       role,
@@ -45,6 +46,39 @@ test('the review record lists what each task did, then the minor findings', () =
       '- The Reviewer (task 2, round 1): minor: R1 rename rows',
     ].join('\n'),
   );
+});
+
+const NAME = { id: 'R2', severity: 'minor', location: null, text: 'rename rows' } as const;
+const LOST_ROW = { id: 'R2', severity: 'blocking', location: 'lib/a.ts:8', text: 'loses a row' } as const;
+
+function secondReview(status: 'fixed' | 'still', findings: Finding[]): CardEvent {
+  const first = round('reviewer', 1, 'again', findings);
+  assert.ok(first.kind === 'round');
+  const answered: Partial<DoneHandoff> = { round: 2, previous: [{ id: 'R2', status, text: '' }] };
+  return { ...first, handoff: { ...first.handoff, ...answered } };
+}
+
+for (const [what, first, second, shown] of [
+  ['open for two rounds is shown once, as in the newest', NAME, secondReview('still', [NAME]), ['task 1, round 2']],
+  ['that was fixed is not shown', NAME, secondReview('fixed', []), []],
+  ['that became blocking is not shown', NAME, secondReview('still', [LOST_ROW]), []],
+  ['that was blocking and is minor now is shown', LOST_ROW, secondReview('still', [NAME]), ['task 1, round 2']],
+  ['that is open and was not listed again is still shown', NAME, secondReview('still', []), ['task 1, round 1']],
+] satisfies [string, Finding, CardEvent, string[]][]) {
+  test(`a finding ${what}`, () => {
+    const lines = reviewRecord([round('reviewer', 1, 'look', [first]), { kind: 'base-merged' }, second]).split('\n');
+    assert.deepEqual(
+      lines.filter((line) => line.includes('R2')),
+      shown.map((where) => `- The Reviewer (${where}): minor: R2 rename rows`),
+    );
+  });
+}
+
+test('two findings with the same id in separate reviews are both shown', () => {
+  const later = round('reviewer', 1, 'another fix', [{ ...NAME, text: 'split the file' }]);
+  const record = reviewRecord([round('reviewer', 1, 'look', [NAME]), later]);
+  assert.match(record, /R2 rename rows/);
+  assert.match(record, /R2 split the file/);
 });
 
 for (const [what, text] of [

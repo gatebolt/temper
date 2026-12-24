@@ -38,7 +38,7 @@ export type NoteHeader = { from: Party; to: Role; about: About };
 export type Questions = [string, ...string[]];
 export type Note = NoteHeader &
   (
-    | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
+    | { reason: 'review-blocking'; task: TaskRef; round: number; findings: [Finding, ...Finding[]] }
     | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
     | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
     | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }

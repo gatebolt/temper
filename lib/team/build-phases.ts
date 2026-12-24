@@ -5,7 +5,8 @@ import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
-import { nextStep, type Progress, type RoleStep } from './core/decisions/next-step.ts';
+import type { CardEvent } from './core/decisions/history.ts';
+import { nextStep, type RoleStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { startInstall } from './install.ts';
@@ -107,11 +108,11 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
       const conflict = mergeNewestBase(worktree, onTeam.base);
       if (conflict !== null) return blocked(stopped(conflict, branch));
       const did = `temper merged ${onTeam.base} into the branch`;
-      return finishOwnStep(build, { ...progress, baseMerged: true }, did);
+      return finishOwnStep(build, { kind: 'base-merged' }, did);
     }
     case 'clear-scratch':
       worktree.clearScratch();
-      return finishOwnStep(build, { ...progress, scratchCleared: true }, 'temper took .scratch/ out of the branch');
+      return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
     case 'land':
       return { phase: { kind: 'handing-over' } };
   }
@@ -137,7 +138,9 @@ function costProblem({ o, card }: Build): string | null {
   return cost === null ? null : `The card has reached its cost limit: ${cost}.`;
 }
 
-async function finishOwnStep({ o, ticket }: Build, progress: Progress, did: string): Promise<Advance> {
+async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {
+  const { o, ticket } = build;
+  const progress = { ...build.progress, events: [...build.progress.events, event] };
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
   return { phase: { kind: 'between', lastAtWork: "temper's own step" }, changes: { progress } };
 }
@@ -149,6 +152,6 @@ async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
   const lastPush = pushCommits(build);
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
-  await handToLanding(o, ctx, { card, ticket, prUrl: lastPush.prUrl, rounds: progress.rounds });
+  await handToLanding(o, ctx, { card, ticket, prUrl: lastPush.prUrl, events: progress.events });
   return { phase: { kind: 'finished' } };
 }

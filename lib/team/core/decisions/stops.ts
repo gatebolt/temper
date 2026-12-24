@@ -6,7 +6,7 @@ import { partyInWords, roleAtWork } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
-import { ONLY_ROUND, type RoleStep } from './next-step.ts';
+import type { RoleStep } from './next-step.ts';
 
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
@@ -42,7 +42,7 @@ const ALREADY_IN_PROGRESS: NeedsYou = {
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
-  const happened = whatWentWrong(roleAtWork({ ...step, round: ONLY_ROUND }), result, errorText);
+  const happened = whatWentWrong(roleAtWork(step), result, errorText);
   return happened === null ? null : stopped(happened, branch);
 }
 

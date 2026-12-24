@@ -1,33 +1,41 @@
+import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
-import type { DoneHandoff, Model, Note, Role, TaskRef } from '../types.ts';
-import { reviewerModel, roleModel, type CardRole } from './models.ts';
+import { qaFailures } from '../roles/qa.ts';
+import type { Model, Note, Role, TaskRef } from '../types.ts';
+import {
+  changedNothing,
+  isBaseMergedSinceLastChange,
+  isFailing,
+  isLater,
+  isScratchClearedForCheck,
+  lastChangeAt,
+  lastFailureForEngineer,
+  lastRound,
+  roundsOf,
+  roundsToReview,
+  type AcceptedRound,
+  type CardEvent,
+  type FailedWork,
+  type Progress,
+} from './history.ts';
+import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
+import { docsFailedNote, engineerNote, ownFindingsNote, qaLevelNote } from './step-notes.ts';
 
-export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
-export type Progress = {
-  plan: readonly PlanTask[] | null;
-  rounds: readonly AcceptedRound[];
-  baseMerged: boolean;
-  scratchCleared: boolean;
-};
 export type RoleStep = {
   kind: 'run';
   role: Role;
   task: TaskRef;
+  round: number;
   model: Model;
   reason: string;
   note: Note | null;
   reviewed: AcceptedRound | null;
 };
-// Whose turn it is, without what the step needs from the steps before it.
-export type Turn = Pick<RoleStep, 'kind' | 'role' | 'task'> | TempersTurn;
-export type Step = RoleStep | TempersTurn;
+export type Step = RoleStep | { kind: 'merge-base' } | { kind: 'clear-scratch' } | { kind: 'land' };
 
-type TempersTurn = { kind: 'merge-base' } | { kind: 'clear-scratch' } | { kind: 'land' };
-type CardTurn = { kind: 'run'; role: CardRole; task: 'card' };
-type TaskTurn = { kind: 'run'; role: 'engineer' | 'reviewer'; task: number };
-type TurnInOrder = CardTurn | TaskTurn | TempersTurn;
-
-export const ONLY_ROUND = 1;
+type Events = readonly CardEvent[];
+type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;
+type NoteForRound = (round: number) => Note | null;
 
 const MODEL_REASONS: Record<CardRole, string> = {
   architect: 'every later step builds on the design',
@@ -37,101 +45,162 @@ const MODEL_REASONS: Record<CardRole, string> = {
   check: 'every task has already been reviewed',
 };
 
-const QA_NOTE: Note = {
-  from: 'watcher',
-  to: 'qa',
-  about: { role: null, task: 'card', round: ONLY_ROUND },
-  reason: 'qa-level',
-  level: 1,
-};
+const NO_NOTE: NoteForRound = () => null;
 
-export function nextStep(progress: Progress): Step {
-  const [turn] = turnsLeft(progress);
-  if (turn === undefined) throw new Error('the Tech lead has finished, but there is no plan');
-  if (turn.kind !== 'run') return turn;
-  return turn.task === 'card' ? cardStep(turn) : taskStep(progress, turn);
+export function nextStep({ plan, events }: Progress): Step {
+  if (events.at(-1)?.kind === 'ready-to-merge') {
+    throw new Error('the pull request is ready to merge, so there is no next step');
+  }
+  if (lastRound(events, 'architect', 'card') === null) return cardStep(events, 'architect', NO_NOTE);
+  if (lastRound(events, 'tech-lead', 'card') === null) return cardStep(events, 'tech-lead', NO_NOTE);
+  if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
+  return (
+    taskStep(plan, events) ??
+    cardFixStep(plan, events) ??
+    docsStep(events) ??
+    qaStep(events) ??
+    checkStep(events) ?? { kind: 'land' }
+  );
 }
 
-// Null after a Tech lead who has not written the plan yet, as the plan names the next turn.
-export function turnAfter(progress: Progress, turn: Turn): Turn | null {
-  return turnsLeft(progress).find((left) => !isSameTurn(left, turn)) ?? null;
+// What comes next when the step passes. Null after landing, and after a Tech lead who has not written the plan yet,
+// as the plan names the next step.
+export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
+  if (step.kind === 'land') return null;
+  if (step.kind === 'run' && step.role === 'tech-lead' && plan === null) return null;
+  return nextStep({ plan, events: [...events, passed(step)] });
 }
 
-function turnsLeft(progress: Progress): TurnInOrder[] {
-  return turnsInOrder(progress.plan).filter((turn) => !isDone(progress, turn));
-}
-
-function turnsInOrder(plan: Progress['plan']): TurnInOrder[] {
-  const planning = [cardTurn('architect'), cardTurn('tech-lead')];
-  if (plan === null) return planning;
-  return [
-    ...planning,
-    ...plan.flatMap(turnsOfTask),
-    cardTurn('tech-writer'),
-    { kind: 'merge-base' },
-    cardTurn('qa'),
-    { kind: 'clear-scratch' },
-    cardTurn('check'),
-    { kind: 'land' },
-  ];
-}
-
-function cardTurn(role: CardRole): CardTurn {
-  return { kind: 'run', role, task: 'card' };
-}
-
-function turnsOfTask({ n }: PlanTask): TaskTurn[] {
-  return [
-    { kind: 'run', role: 'engineer', task: n },
-    { kind: 'run', role: 'reviewer', task: n },
-  ];
-}
-
-function isDone(progress: Progress, turn: TurnInOrder): boolean {
-  switch (turn.kind) {
-    case 'run':
-      return acceptedRound(progress, turn.role, turn.task) !== undefined;
+function passed(step: Exclude<Step, { kind: 'land' }>): CardEvent {
+  switch (step.kind) {
     case 'merge-base':
-      return progress.baseMerged;
+      return { kind: 'base-merged' };
     case 'clear-scratch':
-      return progress.scratchCleared;
-    case 'land':
-      return false;
+      return { kind: 'scratch-cleared' };
+    case 'run': {
+      const { role, task, round } = step;
+      const report = { sessionId: '', summary: '', fields: {}, proof: [], findings: [], previous: [] };
+      const handoff = { ...report, kind: 'done', role, task, round } as const;
+      return { kind: 'round', handoff, startCommit: '', endCommit: '' };
+    }
   }
 }
 
-function isSameTurn(one: Turn, other: Turn): boolean {
-  if (one.kind !== 'run' || other.kind !== 'run') return one.kind === other.kind;
-  return one.role === other.role && one.task === other.task;
+function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
+  for (const planned of plan) {
+    const step =
+      lastRound(events, 'engineer', planned.n) === null
+        ? engineerStep(events, planned.n, taskEngineer(planned), NO_NOTE)
+        : fixOrReviewStep(events, planned.n, taskEngineer(planned));
+    if (step !== null) return step;
+  }
+  return null;
 }
 
-function cardStep({ role, task }: CardTurn): RoleStep {
-  const note = role === 'qa' ? QA_NOTE : null;
-  return { kind: 'run', role, task, model: roleModel(role), reason: MODEL_REASONS[role], note, reviewed: null };
+function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
+  return fixOrReviewStep(events, 'card', cardEngineer(plan));
 }
 
-function taskStep(progress: Progress, { role, task }: TaskTurn): RoleStep {
-  const planned = progress.plan?.find(({ n }) => n === task);
-  if (planned === undefined) throw new Error(`the plan has no task ${task}`);
-  if (role === 'engineer') return engineerStep(planned);
-  const built = acceptedRound(progress, 'engineer', task);
-  if (built === undefined) throw new Error(`task ${task} has not been built, so there is nothing to review`);
-  return reviewerStep(planned, built);
+function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
+  const built = lastRound(events, 'engineer', task);
+  const failure = lastFailureForEngineer(events, task);
+  if (failure !== null && isLater(failure, built)) {
+    return engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
+  }
+  if (built === null) return null;
+  if (changedNothing(built.round)) {
+    refuseUnlessCiFailed(failure?.event, task);
+    return null;
+  }
+  if (isLater(lastRound(events, 'reviewer', task), built)) return null;
+  return reviewerStep(events, task, choose(built.round.handoff.round).model);
 }
 
-function engineerStep({ n, model, reason }: PlanTask): RoleStep {
-  return { kind: 'run', role: 'engineer', task: n, model, reason, note: null, reviewed: null };
+function refuseUnlessCiFailed(failed: FailedWork | undefined, task: TaskRef): void {
+  if (failed?.kind === 'landing-failed' && failed.failure.reason === 'ci-failed') return;
+  throw new Error(`the Engineer had nothing to fix on ${taskText(task)}, but only red CI may need no fix`);
 }
 
-function reviewerStep({ n, model: engineer }: PlanTask, reviewed: AcceptedRound): RoleStep {
-  const model = reviewerModel(engineer);
-  const reason =
-    model === engineer
-      ? `the Engineer was on ${engineer}, and no model is stronger`
-      : `one step stronger than the Engineer, who was on ${engineer}`;
-  return { kind: 'run', role: 'reviewer', task: n, model, reason, note: null, reviewed };
+function docsStep(events: Events): Step | null {
+  const written = lastRound(events, 'tech-writer', 'card');
+  if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
+  const tested = lastRound(events, 'qa', 'card');
+  const failures = tested !== null && isLater(tested, written) ? qaFailures(tested.round.handoff).docs : [];
+  if (failures.length > 0) return cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, round));
+  if (!isFailing(written.round.handoff)) return null;
+  return cardStep(events, 'tech-writer', (round) => ownFindingsNote(written.round.handoff, round));
 }
 
-function acceptedRound({ rounds }: Progress, role: Role, task: TaskRef): AcceptedRound | undefined {
-  return rounds.find(({ handoff }) => handoff.role === role && handoff.task === task);
+function qaStep(events: Events): Step | null {
+  const tested = lastRound(events, 'qa', 'card');
+  if (tested === null || tested.at < lastChangeAt(events)) {
+    return isBaseMergedSinceLastChange(events) ? cardStep(events, 'qa', qaLevelNote) : { kind: 'merge-base' };
+  }
+  if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');
+  return null;
+}
+
+function checkStep(events: Events): Step | null {
+  if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
+  const checked = lastRound(events, 'check', 'card');
+  if (checked === null) return cardStep(events, 'check', NO_NOTE);
+  if (checked.at > lastChangeAt(events)) return null;
+  return cardStep(events, 'check', (round) => ownFindingsNote(checked.round.handoff, round));
+}
+
+function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {
+  const round = nextRound(events, role, 'card');
+  const choice = { model: roleModel(role), reason: MODEL_REASONS[role] };
+  return { kind: 'run', role, task: 'card', round, ...choice, note: noteFor(round), reviewed: null };
+}
+
+function engineerStep(
+  events: Events,
+  task: TaskRef,
+  choose: (round: number) => ModelChoice,
+  noteFor: NoteForRound,
+): RoleStep {
+  const round = nextRound(events, 'engineer', task);
+  return { kind: 'run', role: 'engineer', task, round, ...choose(round), note: noteFor(round), reviewed: null };
+}
+
+function reviewerStep(events: Events, task: TaskRef, engineer: Model): RoleStep {
+  const round = nextRound(events, 'reviewer', task);
+  const last = lastRound(events, 'reviewer', task)?.round.handoff;
+  const note = last !== undefined && isFailing(last) ? ownFindingsNote(last, round) : null;
+  const [first, ...later] = roundsToReview(events, task);
+  const reviewed = { ...(later.at(-1) ?? first), startCommit: first.startCommit };
+  const choice = { model: reviewerModel(engineer), reason: strongerThan('the Engineer', engineer) };
+  return { kind: 'run', role: 'reviewer', task, round, ...choice, note, reviewed };
+}
+
+function nextRound(events: Events, role: Role, task: TaskRef): number {
+  return roundsOf(events, role, task).length + 1;
+}
+
+function taskEngineer({ model: planned, reason }: PlanTask): (round: number) => ModelChoice {
+  return (round) => ({
+    model: engineerModel(planned, round),
+    reason: round === 1 ? reason : strongerThanLastRound(round, engineerModel(planned, round - 1)),
+  });
+}
+
+function cardEngineer(plan: readonly PlanTask[]): (round: number) => ModelChoice {
+  return (round) => ({
+    model: cardFixModel(plan, round),
+    reason:
+      round === 1
+        ? strongerThan('the strongest Engineer in the plan', strongestModel(plan))
+        : strongerThanLastRound(round, cardFixModel(plan, round - 1)),
+  });
+}
+
+function strongerThanLastRound(round: number, model: Model): string {
+  return strongerThan(`the Engineer of round ${round - 1}`, model);
+}
+
+function strongerThan(who: string, model: Model): string {
+  return reviewerModel(model) === model
+    ? `${who} was on ${model}, and no model is stronger`
+    : `one step stronger than ${who}, who was on ${model}`;
 }

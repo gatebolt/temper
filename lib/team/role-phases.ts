@@ -1,6 +1,7 @@
 import type { Ctx } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
-import { nextStep, type Progress } from './core/decisions/next-step.ts';
+import type { Progress } from './core/decisions/history.ts';
+import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
@@ -104,5 +105,5 @@ function nextStepAfter({ ending, progress, onTeam }: Build, role: EndedRole): Af
 
 function progressAfter(progress: Progress, { round, accepted, plan }: EndedRole): Progress {
   if (accepted === null) throw new Error(`${workerOf(round)} ended well, but left no accepted report`);
-  return { ...progress, plan: plan ?? progress.plan, rounds: [...progress.rounds, accepted] };
+  return { plan: plan ?? progress.plan, events: [...progress.events, { kind: 'round', ...accepted }] };
 }

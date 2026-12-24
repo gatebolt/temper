@@ -4,7 +4,7 @@ import type { Ctx, Options } from '../watch/types.ts';
 import { LABEL } from '../workflow.ts';
 import type { CardTicket } from './card-ticket.ts';
 import type { CardWorktree } from './card-worktree.ts';
-import type { AcceptedRound } from './core/decisions/next-step.ts';
+import type { CardEvent } from './core/decisions/history.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { inertOnGithub, reviewRecord } from './core/ticket/review-record.ts';
 import { runsTheGates } from './core/ticket/story-changes.ts';
@@ -14,7 +14,7 @@ type FinishedCard = {
   card: Card;
   ticket: CardTicket;
   prUrl: string | null;
-  rounds: readonly AcceptedRound[];
+  events: readonly CardEvent[];
 };
 
 // `lastAtWork` is whoever could have changed the worktree since the last look, as in "the install".
@@ -37,9 +37,9 @@ export function mergeNewestBase(worktree: CardWorktree, base: string): string | 
 }
 
 // The label comes last: from then on the card is landing's.
-export async function handToLanding(o: Options, ctx: Ctx, { card, ticket, prUrl, rounds }: FinishedCard) {
+export async function handToLanding(o: Options, ctx: Ctx, { card, ticket, prUrl, events }: FinishedCard) {
   await ticket.write({ ...runsTheGates(), prUrl });
-  const record = inertOnGithub(redacted(reviewRecord(rounds), o));
+  const record = inertOnGithub(redacted(reviewRecord(events), o));
   await ctx.board.rewriteDescription(card, (description) => withSection(description, 'Review record', record));
   await ctx.board.label(card.id, LABEL.readyToLand);
   o.post(`${card.ticket} watch: the team is done — ready to land`);

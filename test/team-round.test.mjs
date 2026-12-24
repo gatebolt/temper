@@ -73,10 +73,20 @@ const WORK = {
   qa: () => [],
   check: () => GATES.map(bash),
 };
-const exampleSession = (order) => {
+const sessionWith = (reportFor) => (order) => {
   const { role } = order.invocation;
-  return [...loadSkills(role), ...WORK[role](order.invocation), ...handOver(order, exampleFor(order))];
+  return [...loadSkills(role), ...WORK[role](order.invocation), ...handOver(order, reportFor(order))];
 };
+const exampleSession = sessionWith(exampleFor);
+
+// Some examples report a failure, which would start a fix round.
+const passing = (report) => report
+  .replace('verdict: blocking', 'verdict: clean')
+  .replace(/^- blocking: R1 .*\n/m, '')
+  .replace(/^findings:\n- blocking: W1 .*\n/m, '')
+  .replace('result: fail', 'result: pass')
+  .replace('- C2 fail', '- C2 pass');
+const passingSession = sessionWith((order) => passing(exampleFor(order)));
 
 function cardAtWork() {
   const { ctx } = cardRepo();
@@ -102,20 +112,21 @@ async function playRound(t, round, { card = t.card, plan = null, actionsFor = ex
   return { round, session, ...resultOfRound(t.options, card, round, end, plan, t.worktree) };
 }
 
-const NOTHING_DONE = { plan: null, rounds: [], baseMerged: false, scratchCleared: false };
+const NOTHING_DONE = { plan: null, events: [] };
 const PLANNED = { ...NOTHING_DONE, plan: [TASK] };
 const roundBy = (role, task = 'card') => ({
-  handoff: { role, task, round: 1, sessionId: `${role}-1` }, startCommit: `before-${role}`, endCommit: `after-${role}`,
+  kind: 'round', handoff: { role, task, round: 1, sessionId: `${role}-1`, fields: {}, findings: [] },
+  startCommit: `before-${role}`, endCommit: `after-${role}`,
 });
 const DESIGNED = [roundBy('architect')];
 const READY_TO_BUILD = [...DESIGNED, roundBy('tech-lead')];
 const BUILT = [...READY_TO_BUILD, roundBy('engineer', 1)];
 const DOCUMENTED = [...BUILT, roundBy('reviewer', 1), roundBy('tech-writer')];
 const ARCHITECT = nextStep(NOTHING_DONE);
-const TECH_LEAD = nextStep({ ...NOTHING_DONE, rounds: DESIGNED });
-const ENGINEER = nextStep({ ...PLANNED, rounds: READY_TO_BUILD });
-const REVIEWER = nextStep({ ...PLANNED, rounds: BUILT });
-const QA = nextStep({ ...PLANNED, rounds: DOCUMENTED, baseMerged: true });
+const TECH_LEAD = nextStep({ ...NOTHING_DONE, events: DESIGNED });
+const ENGINEER = nextStep({ ...PLANNED, events: READY_TO_BUILD });
+const REVIEWER = nextStep({ ...PLANNED, events: BUILT });
+const QA = nextStep({ ...PLANNED, events: [...DOCUMENTED, { kind: 'base-merged' }] });
 
 before(openRoleRigs);
 after(closeRoleRigs);
@@ -128,7 +139,7 @@ function assertReviews(t, { order: { invocation } }, engineerRound) {
   assert.equal(t.worktree.read(invocation.engineerHandoff)?.trim(), example.trim());
 }
 
-test('a whole card: every order starts, every example report is accepted, and the next role follows', async () => {
+test('a whole card: every order starts, every report is accepted, and the next role follows', async () => {
   const t = cardAtWork();
   const order = [];
   let { card } = t;
@@ -138,20 +149,24 @@ test('a whole card: every order starts, every example report is accepted, and th
     order.push(step.kind === 'run' ? `${step.role} ${step.task}` : step.kind);
     if (step.kind === 'merge-base') {
       assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
-      progress = { ...progress, baseMerged: true };
+      progress = { ...progress, events: [...progress.events, { kind: 'base-merged' }] };
     } else if (step.kind === 'clear-scratch') {
       t.worktree.clearScratch();
-      progress = { ...progress, scratchCleared: true };
+      progress = { ...progress, events: [...progress.events, { kind: 'scratch-cleared' }] };
     } else {
-      const { round, session, result, designFiles, plan } = await play(t, step, { card, plan: progress.plan });
+      const { round, session, result, designFiles, plan } = await play(t, step, {
+        card, plan: progress.plan, actionsFor: passingSession,
+      });
       assert.equal(result.kind, 'accepted', `${step.role}: ${JSON.stringify(result)}`);
       assert.equal(result.handoff.role, step.role);
-      if (step.role === 'reviewer') assertReviews(t, round, progress.rounds.at(-1));
+      if (step.role === 'reviewer') assertReviews(t, round, progress.events.at(-1));
       const { argv } = await t.callOf(session);
       assert.equal(argv.at(-1), step.model.toLowerCase());
       if (designFiles) card = { ...card, designFiles };
-      const accepted = { handoff: result.handoff, startCommit: round.startCommit, endCommit: t.worktree.head() };
-      progress = { ...progress, plan: plan ?? progress.plan, rounds: [...progress.rounds, accepted] };
+      const accepted = {
+        kind: 'round', handoff: result.handoff, startCommit: round.startCommit, endCommit: t.worktree.head(),
+      };
+      progress = { ...progress, plan: plan ?? progress.plan, events: [...progress.events, accepted] };
     }
   }
   assert.deepEqual(order, [
@@ -181,6 +196,18 @@ test('an order says what the card and the step say', () => {
     ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', gates: GATES,
     role: 'engineer', task: 1, round: 1, note: null, notePath: null, retryNotes: [], reviewRange: null, engineerHandoff: null,
   });
+});
+
+test("the order of a fix round has the step's round in its paths and its note", () => {
+  const t = cardAtWork();
+  const finding = { id: 'R1', severity: 'blocking', location: `${CODE}:1`, text: 'a comma is not quoted' };
+  const review = roundBy('reviewer', 1);
+  const blocked = { ...review, handoff: { ...review.handoff, findings: [finding] } };
+  const step = nextStep({ ...PLANNED, events: [...BUILT, blocked] });
+  const { round, note, notePath } = orderRound(t.card, step, t.worktree).order.invocation;
+  assert.equal(round, 2);
+  assert.match(notePath, /\/1\.engineer\.r2\./);
+  assert.equal(t.worktree.read(notePath), noteText(note));
 });
 
 test('a note is committed before the round starts, and stays in history and on disk after it', async () => {
@@ -297,7 +324,7 @@ describe('the Engineer of the second task', { concurrency: 4 }, () => {
   const SECOND_CODE = 'lib/export/rows.ts';
   const SECOND_TEST = 'test/rows.test.ts';
   const plan = [TASK, { ...TASK, n: 2, files: [SECOND_CODE, SECOND_TEST], tests: [SECOND_TEST] }];
-  const step = nextStep({ ...PLANNED, plan, rounds: [...BUILT, roundBy('reviewer', 1)] });
+  const step = nextStep({ ...PLANNED, plan, events: [...BUILT, roundBy('reviewer', 1)] });
   const engineerWith = (code, testFile) => (order) => [
     ...loadSkills('engineer'), ...testFirst(code, testFile),
     ...handOver(order, exampleFor(order).replaceAll(TEST, testFile)),

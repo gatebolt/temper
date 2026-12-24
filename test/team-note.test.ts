@@ -45,6 +45,18 @@ const texts: readonly [string, Note, string][] = [
     `Review blocking on task 2, round 1:\n${headerText}\nfindings:\n${findingLines}`,
   ],
   [
+    'a review-blocking note about the whole card',
+    {
+      ...header,
+      about: { ...about, task: 'card' },
+      reason: 'review-blocking',
+      task: 'card',
+      round: 1,
+      findings: [minor],
+    },
+    'Review blocking on the whole card, round 1:\nfrom: engineer\nto: architect\nabout: the whole card, round 1\nfindings:\n- minor: R2 the name says nothing',
+  ],
+  [
     'a docs-blocking note',
     { ...header, reason: 'docs-blocking', findings: [blocking, minor] },
     `Docs blocking:\n${headerText}\nfindings:\n${findingLines}`,

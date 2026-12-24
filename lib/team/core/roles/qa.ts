@@ -66,6 +66,15 @@ function resultProblem(result: Fields[string], failedIds: readonly string[], doc
   return `result: pass, but ${failedIds.length > 0 ? failedIds[0] : 'the docs'} failed`;
 }
 
+export function qaFailures({ fields }: DoneHandoff): { product: string[]; docs: string[] } {
+  const docs = didDocsFail(fields) ? [`docs: ${String(fields.docs)}`] : [];
+  return { product: itemsOf(fields.criteria).filter((item) => CRITERION.pattern.exec(item)?.[2] === 'fail'), docs };
+}
+
+function didDocsFail({ docs }: Fields): boolean {
+  return DOCS.pattern.exec(String(docs))?.[1] === 'fail';
+}
+
 export function screenshotsIn(result: SessionResult): string[] {
   if (result.kind !== 'accepted' || result.handoff.kind !== 'done' || result.handoff.role !== 'qa') return [];
   return pathsOf(result.handoff.fields.screenshots);
@@ -96,10 +105,9 @@ function screenshotsProblem(
 function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
   const failedIds = readFailedIds(itemsOf(fields.criteria), facts.criteria);
   if ('refused' in failedIds) return failedIds.refused;
-  const docsFailed = DOCS.pattern.exec(String(fields.docs))?.[1] === 'fail';
   return (
     levelProblem(fields.level, facts) ??
-    resultProblem(fields.result, failedIds, docsFailed) ??
+    resultProblem(fields.result, failedIds, didDocsFail(fields)) ??
     screenshotsProblem(fields.screenshots, failedIds, facts)
   );
 }

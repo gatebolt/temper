@@ -95,6 +95,13 @@ test('a case file takes a quiet-session note', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+test('a case file takes a review note about the whole card', () => {
+  const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;
+  const note: Note = { ...header, reason: 'review-blocking', task: 'card', round: 1, findings: [finding] };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, note] of [
   ["without its reason's own fields", { ...header, reason: 'answer' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],

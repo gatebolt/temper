@@ -1,7 +1,7 @@
 import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
-import { headerLines } from './parties.ts';
+import { headerLines, taskText } from './parties.ts';
 import { retryNoteText } from './retry-note.ts';
 import type { Note, Questions, RetryNote } from './types.ts';
 
@@ -50,7 +50,7 @@ export function noteFileText(note: Note | null, retryNotes: readonly RetryNote[]
 
 function noteFirstLine(note: Note): string {
   const prefix = NOTE_PREFIXES[note.reason];
-  if ('round' in note) return prefix.replace('<n>', String(note.task)).replace('<r>', String(note.round));
+  if ('round' in note) return prefix.replace('task <n>', taskText(note.task)).replace('<r>', String(note.round));
   return 'level' in note ? prefix.replace('<n>', String(note.level)) : prefix;
 }
 
