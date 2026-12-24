@@ -2,7 +2,7 @@ import type { Card } from '../board.ts';
 import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { backup } from './backup.ts';
+import { backup, comparison } from './backup.ts';
 import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket, savedStory } from './card-ticket.ts';
@@ -26,7 +26,7 @@ export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSe
 
 const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running', 'trying-again'];
 const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
-const HAS_NOTHING_TO_BACK_UP: readonly Phase['kind'][] = ['starting-fix', ...RELEASES_THE_CARD];
+const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['starting-fix', ...RELEASES_THE_CARD];
 // A build with an ending goes through these, so that the ticket has everything before the card is let go.
 const ON_THE_WAY_OUT: readonly Phase['kind'][] = ['not-started', 'ended', 'saving', ...RELEASES_THE_CARD];
 
@@ -47,13 +47,14 @@ export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finishe
     onTeam,
     progress,
     worktree,
-    backup: build.startBackup(worktree),
+    backup: comparison(ctx, card, worktree, prStore(o.paths.prs)),
     prUrl: story.prUrl,
   });
 }
 
 function runBuild(claimedOn: Ctx, build: Build): CardBuild {
-  const { card } = build;
+  const { o, card } = build;
+  const startedAt = new Date(o.now()).toISOString();
   const isRunning = () => build.atWork?.running() ?? false;
   const isFinished = () => build.phase.kind === 'finished';
   return {
@@ -65,7 +66,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     current: () => ({
       ticket: card.ticket,
       phase: phaseInWords(build.phase),
-      startedAt: new Date(build.ticket.story().startedAt).toISOString(),
+      startedAt,
     }),
     backUp: async () => backUpWhileBuilding(build),
     tick: (newest) => tick(build, newest),
@@ -102,7 +103,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
 function backUpWhileBuilding(build: Build): void {
   const { o, card, branch, phase } = build;
   // A fix first takes what the user pushed. The closing makes the last push itself.
-  if (HAS_NOTHING_TO_BACK_UP.includes(phase.kind)) return;
+  if (NOT_PUSHED_BY_A_POLL.includes(phase.kind)) return;
   const { prUrl, waiting, refused, othersPushed } = pushCommits(build);
   build.prUrl = prUrl;
   if (waiting !== null) {

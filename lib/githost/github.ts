@@ -103,11 +103,12 @@ export class HostError extends Error {
 
 export class DraftsUnavailable extends HostError {}
 
-// How gh says that it could not reach GitHub, or that GitHub is down or wants fewer requests.
+// How gh says that it could not reach GitHub, or that GitHub is down or wants fewer requests. A query that fails names
+// "HTTP 502", and a change "status code: 502".
 const OUT_OF_REACH = new RegExp([
-  String.raw`\bHTTP (5\d\d|429)\b`, 'rate limit', 'error connecting to', 'dial tcp', 'no such host', 'i/o timeout',
-  'handshake timeout', 'deadline exceeded', String.raw`connection (refused|reset)`, 'network is unreachable',
-  String.raw`\bEOF\b`,
+  String.raw`\b(HTTP|status code:) (5\d\d|429)\b`, 'rate limit', 'error connecting to', 'dial tcp', 'no such host',
+  'i/o timeout', 'handshake timeout', 'deadline exceeded', '(operation|connection) timed out',
+  'connection (refused|reset)', 'network is unreachable', 'broken pipe', String.raw`\bEOF\b`,
 ].join('|'), 'i');
 const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
 // Only what git gives as the reason, in brackets after the branch, up to a ref it quotes: a branch is named after its

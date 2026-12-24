@@ -326,6 +326,13 @@ test('github host: markDraft is DraftsUnavailable only when GitHub says that the
 
 for (const said of [
   'API call failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)',
+  'API call failed: non-200 OK status code: 502 Bad Gateway body: "<html>Bad Gateway</html>"',
+  'API call failed: non-200 OK status code: 503 Service Unavailable body: "{\\"message\\":\\"down\\"}"',
+  'API call failed: non-200 OK status code: 429 Too Many Requests body: "{}"',
+  'API call failed: non-200 OK status code: 403 Forbidden body: "{\\"message\\":\\"You have exceeded a secondary rate limit\\"}"',
+  'API call failed: Post "https://api.github.com/graphql": read tcp 10.0.0.2:5000->140.82.121.5:443: read: operation timed out',
+  'API call failed: Post "https://api.github.com/graphql": read tcp 10.0.0.2:5000->140.82.121.5:443: read: connection timed out',
+  'API call failed: Post "https://api.github.com/graphql": write tcp 10.0.0.2:5000->140.82.121.5:443: write: broken pipe',
   'HTTP 429: too many requests (https://api.github.com/graphql)',
   'GraphQL: API rate limit already exceeded for user ID 1.',
   'HTTP 403: You have exceeded a secondary rate limit. (https://api.github.com/graphql)',
@@ -348,6 +355,9 @@ test('github host: any other answer to markDraft is a refusal, with all that Git
   setState({ fail: { 'pr ready': said }, prs: [pr({ draft: false })] });
   assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'refused', stderr: `${said}\n` });
   assert.throws(() => host.markReady(7), { kind: 'transient' });
+  const forbidden = 'API call failed: non-200 OK status code: 403 Forbidden body: "{\\"message\\":\\"Resource not accessible\\"}"';
+  setState({ fail: { 'pr ready': forbidden } });
+  assert.throws(() => host.markDraft(7), { kind: 'refused', stderr: `${forbidden}\n` });
 });
 
 test('github host: findPr finds an existing PR for the head, any state', () => {

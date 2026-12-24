@@ -35,7 +35,8 @@ async function takeUp(build: Build, ctx: Ctx, phase: PhaseOf<'starting-fix'>): P
   const pullRequest = prStore(o.paths.prs).get(card.id);
   // Upkeep stops this build at the next poll, and moves the card.
   if (pullRequest !== null && ctx.host.prState(pullRequest.number) !== 'open') return { phase };
-  const taken = worktreeOf(build).takeFromGithub();
+  const worktree = worktreeOf(build);
+  const taken = worktree.takeFromGithub();
   if (taken !== null) return blocked(stopped(`temper did not start the fix. ${taken.cannot}`, branch));
   const now = draftAgain(ctx.host, pullRequest);
   await assignBot(o, ctx, card);
@@ -44,7 +45,8 @@ async function takeUp(build: Build, ctx: Ctx, phase: PhaseOf<'starting-fix'>): P
     isTooEarlyToMerge: now === 'no-drafts',
   });
   dropFix(m.finishedCards, card.id);
-  return { phase: { kind: 'between', lastAtWork: "temper's own step" } };
+  const changes = { backup: build.startBackup(worktree) };
+  return { phase: { kind: 'between', lastAtWork: "temper's own step" }, changes };
 }
 
 function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {

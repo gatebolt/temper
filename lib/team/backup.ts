@@ -6,7 +6,7 @@ import type { PrRecord, PrStore } from '../prs.ts';
 import { withJsonForms } from '../transcripts.ts';
 import type { Ctx } from '../watch/types.ts';
 import type { CardWorktree } from './card-worktree.ts';
-import { isAheadOfMain, isOnBranchOfGithub } from './mirror-git.ts';
+import { branchesOnGithub, branchIsGone, isAheadOfMain, standingOnGithub } from './mirror-git.ts';
 import { refuseUnsafeClone } from './worktree-safety.ts';
 
 // `isPushed`: every commit is on GitHub, even when the pull request is not there yet.
@@ -20,6 +20,8 @@ export type BackupResult = {
 };
 export type Backup = { run(): BackupResult };
 
+class BranchDeleted extends Error {}
+
 type PullRequest = { number: number; url: string };
 
 // Runs while a role is at work, so it reads the card's branch from the clone and never touches the worktree.
@@ -32,18 +34,28 @@ export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStor
   let isPushed = false;
   let isPrSettled = false;
 
+  // Its pull request may be merged, or the user gave it up.
+  function refuseToMakeItAgain(): void {
+    if (pushed === null && pullRequest.tracked() === null) return;
+    host.fetch();
+    if (!branchesOnGithub(ctx).includes(branch)) throw new BranchDeleted(branchIsGone(branch));
+  }
+
   function pushNewCommits(): void {
     isPushed = false;
     const newest = host.take(ctx.clone, branch);
     if (newest !== pushed && isAheadOfMain(ctx, newest)) {
-      if (!isOnBranchOfGithub(ctx, newest, branch)) host.push(newest, branch);
+      if (standingOnGithub(ctx, newest, branch) !== 'there') {
+        refuseToMakeItAgain();
+        host.push(newest, branch);
+      }
       pushed = newest;
     }
     isPushed = true;
   }
 
   function failed(err: unknown): BackupResult {
-    if (!(err instanceof HostError || err instanceof MirrorRefusal)) throw err;
+    if (!(err instanceof HostError || err instanceof MirrorRefusal || err instanceof BranchDeleted)) throw err;
     const reason = redact(err.message, withJsonForms(secrets()));
     const isWaiting = err instanceof HostError && err.kind === 'transient';
     const othersPushed = err instanceof HostError && err.kind === 'rejected';
@@ -63,6 +75,24 @@ export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStor
         return failed(err);
       }
       return { prUrl, isPushed, waiting: null, refused: null, othersPushed: false };
+    },
+  };
+}
+
+// For a build that has changed nothing yet: it only says what GitHub lacks.
+export function comparison(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStore): Backup {
+  const { host, clone } = ctx;
+  const { branch } = worktree;
+  return {
+    run() {
+      refuseUnsafeClone(ctx);
+      const pr = cardPullRequest(ctx, card, branch, prs).tracked();
+      const standing = standingOnGithub(ctx, host.take(clone, branch), branch);
+      // GitHub keeps the commits of a pull request whose branch was deleted.
+      const isKept = standing === 'no-branch' && pr !== null && host.hasEveryCommit(clone, branch, pr.number);
+      const isPushed = standing === 'there' || isKept;
+      const refused = isPushed ? null : 'temper pushes nothing before the fix has started';
+      return { prUrl: pr?.url ?? null, isPushed, waiting: null, refused, othersPushed: standing === 'apart' };
     },
   };
 }

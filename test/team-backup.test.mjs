@@ -188,6 +188,20 @@ test("commits that are on GitHub's branch already are not pushed, though the use
   assert.equal(onGithub(), sha);
 });
 
+test('a branch that was deleted on GitHub is not made again, also by a build that starts later', () => {
+  const { newBackup, commit, onGithub, host } = cardOnGithub();
+  const cardBackup = newBackup();
+  commit('one.txt');
+  cardBackup.run();
+  git(host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+  commit('two.txt');
+  for (const { run } of [cardBackup, newBackup()]) {
+    const { isPushed, refused } = run();
+    assert.deepEqual([isPushed, refused], [false, `The branch ${BRANCH} is no longer on GitHub.`]);
+    assert.equal(onGithub(), '');
+  }
+});
+
 test('a push that a rule on GitHub declines is refused with what GitHub said, redacted', () => {
   const { ctx, newBackup, commit, onGithub } = cardOnGithub();
   commit('a.txt');

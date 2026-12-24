@@ -14,6 +14,7 @@ import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
+import { keepPullHeads } from './helpers/git-fixture.mjs';
 import { assertReadyToLand, decides, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
 
 before(openBuildRigs);
@@ -21,9 +22,10 @@ after(closeBuildRigs);
 
 const LOG = 'not ok 1 - a comma splits the field\n\n  expected: 2\n- actual: 3';
 const CI_FAILED = { reason: 'ci-failed', commit: 'c'.repeat(40), log: LOG };
+const PULL_HEAD = 'pull/1/head';
 const NOTHING_TO_FIX = session(report(4));
 const TEAM = ['architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card'];
-const DOWN = 'API call failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)';
+const DOWN = 'API call failed: non-200 OK status code: 502 Bad Gateway body: "<html>Bad Gateway</html>"';
 const UNKNOWN_REFUSAL = 'GraphQL: Pull request cannot be converted (convertPullRequestToDraft)';
 
 const gatesRan = (passed) =>
@@ -87,6 +89,11 @@ function userPushes(t, files) {
   const sha = commitFiles(theirs, files, 'fix: the user helps');
   git(theirs, 'push', '-q');
   return sha;
+}
+// As GitHub leaves them when the branch is deleted: the pull request keeps its commits.
+function branchIsDeleted(t) {
+  keepPullHeads(t.host.remote, t.github.state().prs);
+  git(t.host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
 }
 const isInWorktree = (t, sha) => git(t.worktree, 'merge-base', 'HEAD', sha) === sha;
 
@@ -172,6 +179,25 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     commitFiles(t.worktree, { 'mine.txt': 'mine\n' });
     await t.claim();
     await assertNeverStarted(t, /each have commits that the other lacks[^]*keep both: .* pull --no-rebase/);
+    assert.match(t.needsYou()[0], /The newest commits are only in temper's clone, not on GitHub/);
+  });
+
+  test('as its branch is no longer on GitHub, where it stays gone', async () => {
+    const t = await brokenCardWithNoSessions();
+    branchIsDeleted(t);
+    await t.claim();
+    await assertNeverStarted(t, /temper did not start the fix\. The branch \S+ is no longer on GitHub\./);
+    assert.deepEqual(t.branches(), ['main', PULL_HEAD]);
+    assert.doesNotMatch(t.needsYou()[0], /only in temper's clone/);
+  });
+
+  test('as its branch is no longer on GitHub, and says that the clone has a commit GitHub never had', async () => {
+    const t = await brokenCardWithNoSessions();
+    branchIsDeleted(t);
+    commitFiles(t.worktree, { 'mine.txt': 'mine\n' });
+    await t.claim();
+    await assertNeverStarted(t, /no longer on GitHub\.[^]*The newest commits are only in temper's clone, not on GitHub/);
+    assert.deepEqual(t.branches(), ['main', PULL_HEAD]);
   });
 
   test("as a leftover file is in the way of the user's commit, with all that git said", async () => {
@@ -270,6 +296,26 @@ describe('a fix waits for the next poll', { concurrency: 3 }, () => {
     assert.deepEqual(t.needsYou(), []);
     assert.deepEqual(rolesThatRan(t), []);
   });
+
+  test('when its pull request was merged and its branch deleted, and the branch stays gone', async () => {
+    const t = await brokenCardWithNoSessions();
+    t.github.setState({ prs: t.github.state().prs.map((pr) => ({ ...pr, state: 'MERGED' })) });
+    branchIsDeleted(t);
+    await t.claim();
+    assert.equal(await t.poll(), 'working');
+    t.ctx.host.fetch();
+    await t.build.letGo(t.ctx, 'its pull request was merged');
+    assert.deepEqual(t.branches(), ['main', PULL_HEAD]);
+    assert.doesNotMatch(t.comment('STATUS'), /only in temper's clone/);
+  });
+});
+
+test('a fix says that it runs since its own start', async () => {
+  const t = await brokenCardWithNoSessions();
+  t.clock.ahead = 3_600_000;
+  const claimedAt = t.o.now();
+  await t.claim();
+  assert.ok(Date.parse(t.build.current().startedAt) >= claimedAt);
 });
 
 test('a card that the user moves to Backlog while its fix waits for GitHub is left there, and still waits for a fix', async () => {

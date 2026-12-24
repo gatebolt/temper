@@ -25,15 +25,21 @@ export function isAheadOfMain(ctx: Ctx, commit: string): boolean {
   return hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${ctx.main}`);
 }
 
-// As the mirror last fetched it.
-export function isOnBranchOfGithub(ctx: Ctx, commit: string, branch: string): boolean {
-  return branchesOnGithub(ctx).includes(branch) && !hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${branch}`);
+// How a commit of the clone stands to GitHub's branch, as the mirror last fetched it. 'apart' is a branch that has
+// commits which this one lacks, and lacks this one.
+export function standingOnGithub(ctx: Ctx, commit: string, branch: string): 'there' | 'ahead' | 'apart' | 'no-branch' {
+  if (!branchesOnGithub(ctx).includes(branch)) return 'no-branch';
+  const onGithub = `refs/remotes/origin/${branch}`;
+  if (!hasCommitsBeyond(ctx, commit, onGithub)) return 'there';
+  return hasCommitsBeyond(ctx, onGithub, commit) ? 'apart' : 'ahead';
 }
+
+export const branchIsGone = (branch: string): string => `The branch ${branch} is no longer on GitHub.`;
 
 // The clone's own commit when GitHub has nothing newer.
 export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
   ctx.host.fetch();
-  if (!branchesOnGithub(ctx).includes(branch)) return { cannot: `The branch ${branch} is no longer on GitHub.` };
+  if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch) };
   const onGithub = `refs/remotes/origin/${branch}`;
   const mine = ctx.host.take(ctx.clone, branch);
   if (!hasCommitsBeyond(ctx, onGithub, mine)) return { commit: mine };
