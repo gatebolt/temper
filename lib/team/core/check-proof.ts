@@ -29,6 +29,7 @@ export type Evidence = {
   cardType: CardType;
   worktree: string;
   whyRunsWereLost: string | null;
+  withoutSecrets: (text: string) => string;
 };
 export type ProofProblem = Refusal | { brokenTool: string };
 
@@ -125,9 +126,9 @@ function closestRun(proof: CommandProof, runs: readonly Run[]): Run | undefined 
   return runs.findLast((run) => endedAsItMust(proof, run)) ?? runs.at(-1);
 }
 
-function whyNotCounted(proof: CommandProof, run: Run, { worktree }: Evidence): string {
+function whyNotCounted(proof: CommandProof, run: Run, { worktree, withoutSecrets }: Evidence): string {
   if (run.folder === null || !isSameApartFromFolder(proof.command, run.command)) {
-    return refusals.resultHidden(proof, run.command);
+    return refusals.resultHidden(proof, withoutSecrets(run.command));
   }
   const given = commandInFolder(proof.command, worktree);
   const found = commandInFolder(run.command, run.folder);

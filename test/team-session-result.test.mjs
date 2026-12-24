@@ -222,6 +222,17 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     });
   });
 
+  test('a secret that lies across the cut of a long logged command is redacted first', async () => {
+    const t = rig({ files: FILES });
+    t.secrets.push('hunter2');
+    const order = t.orderFor();
+    const upToSecret = `: ${'x'.repeat(195)}`;
+    const run = bash(`${upToSecret}hunter2${'x'.repeat(2_000)}; ${RUN_TEST} | tail -3`);
+    const { refused } = await resultOf(t, order, engineerWork(order, [edit(WRITE_TEST), run, edit(WRITE_CODE), run]));
+    assert.ok(refused.includes(`you ran "${upToSecret}*** … cut to fit … x`), refused);
+    assert.ok(refused.includes(`x; ${RUN_TEST} | tail -3", which does not show`), refused);
+  });
+
   test('a note the role committed changes nothing', async () => {
     const t = rig({ files: FILES });
     const order = t.orderFor({ note: NOTE });

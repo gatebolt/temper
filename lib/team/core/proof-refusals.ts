@@ -1,6 +1,7 @@
 import { TIMEOUT_LONG_ENOUGH } from './own-result.ts';
 import type { CommandProof } from './types.ts';
 
+const LONGEST_END = 200;
 const WITH_THE_CODE_UNDONE = 'with your code undone if you wrote any';
 
 const WHEN_NO_RUN_ENDED_AS_IT_MUST = {
@@ -20,8 +21,14 @@ export function anotherCommandMayHaveFailed(proof: CommandProof): string {
   return aboutProof(proof, 'runs several commands, so another one may have failed: list the one that fails, alone');
 }
 
+function startAndEnd(text: string): string {
+  if (text.length <= 2 * LONGEST_END) return text;
+  return `${text.slice(0, LONGEST_END)} … cut to fit … ${text.slice(-LONGEST_END)}`;
+}
+
+// Cut to size here, so `logged` must be redacted already: half a secret would not be recognised.
 export function resultHidden({ command, mustExit }: CommandProof, logged: string): string {
-  const problem = `you ran "${logged}", which does not show the result of ${command}: run exactly ${command} in a call of its own`;
+  const problem = `you ran "${startAndEnd(logged)}", which does not show the result of ${command}: run exactly ${command} in a call of its own`;
   return mustExit === 'fail' ? `${problem}, ${WITH_THE_CODE_UNDONE}` : problem;
 }
 

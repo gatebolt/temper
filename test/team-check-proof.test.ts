@@ -55,7 +55,8 @@ function stuck(command: string): StuckHandoff {
 
 function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Evidence {
   const skills = ROLES.flatMap((role) => ROLE_SPECS[role].skills);
-  return { runs, skills, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', whyRunsWereLost: null, ...changes };
+  const found = { runs, skills, whyRunsWereLost: null, withoutSecrets: (text: string) => text };
+  return { ...found, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', ...changes };
 }
 
 const NOTHING_SAVED: ProofProblem = {
@@ -133,6 +134,15 @@ refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in
   what: 'a command that never ran',
   runs: [run('passed', {}, 'npm run lint')],
 });
+
+const HEREDOC = `cat > notes.md <<'EOF'\n${'a line of notes\n'.repeat(2_000)}EOF\n${HIDDEN}`;
+refuses(
+  `${PASSED_KEY}: you ran "${HEREDOC.slice(0, 200)} … cut to fit … ${HEREDOC.slice(-200)}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  {
+    what: 'a hidden result in a very long command, of which only the start and end are quoted',
+    runs: [run('passed', {}, HEREDOC)],
+  },
+);
 
 const NEVER_FAILED =
   'never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any';

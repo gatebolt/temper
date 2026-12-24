@@ -135,7 +135,7 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
 }
 
 function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
-  const { invocation, worktree, round } = session;
+  const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
   const earlier = readEarlierRuns(handoff, session);
   return proofProblem(handoff, {
@@ -145,6 +145,7 @@ function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Sess
     cardType: invocation.cardType,
     worktree,
     whyRunsWereLost: earlier.lost,
+    withoutSecrets: (text) => redacted(text, options),
   });
 }
 
