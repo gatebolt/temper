@@ -1537,23 +1537,28 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 29 evals, at least three for each of the team's nine roles. They run on every
-pull request and every push to `main`, and a failure blocks nothing. To run them by
-hand, choose **Actions > Evals > Run workflow**, with a case name or a pattern such as
-`engineer-*` if you don't want them all.
+`evals/` holds 29 evals, at least three for each of the team's nine roles. They run on
+your own machine, when you ask for them, and never in CI:
 
-Each role's evals run in their own job, which installs temper's four plugins fresh and
-loads them beside temper. Each eval runs 3 times, so a full run is 87 Claude sessions.
-A new role needs adding to the `role` list in `.github/workflows/evals.yml`.
+```
+pnpm evals                  # every eval
+pnpm evals 'engineer-*'     # the evals whose names match
+pnpm evals engineer-build   # one eval
+```
 
-They need the `ANTHROPIC_API_KEY` secret, and are skipped on pull requests from forks.
-Use a key from its own Claude Console workspace with a monthly spending limit. If you
-change the Claude Code version in `.github/workflows/evals.yml`, do a run to check that
-the Skill checks still read its "Launching skill:" message.
+Each eval runs 3 times, so a full run is 87 Claude sessions. Options after the pattern
+go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
+log.
 
-Each role's report and session logs are in its own artifact, such as
-`eval-results-engineer`. After a change to a brief, `node scripts/eval-prompts.ts`
-writes the prompts again.
+You need Node 26 (`fnm use`), temper's four plugins, and Claude Code logged in to a
+claude.ai subscription. The command ignores any API key, and the sessions count towards
+your plan's limits. The evals' sandbox stays on, and nothing on your machine is changed.
+
+The report is in `evals/results/`, in a folder named after the time of the run. After a
+change to a brief, `node scripts/eval-prompts.ts` writes the prompts again.
+
+`.github/workflows/evals.yml` is disabled. Its first lines say how to enable it, which
+needs the `ANTHROPIC_API_KEY` secret and API credits.
 
 ## Releasing
 
