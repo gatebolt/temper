@@ -54,6 +54,10 @@ const question = [
   'question:', '- Quote every field, or only those with a comma? I would quote those with a comma.', 'done',
 ].join('\n');
 
+const CONFLICT = {
+  from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 1 }, reason: 'conflict', files: [CODE],
+};
+
 const writeHandoff = ({ invocation }, text) => {
   const file = handoffPathFor(invocation);
   return edit(`mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF`);
@@ -159,6 +163,19 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
   ]) {
     test(`${what} is refused`, async () => {
       assert.deepEqual(await engineerResult(work), { kind: 'refused', refused });
+    });
+  }
+
+  for (const [what, note, kind] of [
+    ['a fix round', CONFLICT, 'accepted'],
+    ['a first build', null, 'refused'],
+  ]) {
+    test(`on ${what}, a test that already failed before the code is ${kind}`, async () => {
+      const t = rig({ files: { ...FILES, [TEST]: `. ./${CODE} && to_csv\n` } });
+      const order = t.orderFor({ note });
+      const work = [bash(RUN_TEST), edit(WRITE_CODE), bash(RUN_TEST), bash(COMMIT_ALL)];
+      const result = await resultOf(t, order, engineerWork(order, work));
+      assert.equal(result.kind, kind, JSON.stringify(result));
     });
   }
 

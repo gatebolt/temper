@@ -1,4 +1,4 @@
-import { choicesText, isMet, missingProblem, shapeOf, whenText } from './conditional-keys.ts';
+import { choicesText, isMet, isRequired, missingProblem, shapeOf, whenText } from './conditional-keys.ts';
 import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { findingIdsOf } from './note.ts';
@@ -71,10 +71,10 @@ function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string |
 function ruleProblem(rule: KeyRule, fields: Fields): string | null {
   const { key, required } = rule;
   const value = fields[key];
-  if (typeof required !== 'boolean' && !isMet(required, fields)) {
+  if (typeof required !== 'boolean' && 'values' in required && !isMet(required, fields)) {
     return value === undefined ? null : `${key} is given only ${whenText(required)}`;
   }
-  if (value === undefined) return required === false ? null : missingProblem(rule);
+  if (value === undefined) return isRequired(required, fields) ? missingProblem(rule) : null;
   if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
   return choiceProblem(rule, value) ?? formatProblem(rule, value);
 }

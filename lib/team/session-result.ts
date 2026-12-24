@@ -9,6 +9,7 @@ import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
 import { isRunOf, proofProblem, type Changes, type Evidence, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
+import { isFixRound } from './core/note.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
 import type {
   CommandProof,
@@ -148,6 +149,7 @@ function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Sess
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
     testFiles: round.testFiles,
     cardType: invocation.cardType,
+    isFixRound: isFixRound(invocation.note),
     worktree,
     whyRunsWereLost: firstReason(earlierTries.map(({ whyRunsWereLost }) => whyRunsWereLost)),
     whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),

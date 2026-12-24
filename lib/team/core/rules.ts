@@ -1,5 +1,5 @@
 import { cardFilesSection, handoffPathFor } from './card-files.ts';
-import { choicesText, shapeOf, whenText } from './conditional-keys.ts';
+import { choicesText, requiredWhenText, shapeOf, whenText } from './conditional-keys.ts';
 import { handoffKeyRules, keyNames } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
@@ -88,6 +88,7 @@ function keyLine(rule: KeyRule): string {
 
 function requirementText(required: KeyRule['required']): string {
   if (typeof required === 'boolean') return required ? 'required' : 'optional';
+  if ('unlessGiven' in required) return `required ${requiredWhenText(required)}`;
   return `required ${whenText(required)} and left out otherwise`;
 }
 

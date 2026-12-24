@@ -77,7 +77,7 @@ Run only the test files that name a file you change, by path, file name or the n
 
 ## When you run
 
-You run once for each task, and again on a fix round, when the note lists findings by id. Start each fix with a test that shows the finding failing. When a finding seems wrong, ask the Tech lead. The note may also report a failed land, failed CI run or a merge conflict. For a conflict, merge the base and resolve it; a merge you cannot resolve ends your session stuck.
+You run once for each task, and again on each fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may instead report a failed land, failed CI run or merge conflict. For a conflict, merge the base and resolve it, or end stuck.
 
 ## What you read
 
@@ -111,7 +111,8 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
 - commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
-- test-failed-before-code (this test was run before the code was written, and it failed), required: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail
+- test-failed-before-code (this test was run before the code was written, and it failed), optional: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail
+- no-failing-test (why no test can fail before this fix), optional: "no-failing-test:" then "- <id> — <why>" lines
 - test-passed-after-code (this test was run after the code was written, and it passed), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass
 
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
@@ -128,7 +129,7 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 
 A command that must fail is one command, with no `&&` except after its leading `cd`.
 
-Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs. List each command, written the same, under test-passed-after-code too.
+Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs, or the test already failed before your first edit to code. List each command, written the same, under test-passed-after-code too. With no such command, give a no-failing-test line for every finding.
 
 A new file that is there at the last pass must be committed.
 
@@ -153,10 +154,12 @@ The example below is another session's, so keep your own starting lines. A finis
 from: engineer
 to: watcher
 about: task 1, round 2
-summary: Quoted the fields that hold a comma, with a test that failed first.
+summary: Quoted the fields that hold a comma, with a test that failed first, and renamed a helper.
 commit: 7a3c9e2
 test-failed-before-code:
 - node --test test/export-csv.test.ts — 1 fail, a field with a comma split into two columns
+no-failing-test:
+- R2 — a rename changes no behaviour
 test-passed-after-code:
 - node --test test/export-csv.test.ts — 4 pass
 done

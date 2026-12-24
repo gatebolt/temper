@@ -78,7 +78,7 @@ for (const [role, result] of [
 const blockingCheck = (text: string) =>
   text
     .replace('verdict: clean', 'verdict: blocking\nask: architect')
-    .replace('- minor: C1', '- blocking: C1 lib/export/rows.ts:8');
+    .replace('- minor: K1', '- blocking: K1 lib/export/rows.ts:8');
 const thirteenPoints = (text: string) => text.replace('points: 8', 'points: 13');
 
 for (const [what, role, result, happened] of [
@@ -98,7 +98,7 @@ for (const [what, role, result, happened] of [
     'a blocking Check',
     'check',
     example('check', 0, blockingCheck),
-    `The Check (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: C1 lib/export/rows.ts:8 the export button has no hover text')}`,
+    `The Check (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: K1 lib/export/rows.ts:8 the export button has no hover text')}`,
   ],
   [
     'a failed QA',

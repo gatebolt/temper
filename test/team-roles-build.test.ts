@@ -138,6 +138,120 @@ test('Engineer: a card with no design allows any changed file', () => {
   assert.equal('kind' in read, true);
 });
 
+const toEngineer = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 } } as const;
+const TWO_FINDINGS: Note = {
+  ...toEngineer,
+  reason: 'review-blocking',
+  task: 1,
+  round: 1,
+  findings: [
+    { id: 'R1', severity: 'blocking', location: 'lib/csv.ts:3', text: 'the separator is hard-coded' },
+    { id: 'R2', severity: 'blocking', location: 'lib/csv.ts:9', text: 'the name says nothing' },
+  ],
+};
+const CONFLICT: Note = { ...toEngineer, reason: 'conflict', files: ['lib/csv.ts'] };
+const CI_FAILED: Note = { ...toEngineer, reason: 'ci-failed', log: 'one test timed out' };
+const NO_TEST = 'no-failing-test:';
+const RENAME = '- R2 — a rename changes no behaviour';
+const NOTHING_TO_FIX = 'nothing-to-fix: the test timed out by chance';
+const UNTOUCHED = { note: CI_FAILED, changedFiles: [], committedFiles: [] };
+const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
+
+for (const [what, lines, changes] of [
+  [
+    'one finding with a failing test and one with a reason',
+    [COMMIT, ...TEST_FAILED, NO_TEST, RENAME, ...TEST_PASSED],
+    { note: TWO_FINDINGS },
+  ],
+  [
+    'no failing test and a reason for every finding',
+    [COMMIT, NO_TEST, '- R1 – only a comment changed', RENAME, ...TEST_PASSED],
+    { note: TWO_FINDINGS },
+  ],
+  [
+    'no failing test on a conflict and a reason for the whole round',
+    [COMMIT, NO_TEST, '- the whole round — only the conflict was solved', ...TEST_PASSED],
+    { note: CONFLICT },
+  ],
+  ['nothing to fix after red CI, without commit or tests', [NOTHING_TO_FIX], UNTOUCHED],
+] satisfies [string, string[], Partial<HandoffFacts>][]) {
+  test(`Engineer on a fix round: ${what} is accepted`, () => {
+    const read = engineer(lines, changes);
+    assert.ok('kind' in read, JSON.stringify(read));
+  });
+}
+
+for (const [what, lines, changes, reason] of [
+  [
+    'a finding with no test and no reason',
+    [COMMIT, NO_TEST, '- R1 — only a comment changed', ...TEST_PASSED],
+    { note: TWO_FINDINGS },
+    'no-failing-test: R2 has no test and no reason',
+  ],
+  [
+    'a conflict with no test and no reason',
+    [COMMIT, ...TEST_PASSED],
+    { note: CONFLICT },
+    'no-failing-test: the whole round has no test and no reason',
+  ],
+  [
+    'a reason for a finding the note lacks',
+    [COMMIT, ...TEST_FAILED, NO_TEST, '- R9 — a rename', ...TEST_PASSED],
+    { note: TWO_FINDINGS },
+    'no-failing-test: R9 is not in the note',
+  ],
+  [
+    'a reason for the whole round, when the note has findings',
+    [COMMIT, NO_TEST, '- the whole round — a rename', ...TEST_PASSED],
+    { note: TWO_FINDINGS },
+    'no-failing-test: expected "no-failing-test:" then "- <id> — <why>" lines: the whole round — a rename',
+  ],
+  [
+    'a reason for one finding, when the note has none',
+    [COMMIT, NO_TEST, '- R1 — a rename', ...TEST_PASSED],
+    { note: CONFLICT },
+    'no-failing-test: expected "no-failing-test:" then "- the whole round — <why>" lines: R1 — a rename',
+  ],
+  [
+    'nothing to fix with a changed file',
+    [NOTHING_TO_FIX],
+    { ...UNTOUCHED, changedFiles: ['lib/a.ts'], committedFiles: ['lib/a.ts'] },
+    'nothing-to-fix: but lib/a.ts changed',
+  ],
+  [
+    'a fix after red CI without its commit',
+    [NO_TEST, '- the whole round — a retry', ...TEST_PASSED],
+    { note: CI_FAILED },
+    'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines, unless you give nothing-to-fix',
+  ],
+  [
+    'nothing to fix on a conflict',
+    [NOTHING_TO_FIX],
+    { ...UNTOUCHED, note: CONFLICT },
+    `unknown key nothing-to-fix; the keys are ${FIX_KEYS}`,
+  ],
+] satisfies [string, string[], Partial<HandoffFacts>, string][]) {
+  test(`Engineer on a fix round: ${what} is refused`, () => {
+    assertEngineerRefused(engineer(lines, changes), reason);
+  });
+}
+
+const REASON_ON_A_FIRST_BUILD = [COMMIT, ...TEST_FAILED, NO_TEST, RENAME, ...TEST_PASSED];
+const NOT_A_FIRST_BUILD_KEY =
+  'unknown key no-failing-test; the keys are commit, test-failed-before-code, test-passed-after-code';
+
+test('Engineer: a first build has no key for a test that cannot fail', () => {
+  assertEngineerRefused(engineer(REASON_ON_A_FIRST_BUILD), NOT_A_FIRST_BUILD_KEY);
+});
+
+test('Engineer: a second try after a refused report does not make a first build a fix round', () => {
+  const secondTry = {
+    note: null,
+    retryNotes: [{ reason: 'handoff-refused', to: 'engineer', about: toEngineer.about, why: 'no done line' }],
+  };
+  assertEngineerRefused(engineer(REASON_ON_A_FIRST_BUILD, secondTry), NOT_A_FIRST_BUILD_KEY);
+});
+
 const header = { from: 'reviewer', to: 'reviewer', about: { role: null, task: 1, round: 2 } } as const;
 
 const RANGE = 'aaaaaaa..bbbbbbb';

@@ -251,7 +251,10 @@ function shownChoices(message: string): [string, string[]][] {
 // A key that depends on another is read only when the other key has a value that calls for it.
 function withKey(text: string, rules: readonly KeyRule[], key: string, value: string): string {
   const required = rules.find((rule) => rule.key === key)?.required;
-  const base = typeof required === 'object' ? withKey(text, rules, required.key, required.values[0]) : text;
+  const base =
+    typeof required === 'object' && 'values' in required
+      ? withKey(text, rules, required.key, required.values[0])
+      : text;
   const line = `${key}: ${value}`;
   const written = new RegExp(`^${key}: .*$`, 'm');
   return written.test(base) ? base.replace(written, line) : base.replace(/^done$/m, `${line}\ndone`);

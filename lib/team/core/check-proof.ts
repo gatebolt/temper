@@ -27,6 +27,7 @@ export type Evidence = {
   skills: readonly string[];
   testFiles: readonly string[];
   cardType: CardType;
+  isFixRound: boolean;
   worktree: string;
   whyRunsWereLost: string | null;
   whySkillsWereLost: string | null;
@@ -160,7 +161,7 @@ function everyFailedTestWasWrittenFirst(handoff: DoneHandoff, evidence: Evidence
     const [test] = testFilesIn(proof.command, evidence.testFiles, evidence.worktree);
     return needOneRun(
       provingRuns(proof, evidence),
-      (run) => testHadChanged(run, evidence),
+      (run) => mayBeTheFirstFailure(run, evidence),
       () => refusals.testNotWrittenFirst(proof, test),
     );
   });
@@ -169,14 +170,12 @@ function everyFailedTestWasWrittenFirst(handoff: DoneHandoff, evidence: Evidence
 function oneTestFailedBeforeTheCodeChanged(handoff: DoneHandoff, evidence: Evidence): ProofProblem | null {
   const failures = proofUnder(TEST_FAILED.key, handoff.proof)
     .flatMap((proof) => provingRuns(proof, evidence))
-    .filter((run) => !isRecorded(run) || testHadChanged(run, evidence));
+    .filter((run) => !isRecorded(run) || mayBeTheFirstFailure(run, evidence));
   if (failures.length === 0) return null;
-  const codeBefore = ({ changes }: RecordedRun) =>
-    changes.changedBeforeRun.filter((file) => !evidence.testFiles.includes(file));
   return needOneRun(
     failures,
-    (run) => codeBefore(run).length === 0,
-    (last) => refusals.codeChangedFirst(last.proof, codeBefore(last)[0]),
+    (run) => codeChangedBefore(run, evidence).length === 0,
+    (last) => refusals.codeChangedFirst(last.proof, codeChangedBefore(last, evidence)[0]),
   );
 }
 
@@ -266,6 +265,15 @@ function isRecorded(run: RunOfProof): run is RecordedRun {
 
 function nothingChangedAfter({ changes }: RecordedRun): boolean {
   return changes.differsInCommit.length === 0;
+}
+
+function codeChangedBefore({ changes }: RecordedRun, { testFiles }: Evidence): string[] {
+  return changes.changedBeforeRun.filter((file) => !testFiles.includes(file));
+}
+
+// On a fix round a test that was already red counts, as long as it failed before the code changed.
+function mayBeTheFirstFailure(run: RecordedRun, evidence: Evidence): boolean {
+  return testHadChanged(run, evidence) || (evidence.isFixRound && codeChangedBefore(run, evidence).length === 0);
 }
 
 function testHadChanged({ proof, changes }: RecordedRun, { testFiles, worktree }: Evidence): boolean {

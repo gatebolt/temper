@@ -24,7 +24,7 @@ Run only the test files that name a file you change, by path, file name or the n
 
 ## When you run
 
-You run once for each task, and again on a fix round, when the note lists findings by id. Start each fix with a test that shows the finding failing. When a finding seems wrong, ask the Tech lead. The note may also report a failed land, failed CI run or a merge conflict. For a conflict, merge the base and resolve it; a merge you cannot resolve ends your session stuck.
+You run once for each task, and again on each fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may instead report a failed land, failed CI run or merge conflict. For a conflict, merge the base and resolve it, or end stuck.
 
 ## What you read
 

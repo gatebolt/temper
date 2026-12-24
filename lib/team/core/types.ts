@@ -87,11 +87,12 @@ export type HandoffFacts = {
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
+export type KeyAbsence = { unlessGiven: string };
 export type KeyRule = {
   key: string;
   meaning?: string;
   shape: 'value' | 'list' | 'value-or-list';
-  required: boolean | KeyCondition;
+  required: boolean | KeyCondition | KeyAbsence;
   valueFormat?: TextFormat;
   itemFormat?: TextFormat;
   choices?: readonly string[];
@@ -102,7 +103,7 @@ export type KeyRule = {
 export type RoleSpec = {
   role: Role;
   skills: readonly string[];
-  findingPrefix: 'R' | 'C' | 'W' | null;
+  findingPrefix: 'R' | 'K' | 'W' | null;
   keys: (context: RoleContext) => readonly KeyRule[];
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];

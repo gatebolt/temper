@@ -253,10 +253,25 @@ test('a chore engineer is not told about a failing test', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });
 
+test('an Engineer on a fix round may give a reason in place of a failing test', () => {
+  const block = rulesBlock(
+    invocation('engineer', {
+      note: { ...noteTo('engineer'), reason: 'ci-failed', log: 'timed out' },
+      notePath: '.scratch/export-csv/note.md',
+    }),
+  );
+  assert.match(block, /^- commit, required unless you give nothing-to-fix: /m);
+  assert.match(block, /^- test-passed-after-code .*, required unless you give nothing-to-fix: /m);
+  assert.match(block, /^- test-failed-before-code .*, optional: /m);
+  assert.match(block, /^- no-failing-test .*, optional: .*"- the whole round — <why>" lines$/m);
+  assert.match(block, /or the test already failed before your first edit to code/);
+  assert.match(block, /give a no-failing-test line for the whole round, unless you give nothing-to-fix\./);
+});
+
 test('a role that writes findings gets their formats and its id prefix', () => {
   const block = rulesBlock(invocation('check'));
   assert.match(block, /"blocking: <id> <file:line> <what>" or "minor: <id> <what>"/);
-  assert.match(block, /ids C1, C2 and on/);
+  assert.match(block, /ids K1, K2 and on/);
   assert.match(block, /"findings: none"/);
   assert.doesNotMatch(block, /previous/);
 });

@@ -1,6 +1,9 @@
 import { fileOutsideDesign } from '../design.ts';
+import { itemsOf } from '../handoff-lines.ts';
+import { DASH } from '../line-format.ts';
+import { findingIdsOf, isFixRound } from '../note.ts';
 import { proofUnder } from '../proof.ts';
-import type { DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
+import type { DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
 
@@ -19,9 +22,65 @@ export const TEST_PASSED: KeyRule = {
   proof: 'pass',
 };
 
+export const WHY_NO_TEST: KeyRule = {
+  key: 'no-failing-test',
+  meaning: 'why no test can fail before this fix',
+  shape: 'list',
+  required: false,
+};
+export const NOTHING_TO_FIX: KeyRule = {
+  key: 'nothing-to-fix',
+  meaning: 'why red CI needs no change',
+  shape: 'value',
+  required: false,
+};
+
+const WHOLE_ROUND = 'the whole round';
+const REASON_DASH = new RegExp(` ${DASH} `);
+const REASON_FOR_FINDING: TextFormat = { shape: '<id> — <why>', pattern: new RegExp(`^\\S+ ${DASH} .+$`) };
+const REASON_FOR_ROUND: TextFormat = {
+  shape: `${WHOLE_ROUND} — <why>`,
+  pattern: new RegExp(`^${WHOLE_ROUND} ${DASH} .+$`),
+};
+
 // A chore changes no behaviour, so it has no test that could fail first.
-function keys({ cardType }: RoleContext): readonly KeyRule[] {
-  return cardType === 'chore' ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
+function keys({ cardType, note }: RoleContext): readonly KeyRule[] {
+  if (cardType === 'chore') return [COMMIT, TEST_PASSED];
+  return isFixRound(note) ? fixRoundKeys(note) : [COMMIT, TEST_FAILED, TEST_PASSED];
+}
+
+// Red CI may need no change at all, so then there is nothing to commit or test.
+function fixRoundKeys(note: Note | null): KeyRule[] {
+  const itemFormat = findingIdsOf(note).length > 0 ? REASON_FOR_FINDING : REASON_FOR_ROUND;
+  const failedOrWhyNot = [
+    { ...TEST_FAILED, required: false },
+    { ...WHY_NO_TEST, itemFormat },
+  ];
+  if (note?.reason !== 'ci-failed') return [COMMIT, ...failedOrWhyNot, TEST_PASSED];
+  return [unlessNothingToFix(COMMIT), ...failedOrWhyNot, NOTHING_TO_FIX, unlessNothingToFix(TEST_PASSED)];
+}
+
+function unlessNothingToFix(rule: KeyRule): KeyRule {
+  return { ...rule, required: { unlessGiven: NOTHING_TO_FIX.key } };
+}
+
+function nothingToFixProblem({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
+  const [changed] = changedFiles;
+  if (fields[NOTHING_TO_FIX.key] === undefined || changed === undefined) return null;
+  return `${NOTHING_TO_FIX.key}: but ${changed} changed`;
+}
+
+// With a failing test listed, code cannot tell which finding it shows, so the Reviewer looks for the rest.
+function reasonsProblem({ fields, proof }: DoneHandoff, { cardType, note }: HandoffFacts): string | null {
+  if (cardType === 'chore' || !isFixRound(note) || fields[NOTHING_TO_FIX.key] !== undefined) return null;
+  const ids = findingIdsOf(note);
+  const subjects = ids.length > 0 ? ids : [WHOLE_ROUND];
+  const explained = itemsOf(fields[WHY_NO_TEST.key]).map((item) => item.split(REASON_DASH)[0]);
+  const stranger = explained.find((subject) => !subjects.includes(subject));
+  if (stranger !== undefined) return `${WHY_NO_TEST.key}: ${stranger} is not in the note`;
+  if (proofUnder(TEST_FAILED.key, proof).length > 0) return null;
+  const unexplained = subjects.find((subject) => !explained.includes(subject));
+  return unexplained === undefined ? null : `${WHY_NO_TEST.key}: ${unexplained} has no test and no reason`;
 }
 
 function failedTestProblem({ proof }: DoneHandoff): string | null {
@@ -38,7 +97,12 @@ function designProblem({ changedFiles, designFiles }: HandoffFacts): string | nu
 }
 
 function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
-  return failedTestProblem(handoff) ?? designProblem(facts);
+  return (
+    nothingToFixProblem(handoff, facts) ??
+    failedTestProblem(handoff) ??
+    reasonsProblem(handoff, facts) ??
+    designProblem(facts)
+  );
 }
 
 const storyHandoff = [
@@ -71,25 +135,59 @@ const fixHandoff = [
   'from: engineer',
   'to: watcher',
   'about: task 1, round 2',
-  'summary: Quoted the fields that hold a comma, with a test that failed first.',
+  'summary: Quoted the fields that hold a comma, with a test that failed first, and renamed a helper.',
   'commit: 7a3c9e2',
   'test-failed-before-code:',
   '- node --test test/export-csv.test.ts — 1 fail, a field with a comma split into two columns',
+  'no-failing-test:',
+  '- R2 — a rename changes no behaviour',
   'test-passed-after-code:',
   '- node --test test/export-csv.test.ts — 4 pass',
   'done',
   '',
 ].join('\n');
 
+const conflictHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 2',
+  'summary: Merged the base and solved the conflict; all tests pass.',
+  'commit: 5b8d1f0',
+  'no-failing-test:',
+  '- the whole round — only the conflict was solved',
+  'test-passed-after-code:',
+  '- node --test test/export-csv.test.ts — 4 pass',
+  'done',
+  '',
+].join('\n');
+
+const nothingToFixHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 2',
+  'summary: Read the CI log; the code is sound and nothing needs to change.',
+  'nothing-to-fix: the runner ran out of disk space before any test started',
+  'done',
+  '',
+].join('\n');
+
+const fixNoteHeader = { to: 'engineer', about: { role: null, task: 1, round: 2 } } as const;
+
 const reviewNote: Note = {
+  ...fixNoteHeader,
   from: 'reviewer',
-  to: 'engineer',
-  about: { role: null, task: 1, round: 2 },
   reason: 'review-blocking',
   task: 1,
   round: 1,
-  findings: [{ id: 'R1', severity: 'blocking', location: 'lib/export/csv.ts:12', text: 'a comma is not quoted' }],
+  findings: [
+    { id: 'R1', severity: 'blocking', location: 'lib/export/csv.ts:12', text: 'a comma is not quoted' },
+    { id: 'R2', severity: 'blocking', location: 'lib/export/rows.ts:4', text: 'the name of the helper misleads' },
+  ],
 };
+
+const conflictNote: Note = { ...fixNoteHeader, from: 'watcher', reason: 'conflict', files: ['lib/export/csv.ts'] };
+
+const ciNote: Note = { ...fixNoteHeader, from: 'watcher', reason: 'ci-failed', log: 'no space left on device' };
 
 export const engineer: RoleSpec = {
   role: 'engineer',
@@ -101,5 +199,12 @@ export const engineer: RoleSpec = {
     { text: storyHandoff, facts: STORY_FACTS, task: 1, round: 1 },
     { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' }, task: 1, round: 1 },
     { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote }, task: 1, round: 2 },
+    { text: conflictHandoff, facts: { ...STORY_FACTS, note: conflictNote }, task: 1, round: 2 },
+    {
+      text: nothingToFixHandoff,
+      facts: { ...STORY_FACTS, note: ciNote, changedFiles: [], committedFiles: [] },
+      task: 1,
+      round: 2,
+    },
   ],
 };

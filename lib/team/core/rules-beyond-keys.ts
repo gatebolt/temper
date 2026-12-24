@@ -1,10 +1,11 @@
 import { screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { fencedText } from './markdown.ts';
+import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { ANSWER, isQuestion } from './roles/answer.ts';
-import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
+import { NOTHING_TO_FIX, TEST_FAILED, TEST_PASSED, WHY_NO_TEST } from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
@@ -25,6 +26,19 @@ function reviewerRules({ reviewRange, engineerHandoff }: Extract<Invocation, { r
   return `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`;
 }
 
+function testOrderRules(invocation: Invocation): string {
+  const { note } = invocation;
+  if (!ROLE_SPECS.engineer.keys(invocation).some(({ key }) => key === TEST_FAILED.key)) {
+    return 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+  }
+  const named = `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan`;
+  const listedAgain = `List each command, written the same, under ${TEST_PASSED.key} too.`;
+  if (!isFixRound(note)) return `${named}, and that file has changed before the command runs. ${listedAgain}`;
+  const explained = findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
+  const unless = note?.reason === 'ci-failed' ? `, unless you give ${NOTHING_TO_FIX.key}` : '';
+  return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
+}
+
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: ({ slug }) =>
     paragraphs(
@@ -43,9 +57,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   engineer: (invocation) =>
     paragraphs(
-      ROLE_SPECS.engineer.keys(invocation).includes(TEST_FAILED)
-        ? `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan, and that file has changed before the command runs. List each command, written the same, under ${TEST_PASSED.key} too.`
-        : 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.',
+      testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,

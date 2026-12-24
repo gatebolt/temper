@@ -123,7 +123,7 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 - Counts: `npm test`
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
-Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids C1, C2 and on. With none, write "findings: none".
+Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids K1, K2 and on. With none, write "findings: none".
 
 The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.
 
@@ -155,6 +155,6 @@ gates:
 - pnpm lint — clean
 - pnpm test — 42 pass
 findings:
-- minor: C1 the export button has no hover text
+- minor: K1 the export button has no hover text
 done
 ```

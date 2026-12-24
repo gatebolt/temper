@@ -62,7 +62,7 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
     whySkillsWereLost: null,
     withoutSecrets: (text: string) => text,
   };
-  return { ...found, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', ...changes };
+  return { ...found, testFiles: [TEST_FILE], cardType: 'story', isFixRound: false, worktree: '/w', ...changes };
 }
 
 const NOTHING_SAVED: ProofProblem = {
@@ -304,6 +304,30 @@ refuses(
     what: 'a test that failed before it was written',
     runs: [run('failed')],
     proof: [TEST_FAILED],
+  },
+);
+
+const EXISTING_RED_TEST = run('failed', { differsInCommit: [CODE_FILE] });
+accepts({
+  what: 'on a fix round, an existing test that failed before the code, its own file unchanged',
+  runs: [EXISTING_RED_TEST, run('passed', { changedBeforeRun: [CODE_FILE] })],
+  given: { isFixRound: true },
+});
+refuses(
+  `${FAILED_KEY}: ${TEST_FILE} had not changed when ${TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
+  {
+    what: 'on a first build, an existing test that failed before the code',
+    runs: [EXISTING_RED_TEST, run('passed', { changedBeforeRun: [CODE_FILE] })],
+    proof: [TEST_FAILED],
+  },
+);
+refuses(
+  `${FAILED_KEY}: ${TEST_FILE} had not changed when ${TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
+  {
+    what: 'on a fix round, an unchanged test that failed only after the code changed',
+    runs: [run('failed', { changedBeforeRun: [CODE_FILE] })],
+    proof: [TEST_FAILED],
+    given: { isFixRound: true },
   },
 );
 

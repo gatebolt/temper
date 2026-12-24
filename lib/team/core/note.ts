@@ -24,6 +24,20 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   question: 'Question:',
 };
 
+const FIX_ROUND_REASONS: readonly Note['reason'][] = [
+  'review-blocking',
+  'docs-blocking',
+  'qa-failed',
+  'check-blocking',
+  'land-failed',
+  'ci-failed',
+  'conflict',
+];
+
+export function isFixRound(note: Note | null): boolean {
+  return note !== null && FIX_ROUND_REASONS.includes(note.reason);
+}
+
 export function noteText(note: Note): string {
   return [noteFirstLine(note), ...headerLines(note), ...bodyLines(note)].join('\n');
 }

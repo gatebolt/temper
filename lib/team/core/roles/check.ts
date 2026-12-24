@@ -53,7 +53,7 @@ const cleanHandoff = [
   '- pnpm lint — clean',
   '- pnpm test — 42 pass',
   'findings:',
-  '- minor: C1 the export button has no hover text',
+  '- minor: K1 the export button has no hover text',
   'done',
   '',
 ].join('\n');
@@ -80,7 +80,7 @@ const fixRoundHandoff = [
   '- pnpm lint — clean',
   '- pnpm test — 44 pass',
   'previous:',
-  '- C1 fixed',
+  '- K1 fixed',
   'findings: none',
   'done',
   '',
@@ -94,7 +94,7 @@ const fixRoundFacts: HandoffFacts = {
     about: { role: null, task: 'card', round: 2 },
     reason: 'check-blocking',
     findings: [
-      { id: 'C1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'rows.ts repeats the quoting' },
+      { id: 'K1', severity: 'blocking', location: 'lib/export/rows.ts:8', text: 'rows.ts repeats the quoting' },
     ],
   },
 };
@@ -102,7 +102,7 @@ const fixRoundFacts: HandoffFacts = {
 export const check: RoleSpec = {
   role: 'check',
   skills: ['temper:check'],
-  findingPrefix: 'C',
+  findingPrefix: 'K',
   keys: keysFor,
   validate: checkProblem,
   examples: [
