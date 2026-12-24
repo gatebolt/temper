@@ -1,9 +1,9 @@
 import { assignBot } from '../watch/assignment.ts';
 import { costOver } from '../watch/card-state.ts';
-import type { Ctx } from '../watch/types.ts';
+import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
-import { folderInTheWay, makeWorktree } from './card-worktree.ts';
+import { folderInTheWay, makeWorktree, type CardWorktree } from './card-worktree.ts';
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
@@ -14,7 +14,7 @@ import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from 
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { redacted } from './session-result.ts';
-import { branchProblem, handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
+import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
 // changed. When it throws, the same phase's work may be done again, so each phase's work must be safe to repeat.
@@ -97,7 +97,7 @@ async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'insta
 }
 
 async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
-  const { branch, progress, onTeam } = build;
+  const { branch, progress } = build;
   const worktree = worktreeOf(build);
   const problem = worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
@@ -105,12 +105,8 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
   switch (step.kind) {
     case 'run':
       return orderRole(build, step);
-    case 'merge-base': {
-      const conflict = mergeNewestBase(worktree, onTeam.base);
-      if (conflict !== null) return blocked(stopped(conflict, branch));
-      const did = `temper merged ${onTeam.base} into the branch`;
-      return finishOwnStep(build, { kind: 'base-merged' }, did);
-    }
+    case 'merge-base':
+      return mergeNewestBase(build, worktree);
     case 'clear-scratch':
       worktree.clearScratch();
       return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
@@ -121,16 +117,40 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
   }
 }
 
+async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Advance> {
+  const { base } = build.onTeam;
+  const [conflict, ...others] = worktree.mergeBase().conflicts;
+  if (conflict === undefined) {
+    return finishOwnStep(build, { kind: 'base-merged' }, `temper merged ${base} into the branch`);
+  }
+  const files: [string, ...string[]] = [conflict, ...others];
+  const did = `temper could not merge ${base} into the branch, as it conflicts: ${files.join(', ')}`;
+  return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
+}
+
 function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
-  const [first, ...later] = step.tried.map((text) => redacted(text, o));
-  return blocked(whatWasTried({ ...step, tried: [first, ...later] }, branch));
+  return blocked(whatWasTried({ ...step, tried: redactedEach(step.tried, o) }, branch));
+}
+
+// A decision, and what is still open, quote reports and landing logs.
+function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
+  const { note, decision } = step;
+  return {
+    ...step,
+    note: note?.reason === 'decision-needed' ? { ...note, open: redactedEach(note.open, o) } : note,
+    decision: decision && { ...decision, why: redacted(decision.why, o), answer: redacted(decision.answer, o) },
+  };
+}
+
+function redactedEach([first, ...later]: readonly [string, ...string[]], o: CycleOptions): [string, ...string[]] {
+  return [redacted(first, o), ...later.map((text) => redacted(text, o))];
 }
 
 function orderRole(build: Build, step: RoleStep): Advance {
-  const { branch, onTeam } = build;
+  const { o, branch, onTeam } = build;
   const problem = costProblem(build);
   if (problem !== null) return blocked(stopped(problem, branch));
-  return { phase: { kind: 'ordered', round: orderRound(onTeam, step, worktreeOf(build)) } };
+  return { phase: { kind: 'ordered', round: orderRound(onTeam, withoutSecrets(step, o), worktreeOf(build)) } };
 }
 
 // The files that the first try left uncommitted are the second one's to go on with.

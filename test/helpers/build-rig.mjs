@@ -39,8 +39,8 @@ export const DONE = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 
 export const FAILS = { resultEvent: { ...DONE.resultEvent, is_error: true } };
 
 const SLUG = 'kan-1-export-csv';
-const CODE = 'lib/export/csv.ts';
-const TEST = 'test/export-csv.test.ts';
+export const CODE = 'lib/export/csv.ts';
+export const TEST = 'test/export-csv.test.ts';
 const ONLY_TASK = { code: CODE, test: TEST, criteria: 'C1, C2' };
 export const TWO_TASKS = [
   { code: CODE, test: TEST, criteria: 'C1' },
@@ -49,8 +49,8 @@ export const TWO_TASKS = [
 const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };
 const OWNER_TOKEN = 'tok-owner';
 
-const bash = (command) => ({ bash: command });
-const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
+export const bash = (command) => ({ bash: command });
+export const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
 export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git commit -qm 'feat: work'`);
 export const report = (example = 0, ...edits) => ({ report: example, edits });
 const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
@@ -76,7 +76,7 @@ test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b')
   // The example names its test twice.
   commit(code, test), report(0, [TEST, test], [TEST, test]),
 ];
-const cleanReview = [
+export const cleanReview = [
   report(0, ['verdict: blocking', 'verdict: clean'],
     ['- blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted\n', '']),
 ];

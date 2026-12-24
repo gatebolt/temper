@@ -48,9 +48,10 @@ export type RoundResult = { result: SessionResult } & PlanningRead;
 
 const CARD_TYPE: CardType = 'story';
 
+// The step's note and decision are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
   const invocation = invocationFor(card, step);
-  worktree.commitNote(invocation);
+  commitNote(invocation, worktree);
   return {
     step,
     order: { invocation, model: step.model, worktree: worktree.path },
@@ -64,12 +65,18 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
 export function secondTry(round: Round, why: string, worktree: CardWorktree): Round {
   const { order, failedTries } = round;
   const invocation = invocationToTryAgain(order.invocation, why);
-  worktree.commitNote(invocation);
+  commitNote(invocation, worktree);
   return {
     ...round,
     order: { ...order, invocation },
     failedTries: [...failedTries, { sessionId: order.invocation.sessionId, why }],
   };
+}
+
+// The Check's gates must not see temper's notes, so its own goes out of the branch too, and stays on disk.
+function commitNote(invocation: Invocation, worktree: CardWorktree): void {
+  worktree.commitNote(invocation);
+  if (invocation.role === 'check') worktree.clearScratch();
 }
 
 export function workerOf({ step, failedTries }: Pick<Round, 'step' | 'failedTries'>): string {
@@ -98,14 +105,11 @@ export function resultOfRound(
 }
 
 function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep): Invocation {
-  const { role, task, round, note } = step;
+  const { role, task, round } = step;
   const sessionId = randomUUID();
-  const notePath = notePathFor({ slug, task, role, round, sessionId });
-  const noteFile: NoteFile =
-    note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
   return {
     ...reviewInputFor(step, slug),
-    ...noteFile,
+    ...noteFileFor(step, notePathFor({ slug, task, role, round, sessionId })),
     ticket,
     slug,
     base,
@@ -115,6 +119,11 @@ function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep
     round,
     sessionId,
   };
+}
+
+function noteFileFor({ note, decision }: RoleStep, notePath: string): NoteFile {
+  if (decision !== null) return { note, retryNotes: [decision], notePath };
+  return note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
 }
 
 function invocationToTryAgain(failed: Invocation, why: string): Invocation {
@@ -155,9 +164,15 @@ function factsOf(
 }
 
 function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {
+  if (task === 'card') return testFilesOfEveryTask(plan);
   const planned = plan?.find(({ n }) => n === task);
   if (planned === undefined) throw new Error(`the Engineer built task ${task}, which is not in the plan`);
   return planned.tests;
+}
+
+function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
+  if (plan === null) throw new Error('the Engineer worked on the whole card, which has no plan');
+  return [...new Set(plan.flatMap(({ tests }) => tests))];
 }
 
 function readPlanning(
@@ -166,7 +181,8 @@ function readPlanning(
   { role, fields }: DoneHandoff,
   worktree: CardWorktree,
 ): PlanningRead | Refusal {
-  if (role === 'architect') {
+  // An Architect whose answer leaves the design as it is writes no design.
+  if (role === 'architect' && fields.design !== undefined) {
     const design = readCommitted(worktree, designPath(slug), (text) => readDesign(text, filesAtStart));
     return 'refused' in design ? design : { designFiles: design.map(({ path }) => path) };
   }

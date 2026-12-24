@@ -77,6 +77,10 @@ function fenced(...lines: string[]): string {
   return ['```text', ...lines, '```'].join('\n');
 }
 
+const blockingCheck = (text: string) =>
+  text
+    .replace('verdict: clean', 'verdict: blocking\nask: architect')
+    .replace('- minor: K1', '- blocking: K1 lib/export/rows.ts:8');
 const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
 
 test('a stop names the round that ended', () => {
@@ -98,6 +102,17 @@ for (const [role, result] of [
   });
 }
 
+for (const [what, role, result] of [
+  ['a blocking Reviewer', 'reviewer', example('reviewer', 0)],
+  ['a blocking Tech writer', 'tech-writer', example('tech-writer', 0)],
+  ['a blocking Check', 'check', example('check', 0, blockingCheck)],
+  ['a failed QA', 'qa', example('qa', 0)],
+] satisfies [string, Role, SettledResult][]) {
+  test(`${what} does not stop the card, as a fix can follow`, () => {
+    assert.equal(stopFor(role, result), null);
+  });
+}
+
 for (const role of ['architect', 'tech-lead'] as const) {
   test(`the card goes on after a decision of the ${role} that changes nothing else`, () => {
     assert.equal(stopFor(role, decisionBy(role)), null);
@@ -109,41 +124,9 @@ test('a decision that finds the card too big stops it, as a first plan does', ()
   assert.match(stopFor('tech-lead', tooBig)?.happened ?? '', /sized the card at 8 points/);
 });
 
-const blockingCheck = (text: string) =>
-  text
-    .replace('verdict: clean', 'verdict: blocking\nask: architect')
-    .replace('- minor: K1', '- blocking: K1 lib/export/rows.ts:8');
 const thirteenPoints = (text: string) => text.replace('points: 8', 'points: 13');
 
 for (const [what, role, result, happened] of [
-  [
-    'a blocking Reviewer, without its minor finding',
-    'reviewer',
-    example('reviewer', 0),
-    `The Reviewer (task 1, round 1) found something that must be fixed:\n${fenced('blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted')}`,
-  ],
-  [
-    'a blocking Tech writer',
-    'tech-writer',
-    example('tech-writer', 0),
-    `The Tech writer (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: W1 lib/cli.ts:40 the --help text does not mention the export flag')}`,
-  ],
-  [
-    'a blocking Check',
-    'check',
-    example('check', 0, blockingCheck),
-    `The Check (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: K1 lib/export/rows.ts:8 the export button has no hover text')}`,
-  ],
-  [
-    'a failed QA',
-    'qa',
-    example('qa', 0),
-    `QA (the whole card, round 1) tried the product, and it failed:\n${fenced(
-      'C1 pass — the export downloads with a header row',
-      'C2 fail — a field with a comma splits into two columns',
-      'docs: pass — README.md describes the export button',
-    )}`,
-  ],
   [
     'a card of 8 points',
     'tech-lead',

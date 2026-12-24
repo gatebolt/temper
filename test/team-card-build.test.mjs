@@ -356,26 +356,6 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
       assert.equal(JSON.stringify(t.fake.requests.map(({ body }) => body)).includes('hunter'), false);
     });
   }
-
-  test('a failing QA, whose screenshot is linked in REPORTS and never committed', async () => {
-    const shot = '.scratch/kan-1-export-csv/qa/c2-split-column.png';
-    const t = await claimed({ work: { 'qa card': [
-      { sh: `mkdir -p "$(dirname ${shot})" && echo pixels > ${shot}` },
-      report(0, ['.scratch/export-csv/qa/c2-split-column.png', shot]), DONE,
-    ] } });
-    await assertStopped(t, /QA \(.*\) tried the product, and it failed/);
-    assert.match(t.comment('REPORTS'), /\[c2-split-column\.png\]\(http/);
-    assert.equal(git(t.worktree, 'log', '--all', '--format=%h', '--', '*.png'), '');
-  });
-
-  test('a blocking Reviewer, whose commits so far are all on GitHub', async () => {
-    const t = await claimed({ work: { 'reviewer 1': [
-      ...SKILLS, report(), DONE,
-    ] } });
-    await assertStopped(t, /found something that must be fixed:\n```text\nblocking: R1/);
-    assert.equal(git(t.host.remote, 'rev-parse', BRANCH), git(t.worktree, 'rev-parse', 'HEAD'));
-    assert.equal(t.github.state().prs[0].draft, true);
-  });
 });
 
 test('a role that cannot be started for good stops the card, and says so on the ticket', async () => {
@@ -452,14 +432,6 @@ test('main that moved on while the Engineer worked is merged before QA, who has 
   await t.untilRunning('qa card');
   assert.equal(readFileSync(join(t.ran().at(-1).cwd, 'from-main.txt'), 'utf8'), 'somebody else\n');
   assert.match(t.comment('STATUS'), /temper merged main into the branch/);
-});
-
-test('a conflict with main stops the card and names the file', async () => {
-  const t = await claimed();
-  await t.untilRunning('engineer 1');
-  t.pushFiles({ 'lib/export/csv.ts': 'something else\n' });
-  await assertStopped(t, /Merging the newest main into the branch conflicts:\n```text\nlib\/export\/csv\.ts/);
-  assert.equal(rolesThatRan(t).at(-1), 'tech-writer card');
 });
 
 describe('the user takes the card away while a role works', { concurrency: 3 }, () => {

@@ -1,9 +1,7 @@
 import { COLUMN } from '../../../workflow.ts';
-import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { partyInWords, roleAtWork } from '../parties.ts';
-import { blockingIn } from '../roles/field-checks.ts';
 import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
@@ -207,7 +205,7 @@ function problemReported(who: string, handoff: Handoff): string | null {
         handoff.error,
       ]);
     case 'done':
-      return tooManyPoints(who, handoff) ?? failedQa(who, handoff) ?? blockingFindings(who, handoff);
+      return tooManyPoints(who, handoff);
   }
 }
 
@@ -215,19 +213,6 @@ function tooManyPoints(who: string, { role, fields }: DoneHandoff): string | nul
   if (role !== 'tech-lead' || fields.points === undefined || Number(fields.points) <= MOST_POINTS) return null;
   const sized = `sized the card at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
   return withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
-}
-
-function failedQa(who: string, { role, fields }: DoneHandoff): string | null {
-  if (role !== 'qa' || fields.result === 'pass') return null;
-  const tried = [...itemsOf(fields.criteria), `docs: ${String(fields.docs)}`];
-  return withDetails(`${who} tried the product, and it failed`, tried);
-}
-
-function blockingFindings(who: string, { findings }: DoneHandoff): string | null {
-  const blocking = blockingIn(findings);
-  return blocking.length === 0
-    ? null
-    : withDetails(`${who} found something that must be fixed`, blocking.map(findingLine));
 }
 
 export function withDetails(what: string, details: readonly string[]): string {

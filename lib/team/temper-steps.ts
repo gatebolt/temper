@@ -31,11 +31,6 @@ export function branchProblem(worktree: CardWorktree, lastAtWork: string): strin
   return `After ${lastAtWork}, the worktree is no longer on the branch ${worktree.branch}.`;
 }
 
-export function mergeNewestBase(worktree: CardWorktree, base: string): string | null {
-  const { conflicts } = worktree.mergeBase();
-  return conflicts.length === 0 ? null : withDetails(`Merging the newest ${base} into the branch conflicts`, conflicts);
-}
-
 // The label comes last: from then on the card is landing's.
 export async function handToLanding(o: Options, ctx: Ctx, { card, ticket, prUrl, events }: FinishedCard) {
   await ticket.write({ ...runsTheGates(), prUrl });

@@ -210,6 +210,35 @@ test("the order of a fix round has the step's round in its paths and its note", 
   assert.equal(t.worktree.read(notePath), noteText(note));
 });
 
+const DECISION = {
+  reason: 'decision', from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
+  why: 'the Reviewer has blocked 2 times in a row', answer: 'Quote every field.',
+};
+
+test("a decision stands above the note, in the round's note file", () => {
+  const t = cardAtWork();
+  const { note, retryNotes, notePath } = orderRound(t.card, { ...QA, decision: DECISION }, t.worktree).order.invocation;
+  assert.deepEqual(retryNotes, [DECISION]);
+  const text = t.worktree.read(notePath);
+  assert.equal(text, noteFileText(QA.note, [DECISION]));
+  assert.match(text, /^Decided:\n[^]*\nanswer: Quote every field\.\n\nQA level: 1\n/);
+  assert.deepEqual(note, QA.note);
+});
+
+test('a decision has a note file even when the step has no note', () => {
+  const t = cardAtWork();
+  const { note, notePath } = orderRound(t.card, { ...ENGINEER, decision: DECISION }, t.worktree).order.invocation;
+  assert.equal(note, null);
+  assert.equal(t.worktree.read(notePath), noteFileText(null, [DECISION]));
+});
+
+test('a second try keeps the decision, under the reason for the refusal', () => {
+  const t = cardAtWork();
+  const first = orderRound(t.card, { ...ENGINEER, decision: DECISION }, t.worktree);
+  const { notePath } = secondTry(first, 'summary is missing', t.worktree).order.invocation;
+  assert.match(t.worktree.read(notePath), /^Handoff refused:\n[^]*\n\nDecided:\n[^]*\nanswer: Quote every field\.$/);
+});
+
 test('a note is committed before the round starts, and stays in history and on disk after it', async () => {
   const t = cardAtWork();
   const { round } = await play(t, QA);
@@ -217,6 +246,24 @@ test('a note is committed before the round starts, and stays in history and on d
   assert.equal(git(t.worktree.path, 'show', `${round.startCommit}:${notePath}`), noteText(note));
   assert.equal(t.worktree.read(notePath), noteText(note));
   assert.equal(readFileSync(join(t.worktree.path, notePath), 'utf8'), noteText(note));
+});
+
+test("the Check's notes are in history and on disk, and not in the branch that its gates see", () => {
+  const t = cardAtWork();
+  const inBranch = () => git(t.worktree.path, 'ls-tree', '-r', '--name-only', 'HEAD', '.scratch');
+  const finding = { id: 'K1', severity: 'blocking', location: `${CODE}:1`, text: 'a comma is not quoted' };
+  const note = { from: 'check', to: 'check', about: { role: null, task: 'card', round: 2 }, reason: 'check-blocking', findings: [finding] };
+  const first = orderRound(t.card, { ...QA, role: 'check', round: 2, note }, t.worktree);
+  assert.equal(inBranch(), '');
+  assert.equal(first.startCommit, t.worktree.head());
+  const second = secondTry(first, 'summary is missing', t.worktree);
+  assert.equal(inBranch(), '');
+  for (const { notePath, retryNotes } of [first.order.invocation, second.order.invocation]) {
+    const text = noteFileText(note, retryNotes);
+    assert.equal(readFileSync(join(t.worktree.path, notePath), 'utf8'), text);
+    const added = git(t.worktree.path, 'log', '--diff-filter=A', '--format=%H', '--', notePath);
+    assert.equal(git(t.worktree.path, 'show', `${added}:${notePath}`), text);
+  }
 });
 
 test('a round without a note starts at the commit that was there', () => {
@@ -343,6 +390,46 @@ describe('the Engineer of the second task', { concurrency: 4 }, () => {
     assert.equal(result.kind, 'refused', JSON.stringify(result));
     assert.ok(result.refused.includes(SECOND_TEST), result.refused);
   });
+});
+
+describe('the Engineer of a fix for the whole card', { concurrency: 2 }, () => {
+  const SECOND_TEST = 'test/rows.test.ts';
+  const twoTasks = [TASK, { ...TASK, n: 2, tests: [SECOND_TEST] }];
+  const step = { ...ENGINEER, task: 'card' };
+  const engineerWith = (testFile) => (order) => [
+    ...loadSkills('engineer'), ...testFirst(CODE, testFile),
+    ...handOver(order, exampleFor(order).replace('about: task card,', 'about: the whole card,').replaceAll(TEST, testFile)),
+  ];
+
+  for (const testFile of [TEST, SECOND_TEST]) {
+    test(`may prove it with ${testFile}, a test of one of the tasks`, async () => {
+      const { result } = await play(cardAtWork(), step, { plan: twoTasks, actionsFor: engineerWith(testFile) });
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    });
+  }
+
+  test('is refused with a test that no task has', async () => {
+    const { result } = await play(cardAtWork(), step, { plan: twoTasks, actionsFor: engineerWith('test/other.test.ts') });
+    assert.equal(result.kind, 'refused', JSON.stringify(result));
+    assert.match(result.refused, /test\/export-csv\.test\.ts.*test\/rows\.test\.ts/);
+  });
+
+  test("without a plan is temper's mistake, not the Engineer's", async () => {
+    assert.deepEqual((await play(cardAtWork(), step, { actionsFor: engineerWith(TEST) })).result, {
+      kind: 'broken-tool', reason: 'the Engineer worked on the whole card, which has no plan',
+    });
+  });
+});
+
+test('an answer alone from the Architect is accepted, and the design is not read again', async () => {
+  const t = cardAtWork();
+  const about = { role: 'engineer', task: 1, round: 3 };
+  const note = { from: 'watcher', to: 'architect', about, reason: 'decision-needed', why: 'it failed twice', open: ['K1'] };
+  const text = [...startLines('architect', { about: 'engineer, task 1, round 3' }), 'answer: Quote it.', 'done'].join('\n');
+  const actionsFor = (order) => [...loadSkills('architect'), ...handOver(order, text)];
+  const { result, designFiles } = await play(t, { ...ARCHITECT, round: 2, note }, { actionsFor });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  assert.equal(designFiles, undefined);
 });
 
 for (const [what, plan] of [['no plan', null], ['a plan without the task', [{ ...TASK, n: 2 }]]]) {

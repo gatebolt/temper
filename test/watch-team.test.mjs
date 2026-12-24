@@ -9,7 +9,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
-import { BRANCH, COST, DONE, FAILS, GATE, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, COST, DONE, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
 import { ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
@@ -131,15 +131,15 @@ test('a merged pull request ends the ticket: Done, and STATUS asks for nothing m
   assert.match(t.comment('s', 'STATUS'), /\*\*Next:\*\* nothing/);
 });
 
-test('a blocking Reviewer stops the card: one NEEDS YOU, with the branch and the draft kept', async () => {
+test('a Reviewer that dies stops the card: one NEEDS YOU, with the branch and the draft kept', async () => {
   const t = await setup({ cards: [story()], gates: GATE,
-    script: teamScript('KAN-1', { work: { 'reviewer 1': [...SKILLS, report(), DONE] } }) });
+    script: teamScript('KAN-1', { work: { 'reviewer 1': [FAILS] } }) });
   watch(t);
   await inColumn(t, 'Blocked');
   await waitFor(() => t.status().current === null, 'the build to be let go');
   await sleep(300);
   assert.equal(t.needsYou('s').length, 1);
-  assert.match(t.needsYou('s')[0], /The Reviewer .* found something that must be fixed/);
+  assert.match(t.needsYou('s')[0], /The Reviewer .* stopped before it was done/);
   assert.deepEqual(pullRequests(t).map(({ draft, state }) => ({ draft, state })), [{ draft: true, state: 'OPEN' }]);
   assert.notEqual(t.onRemote(`refs/heads/${BRANCH}`), null);
   assert.ok(existsSync(worktreeOf(t)));
