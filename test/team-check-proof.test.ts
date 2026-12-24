@@ -62,7 +62,15 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
     whySkillsWereLost: null,
     withoutSecrets: (text: string) => text,
   };
-  return { ...found, testFiles: [TEST_FILE], cardType: 'story', isFixRound: false, testFilesAtStart: [TEST_FILE], worktree: '/w', ...changes };
+  return {
+    ...found,
+    testFiles: [TEST_FILE],
+    cardType: 'story',
+    isFixRound: false,
+    testFilesAtStart: [TEST_FILE],
+    worktree: '/w',
+    ...changes,
+  };
 }
 
 const NOTHING_SAVED: ProofProblem = {
