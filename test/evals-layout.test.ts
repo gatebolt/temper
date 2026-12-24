@@ -6,12 +6,14 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { proofProblem } from '../lib/team/core/check-proof.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
-import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 type Grader = {
@@ -158,6 +160,45 @@ test('the engineer may test the empty name through greet or through the command 
   )!;
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
+});
+
+const SECOND_TRY = join(EVALS_DIR, 'engineer-second-try');
+const GREET_TEST = 'node --test test/greet.test.js';
+
+test("the second-try case gives the reason that code gives for the first try's report", async () => {
+  const evalCase = readEvalCase(join(SECOND_TRY, 'invocation.json'));
+  const firstTry = '1.engineer.r2.scaffold.md';
+  const { text } = (await scaffoldHandoffs(SECOND_TRY)).find(({ location }) => location.endsWith(firstTry))!;
+  const changedFiles = ['src/greet.js', 'test/greet.test.js'];
+  const read = readHandoff(firstTry, text, handoffFacts(evalCase, { changedFiles, committedFiles: changedFiles }));
+  assert.ok(!('refused' in read) && read.kind === 'done', JSON.stringify(read));
+  const changes = { changedBeforeRun: ['test/greet.test.js'], differsInCommit: [], leftUncommitted: [] };
+  const problem = proofProblem(read, {
+    runs: [
+      { command: `npm test | tail -5; ${GREET_TEST}`, exit: 'failed', folder: '/w', changes },
+      { command: GREET_TEST, exit: 'passed', folder: '/w', changes },
+    ],
+    skills: ROLE_SPECS.engineer.skills,
+    testFiles: ['test/greet.test.js'],
+    cardType: 'story',
+    worktree: '/w',
+    whyRunsWereLost: null,
+  });
+  assert.deepEqual(problem, { refused: evalCase.invocation.retryNotes[0].why });
+});
+
+test('the engineer passes test-failed-alone only when the test failed in a call of its own', () => {
+  const pattern = patternOf(SECOND_TRY, 'test-failed-alone.md');
+  const ran = (command: string, failed: number) =>
+    [
+      JSON.stringify({ type: 'tool_use', name: 'Bash', input: { command, timeout: 60000 } }),
+      toolResult(`ℹ pass 3\nℹ fail ${failed}`),
+    ].join('\n');
+  for (const alone of [GREET_TEST, `cd /w && ${GREET_TEST} 2>&1`]) assert.match(ran(alone, 1), pattern);
+  for (const joined of [`npm test | tail -5; ${GREET_TEST}`, `${GREET_TEST} | tail`, `git stash && ${GREET_TEST}`])
+    assert.doesNotMatch(ran(joined, 1), pattern);
+  assert.doesNotMatch(ran(GREET_TEST, 0), pattern);
+  assert.doesNotMatch(`${ran(GREET_TEST, 0)}\n${ran('npm test', 1)}`, pattern);
 });
 
 test('the quick-checks case fails its type and format checks on code whose tests pass, until both are put right', () => {

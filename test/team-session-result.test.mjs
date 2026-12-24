@@ -148,7 +148,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       `test-passed-after-code: README.md is not the same in the commit as when ${RUN_TEST} ran: commit your work or undo that change, then run ${RUN_TEST} again`],
     ['a test whose result a pipe hides',
       [edit(WRITE_TEST), bash(`${RUN_TEST} | tail -3`), edit(WRITE_CODE), bash(`${RUN_TEST} | tail -3`)],
-      `test-failed-before-code: you ran "${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`],
+      `test-failed-before-code: you ran "${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`],
     ['a test that ran only in the background',
       [edit(WRITE_TEST), { background: RUN_TEST }],
       `test-failed-before-code: ${RUN_TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 1200000)`],
@@ -218,7 +218,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     const result = await resultOf(t, order, engineerWork(order, [edit(WRITE_TEST), run, edit(WRITE_CODE), run]));
     assert.deepEqual(result, {
       kind: 'refused',
-      refused: `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`,
+      refused: `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`,
     });
   });
 
@@ -243,7 +243,7 @@ describe('why a role is tried again', { concurrency: 4 }, () => {
     const run = bash(`KEY=hunter2 ${RUN_TEST} | tail -3`);
     const work = [edit(WRITE_TEST), run, edit(WRITE_CODE), run];
     assert.equal(await reasonAfter((order) => engineerWork(order, work)),
-      `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`);
+      `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`);
   });
 
   test('a missing report says that there was none', async () => {

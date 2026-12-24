@@ -21,6 +21,7 @@ const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 // `cd -` goes to the folder before this one, which the text does not name.
 const LEADING_CD =
   /^cd +(?!["']?-)(?:(["'])(?<quoted>[^"'`$\\!]+)\1|(?<plain>[^\s"'`$\\!&|;<>()*?[\]{}~#]+)) *&&[ \t\n]*/;
+const HERE_DOCUMENT_BODY = /(<<-?\s*(["']?)([\w-]+)\2[^\n]*\n)(?:[\s\S]*?\n)?[ \t]*\3(?=\n|$)/g;
 const HIDING_SIGN = /[`|;&\n\r]|[$<>]\(/;
 const NEGATED = /(?:^|&&|\()\s*!/;
 const WORD_BEFORE = /[^\s;&|()<>`"']$/;
@@ -60,6 +61,10 @@ export function showsOwnResult(written: string, call: CallInFolder, worktree: st
 export function mentions(written: string, logged: string): boolean {
   const around = logged.split(splitFolders(written).text);
   return around.slice(1).some((after, index) => !WORD_BEFORE.test(around[index]) && !WORD_AFTER.test(after));
+}
+
+export function mentionsToRun(written: string, logged: string): boolean {
+  return mentions(written, logged.replace(HERE_DOCUMENT_BODY, '$1'));
 }
 
 export function hidesItsResult(written: string): boolean {

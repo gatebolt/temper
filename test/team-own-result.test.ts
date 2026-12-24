@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hidesItsResult, joinsCommands, mentions, showsOwnResult } from '../lib/team/core/own-result.ts';
+import { hidesItsResult, joinsCommands, mentions, mentionsToRun, showsOwnResult } from '../lib/team/core/own-result.ts';
 
 const TEST = 'node --test a.test.ts';
 const TEST_IN_FOLDER = 'cd a && node --test';
@@ -78,6 +78,23 @@ const MENTIONS: [written: string, logged: string, mentioned: boolean][] = [
 for (const [written, logged, mentioned] of MENTIONS) {
   test(`"${logged}" ${mentioned ? 'mentions' : 'does not mention'} ${written}`, () => {
     assert.equal(mentions(written, logged), mentioned);
+  });
+}
+
+const MENTIONS_TO_RUN: [logged: string, mentioned: boolean][] = [
+  ['npm run lint; npm test', true],
+  ["cat > a.md <<'EOF'\n- npm test — 1 fail\nEOF", false],
+  ["cat > a.md <<'EOF'\nEOF\nnpm test", true],
+  ["cat > a.md <<'EOF'\nnot EOF\nnpm test\nEOF", false],
+  ['cat > a.md <<-EOF\n\t- npm test\n\tEOF', false],
+  ["cat > a.js <<'EOF'\ntest();\nEOF\nnpm test", true],
+  ["cat > a.js <<'EOF' && npm test\ntest();\nEOF", true],
+  ['cat > a.js <<A\nnpm test\nA\ncat > b.js <<B\nnpm test\nB', false],
+];
+
+for (const [logged, mentioned] of MENTIONS_TO_RUN) {
+  test(`${JSON.stringify(logged)} ${mentioned ? 'mentions' : 'does not mention'} npm test as a command to run`, () => {
+    assert.equal(mentionsToRun('npm test', logged), mentioned);
   });
 }
 

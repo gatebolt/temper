@@ -1,5 +1,12 @@
 import type { LoggedCommand } from './logged-commands.ts';
-import { commandInFolder, isSameApartFromFolder, joinsCommands, mentions, showsOwnResult } from './own-result.ts';
+import {
+  commandInFolder,
+  isSameApartFromFolder,
+  joinsCommands,
+  mentions,
+  mentionsToRun,
+  showsOwnResult,
+} from './own-result.ts';
 import * as refusals from './proof-refusals.ts';
 import { proofUnder, testFilesIn } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -93,9 +100,17 @@ function everyCommandShowedItsOwnResult(handoff: DoneHandoff, evidence: Evidence
   });
 }
 
-function whyNotFound(proof: CommandProof, { runs, worktree }: Evidence): string {
-  const closest = runs.findLast((run) => mentions(proof.command, run.command));
-  if (closest === undefined) return refusals.neverRan(proof);
+function whyNotFound(proof: CommandProof, evidence: Evidence): string {
+  const whyNot = whyAnotherRunDoesNotCount(proof, evidence);
+  return whyNot === null ? refusals.neverRan(proof) : refusals.onlyRunDoesNotCount(proof, whyNot);
+}
+
+function whyAnotherRunDoesNotCount(proof: CommandProof, { runs, worktree }: Evidence): string | null {
+  const others = runs.filter(
+    (run) => mentionsToRun(proof.command, run.command) && !mayShowResultOf(proof, run, worktree),
+  );
+  const closest = others.findLast((run) => endedAsItMust(proof, run)) ?? others.at(-1);
+  if (closest === undefined) return null;
   if (closest.folder === null || !isSameApartFromFolder(proof.command, closest.command)) {
     return refusals.resultHidden(proof, closest.command);
   }
@@ -109,7 +124,8 @@ function everyCommandEndedAsItMust(handoff: DoneHandoff, evidence: Evidence): Pr
     const runs = provingRuns(proof, evidence);
     if (proof.mustExit === 'any' || runs.some((run) => run.folder !== null)) return null;
     const unknown = runs.find((run) => run.folder === null);
-    return unknown === undefined ? { refused: refusals.endedWrong(proof, proof.mustExit) } : nothingSaved(unknown);
+    if (unknown !== undefined) return nothingSaved(unknown);
+    return { refused: refusals.endedWrong(proof, proof.mustExit, whyAnotherRunDoesNotCount(proof, evidence)) };
   });
 }
 
@@ -206,12 +222,11 @@ function nothingSaved({ proof, problem }: UnrecordedRun): ProofProblem {
 }
 
 function possibleRuns(proof: CommandProof, { runs, worktree }: Evidence): RunOfProof[] {
-  const { command } = proof;
-  return runs
-    .filter((run) =>
-      run.folder === null ? isSameApartFromFolder(command, run.command) : showsOwnResult(command, run, worktree),
-    )
-    .map((run) => ({ ...run, proof }));
+  return runs.filter((run) => mayShowResultOf(proof, run, worktree)).map((run) => ({ ...run, proof }));
+}
+
+function mayShowResultOf({ command }: CommandProof, run: Run, worktree: string): boolean {
+  return run.folder === null ? isSameApartFromFolder(command, run.command) : showsOwnResult(command, run, worktree);
 }
 
 function provingRuns(proof: CommandProof, evidence: Evidence): RunOfProof[] {

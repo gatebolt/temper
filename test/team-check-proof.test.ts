@@ -152,6 +152,45 @@ refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
   runs: [FAILED_FIRST, run('no-result')],
 });
 
+const JOINED_TO_NPM_TEST = `npm test | tail -5; ${TEST}`;
+const HIDDEN_FAILURE = `you ran "${JOINED_TO_NPM_TEST}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own, with your code undone if you wrote any`;
+refuses(`${FAILED_KEY}: ${HIDDEN_FAILURE}`, {
+  what: 'a test that failed only when joined to another command',
+  runs: [run('failed', { changedBeforeRun: [TEST_FILE] }, JOINED_TO_NPM_TEST)],
+  proof: [TEST_FAILED],
+});
+refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}; ${HIDDEN_FAILURE}`, {
+  what: 'a test that failed only when joined to another command, then passed alone and in a pipe',
+  runs: [
+    run('failed', { changedBeforeRun: [TEST_FILE] }, JOINED_TO_NPM_TEST),
+    PASSED_LAST,
+    run('passed', { changedBeforeRun: [CODE_FILE, TEST_FILE] }, HIDDEN),
+  ],
+  proof: [TEST_FAILED, TEST_PASSED],
+});
+refuses(
+  `${PASSED_KEY}: ${TEST} ${NEVER_PASSED}; you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  { what: 'a test that failed alone, then ran in a pipe', runs: [FAILED_FIRST, run('passed', {}, HIDDEN)] },
+);
+refuses(
+  `${PASSED_KEY}: ${TEST} ${NEVER_PASSED}; ${TEST} ran in /w/a, not in /w: run it in /w, or, unless it is a gate, list it with the folder it ran in`,
+  {
+    what: 'a test that failed here and passed in another folder',
+    runs: [FAILED_FIRST, run('passed', {}, TEST, '/w/a')],
+  },
+);
+
+const WRITES_THE_HANDOFF = `cat > handoff.md <<'EOF'\n${FAILED_KEY}:\n- ${TEST} — 1 fail\nEOF`;
+refuses(`${FAILED_KEY}: ${HIDDEN_FAILURE}`, {
+  what: 'a hidden result, though a later command wrote the handoff that names the test',
+  runs: [run('passed', {}, JOINED_TO_NPM_TEST), run('passed', {}, WRITES_THE_HANDOFF)],
+  proof: [TEST_FAILED],
+});
+refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in a call of its own`, {
+  what: 'a command that is only in the text of a handoff',
+  runs: [run('passed', {}, WRITES_THE_HANDOFF)],
+});
+
 for (const exit of ['passed', 'failed', 'no-result'] as const) {
   accepts({
     what: `evidence that ended as ${exit}`,
