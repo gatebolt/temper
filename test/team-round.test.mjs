@@ -238,7 +238,7 @@ describe("the Architect's design", { concurrency: 4 }, () => {
     const sketch = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
     assert.deepEqual((await play(t, ARCHITECT, { actionsFor: designed(DESIGN, sketch) })).result, {
       kind: 'refused',
-      refused: `architect handoff: the Architect commits nothing outside .scratch/: undo your commit that changed ${CODE}`,
+      refused: `architect handoff: the Architect commits nothing outside .scratch/: undo your changes to ${CODE} with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`,
     });
   });
 
@@ -368,7 +368,7 @@ test('a role that made the git config unsafe gives a broken tool, with secrets r
 describe('a second try', { concurrency: 4 }, () => {
   const strayCommit = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
   const strayRefusal = (role, name) =>
-    `${role} handoff: the ${name} commits nothing outside .scratch/: undo your commit that changed ${CODE}`;
+    `${role} handoff: the ${name} commits nothing outside .scratch/: undo your changes to ${CODE} with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`;
   const thenHandOver = (work) => (order) => [...work, ...exampleSession(order)];
 
   async function playTwice(t, step, { firstActionsFor, ...options }) {

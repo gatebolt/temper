@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { assertStopped, claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
-  BRANCH, closeBuildRigs, COST, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  BRANCH, closeBuildRigs, commit, COST, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 
@@ -93,6 +93,24 @@ describe('the second try', { concurrency: 4 }, () => {
     const leavesFile = [...REFUSED.slice(0, -1), { sh: 'echo x > left.txt' }, DONE];
     const t = await claimed(architects(leavesFile, [{ sh: 'rm left.txt' }, ...GOOD]));
     await t.untilRunning('tech-lead card');
+    assert.deepEqual(rolesThatRan(t), [...TWO_ARCHITECTS, 'tech-lead card']);
+  });
+
+  test('undoes code that is on GitHub already with a new commit, and the card goes on', async () => {
+    const strayCode = [{ sh: 'mkdir -p lib && echo 1 > lib/one.ts && echo 2 > lib/two.ts' }, commit('lib')];
+    const revertIt = { bash: 'git revert --no-edit $(git log -1 --format=%H -- lib/one.ts)' };
+    const t = await claimed(architects(
+      [...SKILLS, ...DESIGN_ONLY, ...strayCode, report(), DONE], [...SKILLS, revertIt, report(), DONE],
+    ));
+    const libOnGithub = () => git(t.host.remote, 'ls-tree', '-r', '--name-only', BRANCH, 'lib');
+    await untilBetweenTries(t);
+    await t.build.backUp();
+    assert.equal(libOnGithub(), 'lib/one.ts\nlib/two.ts');
+    assert.match(notAccepted(t).join('\n'), /undo your changes to lib\/one\.ts, lib\/two\.ts with a new commit, such as git revert <commit>/);
+    await t.untilRunning('tech-lead card');
+    await t.build.backUp();
+    assert.equal(libOnGithub(), '');
+    assert.deepEqual(t.needsYou(), []);
     assert.deepEqual(rolesThatRan(t), [...TWO_ARCHITECTS, 'tech-lead card']);
   });
 

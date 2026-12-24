@@ -317,7 +317,8 @@ test('a reviewer that committed a file of the range it reviewed is refused', () 
     '',
   ].join('\n');
   const handoff = keptHandoff(repo, '1.reviewer.r1.eval-reviewer.md', text);
-  const problem = 'the Reviewer commits nothing outside .scratch/: undo your commit that changed src/greet.js';
+  const problem =
+    'the Reviewer commits nothing outside .scratch/: undo your changes to src/greet.js with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already';
   assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), {
     lines: [`${handoff}: reviewer handoff: ${problem}`],
     refused: true,

@@ -206,7 +206,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       ...loadSkills('check'), ...GATES.map(bash), deleteTracked, ...handOver(order, checkHandoff),
     ]), {
       kind: 'refused',
-      refused: 'check handoff: the Check commits nothing outside .scratch/: undo your commit that changed README.md',
+      refused: 'check handoff: the Check commits nothing outside .scratch/: undo your changes to README.md with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 
@@ -543,7 +543,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     };
     assertAccepted(await resultWith([]), 'investigator');
     assert.deepEqual(await resultWith([edit('echo more >> README.md'), bash(COMMIT_ALL)]), {
-      kind: 'refused', refused: 'investigator handoff: the Investigator commits nothing outside .scratch/: undo your commit that changed README.md',
+      kind: 'refused', refused: 'investigator handoff: the Investigator commits nothing outside .scratch/: undo your changes to README.md with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 
@@ -556,7 +556,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     const fixItself = [edit('echo fixed >> export.sh'), bash(COMMIT_ALL)];
     assert.deepEqual(await resultOf(t, order, [...loadSkills('reviewer'), ...fixItself, ...handOver(order, text)]), {
       kind: 'refused',
-      refused: 'reviewer handoff: the Reviewer commits nothing outside .scratch/: undo your commit that changed export.sh',
+      refused: 'reviewer handoff: the Reviewer commits nothing outside .scratch/: undo your changes to export.sh with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 

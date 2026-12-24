@@ -209,7 +209,7 @@ for (const [role, name, workKeys] of [
   ['tech-lead', 'Tech lead', ['points: 3', PLAN, 'tasks: 2']],
 ] satisfies [Role, string, string[]][]) {
   const committedCode = { ...facts, committedFiles: ['lib/csv.ts'] };
-  const refused = `${role} handoff: the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`;
+  const refused = `${role} handoff: the ${name} commits nothing outside .scratch/: undo your changes to lib/csv.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`;
 
   test(`${name}: a report that comes with committed code is refused`, () => {
     const text = handoff(...startLines(role), ...workKeys);

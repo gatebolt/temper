@@ -390,7 +390,7 @@ for (const [role, name, lines, note] of [
     assertRefused(
       read(role, lines, { note, committedFiles: ['lib/csv.ts'] }),
       role,
-      `the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`,
+      `the ${name} commits nothing outside .scratch/: undo your changes to lib/csv.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`,
     );
   });
 }

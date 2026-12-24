@@ -92,10 +92,11 @@ for (const role of ROLES.filter((each) => !MAY_COMMIT_FILES.includes(each))) {
     ['question', handoff(...startLines(role, { to }), 'question: which port?'), facts, 'card'],
     ['stuck', handoff(...startLines(role), 'command: pnpm install', 'stuck: boom'), facts, 'card'],
   ] satisfies [string, string, HandoffFacts, TaskRef][]) {
-    test(`${role}: a ${kind} handoff that comes with a stray commit is refused, naming the file`, () => {
-      const read = readHandoff(`${task}.${role}.r1.a1b2.md`, text, { ...itsFacts, committedFiles: ['lib/stray.ts'] });
+    test(`${role}: a ${kind} handoff that comes with a stray commit is refused, naming every file`, () => {
+      const committedFiles = ['lib/stray.ts', 'lib/other.ts'];
+      const read = readHandoff(`${task}.${role}.r1.a1b2.md`, text, { ...itsFacts, committedFiles });
       assert.deepEqual(read, {
-        refused: `${role} handoff: the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed lib/stray.ts`,
+        refused: `${role} handoff: the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your changes to lib/stray.ts, lib/other.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`,
       });
     });
   }

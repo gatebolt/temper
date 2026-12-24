@@ -36,7 +36,9 @@ const MAY_COMMIT_FILES: readonly Role[] = ['engineer', 'tech-writer'];
 
 export function strayCommitProblem(role: Role, committedFiles: readonly string[]): string | null {
   if (committedFiles.length === 0 || MAY_COMMIT_FILES.includes(role)) return null;
-  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed ${committedFiles[0]}`;
+  const howToUndo =
+    'with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already';
+  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your changes to ${committedFiles.join(', ')} ${howToUndo}`;
 }
 
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {
