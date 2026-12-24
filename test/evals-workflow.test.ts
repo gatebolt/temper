@@ -11,13 +11,11 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (...path: string[]) => readFileSync(join(ROOT, ...path), 'utf8');
 
 type Step = { name?: string; id?: string; if?: string; uses?: string; run?: string; env?: Record<string, unknown> };
-type Job = { if?: string; env?: Record<string, string>; steps: Step[] };
+type Job = { if?: string | boolean; env?: Record<string, string>; steps: Step[] };
 const yaml = createRequire(import.meta.url)('js-yaml');
 const workflow = () =>
   yaml.load(read('.github', 'workflows', 'evals.yml')) as {
     on: {
-      pull_request: { branches: string[] };
-      push: { branches: string[] };
       workflow_dispatch: { inputs: { case: { required: boolean } } };
     };
     concurrency: Record<string, string | boolean>;
@@ -35,18 +33,16 @@ const stepNamed = (name: string) => {
   return step;
 };
 
-test('the evals run on every pull request, on main and by hand', () => {
-  const { on } = workflow();
-  assert.deepEqual(on.pull_request.branches, ['**']);
-  assert.deepEqual(on.push.branches, ['main']);
-  assert.equal(on.workflow_dispatch.inputs.case.required, false);
+test('the workflow is disabled: only a person can start it, and then its job never runs', () => {
+  assert.deepEqual(Object.keys(workflow().on), ['workflow_dispatch']);
+  assert.deepEqual(Object.keys(workflow().jobs), ['evals']);
+  assert.equal(job().if, false);
 });
 
-test('a pull request from a fork skips the evals', () => {
-  assert.equal(
-    job().if,
-    "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
-  );
+test('the workflow says first that it is disabled, and points to the local command', () => {
+  const opening = read('.github', 'workflows', 'evals.yml').split('\nname:')[0];
+  assert.match(opening, /^# DISABLED/);
+  assert.match(opening, /pnpm evals/);
 });
 
 test('CI and releases do not wait for the evals', () => {
