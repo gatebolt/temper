@@ -4,7 +4,7 @@ import {
   isSameApartFromFolder,
   joinsCommands,
   mentions,
-  mentionsToRun,
+  runsAsCommand,
   showsOwnResult,
 } from './own-result.ts';
 import * as refusals from './proof-refusals.ts';
@@ -101,21 +101,36 @@ function everyCommandShowedItsOwnResult(handoff: DoneHandoff, evidence: Evidence
 }
 
 function whyNotFound(proof: CommandProof, evidence: Evidence): string {
-  const whyNot = whyAnotherRunDoesNotCount(proof, evidence);
-  return whyNot === null ? refusals.neverRan(proof) : refusals.onlyRunDoesNotCount(proof, whyNot);
+  const closest =
+    closestRun(proof, uncountedRuns(proof, evidence)) ??
+    evidence.runs.findLast((run) => mentions(proof.command, run.command));
+  return closest === undefined
+    ? refusals.neverRan(proof)
+    : refusals.noRunCounts(proof, whyNotCounted(proof, closest, evidence));
 }
 
-function whyAnotherRunDoesNotCount(proof: CommandProof, { runs, worktree }: Evidence): string | null {
-  const others = runs.filter(
-    (run) => mentionsToRun(proof.command, run.command) && !mayShowResultOf(proof, run, worktree),
+function whyEndedWrong(proof: CommandProof, mustExit: 'fail' | 'pass', evidence: Evidence): string {
+  const mayHaveEndedAsItMust = uncountedRuns(proof, evidence).filter(
+    (run) => endedAsItMust(proof, run) || !isSameApartFromFolder(proof.command, run.command),
   );
-  const closest = others.findLast((run) => endedAsItMust(proof, run)) ?? others.at(-1);
-  if (closest === undefined) return null;
-  if (closest.folder === null || !isSameApartFromFolder(proof.command, closest.command)) {
-    return refusals.resultHidden(proof, closest.command);
+  const closest = closestRun(proof, mayHaveEndedAsItMust);
+  return refusals.endedWrong(proof, mustExit, closest === undefined ? null : whyNotCounted(proof, closest, evidence));
+}
+
+function uncountedRuns(proof: CommandProof, { runs, worktree }: Evidence): Run[] {
+  return runs.filter((run) => runsAsCommand(proof.command, run.command) && !mayShowResultOf(proof, run, worktree));
+}
+
+function closestRun(proof: CommandProof, runs: readonly Run[]): Run | undefined {
+  return runs.findLast((run) => endedAsItMust(proof, run)) ?? runs.at(-1);
+}
+
+function whyNotCounted(proof: CommandProof, run: Run, { worktree }: Evidence): string {
+  if (run.folder === null || !isSameApartFromFolder(proof.command, run.command)) {
+    return refusals.resultHidden(proof, run.command);
   }
   const given = commandInFolder(proof.command, worktree);
-  const found = commandInFolder(closest.command, closest.folder);
+  const found = commandInFolder(run.command, run.folder);
   return refusals.ranInAnotherFolder(proof, found.folder, given.folder);
 }
 
@@ -125,7 +140,7 @@ function everyCommandEndedAsItMust(handoff: DoneHandoff, evidence: Evidence): Pr
     if (proof.mustExit === 'any' || runs.some((run) => run.folder !== null)) return null;
     const unknown = runs.find((run) => run.folder === null);
     if (unknown !== undefined) return nothingSaved(unknown);
-    return { refused: refusals.endedWrong(proof, proof.mustExit, whyAnotherRunDoesNotCount(proof, evidence)) };
+    return { refused: whyEndedWrong(proof, proof.mustExit, evidence) };
   });
 }
 

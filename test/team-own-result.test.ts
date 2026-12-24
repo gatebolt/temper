@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hidesItsResult, joinsCommands, mentions, mentionsToRun, showsOwnResult } from '../lib/team/core/own-result.ts';
+import { hidesItsResult, joinsCommands, mentions, runsAsCommand, showsOwnResult } from '../lib/team/core/own-result.ts';
 
 const TEST = 'node --test a.test.ts';
 const TEST_IN_FOLDER = 'cd a && node --test';
@@ -81,20 +81,26 @@ for (const [written, logged, mentioned] of MENTIONS) {
   });
 }
 
-const MENTIONS_TO_RUN: [logged: string, mentioned: boolean][] = [
+const RUNS_AS_COMMAND: [logged: string, runs: boolean][] = [
+  ['npm test | tail', true],
   ['npm run lint; npm test', true],
-  ["cat > a.md <<'EOF'\n- npm test — 1 fail\nEOF", false],
-  ["cat > a.md <<'EOF'\nEOF\nnpm test", true],
-  ["cat > a.md <<'EOF'\nnot EOF\nnpm test\nEOF", false],
-  ['cat > a.md <<-EOF\n\t- npm test\n\tEOF', false],
-  ["cat > a.js <<'EOF'\ntest();\nEOF\nnpm test", true],
-  ["cat > a.js <<'EOF' && npm test\ntest();\nEOF", true],
-  ['cat > a.js <<A\nnpm test\nA\ncat > b.js <<B\nnpm test\nB', false],
+  ['npm run lint|npm test', true],
+  ['cd "my app" && npm test | tail', true],
+  ['CI=1 NAME="a b" npm test | tail', true],
+  ['(npm test); echo $?', true],
+  ["bash <<'EOF'\nnpm test\nEOF", true],
+  ['echo "npm test" && npm test | tail', true],
+  ['timeout 60 npm test', false],
+  ['npm test-all; echo done', false],
+  ['echo "- npm test — 1 fail" >> h.md', false],
+  ['git commit -m "fix; npm test passes"', false],
+  ["git commit -m 'fix\n\nnpm test passes'", false],
+  ["cat > h.md <<'EOF'\n- npm test — 1 fail\nEOF", false],
 ];
 
-for (const [logged, mentioned] of MENTIONS_TO_RUN) {
-  test(`${JSON.stringify(logged)} ${mentioned ? 'mentions' : 'does not mention'} npm test as a command to run`, () => {
-    assert.equal(mentionsToRun('npm test', logged), mentioned);
+for (const [logged, runs] of RUNS_AS_COMMAND) {
+  test(`${JSON.stringify(logged)} ${runs ? 'runs' : 'does not run'} npm test as a command`, () => {
+    assert.equal(runsAsCommand('npm test', logged), runs);
   });
 }
 

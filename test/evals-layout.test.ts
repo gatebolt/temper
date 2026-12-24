@@ -194,8 +194,14 @@ test('the engineer passes test-failed-alone only when the test failed in a call 
       JSON.stringify({ type: 'tool_use', name: 'Bash', input: { command, timeout: 60000 } }),
       toolResult(`ℹ pass 3\nℹ fail ${failed}`),
     ].join('\n');
-  for (const alone of [GREET_TEST, `cd /w && ${GREET_TEST} 2>&1`]) assert.match(ran(alone, 1), pattern);
-  for (const joined of [`npm test | tail -5; ${GREET_TEST}`, `${GREET_TEST} | tail`, `git stash && ${GREET_TEST}`])
+  const oneTest = 'node --test --test-name-pattern="empty name" test/greet.test.js';
+  for (const alone of [GREET_TEST, `cd "/my w" && ${GREET_TEST} 2>&1`, oneTest]) assert.match(ran(alone, 1), pattern);
+  for (const joined of [
+    `npm test | tail -5; ${GREET_TEST}`,
+    `node --test\n${GREET_TEST}`,
+    `${GREET_TEST} | tail`,
+    `git stash && ${GREET_TEST}`,
+  ])
     assert.doesNotMatch(ran(joined, 1), pattern);
   assert.doesNotMatch(ran(GREET_TEST, 0), pattern);
   assert.doesNotMatch(`${ran(GREET_TEST, 0)}\n${ran('npm test', 1)}`, pattern);

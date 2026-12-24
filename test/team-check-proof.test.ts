@@ -180,16 +180,56 @@ refuses(
   },
 );
 
-const WRITES_THE_HANDOFF = `cat > handoff.md <<'EOF'\n${FAILED_KEY}:\n- ${TEST} — 1 fail\nEOF`;
-refuses(`${FAILED_KEY}: ${HIDDEN_FAILURE}`, {
-  what: 'a hidden result, though a later command wrote the handoff that names the test',
-  runs: [run('passed', {}, JOINED_TO_NPM_TEST), run('passed', {}, WRITES_THE_HANDOFF)],
+const ALSO_NAMES_THE_TEST = [
+  `git commit -m "fix: make ${TEST} pass"`,
+  `git commit -m "fix: a comma\n\n${TEST} passes"`,
+  `echo "- ${TEST} — 1 fail" >> h.md`,
+  `grep -nE "lint|${TEST}" .scratch/plan.md`,
+  `cat > handoff.md <<'EOF'\n${FAILED_KEY}:\n- ${TEST} — 1 fail\nEOF`,
+].map((command) => run('passed', {}, command));
+const HIDDEN_RUN = run('passed', {}, HIDDEN);
+const HIDDEN_PASS = `you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`;
+for (const other of ALSO_NAMES_THE_TEST) {
+  const later = JSON.stringify(other.command);
+  refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}; ${HIDDEN_PASS}`, {
+    what: `a test that failed alone and ran in a pipe, then ${later}`,
+    runs: [FAILED_FIRST, HIDDEN_RUN, other],
+  });
+  refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
+    what: `a test that only failed, then ${later}`,
+    runs: [FAILED_FIRST, other],
+  });
+  refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}; ${HIDDEN_PASS}, with your code undone if you wrote any`, {
+    what: `a test that ran in a pipe and passed alone, then ${later}`,
+    runs: [HIDDEN_RUN, PASSED_LAST, other],
+    proof: [TEST_FAILED],
+  });
+  refuses(`${PASSED_KEY}: ${HIDDEN_PASS}`, {
+    what: `a test that ran only in a pipe, then ${later}`,
+    runs: [HIDDEN_RUN, other],
+  });
+}
+refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
+  what: 'a test that failed here and in another folder',
+  runs: [FAILED_FIRST, run('failed', {}, TEST, '/w/a')],
+});
+refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}`, {
+  what: 'a test that passed here and in another folder',
+  runs: [PASSED_LAST, run('passed', {}, TEST, '/w/a')],
   proof: [TEST_FAILED],
 });
-refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in a call of its own`, {
-  what: 'a command that is only in the text of a handoff',
-  runs: [run('passed', {}, WRITES_THE_HANDOFF)],
-});
+refuses(
+  `${PASSED_KEY}: ${TEST} ran in /w/a, not in /w: run it in /w, or, unless it is a gate, list it with the folder it ran in`,
+  {
+    what: 'a test that failed in another folder only, then a commit that names it',
+    runs: [run('failed', {}, TEST, '/w/a'), ALSO_NAMES_THE_TEST[0]],
+  },
+);
+const WRAPPED = `timeout 60 ${TEST}`;
+refuses(
+  `${PASSED_KEY}: you ran "${WRAPPED}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  { what: 'a test that ran only inside another command', runs: [run('passed', {}, WRAPPED)] },
+);
 
 for (const exit of ['passed', 'failed', 'no-result'] as const) {
   accepts({

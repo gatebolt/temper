@@ -29,7 +29,7 @@ export function ranInAnotherFolder({ command }: CommandProof, found: string, giv
   return `${command} ran in ${found}, not in ${given}: run it in ${given}, or, unless it is a gate, list it with the folder it ran in`;
 }
 
-export function onlyRunDoesNotCount({ key }: CommandProof, whyNot: string): string {
+export function noRunCounts({ key }: CommandProof, whyNot: string): string {
   return `${key}: ${whyNot}`;
 }
 

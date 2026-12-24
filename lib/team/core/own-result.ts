@@ -21,10 +21,12 @@ const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 // `cd -` goes to the folder before this one, which the text does not name.
 const LEADING_CD =
   /^cd +(?!["']?-)(?:(["'])(?<quoted>[^"'`$\\!]+)\1|(?<plain>[^\s"'`$\\!&|;<>()*?[\]{}~#]+)) *&&[ \t\n]*/;
-const HERE_DOCUMENT_BODY = /(<<-?\s*(["']?)([\w-]+)\2[^\n]*\n)(?:[\s\S]*?\n)?[ \t]*\3(?=\n|$)/g;
 const HIDING_SIGN = /[`|;&\n\r]|[$<>]\(/;
 const NEGATED = /(?:^|&&|\()\s*!/;
 const WORD_BEFORE = /[^\s;&|()<>`"']$/;
+const QUOTED = /\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g;
+// A quote left over is still open, so what follows it is text.
+const COMMAND_COMES_NEXT = /^(?:[^"']*[;&|(\n])?[ \t]*(?:\w+=[^\s"']*[ \t]+)*$/;
 const WORD_AFTER = /^[^\s;&|()<>`"']/;
 
 function withoutRedirect(command: string): string {
@@ -63,8 +65,13 @@ export function mentions(written: string, logged: string): boolean {
   return around.slice(1).some((after, index) => !WORD_BEFORE.test(around[index]) && !WORD_AFTER.test(after));
 }
 
-export function mentionsToRun(written: string, logged: string): boolean {
-  return mentions(written, logged.replace(HERE_DOCUMENT_BODY, '$1'));
+export function runsAsCommand(written: string, logged: string): boolean {
+  const { text } = splitFolders(written);
+  const around = logged.split(text);
+  return around.slice(1).some((after, index) => {
+    const before = around.slice(0, index + 1).join(text);
+    return COMMAND_COMES_NEXT.test(before.replace(QUOTED, 'quoted')) && !WORD_AFTER.test(after);
+  });
 }
 
 export function hidesItsResult(written: string): boolean {
