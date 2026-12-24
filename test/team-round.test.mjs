@@ -9,7 +9,7 @@ import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { orderRound, resultOfRound, secondTry } from '../lib/team/round.ts';
 import { isUnaccepted, whyTryAgain } from '../lib/team/session-result.ts';
-import { cardRepo, git } from './helpers/card-repo.mjs';
+import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
 import { closeRoleRigs, ended, openRoleRigs, RESULT, rig } from './helpers/role-rig.mjs';
@@ -36,6 +36,7 @@ const bash = (command) => ({ bash: command });
 const COMMIT = "git -c core.hooksPath=/dev/null commit -qm 'work'";
 const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
 const commitOnly = (...files) => bash(`git add -f ${files.join(' ')} && ${COMMIT}`);
+const MERGE_MAIN = bash('git -c core.hooksPath=/dev/null merge -q --no-edit origin/main');
 const loadSkills = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
 const handOver = ({ invocation }, text) => {
   const file = handoffPathFor(invocation);
@@ -89,7 +90,7 @@ const passing = (report) => report
 const passingSession = sessionWith((order) => passing(exampleFor(order)));
 
 function cardAtWork() {
-  const { ctx } = cardRepo();
+  const { ctx, pushFiles } = cardRepo();
   const names = cardNames({ ticket: 'KAN-12', title: 'Export csv' });
   const worktree = makeWorktree(ctx, names);
   const t = rig({ repo: { clone: ctx.clone, worktree: worktree.path } });
@@ -99,7 +100,12 @@ function cardAtWork() {
   const card = {
     ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null,
   };
-  return { ...t, worktree, card };
+  const pushToMain = (files) => {
+    pushFiles(files);
+    ctx.host.fetch();
+    ctx.host.fetchInto(ctx.clone);
+  };
+  return { ...t, worktree, card, pushToMain };
 }
 
 function play(t, step, options = {}) {
@@ -479,6 +485,26 @@ test('a role that made the git config unsafe gives a broken tool, with secrets r
   assert.doesNotMatch(result.reason, /hunter2/);
 });
 
+test('an Engineer who solves a conflict by merging main is not refused for the files of main', async () => {
+  const t = cardAtWork();
+  commitFiles(t.worktree.path, { [CODE]: 'export const mine = 1;\n', [TEST]: "import '../lib/export/csv.ts';\n" });
+  t.pushToMain({ [CODE]: 'export const theirs = 1;\n', 'lib/from-main.ts': 'export {};\n' });
+  const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 }, reason: 'conflict', files: [CODE] };
+  const { result } = await play(t, { ...ENGINEER, round: 2, note }, {
+    card: { ...t.card, designFiles: [CODE, TEST] },
+    plan: [TASK],
+    actionsFor: (order) => [
+      ...loadSkills('engineer'),
+      { sh: '! git merge -q origin/main' },
+      writeFile(CODE, 'export const mine = 1;\nexport const theirs = 1;'),
+      commitOnly(CODE),
+      bash(`node --test ${TEST}`),
+      ...handOver(order, exampleFor(order, 3)),
+    ],
+  });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+});
+
 describe('a second try', { concurrency: 4 }, () => {
   const strayCommit = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
   const strayRefusal = (role, name) =>
@@ -566,6 +592,20 @@ describe('a second try', { concurrency: 4 }, () => {
         ...loadSkills('engineer'), ...testFirst(CODE, TEST), ...handOver(order, 'half a report'),
       ],
       actionsFor: (order) => [...loadSkills('engineer'), ...handOver(order, exampleFor(order))],
+    });
+    assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+  });
+
+  test('does not count what main brought in during the first one as its own', async () => {
+    const t = cardAtWork();
+    t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
+    const { second } = await playTwice(t, ENGINEER, {
+      card: { ...t.card, designFiles: [CODE, TEST] },
+      plan: [TASK],
+      firstActionsFor: (order) => [
+        ...loadSkills('engineer'), MERGE_MAIN, ...testFirst(CODE, TEST), ...handOver(order, 'half a report'),
+      ],
+      actionsFor: (order) => handOver(order, exampleFor(order)),
     });
     assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
   });

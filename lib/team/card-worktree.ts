@@ -33,6 +33,8 @@ export type CardWorktree = {
   clearScratch(): void;
   read(file: string): string | null;
   files(): Set<string>;
+  // The newest main commit in the branch. The mirror says what main is, as a role can move the clone's refs.
+  mainInBranch(): string;
 };
 
 type WorktreeGit = (...args: string[]) => string;
@@ -77,6 +79,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
   const git: WorktreeGit = (...args) => runGit(['-C', worktree.path, ...args], { maxBuffer: Infinity });
   const gitAsUser: WorktreeGit = (...args) => git(...userIdentity(ctx.clone), ...args);
   const isOnBranch = () => git('branch', '--show-current').trim() === branch;
+  const mainInBranch = () => git('merge-base', 'HEAD', fetchedMain(ctx)).trim();
   const refuseUnsafeCommit = () => {
     refuseUnsafe();
     if (!isOnBranch()) throw new Error(`${worktree.path} is not on ${branch}`);
@@ -118,7 +121,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     },
     clearScratch() {
       refuseUnsafeCommit();
-      const base = git('merge-base', 'HEAD', fetchedMain(ctx)).trim();
+      const base = mainInBranch();
       if (git('diff-tree', '--ignore-submodules=none', base, 'HEAD', '--', SCRATCH) === '') return;
       stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
@@ -130,6 +133,10 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     files() {
       refuseUnsafe();
       return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', 'HEAD')));
+    },
+    mainInBranch() {
+      refuseUnsafe();
+      return mainInBranch();
     },
   };
 }

@@ -40,6 +40,7 @@ export type Round = {
   step: RoleStep;
   order: RoleOrder;
   startCommit: string;
+  mainAtStart: string;
   filesAtStart: ReadonlySet<string>;
   failedTries: readonly FailedTry[]; // oldest first
 };
@@ -56,6 +57,7 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
     step,
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit: worktree.head(),
+    mainAtStart: worktree.mainInBranch(),
     filesAtStart: worktree.files(),
     failedTries: [],
   };
@@ -94,7 +96,8 @@ export function resultOfRound(
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const result = readSessionResult(options, round.order, ended, factsOf(card, round, plan));
+    const facts = factsOf(card, round, plan, worktree.mainInBranch());
+    const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
     const planning = readPlanning(card, round, result.handoff, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
@@ -151,11 +154,13 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
 
 function factsOf(
   card: CardOnTeam,
-  { step, startCommit, failedTries }: Round,
+  { step, startCommit, mainAtStart, failedTries }: Round,
   plan: readonly PlanTask[] | null,
+  mainNow: string,
 ): RoundFacts {
   return {
     startCommit,
+    main: { atStart: mainAtStart, now: mainNow },
     earlierSessionIds: failedTries.map(({ sessionId }) => sessionId),
     criteria: card.criteria,
     designFiles: card.designFiles,

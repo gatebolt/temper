@@ -410,6 +410,7 @@ const OPERATIONS = {
   clearScratch: (worktree) => worktree.clearScratch(),
   read: (worktree) => worktree.read('README.md'),
   files: (worktree) => worktree.files(),
+  mainInBranch: (worktree) => worktree.mainInBranch(),
 };
 
 test('a clone or worktree whose config names a program, or that reads its config elsewhere, is refused', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { committedFile } from '../lib/team/card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from '../lib/team/core/card-files.ts';
@@ -75,6 +75,7 @@ const git = (t, ...args) => hermeticGit(['-C', t.worktree, ...args]).trim();
 const startCommitOf = (t) => git(t, 'rev-parse', 'HEAD');
 
 function commitFile(t, file) {
+  mkdirSync(dirname(join(t.worktree, file)), { recursive: true });
   writeFileSync(join(t.worktree, file), 'new\n');
   hermeticGit(['-C', t.worktree, 'add', file]);
   hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', t.worktree, 'commit', '-qm', 'one file']);
@@ -82,7 +83,10 @@ function commitFile(t, file) {
 }
 
 function roundOf(startCommit, facts = {}) {
-  return { startCommit, earlierSessionIds: [], criteria: ['C1'], designFiles: null, testFiles: [TEST], ...facts };
+  return {
+    startCommit, main: { atStart: startCommit, now: startCommit }, earlierSessionIds: [], criteria: ['C1'],
+    designFiles: null, testFiles: [TEST], ...facts,
+  };
 }
 
 async function resultOf(t, order, actions, facts) {
@@ -473,6 +477,41 @@ describe('a session that did not end well has died, whatever it handed over', { 
     const session = await endAfter([RESULT]);
     assert.deepEqual(session.end.exit, { code: 0, signal: null });
     died({ ...session, end: { ...session.end, stoppedByWatcher: true } });
+  });
+});
+
+describe('an Engineer who merged main', { concurrency: 4 }, () => {
+  const MERGE = bash('git -c core.hooksPath=/dev/null merge -q --no-edit main');
+
+  function resultWithMain(work) {
+    const t = rig({ files: FILES });
+    const atStart = startCommitOf(t);
+    const now = commitFile({ worktree: join(t.worktree, '..', '..', '..') }, 'lib/from-main.sh');
+    const order = t.orderFor();
+    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST] });
+  }
+
+  test('may do so before the test that must fail first', async () => {
+    assertAccepted(await resultWithMain([MERGE, ...TEST_FIRST]));
+  });
+
+  test('is refused for its own code before that test', async () => {
+    const { kind, refused } = await resultWithMain([MERGE, edit(WRITE_TEST), edit(WRITE_CODE), bash(RUN_TEST), bash(COMMIT_ALL)]);
+    assert.equal(kind, 'refused');
+    assert.doesNotMatch(refused, /from-main/);
+  });
+
+  test('is refused for its own file outside the design', async () => {
+    const outside = edit(write('lib/other.sh', 'true'));
+    assert.deepEqual(await resultWithMain([MERGE, outside, ...TEST_FIRST]), {
+      kind: 'refused', refused: 'engineer handoff: lib/other.sh is outside the design: ask the Architect',
+    });
+  });
+
+  test('is refused when it did so after the tests passed, as they did not run on what it hands over', async () => {
+    const { kind, refused } = await resultWithMain([...TEST_FIRST, MERGE]);
+    assert.equal(kind, 'refused');
+    assert.match(refused, /from-main/);
   });
 });
 

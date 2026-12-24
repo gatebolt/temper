@@ -22,6 +22,7 @@ import type {
   StuckHandoff,
   UnacceptedReport,
 } from './core/types.ts';
+import { ownChanges, type MainInBranch } from './own-changes.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
@@ -30,6 +31,7 @@ import { changesBetween, readSnapshots, type FileChange, type Snapshot } from '.
 export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
+  main: MainInBranch;
   earlierSessionIds: readonly string[]; // oldest first
   criteria: string[];
   designFiles: string[] | null;
@@ -117,7 +119,7 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
 
 function filesOf(session: Session): Pick<HandoffFacts, 'changedFiles' | 'committedFiles'> {
   const { invocation, worktree, round } = session;
-  const committedFiles = namesOf(changesBetween(worktree, round.startCommit, 'HEAD'));
+  const committedFiles = namesOf(ownChanges(worktree, { from: round.startCommit, to: 'HEAD' }, round.main));
   if (invocation.reviewRange === null) return { changedFiles: committedFiles, committedFiles };
   const [from, to] = invocation.reviewRange.split('..');
   return { changedFiles: namesOf(changesBetween(worktree, from, to)), committedFiles };
@@ -208,7 +210,7 @@ function runOf(
 }
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {
-  const sinceStart = changesBetween(worktree, round.startCommit, tree);
+  const sinceStart = ownChanges(worktree, { from: round.startCommit, to: tree }, round.main);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));
