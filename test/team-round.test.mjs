@@ -8,7 +8,7 @@ import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { orderRound, resultOfRound, secondTry } from '../lib/team/round.ts';
-import { whyTryAgain } from '../lib/team/session-result.ts';
+import { isUnaccepted, whyTryAgain } from '../lib/team/session-result.ts';
 import { cardRepo, git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -373,8 +373,8 @@ describe('a second try', { concurrency: 4 }, () => {
 
   async function playTwice(t, step, { firstActionsFor, ...options }) {
     const first = await playRound(t, orderRound(t.card, step, t.worktree), { ...options, actionsFor: firstActionsFor });
+    assert.ok(isUnaccepted(first.result), JSON.stringify(first.result));
     const why = whyTryAgain(first.result);
-    assert.notEqual(why, null, JSON.stringify(first.result));
     return { first, why, second: await playRound(t, secondTry(first.round, why, t.worktree), options) };
   }
 
@@ -495,6 +495,6 @@ describe('a second try', { concurrency: 4 }, () => {
     const { result } = await play(cardAtWork(), ENGINEER, { plan: [TASK], actionsFor });
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
     assert.equal(result.handoff.kind, 'stuck');
-    assert.equal(whyTryAgain(result), null);
+    assert.equal(isUnaccepted(result), false);
   });
 });

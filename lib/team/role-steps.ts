@@ -23,7 +23,7 @@ import type { SessionEnded } from './role-session.ts';
 import { resultOfRound, workerOf, type CardOnTeam, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
-import { reasonOf, whyTryAgain } from './session-result.ts';
+import { isUnaccepted, reasonOf, whyTryAgain } from './session-result.ts';
 
 export type RoleWork = {
   o: CycleOptions;
@@ -100,8 +100,8 @@ function verdictOn(
   errorText: string,
   branch: string,
 ): Pick<EndedRole, 'problem' | 'tryAgain'> {
+  if (!isUnaccepted(result)) return { problem: stopAfter(step, result, errorText, branch), tryAgain: null };
   const why = whyTryAgain(result);
-  if (why === null) return { problem: stopAfter(step, result, errorText, branch), tryAgain: null };
   if (failedTries.length === 0) return { problem: null, tryAgain: why };
   const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
   return { problem: refusedTwice(roleAtWork({ ...step, round: ONLY_ROUND }), tries, branch), tryAgain: null };
@@ -115,7 +115,6 @@ export async function saveRole(
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
-  const whyNotAccepted = whyTryAgain(result);
   const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
   await ticket.write(
     roleEnded(ticket.story(), {
@@ -125,7 +124,7 @@ export async function saveRole(
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,
       ending: [
-        ...(whyNotAccepted === null ? [] : [notAcceptedLine(whyNotAccepted)]),
+        ...(isUnaccepted(result) ? [notAcceptedLine(whyTryAgain(result))] : []),
         ...sessionEnding({ ...ended, temperVersion: m.version }),
       ],
       links,

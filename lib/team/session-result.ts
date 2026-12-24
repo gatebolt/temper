@@ -19,6 +19,7 @@ import type {
   Refusal,
   SessionResult,
   StuckHandoff,
+  UnacceptedReport,
 } from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -54,9 +55,12 @@ export function readSessionResult(
   }
 }
 
-export function whyTryAgain(result: SessionResult): string | null {
-  if (result.kind === 'no-handoff') return 'it ended without writing a report';
-  return result.kind === 'refused' ? result.refused : null;
+export function isUnaccepted(result: SessionResult): result is UnacceptedReport {
+  return result.kind === 'refused' || result.kind === 'no-handoff';
+}
+
+export function whyTryAgain(report: UnacceptedReport): string {
+  return report.kind === 'refused' ? report.refused : 'it ended without writing a report';
 }
 
 export function brokenTool(err: unknown, options: ResultOptions): SessionResult {

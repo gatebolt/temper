@@ -5,7 +5,7 @@ import { fencedText } from '../markdown.ts';
 import { partyInWords, roleAtWork } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
-import type { DoneHandoff, FailedTry, Handoff, SessionResult } from '../types.ts';
+import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
 import { ONLY_ROUND, type RoleStep } from './next-step.ts';
 
 const MOST_POINTS = 5;
@@ -41,7 +41,7 @@ const ALREADY_IN_PROGRESS: NeedsYou = {
 
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
-export function stopAfter(step: RoleStep, result: SessionResult, errorText: string, branch: string): NeedsYou | null {
+export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
   const happened = whatWentWrong(roleAtWork({ ...step, round: ONLY_ROUND }), result, errorText);
   return happened === null ? null : stopped(happened, branch);
 }
@@ -173,14 +173,10 @@ function notYet(what: string, ticket: string): NeedsYou {
   };
 }
 
-function whatWentWrong(who: string, result: SessionResult, errorText: string): string | null {
+function whatWentWrong(who: string, result: SettledResult, errorText: string): string | null {
   switch (result.kind) {
     case 'accepted':
       return problemReported(who, result.handoff);
-    // The role gets one more try, and `refusedTwice` tells of both.
-    case 'refused':
-    case 'no-handoff':
-      return null;
     case 'broken-tool':
       return withDetails(`${who} ended, but temper could not check its report`, [result.reason]);
     case 'died':

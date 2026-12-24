@@ -9,7 +9,7 @@ import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { repoFileOf, sourcesIn } from '../lib/team/core/sources.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
-import { readSessionResult, whyTryAgain } from '../lib/team/session-result.ts';
+import { isUnaccepted, readSessionResult, whyTryAgain } from '../lib/team/session-result.ts';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
 import { hermeticGit } from './helpers/hermetic.mjs';
@@ -243,22 +243,22 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
 });
 
 describe('why a role is tried again', { concurrency: 4 }, () => {
-  const reasonAfter = async (actionsFor) => {
+  const resultAfter = async (actionsFor) => {
     const t = rig({ files: FILES });
     t.secrets.push('hunter2');
     const order = t.orderFor();
-    return whyTryAgain(await resultOf(t, order, actionsFor(order)));
+    return resultOf(t, order, actionsFor(order));
   };
 
   test('a refused report gives the refusal, with a secret in it redacted', async () => {
     const run = bash(`KEY=hunter2 ${RUN_TEST} | tail -3`);
     const work = [edit(WRITE_TEST), run, edit(WRITE_CODE), run];
-    assert.equal(await reasonAfter((order) => engineerWork(order, work)),
+    assert.equal(whyTryAgain(await resultAfter((order) => engineerWork(order, work))),
       `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`);
   });
 
   test('a missing report says that there was none', async () => {
-    assert.equal(await reasonAfter(() => TEST_FIRST), 'it ended without writing a report');
+    assert.equal(whyTryAgain(await resultAfter(() => TEST_FIRST)), 'it ended without writing a report');
   });
 
   for (const [what, actionsFor] of [
@@ -267,7 +267,7 @@ describe('why a role is tried again', { concurrency: 4 }, () => {
     ['a broken tool', (order) => [...engineerWork(order), { transcript: null }]],
   ]) {
     test(`${what} gives no reason to try again`, async () => {
-      assert.equal(await reasonAfter(actionsFor), null);
+      assert.equal(isUnaccepted(await resultAfter(actionsFor)), false);
     });
   }
 });

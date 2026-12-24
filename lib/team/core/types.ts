@@ -65,12 +65,10 @@ export type DoneHandoff = HandoffStart & {
 export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; error: string; commit: string | null };
 export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
-export type SessionResult =
-  | { kind: 'accepted'; handoff: Handoff }
-  | { kind: 'refused'; refused: string }
-  | { kind: 'no-handoff' }
-  | { kind: 'broken-tool'; reason: string }
-  | { kind: 'died' };
+export type UnacceptedReport = { kind: 'refused'; refused: string } | { kind: 'no-handoff' };
+export type SettledResult =
+  { kind: 'accepted'; handoff: Handoff } | { kind: 'broken-tool'; reason: string } | { kind: 'died' };
+export type SessionResult = SettledResult | UnacceptedReport;
 export type FailedTry = { sessionId: string; why: string };
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
