@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Board, Card } from './board.ts';
-import { compareWithMain, type Check } from './githost/checks.ts';
+import { compareWithMain, type FailedCheck } from './githost/checks.ts';
 import type { GitHost } from './githost/github.ts';
 import { deleteBranch, removeWorktree, userIdentity } from './land.ts';
 import { statePaths } from './paths.ts';
@@ -91,8 +91,8 @@ function mainIsIn(mirror: string, main: string, branch: string) {
 const mainCommit = (mirror: string, main: string) =>
   runGit(['--git-dir', mirror, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${main}^{commit}`]).trim();
 
-const logOf = (host: GitHost, { name, loggedIn }: Check) =>
-  (loggedIn === null ? `(GitHub has no log of ${name})` : host.runLog(loggedIn));
+const logOf = (host: GitHost, { name, jobId }: FailedCheck) =>
+  (jobId === null ? `(GitHub has no log of ${name})` : host.jobLog(jobId));
 
 // Merges origin/<main> into the PR's branch, in a scratch clone fetched from the host's mirror, so nothing a card
 // wrote in the clone reaches the push. Returns 'current', 'updated', or the files in conflict.
@@ -225,7 +225,8 @@ export async function upkeepPr({
     const endOf = (log: string) => redact(log, withJsonForms(secrets())).slice(-CI_LOG_KEPT);
     // A comment of its own, as NEEDS YOU keeps the start of a long text.
     const showLog = (log: string) => board.comment(card.id, `CI failed:\n\n${fenced(log)}`);
-    const compared = compareWithMain(host.namedChecks(head), host.namedChecks(mainCommit(host.mirror, main)));
+    const failed = host.failedChecks(head);
+    const compared = compareWithMain(failed, host.ciFor(failed, mainCommit(host.mirror, main)));
     if (compared.kind === 'none-failed') return 'waiting';
     if (compared.kind === 'main-goes-on') {
       // So that checks that pass by then make it ready to merge again.

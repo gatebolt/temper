@@ -77,7 +77,9 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
     const t = await withCheck(RED_ON_BOTH, [RED], [blockingCheck(RED)]);
     await t.untilRunning('engineer 1');
     t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
-    await t.pollUntil(() => rolesThatRan(t).includes('engineer card'), 'the fix');
+    const said = new Set();
+    await t.pollUntil(() => said.add(now(t)) && rolesThatRan(t).includes('engineer card'), 'the fix');
+    assert.equal(said.has(LOOKS_AT_MAIN), false);
     assert.equal(lookedAtMain(t), false);
   });
 

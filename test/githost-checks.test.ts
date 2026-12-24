@@ -1,65 +1,58 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checksOf, compareWithMain, type Check, type Job, type WorkflowRun } from '../lib/githost/checks.ts';
+import {
+  compareWithMain,
+  failedChecksOf,
+  type Ci,
+  type FailedCheck,
+  type Job,
+  type WorkflowRun,
+} from '../lib/githost/checks.ts';
 
-const ended = (name: string, conclusion: string): Job => ({ name, status: 'completed', conclusion });
+const ended = (name: string, conclusion: string, id = 1): Job => ({ id, name, status: 'completed', conclusion });
 const GOING_ON = { status: 'in_progress', conclusion: null };
 
 function runOf(changes: Partial<WorkflowRun>): WorkflowRun {
-  return { id: 1, workflow_id: 1, name: 'CI', event: 'push', status: 'completed', conclusion: 'failure', ...changes };
+  const started = { run_started_at: '2026-12-24T10:00:00Z' };
+  return { id: 1, workflow_id: 7, event: 'push', status: 'completed', conclusion: 'failure', ...started, ...changes };
 }
 
-const namesAndBuckets = (checks: Check[]) => checks.map(({ name, bucket }) => [name, bucket]);
+const failedIn = (ci: Ci) => failedChecksOf(ci, (id) => `Workflow ${id}`);
+const onlyRun = (run: WorkflowRun, ...jobs: Job[]): Ci => ({ runs: [{ run, jobs }], statuses: [] });
+const TEST: FailedCheck = { name: 'Workflow 7 / test', workflowId: 7, job: 'test', jobId: 1 };
+const EXTERNAL = { context: 'ci/ext', state: 'failure' };
 
-test('a failed run gives each of its jobs, named as GitHub shows them', () => {
-  const jobs = [ended('test', 'failure'), ended('build', 'success'), ended('other', 'cancelled')];
-  assert.deepEqual(namesAndBuckets(checksOf([{ run: runOf({}), jobs }], [])), [
-    ['CI / test', 'fail'],
-    ['CI / build', 'pass'],
-    ['CI / other', 'skipping'],
-  ]);
+test('each failed job of a failed run is a failed check, and a job that GitHub cancelled is not', () => {
+  const ci = onlyRun(runOf({}), ended('test', 'failure'), ended('build', 'success'), ended('other', 'cancelled'));
+  assert.deepEqual(failedIn(ci), [TEST]);
 });
 
 test('a run that failed with no failed job, as one that could not start, is a check itself', () => {
-  const run = runOf({ conclusion: 'startup_failure' });
-  assert.deepEqual(namesAndBuckets(checksOf([{ run, jobs: [] }], [])), [['CI', 'fail']]);
+  const failed = failedIn(onlyRun(runOf({ conclusion: 'startup_failure' })));
+  assert.deepEqual(failed, [{ name: 'Workflow 7', workflowId: 7, job: null, jobId: null }]);
+  assert.equal(compareWithMain(failed, onlyRun(runOf({ conclusion: 'startup_failure' }))).kind, 'fails-too');
+  assert.equal(compareWithMain(failed, onlyRun(runOf({}), ended('test', 'failure'))).kind, 'card-only');
 });
 
-test('a run that goes on is a check too, as GitHub may not list all of its jobs yet', () => {
-  const checks = checksOf([{ run: runOf(GOING_ON), jobs: [ended('test', 'failure')] }], []);
-  assert.deepEqual(namesAndBuckets(checks), [
-    ['CI / test', 'fail'],
-    ['CI', 'pending'],
-  ]);
+test('a run that goes on has no failed check yet, though one of its jobs has failed', () => {
+  assert.deepEqual(failedIn(onlyRun(runOf(GOING_ON), ended('test', 'failure'))), []);
+  assert.deepEqual(compareWithMain([], onlyRun(runOf({}))), { kind: 'none-failed' });
 });
 
-test('a commit status is a check by its context', () => {
-  const statuses = [
-    { context: 'ci/ext', state: 'error' },
-    { context: 'ci/slow', state: 'pending' },
-  ];
-  assert.deepEqual(namesAndBuckets(checksOf([], statuses)), [
-    ['ci/ext', 'fail'],
-    ['ci/slow', 'pending'],
-  ]);
+test('one check that is red on main is enough, though main is still at the other one', () => {
+  const failed = [TEST, ...failedIn({ runs: [], statuses: [EXTERNAL] })];
+  const main = onlyRun(runOf(GOING_ON));
+  assert.deepEqual(compareWithMain(failed, { ...main, statuses: [EXTERNAL] }), { kind: 'fails-too', check: failed[1] });
+  assert.deepEqual(compareWithMain(failed, main), { kind: 'main-goes-on', check: TEST });
 });
 
-const redTest = checksOf([{ run: runOf({}), jobs: [ended('test', 'failure')] }], []);
-
-test('one red check of two on main is enough, though main is still at the other one', () => {
-  const card = [...redTest, ...checksOf([], [{ context: 'ci/ext', state: 'failure' }])];
-  const main = checksOf([{ run: runOf(GOING_ON), jobs: [] }], [{ context: 'ci/ext', state: 'failure' }]);
-  assert.deepEqual(compareWithMain(card, main), { kind: 'fails-too', check: card[1] });
-  assert.deepEqual(compareWithMain(redTest, main), { kind: 'main-goes-on', check: redTest[0] });
+test('a job of the same name in another workflow is another check', () => {
+  assert.deepEqual(compareWithMain([TEST], onlyRun(runOf({ workflow_id: 8 }), ended('test', 'failure'))), {
+    kind: 'card-only',
+  });
 });
 
-test('a check of the same job name in another workflow is another check', () => {
-  const main = checksOf([{ run: runOf({ name: 'Nightly' }), jobs: [ended('test', 'failure')] }], []);
-  assert.deepEqual(compareWithMain(redTest, main), { kind: 'card-only' });
-});
-
-test('a job that failed in a run that goes on counts on main, and not yet on the card, as it has no log', () => {
-  const goesOn = checksOf([{ run: runOf(GOING_ON), jobs: [ended('test', 'failure')] }], []);
-  assert.deepEqual(compareWithMain(redTest, goesOn), { kind: 'fails-too', check: redTest[0] });
-  assert.deepEqual(compareWithMain(goesOn, redTest), { kind: 'none-failed' });
+test('a job that has failed counts on main though its run goes on', () => {
+  const main = onlyRun(runOf(GOING_ON), ended('test', 'failure'));
+  assert.deepEqual(compareWithMain([TEST], main), { kind: 'fails-too', check: TEST });
 });

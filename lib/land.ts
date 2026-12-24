@@ -211,8 +211,8 @@ async function redGateRefusal(land: Land, gate: RedGate, whose: string) {
   const main = land.main as string;
   const what = gate.hasTimedOut ? `timed out${whose}: ${gate.command}` : `failed${whose}: ${withItsError(gate)}`;
   const failed = redact(`gate ${what}`, withJsonForms(land.secrets()));
-  await land.tell(land.card, looksAtMain(main));
-  const stop = stopForMain(await askMain(land, main, [gate.command]), { main, failed });
+  const sayIt = () => land.tell(land.card, looksAtMain(main));
+  const stop = stopForMain(await askMain(land, main, [gate.command], sayIt), { main, failed });
   if (stop !== null) return new Refusal(stop.reason, stop.whatToDo);
   return new Refusal(failed, stopped, { reason: 'land-failed', detail: failed });
 }

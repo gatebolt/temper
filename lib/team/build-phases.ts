@@ -7,14 +7,16 @@ import { folderInTheWay, makeWorktree, type CardWorktree } from './card-worktree
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
-import { stopForMain } from './core/decisions/main-gates.ts';
+import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
+import type { MainQuestion } from './main-question.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
-import { redacted } from './session-result.ts';
+import { reasonOf, redacted } from './session-result.ts';
 import { startFix } from './start-fix.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
@@ -126,9 +128,11 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
 async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {
   const { o, ticket, branch, onTeam, progress } = build;
   const { base: main } = onTeam;
-  await ticket.tryToWrite(looksAtMain(main));
-  const answer = phase.question.poll();
-  if (answer === 'running') return { phase, changes: { atWork: phase.question } };
+  const answer = answerOf(phase.question, o);
+  if (answer === 'running') {
+    if (phase.question.isAtTheGates()) await ticket.tryToWrite(looksAtMain(main));
+    return { phase, changes: { atWork: phase.question } };
+  }
   const stop = stopForMain(answer, { main, failed: `gate failed: ${phase.failed}` });
   if (stop !== null) {
     return blocked(stop.whatToDo(withDetails('The Check found a gate that fails', [stop.reason]), branch));
@@ -136,6 +140,16 @@ async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<
   const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
   return { phase: { kind: 'between', lastAtWork: phase.lastAtWork } };
+}
+
+// What would fail at every poll, as a mirror to be repaired, is an answer too: the card then says which gate failed.
+function answerOf(question: MainQuestion, o: CycleOptions): 'running' | MainAnswer {
+  try {
+    return question.poll();
+  } catch (err) {
+    if (failureForTheWatcher(err) !== null) throw err;
+    return { kind: 'could-not-run', why: reasonOf(err, o) };
+  }
 }
 
 async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Advance> {

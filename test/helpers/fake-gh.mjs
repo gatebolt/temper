@@ -62,6 +62,15 @@ else if (a === 'api') {
   // state.commits[sha]: { checks, runs, statuses } of a commit that is no pull request's head, such as main's.
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha) ?? state.commits?.[sha];
   const everyRun = [...state.prs, ...Object.values(state.commits ?? {})].flatMap(({ runs = [] }) => runs);
+  // A list comes in pages of per_page, 30 when it is not given: only the first, unless gh is asked for them all.
+  const inPages = (key, list) => {
+    const size = Number(new URLSearchParams(b.split('?')[1]).get('per_page') ?? 30);
+    const pages = [{ [key]: list.slice(0, size) }];
+    for (let at = size; at < list.length; at += size) pages.push({ [key]: list.slice(at, at + size) });
+    if (!argv.includes('--paginate')) out(pages[0]);
+    else if (argv.includes('--slurp')) out(pages);
+    else pages.forEach(out);
+  };
   if (route[0] === 'pulls') {
     const p = state.prs.find((x) => x.number === Number(route[1]));
     if (opt('--method') === 'PATCH') {
@@ -69,17 +78,23 @@ else if (a === 'api') {
       save();
     } else out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
   } else if (route[0] === 'actions' && route[3] === 'jobs') {
-    out({ jobs: everyRun.find(({ id }) => id === Number(route[2]))?.jobs ?? [] });
+    inPages('jobs', everyRun.find(({ id }) => id === Number(route[2]))?.jobs ?? []);
+  } else if (route[0] === 'actions' && route[1] === 'workflows') {
+    out({ id: Number(route[2]), name: state.workflows?.[route[2]] ?? 'CI ' + route[2] });
   } else if (route[0] === 'actions') {
     const p = bySha(new URLSearchParams(b.split('?')[1]).get('head_sha'));
-    out({ workflow_runs: (p?.checks ?? []).map((bucket, i) => ({ id: i + 1, workflow_id: i + 1, name: 'CI ' + (i + 1), event: 'pull_request',
-      status: RUN[bucket][0], conclusion: RUN[bucket][1] })).concat(p?.runs ?? []) });
+    const runs = (p?.checks ?? []).map((bucket, i) => ({ id: i + 1, workflow_id: i + 1, name: 'CI ' + (i + 1), event: 'pull_request',
+      status: RUN[bucket][0], conclusion: RUN[bucket][1] })).concat(p?.runs ?? []);
+    inPages('workflow_runs', runs.map((r) => ({ run_started_at: new Date(r.id * 1000).toISOString(), ...r })));
   } else if (route[0] === 'commits') {
-    out({ statuses: bySha(route[1])?.statuses ?? [] });
+    inPages('statuses', bySha(route[1])?.statuses ?? []);
   } else { process.stderr.write('fake gh: unsupported api ' + b + '\\n'); process.exit(2); }
 } else if (a === 'run' && b === 'list') {
   out(runsOf(state.runs[opt('--branch')]).slice(0, Number(opt('--limit')))
     .map((r) => ({ databaseId: r.id, conclusion: r.conclusion, headSha: r.headSha ?? '' })));
+} else if (a === 'run' && b === 'view' && opt('--job')) {
+  // state.jobLogs[id]: the log of one job.
+  out(state.jobLogs[opt('--job')]);
 } else if (a === 'run' && b === 'view') {
   const run = Object.values(state.runs).flatMap(runsOf).find((r) => String(r.id) === argv[2]);
   out(run.log);

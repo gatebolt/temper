@@ -280,10 +280,13 @@ describe('a check that failed on the pull request', () => {
   const ended = (name, conclusion) => ({ name, status: 'completed', conclusion });
   const goingOn = (name) => ({ name, status: 'in_progress', conclusion: null });
   const FAILED_RUN = 77;
-  const runOf = (id, workflow, jobs) => {
+  const WORKFLOWS = { 1: 'CI', 2: 'Style' };
+  const runOf = (id, workflow, given, changes = {}) => {
+    const jobs = given.map((job, i) => ({ id: id * 1000 + i, ...job }));
     const outcome = jobs.some(({ status }) => status !== 'completed') ? goingOn(workflow)
       : ended(workflow, jobs.some(({ conclusion }) => conclusion === 'failure') ? 'failure' : 'success');
-    return { id, workflow_id: workflow, event: 'push', jobs, ...outcome };
+    const workflowId = Number(Object.keys(WORKFLOWS).find((key) => WORKFLOWS[key] === workflow));
+    return { id, workflow_id: workflowId, event: 'push', jobs, ...outcome, ...changes };
   };
   const setMain = (t, commit) => t.setGh({ commits: { [t.onRemote('refs/heads/main')]: commit } });
 
@@ -292,7 +295,7 @@ describe('a check that failed on the pull request', () => {
     const t = await setup({ column: 'In Review', phase: 'review' });
     t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('build', 'success')]),
       runOf(79, 'Style', [ended('lint', 'failure')])] });
-    t.setGh({ runs: { [t.branch]: [
+    t.setGh({ workflows: WORKFLOWS, jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong', 79000: 'lint\tstep\tFAIL: a long line' }, runs: { [t.branch]: [
       { id: 79, log: 'lint\tstep\tFAIL: a long line', headSha: HEAD }, { id: FAILED_RUN, log: 'test\tstep\tFAIL: thing is wrong', headSha: HEAD },
     ] } });
     setMain(t, main);
@@ -329,7 +332,7 @@ describe('a check that failed on the pull request', () => {
     const runs = (id) => [{ ...runOf(id, 'CI', []), conclusion: 'startup_failure' }];
     t.setPr({ runs: runs(FAILED_RUN) });
     setMain(t, { runs: runs(5) });
-    await assertBlockedFor({ ...t, upkeep: () => t.upkeep({ host: { ...t.host, runLog: () => assert.fail('asked for a log') } }) }, 'CI');
+    await assertBlockedFor({ ...t, upkeep: () => t.upkeep({ host: { ...t.host, jobLog: () => assert.fail('asked for a log') } }) }, 'CI');
   });
 
   test('and on main too is followed again once main is right and the card is back In Progress', async () => {
@@ -368,6 +371,61 @@ describe('a check that failed on the pull request', () => {
     });
   }
 
+  test('is the same check on main though each run has a title of its own', async () => {
+    const title = (name) => ({ name });
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [goingOn('build')], title('#11 main'))] });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure')], title('#12 add thing'))] });
+    assert.equal(await t.upkeep(), 'waiting');
+    assert.match(t.told.at(-1), /^the check CI \/ test failed/);
+    setMain(t, { runs: [runOf(5, 'CI', [ended('test', 'failure')], title('#11 main'))] });
+    await assertBlockedFor(t, 'CI / test');
+  });
+
+  const hundred = (make) => Array.from({ length: 100 }, (_, i) => make(i));
+  const manyJobs = hundred((i) => ended(`shard ${i}`, 'success'));
+
+  test('is another one than the check that is red on main, also when both are past the first page of jobs', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [...manyJobs, ended('deploy', 'failure')])] });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [...manyJobs, ended('test', 'failure')])] });
+    assert.equal(await t.upkeep(), 'fixing');
+  });
+
+  test('is found on main past the first page of its runs, and of its statuses', async () => {
+    const others = hundred((i) => runOf(100 + i, 'Style', [ended('lint', 'success')]));
+    const t = await withRedJobs({ runs: [...others, runOf(5, 'CI', [ended('test', 'failure')])] });
+    await assertBlockedFor(t, 'CI / test');
+    await fake.close();
+    const status = (context, state) => ({ context, state });
+    const other = await withRedJobs({});
+    other.setPr({ runs: [], statuses: [status('ci/ext', 'failure')] });
+    setMain(other, { statuses: [...hundred((i) => status(`ci/${i}`, 'success')), status('ci/ext', 'failure')] });
+    await assertBlockedFor(other, 'ci/ext');
+  });
+
+  const NIGHTLY = { event: 'schedule' };
+  for (const [what, runs, then] of [
+    ['passed in a newer run of another kind', [runOf(6, 'CI', [ended('test', 'success')], NIGHTLY), runOf(5, 'CI', [ended('test', 'failure')])], 'fixing'],
+    ['failed in a newer run of another kind', [runOf(6, 'CI', [ended('test', 'failure')], NIGHTLY), runOf(5, 'CI', [ended('test', 'success')])], 'blocked'],
+    ['passed when the older run was started again', [runOf(6, 'CI', [ended('test', 'failure')], NIGHTLY),
+      runOf(5, 'CI', [ended('test', 'success')], { run_started_at: '2030-01-01T00:00:00Z' })], 'fixing'],
+    ['was skipped in the newer run, and failed before', [runOf(6, 'CI', [ended('test', 'skipped')], NIGHTLY), runOf(5, 'CI', [ended('test', 'failure')])], 'blocked'],
+  ]) {
+    test(`is ${then} when it ${what} on main`, async () => {
+      const t = await withRedJobs({ runs });
+      assert.equal(await t.upkeep(), then);
+    });
+  }
+
+  test('shows its own log, though another job of the same run failed too', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')])] });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('zip', 'failure')])] });
+    t.setGh({ runs: { [t.branch]: { id: FAILED_RUN, headSha: HEAD, log: 'test\tstep\tFAIL: thing is wrong\nzip\tstep\tFAIL: no space' } } });
+    await assertBlockedFor(t, 'CI / test');
+    const log = t.comments().find((text) => text.includes('CI failed:'));
+    assert.match(log, /FAIL: thing is wrong\n```/);
+    assert.doesNotMatch(log, /no space/);
+  });
+
   test('and passes when it is run again, while temper waits for main, is ready to merge', async () => {
     const t = await withRedJobs({ runs: [runOf(5, 'CI', [goingOn('test')])] });
     assert.equal(await t.upkeep(), 'waiting');
@@ -379,11 +437,11 @@ describe('a check that failed on the pull request', () => {
   test('is looked at again at the next poll when GitHub does not answer about main', async () => {
     const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')])] });
     const main = t.onRemote('refs/heads/main');
-    const namedChecks = (sha) => {
-      if (sha === main) throw new HostError(new Error('HTTP 502'));
-      return t.host.namedChecks(sha);
+    const ciFor = (checks, sha) => {
+      assert.equal(sha, main);
+      throw new HostError(new Error('HTTP 502'));
     };
-    await assert.rejects(t.upkeep({ host: { ...t.host, namedChecks } }), { name: 'HostError' });
+    await assert.rejects(t.upkeep({ host: { ...t.host, ciFor } }), { name: 'HostError' });
     assert.deepEqual(t.sent, []);
     await assertBlockedFor(t, 'CI / test');
   });

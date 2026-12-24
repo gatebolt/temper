@@ -524,7 +524,7 @@ test('github host: checks reads actions runs and commit statuses on the head com
   assert.equal(host.checks(host.headSha(7)), 'red');
   for (const argv of calls()) assert.equal(argv[0], 'api', JSON.stringify(argv));
   assert.ok(calls().some((argv) => argv[1] === `repos/o/r/actions/runs?head_sha=${sha}&per_page=100`));
-  assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status`));
+  assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status?per_page=100`));
 });
 
 test('github host: checks reads only the newest run of each workflow, and headSha refuses a pr with no head commit', () => {
@@ -541,24 +541,37 @@ test('github host: checks reads only the newest run of each workflow, and headSh
   assert.throws(() => host.headSha(7), { name: 'HostError', message: /no head commit/ });
 });
 
-test('github host: namedChecks reads the jobs of the runs that did not pass, on a commit without a pull request too', () => {
+test('github host: failed checks have their workflow\'s own name, and main is asked about those workflows only', () => {
   const sha = 'd'.repeat(40);
-  const run = (id, name, conclusion, jobs) => ({ id, workflow_id: id, name, event: 'push', status: 'completed', conclusion, jobs });
-  const job = (name, conclusion) => ({ name, status: 'completed', conclusion });
-  const { host, calls } = ghFixture({ commits: { [sha]: {
-    runs: [run(3, 'CI', 'failure', [job('test', 'failure'), job('build', 'success')]), run(4, 'Docs', 'success', [job('docs', 'success')])],
+  const run = (id, workflow, conclusion, jobs) => (
+    { id, workflow_id: workflow, name: `#${id} a title`, event: 'push', status: 'completed', conclusion, jobs });
+  const job = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion });
+  const { host, calls } = ghFixture({ workflows: { 1: 'CI', 2: 'Docs' }, commits: { [sha]: {
+    runs: [run(3, 1, 'failure', [job(31, 'test', 'failure'), job(32, 'build', 'success')]), run(4, 2, 'success', [job(41, 'docs', 'success')])],
     statuses: [{ context: 'ci/ext', state: 'success' }],
   } } });
-  assert.deepEqual(host.namedChecks(sha).map(({ name, bucket }) => [name, bucket]),
-    [['CI / test', 'fail'], ['CI / build', 'pass'], ['Docs', 'pass'], ['ci/ext', 'pass']]);
-  assert.deepEqual(calls().filter(([, route]) => route.includes('/jobs')).map(([, route]) => route), ['repos/o/r/actions/runs/3/jobs?per_page=100']);
-  assert.deepEqual(host.namedChecks('e'.repeat(40)), []);
+  const failed = host.failedChecks(sha);
+  assert.deepEqual(failed, [{ name: 'CI / test', workflowId: 1, job: 'test', jobId: 31 }]);
+  const { runs, statuses } = host.ciFor(failed, sha);
+  assert.deepEqual(runs.map((found) => [found.run.id, found.jobs.length]), [[3, 2]]);
+  assert.equal(statuses.length, 1);
+  assert.ok(!calls().some(([, route]) => route.includes('actions/runs/4/')));
+  assert.deepEqual(host.failedChecks('e'.repeat(40)), []);
 });
 
-test('github host: runLog returns the end of the log of that run', () => {
+test('github host: checks reads every page of runs and statuses', () => {
+  const { host, setState } = ghFixture();
+  setState({ prs: [pr({ checks: [...Array(100).fill('pass'), 'fail'] })] });
+  assert.equal(host.checks(host.headSha(7)), 'red');
+  const statuses = [...Array.from({ length: 100 }, (_, i) => ({ context: `c${i}`, state: 'success' })), { context: 'last', state: 'failure' }];
+  setState({ prs: [pr({ statuses })] });
+  assert.equal(host.checks(host.headSha(7)), 'red');
+});
+
+test('github host: jobLog returns the end of the log of that job', () => {
   const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
-  const { host } = ghFixture({ runs: { 'feat/x': [{ id: 43, log: 'another' }, { id: 42, log }] } });
-  const tail = host.runLog(42).split('\n');
+  const { host } = ghFixture({ jobLogs: { 42: log, 43: 'another' } });
+  const tail = host.jobLog(42).split('\n');
   assert.deepEqual([tail.length, tail.at(-1)], [200, 'line 300']);
 });
 

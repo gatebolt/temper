@@ -5,11 +5,16 @@ import { GATES_COMMAND } from '../scratch-gates.ts';
 import type { Options } from '../watch/types.ts';
 import type { MainAnswer } from './core/decisions/main-gates.ts';
 
-export type MainQuestion = { poll(): 'running' | MainAnswer; stop(): Promise<void>; running(): boolean };
+export type MainQuestion = {
+  poll(): 'running' | MainAnswer;
+  isAtTheGates(): boolean;
+  stop(): Promise<void>;
+  running(): boolean;
+};
 type Asked = { card: Card; host: GitHost; main: string; failed: readonly string[] };
 type State =
   | { kind: 'not-asked' }
-  | { kind: 'running' }
+  | { kind: 'running'; isAtTheGates: boolean }
   | { kind: 'answered'; answer: MainAnswer }
   | { kind: 'failed'; err: unknown };
 
@@ -21,7 +26,7 @@ export function questionToMain(o: Options, { card, host, main, failed }: Asked):
   let settled: Promise<void> = Promise.resolve();
 
   function ask(): void {
-    state = { kind: 'running' };
+    state = { kind: 'running', isAtTheGates: false };
     const runner = {
       card,
       host,
@@ -33,7 +38,10 @@ export function questionToMain(o: Options, { card, host, main, failed }: Asked):
       secrets: o.secrets,
       say: (line: string) => o.post(`${card.ticket} ${line}`),
     };
-    settled = askMain(runner, main, failed).then(
+    const beforeTheyRun = () => {
+      state = { kind: 'running', isAtTheGates: true };
+    };
+    settled = askMain(runner, main, failed, beforeTheyRun).then(
       (answer) => {
         state = { kind: 'answered', answer };
       },
@@ -52,6 +60,7 @@ export function questionToMain(o: Options, { card, host, main, failed }: Asked):
       state = { kind: 'not-asked' };
       throw err;
     },
+    isAtTheGates: () => state.kind === 'running' && state.isAtTheGates,
     async stop() {
       stopping.abort();
       await settled;

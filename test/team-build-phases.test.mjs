@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MirrorRefusal } from '../lib/githost/github.ts';
 import { advance } from '../lib/team/build-phases.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
@@ -61,4 +62,18 @@ test('a card that must ask the user is Blocked with what was tried, with secrets
 
 test('STATUS says that the user is asked next', () => {
   assert.equal(turnInWords({ kind: 'ask-user', what: 'It failed', tried: ['once'] }), 'temper asks you how to go on');
+});
+
+test('a mirror that must be repaired before main can be asked Blocks the card, with the gate that failed', async () => {
+  const question = {
+    poll: () => {
+      throw new MirrorRefusal('/mirrors/o/r.git', 'has a grafts file');
+    },
+    isAtTheGates: () => false,
+  };
+  const phase = { kind: 'asking-main', question, failed: 'pnpm test', lastAtWork: 'the Check' };
+  const ticket = { tryToWrite: async () => true };
+  const { changes } = await advance({ ...buildWith([]), phase, ticket }, {});
+  const text = needsYouText(changes.ending.needs);
+  assert.match(text, /gate failed: pnpm test\ntemper cannot tell whether it fails on main too, .*mirror \/mirrors\/o\/r\.git has a grafts file; remove the mirror/);
 });

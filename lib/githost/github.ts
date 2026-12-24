@@ -11,7 +11,8 @@ import { githubRepoOf } from '../board.ts';
 import { mirrorDir } from '../paths.ts';
 import { UPLOAD_PACK, runGit, safeGitEnv } from '../safe-git.ts';
 import {
-  checksOf, ciOutcome, newestRuns, runBucket, statusBucket, type Check, type Job, type Status, type WorkflowRun,
+  ciOutcome, failedChecksOf, newestRuns, runBucket, statusBucket,
+  type Ci, type FailedCheck, type Job, type Status, type WorkflowRun,
 } from './checks.ts';
 
 const CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'];
@@ -162,10 +163,11 @@ export type GitHost = {
   markDraft(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(headSha: string): 'red' | 'pending' | 'green' | 'none';
-  namedChecks(sha: string): Check[];
+  failedChecks(sha: string): FailedCheck[];
+  ciFor(checks: FailedCheck[], sha: string): Ci;
   headSha(number: number | string): string;
   failedLog(branch: string, headSha: string): string;
-  runLog(id: number): string;
+  jobLog(id: number): string;
 };
 
 export function githubHost({
@@ -264,17 +266,18 @@ export function githubHost({
 
   // CI on a commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read): a fine-grained
   // token can't be given the Checks permission `gh pr checks` needs.
-  const ciOn = (sha: string) => {
-    const { workflow_runs: runs = [] } = json<{ workflow_runs?: WorkflowRun[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
-    const { statuses = [] } = json<{ statuses?: Status[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
-    return { runs: newestRuns(runs), statuses };
-  };
-  const jobsOf = ({ id }: WorkflowRun) =>
-    json<{ jobs: Job[] }>(['api', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`]).jobs;
-  const runLog = (id: number) => {
-    const log = run(['run', 'view', String(id), '--repo', repo, '--log-failed']);
-    return log.split('\n').slice(-LOG_LINES).join('\n');
-  };
+  const everyPage = <T>(route: string) => json<T[]>(['api', route, '--paginate', '--slurp']);
+  const runsOn = (sha: string) =>
+    everyPage<{ workflow_runs?: WorkflowRun[] }>(`repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`)
+      .flatMap(({ workflow_runs: runs = [] }) => runs);
+  const statusesOn = (sha: string) =>
+    everyPage<{ statuses?: Status[] }>(`repos/${repo}/commits/${sha}/status?per_page=100`)
+      .flatMap(({ statuses = [] }) => statuses);
+  const withJobs = (run: WorkflowRun) => ({ run,
+    jobs: everyPage<{ jobs: Job[] }>(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`).flatMap(({ jobs }) => jobs) });
+  const workflowName = (id: number) => json<{ name: string }>(['api', `repos/${repo}/actions/workflows/${id}`]).name;
+  const endOfLog = (args: string[]) =>
+    run(['run', 'view', ...args, '--repo', repo, '--log-failed']).split('\n').slice(-LOG_LINES).join('\n');
 
   return {
     repo,
@@ -349,14 +352,16 @@ export function githubHost({
       return mapped as 'open' | 'merged' | 'closed';
     },
     checks(sha: string) {
-      const { runs, statuses } = ciOn(sha);
-      return ciOutcome([...runs.map(runBucket), ...statuses.map(statusBucket)]);
+      return ciOutcome([...newestRuns(runsOn(sha)).map(runBucket), ...statusesOn(sha).map(statusBucket)]);
     },
-    // Each check by its name. A run that passed is one check, as its jobs can't have failed.
-    namedChecks(sha: string) {
-      const { runs, statuses } = ciOn(sha);
-      const withJobs = runs.map((r) => ({ run: r, jobs: ['fail', 'pending'].includes(runBucket(r)) ? jobsOf(r) : [] }));
-      return checksOf(withJobs, statuses);
+    failedChecks(sha: string) {
+      const failed = newestRuns(runsOn(sha)).filter((r) => runBucket(r) === 'fail');
+      return failedChecksOf({ runs: failed.map(withJobs), statuses: statusesOn(sha) }, workflowName);
+    },
+    // What another commit's CI says of the same checks: every run of their workflows, and every status.
+    ciFor(checks: FailedCheck[], sha: string) {
+      const isSameWorkflow = (r: WorkflowRun) => checks.some(({ workflowId }) => workflowId === r.workflow_id);
+      return { runs: runsOn(sha).filter(isSameWorkflow).map(withJobs), statuses: statusesOn(sha) };
     },
     // The newest failed run of that commit: with several workflows the newest run is often one that passed.
     failedLog(branch: string, headSha: string) {
@@ -364,8 +369,8 @@ export function githubHost({
         '--json', 'databaseId,conclusion,headSha', '--limit', String(RUNS_SEARCHED)]);
       const found = runs.find((r) => r.conclusion === 'failure' && r.headSha === headSha);
       if (!found) return `(no failed run log found on ${branch} at ${headSha} in its last ${RUNS_SEARCHED} runs)`;
-      return runLog(found.databaseId);
+      return endOfLog([String(found.databaseId)]);
     },
-    runLog,
+    jobLog: (id: number) => endOfLog(['--job', String(id)]),
   };
 }

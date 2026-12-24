@@ -444,6 +444,7 @@ describe('a gate that is red on the card', () => {
     await t.land();
     assert.deepEqual(t.askedToFix.map(({ detail }) => detail),
       [`gate failed (the card's Gates: line): ${RED}: error: it is broken`]);
+    assert.ok(!t.told.some((now) => now.includes('runs the gates on main')), t.told.join('\n'));
     assert.ok(onMain(t, 0), t.lines.join('\n'));
     assert.equal(t.scratchLeft(), false);
   });
