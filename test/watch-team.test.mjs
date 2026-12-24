@@ -494,19 +494,35 @@ test('a role works on while its board sits the cycles out, and its card goes on'
 });
 
 describe('STATUS after the team is done', () => {
-  test('a gate that fails at the land Blocks the card, and the pull request stays a draft', async () => {
+  // Paused once its last role is at work, the watcher still lands and follows the card, and claims nothing.
+  test('a gate that fails at the land sends the card back to the team, and the pull request stays a draft', async () => {
     const t = await setup({ cards: [story()], gates: FAILS_AT_THE_LAND, script: teamScript('KAN-1', { gate: FAILS_AT_THE_LAND }) });
     watch(t);
-    await inColumn(t, 'Blocked');
-    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /temper could not land the card:\n```text\ngate failed: .*red at the land/);
-    assert.match(t.needsYou('s')[0], new RegExp(`A \\(recommended\\): finish it yourself from the branch ${BRANCH}`));
-    assert.equal(now(t), 'temper has stopped, and the card waits for you');
-    assert.equal(pullRequests(t)[0].draft, true);
-    await waitFor(() => !t.labelsNow('s').includes('ready-to-land'), 'the label to go');
+    await roleStarted(t, 'check card');
+    writePause(t.home, 'update');
+    await waitFor(() => t.events().includes('KAN-1 watch: back to the team — the gates failed'), 'the card to go back');
+    const landings = () => entriesOf(t, 's', 'temper: land').map(({ description }) => description);
+    assert.equal(now(t), 'the gates failed, and temper will fix it');
     await sleep(300);
-    assert.equal(t.needsYou('s').length, 1);
-    assert.equal(t.columnNow('s'), 'Blocked');
+    assert.equal(landings().length, 1, 'its gates ran once');
+    assert.equal(t.columnNow('s'), 'In Progress');
+    assert.deepEqual(t.labelsNow('s'), ['type:story']);
+    assert.deepEqual(t.needsYou('s'), []);
+    assert.equal(pullRequests(t)[0].draft, true);
+  });
+
+  test('red CI on a pull request that waits for the user sends its card back to the team', async () => {
+    const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1') });
+    watch(t);
+    await waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
+    writePause(t.home, 'update');
+    await waitFor(() => t.status().watcherPaused !== null, 'the pause');
+    t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, checks: ['fail'] })) });
+    await inColumn(t, 'In Progress');
+    assert.equal(now(t), 'CI failed on the pull request, and temper will fix it');
+    await sleep(300);
+    assert.equal(t.columnNow('s'), 'In Progress');
+    assert.deepEqual(t.needsYou('s'), []);
   });
 
   test('says that temper waits for GitHub while the pull request cannot be marked ready, and is right later', async () => {
@@ -539,12 +555,14 @@ describe('STATUS after the team is done', () => {
     await inColumn(t, 'In Review');
   });
 
-  test('red CI Blocks the card; moved out of Blocked, its pull request is followed again', async () => {
+  test('red CI after a restart Blocks the card; moved out of Blocked, its pull request is followed again', async () => {
     const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1') });
     const checks = (outcome) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, checks: [outcome] })) });
-    watch(t);
-    await waitFor(() => pullRequests(t).length === 1, 'the draft');
+    const watcher = watch(t);
+    await waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
+    await watcher.stop();
     checks('fail');
+    watch(t);
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
     assert.match(t.needsYou('s')[0], /CI failed on the pull request https:\/\/github\.com\/o\/app\/pull\/1/);

@@ -23,6 +23,7 @@ import { firstErrorLine } from './error-line.ts';
 import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
+import type { LandingFailure } from './team/core/decisions/history.ts';
 import { notStarted, othersPushed, stopped, withDetails } from './team/core/decisions/stops.ts';
 import {
   pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
@@ -46,7 +47,7 @@ type Step = (name: string, what: string) => void;
 type Sg = (dir: string, args: string[]) => string;
 
 // `main` is null until the card is to be landed.
-export type Land = CardSpeaker & {
+export type Land = Pick<CardSpeaker, 'tell' | 'block'> & {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
   sessions: string[]; prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
   gateTimeoutMs?: number;
@@ -62,13 +63,15 @@ export type LandResult =
 
 const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Failure).message).trim().split('\n')[0];
 
-// `whatToDo` is for a card that has a branch.
+// `whatToDo` is for a card that has a branch. `failure` is what the team can fix, or null.
 class Refusal extends Error {
   declare whatToDo: typeof stopped;
-  constructor(reason: string, whatToDo = stopped) {
+  declare failure: LandingFailure | null;
+  constructor(reason: string, whatToDo = stopped, failure: LandingFailure | null = null) {
     super(reason);
     this.name = 'Refusal';
     this.whatToDo = whatToDo;
+    this.failure = failure;
   }
 }
 
@@ -275,10 +278,15 @@ async function runGates(land: Land, scratch: string, gates: string, whose: strin
   if (signal?.aborted) throw new Aborted();
   if (r.status === 0) return;
   const named = typeof command === 'string';
-  if (named && r.status === GATE_TIMED_OUT) throw new Refusal(`gate timed out${whose}: ${command}`);
+  const forms = withJsonForms(secrets());
+  const redGate = (said: string) => {
+    const detail = redact(said, forms);
+    return new Refusal(detail, stopped, { reason: 'land-failed', detail });
+  };
+  if (named && r.status === GATE_TIMED_OUT) throw redGate(`gate timed out${whose}: ${command}`);
   // Redacted before it is cut: half a secret would not be recognised.
-  const why = firstErrorLine(redact(r.stderr, withJsonForms(secrets())));
-  if (named && r.status === GATE_FAILED) throw new Refusal(`gate failed${whose}: ${command}${why ? `: ${why}` : ''}`);
+  const why = firstErrorLine(redact(r.stderr, forms));
+  if (named && r.status === GATE_FAILED) throw redGate(`gate failed${whose}: ${command}${why ? `: ${why}` : ''}`);
   const failure = firstLine({ stderr: r.stderr, message: r.error?.message ?? `exit ${r.status}` });
   throw new Refusal(`gates could not run: ${failure}`);
 }
@@ -350,9 +358,11 @@ function rebaseOnto(target: string, scratch: string, sg: Sg) {
     sg(scratch, ['rebase', '-q', `origin/${target}`]);
   } catch (err) {
     // Only a conflict is the card's to fix; anything else (no git identity, say) is the user's.
-    const { out, cut } = gitHead(scratch, ['ls-files', '--unmerged', '-z'], isolatedGitEnv());
+    const [conflict, ...others] = sg(scratch, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
     try { sg(scratch, ['rebase', '--abort']); } catch { /* nothing to abort */ }
-    if (out || cut) throw new Refusal(`rebase conflict with ${target}`);
+    if (conflict !== undefined) {
+      throw new Refusal(`rebase conflict with ${target}`, stopped, { reason: 'conflict', files: [conflict, ...others] });
+    }
     const lines = String((err as Failure).stderr || (err as Failure).message).split('\n').map((l) => l.trim()).filter(Boolean);
     const why = lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0];
     throw new Refusal(`rebase onto ${target} failed: ${why}`);
@@ -654,7 +664,7 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
 // fix.
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
-  events = () => {}, secrets, tell, block,
+  events = () => {}, secrets, tell, block, sendToFix,
   gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
@@ -756,7 +766,10 @@ export async function landCard({
     await tell(card, { now: 'temper was stopped while it ran the gates, and runs them again once it is started' });
     return { ok: false, reason: 'stopped', aborted: true };
   }
-  if (refusal) return leaveToUser(land, refusal, branch);
+  if (refusal) {
+    if (refusal.failure !== null && await sendToFix(card, refusal.failure)) return { ok: false, reason: refusal.message };
+    return leaveToUser(land, refusal, branch);
+  }
   if (kind === 'ticket') return finishTicket(land, branch as string, outcome as Pr);
   if (kind === 'project') return finishProject(land, branch, outcome as string);
   return finishInitiativeFix(land);

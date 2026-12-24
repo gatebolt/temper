@@ -1,5 +1,5 @@
 import type { KeyRecord } from '../../../keys.ts';
-import type { Progress } from '../decisions/history.ts';
+import type { LandingFailure, Progress } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { atLineStart, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
@@ -26,6 +26,11 @@ type RoleEnd = Attachments & {
 };
 
 const THE_USER_MERGES = 'you merge the pull request';
+const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
+  'land-failed': 'the gates failed',
+  'ci-failed': 'CI failed on the pull request',
+  conflict: 'the pull request conflicts with the base branch',
+};
 
 export function turnInWords(step: Step): string {
   switch (step.kind) {
@@ -89,6 +94,14 @@ export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 
 
 export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
+}
+
+export function whatBroke({ reason }: LandingFailure): string {
+  return WHAT_BROKE[reason];
+}
+
+export function waitsForFix(failure: LandingFailure, next: Step): Pick<CardStory, 'now' | 'next'> {
+  return { now: `${whatBroke(failure)}, and temper will fix it`, next: turnInWords(next) };
 }
 
 export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next'> {

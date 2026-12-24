@@ -1,24 +1,68 @@
 import type { Card } from '../board.ts';
+import { prStore } from '../prs.ts';
 import { continueStory } from '../team/card-ticket.ts';
+import type { LandingFailure } from '../team/core/decisions/history.ts';
+import { nextStep } from '../team/core/decisions/next-step.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
-import { temperStopped } from '../team/core/ticket/story-changes.ts';
+import { temperStopped, waitsForFix, whatBroke } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
+import { failureToFix, markToFix, type FinishedCard } from '../team/finished-cards.ts';
+import { COLUMN, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
-import type { Ctx, CycleOptions } from './types.ts';
+import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // How landing and upkeep speak on a card that its build has let go of: STATUS is right before the card moves.
 export type CardSpeaker = {
   tell(card: Card, changes: Partial<CardStory>): Promise<void>;
   block(card: Card, needs: NeedsYou): Promise<void>;
+  // Back to the team, with a failure that has no secrets in it. False when temper does not hold the card, or the user
+  // moved it: the caller then Blocks it.
+  sendToFix(card: Card, failure: LandingFailure): Promise<boolean>;
+  // For a card that Kaneo kept from being sent. False when the card is not on its way to a fix.
+  finishSending(card: Card): Promise<boolean>;
 };
 
-export function cardSpeaker(o: CycleOptions, ctx: Ctx): CardSpeaker {
+const FOLLOWED_IN: readonly string[] = [COLUMN.inProgress, COLUMN.inReview];
+
+export const isFollowed = ({ column }: Card): boolean => FOLLOWED_IN.includes(column);
+
+export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
+  const heldCard = (card: Card) => (isFollowed(card) ? m.finishedCards.get(card.id) : undefined);
   const tell: CardSpeaker['tell'] = (card, changes) => continueStory(o, ctx.board, card, changes);
+
+  async function finishSending(card: Card): Promise<boolean> {
+    const finished = heldCard(card);
+    const failure = finished === undefined ? null : failureToFix(finished);
+    if (finished === undefined || failure === null) return false;
+    await send(card, finished, failure);
+    return true;
+  }
+
+  // The label and the record come last: they bring landing or upkeep back here when Kaneo fails before.
+  async function send(card: Card, { progress }: FinishedCard, failure: LandingFailure): Promise<void> {
+    await tell(card, waitsForFix(failure, nextStep(progress)));
+    if (card.column !== COLUMN.inProgress) {
+      await ctx.board.moveCard(card.id, COLUMN.inProgress, `Back to the team: ${whatBroke(failure)}`);
+    }
+    if (card.labels.includes(LABEL.readyToLand)) await ctx.board.unlabel(card.id, LABEL.readyToLand);
+    prStore(o.paths.prs).update(card.id, { phase: 'building', noneSeen: 0 });
+    o.post(`${card.ticket} watch: back to the team — ${whatBroke(failure)}`);
+  }
+
   return {
     tell,
     async block(card, needs) {
       await tell(card, temperStopped('and the card waits for you'));
       await block(o, ctx, card, needs);
+      const finished = m.finishedCards.get(card.id);
+      if (finished !== undefined) finished.isToFix = false;
     },
+    async sendToFix(card, failure) {
+      const finished = heldCard(card);
+      if (finished === undefined) return false;
+      if (!finished.isToFix) markToFix(finished, failure);
+      return finishSending(card);
+    },
+    finishSending,
   };
 }

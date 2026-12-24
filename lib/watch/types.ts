@@ -6,6 +6,7 @@ import type { readBotLogin } from '../keyfile.ts';
 import type { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
+import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
 import type { WatchSettings } from './settings.ts';
@@ -91,6 +92,8 @@ export type Memo = {
   safetyNetProblem: string | null;
   current: CurrentCard | null;
   build: CardBuild | null;
+  // By card id.
+  finishedCards: Map<string, FinishedCard>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   timeEntries: Parameters<typeof timeAndCostTable>[2];

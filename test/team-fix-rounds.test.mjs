@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { realpathSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { assertStopped, claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
@@ -85,6 +86,9 @@ describe('a review that blocks', { concurrency: 4 }, () => {
     assert.deepEqual(rolesThatRan(t), [
       ...BUILT, 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card',
     ]);
+    const { names, onTeam, worktree, progress, isToFix } = t.m.finishedCards.get(t.task.id);
+    assert.deepEqual([names.ticket, onTeam.ticket, worktree.path, isToFix], ['KAN-1', 'KAN-1', realpathSync(t.worktree), false]);
+    assert.equal(progress.events.filter(({ kind }) => kind === 'round').length, rolesThatRan(t).length, 'temper holds every round');
     const note = noteFileOf(t, sessionsBy(t, 'engineer', 1)[1]);
     assert.match(note, new RegExp(`^Review blocking on task 1, round 1:\n[^]*- blocking: R1 ${CODE}:12 ${COMMA}`));
     assert.ok(t.comment('NOTES').includes(`, to the Engineer (task 1):\n\`\`\`text\n${note}\n`), t.comment('NOTES'));

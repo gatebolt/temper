@@ -174,12 +174,14 @@ async function finishOwnStep(build: Build, event: CardEvent, did: string): Promi
 }
 
 async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
-  const { o, card, ticket, progress } = build;
-  worktreeOf(build).clearScratch();
+  const { o, m, card, ticket, onTeam, names, progress } = build;
+  const worktree = worktreeOf(build);
+  worktree.clearScratch();
   // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
   const lastPush = pushCommits(build);
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
-  await handToLanding(o, ctx, { card, ticket, prUrl: lastPush.prUrl, events: progress.events });
+  const finished = { onTeam, names, worktree, progress, isToFix: false };
+  await handToLanding(o, m, ctx, { card, ticket, prUrl: lastPush.prUrl, finished });
   return { phase: { kind: 'finished' } };
 }

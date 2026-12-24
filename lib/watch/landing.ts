@@ -32,12 +32,17 @@ export async function landAll(o: PullRequestOptions, m: Memo, ctx: Ctx) {
 
 // Lands one card; returns whether its time entry was logged.
 async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card) {
+  const speaker = cardSpeaker(o, m, ctx);
   let logged = false;
   const log = async (start: number, how: string) => {
     logged = true;
     await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
   };
   try {
+    if (await speaker.finishSending(card)) {
+      ctx.dirty = true;
+      return logged;
+    }
     const target = baseOf(o, ctx, card);
     const landStart = o.now();
     setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
@@ -58,7 +63,7 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
         signal: o.signal,
         env: o.env,
         killGraceMs: o.limits.killGraceMs,
-        ...cardSpeaker(o, ctx),
+        ...speaker,
       })
       .catch(async (err) => {
         await log(landStart, `failed: ${firstLine(err)}`);

@@ -88,7 +88,7 @@ function mainIsIn(mirror: string, main: string, branch: string) {
 // wrote in the clone reaches the push. Returns 'current', 'updated', or the files in conflict.
 function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
   rec: PrRecord; ticket: string; sessions: string[]; host: GitHost; clone: string; home: string; main: string;
-}): 'current' | 'updated' | string[] {
+}): 'current' | 'updated' | [string, ...string[]] {
   const dir = statePaths(home).upkeep;
   mkdirSync(dir, { recursive: true });
   const scratch = mkdtempSync(path.join(dir, `pr-${rec.number}-`));
@@ -108,9 +108,9 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
       const message = withTrailers(`chore(${ticket}): merge main`, { card: ticket, sessions });
       sg(['merge', '-q', '-m', message, `refs/remotes/origin/${main}`]);
     } catch (err) {
-      const files = sg(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
+      const [conflict, ...others] = sg(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
       try { sg(['merge', '--abort']); } catch { /* nothing to abort */ }
-      if (files.length) return files;
+      if (conflict !== undefined) return [conflict, ...others];
       throw err;
     }
     host.pushBranch(scratch, rec.branch);
@@ -121,8 +121,9 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
 }
 
 // 'cardless': the card is not on the board any more, so there is nothing to move or tell.
+// 'fixing': its card is on its way back to the team.
 export type UpkeepResult =
-  'done' | 'backlog' | 'review' | 'blocked' | 'waiting' | 'updated' | 'skipped' | 'cardless';
+  'done' | 'backlog' | 'review' | 'blocked' | 'fixing' | 'waiting' | 'updated' | 'skipped' | 'cardless';
 
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
@@ -130,7 +131,7 @@ export type UpkeepResult =
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
-  handBack = async () => {}, stopBuild = async () => {},
+  sendToFix, finishSending, handBack = async () => {}, stopBuild = async () => {},
 }: CardSpeaker & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
   events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
@@ -169,6 +170,8 @@ export async function upkeepPr({
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
   if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
+  if (await finishSending(card)) return 'fixing';
+
   const leaveToUser = async (happened: string) => {
     await block(card, pullRequestStopped(happened, rec.branch));
     prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
@@ -184,6 +187,7 @@ export async function upkeepPr({
     return 'updated';
   }
   if (Array.isArray(merge)) {
+    if (await sendToFix(card, { reason: 'conflict', files: merge })) return 'fixing';
     await leaveToUser(withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge));
     say(`conflict with ${main} — blocked`);
     return 'blocked';
@@ -204,9 +208,11 @@ export async function upkeepPr({
   }
   if (noneSeen !== (rec.noneSeen ?? 0)) prs.update(rec.cardId, { noneSeen });
   if (checks === 'red') {
-    // Its end is what says why, so it goes in a comment of its own: NEEDS YOU keeps the start of a long text.
-    const log = redact(host.failedLog(rec.branch, head), withJsonForms(secrets()));
-    await board.comment(card.id, `CI failed:\n\n${fenced(log.slice(-CI_LOG_KEPT))}`);
+    // The end of a log is what says why.
+    const log = redact(host.failedLog(rec.branch, head), withJsonForms(secrets())).slice(-CI_LOG_KEPT);
+    if (await sendToFix(card, { reason: 'ci-failed', commit: head, log })) return 'fixing';
+    // A comment of its own, as NEEDS YOU keeps the start of a long text.
+    await board.comment(card.id, `CI failed:\n\n${fenced(log)}`);
     await leaveToUser(`CI failed on the pull request ${rec.url}. The end of its log is in the comment above.`);
     say('CI red — blocked');
     return 'blocked';

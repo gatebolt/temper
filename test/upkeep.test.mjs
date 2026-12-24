@@ -96,6 +96,8 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+    sendToFix: async () => false,
+    finishSending: async () => false,
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, host,
@@ -252,6 +254,48 @@ test('a long log of a failed CI keeps its end', async () => {
   const log = `${'x'.repeat(12_000)}\nthe reason`;
   assert.equal(await t.upkeep({ host: { ...t.host, failedLog: () => log } }), 'blocked');
   assert.ok(t.comments().some((c) => c.includes('CI failed:') && c.includes('x\nthe reason\n```')), t.comments().join('\n').slice(-300));
+});
+
+// What the watcher gives upkeep for a card that temper holds.
+const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
+
+test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['fail'] });
+  const sent = [];
+  const secret = 'a-long-secret';
+  // Cut before it is redacted, the log would start in the middle of the secret.
+  const failedLog = () => `the start ${secret}${'x'.repeat(8_990)}the reason`;
+  const before = t.comments();
+  assert.equal(await t.upkeep({ host: { ...t.host, failedLog }, secrets: () => [secret], ...holdingTheCard(sent) }), 'fixing');
+  const [[ticket, { reason, commit, log }], ...more] = sent;
+  assert.deepEqual([ticket, reason, commit, more], ['KAN-1', 'ci-failed', HEAD, []]);
+  assert.equal(log, `${'x'.repeat(8_990)}the reason`);
+  assert.deepEqual(t.comments(), before);
+});
+
+test('a conflict with main sends a card that temper holds to its fix with the files, and nobody is asked', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
+  moveMain(t, 'thing.txt', 'other\n');
+  const sent = [];
+  const before = t.comments();
+  assert.equal(await t.upkeep(holdingTheCard(sent)), 'fixing');
+  assert.deepEqual(sent, [['KAN-1', { reason: 'conflict', files: ['thing.txt'] }]]);
+  assert.deepEqual(t.comments(), before);
+  assert.deepEqual(t.pushes(), []);
+});
+
+test('a card on its way to a fix is only sent on: no merge of main, and no look at CI', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review' });
+  moveMain(t);
+  const host = { ...t.host, checks: () => assert.fail('asked for checks') };
+  assert.equal(await t.upkeep({ host, finishSending: async () => true }), 'fixing');
+  assert.deepEqual(t.pushes(), []);
+});
+
+test('a pull request merged while its card is on its way to a fix still ends the card', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review' });
+  t.setPr({ state: 'MERGED' });
+  assert.equal(await t.upkeep({ finishSending: () => assert.fail('sent on') }), 'done');
 });
 
 test('main moved merges main in and pushes without force', async () => {

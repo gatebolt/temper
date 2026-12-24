@@ -96,9 +96,12 @@ process.exit(r.status ?? 1);
   const ticket = `KAN-${card.number}`;
   const getCard = () => board.getCard(card.id);
   const told = [];
+  const askedToFix = [];
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+    sendToFix: async (_card, failure) => { askedToFix.push(failure); return false; },
+    finishSending: async () => false,
   };
   const land = (over = {}) => getCard().then((c) => landCard({
     card: c, board, clone, host, target, projectId: project.id, home, prs, events: (l) => lines.push(l),
@@ -111,7 +114,7 @@ process.exit(r.status ?? 1);
   const ghCalls = () => (existsSync(`${stateFile}.calls`)
     ? readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   return {
-    board, project, base, home, told, clone, remote, seed, worktree, branch, lines, land, upkeep, getCard, ticket, epic, initiative,
+    board, project, base, home, told, askedToFix, clone, remote, seed, worktree, branch, lines, land, upkeep, getCard, ticket, epic, initiative,
     card, host, prs, stateFile, mirror,
     ghState: () => JSON.parse(readFileSync(stateFile, 'utf8')),
     prCreates: () => ghCalls().filter(([a, b]) => a === 'pr' && b === 'create'),
@@ -342,6 +345,44 @@ test('a red gate Blocks the ticket, and its draft stays as it was', async () => 
   assert.equal(t.scratchLeft(), false);
 });
 
+// What the watcher gives the land for a card that temper holds.
+const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
+
+for (const [what, gates, over, detail] of [
+  ['fails', CARD_ONLY, {}, `gate failed: ${CARD_ONLY}`],
+  ['times out', 'sleep 30', { gateTimeoutMs: 100 }, 'gate timed out: sleep 30'],
+]) {
+  test(`a gate that ${what} sends a card that temper holds to its fix, and nobody is asked`, async () => {
+    const t = await setup({ gates });
+    const sent = [];
+    const result = await t.land({ ...over, ...holdingTheCard(sent) });
+    assert.deepEqual(result, { ok: false, reason: detail });
+    assert.deepEqual(sent, [[t.ticket, { reason: 'land-failed', detail }]]);
+    assert.equal((await t.getCard()).column, 'In Progress');
+    assert.ok(!t.comments().some((c) => c.includes('NEEDS YOU')));
+    assert.deepEqual(t.pushes(), []);
+    assert.equal(t.scratchLeft(), false);
+  });
+}
+
+test('what a failed gate said reaches the fix without the secrets in it, those in its command too', async () => {
+  const [inTheError, inTheCommand] = ['ghp-secret-token', 'key-in-the-gates-line'];
+  const t = await setup({ gates: `cat said.txt >&2 && false ${inTheCommand}` });
+  commitFile(t.worktree, 'said.txt', `error: ${'x'.repeat(186)} ${inTheError}\n`, 'what the gate says');
+  const sent = [];
+  await t.land({ secrets: () => [inTheError, inTheCommand], ...holdingTheCard(sent) });
+  const [[, { detail }]] = sent;
+  assert.match(detail, /^gate failed: cat said\.txt >&2 && false \*\*\*: error: x+ \*\*\*$/);
+});
+
+test('gates that could not run Block the land, and start no fix', async () => {
+  const t = await setup();
+  const result = await t.land({ gatesCommand: [join(t.base, 'no-such-program')] });
+  assert.match(result.reason, /^gates could not run: /);
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.deepEqual(t.askedToFix, []);
+});
+
 test("a failed gate's error is redacted before it is cut to size", async () => {
   const secret = 'ghp-secret-token';
   const t = await setup({ gates: 'cat said.txt >&2 && false' });
@@ -415,6 +456,7 @@ test('repo config that would run a command blocks the land, and nothing is pushe
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null);
   assert.equal(existsSync(join(t.base, 'pwned')), false);
+  assert.deepEqual(t.askedToFix, []);
 });
 
 test('a clone whose origin is not the host\'s remote blocks the land', async () => {
@@ -528,6 +570,7 @@ test('a rebase conflict with the project branch Blocks the card', async () => {
     t.comments().join('\n'));
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
   assert.ok(existsSync(t.worktree), 'the card keeps its worktree for the fix');
+  assert.deepEqual(t.askedToFix, [{ reason: 'conflict', files: ['thing.txt'] }]);
 });
 
 test('a project card that changes a file Claude Code loads is Blocked, the project branch untouched', async () => {
@@ -789,6 +832,7 @@ test('commits that somebody pushed to the branch Block the land, with advice tha
   assert.equal(existsSync(hookRan), false);
   const onGithub = git(['--git-dir', t.remote, 'ls-tree', '--name-only', t.branch]).split('\n');
   for (const file of ['theirs.txt', 'ours.txt', 'thing.txt']) assert.ok(onGithub.includes(file), file);
+  assert.deepEqual(t.askedToFix, []);
 });
 
 test('commits that somebody pushed to a branch without a worktree Block the land, and no folder is made up', async () => {
@@ -824,6 +868,7 @@ test('a push that a rule on GitHub declines blocks the land with what GitHub sai
   assert.equal(result.ok, false);
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.match(result.reason, /^land error: ! \[remote rejected\] .* \(pre-receive hook declined\)$/);
+  assert.deepEqual(t.askedToFix, []);
 });
 
 test('what GitHub says of a declined push reaches the card without the secrets in it', async () => {
