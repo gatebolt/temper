@@ -28,7 +28,8 @@ const isFinding: Test = (value) =>
   ((value.severity === 'blocking' && isText(value.location)) ||
     (value.severity === 'minor' && value.location === null));
 
-const isFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isFinding);
+const isFindingList: Test = (value) => Array.isArray(value) && value.every(isFinding);
+const isFilledFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && isFindingList(value);
 
 const isAbout: Test = (value) =>
   isObject(value) &&
@@ -50,10 +51,10 @@ export const isRetryNoteList: Test = (value) => Array.isArray(value) && value.ev
 const HEADER_FIELDS: Record<HeaderKey, Test> = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
 
 const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
-  'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFindingList },
-  'docs-blocking': { findings: isFindingList },
-  'qa-failed': { level: isQaLevel, failures: isFilledTextList },
-  'check-blocking': { findings: isFindingList },
+  'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFilledFindingList },
+  'docs-blocking': { findings: isFilledFindingList },
+  'qa-failed': { level: isQaLevel, failures: isFilledTextList, findings: isFindingList },
+  'check-blocking': { findings: isFilledFindingList },
   'land-failed': { detail: isText },
   'ci-failed': { log: isText },
   conflict: { files: isFilledTextList },

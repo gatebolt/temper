@@ -40,7 +40,8 @@ export type Note = NoteHeader &
   (
     | { reason: 'review-blocking'; task: TaskRef; round: number; findings: [Finding, ...Finding[]] }
     | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
-    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
+    // The findings are the reader's own from its last round, if it had any.
+    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]]; findings: Finding[] }
     | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
     | { reason: 'land-failed'; detail: string }
     | { reason: 'ci-failed'; log: string }

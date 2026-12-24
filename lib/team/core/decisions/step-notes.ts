@@ -8,7 +8,7 @@ const QA_LEVEL: QaLevel = 1;
 export function engineerNote(failed: FailedWork, round: number): Note {
   if (failed.kind === 'landing-failed') return landingNote(failed.failure, round);
   const { handoff } = failed;
-  if (handoff.role === 'qa') return qaFailedNote('engineer', qaFailures(handoff).product, round);
+  if (handoff.role === 'qa') return qaFailedNote('engineer', qaFailures(handoff).product, [], round);
   return findingsNote(handoff, 'engineer', blockingIn(handoff.findings), round);
 }
 
@@ -16,8 +16,8 @@ export function ownFindingsNote(last: DoneHandoff, round: number): Note | null {
   return last.findings.length === 0 ? null : findingsNote(last, last.role, last.findings, round);
 }
 
-export function docsFailedNote(failures: readonly string[], round: number): Note {
-  return qaFailedNote('tech-writer', failures, round);
+export function docsFailedNote(failures: readonly string[], last: DoneHandoff, round: number): Note {
+  return qaFailedNote('tech-writer', failures, last.findings, round);
 }
 
 export function qaLevelNote(round: number): Note {
@@ -40,9 +40,9 @@ function findingsNote(judged: DoneHandoff, to: Role, listed: readonly Finding[],
   }
 }
 
-function qaFailedNote(to: Role, failures: readonly string[], round: number): Note {
-  const about = workOf('card', round);
-  return { from: 'qa', to, about, reason: 'qa-failed', level: QA_LEVEL, failures: atLeastOne(failures) };
+function qaFailedNote(to: Role, failures: readonly string[], findings: Finding[], round: number): Note {
+  const header: NoteHeader = { from: 'qa', to, about: workOf('card', round) };
+  return { ...header, reason: 'qa-failed', level: QA_LEVEL, failures: atLeastOne(failures), findings };
 }
 
 function landingNote(failure: LandingFailure, round: number): Note {

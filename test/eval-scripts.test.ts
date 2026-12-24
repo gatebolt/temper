@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
-import type { Invocation, Note, RetryNote } from '../lib/team/core/types.ts';
+import type { Finding, Invocation, Note, RetryNote } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
@@ -101,6 +101,17 @@ test('a case file takes a review note about the whole card', () => {
   const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
+
+for (const [what, findings] of [
+  ['no findings', []],
+  ["the reader's own findings", [{ id: 'W1', severity: 'minor', location: null, text: 'the example is old' }]],
+] satisfies [string, Finding[]][]) {
+  test(`a case file takes a note about a failed QA with ${what}`, () => {
+    const note: Note = { ...header, reason: 'qa-failed', level: 1, failures: ['docs: fail — no flag'], findings };
+    const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
 
 for (const [what, note] of [
   ["without its reason's own fields", { ...header, reason: 'answer' }],

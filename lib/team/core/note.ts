@@ -3,7 +3,7 @@ import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
 import { retryNoteText } from './retry-note.ts';
-import type { Note, Questions, RetryNote } from './types.ts';
+import type { Finding, Note, Questions, RetryNote } from './types.ts';
 
 type UnlistedNote = Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>;
 
@@ -55,10 +55,14 @@ function noteFirstLine(note: Note): string {
 }
 
 function bodyLines(note: Note): string[] {
-  if ('findings' in note) return listLines(FINDINGS_KEY, note.findings.map(findingLine));
-  if ('failures' in note) return listLines('failures', note.failures);
+  if ('failures' in note) return [...listLines('failures', note.failures), ...findingsLines(note.findings)];
+  if ('findings' in note) return findingsLines(note.findings);
   if ('files' in note) return listLines('files', note.files);
   return namedValueLines(note);
+}
+
+function findingsLines(findings: readonly Finding[]): string[] {
+  return findings.length === 0 ? [] : listLines(FINDINGS_KEY, findings.map(findingLine));
 }
 
 function namedValueLines(note: UnlistedNote): string[] {

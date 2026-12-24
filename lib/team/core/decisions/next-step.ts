@@ -126,9 +126,9 @@ function docsStep(events: Events): Step | null {
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
   const tested = lastRound(events, 'qa', 'card');
   const failures = tested !== null && isLater(tested, written) ? qaFailures(tested.round.handoff).docs : [];
-  if (failures.length > 0) return cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, round));
-  if (!isFailing(written.round.handoff)) return null;
-  return cardStep(events, 'tech-writer', (round) => ownFindingsNote(written.round.handoff, round));
+  const last = written.round.handoff;
+  if (failures.length > 0) return cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
+  return isFailing(last) ? cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round)) : null;
 }
 
 function qaStep(events: Events): Step | null {

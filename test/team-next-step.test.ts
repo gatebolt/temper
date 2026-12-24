@@ -7,7 +7,10 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
+import { reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { DoneHandoff, Finding, Model, Role, TaskRef } from '../lib/team/core/types.ts';
+import { startLines } from './helpers/handoff-text.ts';
 
 type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
 type Script = { rounds?: Record<string, Outcome>; landings?: LandingFailure[] };
@@ -316,7 +319,7 @@ for (const [what, script, note] of [
   [
     'what failed in the product at QA, and not the docs',
     QA_FAILED_BOTH,
-    { from: 'qa', reason: 'qa-failed', level: 1, failures: ['C2 fail — a comma splits a field'] },
+    { from: 'qa', reason: 'qa-failed', level: 1, failures: ['C2 fail — a comma splits a field'], findings: [] },
   ],
   [
     "the Check's blocking findings",
@@ -354,16 +357,19 @@ for (const [role, id, reason] of [
 }
 
 // The examples of a role's report before and after a fix, each read with the note that temper gave.
-for (const [role, task, before, after] of [
-  ['reviewer', 1, 0, 1],
-  ['tech-writer', 'card', 0, 2],
-] satisfies [Role, TaskRef, number, number][]) {
+for (const [role, task, before, after, landings] of [
+  ['reviewer', 1, 0, 1, []],
+  ['tech-writer', 'card', 0, 2, []],
+  // This first example is clean, so a failed landing is what brings the Check back.
+  ['check', 'card', 0, 1, [GATE_FAILED]],
+] satisfies [Role, TaskRef, number, number, LandingFailure[]][]) {
   test(`the note of the ${role} lists what its first report found, and its next report answers that`, () => {
     const examples = [before, after].map((index) => ROLE_SPECS[role].examples[index]);
     const [first, next] = examples;
     const report = readHandoff(handoffName({ role, task, round: 1, sessionId: 's1' }), first.text, first.facts);
     assert.ok('kind' in report && report.kind === 'done', JSON.stringify(report));
-    const { note } = stepNamed(`${role} ${task} r2`, follow(twoTasks, { rounds: { [`${role} ${task} r1`]: report } }));
+    const walk = follow(twoTasks, { rounds: { [`${role} ${task} r1`]: report }, landings });
+    const { note } = stepNamed(`${role} ${task} r2`, walk);
     const answered = { ...next.facts, note };
     const reply = readHandoff(handoffName({ role, task, round: 2, sessionId: 's2' }), next.text, answered);
     assert.ok('kind' in reply, JSON.stringify(reply));
@@ -388,8 +394,45 @@ test('the Tech writer gets only what failed in the docs at QA', () => {
     reason: 'qa-failed',
     level: 1,
     failures: ['docs: fail — the README on the flag'],
+    findings: [],
   });
 });
+
+const DOCS_FAILED_AFTER_MINOR_FINDING: Record<string, Outcome> = {
+  'tech-writer card r1': found(minorFinding('W1')),
+  'qa card r1': testedAs('fail', 'fail'),
+};
+
+test('the Tech writer gets its own findings back beside what failed in the docs, and the Engineer does not', () => {
+  const walk = follow(twoTasks, { rounds: DOCS_FAILED_AFTER_MINOR_FINDING });
+  assert.deepEqual(findingIdsOf(stepNamed('tech-writer card r2', walk).note), ['W1']);
+  assert.deepEqual(findingIdsOf(stepNamed('engineer card r1', walk).note), []);
+});
+
+for (const [what, answer, findings, shown] of [
+  [
+    'still open is in the review record once',
+    'W1 still — it is old',
+    '- minor: W1 it is old',
+    ['- The Tech writer (the whole card, round 2): minor: W1 it is old'],
+  ],
+  ['fixed is not in the review record', 'W1 fixed', '- none', []],
+] satisfies [string, string, string, string[]][]) {
+  test(`a finding of the Tech writer that is ${what} after the docs failed QA`, () => {
+    const { note } = stepNamed('tech-writer card r2', follow(twoTasks, { rounds: DOCS_FAILED_AFTER_MINOR_FINDING }));
+    const start = startLines('tech-writer', { about: 'the whole card, round 2' });
+    const lines = [...start, 'docs: none — they are right', 'previous:', `- ${answer}`, 'findings:', findings, 'done'];
+    const name = handoffName({ role: 'tech-writer', task: 'card', round: 2, sessionId: 's2' });
+    const report = readHandoff(name, lines.join('\n'), { ...STORY_FACTS, changedFiles: [], committedFiles: [], note });
+    assert.ok('kind' in report && report.kind === 'done', JSON.stringify(report));
+    const rounds = { ...DOCS_FAILED_AFTER_MINOR_FINDING, 'tech-writer card r2': report };
+    const record = reviewRecord(follow(twoTasks, { rounds }).events).split('\n');
+    assert.deepEqual(
+      record.filter((line) => line.includes('W1')),
+      shown,
+    );
+  });
+}
 
 test('QA gets the level to test at in every round', () => {
   const walk = follow(twoTasks, QA_FAILED_BOTH);

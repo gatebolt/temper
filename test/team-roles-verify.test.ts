@@ -124,7 +124,7 @@ for (const [what, changes, reason] of [
 
 for (const note of [
   { ...header, reason: 'qa-level', level: 1 },
-  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'] },
+  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'], findings: [] },
 ] satisfies Note[]) {
   test(`QA: a level other than the ${note.reason} note's is refused`, () => {
     assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');

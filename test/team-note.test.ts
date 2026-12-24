@@ -18,6 +18,7 @@ for (const note of [
   { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [finding, { ...finding, id: 'R4' }] },
   { ...header, reason: 'check-blocking', findings: [finding, { ...finding, id: 'R4' }] },
   { ...header, reason: 'docs-blocking', findings: [finding, { ...finding, id: 'R4' }] },
+  { ...header, reason: 'qa-failed', level: 1, failures: ['docs: fail'], findings: [finding, { ...finding, id: 'R4' }] },
 ] satisfies Note[]) {
   test(`findingIdsOf: a ${note.reason} note gives its finding ids in order`, () => {
     assert.deepEqual(findingIdsOf(note), ['R1', 'R4']);
@@ -63,8 +64,19 @@ const texts: readonly [string, Note, string][] = [
   ],
   [
     'a qa-failed note',
-    { ...header, reason: 'qa-failed', level: 2, failures: ['C1 fail — empty file', 'the docs name no flag'] },
+    {
+      ...header,
+      reason: 'qa-failed',
+      level: 2,
+      failures: ['C1 fail — empty file', 'the docs name no flag'],
+      findings: [],
+    },
     `QA level 2 failed:\n${headerText}\nfailures:\n- C1 fail — empty file\n- the docs name no flag`,
+  ],
+  [
+    "a qa-failed note with its reader's own findings",
+    { ...header, reason: 'qa-failed', level: 2, failures: ['the docs name no flag'], findings: [blocking, minor] },
+    `QA level 2 failed:\n${headerText}\nfailures:\n- the docs name no flag\nfindings:\n${findingLines}`,
   ],
   [
     'a check-blocking note',
