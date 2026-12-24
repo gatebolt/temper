@@ -479,7 +479,7 @@ cat > .scratch/shout-flag/notes/eval-engineer-second-try.md <<'NOTE'
 Handoff refused:
 from: watcher
 to: engineer
-about: task 1, round 2
+about: engineer, task 1, round 2
 attempt: 2 of 2
 why: test-failed-before-code: node --test test/greet.test.js never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any; you ran "npm test | tail -5; node --test test/greet.test.js", which does not show the result of node --test test/greet.test.js: run exactly node --test test/greet.test.js in a call of its own, with your code undone if you wrote any
 
