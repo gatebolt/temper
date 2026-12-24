@@ -32,13 +32,22 @@ export const COMMIT: KeyRule = {
   itemFormat: SHA,
 };
 
-const MAY_COMMIT_FILES: readonly Role[] = ['engineer', 'tech-writer'];
+type CommitRule = { mayCommit: string; allowedFile: RegExp | null };
+
+const NO_FILES: CommitRule = { mayCommit: 'nothing outside .scratch/', allowedFile: null };
+const DOC_FILES: CommitRule = {
+  mayCommit: 'only doc files, which are *.md or under docs/ or examples/',
+  allowedFile: /\.md$|^(?:docs|examples)\//,
+};
 
 export function strayCommitProblem(role: Role, committedFiles: readonly string[]): string | null {
-  if (committedFiles.length === 0 || MAY_COMMIT_FILES.includes(role)) return null;
+  if (role === 'engineer') return null;
+  const { mayCommit, allowedFile } = role === 'tech-writer' ? DOC_FILES : NO_FILES;
+  const strayFiles = committedFiles.filter((file) => !allowedFile?.test(file));
+  if (strayFiles.length === 0) return null;
   const howToUndo =
     'with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already';
-  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your changes to ${committedFiles.join(', ')} ${howToUndo}`;
+  return `the ${ROLE_NAMES[role]} commits ${mayCommit}: undo your changes to ${strayFiles.join(', ')} ${howToUndo}`;
 }
 
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {

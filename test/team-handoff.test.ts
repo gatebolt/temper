@@ -82,32 +82,43 @@ for (const spec of Object.values(ROLE_SPECS)) {
   });
 }
 
-const MAY_COMMIT_FILES: readonly Role[] = ['engineer', 'tech-writer'];
+const MAY_COMMIT: Partial<Record<Role, string>> = {
+  'tech-writer': 'only doc files, which are *.md or under docs/ or examples/',
+};
 
-for (const role of ROLES.filter((each) => !MAY_COMMIT_FILES.includes(each))) {
+function reportsOf(role: Role): [string, string, HandoffFacts, TaskRef][] {
   const [example] = ROLE_SPECS[role].examples;
   const [to] = MAY_ASK[role];
-  for (const [kind, text, itsFacts, task] of [
+  return [
     ['done', example.text, example.facts, example.task],
     ['question', handoff(...startLines(role, { to }), 'question: which port?'), facts, 'card'],
     ['stuck', handoff(...startLines(role), 'command: pnpm install', 'stuck: boom'), facts, 'card'],
-  ] satisfies [string, string, HandoffFacts, TaskRef][]) {
+  ];
+}
+
+for (const role of ROLES.filter((each) => each !== 'engineer')) {
+  const mayCommit = MAY_COMMIT[role] ?? 'nothing outside .scratch/';
+  for (const [kind, text, itsFacts, task] of reportsOf(role)) {
     test(`${role}: a ${kind} handoff that comes with a stray commit is refused, naming every file`, () => {
       const committedFiles = ['lib/stray.ts', 'lib/other.ts'];
       const read = readHandoff(`${task}.${role}.r1.a1b2.md`, text, { ...itsFacts, committedFiles });
       assert.deepEqual(read, {
-        refused: `${role} handoff: the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your changes to lib/stray.ts, lib/other.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`,
+        refused: `${role} handoff: the ${ROLE_NAMES[role]} commits ${mayCommit}: undo your changes to lib/stray.ts, lib/other.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`,
       });
     });
   }
 }
 
-for (const role of MAY_COMMIT_FILES) {
-  test(`${role}: a stuck handoff that comes with committed files is accepted as stuck`, () => {
-    const text = handoff(...startLines(role), 'command: pnpm install', 'stuck: boom');
-    const read = readHandoff(`card.${role}.r1.a1b2.md`, text, { ...facts, committedFiles: ['lib/csv.ts'] });
-    assert.equal('kind' in read && read.kind, 'stuck');
-  });
+for (const [role, committedFiles] of [
+  ['engineer', ['lib/csv.ts']],
+  ['tech-writer', ['README.md', 'docs/flow.svg', 'examples/temper.yml']],
+] satisfies [Role, string[]][]) {
+  for (const [kind, text, itsFacts, task] of reportsOf(role)) {
+    test(`${role}: a ${kind} handoff that comes with files it may commit is accepted`, () => {
+      const read = readHandoff(`${task}.${role}.r1.a1b2.md`, text, { ...itsFacts, committedFiles });
+      assert.equal('refused' in read ? read.refused : read.kind, kind);
+    });
+  }
 }
 
 function architect(...lines: string[]): ReturnType<typeof readHandoff> {

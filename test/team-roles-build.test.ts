@@ -230,9 +230,12 @@ test('Tech writer: a docs path written with ./ matches the changed file', () => 
   assert.equal('kind' in writer([COMMIT, 'docs:', '- ./README.md'], ['README.md']), true);
 });
 
-test('Tech writer: a changed source file is refused', () => {
-  const read = writer([COMMIT, 'docs:', '- README.md'], ['README.md', 'src/cli.ts']);
-  assertWriterRefused(read, 'src/cli.ts is not a doc file: a doc is *.md, or under docs/ or examples/');
+test('Tech writer: changed source files are refused, without naming the docs beside them', () => {
+  const read = writer([COMMIT, 'docs:', '- README.md'], ['README.md', 'src/cli.ts', 'src/csv.ts']);
+  assertWriterRefused(
+    read,
+    'the Tech writer commits only doc files, which are *.md or under docs/ or examples/: undo your changes to src/cli.ts, src/csv.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
+  );
 });
 
 test('Tech writer: a docs path that was not changed is refused', () => {

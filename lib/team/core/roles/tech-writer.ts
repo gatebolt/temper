@@ -16,8 +16,6 @@ const KEYS: readonly KeyRule[] = [
   { key: FINDINGS_KEY, shape: 'list', required: false },
 ];
 
-const DOC_FILE = /\.md$|^(?:docs|examples)\//;
-
 function noDocsProblem({ commit }: Fields, changedFiles: readonly string[]): string | null {
   if (commit !== undefined) return `commit: leave it out when docs is "${NO_DOCS.shape}"`;
   return changedFiles.length === 0 ? null : `docs: "${NO_DOCS.shape}" says nothing changed, but ${changedFiles[0]} did`;
@@ -29,16 +27,10 @@ function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): st
   return unchanged === undefined ? null : `docs: ${unchanged} is not among the changed files`;
 }
 
-function docFileProblem(changedFiles: readonly string[]): string | null {
-  const other = changedFiles.find((file) => !DOC_FILE.test(file));
-  return other === undefined ? null : `${other} is not a doc file: a doc is *.md, or under docs/ or examples/`;
-}
-
 function validate({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
-  const { docs } = fields;
-  const docsProblem =
-    typeof docs === 'string' ? noDocsProblem(fields, changedFiles) : writtenDocsProblem(fields, changedFiles);
-  return docFileProblem(changedFiles) ?? docsProblem;
+  return typeof fields.docs === 'string'
+    ? noDocsProblem(fields, changedFiles)
+    : writtenDocsProblem(fields, changedFiles);
 }
 
 const docsFacts: HandoffFacts = {

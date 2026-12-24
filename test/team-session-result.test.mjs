@@ -552,7 +552,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     assertAccepted(await writerResult('afterEngineer'), 'tech-writer');
     assert.deepEqual(await writerResult('beforeEngineer'), {
       kind: 'refused',
-      refused: 'tech-writer handoff: export.sh is not a doc file: a doc is *.md, or under docs/ or examples/',
+      refused: 'tech-writer handoff: the Tech writer commits only doc files, which are *.md or under docs/ or examples/: undo your changes to export.sh with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 
