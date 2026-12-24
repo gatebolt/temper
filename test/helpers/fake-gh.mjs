@@ -44,7 +44,13 @@ else if (a === 'pr' && b === 'list') {
       + 'Only draft pull requests can be marked as "ready for review"\\n');
     process.exit(1);
   }
-  pr().draft = false;
+  const toDraft = argv.includes('--undo');
+  if (toDraft && !pr().draft && state.draftsUnavailable) {
+    process.stderr.write('API call failed: GraphQL: '
+      + 'Draft pull requests are not supported in this repository. (convertPullRequestToDraft)\\n');
+    process.exit(1);
+  }
+  pr().draft = toDraft;
   save();
 } else if (a === 'pr' && b === 'view') out({ state: pr().state });
 else if (a === 'api') {

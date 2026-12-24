@@ -311,6 +311,24 @@ test('github host: describePr and markReady turn a draft into the finished pull 
   assert.deepEqual(other, pr({ number: 8, draft: true }));
 });
 
+test('github host: markDraft turns an open pull request back into a draft, also one that is a draft already', () => {
+  const { host, stateFile } = ghFixture({ prs: [pr({ draft: false }), pr({ number: 8, draft: false })] });
+  host.markDraft(7);
+  host.markDraft(7);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs, [pr({ draft: true }), pr({ number: 8, draft: false })]);
+});
+
+test('github host: markDraft is DraftsUnavailable only when GitHub says that the repo has no drafts', () => {
+  const { host, stateFile, setState } = ghFixture({ draftsUnavailable: true, prs: [pr({ draft: false })] });
+  assert.throws(() => host.markDraft(7), DraftsUnavailable);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs, [pr({ draft: false })]);
+  const otherFailure = (err) => err instanceof HostError && !(err instanceof DraftsUnavailable);
+  setState({ fail: { 'pr ready': 'API call failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)' } });
+  assert.throws(() => host.markDraft(7), otherFailure);
+  setState({ fail: {}, prs: [pr({ state: 'CLOSED', draft: false })] });
+  assert.throws(() => host.markDraft(7), otherFailure);
+});
+
 test('github host: findPr finds an existing PR for the head, any state', () => {
   const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
   assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });

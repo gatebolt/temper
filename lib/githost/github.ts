@@ -171,6 +171,7 @@ export type GitHost = {
   openPr(pr: NewPr): { number: number; url: string };
   describePr(number: number, text: { title: string; body: string }): void;
   markReady(number: number): void;
+  markDraft(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(headSha: string): 'red' | 'pending' | 'green' | 'none';
   headSha(number: number | string): string;
@@ -197,13 +198,16 @@ export function githubHost({
   };
   const run = (args: string[], input?: string) => hostCall(() =>
     execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
-  const createPr = ({ head, base, title, body, draft = false }: NewPr) => {
+  const runForDraft = (args: string[], input?: string) => {
     try {
-      return run(['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title,
-        '--body-file', '-', ...(draft ? ['--draft'] : [])], body);
+      return run(args, input);
     } catch (err) {
-      throw draft && NO_DRAFTS.test(stderrOf(err)) ? new DraftsUnavailable(err) : err;
+      throw NO_DRAFTS.test(stderrOf(err)) ? new DraftsUnavailable(err) : err;
     }
+  };
+  const createPr = ({ head, base, title, body, draft = false }: NewPr) => {
+    const args = ['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title, '--body-file', '-'];
+    return draft ? runForDraft([...args, '--draft'], body) : run(args, body);
   };
   const json = <T>(args: string[]): T => JSON.parse(run(args));
 
@@ -330,6 +334,9 @@ export function githubHost({
     },
     markReady(number: number) {
       run(['pr', 'ready', String(number), '--repo', repo]);
+    },
+    markDraft(number: number) {
+      runForDraft(['pr', 'ready', String(number), '--repo', repo, '--undo']);
     },
     prState(number: number | string) {
       const { state } = json<{ state: 'OPEN' | 'MERGED' | 'CLOSED' }>(['pr', 'view', String(number), '--repo', repo, '--json', 'state']);

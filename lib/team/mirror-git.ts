@@ -3,6 +3,7 @@ import { runGit } from '../safe-git.ts';
 import type { Ctx } from '../watch/types.ts';
 
 export type Merge = { commit: string } | { conflicts: string[] };
+export type NewestBranch = { commit: string } | { cannot: string };
 
 const CONFLICTED = 1;
 
@@ -21,7 +22,28 @@ export function fetchedMain(ctx: Ctx): string {
 }
 
 export function isAheadOfMain(ctx: Ctx, commit: string): boolean {
-  return inMirror(ctx, 'rev-list', '--max-count=1', commit, `^refs/remotes/origin/${ctx.main}`) !== '';
+  return hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${ctx.main}`);
+}
+
+// The clone's own commit when GitHub has nothing newer.
+export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
+  ctx.host.fetch();
+  if (!branchesOnGithub(ctx).includes(branch)) return { cannot: `The branch ${branch} is no longer on GitHub.` };
+  const onGithub = `refs/remotes/origin/${branch}`;
+  const mine = ctx.host.take(ctx.clone, branch);
+  if (!hasCommitsBeyond(ctx, onGithub, mine)) return { commit: mine };
+  if (hasCommitsBeyond(ctx, mine, onGithub)) {
+    return {
+      cannot: `The branch ${branch} on GitHub and temper's own copy of it each have commits that the other lacks.`,
+    };
+  }
+  const newest = inMirror(ctx, 'rev-parse', '--verify', `${onGithub}^{commit}`).trim();
+  ctx.host.fetchInto(ctx.clone, [newest]);
+  return { commit: newest };
+}
+
+function hasCommitsBeyond(ctx: Ctx, tip: string, other: string): boolean {
+  return inMirror(ctx, 'rev-list', '--max-count=1', tip, `^${other}`) !== '';
 }
 
 // A merge in the worktree would go by what a role wrote in its config, and run the programs a nested repo's config
