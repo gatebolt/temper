@@ -113,7 +113,7 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>".
+Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>". List one that is still open under findings too.
 
 The commits to review are `review-from..review-to`. Give that range as the diff, exactly. The Engineer's handoff is at `.scratch/cut-names/handoffs/1.engineer.r2.scaffold.md`.
 

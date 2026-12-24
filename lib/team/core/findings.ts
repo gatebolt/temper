@@ -44,6 +44,13 @@ export function readPrevious(items: readonly string[], noteIds: readonly string[
   return [...answers.values()];
 }
 
+export function unlistedProblem(answers: readonly PreviousAnswer[], findings: readonly Finding[]): string | null {
+  const listed = findings.map(({ id }) => id);
+  const unlisted = answers.find(({ id, status }) => status === 'still' && !listed.includes(id));
+  if (unlisted === undefined) return null;
+  return `${PREVIOUS_KEY} says ${unlisted.id} is still open, so list it under ${FINDINGS_KEY} too`;
+}
+
 function readFinding(item: string, prefix: FindingPrefix): Finding | Refusal {
   const match = FINDING.exec(item);
   if (!match) return { refused: `a finding is ${FINDING_SHAPES}: ${item}` };

@@ -285,7 +285,7 @@ test('a fix round answers every finding in the note under previous', () => {
   assert.match(block, /- previous, required: "previous:" then "- <item>" lines/);
   assert.match(
     block,
-    /The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>"/,
+    /The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>"\. List one that is still open under findings too\./,
   );
 });
 

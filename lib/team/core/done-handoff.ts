@@ -1,5 +1,5 @@
 import { choicesText, isMet, isRequired, missingProblem, shapeOf, whenText } from './conditional-keys.ts';
-import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
+import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious, unlistedProblem } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { findingIdsOf } from './note.ts';
 import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
@@ -131,5 +131,7 @@ function readAnswers(
   const findings = readFindings(itemsOf(fields[FINDINGS_KEY]), spec.findingPrefix);
   if ('refused' in findings) return { refused: `findings: ${findings.refused}` };
   const previous = readPrevious(itemsOf(fields[PREVIOUS_KEY]), noteIds);
-  return 'refused' in previous ? previous : { findings, previous };
+  if ('refused' in previous) return previous;
+  const unlisted = unlistedProblem(previous, findings);
+  return unlisted === null ? { findings, previous } : { refused: unlisted };
 }

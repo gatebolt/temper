@@ -291,6 +291,12 @@ test('readDoneHandoff: findings and the answers to the note are read', () => {
   ]);
 });
 
+test('readDoneHandoff: a finding that is still open is read when it is listed again', () => {
+  const fields: Fields = { findings: ['minor: R1 a port'], previous: ['R1 still — a port'] };
+  const read = readDoneHandoff(reviewer, start, fields, { ...facts, note: reviewNote });
+  assert.deepEqual('previous' in read && read.previous, [{ id: 'R1', status: 'still', text: 'a port' }]);
+});
+
 for (const findings of ['none', ['none']]) {
   test(`readDoneHandoff: findings ${JSON.stringify(findings)} is no findings`, () => {
     const read = readDoneHandoff(reviewer, start, { findings }, facts);
@@ -312,6 +318,12 @@ for (const [what, fields, note, reason] of [
     { findings: ['none'], previous: ['R9 fixed'] },
     reviewNote,
     'previous answers R9, which the note does not list',
+  ],
+  [
+    'a finding that is still open but not listed again',
+    { findings: ['none'], previous: ['R1 still — the port is hard-coded'] },
+    reviewNote,
+    'previous says R1 is still open, so list it under findings too',
   ],
   [
     'previous with no note findings',

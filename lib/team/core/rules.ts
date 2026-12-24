@@ -114,7 +114,10 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rule
   ];
   const noteIds = findingIdsOf(note);
   if (noteIds.length > 0) {
-    lines.push(`The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS_KEY}, as ${ANSWER_SHAPES}.`);
+    lines.push(
+      `The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS_KEY}, as ${ANSWER_SHAPES}.`,
+      `List one that is still open under ${FINDINGS_KEY} too.`,
+    );
   }
   return lines.join(' ');
 }
