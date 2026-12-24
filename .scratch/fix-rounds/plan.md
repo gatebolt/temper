@@ -84,8 +84,8 @@ Session 1 does not push, open a pull request, run the gates or run the whole-bra
 
 | File | Its one job, or its change | Lines |
 |---|---|---|
-| `lib/team/core/restart.ts` (new) | the text above a role's job note when it is started again | 35 |
-| `core/types.ts`, `core/note.ts`, `core/rules.ts` | restarts apart from the note | 45 |
+| `lib/team/core/retry-note.ts` (new) | the text above a role's job note when it is started again | 35 |
+| `core/types.ts`, `core/note.ts`, `core/rules.ts` | retry notes apart from the job note | 45 |
 | `lib/team/round.ts`, `session-result.ts` | the second try: same start, new session, earlier log | 60 |
 | `core/roles/field-checks.ts`, `core/handoff.ts` | stray commits, also under a question or a stuck report | 25 |
 | `role-steps.ts`, `role-phases.ts`, `build.ts`, `build-phases.ts` | order the second try once the first is saved | 75 |
@@ -96,12 +96,12 @@ Session 1 does not push, open a pull request, run the gates or run the whole-bra
 
 ```ts
 // lib/team/core/types.ts
-export type Restart = { reason: 'handoff-refused'; to: Role; about: About; why: string };
+export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string };
 // lib/team/round.ts
 export type FailedTry = { sessionId: string; why: string };
 ```
 
-`Restart` has one reason here. 4.5b adds a decision, and TEMPER-125 an answer.
+`RetryNote` has one reason here. 4.5b adds a decision, and TEMPER-125 an answer.
 
 ---
 
@@ -110,16 +110,16 @@ export type FailedTry = { sessionId: string; why: string };
 ### Task 1: The reason above the job note
 
 **Files:**
-- Create: `lib/team/core/restart.ts`
-- Modify: `lib/team/core/types.ts`, `note.ts`, `rules.ts`, `lib/team/card-worktree.ts` (`commitNote` writes the whole note file), `lib/team/round.ts` (`restarts: []`)
+- Create: `lib/team/core/retry-note.ts`
+- Modify: `lib/team/core/types.ts`, `note.ts`, `rules.ts`, `lib/team/card-worktree.ts` (`commitNote` writes the whole note file), `lib/team/round.ts` (`retryNotes: []`)
 - Test: `test/team-note.test.ts`, `test/team-start-message.test.ts`, `test/team-card-worktree.test.mjs`
 
 **Interfaces:**
 - Consumes: `Note`, `noteText`, `headerLines`
 - Produces:
-  - `Restart` as above; `Invocation` gains `restarts: readonly Restart[]`, and `notePath` is set when there is a note or a restart
-  - `restartText(restart: Restart): string`
-  - `noteFileText(note: Note | null, restarts: readonly Restart[]): string | null`: restarts first, the newest on top, a blank line between, then the note
+  - `RetryNote` as above; `Invocation` gains `retryNotes: readonly RetryNote[]`, and `notePath` is set when there is a note or a retry note
+  - `retryNoteText(retryNote: RetryNote): string`
+  - `noteFileText(note: Note | null, retryNotes: readonly RetryNote[]): string | null`: retry notes first, the newest on top, a blank line between, then the note
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -131,9 +131,9 @@ test('a refused report stands above the job note, which stays as it was', () => 
     noteText(reviewNote),
   ].join('\n'));
 });
-test('a first job without a note gives only the reason', () => assert.equal(noteFileText(null, [refused]), restartText(refused)));
+test('a first job without a note gives only the reason', () => assert.equal(noteFileText(null, [refused]), retryNoteText(refused)));
 test('neither gives no file', () => assert.equal(noteFileText(null, []), null));
-test('a reason over many lines stays in its own line', () => assert.match(restartText({ ...refused, why: 'a\nb' }), /^why: a b$/m));
+test('a reason over many lines stays in its own line', () => assert.match(retryNoteText({ ...refused, why: 'a\nb' }), /^why: a b$/m));
 ```
 
 In the start-message test, for every example of every role: the starting lines and the keys of a second try equal those of the first try, and the message names `Handoff refused:` as the file's first line.
@@ -225,4 +225,4 @@ In the start-message test, for every example of every role: the starting lines a
    - If the wrong line makes the second report bad too, that shows the Blocked path: Blocked with both reasons. Both paths are wanted, so the line is put right for a second card.
    - The brief is put back. The result and the cost go on TEMPER-124.
 5. Hand back to `temper:work-feature` at B6: check, then finish. Push once. The pull request says that 4.5b follows, and lists the rulings and every difference from "Code design". The pull request says that the eval checks are red only because the API credit has run out, once their logs show that this is the only reason, and that the user re-runs them after topping up, before merging. An eval that is red for any other reason is a finding.
-6. **Keep 4.5b's plan and spec:** before finish clears `.scratch/`, write on TEMPER-124 the commit that holds `plan-4.5b.md` and `spec-4.5b.md`, with what 4.5b needs to know.
+6. **4.5b's plan and spec are attached to TEMPER-124** (2026-12-24), so finish may clear `.scratch/`. Write there what 4.5b needs to know; where this build changed a name they use, say so.

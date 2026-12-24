@@ -17,7 +17,7 @@
 4.5a's pull request must be merged. Then, from the repo's main checkout:
 
 1. Make a new worktree with the slug `findings-start-fix-rounds`, on the branch `feat/TEMPER-124-findings-start-fix-rounds`, from `origin/main`.
-2. Take `plan-4.5b.md` and `spec-4.5b.md` from the commit named on TEMPER-124, and save them as `plan.md` and `spec.md` in `.scratch/findings-start-fix-rounds/`, with the file `ticket`. Commit them.
+2. Download `plan-4.5b.md` and `spec-4.5b.md`, attached to TEMPER-124, and save them as `plan.md` and `spec.md` in `.scratch/findings-start-fix-rounds/`, with the file `ticket`. Commit them.
 3. Read TEMPER-124's newest handover, and check this plan's names against what 4.5a merged. A difference is a ruling.
 
 ## Handing back to temper
@@ -114,7 +114,7 @@ Arrows point one way, and there is no cycle. The core knows nothing of git, Kane
 |---|---|---|
 | `core/decisions/next-step.ts`, `models.ts` | events in place of flags; fixes, decisions, asking the user; one model up each round | 140 |
 | `core/decisions/stops.ts`, `core/ticket/story-changes.ts` | what was tried, for the user | 70 |
-| `core/types.ts`, `note.ts`, `restart.ts`, `parties.ts`, `roles/answer.ts` | `Decision needed:` and `Decided:` | 65 |
+| `core/types.ts`, `note.ts`, `retry-note.ts`, `parties.ts`, `roles/answer.ts` | `Decision needed:` and `Decided:` | 65 |
 | `core/roles/engineer.ts`, `roles/check.ts`, `check-proof.ts`, `proof-refusals.ts`, `rules-beyond-keys.ts` | a reason in place of a failing test; "nothing to fix"; ids `K` | 120 |
 | `round.ts`, `session-result.ts`, `role-*.ts`, `build*.ts`, `card-build.ts` | round numbers, the new steps, a changed plan or design | 150 |
 | `card-worktree.ts`, `mirror-git.ts`, `claim.ts`, `backup.ts`, `lib/githost/github.ts` | the newest branch from GitHub; a draft again; a card to fix | 90 |
@@ -241,14 +241,14 @@ Also: a Reviewer's second round has the range from the task's first start commit
 
 **Files:**
 - Create: `lib/team/core/decisions/loops.ts`
-- Modify: `next-step.ts`, `step-notes.ts`, `stops.ts`, `lib/team/core/types.ts`, `note.ts`, `restart.ts`, `parties.ts`, `roles/answer.ts`
+- Modify: `next-step.ts`, `step-notes.ts`, `stops.ts`, `lib/team/core/types.ts`, `note.ts`, `retry-note.ts`, `parties.ts`, `roles/answer.ts`
 - Test: `test/team-loops.test.ts` (new), `test/team-next-step.test.ts`, `test/team-stops.test.ts`, `test/team-note.test.ts`, `test/team-question-and-answer.test.ts`
 
 **Interfaces:**
-- Consumes: Task 2, and 4.5a's `Restart`, `noteFileText`
+- Consumes: Task 2, and 4.5a's `RetryNote`, `noteFileText`
 - Produces:
   - `Note` gains `{ reason: 'decision-needed'; why: string; open: [string, ...string[]] }`, first line `Decision needed:`
-  - `Restart` gains `{ reason: 'decision'; from: Role; to: Role; about: About; why: string; answer: string }`, first line `Decided:`
+  - `RetryNote` gains `{ reason: 'decision'; from: Role; to: Role; about: About; why: string; answer: string }`, first line `Decided:`
   - `isAnswered(note: Note | null): boolean` replaces `isQuestion`: true for `question` and `decision-needed`
   - `type Judge = 'reviewer' | 'tech-writer' | 'qa' | 'check' | 'landing'`
   - `const LOOPS: Record<Judge, { failuresBeforeDecision: 2 | 3; sameFindingCounts: boolean; decider(last): 'architect' | 'tech-lead' }>`: reviewer and tech-writer 3 and true; qa, check and landing 2 and false; the Check's decider is its `ask`, all others the Tech lead
@@ -287,7 +287,7 @@ Also: a Reviewer's second round has the range from the task's first start commit
 
 **Interfaces:**
 - Consumes: `RoleStep.round`, `.note`, `.decision`; `whatWasTried`
-- Produces: `orderRound(card, step, worktree): Round`, with the step's round and `restarts` from its decision; `testFilesOf` gives every task's tests for a card fix
+- Produces: `orderRound(card, step, worktree): Round`, with the step's round and `retryNotes` from its decision; `testFilesOf` gives every task's tests for a card fix
 
 - [ ] **Step 1: Write the failing tests** with the whole build and the fake Claude:
   - a blocking review: roles run `engineer 1, reviewer 1, engineer 1, reviewer 1`, the card ends `ready-to-land`, and there is no NEEDS YOU;
