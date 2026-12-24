@@ -1530,13 +1530,13 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 27 evals, three for each of the team's nine roles. They run on every
+`evals/` holds 28 evals, at least three for each of the team's nine roles. They run on every
 pull request and every push to `main`, and a failure blocks nothing. To run them by
 hand, choose **Actions > Evals > Run workflow**, with a case name or a pattern such as
 `engineer-*` if you don't want them all.
 
 Each role's evals run in their own job, which installs temper's four plugins fresh and
-loads them beside temper. Each eval runs 3 times, so a full run is 81 Claude sessions.
+loads them beside temper. Each eval runs 3 times, so a full run is 84 Claude sessions.
 A new role needs adding to the `role` list in `.github/workflows/evals.yml`.
 
 They need the `ANTHROPIC_API_KEY` secret, and are skipped on pull requests from forks.

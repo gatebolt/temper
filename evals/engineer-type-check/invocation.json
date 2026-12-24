@@ -1,0 +1,21 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-28",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-engineer-type-check",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js", "node scripts/typecheck.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

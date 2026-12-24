@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
@@ -158,6 +158,34 @@ test('the engineer may test the empty name through greet or through the command 
   )!;
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
+});
+
+test('the type-check case fails its type check on code whose tests pass, until the types are written', () => {
+  const workspace = tempDir('type-check-');
+  const run = (...command: string[]) => spawnSync(command[0], command.slice(1), { cwd: workspace, encoding: 'utf8' });
+  const scaffolded = run('bash', join(EVALS_DIR, 'engineer-type-check', 'scaffold.sh'));
+  assert.equal(scaffolded.status, 0, scaffolded.stderr);
+  const typeCheck = () => run(process.execPath, 'scripts/typecheck.js').stdout.trim();
+  assert.equal(typeCheck(), 'Type check: 0 errors');
+
+  const code = join(workspace, 'src', 'greet.js');
+  const shouting = readFileSync(code, 'utf8')
+    .replace('greet(name)', 'greet(name, { shout = false } = {})')
+    .replace('return `Hello, ${name}!`', 'return shout ? `HELLO, ${name.toUpperCase()}!` : `Hello, ${name}!`');
+  writeFileSync(code, shouting);
+  assert.equal(run(process.execPath, '--test').status, 0);
+  assert.equal(typeCheck(), 'Type check: 1 errors');
+
+  writeFileSync(code, shouting.replace(' * @returns', ' * @param {{ shout?: boolean }} [options]\n * @returns'));
+  assert.equal(typeCheck(), 'Type check: 0 errors');
+});
+
+test('the engineer passes type-check-passes only when the type checker ran and found nothing', () => {
+  const pattern = patternOf(join(EVALS_DIR, 'engineer-type-check'), 'type-check-passes.md');
+  assert.match(toolResult('> node scripts/typecheck.js\n\nType check: 0 errors\n'), pattern);
+  assert.doesNotMatch(toolResult('Type check: 1 errors'), pattern);
+  assert.doesNotMatch(toolResult('console.log(`Type check: ${errors.length} errors`);'), pattern);
+  assert.doesNotMatch(JSON.stringify({ type: 'text', text: 'Type check: 0 errors' }), pattern);
 });
 
 const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
