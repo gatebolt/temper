@@ -88,8 +88,9 @@ export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the team is done, and temper runs the gates', next: THE_USER_MERGES };
 }
 
-export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl'> {
-  return { now: 'the pull request is ready, and temper waits for its checks', next: THE_USER_MERGES, prUrl };
+export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl' | 'isTooEarlyToMerge'> {
+  const now = 'the pull request is ready, and temper waits for its checks';
+  return { now, next: THE_USER_MERGES, prUrl, isTooEarlyToMerge: false };
 }
 
 export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
@@ -105,9 +106,10 @@ export function waitsForFix(failure: LandingFailure, next: Step): Pick<CardStory
   return { now: `${whatBroke(failure)}${promise}`, next: turnInWords(next) };
 }
 
-export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next'> {
-  if (state === 'closed') return temperStopped('as its pull request was closed');
-  return { now: 'the pull request is merged', next: null };
+export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next' | 'isTooEarlyToMerge'> {
+  const isTooEarlyToMerge = false;
+  if (state === 'closed') return { ...temperStopped('as its pull request was closed'), isTooEarlyToMerge };
+  return { now: 'the pull request is merged', next: null, isTooEarlyToMerge };
 }
 
 export function waitsFor(what: string, reason: string): string {

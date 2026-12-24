@@ -175,6 +175,19 @@ test('a branch rewritten on GitHub is refused, and never pushed over', () => {
   assert.equal(onGithub(), rewritten);
 });
 
+test("commits that are on GitHub's branch already are not pushed, though the user has added one there", () => {
+  const { ctx, newBackup, commit, onGithub, base, host } = cardOnGithub();
+  commit('one.txt');
+  newBackup().run();
+  const theirs = join(base, 'the-users-clone');
+  git(base, 'clone', '-q', '-b', BRANCH, host.remote, theirs);
+  const sha = commitFiles(theirs, { 'user.txt': 'theirs\n' });
+  git(theirs, 'push', '-q');
+  ctx.host.fetch();
+  assert.deepEqual(newBackup().run(), SENT);
+  assert.equal(onGithub(), sha);
+});
+
 test('a push that a rule on GitHub declines is refused with what GitHub said, redacted', () => {
   const { ctx, newBackup, commit, onGithub } = cardOnGithub();
   commit('a.txt');

@@ -14,6 +14,7 @@ import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from 
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { redacted } from './session-result.ts';
+import { startFix } from './start-fix.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -23,6 +24,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   switch (phase.kind) {
     case 'claiming':
       return moveToInProgress(build, ctx);
+    case 'starting-fix':
+      return startFix(build, ctx, phase);
     case 'claimed':
       return checkOut(build, ctx);
     case 'checked-out':
@@ -132,14 +135,15 @@ function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>
   return blocked(whatWasTried({ ...step, tried: redactedEach(step.tried, o) }, branch));
 }
 
-// A decision, and what is still open, quote reports and landing logs.
+// Notes and decisions quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
   const { note, decision } = step;
-  return {
-    ...step,
-    note: note?.reason === 'decision-needed' ? { ...note, open: redactedEach(note.open, o) } : note,
-    decision: decision && { ...decision, why: redacted(decision.why, o), answer: redacted(decision.answer, o) },
-  };
+  const quoted: Pick<RoleStep, 'note' | 'decision'> = JSON.parse(
+    JSON.stringify({ note, decision }, (_key, value: unknown) =>
+      typeof value === 'string' ? redacted(value, o) : value,
+    ),
+  );
+  return { ...step, ...quoted };
 }
 
 function redactedEach([first, ...later]: readonly [string, ...string[]], o: CycleOptions): [string, ...string[]] {

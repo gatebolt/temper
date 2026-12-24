@@ -12,6 +12,8 @@ import type { CardOnTeam, Round } from './round.ts';
 export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: string };
 export type Phase =
   | { kind: 'claiming' }
+  // A finished card that broke, before its fix has touched anything.
+  | { kind: 'starting-fix' }
   | { kind: 'claimed' }
   | { kind: 'checked-out' }
   | { kind: 'installing'; install: Install }

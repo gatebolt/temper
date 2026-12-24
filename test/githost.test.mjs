@@ -322,11 +322,32 @@ test('github host: markDraft is DraftsUnavailable only when GitHub says that the
   const { host, stateFile, setState } = ghFixture({ draftsUnavailable: true, prs: [pr({ draft: false })] });
   assert.throws(() => host.markDraft(7), DraftsUnavailable);
   assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs, [pr({ draft: false })]);
-  const otherFailure = (err) => err instanceof HostError && !(err instanceof DraftsUnavailable);
-  setState({ fail: { 'pr ready': 'API call failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)' } });
-  assert.throws(() => host.markDraft(7), otherFailure);
-  setState({ fail: {}, prs: [pr({ state: 'CLOSED', draft: false })] });
-  assert.throws(() => host.markDraft(7), otherFailure);
+});
+
+for (const said of [
+  'API call failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)',
+  'HTTP 429: too many requests (https://api.github.com/graphql)',
+  'GraphQL: API rate limit already exceeded for user ID 1.',
+  'HTTP 403: You have exceeded a secondary rate limit. (https://api.github.com/graphql)',
+  'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com',
+  'Post "https://api.github.com/graphql": dial tcp 140.82.121.5:443: i/o timeout',
+  'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+  'Post "https://api.github.com/graphql": read tcp 10.0.0.2:5000->140.82.121.5:443: read: connection reset by peer',
+  'Post "https://api.github.com/graphql": unexpected EOF',
+]) {
+  test(`github host: markDraft can be tried again after "${said.split('\n')[0]}"`, () => {
+    const { host } = ghFixture({ prs: [pr({ draft: false })], fail: { 'pr ready': said } });
+    assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'transient' });
+  });
+}
+
+test('github host: any other answer to markDraft is a refusal, with all that GitHub said', () => {
+  const { host, setState } = ghFixture({ prs: [pr({ state: 'CLOSED', draft: false })] });
+  assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'refused', stderr: /is closed/ });
+  const said = 'GraphQL: Resource not accessible by personal access token (convertPullRequestToDraft)\nsee pull/502';
+  setState({ fail: { 'pr ready': said }, prs: [pr({ draft: false })] });
+  assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'refused', stderr: `${said}\n` });
+  assert.throws(() => host.markReady(7), { kind: 'transient' });
 });
 
 test('github host: findPr finds an existing PR for the head, any state', () => {

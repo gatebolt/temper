@@ -102,6 +102,10 @@ export async function tryToUnlabel(options: CycleOptions, board: Board, card: Ca
   }
 }
 
+export function savedStory(options: Options, ticket: string): CardStory | null {
+  return readJson<CardStory | null>(options, storyFile(options, ticket), null);
+}
+
 // For a card that no build holds. One that the team never built has no story to go on with.
 export async function continueStory(
   options: CycleOptions,
@@ -109,6 +113,6 @@ export async function continueStory(
   card: Card,
   changes: Partial<CardStory>,
 ): Promise<void> {
-  const story = readJson<CardStory | null>(options, storyFile(options, card.ticket), null);
+  const story = savedStory(options, card.ticket);
   if (story !== null) await cardTicket(options, board, card, story).tryToWrite(changes);
 }

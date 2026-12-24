@@ -7,6 +7,7 @@ import {
   TEST, TWO_TASKS, workOnTwoTasks, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
+import { assertReadyToLand, codeOf, decides, fix, noteFileOf, RUN_TEST, session, sessionsBy, testOf } from './helpers/fix-sessions.mjs';
 
 const PLANNED = ['architect card', 'tech-lead card'];
 const BUILT = [...PLANNED, 'engineer 1', 'reviewer 1'];
@@ -16,8 +17,6 @@ const COMMA = 'a field with a comma is not quoted';
 
 before(openBuildRigs);
 after(closeBuildRigs);
-
-const session = (...actions) => [...SKILLS, ...actions, DONE];
 
 const BLOCKING = session(report());
 // The Reviewer's example of a second round says that R1 is fixed.
@@ -31,18 +30,6 @@ const OTHER_FINDING = session(report(1,
 const SKIPS_R1 = session(report(1, ['- R1 fixed\n', '']));
 const INVENTS_R9 = session(report(1, ['- R1 fixed', '- R1 fixed\n- R9 fixed']));
 
-const codeOf = (version) => `export const toCsv = (row: string[]) => row.join(',');\nexport const version = ${version};`;
-const testOf = (version) => `import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { toCsv, version } from '../${CODE}';
-test('a row is joined with commas', () => assert.equal(toCsv(['a', 'b']), 'a,b'));
-test('the fix is in', () => assert.equal(version, ${version}));`;
-const RUN_TEST = `node --test ${TEST}`;
-const fix = (version, ...edits) => session(
-  writeFile(TEST, testOf(version)), bash(RUN_TEST), writeFile(CODE, codeOf(version)), bash(RUN_TEST), commit(CODE, TEST),
-  report(2, ['no-failing-test:\n- R2 — a rename changes no behaviour\n', ''], ...edits),
-);
-
 const PLAN = '.scratch/kan-1-export-csv/plan.md';
 const DESIGN = '.scratch/kan-1-export-csv/design.md';
 const taskText = (n, { code = CODE, tests = [TEST], criteria = 'C1, C2' } = {}) => `### Task ${n}: Write ${code}
@@ -52,10 +39,7 @@ const taskText = (n, { code = CODE, tests = [TEST], criteria = 'C1, C2' } = {}) 
 - Criteria: ${criteria}`;
 const plans = (...tasks) => [writeFile(PLAN, tasks.join('\n\n')), commit(PLAN)];
 const PLANS = session(...plans(taskText(1)), report());
-const DECISION = 3;
 const CHANGED_WORK = 4;
-const decides = (answer) =>
-  session(report(DECISION, ['Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.', answer]));
 const build = (version) => session(
   writeFile(TEST, testOf(version)), bash(RUN_TEST), writeFile(CODE, codeOf(version)), bash(RUN_TEST), commit(CODE, TEST),
   report(),
@@ -63,22 +47,9 @@ const build = (version) => session(
 const firstBuild = build(1);
 const engineers = (rounds) => [firstBuild, ...Array.from({ length: rounds - 1 }, (_, i) => fix(i + 2))];
 
-const sessionsBy = (t, role, task) => sessionIds(t).filter((_, i) => rolesThatRan(t)[i] === `${role} ${task}`);
 const roundsBy = (t, role, task) =>
   sessionIds(t).map((id, i) => [rolesThatRan(t)[i], new RegExp(`\\.r(\\d+)\\.${id}\\.`).exec(t.ran()[i].argv[1])[1]])
     .filter(([worker]) => worker === `${role} ${task}`).map(([, round]) => Number(round));
-// From the commit that added it, as .scratch/ is taken out of the branch later on.
-function noteFileOf(t, sessionId) {
-  const added = git(t.worktree, 'log', '--diff-filter=A', '--format=%H', '--name-only', '--', `.scratch/*/notes/*.${sessionId}.md`);
-  const [sha, file] = added.split('\n').filter(Boolean);
-  return git(t.worktree, 'show', `${sha}:${file}`);
-}
-async function assertReadyToLand(t) {
-  await t.finish();
-  assert.deepEqual(t.needsYou(), []);
-  assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
-}
-
 describe('a review that blocks', { concurrency: 4 }, () => {
   test('gets a fix and a second review, and the card is ready to land', async () => {
     const t = await claimed({ work: { 'engineer 1': engineers(2), 'reviewer 1': [BLOCKING, FIXED] } });

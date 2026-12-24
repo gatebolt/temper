@@ -127,9 +127,10 @@ function statusSection(story: CardStory): Section {
   };
 }
 
-function nowText({ now, next, prUrl }: CardStory): string {
+function nowText({ now, next, prUrl, isTooEarlyToMerge }: CardStory): string {
   const nowAndNext = `**Now:** ${now}. **Next:** ${next ?? 'nothing'}.`;
-  return prUrl === null ? nowAndNext : `${nowAndNext}\n**Pull request:** ${prUrl}`;
+  if (prUrl === null) return nowAndNext;
+  return `${nowAndNext}\n**Pull request:** ${prUrl}${isTooEarlyToMerge ? " — don't merge yet" : ''}`;
 }
 
 function stepCost(cost: StepCost): string[] {

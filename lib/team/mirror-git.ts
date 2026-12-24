@@ -25,6 +25,11 @@ export function isAheadOfMain(ctx: Ctx, commit: string): boolean {
   return hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${ctx.main}`);
 }
 
+// As the mirror last fetched it.
+export function isOnBranchOfGithub(ctx: Ctx, commit: string, branch: string): boolean {
+  return branchesOnGithub(ctx).includes(branch) && !hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${branch}`);
+}
+
 // The clone's own commit when GitHub has nothing newer.
 export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
   ctx.host.fetch();

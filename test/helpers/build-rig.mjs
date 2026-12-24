@@ -252,6 +252,7 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
     comments: () => fake.state.comments.filter(({ taskId }) => taskId === task.id).map(({ content }) => content),
     comment: (title) => t.comments().filter((text) => text.includes(`**${title}**`)).join('\n'),
     needsYou: () => t.comments().filter((text) => text.includes('**NEEDS YOU**')),
+    ghCalls: () => readFileSync(join(repo.base, 'gh-state.json.calls'), 'utf8'),
     uploads: () => fake.state.uploads.map(({ filename }) => filename),
     branches: () => git(repo.host.remote, 'for-each-ref', '--format=%(refname:short)').split('\n'),
     storyFile: join(o.paths.cards, 'KAN-1.story.json'),

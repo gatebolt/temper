@@ -86,6 +86,11 @@ test('STATUS leaves the pull request out until there is one, and says when nothi
   assert.doesNotMatch(text, /Pull request/);
 });
 
+test('STATUS says not to merge a pull request that a fix still has to make right', () => {
+  const text = onlyText('STATUS', storyWith({ prUrl: 'https://github.test/pull/7', isTooEarlyToMerge: true }));
+  assert.match(text, /^\*\*Pull request:\*\* https:\/\/github\.test\/pull\/7 — don't merge yet$/m);
+});
+
 test('an unknown cost is named, and the total becomes a least amount', () => {
   const steps: CardStory['steps'] = [
     { at: at(10, 3), text: 'Architect finished.', cost: 0.36 },

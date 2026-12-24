@@ -6,7 +6,7 @@ import type { PrRecord, PrStore } from '../prs.ts';
 import { withJsonForms } from '../transcripts.ts';
 import type { Ctx } from '../watch/types.ts';
 import type { CardWorktree } from './card-worktree.ts';
-import { isAheadOfMain } from './mirror-git.ts';
+import { isAheadOfMain, isOnBranchOfGithub } from './mirror-git.ts';
 import { refuseUnsafeClone } from './worktree-safety.ts';
 
 // `isPushed`: every commit is on GitHub, even when the pull request is not there yet.
@@ -36,7 +36,7 @@ export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStor
     isPushed = false;
     const newest = host.take(ctx.clone, branch);
     if (newest !== pushed && isAheadOfMain(ctx, newest)) {
-      host.push(newest, branch);
+      if (!isOnBranchOfGithub(ctx, newest, branch)) host.push(newest, branch);
       pushed = newest;
     }
     isPushed = true;

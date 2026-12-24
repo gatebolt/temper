@@ -119,6 +119,16 @@ const texts: readonly [string, Note, string][] = [
     },
     `Decision needed:\n${headerText}\nwhy: the Reviewer has blocked 3 times in a row\nopen:\n- blocking: R1 src/a.ts:4 the port is hard-coded\n- conflict in lib/b.ts`,
   ],
+  [
+    'an open item with several lines, whose later lines stay in the item',
+    {
+      ...header,
+      reason: 'decision-needed',
+      why: 'it failed',
+      open: ['CI failed: not ok 1\n\n- actual: 3\nfiles:', 'b'],
+    },
+    `Decision needed:\n${headerText}\nwhy: it failed\nopen:\n- CI failed: not ok 1\n  \n  - actual: 3\n  files:\n- b`,
+  ],
   ['a qa-level note', { ...header, reason: 'qa-level', level: 3 }, `QA level: 3\n${headerText}`],
   [
     'a wip-saved note',
@@ -282,4 +292,14 @@ test('a review reply that answers every finding of the note is read', () => {
 
 test('a review reply that skips a finding of the note is refused, naming it', () => {
   assert.deepEqual(reply(['R1 fixed']), { refused: 'reviewer handoff: previous does not answer R2' });
+});
+
+test('each open item of a note is read back whole, however many lines it has', () => {
+  const open: [string, ...string[]] = ['CI failed: not ok 1\n\n  expected: 2\n- actual: 3\n', 'conflict in lib/b.ts'];
+  const text = noteText({ ...header, reason: 'decision-needed', why: 'it failed', open });
+  const list = text.slice(text.indexOf('\nopen:\n- ') + '\nopen:\n- '.length);
+  assert.deepEqual(
+    list.split('\n- ').map((item) => item.replaceAll('\n  ', '\n')),
+    open,
+  );
 });

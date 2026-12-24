@@ -78,8 +78,9 @@ const remoteSaid = (output: string) => {
 
 // A gh call or a git network command (fetch, ls-remote, push) that failed. Most are GitHub or the network having a
 // bad moment, so a land waits and tries again. Trying again won't fix a push GitHub refused: kind 'rejected' is one
-// that is not a fast-forward, 'declined' one that a rule or the token's rights forbid.
-export type HostErrorKind = 'transient' | 'rejected' | 'declined';
+// that is not a fast-forward, 'declined' one that a rule or the token's rights forbid. 'refused' is any other answer
+// that is not known to pass.
+export type HostErrorKind = 'transient' | 'rejected' | 'declined' | 'refused';
 type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown } | undefined;
 
 export class HostError extends Error {
@@ -102,6 +103,12 @@ export class HostError extends Error {
 
 export class DraftsUnavailable extends HostError {}
 
+// How gh says that it could not reach GitHub, or that GitHub is down or wants fewer requests.
+const OUT_OF_REACH = new RegExp([
+  String.raw`\bHTTP (5\d\d|429)\b`, 'rate limit', 'error connecting to', 'dial tcp', 'no such host', 'i/o timeout',
+  'handshake timeout', 'deadline exceeded', String.raw`connection (refused|reset)`, 'network is unreachable',
+  String.raw`\bEOF\b`,
+].join('|'), 'i');
 const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
 // Only what git gives as the reason, in brackets after the branch, up to a ref it quotes: a branch is named after its
 // card's title.
@@ -114,6 +121,8 @@ const pushFailureKind = (err: unknown): HostErrorKind => {
   if (NOT_FAST_FORWARD.test(said)) return 'rejected';
   return DECLINED.test(said) ? 'declined' : 'transient';
 };
+
+const draftFailureKind = (err: unknown): HostErrorKind => (OUT_OF_REACH.test(stderrOf(err)) ? 'transient' : 'refused');
 
 // A mirror holding what the watcher didn't write: no GitHub call is made until it is removed, and the watcher
 // rebuilds it. Not a HostError, which is GitHub having a bad moment.
@@ -196,11 +205,11 @@ export function githubHost({
     checkMirror();
     return hostCall(() => git([...CREDENTIALS, '--git-dir', mirror, ...args]), kindOf);
   };
-  const run = (args: string[], input?: string) => hostCall(() =>
-    execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
-  const runForDraft = (args: string[], input?: string) => {
+  const run = (args: string[], input?: string, kindOf?: (err: unknown) => HostErrorKind) => hostCall(() =>
+    execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }), kindOf);
+  const runForDraft = (args: string[], input?: string, kindOf?: (err: unknown) => HostErrorKind) => {
     try {
-      return run(args, input);
+      return run(args, input, kindOf);
     } catch (err) {
       throw NO_DRAFTS.test(stderrOf(err)) ? new DraftsUnavailable(err) : err;
     }
@@ -336,7 +345,7 @@ export function githubHost({
       run(['pr', 'ready', String(number), '--repo', repo]);
     },
     markDraft(number: number) {
-      runForDraft(['pr', 'ready', String(number), '--repo', repo, '--undo']);
+      runForDraft(['pr', 'ready', String(number), '--repo', repo, '--undo'], undefined, draftFailureKind);
     },
     prState(number: number | string) {
       const { state } = json<{ state: 'OPEN' | 'MERGED' | 'CLOSED' }>(['pr', 'view', String(number), '--repo', repo, '--json', 'state']);
