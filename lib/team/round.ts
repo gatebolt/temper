@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CardWorktree } from './card-worktree.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
-import { finishedTasks, startedTasks, type Progress } from './core/decisions/history.ts';
+import { finishedTasks, isDecision, startedTasks, type Progress } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
@@ -12,17 +12,18 @@ import {
   readPlan,
   type PlanTask,
 } from './core/plan.ts';
-import type {
-  CardType,
-  DoneHandoff,
-  FailedTry,
-  Invocation,
-  NoteFile,
-  Refusal,
-  RetryNote,
-  ReviewInput,
-  SessionResult,
-  TaskRef,
+import {
+  ROLE_NAMES,
+  type CardType,
+  type DoneHandoff,
+  type FailedTry,
+  type Invocation,
+  type NoteFile,
+  type Refusal,
+  type RetryNote,
+  type ReviewInput,
+  type SessionResult,
+  type TaskRef,
 } from './core/types.ts';
 import type { RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -104,7 +105,9 @@ export function resultOfRound(
     const facts = factsOf(card, round, progress.plan, worktree.mainInBranch());
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
-    const planning = readPlanning(card, round, result.handoff, progress, worktree);
+    const planning =
+      hiddenChange(card, round, result.handoff, worktree) ??
+      readPlanning(card, round, result.handoff, progress, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
     return { result, ...planning };
   } catch (err) {
@@ -183,6 +186,34 @@ function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] 
 function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
   if (plan === null) throw new Error('the Engineer worked on the whole card, which has no plan');
   return [...new Set(plan.flatMap(({ tests }) => tests))];
+}
+
+// Without this, temper would keep the old plan or design while the next role reads the new file.
+function hiddenChange(
+  { slug }: CardOnTeam,
+  { startCommit }: Round,
+  handoff: DoneHandoff,
+  worktree: CardWorktree,
+): Refusal | null {
+  if (!isDecision(handoff)) return null;
+  const { role, fields } = handoff;
+  for (const { key, owner, file } of [
+    { key: 'design', owner: 'architect', file: designPath(slug) },
+    { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
+  ] as const) {
+    if (fields[key] !== undefined || !isChangedSince(startCommit, file, worktree)) continue;
+    const problem =
+      role === owner ? `the report has no ${key} key: give it, or` : `only the ${ROLE_NAMES[owner]} changes it:`;
+    const putBack = 'put the file back as it was when the round started, and commit that';
+    return { refused: `${file}: it changed, but ${problem} ${putBack}` };
+  }
+  return null;
+}
+
+function isChangedSince(startCommit: string, file: string, worktree: CardWorktree): boolean {
+  const text = worktree.read(file);
+  if (text === null) return worktree.filesAt(startCommit).has(file);
+  return text !== worktree.lastText(file, startCommit);
 }
 
 function readPlanning(

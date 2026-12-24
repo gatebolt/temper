@@ -563,6 +563,75 @@ describe('a decision with a changed design', { concurrency: 4 }, () => {
   }
 });
 
+describe('a decision that hides a changed plan or design', { concurrency: 4 }, () => {
+  const SLUG = 'kan-12-export-csv';
+  const [DESIGN_FILE, PLAN_FILE] = [designPath(SLUG), planPath(SLUG)];
+  const PLANNING = { [DESIGN_FILE]: `${DESIGN}\n`, [PLAN_FILE]: `${planText()}\n` };
+  const PUT_BACK = 'put the file back as it was when the round started, and commit that';
+  const DECIDERS = { architect: { step: ARCHITECT, answerAlone: 2 }, 'tech-lead': { step: TECH_LEAD, answerAlone: 3 } };
+  const cardWithPlanning = () => {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, PLANNING);
+    return t;
+  };
+  const roundOf = (t, role) =>
+    orderRound(t.card, { ...DECIDERS[role].step, round: 2, note: neededFrom(role) }, t.worktree);
+  const answers = (role, ...work) => (order) =>
+    [...loadSkills(role), ...work, ...handOver(order, exampleFor(order, DECIDERS[role].answerAlone))];
+  const edit = (file) => [writeFile(file, `${PLANNING[file]}\nMore.`), commitOnly(file)];
+  const putBack = (file) => [writeFile(file, PLANNING[file].trimEnd()), commitOnly(file)];
+
+  for (const [role, file, problem] of [
+    ['architect', DESIGN_FILE, `the report has no design key: give it, or ${PUT_BACK}`],
+    ['architect', PLAN_FILE, `only the Tech lead changes it: ${PUT_BACK}`],
+    ['tech-lead', PLAN_FILE, `the report has no plan key: give it, or ${PUT_BACK}`],
+    ['tech-lead', DESIGN_FILE, `only the Architect changes it: ${PUT_BACK}`],
+  ]) {
+    const refusal = { kind: 'refused', refused: `${file}: it changed, but ${problem}` };
+
+    test(`is refused when the ${role} commits a change to ${file}, until a second try puts it back`, async () => {
+      const t = cardWithPlanning();
+      const first = await playRound(t, roundOf(t, role), { actionsFor: answers(role, ...edit(file)) });
+      assert.deepEqual(first.result, refusal);
+      const again = secondTry(first.round, whyTryAgain(first.result), t.worktree);
+      const second = await playRound(t, again, { actionsFor: answers(role, ...putBack(file)) });
+      assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+    });
+
+    test(`is refused when the ${role} commits a change to ${file} after it was cleared for the Check`, async () => {
+      const t = cardWithPlanning();
+      t.worktree.clearScratch();
+      const { result } = await playRound(t, roundOf(t, role), { actionsFor: answers(role, ...edit(file)) });
+      assert.deepEqual(result, refusal);
+    });
+  }
+
+  test('is refused when the file is taken out of the branch', async () => {
+    const t = cardWithPlanning();
+    const work = [bash(`git rm -q ${PLAN_FILE} && ${COMMIT}`)];
+    const { result } = await playRound(t, roundOf(t, 'architect'), { actionsFor: answers('architect', ...work) });
+    assert.match(result.refused ?? '', /plan\.md: it changed, but only the Tech lead changes it/);
+  });
+
+  test('is not suspected when the file is committed again as it was before the Check', async () => {
+    const t = cardWithPlanning();
+    t.worktree.clearScratch();
+    const work = [commitOnly(PLAN_FILE)];
+    const { result } = await playRound(t, roundOf(t, 'tech-lead'), { actionsFor: answers('tech-lead', ...work) });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('is refused for the design even when the changed plan has its key', async () => {
+    const t = cardWithPlanning();
+    const actionsFor = (order) => [
+      ...edit(PLAN_FILE), ...edit(DESIGN_FILE), ...handOver(order, exampleFor(order, WITH_CHANGED_PLAN)),
+    ];
+    const { result, plan } = await playRound(t, roundOf(t, 'tech-lead'), { actionsFor });
+    assert.match(result.refused ?? '', /design\.md: it changed, but only the Architect changes it/);
+    assert.equal(plan, undefined);
+  });
+});
+
 for (const [what, plan] of [['no plan', null], ['a plan without the task', [{ ...TASK, n: 2 }]]]) {
   test(`an Engineer's round with ${what} is temper's mistake, not the Engineer's`, async () => {
     const t = cardAtWork();

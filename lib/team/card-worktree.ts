@@ -32,6 +32,8 @@ export type CardWorktree = {
   mergeBase(): { conflicts: string[] };
   clearScratch(): void;
   read(file: string): string | null;
+  // Its text when it was last in the branch, up to that commit. Each Check takes .scratch/ out.
+  lastText(file: string, upTo: string): string | null;
   filesAt(commit: string): Set<string>;
   // The newest main commit in the branch. The mirror says what main is, as a role can move the clone's refs.
   mainInBranch(): string;
@@ -129,6 +131,11 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     read(file) {
       refuseUnsafe();
       return committedFile(worktree.path, 'HEAD', file);
+    },
+    lastText(file, upTo) {
+      refuseUnsafe();
+      const commit = git('log', '-1', '--diff-filter=AM', '--format=%H', upTo, '--', file).trim();
+      return commit === '' ? null : committedFile(worktree.path, commit, file);
     },
     filesAt(commit) {
       refuseUnsafe();

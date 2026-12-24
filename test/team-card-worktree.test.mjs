@@ -173,6 +173,20 @@ test('a file and the list of files are read as committed', () => {
   assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'src/é.ts']));
 });
 
+test('the last text of a file is the one it had when it was last in the branch, up to a commit', () => {
+  const { worktree } = cardAtWork();
+  commitFiles(worktree.path, { 'plan.md': 'first\n' });
+  const second = commitFiles(worktree.path, { 'plan.md': 'second\n' });
+  git(worktree.path, 'rm', '-q', 'plan.md');
+  git(worktree.path, 'commit', '-q', '-m', 'take it out');
+  const removed = worktree.head();
+  commitFiles(worktree.path, { 'plan.md': 'third\n' });
+  assert.equal(worktree.lastText('plan.md', second), 'second\n');
+  assert.equal(worktree.lastText('plan.md', removed), 'second\n');
+  assert.equal(worktree.lastText('plan.md', worktree.head()), 'third\n');
+  assert.equal(worktree.lastText('never.md', removed), null);
+});
+
 test('a note is committed alone as the user, though .scratch/ is ignored and a role left other files staged', () => {
   const { worktree } = cardAtWork({ files: { '.gitignore': '.scratch/\n', 'README.md': '# r\n' } });
   write(worktree.path, { 'left.txt': 'left\n' });
@@ -411,6 +425,7 @@ const OPERATIONS = {
   clearScratch: (worktree) => worktree.clearScratch(),
   read: (worktree) => worktree.read('README.md'),
   filesAt: (worktree) => worktree.filesAt('HEAD'),
+  lastText: (worktree) => worktree.lastText('README.md', 'HEAD'),
   mainInBranch: (worktree) => worktree.mainInBranch(),
 };
 
