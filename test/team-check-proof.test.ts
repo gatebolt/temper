@@ -55,7 +55,13 @@ function stuck(command: string): StuckHandoff {
 
 function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Evidence {
   const skills = ROLES.flatMap((role) => ROLE_SPECS[role].skills);
-  const found = { runs, skills, whyRunsWereLost: null, withoutSecrets: (text: string) => text };
+  const found = {
+    runs,
+    skills,
+    whyRunsWereLost: null,
+    whySkillsWereLost: null,
+    withoutSecrets: (text: string) => text,
+  };
   return { ...found, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', ...changes };
 }
 
@@ -447,16 +453,24 @@ test('isRunOf: a call is a run of the proof when it shows the result of one of i
 
 const LOST = 'earlier session s0 may hold the proof, but it has no log';
 accepts({
-  what: 'proof found though runs were lost',
+  what: 'proof found and every skill loaded, though runs and skills were lost',
   runs: [FAILED_FIRST, PASSED_LAST],
-  given: { whyRunsWereLost: LOST },
+  given: { whyRunsWereLost: LOST, whySkillsWereLost: LOST },
 });
 finds(
   { brokenTool: LOST },
   { what: 'a run that may be among the lost ones', runs: [], given: { whyRunsWereLost: LOST } },
 );
+finds(
+  { brokenTool: LOST },
+  {
+    what: 'a skill that may be among the lost ones',
+    runs: [PASSED_LAST],
+    given: { skills: ['superpowers:test-driven-development'], whySkillsWereLost: LOST },
+  },
+);
 refuses('the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again', {
-  what: 'a skill not loaded, whatever runs were lost',
+  what: 'a skill not loaded, when only runs were lost',
   runs: [PASSED_LAST],
   given: { skills: ['superpowers:test-driven-development'], whyRunsWereLost: LOST },
 });

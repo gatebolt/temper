@@ -6,7 +6,7 @@ import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
-import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from './core/check-proof.ts';
+import { isRunOf, proofProblem, type Changes, type Evidence, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
@@ -38,6 +38,7 @@ export type RoundFacts = {
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
 type ProvenHandoff = DoneHandoff | StuckHandoff;
+type ProofOfTry = Pick<Evidence, 'runs' | 'skills' | 'whyRunsWereLost' | 'whySkillsWereLost'>;
 
 export function readSessionResult(
   options: ResultOptions,
@@ -141,31 +142,42 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
 function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
   const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
-  const earlier = readEarlierRuns(handoff, session);
+  const earlierTries = round.earlierSessionIds.map((id) => readEarlierTry(id, handoff, session));
   return proofProblem(handoff, {
-    runs: [...earlier.runs, ...ownRuns],
-    skills: log.skills,
+    runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
+    skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
     testFiles: round.testFiles,
     cardType: invocation.cardType,
     worktree,
-    whyRunsWereLost: earlier.lost,
+    whyRunsWereLost: firstReason(earlierTries.map(({ whyRunsWereLost }) => whyRunsWereLost)),
+    whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),
     withoutSecrets: (text) => redacted(text, options),
   });
 }
 
-function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[]; lost: string | null } {
-  const runs: Run[] = [];
-  let lost: string | null = null;
-  for (const id of session.round.earlierSessionIds) {
-    try {
-      runs.push(...runsIn(readLog(session, id), id, handoff, session));
-    } catch (err) {
-      // The hook writes its file before each Bash call, so with no file and no log the session ran nothing.
-      if (err instanceof NothingLogged && !existsSync(snapshotsFile(session, id))) continue;
-      lost ??= `earlier session ${id} may hold the proof, but ${reasonOf(err, session.options)}`;
-    }
+function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Session): ProofOfTry {
+  const nothing: ProofOfTry = { runs: [], skills: [], whyRunsWereLost: null, whySkillsWereLost: null };
+  const whyLost = (err: unknown) =>
+    `earlier session ${sessionId} may hold the proof, but ${reasonOf(err, session.options)}`;
+  let log: SessionLog;
+  try {
+    log = readLog(session, sessionId);
+  } catch (err) {
+    const why = whyLost(err);
+    // The hook writes its file before each Bash call, so with no file and no log the session ran nothing.
+    const ranNothing = err instanceof NothingLogged && !existsSync(snapshotsFile(session, sessionId));
+    return { ...nothing, whyRunsWereLost: ranNothing ? null : why, whySkillsWereLost: why };
   }
-  return { runs, lost };
+  const { skills } = log;
+  try {
+    return { ...nothing, skills, runs: runsIn(log, sessionId, handoff, session) };
+  } catch (err) {
+    return { ...nothing, skills, whyRunsWereLost: whyLost(err) };
+  }
+}
+
+function firstReason(reasons: readonly (string | null)[]): string | null {
+  return reasons.find((reason) => reason !== null) ?? null;
 }
 
 function runsIn(log: SessionLog, sessionId: string, handoff: ProvenHandoff, session: Session): Run[] {

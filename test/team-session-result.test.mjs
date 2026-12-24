@@ -470,12 +470,24 @@ describe('a retry in the same round', { concurrency: 4 }, () => {
     assertAccepted((await retry(TEST_FIRST, onlyHandOver)).result);
   });
 
-  test('a skill loaded in the first session does not count for the second', async () => {
-    const { result } = await retry(
-      [...loadSkills('engineer'), ...TEST_FIRST], (order) => handOver(order, engineerHandoff),
-    );
-    assert.equal(result.kind, 'refused');
-    assert.match(result.refused, /^the skill superpowers:test-driven-development was not loaded/);
+  const [FIRST_SKILL, ...OTHER_SKILLS] = loadSkills('engineer');
+  const SKILL_NOT_LOADED = {
+    kind: 'refused',
+    refused: `the skill ${FIRST_SKILL.skill} was not loaded: load it, check your work against it, then hand over again`,
+  };
+  const withoutFirstSkill = (order) => [...OTHER_SKILLS, ...handOver(order, engineerHandoff)];
+
+  test('a skill loaded in the first session counts for the second', async () => {
+    assertAccepted((await retry([FIRST_SKILL, ...TEST_FIRST], withoutFirstSkill)).result);
+  });
+
+  test('a skill loaded in neither session is refused', async () => {
+    assert.deepEqual((await retry([...OTHER_SKILLS, ...TEST_FIRST], withoutFirstSkill)).result, SKILL_NOT_LOADED);
+  });
+
+  test("with the first one's saved states gone, a skill it loaded still counts", async () => {
+    const work = (order) => [...TEST_FIRST, ...withoutFirstSkill(order)];
+    assertAccepted((await retry([FIRST_SKILL, bash(RUN_TEST)], work, { beforeResult: loseTrees })).result);
   });
 
   test("with the first one's log gone it is a broken tool", async () => {
@@ -494,13 +506,15 @@ describe('a retry in the same round', { concurrency: 4 }, () => {
     assertAccepted((await retry(runWithoutTest, engineerWork, { beforeResult: loseTrees })).result);
   });
 
-  test("with the first one's log gone a skipped skill is still refused", async () => {
-    const withoutSkill = (order) => onlyHandOver(order).filter(({ skill }) => skill !== 'temper:stack-skills');
-    assert.deepEqual((await retry([...TEST_FIRST, NO_LOG], withoutSkill)).result, {
-      kind: 'refused',
-      refused: 'the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again',
+  for (const [what, firstWork] of [['', [bash('ls')]], [', and nothing run in it', []]]) {
+    test(`with the first one's log gone${what}, a skill the second one skipped is a broken tool`, async () => {
+      const work = (order) => [...TEST_FIRST, ...withoutFirstSkill(order)];
+      const { firstId, result } = await retry([FIRST_SKILL, ...firstWork, NO_LOG], work);
+      assert.deepEqual(result, {
+        kind: 'broken-tool', reason: `earlier session ${firstId} may hold the proof, but no log for session ${firstId}`,
+      });
     });
-  });
+  }
 
   for (const [what, log] of [['no log', NO_LOG], ['an empty log', { transcript: '' }]]) {
     test(`a first session that died with ${what} before it ran anything holds no proof`, async () => {

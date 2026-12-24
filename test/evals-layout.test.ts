@@ -183,6 +183,7 @@ test("the second-try case gives the reason that code gives for the first try's r
     cardType: 'story',
     worktree: '/w',
     whyRunsWereLost: null,
+    whySkillsWereLost: null,
     withoutSecrets: (text) => text,
   });
   assert.deepEqual(problem, { refused: evalCase.invocation.retryNotes[0].why });

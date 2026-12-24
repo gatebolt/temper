@@ -114,6 +114,13 @@ describe('the second try', { concurrency: 4 }, () => {
     assert.deepEqual(rolesThatRan(t), [...TWO_ARCHITECTS, 'tech-lead card']);
   });
 
+  test('that loads no skill and corrects only the report lets the card go on', async () => {
+    const t = await claimed(architects(REFUSED, [report(), DONE]));
+    await t.untilRunning('tech-lead card');
+    assert.deepEqual(rolesThatRan(t), [...TWO_ARCHITECTS, 'tech-lead card']);
+    assert.deepEqual(t.needsYou(), []);
+  });
+
   test('may prove its work with what the first one ran, whose files leave the VM after that', async () => {
     const work = GOOD_WORK['engineer 1'];
     const goodReport = work.at(-1);

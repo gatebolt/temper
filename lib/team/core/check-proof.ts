@@ -29,6 +29,7 @@ export type Evidence = {
   cardType: CardType;
   worktree: string;
   whyRunsWereLost: string | null;
+  whySkillsWereLost: string | null;
   withoutSecrets: (text: string) => string;
 };
 export type ProofProblem = Refusal | { brokenTool: string };
@@ -79,9 +80,10 @@ function stuckCommandProblem({ command }: StuckHandoff, { runs }: Evidence): Ref
   return ran ? null : { refused: refusals.stuckCommandNeverRan(command) };
 }
 
-function everySkillWasLoaded({ role }: DoneHandoff, { skills }: Evidence): ProofProblem | null {
+function everySkillWasLoaded({ role }: DoneHandoff, { skills, whySkillsWereLost }: Evidence): ProofProblem | null {
   const missing = ROLE_SPECS[role].skills.find((skill) => !skills.includes(skill));
-  return missing === undefined ? null : { refused: refusals.skillNotLoaded(missing) };
+  if (missing === undefined) return null;
+  return whySkillsWereLost === null ? { refused: refusals.skillNotLoaded(missing) } : { brokenTool: whySkillsWereLost };
 }
 
 function everyCommandThatMustFailIsOneCommand(handoff: DoneHandoff): ProofProblem | null {
