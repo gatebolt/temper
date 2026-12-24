@@ -41,7 +41,11 @@ function validate({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): stri
   return docFileProblem(changedFiles) ?? docsProblem;
 }
 
-const docsFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: ['README.md', 'docs/export.md'] };
+const docsFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  changedFiles: ['README.md', 'docs/export.md'],
+  committedFiles: ['README.md', 'docs/export.md'],
+};
 
 const HELP_TEXT_FINDING: BlockingFinding = {
   id: 'W1',
@@ -82,6 +86,7 @@ const fixRoundHandoff = [
 const fixRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
   changedFiles: ['README.md'],
+  committedFiles: ['README.md'],
   note: {
     from: 'tech-writer',
     to: 'tech-writer',
@@ -109,7 +114,12 @@ export const techWriter: RoleSpec = {
   validate,
   examples: [
     { text: writtenHandoff, facts: docsFacts, task: 'card', round: 1 },
-    { text: nothingToWrite, facts: { ...STORY_FACTS, changedFiles: [] }, task: 'card', round: 1 },
+    {
+      text: nothingToWrite,
+      facts: { ...STORY_FACTS, changedFiles: [], committedFiles: [] },
+      task: 'card',
+      round: 1,
+    },
     { text: fixRoundHandoff, facts: fixRoundFacts, task: 'card', round: 2 },
   ],
 };

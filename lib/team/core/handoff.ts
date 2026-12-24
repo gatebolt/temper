@@ -3,6 +3,7 @@ import { readHeader } from './handoff-header.ts';
 import { QUESTION, readLines, type HandoffLines } from './handoff-lines.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { ROLE_SPECS } from './role-table.ts';
+import { strayCommitProblem } from './roles/field-checks.ts';
 import type { Handoff, HandoffFacts, HandoffName, HandoffStart, Refusal, StuckHandoff } from './types.ts';
 
 export const STUCK_COMMAND_SHAPE = '"command: <the command that failed>"';
@@ -23,6 +24,8 @@ function readNamedHandoff(name: HandoffName, text: string, facts: HandoffFacts):
   if ('refused' in lines) return lines;
   const header = readHeader(name, lines, facts);
   if ('refused' in header) return header;
+  const strayCommit = strayCommitProblem(name.role, facts.committedFiles);
+  if (strayCommit !== null) return { refused: strayCommit };
   const start = { ...name, summary: lines.summary };
   if (isStuck(lines)) return readStuck(start, lines);
   if (lines.questions.length === 0) return readDoneHandoff(spec, start, lines.fields, facts);

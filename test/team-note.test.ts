@@ -191,7 +191,12 @@ test('a reason over many lines stays in its own line', () => {
   assert.match(retryNoteText({ ...refused, why: 'a\r\n\n  b\nc' }), /^why: a b c$/m);
 });
 
-const replyFacts: HandoffFacts = { ...STORY_FACTS, note: reviewNote, reviewRange: '9b2e0d1..4f1c2ab' };
+const replyFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  committedFiles: [],
+  note: reviewNote,
+  reviewRange: '9b2e0d1..4f1c2ab',
+};
 
 function reply(previous: readonly string[]): ReturnType<typeof readHandoff> {
   const lines = [

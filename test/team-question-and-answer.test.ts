@@ -46,7 +46,8 @@ function written(starting: string[], ...lines: string[]): string {
 }
 
 function read(run: Invocation, text: string): Handoff {
-  const handoff = readHandoff(handoffName(run), text, { ...STORY_FACTS, changedFiles: [], note: run.note });
+  const facts = { ...STORY_FACTS, changedFiles: [], committedFiles: [], note: run.note };
+  const handoff = readHandoff(handoffName(run), text, facts);
   assert.ok(!('refused' in handoff), 'refused' in handoff ? handoff.refused : '');
   return handoff;
 }

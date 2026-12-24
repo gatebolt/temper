@@ -302,6 +302,28 @@ test("a reviewer's findings are held to the files of the range it reviewed", () 
   assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), { lines: [`ok ${handoff}`], refused: false });
 });
 
+test('a reviewer that committed a file of the range it reviewed is refused', () => {
+  const kept = tempDir('kept-');
+  const repo = keptRepo(kept, 'run');
+  git(repo, 'tag', 'review-from');
+  git(repo, 'tag', 'review-to');
+  commitFiles(repo, { 'src/greet.js': 'fixed\n' }, 'fix: cut');
+  const text = [
+    ...startLines('reviewer', { about: 'task 1, round 1' }),
+    'diff: review-from..review-to',
+    'verdict: clean',
+    'findings: none',
+    'done',
+    '',
+  ].join('\n');
+  const handoff = keptHandoff(repo, '1.reviewer.r1.eval-reviewer.md', text);
+  const problem = 'the Reviewer commits nothing outside .scratch/: undo your commit that changed src/greet.js';
+  assert.deepEqual(checkKeptHandoffs(kept, [reviewerCase]), {
+    lines: [`${handoff}: reviewer handoff: ${problem}`],
+    refused: true,
+  });
+});
+
 test('a kept handoff of no case is skipped, not refused', () => {
   const kept = tempDir('kept-');
   const fixture = keptHandoff(keptRepo(kept, 'run'), '1.engineer.r1.scaffold.md', 'anything\n');

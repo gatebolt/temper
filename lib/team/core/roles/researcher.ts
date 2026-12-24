@@ -26,6 +26,7 @@ const spikeFacts: HandoffFacts = {
   criteria: ['C1'],
   designFiles: null,
   changedFiles: [],
+  committedFiles: [],
 };
 
 const COPIES = sourceCopiesDir('pick-job-queue');

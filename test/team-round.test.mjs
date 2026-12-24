@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { designPath, handoffPathFor, planPath, screenshotsDir } from '../lib/team/core/card-files.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
-import { noteText } from '../lib/team/core/note.ts';
+import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { orderRound, resultOfRound } from '../lib/team/round.ts';
+import { orderRound, resultOfRound, secondTry } from '../lib/team/round.ts';
+import { whyTryAgain } from '../lib/team/session-result.ts';
 import { cardRepo, git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -91,8 +92,11 @@ function cardAtWork() {
   return { ...t, worktree, card };
 }
 
-async function play(t, step, { card = t.card, plan = null, actionsFor = exampleSession } = {}) {
-  const round = orderRound(card, step, t.worktree);
+function play(t, step, options = {}) {
+  return playRound(t, orderRound(options.card ?? t.card, step, t.worktree), options);
+}
+
+async function playRound(t, round, { card = t.card, plan = null, actionsFor = exampleSession } = {}) {
   const session = await t.start([...actionsFor(round.order), RESULT], round.order);
   const end = await ended(session);
   return { round, session, ...resultOfRound(t.options, card, round, end, plan, t.worktree) };
@@ -359,4 +363,138 @@ test('a role that made the git config unsafe gives a broken tool, with secrets r
   assert.equal(result.kind, 'broken-tool', JSON.stringify(result));
   assert.match(result.reason, /filter\.\*\*\*\.clean/);
   assert.doesNotMatch(result.reason, /hunter2/);
+});
+
+describe('a second try', { concurrency: 4 }, () => {
+  const strayCommit = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
+  const strayRefusal = (role, name) =>
+    `${role} handoff: the ${name} commits nothing outside .scratch/: undo your commit that changed ${CODE}`;
+  const thenHandOver = (work) => (order) => [...work, ...exampleSession(order)];
+
+  async function playTwice(t, step, { firstActionsFor, ...options }) {
+    const first = await playRound(t, orderRound(t.card, step, t.worktree), { ...options, actionsFor: firstActionsFor });
+    const why = whyTryAgain(first.result);
+    assert.notEqual(why, null, JSON.stringify(first.result));
+    return { first, why, second: await playRound(t, secondTry(first.round, why, t.worktree), options) };
+  }
+
+  test('starts where the first one started, although the first one committed since', () => {
+    const t = cardAtWork();
+    const first = orderRound(t.card, ARCHITECT, t.worktree);
+    git(t.worktree.path, 'commit', '-q', '--allow-empty', '-m', 'the first try commits');
+    const second = secondTry(first, 'files is missing', t.worktree);
+    assert.notEqual(t.worktree.head(), first.startCommit);
+    assert.equal(second.startCommit, first.startCommit);
+    assert.equal(second.filesAtStart, first.filesAtStart);
+    assert.equal(second.step, ARCHITECT);
+    assert.deepEqual(second.failedTries, [
+      { sessionId: first.order.invocation.sessionId, why: 'files is missing' },
+    ]);
+    assert.deepEqual(first.failedTries, []);
+  });
+
+  test('has a session and a committed note of its own, with the reason above the job', () => {
+    const t = cardAtWork();
+    const first = orderRound(t.card, QA, t.worktree);
+    const { order } = secondTry(first, 'docs is missing', t.worktree);
+    const { sessionId, notePath, retryNotes, ...invocation } = order.invocation;
+    const { sessionId: firstId, notePath: firstPath, retryNotes: none, ...firstInvocation } = first.order.invocation;
+    assert.notEqual(sessionId, firstId);
+    assert.notEqual(notePath, firstPath);
+    assert.deepEqual(invocation, firstInvocation);
+    assert.deepEqual(none, []);
+    assert.deepEqual(retryNotes, [{
+      reason: 'handoff-refused', to: 'qa', about: { role: 'qa', task: 'card', round: 1 }, why: 'docs is missing',
+    }]);
+    assert.equal(t.worktree.read(notePath), noteFileText(QA.note, retryNotes));
+    assert.equal(t.worktree.read(firstPath), noteText(QA.note));
+    assert.deepEqual({ ...order, invocation: null }, { ...first.order, invocation: null });
+  });
+
+  test('has a note even when the job has none', () => {
+    const t = cardAtWork();
+    const { invocation } = secondTry(orderRound(t.card, ARCHITECT, t.worktree), 'files is missing', t.worktree).order;
+    assert.match(t.worktree.read(invocation.notePath), /^Handoff refused:\n[^]*\nwhy: files is missing$/);
+  });
+
+  test('commits the reason with a secret in it redacted', async () => {
+    const t = cardAtWork();
+    t.secrets.push('hunter2');
+    const design = '## Files\n\n- lib/hunter2.ts — change — turns rows into CSV';
+    const { second } = await playTwice(t, ARCHITECT, {
+      firstActionsFor: (order) => [
+        ...loadSkills('architect'), writeFile(designPath(t.card.slug), design), commitOnly(designPath(t.card.slug)),
+        ...handOver(order, exampleFor(order)),
+      ],
+    });
+    assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+    const note = t.worktree.read(second.round.order.invocation.notePath);
+    assert.match(note, /lib\/\*\*\*\.ts is marked change/);
+    assert.doesNotMatch(note, /hunter2/);
+  });
+
+  test('starts with the files the first one left, committed or not', async () => {
+    const t = cardAtWork();
+    const { first, why, second } = await playTwice(t, ARCHITECT, {
+      firstActionsFor: () => [writeFile('half-done.txt', 'left behind')],
+    });
+    assert.equal(first.result.kind, 'no-handoff');
+    assert.equal(why, 'it ended without writing a report');
+    assert.equal(existsSync(join(t.worktree.path, 'half-done.txt')), true);
+    assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+  });
+
+  test('may prove its work with commands that only the first one ran', async () => {
+    const t = cardAtWork();
+    const { second } = await playTwice(t, ENGINEER, {
+      plan: [TASK],
+      firstActionsFor: (order) => [
+        ...loadSkills('engineer'), ...testFirst(CODE, TEST), ...handOver(order, 'half a report'),
+      ],
+      actionsFor: (order) => [...loadSkills('engineer'), ...handOver(order, exampleFor(order))],
+    });
+    assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+  });
+
+  test('that leaves the code a Tech lead committed is refused again, naming the file', async () => {
+    const { first, second } = await playTwice(cardAtWork(), TECH_LEAD, {
+      firstActionsFor: thenHandOver(strayCommit),
+      actionsFor: (order) => handOver(order, exampleFor(order)),
+    });
+    const refused = { kind: 'refused', refused: strayRefusal('tech-lead', 'Tech lead') };
+    assert.deepEqual([first.result, second.result], [refused, refused]);
+  });
+
+  test('that undoes the code a Tech lead committed is accepted', async () => {
+    const undo = bash(`git rm -q ${CODE} && ${COMMIT}`);
+    const { second } = await playTwice(cardAtWork(), TECH_LEAD, {
+      firstActionsFor: thenHandOver(strayCommit),
+      actionsFor: (order) => [undo, ...handOver(order, exampleFor(order))],
+    });
+    assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+  });
+
+  for (const [kind, linesFor] of [
+    ['asks a question', (role) => [...startLines(role, { to: 'user' }), 'question: Which columns?', 'done']],
+    ['is stuck', (role) => [...startLines(role), 'command: false', 'stuck: it exits 1', 'done']],
+  ]) {
+    test(`is what an Architect that ${kind} after committing code needs`, async () => {
+      const t = cardAtWork();
+      const actionsFor = (order) => [
+        bash('false'), ...strayCommit, ...handOver(order, linesFor('architect').join('\n')),
+      ];
+      const { result } = await play(t, ARCHITECT, { actionsFor });
+      assert.deepEqual(result, { kind: 'refused', refused: strayRefusal('architect', 'Architect') });
+      assert.equal(whyTryAgain(result), result.refused);
+    });
+  }
+
+  test('is not needed by an Engineer that is stuck with committed code', async () => {
+    const text = [...startLines('engineer', { about: 'task 1, round 1' }), 'command: false', 'stuck: it exits 1', 'done'];
+    const actionsFor = (order) => [bash('false'), ...strayCommit, ...handOver(order, text.join('\n'))];
+    const { result } = await play(cardAtWork(), ENGINEER, { plan: [TASK], actionsFor });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.equal(result.handoff.kind, 'stuck');
+    assert.equal(whyTryAgain(result), null);
+  });
 });

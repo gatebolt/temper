@@ -14,6 +14,7 @@ import {
 } from './eval-shapes.ts';
 
 export type CaseFacts = Pick<HandoffFacts, 'criteria' | 'designFiles'>;
+export type CaseFiles = Pick<HandoffFacts, 'changedFiles' | 'committedFiles'>;
 export type EvalCase = { invocation: Invocation; facts: CaseFacts };
 
 type Check = { test: Test; is: string };
@@ -61,9 +62,9 @@ export function readEvalCase(file: string): EvalCase {
   return parsed as EvalCase;
 }
 
-export function handoffFacts({ invocation, facts }: EvalCase, changedFiles: string[]): HandoffFacts {
+export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles): HandoffFacts {
   const { slug, cardType, note, reviewRange, gates } = invocation;
-  return { ...facts, slug, cardType, note, reviewRange, gates, changedFiles };
+  return { ...facts, slug, cardType, note, reviewRange, gates, ...files };
 }
 
 function caseProblem(value: unknown): string | null {

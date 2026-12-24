@@ -9,7 +9,7 @@ import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { repoFileOf, sourcesIn } from '../lib/team/core/sources.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
-import { readSessionResult } from '../lib/team/session-result.ts';
+import { readSessionResult, whyTryAgain } from '../lib/team/session-result.ts';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
 import { hermeticGit } from './helpers/hermetic.mjs';
@@ -229,6 +229,36 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     assertAccepted(await resultOf(t, order, engineerWork(order, [commitNote, ...TEST_FIRST])));
     assert.equal(git(t, 'status', '--porcelain'), '');
   });
+});
+
+describe('why a role is tried again', { concurrency: 4 }, () => {
+  const reasonAfter = async (actionsFor) => {
+    const t = rig({ files: FILES });
+    t.secrets.push('hunter2');
+    const order = t.orderFor();
+    return whyTryAgain(await resultOf(t, order, actionsFor(order)));
+  };
+
+  test('a refused report gives the refusal, with a secret in it redacted', async () => {
+    const run = bash(`KEY=hunter2 ${RUN_TEST} | tail -3`);
+    const work = [edit(WRITE_TEST), run, edit(WRITE_CODE), run];
+    assert.equal(await reasonAfter((order) => engineerWork(order, work)),
+      `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`);
+  });
+
+  test('a missing report says that there was none', async () => {
+    assert.equal(await reasonAfter(() => TEST_FIRST), 'it ended without writing a report');
+  });
+
+  for (const [what, actionsFor] of [
+    ['an accepted report', engineerWork],
+    ['a crash', () => [{ exit: 3 }]],
+    ['a broken tool', (order) => [...engineerWork(order), { transcript: null }]],
+  ]) {
+    test(`${what} gives no reason to try again`, async () => {
+      assert.equal(await reasonAfter(actionsFor), null);
+    });
+  }
 });
 
 describe('the handoff that counts is the committed one', { concurrency: 4 }, () => {
@@ -517,7 +547,20 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     });
   });
 
-  test('a Reviewer answers for the files of its range, not for those since the round started', async () => {
+  test('a Reviewer that committed a file of its range is refused, naming the file', async () => {
+    const t = rig({ files: FILES });
+    const from = startCommitOf(t);
+    const reviewRange = `${from}..${commitFile(t, 'export.sh')}`;
+    const order = t.orderFor({ role: 'reviewer', reviewRange });
+    const text = handoffText('reviewer', [`diff: ${reviewRange}`, 'verdict: clean', 'findings: none']);
+    const fixItself = [edit('echo fixed >> export.sh'), bash(COMMIT_ALL)];
+    assert.deepEqual(await resultOf(t, order, [...loadSkills('reviewer'), ...fixItself, ...handOver(order, text)]), {
+      kind: 'refused',
+      refused: 'reviewer handoff: the Reviewer commits nothing outside .scratch/: undo your commit that changed export.sh',
+    });
+  });
+
+  test('a Reviewer answers for the files of its range, not for those committed after it', async () => {
     const resultFor = (file) => {
       const t = rig({ files: FILES });
       const from = startCommitOf(t);
@@ -528,7 +571,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
       const text = handoffText('reviewer', [
         `diff: ${reviewRange}`, 'verdict: blocking', 'findings:', `- blocking: R1 ${file}:1 it is wrong`,
       ]);
-      return resultOf(t, order, [...loadSkills('reviewer'), ...handOver(order, text)], { startCommit: from });
+      return resultOf(t, order, [...loadSkills('reviewer'), ...handOver(order, text)]);
     };
     assertAccepted(await resultFor('export.sh'), 'reviewer');
     assert.deepEqual(await resultFor('later.sh'), {
@@ -566,14 +609,15 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
     const work = [edit(`mkdir -p ${folder} && cp README.md ${fileCopy}`), commitCopies];
     const source = `README.md:1 — ${fileCopy}:1 — "# fixture"`;
     assertAccepted(await researcherResult(source, work), 'researcher');
-    assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), bash(COMMIT_ALL), ...work]), {
+    assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), ...work]), {
       kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo: undo any change to README.md, copy it again, whole, and commit the copy`,
     });
   });
 
   for (const [what, copy, work] of [
     ['saved and not committed', page, [edit(savePage)]],
-    ['outside the folder', 'guide.html', [edit(write('guide.html', 'Export every row')), bash(COMMIT_ALL)]],
+    ['outside the folder', '.scratch/export-csv/guide.html',
+      [edit(write('.scratch/export-csv/guide.html', 'Export every row')), commitCopies]],
     ['that climbs out of the folder', `${folder}../../guide.html`,
       [edit(savePage), edit(write('.scratch/export-csv/guide.html', 'Export every row')), commitCopies]],
     ['at an absolute path', '/etc/hosts', []],
@@ -617,20 +661,19 @@ describe("every role's example handoff is accepted, with a log that matches it",
     };
   }
 
-  function workFor({ proof }, { cardType, changedFiles, reviewRange }, sources) {
+  function workFor({ proof }, { cardType, committedFiles }, sources) {
     const runs = (isWanted) => proof.filter(isWanted).map(({ command }) => bash(command));
     const others = runs(({ mustExit }) => mustExit !== 'fail');
-    const ownFiles = reviewRange === null ? changedFiles : [];
     const change = (files) => files.map((file) => edit(write(file, NEW_TEXT[file] ?? 'new')));
-    const committed = [...ownFiles, ...sources.map(({ copy }) => copy)];
+    const toCommit = [...committedFiles, ...sources.map(({ copy }) => copy)];
     return [
       ...(cardType === 'chore' ? others : []),
-      ...change(ownFiles.filter((file) => file === EXAMPLE_TEST)),
+      ...change(committedFiles.filter((file) => file === EXAMPLE_TEST)),
       ...runs(({ mustExit }) => mustExit === 'fail'),
-      ...change(ownFiles.filter((file) => file !== EXAMPLE_TEST)),
+      ...change(committedFiles.filter((file) => file !== EXAMPLE_TEST)),
       ...sources.map((source) => edit(write(source.copy, textOfSource(source)))),
       ...others,
-      ...(committed.length > 0 ? [bash(`git add -f ${committed.join(' ')} && ${COMMIT}`)] : []),
+      ...(toCommit.length > 0 ? [bash(`git add -f ${toCommit.join(' ')} && ${COMMIT}`)] : []),
     ];
   }
 

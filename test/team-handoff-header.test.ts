@@ -7,7 +7,13 @@ import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { ROLES, type HandoffFacts, type Note, type Party, type Role } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
-const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: ['test/a.test.ts'] };
+const facts: HandoffFacts = {
+  ...STORY_FACTS,
+  designFiles: null,
+  changedFiles: ['test/a.test.ts'],
+  committedFiles: ['test/a.test.ts'],
+};
+const nothingCommitted: HandoffFacts = { ...facts, changedFiles: [], committedFiles: [] };
 
 const ABOUT = 'task 2, round 1';
 const START = startLines('engineer', { about: ABOUT });
@@ -120,8 +126,7 @@ const questionNote: Note = {
 
 function architect(lines: string[]): Read {
   return readHandoff('card.architect.r3.s1.md', [...lines, 'done'].join('\n'), {
-    ...facts,
-    changedFiles: [],
+    ...nothingCommitted,
     note: questionNote,
   });
 }
@@ -167,7 +172,7 @@ function investigator(about: string): Read {
     '- lib/a.ts:3 — the port is hard-coded',
     'done',
   ];
-  const investigating: HandoffFacts = { ...facts, changedFiles: [], note: investigateNote };
+  const investigating: HandoffFacts = { ...nothingCommitted, note: investigateNote };
   return readHandoff('card.investigator.r1.s1.md', lines.join('\n'), investigating);
 }
 
@@ -203,7 +208,7 @@ const wipNote: Note = {
 for (const note of [null, wipNote]) {
   test(`a Spike's research goes to the user with ${note === null ? 'no note' : `a ${note.reason} note`}`, () => {
     const lines = [...startLines('researcher', { to: 'user' }), ...RESEARCH, 'done'];
-    const spike: HandoffFacts = { ...facts, cardType: 'spike', note };
+    const spike: HandoffFacts = { ...nothingCommitted, cardType: 'spike', note };
     const read = readHandoff('card.researcher.r1.s1.md', lines.join('\n'), spike);
     assertRead(read, { kind: 'done', summary: 'Did the job.' });
   });
@@ -226,7 +231,7 @@ for (const role of ROLES) {
     assert.deepEqual(MAY_ASK[role], SPEC_TABLE[role]);
     for (const to of SPEC_TABLE[role]) {
       const lines = [...startLines(role, { to }), ...ASKING, 'done'];
-      const read = readHandoff(`card.${role}.r1.s1.md`, lines.join('\n'), facts);
+      const read = readHandoff(`card.${role}.r1.s1.md`, lines.join('\n'), nothingCommitted);
       assert.equal('to' in read ? read.to : read, to);
     }
   });

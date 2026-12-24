@@ -81,6 +81,7 @@ export type HandoffFacts = {
   designFiles: string[] | null;
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
+  committedFiles: string[];
   reviewRange: ReviewRange | null;
   gates: string[];
 };
@@ -111,7 +112,7 @@ export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why
 export type NoteFile =
   | { note: null; retryNotes: readonly []; notePath: null }
   | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }
-  | { note: Note | null; retryNotes: readonly [RetryNote, ...RetryNote[]]; notePath: string };
+  | { note: Note | null; retryNotes: readonly [...RetryNote[], RetryNote]; notePath: string };
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };

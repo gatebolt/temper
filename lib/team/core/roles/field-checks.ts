@@ -1,11 +1,10 @@
 import {
   ROLE_NAMES,
   type BlockingFinding,
-  type DoneHandoff,
   type Fields,
   type Finding,
-  type HandoffFacts,
   type KeyRule,
+  type Role,
   type TextFormat,
 } from '../types.ts';
 
@@ -33,9 +32,11 @@ export const COMMIT: KeyRule = {
   itemFormat: SHA,
 };
 
-export function otherCommitProblem({ role }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
-  if (changedFiles.length === 0) return null;
-  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed ${changedFiles[0]}`;
+const MAY_COMMIT_FILES: readonly Role[] = ['engineer', 'tech-writer'];
+
+export function strayCommitProblem(role: Role, committedFiles: readonly string[]): string | null {
+  if (committedFiles.length === 0 || MAY_COMMIT_FILES.includes(role)) return null;
+  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed ${committedFiles[0]}`;
 }
 
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {

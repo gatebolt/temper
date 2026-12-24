@@ -5,10 +5,26 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Fields, HandoffFacts, HandoffStart, Note, RoleSpec } from '../lib/team/core/types.ts';
+import {
+  ROLE_NAMES,
+  ROLES,
+  type Fields,
+  type HandoffFacts,
+  type HandoffStart,
+  type Note,
+  type Role,
+  type RoleSpec,
+  type TaskRef,
+} from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
-const facts: HandoffFacts = { ...STORY_FACTS, criteria: ['C1'], designFiles: null, changedFiles: [] };
+const facts: HandoffFacts = {
+  ...STORY_FACTS,
+  criteria: ['C1'],
+  designFiles: null,
+  changedFiles: [],
+  committedFiles: [],
+};
 
 function handoff(...lines: string[]): string {
   return [...lines, 'done'].join('\n');
@@ -63,6 +79,33 @@ for (const spec of Object.values(ROLE_SPECS)) {
       to,
       questions: ['which port?', 'keep the old flag?'],
     });
+  });
+}
+
+const MAY_COMMIT_FILES: readonly Role[] = ['engineer', 'tech-writer'];
+
+for (const role of ROLES.filter((each) => !MAY_COMMIT_FILES.includes(each))) {
+  const [example] = ROLE_SPECS[role].examples;
+  const [to] = MAY_ASK[role];
+  for (const [kind, text, itsFacts, task] of [
+    ['done', example.text, example.facts, example.task],
+    ['question', handoff(...startLines(role, { to }), 'question: which port?'), facts, 'card'],
+    ['stuck', handoff(...startLines(role), 'command: pnpm install', 'stuck: boom'), facts, 'card'],
+  ] satisfies [string, string, HandoffFacts, TaskRef][]) {
+    test(`${role}: a ${kind} handoff that comes with a stray commit is refused, naming the file`, () => {
+      const read = readHandoff(`${task}.${role}.r1.a1b2.md`, text, { ...itsFacts, committedFiles: ['lib/stray.ts'] });
+      assert.deepEqual(read, {
+        refused: `${role} handoff: the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed lib/stray.ts`,
+      });
+    });
+  }
+}
+
+for (const role of MAY_COMMIT_FILES) {
+  test(`${role}: a stuck handoff that comes with committed files is accepted as stuck`, () => {
+    const text = handoff(...startLines(role), 'command: pnpm install', 'stuck: boom');
+    const read = readHandoff(`card.${role}.r1.a1b2.md`, text, { ...facts, committedFiles: ['lib/csv.ts'] });
+    assert.equal('kind' in read && read.kind, 'stuck');
   });
 }
 

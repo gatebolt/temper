@@ -14,6 +14,7 @@ import type {
   CommandProof,
   DoneHandoff,
   Handoff,
+  HandoffFacts,
   Invocation,
   Refusal,
   SessionResult,
@@ -51,6 +52,11 @@ export function readSessionResult(
   } catch (err) {
     return brokenTool(err, options);
   }
+}
+
+export function whyTryAgain(result: SessionResult): string | null {
+  if (result.kind === 'no-handoff') return 'it ended without writing a report';
+  return result.kind === 'refused' ? result.refused : null;
 }
 
 export function brokenTool(err: unknown, options: ResultOptions): SessionResult {
@@ -98,15 +104,17 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
   const { invocation, worktree, round } = session;
   const file = handoffPathFor(invocation);
   const text = committedFile(worktree, 'HEAD', file);
-  if (text !== null)
-    return readHandoff(file, text, { ...invocation, ...round, changedFiles: filesToAnswerFor(session) });
+  if (text !== null) return readHandoff(file, text, { ...invocation, ...round, ...filesOf(session) });
   if (!existsSync(path.join(worktree, file))) return null;
   return { refused: `the handoff at ${file} is not committed: commit it with git add -f` };
 }
 
-function filesToAnswerFor({ invocation, worktree, round }: Session): string[] {
-  const [from, to] = invocation.reviewRange?.split('..') ?? [round.startCommit, 'HEAD'];
-  return namesOf(changesBetween(worktree, from, to));
+function filesOf(session: Session): Pick<HandoffFacts, 'changedFiles' | 'committedFiles'> {
+  const { invocation, worktree, round } = session;
+  const committedFiles = namesOf(changesBetween(worktree, round.startCommit, 'HEAD'));
+  if (invocation.reviewRange === null) return { changedFiles: committedFiles, committedFiles };
+  const [from, to] = invocation.reviewRange.split('..');
+  return { changedFiles: namesOf(changesBetween(worktree, from, to)), committedFiles };
 }
 
 function problemWith(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {

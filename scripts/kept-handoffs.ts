@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../lib/team/core/handoff-name.ts';
 import type { Refusal } from '../lib/team/core/types.ts';
-import { handoffFacts, type EvalCase } from './eval-case.ts';
+import { handoffFacts, type CaseFiles, type EvalCase } from './eval-case.ts';
 
 export type HandoffCheck = { lines: string[]; refused: boolean };
 type Verdict = { line: string; refused: boolean };
@@ -31,12 +31,20 @@ function handoffVerdict(path: string, cases: readonly EvalCase[]): Verdict {
   const evalCase = cases.find(({ invocation }) => invocation.sessionId === name.sessionId);
   if (evalCase === undefined) return { line: `skip ${path}: no case has session ${name.sessionId}`, refused: false };
   const repo = path.slice(0, path.lastIndexOf(`/${SCRATCH}`));
-  const changed = changedFiles(repo, evalCase.invocation.reviewRange ?? `${EVAL_START}..HEAD`);
-  if ('refused' in changed) return { line: `${path}: ${changed.refused}`, refused: true };
-  const read = readHandoff(path, readFileSync(path, 'utf8'), handoffFacts(evalCase, changed.files));
+  const files = filesOf(repo, evalCase.invocation.reviewRange);
+  if ('refused' in files) return { line: `${path}: ${files.refused}`, refused: true };
+  const read = readHandoff(path, readFileSync(path, 'utf8'), handoffFacts(evalCase, files));
   return 'refused' in read
     ? { line: `${path}: ${read.refused}`, refused: true }
     : { line: `ok ${path}`, refused: false };
+}
+
+function filesOf(repo: string, reviewRange: string | null): CaseFiles | Refusal {
+  const committed = changedFiles(repo, `${EVAL_START}..HEAD`);
+  if ('refused' in committed) return committed;
+  const changed = reviewRange === null ? committed : changedFiles(repo, reviewRange);
+  if ('refused' in changed) return changed;
+  return { changedFiles: changed.files, committedFiles: committed.files };
 }
 
 function changedFiles(repo: string, range: string): { files: string[] } | Refusal {

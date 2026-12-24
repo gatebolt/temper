@@ -1,6 +1,6 @@
 import type { HandoffFacts, KeyRule, RoleContext, RoleSpec } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { askWhen, otherCommitProblem } from './field-checks.ts';
+import { askWhen } from './field-checks.ts';
 
 const CAUSE: KeyRule = { key: 'cause', shape: 'value', required: true };
 const EVIDENCE: KeyRule = { key: 'evidence', shape: 'list', required: true, proof: 'any', allowsLocations: true };
@@ -40,7 +40,13 @@ function keys({ note }: RoleContext): readonly KeyRule[] {
 
 const fromWatcher = { from: 'watcher', to: 'investigator', about: { role: null, task: 'card', round: 1 } } as const;
 
-const bugFacts: HandoffFacts = { ...STORY_FACTS, cardType: 'bug', designFiles: null, changedFiles: [] };
+const bugFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  cardType: 'bug',
+  designFiles: null,
+  changedFiles: [],
+  committedFiles: [],
+};
 
 const rootCauseHandoff = [
   'from: investigator',
@@ -91,7 +97,7 @@ export const investigator: RoleSpec = {
   skills: ['superpowers:systematic-debugging'],
   findingPrefix: null,
   keys,
-  validate: otherCommitProblem,
+  validate: () => null,
   examples: [
     {
       text: rootCauseHandoff,
