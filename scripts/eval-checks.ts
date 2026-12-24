@@ -14,7 +14,10 @@ export function nodeProblem(version: string, required: string): string | null {
 export function loginProblem(authStatus: string): string | null {
   const { loggedIn, authMethod, apiProvider, subscriptionType } = parseStatus(authStatus);
   if (loggedIn && authMethod === 'claude.ai' && apiProvider === 'firstParty' && subscriptionType) return null;
-  return 'The evals run on a Claude subscription, and Claude Code is not logged in to one. Run `claude auth login`.';
+  return [
+    'The evals run on a Claude subscription, and Claude Code is not using one. Run `claude auth login`.',
+    "If you are logged in, another credential may be set in your shell or in Claude's settings: remove it.",
+  ].join('\n');
 }
 
 function majorVersion(text: string): number {

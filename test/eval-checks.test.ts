@@ -20,3 +20,7 @@ test('only a claude.ai login with a subscription passes', () => {
   ].map((each) => JSON.stringify(each));
   for (const text of [...refused, '', 'not json']) assert.match(loginProblem(text) ?? '', /claude auth login/, text);
 });
+
+test('the login message says that another credential may be in use', () => {
+  assert.match(loginProblem('') ?? '', /another credential/);
+});

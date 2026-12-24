@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -190,14 +190,34 @@ test("the exit status is the eval's own and the temporary folder goes", () => {
   }
 });
 
-test('Ctrl-C stops the evals and removes the temporary folder', async () => {
-  const { records, temporary, env } = setUp({ ending: 'echo $$ > pid; exec sleep 30' });
-  const command = spawn(process.execPath, [SCRIPT], { env, stdio: 'ignore' });
-  const exited = once(command, 'exit');
-  const pid = Number(await waitForText(join(records, 'pid')));
-  command.kill('SIGINT');
-  const [status] = await exited;
-  assert.ok(status > 0, `exit status ${status}`);
-  assert.deepEqual(readdirSync(temporary), []);
-  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+test('the last line names the results folder when the evals wrote one', () => {
+  const writeResults = 'while [ "$1" != --output-dir ]; do shift; done; mkdir -p "$2"';
+  const { stdout, recorded } = runEvals([], { ending: writeResults });
+  const [results] = valuesOf('--output-dir', recorded('arguments'));
+  rmSync(results, { recursive: true });
+  assert.equal(stdout.trimEnd().split('\n').at(-1), `Results: ${results}`);
 });
+
+test('no results folder is named when the evals wrote none', () => {
+  assert.equal(defaultRun.status, 0, defaultRun.stderr);
+  assert.doesNotMatch(defaultRun.stdout, /Results:/);
+});
+
+const INTERRUPTS = [
+  ['Ctrl-C', 'SIGINT'],
+  ['closing the terminal', 'SIGHUP'],
+] as const;
+
+for (const [action, signal] of INTERRUPTS) {
+  test(`${action} stops the evals and removes the temporary folder`, async () => {
+    const { records, temporary, env } = setUp({ ending: 'echo $$ > pid; exec sleep 30' });
+    const command = spawn(process.execPath, [SCRIPT], { env, stdio: 'ignore' });
+    const exited = once(command, 'exit');
+    const pid = Number(await waitForText(join(records, 'pid')));
+    command.kill(signal);
+    const [status] = await exited;
+    assert.ok(status > 0, `exit status ${status}`);
+    assert.deepEqual(readdirSync(temporary), []);
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  });
+}

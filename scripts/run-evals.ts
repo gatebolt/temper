@@ -70,7 +70,7 @@ function exitStatus(child: ChildProcess): Promise<number> {
 
 async function runEvals(claude: string): Promise<number> {
   let evals: ChildProcess | undefined;
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => evals?.kill(signal));
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => evals?.kill(signal));
   const temporary = mkdtempSync(join(tmpdir(), 'temper-evals-'));
   try {
     const folder = join(temporary, 'temper');
@@ -78,7 +78,7 @@ async function runEvals(claude: string): Promise<number> {
     const results = join(ROOT, 'evals', 'results', new Date().toISOString().replaceAll(':', '-'));
     evals = startEvals(claude, folder, results);
     const status = await exitStatus(evals);
-    console.log(`Results: ${results}`);
+    if (existsSync(results)) console.log(`Results: ${results}`);
     return status;
   } finally {
     rmSync(temporary, { recursive: true, force: true });
